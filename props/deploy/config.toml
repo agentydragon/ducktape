@@ -16,9 +16,8 @@ image_pull_secret = "props-registry-pull"
 
 [agent_env]
 # Agents connect to the CNPG primary (read-write) service. Must match the
-# backend's PGHOST (deployment.yaml). The old Bitnami "props-postgresql"
-# service no longer exists since the CNPG migration, so a stale value here
-# makes every critic/grader crash at Database.from_env() before any work.
+# backend's PGHOST (deployment.yaml): a wrong value here makes every
+# critic/grader crash at Database.from_env() before any work.
 PGHOST = "props-db-rw"
 PGPORT = "5432"
 PGDATABASE = "eval_results"
@@ -31,9 +30,8 @@ api_key_env = "LITELLM_API_KEY"
 
 # GPT-6.2 Sol via the Codex subscription route in LiteLLM. The subscription
 # route is flat-rate, so Props records no per-token charge for grading.
-# `name` is props' own exposed model name (recorded in eval results and named by
-# grader_model above) and deliberately keeps its pre-#4823 spelling; only the
-# LiteLLM-facing upstream_model moves to the scheme name.
+# `name` is props' own exposed model name, recorded in eval results and named by
+# grader_model above. Only upstream_model follows LiteLLM's naming scheme.
 [[models]]
 name = "codex-gpt-6-sol"
 upstream = "litellm"

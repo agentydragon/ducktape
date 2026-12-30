@@ -46,7 +46,6 @@ func (g *State) Nudge(ctx context.Context, appID int64, repository, kind, key, f
 		if result == 0 {
 			return err
 		}
-		// Hints have exact targets even when webhook fan-out is configured app-wide.
-		return (publication.Adapter{Mode: "targeted"}).Publish(ctx, tx, appID, publication.ForSubject(publication.Subject{RepositoryID: id, Kind: kind, Key: key}))
+		return publication.Publish(ctx, tx, appID, publication.ForSubject(publication.Subject{RepositoryID: id, Kind: kind, Key: key}))
 	})
 }

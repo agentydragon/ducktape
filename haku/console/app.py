@@ -133,9 +133,7 @@ def create_app(settings: Settings) -> FastAPI:
     @asynccontextmanager
     async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with AsyncExitStack() as stack:
-            # Register before startup work so partial startup still disposes the pool.
             stack.push_async_callback(db_engine.dispose)
-            await stack.enter_async_context(agent_authority.expiry_maintenance())
             yield
 
     app = build_app(lifespan=_lifespan)

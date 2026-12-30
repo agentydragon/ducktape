@@ -1,6 +1,6 @@
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { HOUR, timestampAgo } from "./clock";
-import { liveRpcWatch, publishStreams } from "./network";
+import { liveRpcWatch, publishStreams, rpcWatch } from "./network";
 import { rpcRoute, type Route } from "./fetch_mock";
 import { frontendConfigFlags } from "./frontend_config_routes";
 import { SceneFlags } from "./scene_flags";
@@ -341,13 +341,15 @@ export function dispatcherInventoryRoutes(sessionFixtures: SessionInventoryState
       )
     ),
     rpcRoute(SessionDispatcherService.method.watchSessions, (_input, signal) =>
-      liveRpcWatch(
-        SessionDispatcherService.method.watchSessions,
-        sessionInventoryFrames(sessionFixtures),
-        () => sessionInventoryFrames(sessionFixtures),
-        signal,
-        sessionFlags.has("sessionStreamDropped")
-      )
+      sessionFlags.droppedBefore("sessionStreamDropped", SessionDispatcherService.method.watchSessions)
+        ? rpcWatch([], signal)
+        : liveRpcWatch(
+            SessionDispatcherService.method.watchSessions,
+            sessionInventoryFrames(sessionFixtures),
+            () => sessionInventoryFrames(sessionFixtures),
+            signal,
+            sessionFlags.has("sessionStreamDropped")
+          )
     ),
     rpcRoute(SessionDispatcherService.method.listSessions, () =>
       create(ListSessionsResponseSchema, { sessions: [...unrecordedSessions.values()] })

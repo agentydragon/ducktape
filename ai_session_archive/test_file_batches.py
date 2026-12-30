@@ -444,7 +444,7 @@ def test_cleanup_of_already_published_stage_preserves_shared_evidence(postgres_e
         record = db.scalar(select(FileVersionRecordRow))
         assert version is not None
         assert record is not None
-        # A legacy writer can publish a version independently of a newer writer's staging.
+        # Another importer can publish a version while this one is still staging it.
         db.add(
             FileVersionImportRow(
                 id=version.id,

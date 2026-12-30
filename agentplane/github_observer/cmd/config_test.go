@@ -70,7 +70,6 @@ github:
     pr_api_requests_per_hour: 2400
     pr_api_request_burst: 24
     max_body_bytes: 1048576
-    wake_policy: WAKE_MODE_SHADOW
     webhook_concurrency: 8
     webhook_queue_size: 16
     webhook_queue_wait: 0.175s
@@ -110,7 +109,7 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 	if durations.AppPRRepairInterval(app) != 20*time.Minute || app.GetPrApiRequestsPerHour() != 2400 || app.GetPrApiRequestBurst() != 24 {
 		t.Errorf("settings for periodic PR repair = %v", app)
 	}
-	if !c.githubEnabled() || wakeMode(app) != "shadow" || app.GetAppId() != 1234 ||
+	if !c.githubEnabled() || app.GetAppId() != 1234 ||
 		c.githubPrivateKey == "" || c.githubWebhookSecret == "" {
 		t.Errorf("the GitHub App was not read from the file and the environment: %v", app)
 	}
@@ -189,8 +188,7 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"short webhook secret": {
 			file: requiredFile + githubApp, environ: []string{settingPrefix + "GITHUB__WEBHOOK_SECRET=never-print-me", privateKeyEnv},
 		},
-		"GitHub App setting without app_id": {file: requiredFile + "github:\n  app:\n    wake_policy: WAKE_MODE_SHADOW\n"},
-		"unknown wake mode":                 {file: requiredFile + githubApp + "    wake_policy: typo\n"},
+		"GitHub App setting without app_id": {file: requiredFile + "github:\n  app:\n    freshness: 900s\n"},
 		"GitHub API URL credentials": {
 			file: requiredFile + githubApp + "    api_url: https://user:never-print-this@github.test\n", environ: []string{webhookSecretEnv, privateKeyEnv},
 		},
@@ -262,13 +260,13 @@ func TestGitHubAppDefaults(t *testing.T) {
 	// What each App reader sees, defaults applied.
 	app := load("  app: {app_id: 1234}\n")
 	got := []any{
-		app.GetAppId(), wakeMode(app), app.GetApiUrl(), durations.AppRequestTimeout(app),
+		app.GetAppId(), app.GetApiUrl(), durations.AppRequestTimeout(app),
 		app.GetApiVersion(), durations.AppFreshness(app), durations.AppPRRepairInterval(app), app.GetPrApiRequestsPerHour(),
 		app.GetPrApiRequestBurst(), app.GetMaxBodyBytes(), app.GetWebhookConcurrency(), app.GetWebhookQueueSize(),
 		durations.AppWebhookQueueWait(app), durations.AppWebhookTimeout(app),
 	}
 	defaults := []any{
-		int32(1234), "app", "https://api.github.com", 5 * time.Second, "2022-11-28", 600 * time.Second, 600 * time.Second,
+		int32(1234), "https://api.github.com", 5 * time.Second, "2022-11-28", 600 * time.Second, 600 * time.Second,
 		int32(3600), int32(32), int32(1048576), int32(8), int32(0), 250 * time.Millisecond, 10 * time.Second,
 	}
 	if !slices.Equal(got, defaults) {
@@ -286,7 +284,6 @@ func TestGitHubAppRules(t *testing.T) {
 		"  app: {app_id: 1234, webhook_queue_wait: 5s, webhook_timeout: 5s}\n": {"github_app.webhook_deadlines"},
 		"  app: {app_id: 1234, webhook_queue_wait: 10s}\n":                     {"github_app.webhook_deadlines"},
 		"  app: {app_id: 1234, max_body_bytes: 1023}\n":                        {"int32.gte_lte"},
-		"  app: {app_id: 1234, wake_policy: WAKE_MODE_UNSPECIFIED}\n":          {"enum.not_in"},
 	} {
 		// loadConfig redacts the violations, so check the file against the schema directly.
 		err := protosettings.Load(configtest.WriteSettings(t, requiredFile+"github:\n"+github), &observerconfig.Settings{})
@@ -302,32 +299,6 @@ func TestGitHubAppRules(t *testing.T) {
 	}
 	if _, err := loadTestConfig(t, requiredFile+"github:\n  app: {app_id: 1234}\n"); err == nil {
 		t.Error("accepted app without the App's Secrets")
-	}
-}
-
-func TestWakePolicySelectsThePublicationMode(t *testing.T) {
-	github := func(fields string) string { return requiredFile + "github:\n  app:\n    app_id: 1234\n" + fields }
-	for policy, want := range map[string]string{
-		"": "app", "    wake_policy: WAKE_MODE_APP\n": "app", "    wake_policy: WAKE_MODE_SHADOW\n": "shadow",
-		"    wake_policy: WAKE_MODE_TARGETED\n": "targeted",
-	} {
-		c, err := loadTestConfig(t, github(policy), webhookSecretEnv, privateKeyEnv)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := wakeMode(c.githubApp); got != want {
-			t.Errorf("%q read as %q, want %q", strings.TrimSpace(policy), got, want)
-		}
-	}
-	for fields, rules := range map[string][]string{
-		github("    wake_policy: 99\n"):                    {"enum.defined_only"},
-		github("    wake_policy: WAKE_MODE_UNSPECIFIED\n"): {"enum.not_in"},
-	} {
-		// loadConfig redacts the violations, so check the file against the schema directly.
-		err := protosettings.Load(configtest.WriteSettings(t, fields), &observerconfig.Settings{})
-		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, rules) {
-			t.Errorf("%q violated rules %v, want %v", fields, got, rules)
-		}
 	}
 }
 

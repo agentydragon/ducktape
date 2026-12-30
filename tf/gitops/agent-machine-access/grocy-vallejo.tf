@@ -38,11 +38,6 @@ resource "authentik_policy_binding" "grocy_vallejo_household" {
   order  = 0
 }
 
-moved {
-  from = authentik_policy_binding.grocy_vallejo_admins
-  to   = authentik_policy_binding.grocy_vallejo_household
-}
-
 resource "authentik_provider_oauth2" "grocy_mcp_vallejo" {
   name               = "grocy-mcp-vallejo"
   client_id          = "grocy-mcp-vallejo"
@@ -82,11 +77,6 @@ resource "authentik_policy_binding" "grocy_mcp_vallejo_household" {
   target = authentik_application.grocy_mcp_vallejo.uuid
   group  = authentik_group.grocy_vallejo_household.id
   order  = 0
-}
-
-moved {
-  from = authentik_policy_binding.grocy_mcp_vallejo_admins
-  to   = authentik_policy_binding.grocy_mcp_vallejo_household
 }
 
 # Canonical OIDC client credentials. Reflector mirrors this Secret into the

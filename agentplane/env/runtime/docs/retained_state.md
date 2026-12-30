@@ -72,11 +72,9 @@ not descriptor or lock-owner evidence; a stat failure is recorded instead. Combi
 contemporaneous descriptors and SQLite byte-range locks to identify a holder. Repeated `ErrFailed`
 messages report the latched failure, not continuing lock contention.
 
-Set the Runtime configuration's optional `log_level` to `debug` before startup to include the
+Set the Runtime configuration's optional `runtime_log_level` to `LOG_LEVEL_DEBUG` before startup to include the
 first failure's caller stack in a separate `Session journal failure caller` entry. The default
-`info` threshold keeps the failure record without the stack. New configuration fields require an
-image that understands them: pin the supporting runner-disk before setting `log_level`, and remove
-the field before rolling back to an older parser. Existing configuration needs no change.
+`LOG_LEVEL_INFO` threshold keeps the failure record without the stack.
 
 The stdout reader commits in groups (`Journal.WithBatch`): the lines one pipe read delivered and the
 Events derived from them share a transaction, so a burst of output costs one commit rather than one

@@ -18,7 +18,6 @@ import (
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"   // Shared fake API server; avoids colliding with Go testing.
@@ -185,11 +184,9 @@ func (h *harness) restart() {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	publisher := publication.Adapter{Mode: "app"}
 	sharedState := githubstate.New(h.db, runner, durations.AppFreshness(h.settings),
-		durations.AppMergeabilityRecheck(h.settings),
-		publisher)
-	coordinator := fanout.New(h.db, runner, h.store, h.mailbox, publisher)
+		durations.AppMergeabilityRecheck(h.settings))
+	coordinator := fanout.New(h.db, runner, h.store, h.mailbox)
 	h.provider, err = NewProvider(api, coordinator, sharedState, h.settings, testFailureRetry)
 	if err != nil {
 		h.t.Fatal(err)

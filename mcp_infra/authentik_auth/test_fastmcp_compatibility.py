@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
-import httpx
+import httpx2
 import pytest
 import pytest_bazel
 from fastmcp.server.auth.auth import AccessToken, AuthProvider, MultiAuth, TokenVerifier
@@ -176,7 +176,7 @@ async def test_fastmcp_refresh_exposes_upstream_transport_error() -> None:
     proxy = _proxy()
     state = cast(Any, proxy)
     upstream_url = "https://auth.example.test/application/o/token/"
-    upstream_failure = httpx.ConnectError("temporary DNS failure", request=httpx.Request("POST", upstream_url))
+    upstream_failure = httpx2.ConnectError("temporary DNS failure", request=httpx2.Request("POST", upstream_url))
     state._jwt_issuer = Mock()
     state._jwt_issuer.verify_token.return_value = {"jti": "refresh-jti"}
     state._jti_mapping_store = AsyncMock()
@@ -190,7 +190,7 @@ async def test_fastmcp_refresh_exposes_upstream_transport_error() -> None:
     upstream_client.aclose = AsyncMock()
     state._create_upstream_oauth_client = Mock(return_value=upstream_client)
 
-    with pytest.raises(httpx.ConnectError) as exc_info:
+    with pytest.raises(httpx2.ConnectError) as exc_info:
         await OAuthProxy.exchange_refresh_token(
             proxy,
             cast(Any, SimpleNamespace(client_id="dcr-client")),

@@ -34,8 +34,7 @@ travel in request bodies, not URL paths or Kubernetes resource names. Provider-f
 make Crossplane key lanes share a prefix that LiteLLM can match as a wildcard.
 
 Preserve raw upstream model slugs and the two historical bare Groq Whisper IDs, despite
-their known outbound shape. The bare `gemini-embedding-2` compatibility alias stays until
-public-coder-agent's durable memory index is deliberately rebuilt under the prefixed name.
+their known outbound shape.
 """
 
 from dataclasses import dataclass
@@ -447,11 +446,6 @@ _MISTRAL_MODELS = (
 _GEMINI_EMBEDDING_2 = Model("gemini-embedding-2", limits=EmbeddingLimits(max_input_tokens=8192))
 _GEMINI_EMBEDDING_001 = Model("gemini-embedding-001", limits=EmbeddingLimits(max_input_tokens=2048))
 
-# Bare, pre-scheme alias of GEMINI_EMBEDDING_2, served until the durable
-# OpenClaw index public-coder-agent built under this identity is deliberately rebuilt
-# under the prefixed name.
-GEMINI_EMBEDDING_COMPAT_ALIAS = _GEMINI_EMBEDDING_2.id
-
 
 # Canonical route identities. These are the only account/wire/model associations;
 # downstream code receives Route objects, not naming ingredients.
@@ -693,15 +687,14 @@ GOOGLE_EMBED = Upstream(Provider.GOOGLE, "gemini", "embed")
 GEMINI_EMBEDDING_2 = Route(_GEMINI_EMBEDDING_2, GOOGLE_EMBED, publish_limits=True)
 GEMINI_EMBEDDING_001 = Route(_GEMINI_EMBEDDING_001, GOOGLE_EMBED, publish_limits=True)
 GEMINI_EMBEDDING_ROUTES = (GEMINI_EMBEDDING_2, GEMINI_EMBEDDING_001)
-GEMINI_EMBEDDING_ALIAS = RouteAlias(GEMINI_EMBEDDING_COMPAT_ALIAS, GEMINI_EMBEDDING_2)
 MISTRAL_CHAT = Upstream(Provider.MISTRAL, "mistral", "chat", supports_function_calling=True)
 MISTRAL_ROUTES = tuple(Route(model, MISTRAL_CHAT, publish_limits=True) for model in _MISTRAL_MODELS)
 
-# Ordered public catalog. Aliases reference routes rather than repeat their upstream
-# or metadata. Hidden harness-compatibility aliases are not advertised as model entries.
+# Ordered public catalog. Hidden harness-compatibility aliases are not advertised as model
+# entries; they reference routes rather than repeat their upstream or metadata.
 # TODO: Consider exposing the six rugged-opencode presets through LiteLLM.
 # See nix/home/hosts/rugged-opencode-models.nix for the current picker.
-SERVED_ROUTES: tuple[Route | RouteAlias, ...] = (
+SERVED_ROUTES: tuple[Route, ...] = (
     *BASALT_ROUTES,
     # TODO(#9574): Tana limits are unknown for this reverse-engineered gateway.
     # Restore exposure with its key lane/fallback and wrapper only after review.
@@ -715,9 +708,7 @@ SERVED_ROUTES: tuple[Route | RouteAlias, ...] = (
     *GROQ_CHAT_ROUTES,
     *GROQ_AUDIO_ROUTES,
     *GEMINI_ROUTES,
-    GEMINI_EMBEDDING_2,
-    GEMINI_EMBEDDING_ALIAS,
-    GEMINI_EMBEDDING_001,
+    *GEMINI_EMBEDDING_ROUTES,
     *MISTRAL_ROUTES,
 )
 HIDDEN_ALIASES = (RouteAlias(GPT6_2_ASTRA_RESPONSES.model.id, GPT6_2_ASTRA_RESPONSES),)

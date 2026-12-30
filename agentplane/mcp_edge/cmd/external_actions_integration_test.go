@@ -404,6 +404,7 @@ func startActionsBinary(
 	}
 	defer file.Close()
 	serving := ca.Issue(t, peertls.ActionsURI)
+	policyPeer := policy.PeerFor(peertls.ActionsURI)
 	settingsMap := map[string]any{
 		"service_readers":               []string{peertls.MCPEdgeURI, peertls.GitHubObserverURI},
 		"connection_delegation_service": peertls.MCPEdgeURI,
@@ -422,7 +423,7 @@ func startActionsBinary(
 			"tls":            map[string]any{"cert_file": serving.CertFile, "key_file": serving.KeyFile},
 			"spiffe":         map[string]string{"ca_file": ca.RootFile},
 		},
-		"policy_service": policy.PeerFor(peertls.ActionsURI),
+		"policy_service": map[string]any{"target": policyPeer.Target, "tls": clientTLSBlock(&policyPeer.TLS)},
 	}
 	configure(settingsMap, serving)
 	settings, err := yaml.Marshal(settingsMap)
@@ -518,7 +519,14 @@ func waitActionGroupAvailable(
 
 func actionPeer(leaf peertls.Config, address, serverURI string) map[string]any {
 	return map[string]any{
-		"target": address, "request_timeout": "5s", "tls": *transporttesting.ClientTLS(leaf, peertls.ActionsURI, serverURI),
+		"target": address, "request_timeout": "5s", "tls": clientTLSBlock(transporttesting.ClientTLS(leaf, peertls.ActionsURI, serverURI)),
+	}
+}
+
+// clientTLSBlock is c as the YAML of a settings file's `tls` block.
+func clientTLSBlock(c *peertls.ClientTLS) map[string]string {
+	return map[string]string{
+		"ca_file": c.CAFile, "server_uri": c.ServerURI, "cert_file": c.CertFile, "key_file": c.KeyFile, "client_uri": c.ClientURI,
 	}
 }
 

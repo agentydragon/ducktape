@@ -4,11 +4,9 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
-import httpx
 import httpx2
 import pytest
 import pytest_bazel
-from authlib.oauth2 import OAuth2Error
 from fastmcp.server.auth.auth import AccessToken
 from fastmcp.server.auth.oauth_proxy import OAuthProxy
 from fastmcp.server.auth.oauth_proxy.upstream import OAuthError
@@ -24,8 +22,6 @@ from mcp_infra.authentik_auth.fastmcp_proxy import (
     DownstreamClientIdentityOIDCProxy,
     RetryableJWTVerifier,
     RetryableRefreshOIDCProxy,
-    _transient_upstream_error,
-    _upstream_oauth_rejection,
 )
 
 
@@ -84,18 +80,6 @@ def _http_error(status: int) -> httpx2.HTTPStatusError:
     return httpx2.HTTPStatusError(f"HTTP {status}", request=request, response=httpx2.Response(status, request=request))
 
 
-@pytest.mark.parametrize("http_module", [httpx, httpx2], ids=["httpx", "httpx2"])
-def test_http_error_classification_supports_current_and_next_client(http_module: Any) -> None:
-    """The staged FastMCP migration must classify both HTTP exception families."""
-    for status, transient in [(503, True), (400, False)]:
-        request = http_module.Request("POST", "https://auth.example.com/application/o/token/")
-        error = http_module.HTTPStatusError(
-            f"HTTP {status}", request=request, response=http_module.Response(status, request=request)
-        )
-        assert _transient_upstream_error(error) is transient
-        assert _upstream_oauth_rejection(error)
-
-
 def _failures(outcome: str) -> float:
     return REGISTRY.get_sample_value("mcp_auth_upstream_refresh_failures_total", {"outcome": outcome}) or 0.0
 
@@ -103,13 +87,9 @@ def _failures(outcome: str) -> float:
 @pytest.mark.parametrize(
     ("upstream_error", "outcome"),
     [
-        pytest.param(_invalid_grant_from(_http_error(503)), "transient", id="wrapped-upstream-503"),
-        pytest.param(_http_error(503), "transient", id="raw-upstream-503"),
-        pytest.param(httpx2.ConnectError("temporary DNS failure"), "transient", id="raw-dns-failure"),
+        pytest.param(_http_error(503), "transient", id="upstream-503"),
         pytest.param(
-            _invalid_grant_from(httpx2.ConnectError("[Errno -3] Temporary failure in name resolution")),
-            "transient",
-            id="dns-failure",
+            httpx2.ConnectError("[Errno -3] Temporary failure in name resolution"), "transient", id="dns-failure"
         ),
         # The upstream token refresh can succeed before persisting its Valkey state times out.
         pytest.param(GlideTimeoutError("timed out"), "storage", id="valkey-write-timeout"),
@@ -132,9 +112,7 @@ async def test_exhausted_refresh_failures_become_retryable_503(
 
 
 @pytest.mark.parametrize(
-    "first_error",
-    [_invalid_grant_from(_http_error(503)), _http_error(503), GlideTimeoutError("timed out")],
-    ids=["wrapped-upstream-503", "raw-upstream-503", "state-store-timeout"],
+    "first_error", [_http_error(503), GlideTimeoutError("timed out")], ids=["upstream-503", "state-store-timeout"]
 )
 async def test_retryable_refresh_proxy_retries_then_succeeds(
     proxy: RetryableRefreshOIDCProxy, first_error: Exception
@@ -145,24 +123,16 @@ async def test_retryable_refresh_proxy_retries_then_succeeds(
     assert upstream.call_count == 2
 
 
-@pytest.mark.parametrize(
-    "upstream_rejection",
-    [
-        _http_error(400),
-        OAuth2Error(description="Token is invalid or expired"),
-        OAuthError("invalid_grant", "Token is invalid or expired"),
-    ],
-    ids=["http-4xx", "authlib-oauth2error", "fastmcp-oauth-error"],
-)
 async def test_retryable_refresh_proxy_genuine_oauth_error_stays_invalid_grant(
-    proxy: RetryableRefreshOIDCProxy, upstream_rejection: Exception
+    proxy: RetryableRefreshOIDCProxy,
 ) -> None:
-    """Authentik actually rejecting the grant (4xx / OAuth error response) must
-    still surface as invalid_grant so the client knows to re-authenticate."""
+    """Authentik actually rejecting the grant must still surface as invalid_grant so
+    the client knows to re-authenticate."""
     before = _failures("oauth")
+    rejection = OAuthError("invalid_grant", "Token is invalid or expired")
     with (
         patch.object(
-            OIDCProxy, "exchange_refresh_token", AsyncMock(side_effect=_invalid_grant_from(upstream_rejection))
+            OIDCProxy, "exchange_refresh_token", AsyncMock(side_effect=_invalid_grant_from(rejection))
         ) as upstream,
         pytest.raises(TokenError),
     ):

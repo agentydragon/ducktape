@@ -199,10 +199,8 @@ class _BlockingHandle:
 
 
 async def test_collect_run_cancellation_finalizes_as_cancelled(db: Database) -> None:
-    # Reproduces the leak: the GraderSupervisor cancels a grader's task (via
-    # AgentRunHandle.kill_and_delete) while it is waiting on the pod. Previously
-    # the DB status update was skipped and the run leaked as IN_PROGRESS; now it
-    # is finalized to CANCELLED.
+    # The GraderSupervisor cancels a grader's task (via AgentRunHandle.kill_and_delete)
+    # while it is waiting on the pod. The run must not leak as IN_PROGRESS.
     agent_run_id = _in_progress_critic_run(db)
     handle = _BlockingHandle(name="grader-x", started=asyncio.Event())
 

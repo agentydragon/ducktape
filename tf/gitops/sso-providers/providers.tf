@@ -92,12 +92,7 @@ locals {
       sub_mode              = "user_id"
       access_token_validity = "hours=1"
       property_mappings     = local.oidc_property_mappings.openid
-      # Keep the running v7 pod's callback valid until the v8 image has rolled out.
-      # Remove this entry after that rollout; the v8 backend does not serve this path.
-      callback_urls = [
-        "https://cli-proxy-api-admin.allegedly.works/v0/management/callback",
-        "https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback",
-      ]
+      callback_urls         = ["https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback"]
     }
     dashboard_desktop = {
       name                  = "dashboard-desktop-oauth2"
@@ -208,94 +203,4 @@ resource "authentik_provider_oauth2" "providers" {
       redirect_uri_type = "authorization"
     }
   ]
-}
-
-moved {
-  from = authentik_provider_oauth2.agentplane_mcp
-  to   = authentik_provider_oauth2.providers["agentplane_mcp"]
-}
-
-moved {
-  from = authentik_provider_oauth2.agentplane_staging
-  to   = authentik_provider_oauth2.providers["agentplane_staging"]
-}
-
-moved {
-  from = authentik_provider_oauth2.ai_session_archive
-  to   = authentik_provider_oauth2.providers["ai_session_archive"]
-}
-
-moved {
-  from = authentik_provider_oauth2.airlock
-  to   = authentik_provider_oauth2.providers["airlock"]
-}
-
-moved {
-  from = authentik_provider_oauth2.claude_session_sync
-  to   = authentik_provider_oauth2.providers["claude_session_sync"]
-}
-
-moved {
-  from = authentik_provider_oauth2.cli_proxy_api_admin
-  to   = authentik_provider_oauth2.providers["cli_proxy_api_admin"]
-}
-
-moved {
-  from = authentik_provider_oauth2.headlamp
-  to   = authentik_provider_oauth2.providers["headlamp"]
-}
-
-moved {
-  from = authentik_provider_oauth2.home_assistant
-  to   = authentik_provider_oauth2.providers["home_assistant"]
-}
-
-moved {
-  from = authentik_provider_oauth2.plaid_link
-  to   = authentik_provider_oauth2.providers["plaid_link"]
-}
-
-moved {
-  from = authentik_provider_oauth2.plaid_spend_desktop
-  to   = authentik_provider_oauth2.providers["plaid_spend_desktop"]
-}
-
-moved {
-  from = authentik_provider_oauth2.plaid_spend_web
-  to   = authentik_provider_oauth2.providers["plaid_spend_web"]
-}
-
-moved {
-  from = authentik_provider_oauth2.quest_diagnostics
-  to   = authentik_provider_oauth2.providers["quest_diagnostics"]
-}
-
-moved {
-  from = authentik_provider_oauth2.study_casino
-  to   = authentik_provider_oauth2.providers["study_casino"]
-}
-
-moved {
-  from = authentik_provider_oauth2.attendant
-  to   = authentik_provider_oauth2.providers["attendant"]
-}
-
-moved {
-  from = authentik_provider_oauth2.confidential["grafana"]
-  to   = authentik_provider_oauth2.providers["grafana"]
-}
-
-moved {
-  from = authentik_provider_oauth2.confidential["langfuse"]
-  to   = authentik_provider_oauth2.providers["langfuse"]
-}
-
-moved {
-  from = authentik_provider_oauth2.confidential["matrix"]
-  to   = authentik_provider_oauth2.providers["matrix"]
-}
-
-moved {
-  from = authentik_provider_oauth2.confidential["props"]
-  to   = authentik_provider_oauth2.providers["props"]
 }

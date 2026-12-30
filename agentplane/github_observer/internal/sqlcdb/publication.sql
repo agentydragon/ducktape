@@ -27,19 +27,14 @@ WITH direct AS (
 ), locked AS MATERIALIZED (
     SELECT s.id, s.next_attempt, s.error, s.claim IS NOT NULL AS claimed,
         s.github_shadow_candidate,
-        CASE WHEN sqlc.arg(mode) = 'targeted' THEN
-            sqlc.arg(wake_all) OR sqlc.arg(ci_event)::text = '' OR s.github_ci_events IS NULL OR sqlc.arg(ci_event) = ANY(s.github_ci_events)
-            OR (c.named AND cardinality(s.github_ci_events) > 0)
-        ELSE c.id IS NOT NULL END AS candidate
-    FROM subscription s LEFT JOIN candidates c ON c.id = s.id
+        (sqlc.arg(wake_all) OR sqlc.arg(ci_event)::text = '' OR s.github_ci_events IS NULL OR sqlc.arg(ci_event) = ANY(s.github_ci_events)
+            OR (c.named AND cardinality(s.github_ci_events) > 0)) AS candidate
+    FROM subscription s JOIN candidates c ON c.id = s.id
     WHERE s.github_app_id = $1 AND s.expires_at > now()
-        AND (sqlc.arg(mode) <> 'targeted' OR c.id IS NOT NULL)
     ORDER BY s.id FOR UPDATE OF s
 ), woken AS (
-    SELECT *, (sqlc.arg(mode) IN ('', 'app') OR claimed
-        OR (error IS NULL AND (next_attempt IS NULL OR next_attempt > sqlc.arg(observed_at)))
-        OR (sqlc.arg(mode) = 'shadow' AND (github_shadow_candidate IS NULL
-            OR (candidate AND NOT github_shadow_candidate)))) AS wake
+    SELECT *, (claimed
+        OR (error IS NULL AND (next_attempt IS NULL OR next_attempt > sqlc.arg(observed_at)))) AS wake
     FROM locked
 ), updated AS (
     UPDATE subscription s SET generation = s.generation + woken.wake::int,
@@ -48,11 +43,10 @@ WITH direct AS (
             THEN 'wake' ELSE s.due_reason END,
         due_reason_at = CASE WHEN s.error IS NULL AND (s.next_attempt IS NULL OR s.next_attempt > sqlc.arg(observed_at))
             THEN sqlc.arg(observed_at) ELSE s.due_reason_at END,
-        github_shadow_candidate = CASE WHEN sqlc.arg(mode) IN ('shadow', 'targeted')
-            THEN coalesce(s.github_shadow_candidate, false) OR woken.candidate END
+        github_shadow_candidate = coalesce(s.github_shadow_candidate, false) OR woken.candidate
     FROM woken WHERE s.id = woken.id AND (woken.wake
         -- Promote an open comparison window without scheduling more work.
-        OR (sqlc.arg(mode) = 'targeted' AND woken.candidate AND woken.github_shadow_candidate IS FALSE))
+        OR (woken.candidate AND woken.github_shadow_candidate IS FALSE))
     RETURNING woken.wake, woken.next_attempt AS previous_next_attempt, woken.error AS previous_error
 )
 SELECT count(*) AS matched, count(*) FILTER (WHERE previous_error IS NULL

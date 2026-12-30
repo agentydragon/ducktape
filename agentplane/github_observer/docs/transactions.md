@@ -87,32 +87,18 @@ without a deadline goes idle with `next_attempt` set to SQL NULL.
 
 ### GitHub wake selection
 
-`github.app.wake_policy` chooses which live subscriptions a publication schedules. Workers always
+A publication schedules named subjects and followers of CI revisions qualified by the subscribed
+repository and SHA. A newly learned association wakes its own followers even when they filter out the
+triggering event. A base change also includes open PRs on that base and PRs with an unknown
+or invalidated snapshot, including a racing refresh. An installation change schedules every live
+subscription of the App. Webhooks and polled observations publish the same way. Workers always
 apply installation grants, event and action filters, creation boundaries and checkpoints.
 
-- `WAKE_MODE_APP` schedules all active followers of the App. This is the fallback for older settings.
-  Startup also makes existing followers due in transactions of at most 100 rows, preserving
-  error backoff. This lets a rollback recover a missed wake even if the source stays quiet.
-- `WAKE_MODE_SHADOW` keeps broad scheduling and records whether any change since the last complete drain
-  would have selected each subscription. An already-due, unclaimed row needs a write only to
-  start a comparison window or to record its first candidate. A committed worker page increments
-  `agentplane_github_observer_shadow_pages_total` with boolean `candidate` and `matched`
-  attributes. A nonempty page without a candidate logs the subscription ID and generation.
-  Investigate these pages before cutover. Independent repairs, startup and in-flight pages can
-  also provide work. Multiple changes can coalesce, so this comparison is per drain window and
-  cannot prove coverage for each individual webhook.
-- `WAKE_MODE_TARGETED` schedules named subjects and followers of CI revisions qualified by the subscribed
-  repository and SHA. A newly learned association wakes its own followers even when they filter out the
-  triggering event. A base change also includes open PRs on that base and PRs with an unknown
-  or invalidated snapshot, including a racing refresh. Installation changes retain broad coverage.
-  Webhooks and polled observations use the same adapter.
-
-In targeted mode, compare the current schedule with a narrower CI event prediction using
-`agentplane_github_observer_event_shadow_pages_total{candidate,matched}`. A targeted
-wake opens a comparison window. A later match can promote the prediction on an already-due
-row without changing its generation or deadline or notifying workers. The window closes on
-a complete drain. The two comparisons share the window column, so exclude mixed-version
-and mixed-mode rollouts when evaluating coverage.
+Compare the current schedule with a narrower CI event prediction using
+`agentplane_github_observer_event_shadow_pages_total{candidate,matched}`. A wake
+opens a comparison window. A later match can promote the prediction on an already-due row without changing its generation or deadline or notifying workers. The window closes on
+a complete drain. Multiple changes can coalesce, so this comparison is per drain window and
+cannot prove coverage for each individual webhook.
 
 Each successful checkpoint writes the effective CI event names alongside the existing schedule.
 An unknown selection keeps the candidate. An empty selection predicts no wake for CI.
@@ -121,15 +107,9 @@ interest stays eligible because a new revision link can expose earlier events. T
 keeps all non-CI publications and leaves action filters and grants to workers. Investigate
 `candidate="false",matched="true"` before considering a scheduling change.
 
-In both shadow and targeted modes, the publisher locks the selected rows in ID order before
-checking their claims. An unclaimed, already-due row can read the committed facts on its next
+The publisher locks the selected rows in ID order before checking their claims. An unclaimed, already-due row can read the committed facts on its next
 pass. A claimed row gets a generation bump so its older read cannot put it to sleep. A publication
 sends a work notification only if it changed a row.
-
-Roll out periodic PR repair and verify that idle PRs have deadlines before enabling targeted
-scheduling. Compare shadow pages, actual matches, database lock times and overdue work across
-representative CI bursts and branch moves. Require no unexplained nonempty pages without a
-candidate. To roll back, set `github.app.wake_policy` to `WAKE_MODE_APP` and restart the replicas for catch-up.
 
 ## Transaction and matching measurements
 
