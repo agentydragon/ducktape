@@ -363,7 +363,7 @@ func TestTheServicesOwnActionsReadAsTheRequestsCaller(t *testing.T) {
 		Provenance:      &delegationpb.Delegation_Connection{Connection: &delegationpb.ConnectionProvenance{ConnectionId: uuid.NewString(), GrantId: uuid.NewString()}},
 	}
 	_, err = s.client.QueryActionRequests(delegated(actionsCertificate, asConnection), &action_servicepb.QueryActionRequestsRequest{})
-	wantCode(t, "the service's own certificate with Connection provenance", err, codes.Unauthenticated)
+	wantCode(t, "the service's own certificate with Connection provenance", err, codes.PermissionDenied)
 	_, err = s.client.QueryActionRequests(as(t, actionsCertificate), &action_servicepb.QueryActionRequestsRequest{})
 	wantCode(t, "the service's own certificate as itself", err, codes.Unauthenticated)
 
