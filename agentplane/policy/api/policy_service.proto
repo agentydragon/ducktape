@@ -45,8 +45,18 @@ service PolicyService {
       description: "Resolve PolicySet names to their record UIDs, in request order, duplicates included. NOT_FOUND if any name is absent."
     };
   }
-  rpc CreatePolicySet(CreatePolicySetRequest) returns (CreatePolicySetResponse);
-  rpc UpdatePolicySet(UpdatePolicySetRequest) returns (UpdatePolicySetResponse);
+  rpc CreatePolicySet(CreatePolicySetRequest) returns (CreatePolicySetResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Create a PolicySet. It grants nothing until a PolicyBinding names it; to grant it to one Identity, use `policy__GrantIdentityPolicyBinding`. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+    };
+  }
+  rpc UpdatePolicySet(UpdatePolicySetRequest) returns (UpdatePolicySetResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Replace the grants of the PolicySet with this exact record UID. Every Identity bound to it gets the new grants. The Crossplane provider restores sets it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+    };
+  }
   rpc DeletePolicySet(DeletePolicySetRequest) returns (DeletePolicySetResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
@@ -313,16 +323,24 @@ message ResolvePolicySetReferencesResponse {
   repeated PolicyResourceIdentity policy_set_identities = 1;
 }
 message CreatePolicySetRequest {
-  string name = 1;
-  agentplane.policy.resource.v1.PolicySetSpec spec = 2;
-  // Optional. An identical retry returns the original live record. A name or key conflict is ALREADY_EXISTS.
-  string idempotency_key = 3;
+  string name = 1 [(buf.validate.field).string.min_len = 1, (agentplane.proto.agent_field_description) = "A DNS subdomain, unique among PolicySets."];
+  agentplane.policy.resource.v1.PolicySetSpec spec = 2 [
+    (buf.validate.field).required = true,
+    (agentplane.proto.agent_field_description) = "Each grant holds one permission. `policy__GetPolicySet` shows how existing sets write theirs."
+  ];
+  string idempotency_key = 3 [
+    (buf.validate.field).string.max_len = 200,
+    (agentplane.proto.agent_field_description) = "An identical retry returns the original live record. A name or key conflict is ALREADY_EXISTS."
+  ];
 }
 message CreatePolicySetResponse { PolicySet policy_set = 1; }
 message UpdatePolicySetRequest {
-  string name = 1;
-  string record_uid = 2;
-  agentplane.policy.resource.v1.PolicySetSpec spec = 3;
+  string name = 1 [(agentplane.proto.agent_field_description) = "Optional check: ABORTED unless the set with record_uid has this name."];
+  string record_uid = 2 [(buf.validate.field).string.uuid = true];
+  agentplane.policy.resource.v1.PolicySetSpec spec = 3 [
+    (buf.validate.field).required = true,
+    (agentplane.proto.agent_field_description) = "The whole new spec: its grants replace every current one."
+  ];
 }
 message UpdatePolicySetResponse { PolicySet policy_set = 1; }
 message DeletePolicySetRequest {

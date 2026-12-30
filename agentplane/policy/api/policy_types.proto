@@ -1,6 +1,8 @@
 syntax = "proto3";
 package agentplane.policy.resource.v1;
 option go_package = "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1;resourcev1";
+import "agentplane/proto/action.proto";
+import "buf/validate/validate.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -46,6 +48,7 @@ message ActionPolicy {
   reserved "type", "schema", "owner", "repository", "entities", "actions_v2", "caller_identity";
 
   oneof evaluator {
+    option (buf.validate.oneof).required = true;
     ExactMatch exact_actions = 8;
     google.protobuf.Struct argument_schema = 9;
     GitHubRepository github_repository = 10;
@@ -79,7 +82,10 @@ message EntityServices {
 message PolicySetSpec {
   reserved 1;
   reserved "rules";
-  repeated Grant grants = 2;
+  repeated Grant grants = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 256
+  }];
 }
 
 message MissingRole {
@@ -155,9 +161,8 @@ message GitHubPullRequestRule {
   GitHubPRCreate create = 2;
   reserved 3, 4;
   reserved "edit", "close";
-  // Own means the PR author must be the credential principal.
-  bool edit_own = 5;
-  bool close_own = 6;
+  bool edit_own = 5 [(agentplane.proto.agent_field_description) = "Edit pull requests the credential principal authored."];
+  bool close_own = 6 [(agentplane.proto.agent_field_description) = "Close pull requests the credential principal authored."];
 }
 
 message GitHubPRCreate {
@@ -171,9 +176,7 @@ message GitHubStackRule {
   bool append = 3;
   reserved 5;
   reserved "member_pull_requests";
-  // Every member touched by a write must be authored by the credential
-  // principal and match one of these head refs.
-  repeated string member_head_refs = 7;
+  repeated string member_head_refs = 7 [(agentplane.proto.agent_field_description) = "Every member a write touches must be authored by the credential principal and match one of these head refs."];
 }
 
 message PostgresRule {
@@ -184,13 +187,10 @@ message PostgresRule {
   bool cluster_internal = 5;
 }
 
-// Exactly one of uid or self.
 message SessionIdentity {
   string name = 1;
   string uid = 2;
-  // Self names the binding's subject, resolved for each lookup. It takes only create,
-  // since an Identity already reads, controls and messages its own Sessions.
-  bool self = 3;
+  bool self = 3 [(agentplane.proto.agent_field_description) = "The binding's subject, resolved for each lookup. It takes only OPERATION_CREATE, since an Identity already reads, controls and messages its own Sessions."];
 }
 
 // Each entry occupies exactly one position for grant provenance and diagnostics.
@@ -198,6 +198,7 @@ message Grant {
   reserved 3;
   reserved "send_message";
   oneof permission {
+    option (buf.validate.oneof).required = true;
     HttpAccess http = 1;
     ActionPolicy auto_approve = 2;
     SessionAccess session = 4;
@@ -212,11 +213,8 @@ message Grant {
 
 message ReadStoragePoolInventory {}
 
-// LlmRouteAccess lets its holder call these LLM routes through LLM ingress.
 message LlmRouteAccess {
-  // Exact route IDs, as LiteLLM names them, such as basalt/oai-chat/<model>. Two providers serving one
-  // language model are two routes.
-  repeated string names = 1;
+  repeated string names = 1 [(agentplane.proto.agent_field_description) = "The LLM ingress routes its holder may call: exact route IDs, as LiteLLM names them, such as basalt/oai-chat/<model>. Two providers serving one language model are two routes."];
 }
 
 message HttpAccess {
@@ -252,11 +250,9 @@ message SessionAccess {
     OPERATION_SEND_INBOX_MESSAGE = 4;
   }
   repeated Operation operations = 1;
-  SessionIdentity target_identity = 2;
+  SessionIdentity target_identity = 2 [(agentplane.proto.agent_field_description) = "Exactly one of uid or self."];
 }
 
-// Every operation applies to every listed selector. Constraints within
-// a selector are conjunctive. OPERATION_BIND_SESSION requires a bound identity.
 message EnvironmentAccess {
   enum Operation {
     OPERATION_UNSPECIFIED = 0;
@@ -265,5 +261,5 @@ message EnvironmentAccess {
     OPERATION_BIND_SESSION = 3;
   }
   repeated Operation operations = 1;
-  repeated EnvironmentSelector environments = 2;
+  repeated EnvironmentSelector environments = 2 [(agentplane.proto.agent_field_description) = "Every operation applies to every listed selector. Constraints within a selector are conjunctive. OPERATION_BIND_SESSION requires a bound_identity."];
 }
