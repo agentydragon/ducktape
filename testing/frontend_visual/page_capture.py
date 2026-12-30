@@ -12,12 +12,9 @@ primitives with deterministic page lifecycles and visual-review publication.
 from __future__ import annotations
 
 import asyncio
-import re
-from collections.abc import Callable, Mapping
 from contextlib import AsyncExitStack
-from types import MappingProxyType
 
-from playwright.async_api import Error as PlaywrightError, Page, Request, Route
+from playwright.async_api import Error as PlaywrightError, Page
 
 # The bound every wait in a visual test takes: navigations, the mount wait, a scenario's own
 # condition. Measured across a 49-target parallel uncached run: the
@@ -32,7 +29,7 @@ async def wait_for_stable(page: Page, *, timeout_ms: int = WAIT_TIMEOUT_MS) -> N
     """Wait for fonts, image decoding and a painted frame within one deadline.
 
     This is render readiness, not application readiness or animation convergence.
-    Paused harness animations deliberately never finish. Tests still wait for the
+    Paused animations deliberately never finish. Tests still wait for the
     state they intend to photograph before calling this helper.
     """
     stage = "fonts"
@@ -99,44 +96,3 @@ class PageErrors:
     def assert_none(self, *, context: str) -> None:
         if self._errors:
             raise AssertionError(f"{context}: uncaught page errors:\n  " + "\n  ".join(self._errors))
-
-
-class RequestFence:
-    """Abort and record every request the page makes that `allow` does not accept.
-
-    For a page whose content is entirely local (`file://` assets, stubbed fetch), any escaping request
-    is a hole in its hermeticity. In the test sandbox such a request can only fail, and its failure
-    racing the capture is exactly how a transient error state gets published as a plausible-looking
-    baseline: so the fence aborts it at once and the caller fails the scene by asserting on it before
-    capturing. Install it before navigating.
-
-    A request under a key of `served_documents` (a URL prefix) is answered with that HTML: neither
-    allowed nor an escape. It stands in for an origin that does not exist, such as the framed app of a
-    shell that embeds one.
-    """
-
-    def __init__(
-        self, allow: Callable[[Request], bool], *, served_documents: Mapping[str, str] = MappingProxyType({})
-    ) -> None:
-        self._allow = allow
-        self._served_documents = served_documents
-        self._escaped: list[str] = []
-
-    async def install(self, page: Page) -> None:
-        await page.route(re.compile(r".*"), self._handle)
-
-    async def _handle(self, route: Route) -> None:
-        request = route.request
-        for prefix, html in self._served_documents.items():
-            if request.url.startswith(prefix):
-                await route.fulfill(status=200, content_type="text/html; charset=utf-8", body=html)
-                return
-        if self._allow(request):
-            await route.continue_()
-            return
-        self._escaped.append(f"{request.resource_type} {request.url}")
-        await route.abort()
-
-    def assert_none_escaped(self, *, context: str) -> None:
-        if self._escaped:
-            raise AssertionError(f"{context}: requests escaped the harness:\n    " + "\n    ".join(self._escaped))

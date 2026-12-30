@@ -1,11 +1,8 @@
-import textwrap
-from pathlib import Path
-
 import pytest
 import pytest_bazel
 from playwright.async_api import Page
 
-from testing.frontend_visual.page_capture import PageErrors, RequestFence, wait_for_stable
+from testing.frontend_visual.page_capture import PageErrors, wait_for_stable
 
 # gazelle:include_dep //util:playwright
 
@@ -21,46 +18,6 @@ async def test_page_errors_name_what_the_page_threw(page: Page) -> None:
 
     with pytest.raises(AssertionError, match=r"scene foo: uncaught page errors:\n\s+Error: boom from the scene"):
         errors.assert_none(context="scene foo")
-
-
-async def test_request_fence_answers_a_served_prefix_and_does_not_count_it_as_an_escape(page: Page) -> None:
-    fence = RequestFence(lambda _: False, served_documents={"https://served.test/app/": "<p id='served'>answered</p>"})
-    await fence.install(page)
-    await page.set_content(
-        "<iframe id='framed' src='https://served.test/app/page'></iframe><img src='https://elsewhere.test/x.png'>"
-    )
-
-    served = page.frame_locator("#framed").locator("#served")
-    await served.wait_for(state="attached")
-    assert await served.text_content() == "answered"
-    # Only what the prefix does not cover leaves the page.
-    with pytest.raises(AssertionError) as escaped:
-        fence.assert_none_escaped(context="scene foo")
-    assert str(escaped.value) == "scene foo: requests escaped the harness:\n    image https://elsewhere.test/x.png"
-
-
-async def test_request_fence_aborts_what_it_does_not_allow_and_names_it(page: Page, tmp_path: Path) -> None:
-    fence = RequestFence(lambda request: request.url.startswith("file://"))
-    await fence.install(page)
-    fence.assert_none_escaped(context="scene foo")
-    (tmp_path / "local.js").write_text("window.localLoaded = true;")
-    (tmp_path / "index.html").write_text(
-        textwrap.dedent(
-            """\
-            <script src="local.js"></script>
-            <script src="http://fenced.test/remote.js"></script>
-            <img src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=">
-            """
-        )
-    )
-
-    await page.goto((tmp_path / "index.html").as_uri(), wait_until="load")
-
-    assert await page.evaluate("window.localLoaded") is True
-    with pytest.raises(AssertionError) as escaped:
-        fence.assert_none_escaped(context="scene foo")
-    # The allowed and the in-page requests are not holes; the one that left the page is.
-    assert str(escaped.value) == "scene foo: requests escaped the harness:\n    script http://fenced.test/remote.js"
 
 
 async def test_stable_does_not_wait_on_an_image_that_cannot_decode(page: Page) -> None:

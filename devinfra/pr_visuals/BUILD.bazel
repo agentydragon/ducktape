@@ -2,9 +2,6 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
 load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
-load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
-
-# gazelle:exclude test_gallery_visual.py
 
 py_library(
     name = "check_run",
@@ -193,31 +190,24 @@ py_test(
     ],
 )
 
-filegroup(
-    name = "gallery_visual_harness",
-    testonly = True,
-    srcs = ["gallery_harness/gallery_harness.js"],
-)
-
-py_visual_test(
+py_test(
     name = "test_gallery_visual",
     size = "medium",
-    assets = ["gallery_harness/index.html"],
-    harness = ":gallery_visual_harness",
-    test_deps = [
+    srcs = ["test_gallery_visual.py"],
+    tags = ["visual"],
+    deps = [
+        ":bundle",
+        ":collected",
         ":metadata",
-        ":publisher",
+        "//:conftest",
+        "//devinfra/testing:output_writer",
         "//testing/frontend_visual:capture",
-        "//testing/frontend_visual:viewports",
+        "//testing/frontend_visual:context",
         "//util:playwright",
         "@pypi//pillow",
         "@pypi//playwright",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
-    test_module = "devinfra.pr_visuals.test_gallery_visual",
-    test_srcs = ["test_gallery_visual.py"],
-    title = "PR visual gallery",
 )
 
 py_library(

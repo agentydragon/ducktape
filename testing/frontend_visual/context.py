@@ -102,7 +102,6 @@ async def deterministic_browser_context(
 def disable_animations_script() -> str:
     """Init script putting `DISABLE_ANIMATIONS_CSS` in effect before the page's own elements mount.
 
-    For a page served by a real server, which cannot inline the stylesheet the way the inline harness does.
     An adopted stylesheet rather than a `<style>` element, because the document has no `<head>` yet.
     """
     return (

@@ -151,12 +151,9 @@ py_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
-        ":context",
         ":page_capture",
-        ":viewports",
         "//devinfra/testing:output_writer",
         "@pypi//playwright",
-        "@pypi//pydantic",
         "@rules_python//python/runfiles",
     ],
 )
@@ -176,12 +173,8 @@ py_library(
     srcs = ["fixtures.py"],
     visibility = ["//visibility:public"],
     deps = [
-        ":capture",
         ":page_capture",
-        ":viewports",
-        "//devinfra/testing:output_writer",
         "@pypi//playwright",
-        "@pypi//pytest",
         "@pypi//pytest_asyncio",
     ],
 )
@@ -194,15 +187,15 @@ py_test(
     ],
     deps = [
         ":capture",
-        ":viewports",
+        ":context",
         "//:conftest",
         "//devinfra/testing:output_records",
         "//devinfra/testing:output_writer",
-        "//testing/frontend_visual:fixtures",
         "//util:playwright",
         "@pypi//pillow",
         "@pypi//playwright",
         "@pypi//pytest",
+        "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
