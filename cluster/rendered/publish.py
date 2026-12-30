@@ -24,8 +24,8 @@ from tenacity import Retrying, retry_if_exception_type, stop_after_attempt
 
 from cluster.cdk8s.manifest_roots import FLUX_SOURCE_ROOTS
 from cluster.rendered.pins import MARKER, apply_pins, read_pins
+from cluster.rendered.trailer import SOURCE_TRAILER
 
-SOURCE_TRAILER = "Rendered-From"
 PULL_REQUEST_BRANCH_PREFIX = "rendered-pr/"
 COMMENT_MARKER = "<!-- rendered-manifests -->"
 # GitHub rejects a comment over 65,536 characters; the summary and file table take the rest.

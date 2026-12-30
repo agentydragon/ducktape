@@ -486,6 +486,108 @@ spec:
     app.kubernetes.io/name: github-graphql-rate-exporter
     github_account: agentydragon-agent
 ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    description: Exports how far the rendered branch is behind the branch CI renders it from.
+  labels:
+    app.kubernetes.io/name: rendered-branch-lag-exporter
+  name: rendered-branch-lag-exporter
+  namespace: monitoring
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rendered-branch-lag-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rendered-branch-lag-exporter
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: GITHUB_REPOSITORY
+              value: agentydragon/ducktape
+            - name: SOURCE_BRANCH
+              value: devel
+            - name: RENDERED_BRANCH
+              value: rendered
+            - name: GITHUB_TOKEN_FILE
+              value: /var/run/secrets/github/token
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/rendered-branch-lag-exporter:unset
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          name: exporter
+          ports:
+            - containerPort: 9173
+              name: http
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 30
+          resources:
+            limits:
+              cpu: 100m
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /var/run/secrets/github
+              name: github-token
+              readOnly: true
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
+      securityContext:
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        runAsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 10
+      volumes:
+        - name: github-token
+          secret:
+            defaultMode: 288
+            items:
+              - key: token
+                path: token
+            secretName: github-exporter-agentydragon-agent-token
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: rendered-branch-lag-exporter
+  name: rendered-branch-lag-exporter
+  namespace: monitoring
+spec:
+  ports:
+    - name: http
+      port: 9173
+      protocol: TCP
+      targetPort: 9173
+  selector:
+    app.kubernetes.io/name: rendered-branch-lag-exporter
+---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
@@ -521,6 +623,21 @@ spec:
     matchLabels:
       app.kubernetes.io/component: quota
       app.kubernetes.io/name: github-graphql-rate-exporter
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: rendered-branch-lag-exporter
+  namespace: monitoring
+spec:
+  endpoints:
+    - path: /metrics
+      port: http
+      scheme: http
+      scrapeTimeout: 15s
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rendered-branch-lag-exporter
 ---
 apiVersion: grafana.integreatly.org/v1beta1
 kind: GrafanaDashboard

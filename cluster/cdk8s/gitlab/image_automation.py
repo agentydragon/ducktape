@@ -88,6 +88,7 @@ GITLAB_IMAGES = (
     "props-backend",
     "props-llm-proxy",
     "props-registry-proxy",
+    "rendered-branch-lag-exporter",
     "roaming-node-controller",
     "rtl-tcp",
     "ssh-mcp",

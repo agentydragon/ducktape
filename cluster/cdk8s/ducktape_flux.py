@@ -31,7 +31,8 @@ from cluster.cdk8s.plaid_mcp import finance_config
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/flux/ducktape-flux"
 # This repository and the branch Flux deploys, for every GitRepository that checks it out.
-REPOSITORY_URL = "https://github.com/agentydragon/ducktape.git"
+REPOSITORY = "agentydragon/ducktape"
+REPOSITORY_URL = f"https://github.com/{REPOSITORY}.git"
 BRANCH = "devel"
 # The branch CI renders BRANCH to (cluster/rendered/README.md). Image automation writes its pins there.
 RENDERED_BRANCH = "rendered"

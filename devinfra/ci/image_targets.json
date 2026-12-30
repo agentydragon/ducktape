@@ -104,6 +104,11 @@
       "test": "//cluster/exporters/github_graphql_rate_limit/...",
       "registries": ["gitlab"]
     },
+    "rendered-branch-lag-exporter": {
+      "target": "//cluster/exporters/rendered_branch_lag:image",
+      "test": "//cluster/exporters/rendered_branch_lag/...",
+      "registries": ["gitlab"]
+    },
     "att-gateway-exporter": {
       "target": "//att_gateway:image",
       "test": "//att_gateway/...",

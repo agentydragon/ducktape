@@ -1,9 +1,10 @@
-"""GitHub API rate-limit exporters for the human and agent accounts: the upstream REST
-exporter and our GraphQL one, their Services, ServiceMonitors, token ExternalSecrets and
-the Grafana dashboard (`github_api_quotas.py` beside this module).
+"""Exporters that read GitHub's API: rate-limit exporters for the human and agent accounts
+(the upstream REST exporter and our GraphQL one) and the rendered-branch lag exporter, with
+their Services, ServiceMonitors, token ExternalSecrets and the quota Grafana dashboard
+(`github_api_quotas.py` beside this module).
 
-The GraphQL exporter's image tag is a placeholder; the hand-written `PINS_DIR` Component,
-which the kustomization includes across the roots, sets it via Flux's image-automation marker.
+Our own exporters' image tags are placeholders; the hand-written `PINS_DIR` Component,
+which the kustomization includes across the roots, sets them via Flux's image-automation markers.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from prometheus_operator_crds.com.coreos.monitoring import (
 )
 from python.runfiles import Runfiles
 
-from cluster.cdk8s import external_creds
+from cluster.cdk8s import ducktape_flux, external_creds
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
@@ -43,8 +44,14 @@ _REST = "github-exporter"
 _GRAPHQL = "github-graphql-rate-exporter"
 _REST_HTTP = Port(name="http", number=9171)
 _GRAPHQL_HTTP = Port(name="http", number=9172)
-# The tag is a placeholder: `PINS_DIR` sets the real one.
+_RENDERED_LAG = "rendered-branch-lag-exporter"
+_RENDERED_LAG_HTTP = Port(name="http", number=9173)
+# Reads a public repository, so any account's token serves; the agent account's keeps the
+# calls off the human account's quota.
+_RENDERED_LAG_ACCOUNT = "agentydragon-agent"
+# The tags are placeholders: `PINS_DIR` sets the real ones.
 _GRAPHQL_IMAGE = f"{image_automation.GITLAB_REGISTRY}/{_GRAPHQL}:unset"
+_RENDERED_LAG_IMAGE = f"{image_automation.GITLAB_REGISTRY}/{_RENDERED_LAG}:unset"
 _TOKEN_DIR = "/var/run/secrets/github"
 
 
@@ -55,6 +62,13 @@ def _token_secret(account: str) -> str:
 def _app_labels(app: str) -> dict[str, str]:
     """Every account's exporter of `app`: its ServiceMonitor selects these."""
     return {"app.kubernetes.io/name": app, "app.kubernetes.io/component": "quota"}
+
+
+_RENDERED_LAG_SERVICE = ServiceRef(
+    name=_RENDERED_LAG,
+    port=_RENDERED_LAG_HTTP,
+    pods=Pods(namespace=_NAMESPACE, labels=(("app.kubernetes.io/name", _RENDERED_LAG),)),
+)
 
 
 def _service(app: str, port: Port, account: str) -> ServiceRef:
@@ -163,33 +177,33 @@ def _rest_exporter(chart: Chart, service: ServiceRef, account: str) -> None:
     )
 
 
-def _graphql_exporter(chart: Chart, service: ServiceRef, account: str) -> None:
+def _own_exporter(
+    chart: Chart, service: ServiceRef, *, account: str, description: str, image: str, env: list[k8s.EnvVar]
+) -> None:
+    """One of our Python exporters, reading `account`'s token."""
     # /healthz answers locally; probing /metrics would call GitHub on every probe.
     healthz = k8s.HttpGetAction(path="/healthz", port=k8s.IntOrString.from_string(service.port.name))
     _deployment(
         chart,
         service,
         account=account,
-        description=f"GitHub GraphQL rate-limit exporter for the {account} account.",
-        # The upstream exporter beside this one pulls from Docker Hub; this image comes
-        # from the private GitLab registry and needs the pull secret.
+        description=description,
+        # The upstream exporter beside these pulls from Docker Hub; these images come
+        # from the private GitLab registry and need the pull secret.
         image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
         container=k8s.Container(
             name="exporter",
-            image=_GRAPHQL_IMAGE,
+            image=image,
             image_pull_policy="IfNotPresent",
             security_context=k8s.SecurityContext(
                 allow_privilege_escalation=False,
-                # No readOnlyRootFilesystem, unlike the exporter beside this one: the
+                # No readOnlyRootFilesystem, unlike the upstream exporter: the
                 # aspect_rules_py launcher materialises its venv at startup inside the
                 # image's own runfiles directory, so the root filesystem has to be
                 # writable or the container exits before serving anything.
                 capabilities=k8s.Capabilities(drop=["ALL"]),
             ),
-            env=[
-                k8s.EnvVar(name="GITHUB_ACCOUNT", value=account),
-                k8s.EnvVar(name="GITHUB_TOKEN_FILE", value=f"{_TOKEN_DIR}/token"),
-            ],
+            env=[*env, k8s.EnvVar(name="GITHUB_TOKEN_FILE", value=f"{_TOKEN_DIR}/token")],
             ports=[service.k8s_container_port()],
             volume_mounts=[k8s.VolumeMount(name="github-token", mount_path=_TOKEN_DIR, read_only=True)],
             liveness_probe=k8s.Probe(http_get=healthz, initial_delay_seconds=10, period_seconds=30),
@@ -208,14 +222,12 @@ def _kube_service(chart: Chart, service: ServiceRef) -> None:
     )
 
 
-def _service_monitor(chart: Chart, app: str, endpoint: ServiceMonitorSpecEndpoints) -> None:
+def _service_monitor(chart: Chart, app: str, labels: dict[str, str], endpoint: ServiceMonitorSpecEndpoints) -> None:
     ServiceMonitor(
         chart,
         f"{app}-monitor",
         metadata=ApiObjectMetadata(name=app, namespace=_NAMESPACE),
-        spec=ServiceMonitorSpec(
-            selector=ServiceMonitorSpecSelector(match_labels=_app_labels(app)), endpoints=[endpoint]
-        ),
+        spec=ServiceMonitorSpec(selector=ServiceMonitorSpecSelector(match_labels=labels), endpoints=[endpoint]),
     )
 
 
@@ -246,11 +258,32 @@ def chart(app: App) -> Chart:
     # moment the quota runs out.
     for account in _ACCOUNTS:
         graphql = _service(_GRAPHQL, _GRAPHQL_HTTP, account)
-        _graphql_exporter(chart, graphql, account)
+        _own_exporter(
+            chart,
+            graphql,
+            account=account,
+            description=f"GitHub GraphQL rate-limit exporter for the {account} account.",
+            image=_GRAPHQL_IMAGE,
+            env=[k8s.EnvVar(name="GITHUB_ACCOUNT", value=account)],
+        )
         _kube_service(chart, graphql)
+    _own_exporter(
+        chart,
+        _RENDERED_LAG_SERVICE,
+        account=_RENDERED_LAG_ACCOUNT,
+        description="Exports how far the rendered branch is behind the branch CI renders it from.",
+        image=_RENDERED_LAG_IMAGE,
+        env=[
+            k8s.EnvVar(name="GITHUB_REPOSITORY", value=ducktape_flux.REPOSITORY),
+            k8s.EnvVar(name="SOURCE_BRANCH", value=ducktape_flux.BRANCH),
+            k8s.EnvVar(name="RENDERED_BRANCH", value=ducktape_flux.RENDERED_BRANCH),
+        ],
+    )
+    _kube_service(chart, _RENDERED_LAG_SERVICE)
     _service_monitor(
         chart,
         _REST,
+        _app_labels(_REST),
         ServiceMonitorSpecEndpoints(
             port=_REST_HTTP.name,
             path="/metrics",
@@ -263,16 +296,18 @@ def chart(app: App) -> Chart:
             ],
         ),
     )
-    _service_monitor(
-        chart,
-        _GRAPHQL,
-        ServiceMonitorSpecEndpoints(
-            port=_GRAPHQL_HTTP.name,
-            path="/metrics",
-            scheme=ServiceMonitorSpecEndpointsScheme.HTTP,
-            scrape_timeout="15s",
-        ),
-    )
+    for app_name, labels, port in (
+        (_GRAPHQL, _app_labels(_GRAPHQL), _GRAPHQL_HTTP),
+        (_RENDERED_LAG, _RENDERED_LAG_SERVICE.labels, _RENDERED_LAG_HTTP),
+    ):
+        _service_monitor(
+            chart,
+            app_name,
+            labels,
+            ServiceMonitorSpecEndpoints(
+                port=port.name, path="/metrics", scheme=ServiceMonitorSpecEndpointsScheme.HTTP, scrape_timeout="15s"
+            ),
+        )
     grafana_instance.dashboard(
         chart,
         "github-exporter",

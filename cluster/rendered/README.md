@@ -85,6 +85,16 @@ a difference fails the job after publishing; on a pull request it is also report
 comment. A difference means either stale committed manifests, which
 `//cluster/cdk8s:test_generate_manifests` reports too, or a defect in this pipeline.
 
+## Lag
+
+`rendered-branch-lag-exporter` in `monitoring` (`cluster/exporters/rendered_branch_lag`)
+exports `rendered_branch_lag_seconds`: the age of the oldest `devel` commit that no render
+records, 0 when `rendered` is caught up. It grows whatever stopped the render: a failed or
+hung workflow, a publisher refusing a hand edit, or Actions not running.
+
+During the trial the metric also counts `all-images`' commits on `devel`. Those skip CI,
+so each stays unrendered until the next ordinary push.
+
 ## Not done yet
 
 - Flux deploys from `devel`. Pins are written twice during the trial: `all-images` writes
@@ -92,6 +102,8 @@ comment. A difference means either stale committed manifests, which
   two branches' pins under `cluster/k8s` should agree once both automations have run.
   The cutover removes `all-images` and points the `flux-system` and `ducktape-flux`
   sources at `rendered`; `devel`'s pins are then seeds only.
+- No alert on `rendered_branch_lag_seconds`. It can only come with the cutover, which ends
+  the skip-CI commits on `devel` that the metric counts (§ Lag).
 - Drop `--verify-committed` when the committed manifests go. A check that the tree holds
   every hand-written file must replace it.
 - Pull requests and pushes still render on their own runner, not in `bazel-ci`.
