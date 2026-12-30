@@ -7,6 +7,7 @@ import { type MailboxSubscription } from "../../controlplane/session_dispatcher/
 import { type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
 import { useOperatorThreadStates } from "../threads/operator_thread_states";
+import { Placeholder } from "../ui/placeholder";
 import { sessionPath } from "../references/paths";
 import { IconArrowLeft, IconArrowRight, IconMessages, SessionIcon } from "../ui/icons";
 import { attachedID, attachments, currentAttachment, deliveryStopped, pendingThread, threadPath } from "./attachments";
@@ -41,9 +42,19 @@ export function useThreadAttachment(session: string): ThreadAttachment | undefin
   return attachment;
 }
 
-export function BackToThread({ id, agentName }: { id: string; agentName?: string }): JSX.Element {
-  const { rows } = useOperatorThreadStates();
-  const title = rows?.get(id)?.title || agentName || "Thread";
+export function BackToThread({ id }: { id: string }): JSX.Element {
+  const { rows, status } = useOperatorThreadStates();
+  const title =
+    rows === null ? (
+      <Placeholder
+        shape="word"
+        width="12ch"
+        waitingFor={status?.name ?? "Operator thread state"}
+        since={status?.connection.since ?? null}
+      />
+    ) : (
+      rows.get(id)?.title || id
+    );
   return (
     <Anchor
       size="sm"

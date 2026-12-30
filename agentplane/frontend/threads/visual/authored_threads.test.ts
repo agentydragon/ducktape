@@ -295,7 +295,7 @@ visual("test_authored_direct_thread_inspect", desktop, async (page, capture) => 
 visual("test_authored_inspector", desktop, async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
   await mount(page, "/sessions/" + IDLE_SESSION);
-  await expect(page.getByRole("link", { name: "Back to Thread" })).toHaveText("public-coder");
+  await expect(page.getByRole("link", { name: "Back to Thread" })).toHaveText("demo");
   const direct = page.getByRole("checkbox", { name: "Send directly to Session" });
   const editor = page.getByRole("textbox", { name: "Message" });
   await expect(direct).toBeVisible();
