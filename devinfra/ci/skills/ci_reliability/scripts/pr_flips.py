@@ -57,17 +57,26 @@ def main() -> None:
         reviews = dict(zip(commits, pool.map(review, commits.values()), strict=True))
     flips = defaultdict(list)
     seen: Counter[tuple[str, str, str | None]] = Counter()
+    compared = set()
     for pull, bundle in reviews.items():
         for test in bundle["tests"] if bundle else ():
-            shots = [asset for asset in test["assets"] if asset["role"] == "screenshot"]
+            # New screenshots, and targets whose baseline used another Bazel configuration, have nothing to compare with.
+            shots = [
+                asset
+                for asset in test["assets"]
+                if asset["role"] == "screenshot" and asset.get("classification") in ("unchanged", "modified")
+            ]
+            if shots:
+                compared.add(pull)
             changed = [asset for asset in shots if asset["classification"] == "modified"]
             seen.update((test["target_label"], asset["case_id"], asset.get("checkpoint")) for asset in shots)
             if len(changed) <= args.lone:
                 for asset in changed:
                     flips[test["target_label"], asset["case_id"], asset.get("checkpoint")].append((pull, asset))
 
-    missing = sum(bundle is None for bundle in reviews.values())
-    print(f"{len(reviews)} PR reviews, {missing} without a published bundle, {len(flips)} lone changed screenshots")
+    print(
+        f"{len(reviews)} PR reviews, {len(compared)} with compared screenshots, {len(flips)} lone changed screenshots"
+    )
     for key, changes in sorted(flips.items(), key=lambda item: -len(item[1]))[: args.top]:
         pull, asset = changes[-1]
         target, case, checkpoint = key

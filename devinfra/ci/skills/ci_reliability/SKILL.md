@@ -1,6 +1,6 @@
 ---
 name: ci_reliability
-description: Quantify CI flakiness and recurring failures, trace their mechanisms through test internals, fixtures and infrastructure, and test coverage-preserving repairs. Publish evidence-backed reliability reports; use ci_latency for feedback-time analysis.
+description: Quantify CI flakiness and recurring failures, including screenshots that change when nothing relevant did (noisy PR visual diffs), trace their mechanisms through test internals, fixtures and infrastructure, and test coverage-preserving repairs. Publish evidence-backed reliability reports; use ci_latency for feedback-time analysis.
 ---
 
 # CI reliability and flakiness
@@ -9,6 +9,11 @@ Produce a recent reliability diagnosis with failure frequencies, explicit
 denominators, concrete culprits, and prioritized fixes. A red build is not by itself
 a flaky test. Distinguish observed intermittent outcomes, sustained regressions,
 infrastructure failures, and source patterns that are only hypotheses.
+
+A screenshot that differs between passing runs is a flake too. Follow
+[visual flakes](references/visual.md) for its leads, causes and proof. Rank both
+kinds in one list by the PRs they disrupted. Don't add up their headline metrics:
+a false red blocks a merge, a false diff costs review time.
 
 Test implementations and architecture are in scope: synchronization, fixtures,
 setup/teardown, shared resources, target structure, parallelism, execution placement
@@ -324,6 +329,18 @@ or rerunning workflows. When fixes are requested, use independently reviewable P
 and define the evidence needed to measure their effect. Do not claim scheduled
 monitoring unless a schedule was actually configured.
 
+## Tag the PRs
+
+Send one PR per cause or closely related group. Tag every fix and report PR in both
+places, because squash merges copy the PR description and not the commit messages:
+
+- **Commits:** trailer `Goal: #ci-reliability`.
+- **PR:** `#ci-reliability` on its own line in the description, and the label
+  `ci-reliability`. Create the label if it is missing.
+
+`git log --grep='#ci-reliability'` then finds the merged work. Visual fixes from
+December 2026 carry `#visual-stability` instead.
+
 ## Publish the reliability snapshot
 
 Apply the shared [reporting and publication contract](references/reporting.md)
@@ -339,6 +356,9 @@ python3 "$SKILL_DIR/scripts/publish.py" --kind reliability --source "$DEVEL_SHA"
   --window-start "$SINCE" --window-end "$UNTIL" \
   --report "$REPORT" --evidence "$EVIDENCE" --out "$HISTORY"
 ```
+
+Visual flakes were last reported in `visual-reliability/`. Read it until
+`reliability/` has a visual section.
 
 This skill owns `reliability/` and keeps the remaining unknowns and the next
 useful observation in its report.

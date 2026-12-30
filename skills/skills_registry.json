@@ -160,10 +160,6 @@
     {
       "name": "ci_reliability",
       "target": "//devinfra/ci/skills/ci_reliability:ci_reliability_skill"
-    },
-    {
-      "name": "visual_stability",
-      "target": "//devinfra/pr_visuals/visual_stability:visual_stability_skill"
     }
   ]
 }
