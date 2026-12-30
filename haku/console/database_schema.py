@@ -524,10 +524,3 @@ UNMAPPED_COLUMNS_PENDING_DROP: set[tuple[str, str]] = {
     ("agents", "auto_approval_policy"),
     ("enrollment_interactions", "auto_approval_policy"),
 }
-
-# Retired tables, and the enum only they use, that exist in the database and in no ORM class. The
-# owner approved deleting their rows.
-# CLEANUP(added 2026-12-30): Drop them in a migration, and delete these sets, once every haku-console
-#   Pod runs an image built with this change. Older images refuse to start without the tables.
-UNMAPPED_TABLES_PENDING_DROP: set[str] = {"kubernetes_grants", "mcp_tool_call_principals", "mcp_tool_calls"}
-UNMAPPED_ENUMS_PENDING_DROP: set[str] = {"tool_call_status"}
