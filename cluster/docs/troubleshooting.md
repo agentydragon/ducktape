@@ -419,8 +419,8 @@ kubectl -n flux-system get kustomization flux-system -o jsonpath='{.status.condi
 
 A `kustomize build failed: ... no such file or directory` message there means a
 resource in `cluster/k8s/flux/kustomization.yaml` or a generated Kustomization's
-`spec.path` points at a path that doesn't exist in the tracked tree. Fix that path
-(or recommit the missing directory), then all the queued-up downstream changes apply
+`spec.path` points at a path that doesn't exist on the `rendered` branch. Fix the
+generator that writes it, then all the queued-up downstream changes apply
 at once.
 
 The Bazel test `//cluster/validation:test_cluster_integration` catches dangling

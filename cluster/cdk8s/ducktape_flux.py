@@ -37,7 +37,7 @@ REPOSITORY_URL = f"https://github.com/{REPOSITORY}.git"
 BRANCH = "devel"
 # The branch CI renders BRANCH to (cluster/rendered/README.md) and Flux deploys. Image automation
 # writes its pins there. The hand-written bootstrap source names it too
-# (cluster/k8s/flux/flux-system/gotk-sync.yaml).
+# (cluster/cdk8s/flux_bootstrap/gotk-sync.yaml).
 RENDERED_BRANCH = "rendered"
 _FINANCE_READER_SECRET = "finance-agent-flux"
 _FINANCE_SOURCE = "finance-agent"
@@ -119,7 +119,7 @@ def chart(app: App) -> Chart:
         metadata=ApiObjectMetadata(name=DUCKTAPE_SOURCE.name, namespace=DUCKTAPE_SOURCE.namespace),
         # The `github` Receiver (cluster/generated/flux-webhook) reconciles this source within seconds of
         # every push, so polling is only the net for a lost delivery. flux-system's source carries the
-        # same interval (cluster/k8s/flux/flux-system/gotk-sync.yaml); keep the two in step.
+        # same interval (cluster/cdk8s/flux_bootstrap/gotk-sync.yaml); keep the two in step.
         spec=GitRepositorySpec(interval="30m", ref=GitRepositorySpecRef(branch=RENDERED_BRANCH), url=REPOSITORY_URL),
     )
     # Only the two public control-plane CRDs in this namespace. In particular no access to

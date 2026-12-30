@@ -2,7 +2,6 @@
 # gazelle:exclude specimens
 
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//cluster/rendered:defs.bzl", "flux_source_files")
 load("//devinfra/deps:check.bzl", "assert_no_deps")
 load("//devinfra/python:defs.bzl", "py_library")
 load("//props:py_test.bzl", "py_test")
@@ -85,5 +84,3 @@ assert_no_deps(
         "//props/cli:cli",
     ],
 )
-
-flux_source_files(include = ["deploy/**"])

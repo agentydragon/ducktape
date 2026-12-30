@@ -7,16 +7,14 @@ render is published, about three minutes after the push.
 `.github/workflows/render-manifests.yml` runs two steps.
 
 1. **Render**, on a BuildBuddy runner (`render.py`). It builds `//cluster/rendered:tree`
-   for each commit: one tar of the hand-written files under `FLUX_SOURCE_ROOTS`
-   (`cluster/cdk8s/manifest_roots.py`) with the synthesized files laid over them.
+   for each commit: one tar of the generator's output and the few hand-written files that
+   Flux reads from their own directory. `BUILD.bazel` lists those.
 2. **Publish**, on the GitHub runner (`bb run //cluster/rendered:publish_bin`). It turns each
    tar into a commit, authored by the `user.name` and `user.email` of the clone it is given.
 
-A Bazel glob stops at a package boundary, so every package with files under the roots
-calls `flux_source_files()` (`defs.bzl`) and the target lists each one.
-
-**Gotcha:** a new package under a root is missing from the tree until it calls
-`flux_source_files()` and is listed. The committed-manifests check below reports it.
+Nothing else reaches the branch. Parked applications, `props/deploy` and the `tf/gitops`
+modules that cdk8s inlines stay on `devel` only. To deploy one of them, generate its files
+or list them in the `tree` target.
 
 ## Pull request diff
 
@@ -67,8 +65,8 @@ have one home, the `rendered` branch, and two writers there:
 
 With `--carry-pins-under cluster/k8s` the publisher sets each pin under that directory, the
 image automation's update path, to the value at the branch tip, keyed by the marker's policy
-reference (`pins.py`). Pins elsewhere, such as under `cluster/parked`, keep the value from
-`devel`: nothing updates them. A merge therefore never changes an
+reference (`pins.py`). Pins elsewhere keep the generator's
+value: nothing updates them. A merge therefore never changes an
 image. A reference the branch has not seen gets the generator's seed, `unpinned`
 ([`image_pins.py`](../cdk8s/image_pins.py)), until the automation's next pass. The branch is
 the only home of the values, so the publisher refuses to create it when it is missing. Push
@@ -80,15 +78,6 @@ render only in pin values under that directory counts as a render for the guards
 
 **Gotcha:** every line that mentions the marker must be a pin line. Any other mention
 fails the render, pull request renders included.
-
-## Committed files
-
-`--verify-committed` checks that every file committed under a Flux source root in the source
-commit is in the render with the same content, except `BUILD.bazel` files, which the render
-leaves out. On `devel` a difference fails the job after
-publishing; on a pull request it is also reported in the comment. It catches a hand-written
-file that no `flux_source_files` target lists, which the render would silently drop from the
-deploy. Generated output is not committed; Git ignores what the generator writes.
 
 ## Lag
 

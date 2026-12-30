@@ -4,13 +4,13 @@ Source audit at `f84301e72c`, 2026-09-28. Priorities live in
 [the adoption plan](../cdk8s/PLAN.md). Treatments below are recommendations unless
 identified as an existing boundary; they do not authorize a runtime ownership change.
 
-The conversion of ordinary active resources under `cluster/k8s` does not cover every
+The conversion of ordinary active resources does not cover every
 deployment package, Kustomize overlay, embedded config string or application language.
 Inventory by writer and consumer, not extension. Generator output is not committed, so the tracked files are the hand-written candidates
 (including generated-by-other-tools files):
 
 ```bash
-git ls-files 'cluster/k8s/**'
+git ls-files 'cluster/cdk8s/**' | grep -v '\.py$'
 ```
 
 Exclude parked packages only when prioritizing active work, not when describing total
@@ -62,7 +62,7 @@ concrete authoring seam.
 
 ## Kubernetes manifests and deliberate external owners
 
-- **Other generators:** `flux/flux-system` belongs to Flux bootstrap. Its YAML is not
+- **Other generators:** `cluster/cdk8s/flux_bootstrap` belongs to Flux bootstrap. Its YAML is not
   missing hand-written-to-cdk8s work.
 - **SOPS and image automation:** ciphertext stays with SOPS/key holders or its rotator.
   Image automation owns the pin values, on the `rendered` branch; cdk8s writes everything else.

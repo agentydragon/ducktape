@@ -50,7 +50,7 @@ class Bucket(_Bucket):
     Gotcha: `placement` becomes a filer path rule (`fs.configure`) for `/buckets/<name>/` that the
     operator never removes, neither when the Bucket is deleted nor when `placement` is dropped
     (operator 1.0.46 and upstream 1.0.50). Remove it by hand when retiring such a bucket:
-    `fs.configure -locationPrefix=/buckets/<name>/ -delete -apply` (`cluster/k8s/TODO.md`)."""
+    `fs.configure -locationPrefix=/buckets/<name>/ -delete -apply` (`cluster/TODO.md`)."""
 
     def __init__(
         self,

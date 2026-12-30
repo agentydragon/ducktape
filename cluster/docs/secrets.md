@@ -83,7 +83,7 @@ Enforced at PR time by `test_sops_secrets_have_decryption_block` in `//cluster/v
 1. Generate: `age-keygen -o /dev/stdout`
 2. Update `secrets/shared/cluster-secrets-age.yaml` with new keypair
 3. Update `.sops.yaml` with new public key
-4. Re-encrypt all cluster secrets: `for f in $(find cluster/cdk8s cluster/k8s -name '*.sops.yaml'); do sops updatekeys "$f"; done`
+4. Re-encrypt all cluster secrets: `for f in $(find cluster/cdk8s -name '*.sops.yaml'); do sops updatekeys "$f"; done`
 5. Redeploy the k8s secret: `cd terraform/main && tofu apply -target=kubernetes_secret.sops_age_cluster_secrets`
 6. Commit + push
 

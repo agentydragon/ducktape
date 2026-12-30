@@ -40,7 +40,7 @@ dependencies. For example, the `haku-rbac` Kustomization depends on `haku-namesp
 
 The [namespace classification](../cdk8s/namespace_access.py) selects the common readers for
 static and managed agents. The namespace builder derives one descriptive label from it.
-The [Flux bootstrap overlay](../k8s/flux/flux-system/kustomization.yaml) sets the label on
+The [Flux bootstrap overlay](../cdk8s/flux_bootstrap/kustomization.yaml) sets the label on
 `flux-system`. RoleBindings grant access. Editing the live label alone changes no permissions.
 
 - `rbac.ducktape.io/agent-readable-metadata` describes the metadata reader. Its ClusterRole can read **all ConfigMaps** in the namespace, along with

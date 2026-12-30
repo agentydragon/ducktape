@@ -1,0 +1,34 @@
+load("//devinfra/python:defs.bzl", "py_library")
+
+exports_files(
+    ["gotk-components.yaml"],
+    visibility = ["//cluster/cdk8s/providers/source_watcher:__pkg__"],
+)
+
+filegroup(
+    name = "flux_bootstrap_files",
+    srcs = [
+        "gotk-components.yaml",
+        "gotk-sync.yaml",
+    ],
+    visibility = ["//cluster/terraform/main:__pkg__"],
+)
+
+py_library(
+    name = "app",
+    srcs = ["app.py"],
+    data = [
+        "ducktape-automation-github-app.sops.yaml",
+        "gotk-components.yaml",
+        "gotk-sync.yaml",
+        "kustomization.yaml",
+    ],
+    visibility = ["//cluster/cdk8s:__pkg__"],
+    deps = [
+        "//cluster/cdk8s:ducktape_flux",
+        "//cluster/cdk8s:flux",
+        "//cluster/cdk8s:flux_sources",
+        "//cluster/cdk8s:generation",
+        "//cluster/cdk8s:manifest_roots",
+    ],
+)

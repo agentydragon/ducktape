@@ -28,7 +28,7 @@ tf_module(
     name = "main",
     data = [
         "//:nebula-mesh.json",
-        "//cluster/k8s/flux/flux-system:flux_bootstrap_files",
+        "//cluster/cdk8s/flux_bootstrap:flux_bootstrap_files",
     ],
     providers = [
         "proxmox",

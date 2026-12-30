@@ -91,7 +91,7 @@ repos:
         types: [yaml]
         args: ["--allow-multiple-documents"]
         # Skip Helm/Flux dirs (Go templating), chart values
-        exclude: "cluster/k8s/|cluster/cdk8s/authentik/blueprints/|cluster/generated/|cluster/parked/|cluster/charts/"
+        exclude: "cluster/cdk8s/authentik/blueprints/|cluster/generated/|cluster/parked/|cluster/charts/"
       - id: check-toml
         name: check toml
         entry: check-toml

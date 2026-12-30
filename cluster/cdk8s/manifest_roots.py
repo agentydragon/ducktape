@@ -1,9 +1,9 @@
 """The repo-relative trees local Flux Kustomization directories live in.
 
-A directory every file of which the cluster generator writes lives under `GENERATED_ROOT`,
-which is not committed (cluster/rendered/README.md). `HAND_WRITTEN_ROOT` holds Flux's own
-hand-written bootstrap manifests, and the output of directories that once had a hand-written
-file: their path stays, so Flux's `spec.path` does not change. It also holds every
+The generator writes both roots; neither is committed (cluster/rendered/README.md).
+`GENERATED_ROOT` holds directories that never had a hand-written file,
+and new directories go there. `HAND_WRITTEN_ROOT` holds the output of directories that once had a
+hand-written file: their path stays, so Flux's `spec.path` does not change. It also holds every
 `image-pins` Component (image_pins.py), because Flux image automation writes only there. A
 directory under `GENERATED_ROOT` includes its Component across the roots
 (cluster/docs/cdk8s_remainder.md § Mixed-directory layout). A Kustomization's directory is
@@ -22,17 +22,6 @@ MANIFEST_ROOTS = (HAND_WRITTEN_ROOT, GENERATED_ROOT)
 # (`cluster/AGENTS.md` § Parked). Not a manifest root: Flux applies nothing here.
 PARKED_ROOT = "cluster/parked"
 TF_GITOPS_ROOT = "tf/gitops"  # tofu-controller Terraform modules (terraform.py)
-# The contents of the rendered tree (cluster/rendered), which the Flux sources check out whole.
-FLUX_SOURCE_ROOTS = (
-    HAND_WRITTEN_ROOT,
-    GENERATED_ROOT,
-    PARKED_ROOT,
-    # The encrypted shared-credential subtree. ai-session-archive's ArtifactGenerator copies
-    # only session-backup.yaml from it; without this root that exact-file copy fails.
-    "secrets/shared",
-    "props/deploy",
-    TF_GITOPS_ROOT,
-)
 
 
 def manifest_files(repo_root: Path) -> Iterator[Path]:

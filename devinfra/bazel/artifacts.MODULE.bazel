@@ -303,7 +303,7 @@ http_file(
     urls = ["https://raw.githubusercontent.com/akpw/mktxp/e703ee9a573eac831a566525e483225595448503/mktxp/cli/config/_mktxp.conf"],
 )
 
-# Flux CRD pins follow the controller versions in cluster/k8s/flux/flux-system/gotk-components.yaml.
+# Flux CRD pins follow the controller versions in cluster/cdk8s/flux_bootstrap/gotk-components.yaml.
 http_file(
     name = "flux_kustomization_crd",
     downloaded_file_path = "kustomize.toolkit.fluxcd.io_kustomizations.yaml",

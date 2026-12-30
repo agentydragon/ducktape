@@ -70,7 +70,7 @@ resolves only the unknown case; on 2026-10-22 it was open with no released packa
 The cluster runs a private build with both fixes (`LITELLM_PROVIDER_PACKAGE` in
 [`cluster/cdk8s/crossplane.py`](../cdk8s/crossplane.py); adapter commit in
 `cluster/cdk8s/providers/litellm/build_xpkg.sh`). Removing the private pin is
-tracked in [`cluster/k8s/TODO.md`](../k8s/TODO.md).
+tracked in [`cluster/TODO.md`](../TODO.md).
 
 PR #11511 fixed two earlier cutover problems and is merged: it omits
 `routerSettings` for Teams without fallbacks, and the ESO export reads the

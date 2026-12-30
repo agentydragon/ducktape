@@ -89,7 +89,7 @@ them, and cover props before it is deployed again.
 
 ## SeaweedFS operator keeps `Bucket` placement rules after delete
 
-Investigation and version-specific evidence: [Bucket placement cleanup](../debug/seaweedfs_bucket_placement_cleanup.md).
+Investigation and version-specific evidence: [Bucket placement cleanup](debug/seaweedfs_bucket_placement_cleanup.md).
 
 - [ ] Check upstream for an existing issue or PR and file one if absent. The 2026-12-25
       search found no matching issue or PR.
@@ -101,7 +101,7 @@ Investigation and version-specific evidence: [Bucket placement cleanup](../debug
 ## SeaweedFS: per-bucket I/O on each volume server
 
 The metric gap and proposed additive counters are documented in
-[per-bucket I/O investigation](../debug/seaweedfs_per_bucket_io.md).
+[per-bucket I/O investigation](debug/seaweedfs_per_bucket_io.md).
 
 - [ ] Search upstream for an existing issue/PR and open an issue before proposing counters.
       Preserve existing label sets; measure handler overhead and test collection attribution
@@ -114,7 +114,7 @@ The metric gap and proposed additive counters are documented in
 ## Attic: database pool timeouts
 
 Counts, calm-period sample, and hypotheses are in
-[Attic pool investigation](../debug/attic_db_pool_timeouts.md). The burst cause is not
+[Attic pool investigation](debug/attic_db_pool_timeouts.md). The burst cause is not
 confirmed.
 
 - [ ] Capture `pg_stat_activity` during a CI-heavy window and line it up with timeout
@@ -147,10 +147,10 @@ labels. Then switch listeners to `from: Selector` and remove the now-redundant d
 ## Ship atlas's host journal to Loki
 
 The NixOS and Talos Kubernetes node logging paths are documented in
-[Alloy](../cdk8s/monitoring/docs/alloy.md). The remaining gap is atlas, the off-cluster
+[Alloy](cdk8s/monitoring/docs/alloy.md). The remaining gap is atlas, the off-cluster
 Proxmox host; its journal needs a host-level shipper over Nebula because
 `*.svc.cluster.local` does not resolve there. Broader GPU plan:
-[GPU lockup followups](../../debug/atlas/gpu_lockup_20260718/followups.md).
+[GPU lockup followups](../debug/atlas/gpu_lockup_20260718/followups.md).
 
 - [ ] Ship atlas's host journal to Loki with a host-level Alloy service and a Nebula-reachable
       write endpoint. This is host configuration, not the k8s GitOps tree.
@@ -160,7 +160,7 @@ Proxmox host; its journal needs a host-level shipper over Nebula because
 DCGM exporter is deployed on wyrm2, but configured field 230
 (`DCGM_FI_DEV_XID_ERRORS`) is unsupported on these GeForce RTX 5090s and produces no series.
 The guest journal → Loki remains the authoritative XID path. Track telemetry work in the
-[GPU lockup followups](../../debug/atlas/gpu_lockup_20260718/followups.md).
+[GPU lockup followups](../debug/atlas/gpu_lockup_20260718/followups.md).
 
 - [ ] Keep the local CSV poller until DCGM telemetry covers a full fall-off cycle; it remains
       the only before archive. Test the experimental XID collector on GeForce before relying
@@ -176,7 +176,7 @@ The guest journal → Loki remains the authoritative XID path. Track telemetry w
 ## Alloy `allow_arbitrary_file_access`: decide the residual components
 
 ServiceMonitor file access limits, VolSync options, and control-plane monitoring state are
-owned by [the Alloy operations note](../cdk8s/monitoring/docs/alloy.md).
+owned by [the Alloy operations note](cdk8s/monitoring/docs/alloy.md).
 
 - [ ] Restore controller-manager and scheduler metrics and alerts after
       [#8567](https://github.com/agentydragon/ducktape/issues/8567) selects a valid loopback

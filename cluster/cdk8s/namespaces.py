@@ -98,7 +98,7 @@ def _vpa_annotations(
         raise ValueError(f"{name=}: {sorted(overlap)} are set by the VPA profile")
     merged.update(explicit)
     if profile.mode is Vpa.AUTO and VPA_RESOURCE_POLICY_ANNOTATION not in merged:
-        # Proportional CPU limits caused the 2026-08-09 LiteLLM crashloop; see cluster/k8s/TODO.md.
+        # Proportional CPU limits caused the 2026-08-09 LiteLLM crashloop; see cluster/TODO.md.
         merged[VPA_RESOURCE_POLICY_ANNOTATION] = resource_policy_annotation(REQUESTS_ONLY)
     return profile.mode, merged or None
 

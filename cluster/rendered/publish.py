@@ -22,7 +22,6 @@ import pygit2
 from github import Auth, Github
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt
 
-from cluster.cdk8s.manifest_roots import FLUX_SOURCE_ROOTS
 from cluster.rendered.pins import MARKER, apply_pins, read_pins
 from cluster.rendered.trailer import SOURCE_TRAILER
 
@@ -31,7 +30,6 @@ COMMENT_MARKER = "<!-- rendered-manifests -->"
 # GitHub rejects a comment over 65,536 characters; the summary and file table take the rest.
 _INLINE_DIFF_LIMIT = 30_000
 _FILE_ROW_LIMIT = 100
-_COMMITTED_DIFFERENCE_LIMIT = 20
 
 
 class HandEditedBranchError(Exception):
@@ -48,10 +46,6 @@ class MissingPinsError(Exception):
 
 class DivergedSourceError(Exception):
     """The source commit and the last rendered source are not on one line of history."""
-
-
-class CommittedManifestsDifferError(Exception):
-    """The render lacks or changes a file committed in its source commit."""
 
 
 @dataclass(frozen=True)
@@ -112,24 +106,14 @@ def _member_path(member: tarfile.TarInfo) -> str:
     return path.as_posix()
 
 
-def _source_executables(repo: Path, source: str) -> set[str]:
-    """The executable files under the Flux source roots in the source commit."""
-    listing = _git(repo, "ls-tree", "-r", "-z", source, "--", *FLUX_SOURCE_ROOTS)
-    entries = (line.partition("\t") for line in listing.split("\0") if line)
-    return {path for entry, _, path in entries if entry.startswith("100755 ")}
-
-
 def commit_tar(repo: Path, *, tar_path: Path, source: str, parents: list[str], pins: CarriedPins | None) -> str:
     """Create the commit holding the tar's files with `pins` applied, and return its ID.
 
     The commit is a function of its arguments and the repository's configured identity,
     so a rerun produces the same ID. The files go into an in-memory index, where
-    `git add` would apply the clone's sparse-checkout, ignore and attribute settings. The
-    tar carries no modes (`assemble.py`): a file is executable when the source commit has
-    it executable.
+    `git add` would apply the clone's sparse-checkout, ignore and attribute settings.
     """
     timestamp, subject = _git(repo, "log", "-1", "--format=%ct%n%s", source).splitlines()
-    executables = _source_executables(repo, source)
     git_repo = pygit2.Repository(str(repo))
     index = pygit2.Index()
     pin_lines: list[str] = []
@@ -148,8 +132,9 @@ def commit_tar(repo: Path, *, tar_path: Path, source: str, parents: list[str], p
                 if carried:
                     pin_lines += [line for line in text.splitlines() if MARKER in line]
                 content = text.encode()
-            mode = pygit2.enums.FileMode.BLOB_EXECUTABLE if member.name in executables else pygit2.enums.FileMode.BLOB
-            index.add(pygit2.IndexEntry(_member_path(member), git_repo.create_blob(content), mode))
+            index.add(
+                pygit2.IndexEntry(_member_path(member), git_repo.create_blob(content), pygit2.enums.FileMode.BLOB)
+            )
     read_pins(pin_lines)  # Raises when one policy reference ends up with two values under the pins' root.
     identity = git_repo.default_signature
     signature = pygit2.Signature(identity.name, identity.email, int(timestamp), 0)
@@ -352,33 +337,7 @@ def changed_files(repo: Path, base: str, head: str) -> list[FileChange]:
     return changes
 
 
-def changed_committed_files(repo: Path, *, source: str, rendered: str) -> list[str]:
-    """Files committed under the Flux source roots in `source` that `rendered` lacks or holds
-    with other content. Files only the render holds are the generator's output and are fine.
-    `BUILD.bazel` files are left out of the render on purpose (`flux_source_files` in `defs.bzl`)."""
-    status = _git(
-        repo,
-        "diff",
-        "--name-status",
-        "--no-renames",
-        "--diff-filter=a",
-        source,
-        rendered,
-        "--",
-        *FLUX_SOURCE_ROOTS,
-        ":(exclude,glob)**/BUILD.bazel",
-    )
-    return [line.partition("\t")[2] for line in status.splitlines()]
-
-
-def render_comment(
-    *,
-    repository: str,
-    render: PullRequestRender,
-    changes: list[FileChange],
-    diff: str,
-    committed_differences: list[str],
-) -> str:
+def render_comment(*, repository: str, render: PullRequestRender, changes: list[FileChange], diff: str) -> str:
     lines = [COMMENT_MARKER, "### Rendered manifest diff", ""]
     if changes:
         added = sum(change.added or 0 for change in changes)
@@ -415,15 +374,6 @@ def render_comment(
     else:
         lines.append("This change does not alter the rendered manifests.")
     lines += ["", f"Rendered `{render.head_source[:12]}` against base `{render.base_source[:12]}`."]
-    if committed_differences:
-        shown = ", ".join(f"`{path}`" for path in committed_differences[:_COMMITTED_DIFFERENCE_LIMIT])
-        more = len(committed_differences) - _COMMITTED_DIFFERENCE_LIMIT
-        lines.append(
-            f"**This render lacks or changes {len(committed_differences)} committed files**: {shown}"
-            + (f" and {more} more" if more > 0 else "")
-            + ". Regenerate a stale generated file; list a missing hand-written file in its package's "
-            "`flux_source_files`."
-        )
     return "\n".join(lines) + "\n"
 
 
@@ -456,11 +406,6 @@ def _publish_branch_command(args: argparse.Namespace) -> None:
         print(f"Skipped: {outcome.reason}")
         return
     print(f"Published {outcome.commit} to {args.branch}")
-    if args.verify_committed:
-        # The source commit's own pins, since the published commit may carry the branch's.
-        unpinned = commit_tar(args.repo, tar_path=tar_path, source=args.source, parents=[], pins=None)
-        if paths := changed_committed_files(args.repo, source=args.source, rendered=unpinned):
-            raise CommittedManifestsDifferError(f"render of {args.source} lacks or changes committed {paths=}")
 
 
 def _publish_pull_request_command(args: argparse.Namespace) -> None:
@@ -468,11 +413,6 @@ def _publish_pull_request_command(args: argparse.Namespace) -> None:
         args.repo, remote=args.remote, number=args.number, tar_dir=args.tar_dir, head_source=args.head_source
     )
     changes = changed_files(args.repo, render.base_commit, render.head_commit)
-    paths = (
-        changed_committed_files(args.repo, source=args.head_source, rendered=render.head_commit)
-        if args.verify_committed
-        else []
-    )
     with Github(auth=Auth.Token(os.environ["GH_TOKEN"])) as github:
         upsert_comment(
             github=github,
@@ -483,14 +423,11 @@ def _publish_pull_request_command(args: argparse.Namespace) -> None:
                 render=render,
                 changes=changes,
                 diff=_git(args.repo, "diff", "--no-renames", render.base_commit, render.head_commit),
-                committed_differences=paths,
             ),
             # A pull request that never changed the manifests gets no comment.
-            create=bool(changes or paths),
+            create=bool(changes),
         )
     print(f"Published {render.head_commit} over base {render.base_commit}; {len(changes)} files changed")
-    if paths:
-        raise CommittedManifestsDifferError(f"render of {args.head_source} lacks or changes committed {paths=}")
 
 
 def main() -> None:
@@ -503,11 +440,6 @@ def main() -> None:
     )
     parser.add_argument("--remote", default="origin")
     parser.add_argument("--tar-dir", type=Path, required=True, help="Directory of rendered-<sha>.tar files")
-    parser.add_argument(
-        "--verify-committed",
-        action="store_true",
-        help="Fail when the render lacks or changes a file committed under the Flux source roots",
-    )
     commands = parser.add_subparsers(required=True)
 
     branch = commands.add_parser("branch", help="Advance the rendered branch to a source commit's render")

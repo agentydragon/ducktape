@@ -1,8 +1,4 @@
-"""Write the rendered tree's tar: the hand-written files, then the generator's output over them.
-
-The tar holds contents only. Bazel does not preserve a source file's executable bit, so
-`publish.py` takes each file's mode from the source commit.
-"""
+"""Write the rendered tree's tar: the generator's output and the hand-written files beside it."""
 
 import argparse
 import tarfile
@@ -21,9 +17,9 @@ def write_tar(files: dict[str, Path], tar_path: Path) -> None:
 
 
 def tree_files(*, hand_written: dict[str, Path], synthesized: Path) -> dict[str, Path]:
-    """A generated `kustomization.yaml` beside hand-written files has no distinguishing name,
-    so its committed copy arrives as hand-written and the synthesized copy replaces it."""
     generated = {path.relative_to(synthesized).as_posix(): path for path in synthesized.rglob("*") if path.is_file()}
+    if both := sorted(hand_written.keys() & generated.keys()):
+        raise ValueError(f"files both generated and hand-written: {both}")
     return hand_written | generated
 
 

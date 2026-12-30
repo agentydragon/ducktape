@@ -26,7 +26,7 @@ Everything else is excluded:
 
 | Excluded                                                              | Why                                                                                                                                                                                                                                     |
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `proxmox_*` (VMs, persistent role/user/token)                         | Deferred — the provider authenticates as `root@pam!tofu`, a full-root API token, which is a much larger thing to put in a runner pod than scoped OVH credentials. `cluster/k8s/TODO.md` § Proxmox drift watch.                          |
+| `proxmox_*` (VMs, persistent role/user/token)                         | Deferred — the provider authenticates as `root@pam!tofu`, a full-root API token, which is a much larger thing to put in a runner pod than scoped OVH credentials. `cluster/TODO.md` § Proxmox drift watch.                              |
 | `ovh_dedicated_server_update.*`, `ovh_dedicated_server_reboot_task.*` | The provisioning chain. `-target` pulls in dependencies, and `_harddisk` `depends_on` the rescue-mode `dd` step, which reaches back through both reboot tasks — so targeting the steady-state boot mode drags the one-shots in with it. |
 | `local_file.{kubeconfig,talosconfig}`                                 | Written into the module dir on the operator's workstation. A fresh pod checkout does not have them, so every plan would report them as missing.                                                                                         |
 | `kubernetes_*`, `helm_*`                                              | Both providers are configured with `config_path = "${path.module}/kubeconfig"` — the file above.                                                                                                                                        |
@@ -34,7 +34,7 @@ Everything else is excluded:
 | `talos_*`                                                             | Machine config carries the Nebula node identities, whose private keys are per-host SOPS files.                                                                                                                                          |
 | `data.sops_file.cluster_secrets_age`                                  | Reads `secrets/shared/cluster-secrets-age.yaml`, which is not encrypted to the cluster key the runner carries — and its `kubernetes_secret` consumer needs the kubeconfig above anyway.                                                 |
 
-Targeting is not just a scoping preference here: `cluster/k8s/TODO.md` records
+Targeting is not just a scoping preference here: `cluster/TODO.md` records
 that an untargeted `tofu plan` on this root still stalls during provider
 refresh.
 
@@ -126,7 +126,7 @@ Check the current calls with
 `rg -n '\b(file[a-z0-9]*|templatefile)\s*\(' cluster/terraform/main -g '*.tf'`.
 The [ignore rules](source.gitignore) include the root module, `nebula-mesh.json`,
 the generated Talos cloud-controller-manager HelmRelease, and Flux bootstrap files.
-The rest of `cluster/k8s` (10 MB) is read
+The rest of `cluster/cdk8s` is read
 by nothing and stays out. `cluster/scripts/configure_game_mitigation.py` also
 stays out: it is interpolated into a `local-exec` command string, not read by a
 `file()` call, so nothing opens it at plan time.

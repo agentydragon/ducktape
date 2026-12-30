@@ -70,7 +70,7 @@ creation_rules:
 
   # CLIProxyAPI client key: Flux applies and reflects it to codex-pod, while
   # workstation and agent-box Codex home-manager configs decrypt the same SSOT.
-  # Must precede the generic cluster/k8s rule below.
+  # Must precede the generic cluster/cdk8s rule below.
   - path_regex: cluster/cdk8s/cli_proxy_api/client-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
@@ -116,7 +116,7 @@ creation_rules:
   # applies the canonical Secret from external-creds, ESO distributes it to
   # approved namespaces, and every workstation and agent identity that runs
   # bbr decrypts this file directly. More specific than the generic
-  # cluster/k8s/* rule below, so this match wins.
+  # cluster/cdk8s/* rule below, so this match wins.
   - path_regex: cluster/cdk8s/external_creds/buildbuddy-api-key\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
@@ -216,7 +216,7 @@ creation_rules:
   # tofu-state PG backend credentials — Flux applies the Secret, CNPG consumes it
   # in-cluster (cluster-secrets), AND tofu running on user machines needs to read
   # the password to set PG_CONN_STR (user keys). More specific than the generic
-  # cluster/k8s/* rule below, so this match wins.
+  # cluster/cdk8s/* rule below, so this match wins.
   - path_regex: cluster/cdk8s/tofu-state-db-credentials\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
@@ -232,7 +232,7 @@ creation_rules:
   # encrypted. Legacy files may also carry plaintext identity metadata and
   # ExternalSecret templates; operator-managed identities keep policy in the
   # Bucket/S3Identity resources instead. More specific than the generic
-  # cluster/k8s/* rule below, so this match wins.
+  # cluster/cdk8s/* rule below, so this match wins.
   - path_regex: cluster/cdk8s/seaweedfs/identities/.*\.sops\.yaml$
     encrypted_regex: ^(accessKey|secretKey)$
     key_groups:
@@ -347,7 +347,7 @@ creation_rules:
           - *gecko-agentydragon
 
   # Cluster (active and parked), Props, Wayback, and Haku managed-agent deployment secrets (Flux + admin can decrypt).
-  - path_regex: (cluster/k8s|cluster/cdk8s|cluster/parked|props/deploy|x/loom/wayback/deploy|haku/runtime/x/managed_agent/self_hosted/deploy)/.*\.sops\.yaml$
+  - path_regex: (cluster/cdk8s|cluster/parked|props/deploy|x/loom/wayback/deploy|haku/runtime/x/managed_agent/self_hosted/deploy)/.*\.sops\.yaml$
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age:

@@ -104,12 +104,10 @@ release and their rollout must be coordinated. Both images come from GHCR.
 cluster/
 ├── .envrc         # KUBECONFIG, TALOSCONFIG; CLI tools from root devShell
 ├── docs/
-├── cdk8s/         # Python generators for manifests
+├── cdk8s/         # Python generators for manifests, with the secrets and config they copy
+│   └── flux_bootstrap/  # Flux controllers and root sync
+├── {generated,k8s}/  # generator output for local reading; not committed
 ├── terraform/main/  # single TF root (PG backend)
-├── generated/     # Flux dirs cdk8s writes in full (same sub-paths as k8s/; never edit)
-├── k8s/           # Flux dirs with a hand-written file; config only
-│   ├── <service>/   # flat (one Flux Kustomization) or grouped (subdir per Kustomization)
-│   └── flux/flux-system/  # Flux controllers (auto-generated)
 ├── rendered/      # CI pipeline that renders the Flux tree to the branch Flux deploys
 ├── parked/        # retained third-party app manifests; usually suspended, with explicit cleanup exceptions
 ├── rotators/      # credential-rotation CronJob image source

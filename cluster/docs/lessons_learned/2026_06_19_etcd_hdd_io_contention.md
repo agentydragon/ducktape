@@ -191,7 +191,7 @@ latency on the same system disk:
   header does not prove every component tag.
 
 The current source retains the worker preference in
-`cluster/k8s/flux/flux-system/kustomization.yaml`. The detailed June 10 investigation also
+`cluster/cdk8s/flux_bootstrap/kustomization.yaml`. The detailed June 10 investigation also
 recorded a separate VPA admission-webhook observation: the `MutatingWebhookConfiguration`
 stayed registered while the admission controller had no available replicas, and the API
 server logged immediate `operation not permitted` failures when Cilium rejected requests to
@@ -213,7 +213,7 @@ checks).
 2. **Flux controllers pinned off the control-plane nodes** — soft (preferred)
    nodeAffinity `node-role.kubernetes.io/control-plane DoesNotExist`, applied to all
    six controller Deployments via a patch in
-   <../../k8s/flux/flux-system/kustomization.yaml>. The controllers use `emptyDir` for
+   <../../cdk8s/flux_bootstrap/kustomization.yaml>. The controllers use `emptyDir` for
    `/data` and `/tmp`, so their git-clone / artifact / image-automation writes land on
    the host disk; this keeps that I/O off the etcd spindles and onto the NVMe workers in
    normal operation. Soft (not required) because the controllers are
@@ -224,7 +224,7 @@ checks).
    unhealthy dependency followers wake every 5s and re-run the full reconcile path
    (artifact fetch + untar + build + per-object server-side dry-run) for hundreds of
    Kustomizations after each source revision. Set `--concurrent=8` /
-   `--requeue-dependency=30s` (`cluster/k8s/flux/flux-system/gotk-components.yaml`) and
+   `--requeue-dependency=30s` (`cluster/cdk8s/flux_bootstrap/gotk-components.yaml`) and
    narrowed the `flux-system` GitRepository sparse checkout to `cluster/k8s/` +
    `tf/gitops/` (was all of `cluster/` + `tf/`, dragging `debug/`/`docs/` into every
    artifact).

@@ -128,6 +128,7 @@ from cluster.cdk8s.dcgm_exporter import exporter as dcgm_exporter_exporter
 from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.external_secrets import config as external_secrets_config, operator as external_secrets_operator
 from cluster.cdk8s.fleet_rules import add_fleet_rules
+from cluster.cdk8s.flux_bootstrap import app as flux_bootstrap
 from cluster.cdk8s.gaffer_private_source import (
     flux_kustomizations as gaffer_private_source_flux_kustomizations,
     source as gaffer_private_source,
@@ -271,8 +272,9 @@ def generate_manifests(root: Path) -> None:
     tana_mcp.write_manifests(root)
     ducktape_flux.write_manifests(root)
     upstream = flux_sources.write_manifests(root)
+    flux_bootstrap.write_manifests(root)
 
-    flux_output = root / f"{HAND_WRITTEN_ROOT}/flux"
+    flux_output = root / flux_bootstrap.OUTPUT_DIR
     flux_output.mkdir(parents=True, exist_ok=True)
     flux_app = App(outdir=str(flux_output))
     flux_chart = flux.kustomizations_chart(flux_app)

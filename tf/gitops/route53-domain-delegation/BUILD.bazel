@@ -1,5 +1,4 @@
 load("@rules_tf//tf:def.bzl", "tf_module", "tf_providers_versions")
-load("//cluster/rendered:defs.bzl", "flux_source_files")
 
 tf_providers_versions(
     name = "providers",
@@ -23,5 +22,3 @@ filegroup(
     srcs = glob(["*.tf"]),
     visibility = ["//cluster/cdk8s:__pkg__"],
 )
-
-flux_source_files()

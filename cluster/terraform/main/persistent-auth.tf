@@ -147,7 +147,7 @@ resource "kubernetes_namespace" "flux_system" {
 }
 
 # Flux resolves spec.decryption.secretRef in the Kustomization's own namespace. The
-# flux-system bootstrap Kustomization (k8s/flux/flux-system/gotk-sync.yaml) reads this Secret
+# flux-system bootstrap Kustomization (cdk8s/flux_bootstrap/gotk-sync.yaml) reads this Secret
 # directly, and Reflector mirrors it into ducktape-flux for the Kustomizations that run there.
 # Reflector owns the destination Secret, so do not declare a competing Terraform resource
 # for it. Before removing this source Secret and its reflector annotations, adopt the

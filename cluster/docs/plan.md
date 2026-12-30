@@ -120,7 +120,7 @@ Standing decisions and invariants: <decisions.md>.
       before retiring the local-CSV `gpu-monitor.nix` poller. `DCGM_FI_DEV_XID_ERRORS` is
       unsupported on these cards; Xid-79 events are captured through journal → Loki.
       Optional DCGM experimental-XID and per-GPU PCIe AER work are tracked in
-      `cluster/k8s/TODO.md` (see `debug/atlas/gpu_lockup_20260718/followups.md` #4).
+      `cluster/TODO.md` (see `debug/atlas/gpu_lockup_20260718/followups.md` #4).
 - [ ] Roaming laptops: resume and restrictive-NAT checks, then alert routing cleanup.
       <plans/roaming_nodes.md>
 - [ ] Finish the file-sync evaluation and choose a storage target before deployment:
