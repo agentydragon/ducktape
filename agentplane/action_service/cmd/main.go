@@ -235,11 +235,11 @@ func offer(key string, group *catalog.Group, executor interface {
 	Actions() map[string]catalog.ActionDefinition
 }, groups *catalog.Catalog,
 ) error {
-	offered, err := catalog.ApplyActionProfileOverrides(group, executor.Actions())
+	offered, err := catalog.ApplyGroupProfiles(group, executor.Actions())
 	if err != nil {
 		return fmt.Errorf("ActionGroup %s: %w", key, err)
 	}
-	if group.CallerProfileID != "" || len(group.ActionProfileOverrides) > 0 {
+	if group.CallerProfileID != "" {
 		profiled, supportsProfiles := executor.(executionProfileSupport)
 		if !supportsProfiles {
 			return fmt.Errorf("ActionGroup %s configures execution profiles, but its executor does not support them", key)

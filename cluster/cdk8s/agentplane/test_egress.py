@@ -195,9 +195,6 @@ def test_standing_approvals_never_select_service_authority(staging_manifests: li
                 assert "*" not in approved
                 if "environments" in approved:
                     assert policy["executionProfileId"] == caller_profile
-                    for name in approved["environments"]["names"]:
-                        override = settings["action_groups"]["environments"]["actions"].get(name)
-                        assert override is None or caller_profile in override["allowed_profiles"]
                 if policy.get("executionProfileId") == service_profile:
                     assert groups.isdisjoint(approved)
 
