@@ -142,7 +142,6 @@ pub fn in_common_currency(
     trace!("{conversion_tuples:?}");
     g.extend_with_edges(&conversion_tuples);
 
-    // TODO: from config
     let start = denomination_to_node[base];
     trace!("Start: {:?}", start);
     let costs = bellman_ford(&g, start);
