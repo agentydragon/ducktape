@@ -7,7 +7,6 @@ Live APIs describe current operations, permissions and deployment settings.
 - `/platform.md` — operating guidance and permissions.
 - `/actions/index.md` — discover Actions and check policy.
   - `/actions/action_lifecycle.md` — submit and follow an Action.
-  - `/actions/live_facts.md` — read databases, Pod logs, configs and machines.
   - `/actions/recovery.md` — recover a submitted Action after a timeout or lost reply.
   - `/actions/session_delegation.md` — delegate work and read Session history.
   - `/actions/kubernetes.md` — check Kubernetes access and request grants.

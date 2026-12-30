@@ -132,21 +132,25 @@ Action request is not an unknown yet; it is waiting.
 
 ### Ask through Agentplane
 
-Follow the Agentplane guides, here in the checkout or with `get_guide`:
-[look up live facts](https://github.com/agentydragon/ducktape/blob/devel/agentplane/action_service/docs/agents/live_facts.md)
-has recipes for databases, configs, logs, machines and past evidence, and
-[action lifecycle](https://github.com/agentydragon/ducktape/blob/devel/agentplane/action_service/docs/agents/action_lifecycle.md)
-covers submitting and waiting. For this skill:
+If you have access to Agentplane, use its Actions to look up what your session can't reach, for example:
 
-- Send all requests at the start of a sweep. Name the removal each one decides, and use keys like
-  `current-state-<app>-<question>-<date>`.
+- rows left in an old form, or the schema version: `kubernetes_admin/pods_exec` with a read-only `psql` query on a replica;
+- applied Terraform state, such as `moved` or `removed` blocks: the same, on `tofu-state-db-ovh`;
+- the keys in a mounted config, and Pod logs: `kubernetes_admin/pods_exec` and `pods_log`;
+- installed versions, run logs and leftover files on Wyrm2, Rugged or Atlas: `ssh/exec`;
+- what earlier sessions already asked and got: your Identity's past requests, and `#current-state` PRs.
+
+How to use Actions is in the Agentplane guides: MCP `get_guide`, `agentplane guide`, or in a checkout
+[`agentplane/guides/`](https://github.com/agentydragon/ducktape/tree/devel/agentplane/guides) and
+[`agentplane/action_service/docs/agents/`](https://github.com/agentydragon/ducktape/tree/devel/agentplane/action_service/docs/agents).
+For this skill:
+
+- Only read. Return counts, dates, names and versions, never secrets, personal data or process arguments.
+- Send requests at the start of a sweep, name the removal each one decides, and print the time with the answer.
+- Approval can take hours, so carry on with other work. Check open requests every time you wake up, whatever woke you.
 - Write request IDs and results into the PR, or into your report if there is no PR yet. A PR waiting for one stays a
-  draft that says so. Look for earlier results in `#current-state` PRs.
-- A past count of zero stays valid only if nothing could write the old form after it. "Rows exist", or a failed count
-  from before the cut, proves nothing now.
-- For applied Terraform state, such as `moved` or `removed` blocks, query `main.states` in database `tfstate` on
-  `tofu-state-db-ovh`. Select only resource types and names: state holds secrets.
-- GPD has no SSH target. Check each machine under **Runs**.
+  draft that says so.
+- A past count of zero stays valid only if nothing could write the old form after it.
 
 ### Proposals
 

@@ -81,7 +81,6 @@
       an Identity's own requests once it lands and staging offers it.
   - Decide whether an Identity may read other Identities' requests, and how the operator grants that. Arguments and
     results can hold private data.
-  - Then replace both routes in [Reuse past evidence](action_service/docs/agents/live_facts.md#reuse-past-evidence).
 - [ ] Let an agent read its own retained Session log, including exact conversation items and Action/tool
       calls and results from past turns, for both native harness and central sampler Sessions. Check
       whether the [History Actions](action_service/session_delegation/README.md), which pass
