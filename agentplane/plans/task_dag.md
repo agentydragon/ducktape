@@ -828,6 +828,9 @@ flowchart LR
     ACTION_GRPC_BRIDGE_THIN -. related method annotations .-> ACTION_PRESENTATION_ANNOTATIONS
     SERVICE_CALLER_METHOD_MAP -. related service grants for both authorities .-> ACTION_GRPC_BRIDGE_THIN
     AGENT_RPC_WATCH_HEALTH[Verify: inspect provider health for one watch in staging]
+    OWN_IDENTITY_RPC_APPROVAL[Unscheduled: approve own-Identity Agentplane RPCs in code]
+    OWN_IDENTITY_DIRECT_RPC_DESIGN[Decision, unscheduled: own-Identity RPCs without the Action Service]
+    OWN_IDENTITY_RPC_APPROVAL -. related per-RPC delegation lists .-> SERVICE_CALLER_METHOD_MAP
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
     EGRESS_RELAY_RENAME[Deferred: rename egress sidecar to relay]
@@ -1037,6 +1040,35 @@ proceed independently of the bridge refactor.
 - **`AGENT_RPC_WATCH_HEALTH` · staging check.** As an inbox owner, use the
   [single-watch Action](../subscriptions/docs/agents/subscriptions.md) to read an active watch's
   `provider_status` after the provider reports. Verify that a different Identity cannot read it.
+
+#### `OWN_IDENTITY_RPC_APPROVAL` — approve own-Identity Agentplane RPCs in code
+
+**Unscheduled; operator, 2026-12-30.** Any agent may call any Agentplane RPC as itself without
+approval, and the called service authorizes it. The operator expects to keep that rule and would
+"make apply automatically via code so we don't have to manually whitelist those things RPC by rpc".
+Today policy configuration supplies it: staging binds the `auto-approve-caller-identity` PolicySet
+to all Identities ([staging](../../cluster/cdk8s/agentplane/staging.py)), and the system-test
+fixture lists Actions one by one in [`caller_session_rule`](../../cluster/cdk8s/agentplane/egress.py).
+Only Agentplane's service groups offer the `caller_identity` profile.
+
+**Exit:** the Action Service approves those Actions without a policy rule; the PolicySet, its
+binding and `caller_session_rule` are gone. Receivers still list delegated methods one by one; that
+is [`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs).
+
+#### `OWN_IDENTITY_DIRECT_RPC_DESIGN` — own-Identity RPCs without the Action Service
+
+**Decision, unscheduled; operator, 2026-12-30.** An own-Identity call still goes through the Action
+Service, which records an ActionRequest and a Decision nobody reviews. The operator "could see a
+case for doing rpcs directly from sampler/mcp edge for those own-identity calls specifically".
+Service-authority Actions and outside integrations stay on the Action Service.
+
+- **Keep the Action Service hop:** one tool surface built from reflection, one audit record, and
+  idempotent submission with request recovery.
+- **Call directly from the Sampler and MCP edge:** each becomes a delegation actor on every receiver
+  and needs its own schemas, tools, idempotency and audit.
+
+**Question for review:** which own-Identity calls, if any, should skip the Action Service.
+**Recommendation:** none yet; first list what agents and the App lose without the ActionRequest.
 
 ### `ENVIRONMENT_BULK_DELETE` — delete selected Environments
 

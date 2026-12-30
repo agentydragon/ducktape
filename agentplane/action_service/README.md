@@ -135,7 +135,9 @@ authenticated caller. In `action_service` mode Actions uses its workload SVID.
 A bound `autoApprove: {callerIdentity: {}}` auto-approves any Action whose resolved execution **mode**
 is `caller_identity`, including writes and future Actions. It takes no Action list or profile ID.
 The backend still authorizes the caller. In staging the `auto-approve-caller-identity` PolicySet is
-bound to all live Identities. Service and unprofiled requests need separate rules.
+bound to all live Identities. This is the lasting rule for Agentplane's own RPCs: any agent may call
+any of them as itself without approval, and the called service decides what that Identity may do.
+Service and unprofiled requests need separate rules.
 
 Rules listing Actions match the resolved profile ID, Action and arguments. For these rules a null
 or omitted `policy.executionProfileId` matches only unprofiled requests.

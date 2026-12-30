@@ -56,6 +56,7 @@ _ENVIRONMENT_SERVICE = "/agentplane.environments.v1.EnvironmentService/"
 _ENVIRONMENT_SERVICE_DELEGATED_METHODS = (
     f"{_ENVIRONMENT_SERVICE}ListEnvironments",
     f"{_ENVIRONMENT_SERVICE}GetEnvironment",
+    f"{_ENVIRONMENT_SERVICE}GetEnvironmentByName",
     f"{_ENVIRONMENT_SERVICE}WatchEnvironment",
     f"{_ENVIRONMENT_SERVICE}ResumeEnvironment",
 )
