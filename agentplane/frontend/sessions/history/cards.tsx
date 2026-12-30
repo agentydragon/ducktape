@@ -26,6 +26,48 @@ import { StepLine, type StepMark } from "../../../../util/frontend/transcript/st
 import { useSessionHistorySync, type Payload, type PayloadExtent } from "./sync_context";
 import { SuspensePlaceholder } from "../../ui/placeholder";
 
+// Only marked, whole revisions reach this decoder. Never interpret tool output
+// as a URL or accept a media type supplied by the tool.
+function outputParts(body: string): ReactNode {
+  let parts: unknown;
+  try {
+    parts = JSON.parse(body);
+  } catch {
+    return "Tool output unavailable";
+  }
+  if (!Array.isArray(parts)) return "Tool output unavailable";
+  let bytes = 1 << 20;
+  let pixels = 4 << 20;
+  let images = 8;
+  return parts.map((part: unknown, index) => {
+    if (part && typeof part === "object") {
+      if ("text" in part && typeof part.text === "string") return <VerbatimText key={index} text={part.text} />;
+      if ("png" in part && typeof part.png === "string" && part.png.length <= bytes && images > 0) {
+        const png = part.png;
+        if (/^iVBORw0KGgoAAAANSUhEUg[A-Za-z0-9+/]{10,}={0,2}$/.test(png) && png.length % 4 === 0) {
+          const header = new DataView(Uint8Array.from(atob(png.slice(0, 32)), (c) => c.charCodeAt(0)).buffer);
+          const area = header.getUint32(16) * header.getUint32(20);
+          if (area > 0 && area <= pixels) {
+            pixels -= area;
+            bytes -= png.length;
+            images--;
+            return (
+              <img
+                key={index}
+                alt="Tool result"
+                loading="lazy"
+                style={{ maxWidth: "100%", height: "auto" }}
+                src={`data:image/png;base64,${png}`}
+              />
+            );
+          }
+        }
+      }
+    }
+    return <Text key={index}>Image unavailable</Text>;
+  });
+}
+
 function inputReference(entity: SessionViewEntity): SessionViewPayloadReference | null {
   switch (entity.entity.case) {
     case "confirmedInput":
@@ -539,15 +581,24 @@ function ToolCard({
               ))}
             {outputRef && (
               <PayloadView reference={outputRef}>
-                {(text) => (
-                  <OutputBlock
-                    name={recovery === RecoveryDisposition.REVISED ? "Continuation output" : "Output"}
-                    text={text}
-                    raw={raw}
-                    expansion={output}
-                    disclosure={outputDisclosure}
-                  />
-                )}
+                {(text) =>
+                  item.outputPartsJson && !raw ? (
+                    <Stack gap="xs">
+                      <Text size="sm">
+                        {recovery === RecoveryDisposition.REVISED ? "Continuation output" : "Output"}
+                      </Text>
+                      {outputParts(text)}
+                    </Stack>
+                  ) : (
+                    <OutputBlock
+                      name={recovery === RecoveryDisposition.REVISED ? "Continuation output" : "Output"}
+                      text={text}
+                      raw={raw}
+                      expansion={output}
+                      disclosure={outputDisclosure}
+                    />
+                  )
+                }
               </PayloadView>
             )}
           </Stack>

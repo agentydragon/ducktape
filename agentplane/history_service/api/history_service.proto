@@ -690,6 +690,8 @@ message SessionViewItem {
   SessionViewPayloadReference text_ref = 8;
   SessionViewPayloadReference arguments_ref = 9;
   SessionViewPayloadReference output_ref = 10;
+  // Encoding of this output revision; see ToolResult.output_parts_json.
+  bool output_parts_json = 11;
 }
 
 message SessionViewConfirmedInput {

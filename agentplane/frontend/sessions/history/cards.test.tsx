@@ -109,6 +109,38 @@ describe("recovery presentation", () => {
     expect(container.querySelector('[aria-label="Retention unknown"]')).not.toBeNull();
   });
 
+  it.each([true, false])("only decodes marked tool payloads (marked: %s)", async (marked) => {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const container = await renderCard(
+      testItem(
+        1,
+        ItemKind.TOOL_CALL,
+        {
+          toolName: "Read",
+          outputPartsJson: marked,
+          completion: { case: "tool", value: { succeeded: true } },
+        },
+        { outputRef: reference("test-entity-1", SessionViewPayloadField.OUTPUT) }
+      ),
+      {
+        "test-entity-1:output": JSON.stringify([
+          { text: "before" },
+          { png },
+          { png: "https://example.com" },
+          { text: "after" },
+        ]),
+      }
+    );
+    await toggle(container.querySelector(".ui-disclosure-summary")!);
+    const images = container.querySelectorAll("img");
+    expect(images.length).toBe(marked ? 1 : 0);
+    if (marked) {
+      expect(images[0].getAttribute("src")).toBe("data:image/png;base64," + png);
+      expect(images[0].previousElementSibling?.textContent).toContain("before");
+      expect(container.textContent).toContain("after");
+    }
+  });
+
   it("labels revised content as continuation, without inventing a tool outcome", async () => {
     const container = await renderCard(
       testItem(

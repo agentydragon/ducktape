@@ -657,7 +657,8 @@ credential metadata and presentation targets, never credential values.
 
 A lone tool call renders its compact tool summary directly. Only runs of multiple steps have an
 additional group summary. Expanding a tool call reserves room for its arguments and output before
-the next history row.
+the next history row. Marked multipart tool results show text and inline PNG previews in order.
+Legacy output remains literal, even when it resembles a multipart result.
 
 ## Session history scrolling
 

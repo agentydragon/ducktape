@@ -126,3 +126,24 @@ The complete result remains available when expanded.`;
   await expect(row.locator(".ui-code-block .cm-content")).toBeAttached();
   await capture({ target, checkpoint: "expanded", clearHover: true });
 });
+
+visual("test_tool_image_output", desktop, async (page, capture) => {
+  const { target } = await mount(page, [
+    {
+      tool: "Read",
+      arguments: { path: "palette.png" },
+      outputPartsJson: true,
+      output: JSON.stringify([
+        { text: "Palette:" },
+        {
+          png: "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAwCAIAAABhdOiYAAAAbklEQVR4nO3QQRHAIAADMMxgBUHIQBCqEDEXax+5i4KMuU+Vd1eVER8RJEiQoCLxEUGCBAkqIkiQIEGCBAkSJKhEfESQIEGCiggSJEiQIEGCBAkqER8RJEiQoCKCBAkSJEiQIEGCSsRHBAkS9KcPoeBSlhKxAoEAAAAASUVORK5CYII=",
+        },
+        { text: "Two colors." },
+      ]),
+    },
+  ]);
+  await target.locator(".ui-disclosure-summary").first().click();
+  const image = target.getByAltText("Tool result");
+  await expect(image).toHaveJSProperty("naturalWidth", 96);
+  await capture({ target, clearHover: true });
+});

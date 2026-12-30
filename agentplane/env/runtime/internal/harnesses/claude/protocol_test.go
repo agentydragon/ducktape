@@ -69,3 +69,16 @@ func TestClaudeStreamRejectsMalformedKnownVariants(t *testing.T) {
 		})
 	}
 }
+
+func TestToolOutputParts(t *testing.T) {
+	const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	block := claudeToolResultBlock{Content: json.RawMessage(`[
+{"type":"text","text":"before"},
+{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + pixel + `"}},
+{"type":"image","source":{"type":"url","url":"https://example.com"}},
+{"type":"text","text":"after"}]`)}
+	body, parts, err := block.resultOutput()
+	if err != nil || !parts || body != `[{"text":"before"},{"png":"`+pixel+`"},{"text":"[Image unavailable]"},{"text":"after"}]` {
+		t.Fatalf("output = %q, parts = %v, err = %v", body, parts, err)
+	}
+}

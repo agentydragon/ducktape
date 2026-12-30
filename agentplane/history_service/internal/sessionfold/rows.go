@@ -59,7 +59,7 @@ func OrderedEntityRows(id uuid.UUID, result ProjectionBatch, extents map[Payload
 	rows := []*historypb.SessionViewEntity{view}
 	for _, item := range result.ItemUpserts {
 		e := entity(item.ProjectionEpoch, item.ItemID, item.Cursor, item.RevisionCursor)
-		v := &historypb.SessionViewItem{Kind: item.Kind, ToolName: item.ToolName, Recovery: item.Recovery, RecoveryReason: item.RecoveryReason, TurnId: item.TurnID, TextRef: ref(item.Text), ArgumentsRef: ref(item.Arguments), OutputRef: ref(item.Output)}
+		v := &historypb.SessionViewItem{Kind: item.Kind, ToolName: item.ToolName, Recovery: item.Recovery, RecoveryReason: item.RecoveryReason, TurnId: item.TurnID, TextRef: ref(item.Text), ArgumentsRef: ref(item.Arguments), OutputRef: ref(item.Output), OutputPartsJson: item.OutputPartsJSON}
 		switch c := item.Completion.(type) {
 		case TextCompletion:
 			v.Completion = &historypb.SessionViewItem_Text{Text: &historypb.SessionViewItemTextCompletion{}}
