@@ -243,6 +243,10 @@
     "dashboard-extension": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-879d47f6d500/dashboard.zip",
       "sha256": "JNlYavBg7v6LrfEzJepSUAJiloUoUIvcNpYN1qFeSQ4="
+    },
+    "skill-current_state": {
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-current_state%2Fsha256-52e825867d05/current_state.skill",
+      "sha256": "Uuglhn0FWl78UVXRqOjLyrtGHRNEKyUuv6+VmVClJ2o="
     }
   }
 }
