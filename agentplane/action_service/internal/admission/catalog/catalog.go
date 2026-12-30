@@ -125,7 +125,7 @@ type Group struct {
 	// Available is whether the group is offered now.
 	Available bool
 	Actions   map[string]ActionDefinition
-	// Discover supplies a request-local set of Actions for a reflected service.
+	// Discover returns offered Actions with names and profile allowlists already resolved.
 	Discover func(context.Context) (map[string]ActionDefinition, error)
 	// ObservedActions is the last discovery published for open watches. Nil means
 	// unavailable. New requests still call Discover, including after failures.
@@ -154,11 +154,7 @@ func (g *Group) Current(ctx context.Context) *Group {
 	}
 	snapshot := *g
 	var err error
-	var actions map[string]ActionDefinition
-	actions, err = g.Discover(ctx)
-	if err == nil {
-		snapshot.Actions, err = ApplyActionProfileOverrides(&snapshot, actions)
-	}
+	snapshot.Actions, err = g.Discover(ctx)
 	snapshot.Available = err == nil
 	if err != nil {
 		snapshot.Actions = nil
