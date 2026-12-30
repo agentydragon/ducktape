@@ -241,7 +241,7 @@ windows and split the sample if the requirements changed.
 python3 scripts/snapshot_analysis.py "$OUT/snapshot.json" \
   --since "$SINCE" --until "$UNTIL" \
   --gate "bazel-ci / Test & Build" --gate "Lint and syntax checks" \
-  --gate "Build artifacts + imports check" \
+  --gate "Build artifacts + imports check" --gate "rendered-manifests / Result" \
   --output "$OUT/snapshot-analysis.json"
 ```
 

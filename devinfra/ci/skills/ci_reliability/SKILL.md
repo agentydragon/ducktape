@@ -133,7 +133,8 @@ LAST_SECOND=$(date -u -d "$UNTIL - 1 second" +%FT%TZ)
 python3 scripts/merge_census.py "$REPO" "$SINCE" "$LAST_SECOND" "$OUT/merged-pr-census.json" \
   --gate "bazel-ci / Test & Build" \
   --gate "Lint and syntax checks" \
-  --gate "Build artifacts + imports check"
+  --gate "Build artifacts + imports check" \
+  --gate "rendered-manifests / Result"
 ```
 
 The command cross-checks each day against both GitHub search and the PR listing,
