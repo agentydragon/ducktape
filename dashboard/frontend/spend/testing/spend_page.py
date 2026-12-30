@@ -6,26 +6,24 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from playwright.async_api import Locator, Page, Playwright, ViewportSize, expect
+from playwright.async_api import Page, Playwright, ViewportSize
 from python.runfiles import Runfiles
 
 from dashboard.aiquota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
 from dashboard.aiquota.render.view_model import to_view
-from dashboard.frontend.spend.testing import transactions
+from dashboard.frontend.spend.testing import spending, transactions
 from devinfra.testing.output_writer import BoundTestOutputs
-from finance.plaid.spend.account_history import AccountHistory, CoverageGap, DocumentedHistory
 from finance.plaid.spend.allowance import EstimatePeriodId
-from finance.plaid.spend.models import SpendConfigurationView, SpendTransactionsView, SpendView
-from finance.plaid.spend.pace_history import pace_history
+from finance.plaid.spend.models import SpendTransactionsView, SpendView
 from finance.plaid.spend.pace_history_models import PaceHistory
-from finance.plaid.spend.testing import dashboard, ledger
+from finance.plaid.spend.testing import dashboard
 from testing.asgi import serve_app_sync
 from testing.frontend_visual.capture import VisualPage, open_visual_page
 from testing.frontend_visual.context import deterministic_browser_context
@@ -57,45 +55,8 @@ async def view(playwright: Playwright, test_outputs: BoundTestOutputs) -> AsyncI
 
 
 @pytest.fixture
-async def touch_view(playwright: Playwright, test_outputs: BoundTestOutputs) -> AsyncIterator[VisualPage]:
-    async with spend_view(playwright, test_outputs, {"width": 390, "height": 844}, has_touch=True) as view:
-        yield view
-
-
-@pytest.fixture
 def page(view: VisualPage) -> Page:
     return view.page
-
-
-@pytest.fixture
-def touch_page(touch_view: VisualPage) -> Page:
-    return touch_view.page
-
-
-async def select_spend_page(page: Page, label: str) -> None:
-    navigation_button = page.get_by_role("button", name="Open page navigation")
-    if await navigation_button.is_visible():
-        await navigation_button.click()
-        await page.get_by_role("menuitem", name=label).click()
-    else:
-        await page.get_by_role("tab", name=label).click()
-
-
-async def expect_tooltip_rendered(tooltip: Locator) -> None:
-    await expect(tooltip).to_be_visible()
-    await expect(tooltip).to_have_css("opacity", "1")
-    fits_viewport = await tooltip.evaluate(
-        """(element) => {
-          const rect = element.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.left >= 0 &&
-            rect.bottom <= window.innerHeight && rect.right <= window.innerWidth;
-        }"""
-    )
-    assert fits_viewport, "tooltip is clipped by the viewport"
-
-
-async def expect_tooltip_hidden(tooltip: Locator) -> None:
-    await expect(tooltip).to_be_hidden()
 
 
 @pytest.fixture(scope="module")
@@ -107,8 +68,6 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
     @app.get("/aiquota")
     @app.get("/spending")
     @app.get("/spending/transactions")
-    @app.get("/spending/configuration")
-    @app.get("/spending/net-worth")
     def index() -> FileResponse:
         return FileResponse(ui_dir / "index.html")
 
@@ -119,48 +78,18 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
         return Response(status_code=200)
 
     app.add_api_route(
-        "/api/spend/v1/configuration", dashboard.configuration, methods=["GET"], response_model=SpendConfigurationView
-    )
-    app.add_api_route(
         "/api/spend/v2/transactions", transactions.view, methods=["GET"], response_model=SpendTransactionsView
     )
 
     @app.get("/api/spend/v1/spending-history", response_model=PaceHistory)
-    def spending_history(history_days: int, partial: bool = False) -> PaceHistory:
-        scenario = dashboard.scenario()
-        assert scenario.configuration.allowance is not None
-        return pace_history(
-            scenario.configuration.allowance,
-            scenario.transactions,
-            time_zone=scenario.configuration.time_zone,
-            now=ledger.NOW,
-            last_synced_at=ledger.LAST_SYNCED,
-            account_history={
-                account: AccountHistory(
-                    coverage=DocumentedHistory(
-                        complete_from=date(2025, 1, 1), source="Synthetic fixture", as_of=ledger.NOW.date()
-                    )
-                )
-                for account in scenario.configuration.allowance.spending_account_ids
-            },
-            history_days=history_days,
-            coverage_gaps={ledger.CARD: [CoverageGap(ledger.NOW.date() - timedelta(days=4))]} if partial else None,
-        )
+    def spending_history(history_days: int) -> PaceHistory:
+        return spending.history(history_days)
 
     @app.get("/api/spend/v2/events")
-    async def events(
-        estimate_period_id: EstimatePeriodId | None = None, warmup: bool = False, partial: bool = False
-    ) -> StreamingResponse:
+    async def events(estimate_period_id: EstimatePeriodId | None = None) -> StreamingResponse:
         async def updates() -> AsyncIterator[str]:
-            view = dashboard.spend_view(warmup=warmup, estimate_period_id=estimate_period_id)
-            payload = view.model_dump(mode="json")
-            if partial:
-                payload["spending"] = {
-                    "status": "partial",
-                    "account_issues": [{"account_label": "Example Checking", "reason": "detached"}],
-                    "recent": payload["spending"]["recent"],
-                }
-            yield f"event: view\ndata: {json.dumps(payload)}\n\n"
+            view = dashboard.spend_view(estimate_period_id=estimate_period_id)
+            yield f"event: view\ndata: {view.model_dump_json()}\n\n"
             yield (
                 "event: health\ndata: "
                 + json.dumps(

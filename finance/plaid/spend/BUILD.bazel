@@ -140,7 +140,10 @@ py_library(
 py_library(
     name = "net_worth",
     srcs = ["net_worth.py"],
-    visibility = ["//dashboard/server:__pkg__"],
+    visibility = [
+        "//dashboard/frontend/spend/testing:__pkg__",
+        "//dashboard/server:__pkg__",
+    ],
     deps = [
         ":account_history",
         ":account_mappings",

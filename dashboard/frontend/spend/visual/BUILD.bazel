@@ -17,31 +17,29 @@ typed_lint_sources(
 )
 
 # Responses serialized by the Python models that the API uses.
+DATA = [
+    "configuration",
+    "net_worth",
+    "spending",
+    "sustainability",
+    "transactions",
+]
+
 genrule(
     name = "data",
-    outs = [
-        "sustainability.json",
-        "transactions.json",
-    ],
-    cmd = """
-        $(execpath //dashboard/frontend/spend/testing:export_visual_data_bin) \\
-            --sustainability $(execpath sustainability.json) \\
-            --transactions $(execpath transactions.json)
-    """,
+    outs = [name + ".json" for name in DATA],
+    cmd = "$(execpath //dashboard/frontend/spend/testing:export_visual_data_bin) $(RULEDIR)",
     tools = ["//dashboard/frontend/spend/testing:export_visual_data_bin"],
 )
 
-js_library(
-    name = "sustainability_json",
-    srcs = ["sustainability.json"],
-    tags = ["no-lint"],
-)
-
-js_library(
-    name = "transactions_json",
-    srcs = ["transactions.json"],
-    tags = ["no-lint"],
-)
+[
+    js_library(
+        name = name + "_json",
+        srcs = [name + ".json"],
+        tags = ["no-lint"],
+    )
+    for name in DATA
+]
 
 ts_library(
     name = "mount",
@@ -133,6 +131,60 @@ spend_visual_suite(
         "//:node_modules/react",
         "//dashboard/frontend/spend:styles",
         "//dashboard/frontend/spend:transactions",
+        "//dashboard/frontend/spend:types",
+    ],
+)
+
+ts_library(
+    name = "spending_data",
+    srcs = ["spending_data.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":spending_json",
+        "//dashboard/frontend/spend:schema",
+    ],
+)
+
+spend_visual_suite(
+    suite = "configuration",
+    title = "configuration",
+    deps = [
+        ":configuration_json",
+        ":mount",
+        ":page_checks",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//dashboard/frontend/spend:configuration",
+        "//dashboard/frontend/spend:schema",
+    ],
+)
+
+spend_visual_suite(
+    suite = "net_worth",
+    title = "net worth",
+    deps = [
+        ":mount",
+        ":net_worth_json",
+        ":page_checks",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//dashboard/frontend/spend:net_worth",
+    ],
+)
+
+spend_visual_suite(
+    shard_count = 2,
+    suite = "spending",
+    title = "spending",
+    deps = [
+        ":mount",
+        ":page_checks",
+        ":spending_data",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//dashboard/frontend/spend:schema",
+        "//dashboard/frontend/spend:spending",
         "//dashboard/frontend/spend:types",
     ],
 )
