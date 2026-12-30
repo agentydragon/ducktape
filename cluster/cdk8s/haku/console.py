@@ -167,7 +167,7 @@ class Console(Construct):
         ).add_subjects(
             *[
                 subject.imported(self, f"diagnostics-subject-{index}")
-                for index, subject in enumerate(access.profile_subjects("haku-console-metadata"))
+                for index, subject in enumerate(access.profile_subjects(access.HAKU_CONSOLE_READER))
             ]
         )
         # Consumer-owned referent identity for source-approved external credentials.

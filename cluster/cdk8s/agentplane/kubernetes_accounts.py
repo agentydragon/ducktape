@@ -57,7 +57,7 @@ class KubernetesAccounts(Construct):
 class KubernetesAccount(Construct):
     """A Flux-owned account: the ServiceAccount, the credential the
     proxy impersonates it with, and the one-rule `PolicySet` a binding names to act as it. Every
-    object but the ServiceAccount is in `policy_namespace`, beside the role sets."""
+    object but the ServiceAccount is in `policy_namespace`."""
 
     def __init__(
         self, scope: Construct, id: str, *, account: KubernetesAccountRef, policy_namespace: str, description: str

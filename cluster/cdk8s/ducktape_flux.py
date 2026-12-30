@@ -143,7 +143,7 @@ def chart(app: App) -> Chart:
     )
     # Only the two public control-plane CRDs in this namespace. In particular no access to
     # the controller-only SOPS key Secret, ConfigMaps, Pods, logs, exec, or writes.
-    diagnostics_role = access.role_ref("ducktape-flux-read")
+    diagnostics_role = access.FLUX_READER.ref()
     k8s.KubeRole(
         chart,
         "reader",

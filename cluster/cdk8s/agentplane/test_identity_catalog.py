@@ -1,5 +1,4 @@
-"""Relations the staging policy catalog holds: what each binding, grant and role set names exists,
-and the Policy Controller may bind every role a role set names."""
+"""Check rendered identities, account access, policy references and credential scope."""
 
 from __future__ import annotations
 
