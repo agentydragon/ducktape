@@ -1069,8 +1069,9 @@ http_archive(
     urls = ["https://github.com/agentydragon/ducktape/archive/4ad33013af27e159863bed92ffcfdb55b388e46c.tar.gz"],
 )
 
-# Schemas of the built-in Kubernetes kinds, for //cluster/validation:test_kubeconform. Keep
-# the version in step with `kubernetes_version` in cluster/terraform/main/variables.tf.
+# Schemas of the built-in Kubernetes kinds, for //cluster/validation:test_kubeconform. The
+# version is the cluster's `kubernetes_version` (cluster/terraform/main/variables.tf);
+# //cluster/validation:test_kubernetes_schema_version fails when they differ.
 http_file(
     name = "kubernetes_json_schema_definitions",
     downloaded_file_path = "_definitions.json",
