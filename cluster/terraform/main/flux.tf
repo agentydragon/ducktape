@@ -10,14 +10,6 @@ locals {
   flux_bootstrap_sync_path       = "${path.module}/../../k8s/flux/flux-system/gotk-sync.yaml"
 }
 
-removed {
-  from = flux_bootstrap_git.cluster
-
-  lifecycle {
-    destroy = false
-  }
-}
-
 resource "null_resource" "flux_bootstrap" {
   triggers = {
     gotk_components_sha256 = filesha256(local.flux_bootstrap_components_path)
