@@ -3,3 +3,5 @@ kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/github-graphql-rate-exporter
     newTag: devel-20261215073747-5c4f90d # {"$imagepolicy": "flux-system:github-graphql-rate-exporter:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/rendered-branch-lag-exporter
+    newTag: unset # {"$imagepolicy": "flux-system:rendered-branch-lag-exporter:tag"}
