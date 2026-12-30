@@ -30,8 +30,7 @@ CREATE TABLE checkpoint (
     active_turn_id VARCHAR NOT NULL,
     model TEXT,
     reasoning_effort TEXT,
-    harness_failure_cursor INTEGER,
-    harness_failure_through_cursor INTEGER
+    harness_failure_cursor INTEGER
 );
 CREATE TABLE seal (
     id INTEGER NOT NULL PRIMARY KEY,
@@ -55,9 +54,3 @@ CREATE TABLE native_request_command (
     PRIMARY KEY (request_id, command_id),
     UNIQUE (command_id)
 );
-CREATE TABLE harness_failure_backfill (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    through_cursor INTEGER NOT NULL,
-    next_cursor INTEGER NOT NULL
-);
-CREATE INDEX event_entry_kind_cursor ON event_entry(kind, cursor);
