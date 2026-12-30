@@ -665,6 +665,9 @@ message Execution {
   google.protobuf.Timestamp completed_at = 7;
   // When a late authenticated completion settled an execution first reported unknown.
   google.protobuf.Timestamp reconciled_at = 8;
+  // True for an MCP CallToolResult envelope, false for structured content.
+  // Absent on legacy results and executions without a successful result.
+  optional bool mcp_result = 9;
 }
 
 // Why an Execution failed or has an unknown outcome.

@@ -416,14 +416,7 @@ func (t *tools) requestAction(ctx context.Context, input requestActionInput) (*m
 	}
 	switch input.RespondWith {
 	case "result":
-		group, err := t.lookupGroup(ctx, request.GetAction().GetGroup())
-		if err != nil {
-			return nil, err
-		}
-		if group == nil {
-			return nil, fmt.Errorf("group %q of request %s is not configured", request.GetAction().GetGroup(), request.GetId())
-		}
-		return actionresult.Result(request, group.GetExecutorKind(), t.maxWaitSeconds)
+		return t.renderResult(ctx, request)
 	case "receipt":
 		return receiptResult(request, input.IncludeFields)
 	default:
@@ -459,13 +452,17 @@ func (t *tools) getActionRequest(ctx context.Context, input getActionRequestInpu
 	return receiptResult(request, input.IncludeFields)
 }
 
-// TODO: Reference a deduplicated result-format record from each stored result,
-// so rendering historical results doesn't depend on the group still existing or
-// having the same executor kind. Keep catalog lookup for legacy results.
 func (t *tools) getActionResult(ctx context.Context, input namedRequest) (*mcp.CallToolResult, error) {
 	request, err := t.namedReceipt(ctx, input)
 	if err != nil {
 		return nil, err
+	}
+	return t.renderResult(ctx, request)
+}
+
+func (t *tools) renderResult(ctx context.Context, request *pb.ActionRequest) (*mcp.CallToolResult, error) {
+	if !actionresult.NeedsLegacyExecutor(request) {
+		return actionresult.Result(request, pb.ExecutorKind_EXECUTOR_KIND_UNSPECIFIED, t.maxWaitSeconds)
 	}
 	group, err := t.lookupGroup(ctx, request.GetAction().GetGroup())
 	if err != nil {

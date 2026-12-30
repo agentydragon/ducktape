@@ -484,6 +484,29 @@ func answeredRequest(t *testing.T) *pb.ActionRequest {
 	return succeeded
 }
 
+func TestHistoricalResultsWithoutCatalog(t *testing.T) {
+	server := &tools{} // No live catalog or Core connection.
+	request := answeredRequest(t)
+	request.Execution.McpResult = proto.Bool(true)
+	result, err := server.renderResult(t.Context(), request)
+	if err != nil || text(t, result) != "test answer" {
+		t.Fatalf("stored MCP result: %v, %v", result, err)
+	}
+	request.Execution.McpResult = proto.Bool(false)
+	for _, method := range []string{"", "/retired.Service/Read"} {
+		request.RpcMethod = method
+		result, err = server.renderResult(t.Context(), request)
+		if err != nil || result.StructuredContent == nil || text(t, result) == "test answer" {
+			t.Fatalf("structured result: %v, %v", result, err)
+		}
+		request.Execution.McpResult = nil
+	}
+	result, err = server.renderResult(t.Context(), testRequest(pb.ActionState_ACTION_STATE_CANCELLED))
+	if err != nil || !result.IsError {
+		t.Fatalf("cancelled: %v, %v", result, err)
+	}
+}
+
 func TestGRPCResultIsReturnedAsStructuredContent(t *testing.T) {
 	stored, err := structpb.NewValue(map[string]any{
 		"dispatch": map[string]any{

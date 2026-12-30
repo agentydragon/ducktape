@@ -315,6 +315,7 @@ func loadExecutions(ctx context.Context, q *sql.Tx, ids []uuid.UUID) (map[uuid.U
 			return nil, fmt.Errorf("execution %s has unknown state %q", execution.ID, state)
 		}
 		execution.Result = jsonValue(result)
+		execution.MCPResult = row.McpResult
 		if execution.Error, err = decodeExecutionError(failure); err != nil {
 			return nil, fmt.Errorf("execution %s: %w", execution.ID, err)
 		}

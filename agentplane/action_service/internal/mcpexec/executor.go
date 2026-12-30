@@ -607,7 +607,7 @@ func (e *Executor) call(ctx context.Context, request store.ExecutionRequest, lea
 	if err != nil {
 		return store.ExecutionOutcome{}, fmt.Errorf("%w: the MCP result cannot be stored (%T)", worker.ErrOutcomeUnknown, err)
 	}
-	return store.ExecutionOutcome{State: store.ExecutionSucceeded, Result: stored}, nil
+	return store.ExecutionOutcome{State: store.ExecutionSucceeded, MCPResult: true, Result: stored}, nil
 }
 
 // sessionFailed withdraws a failed session and wakes the supervisor to replace it.

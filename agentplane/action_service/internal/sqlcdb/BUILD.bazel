@@ -14,6 +14,7 @@ sqlc_go_library(
         "mcp_oauth_token_state.expires_at": "*time.Time",
         "mcp_oauth_token_state.refresh_retry_at": "*time.Time",
         "mcp_oauth_token_state.refresh_claim_expires_at": "*time.Time",
+        "action_execution.mcp_result": "*bool",
         "action_execution.error": "[]byte",
         "action_execution.result": "[]byte",
     },
