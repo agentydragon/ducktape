@@ -4,17 +4,13 @@ import argparse
 import json
 from pathlib import Path
 
-from dashboard.frontend.spend.testing import sustainability, transactions
+from dashboard.frontend.spend.testing import net_worth, spending, sustainability, transactions
 from finance.plaid.spend.allowance import PeriodId, TransactionPeriodId
-from finance.plaid.spend.models import (
-    CompleteSpending,
-    PartialSpending,
-    SpendTransactionsView,
-    TransactionCoverageIssue,
-    TransactionCoverageReason,
-)
+from finance.plaid.spend.models import SpendTransactionsView, SpendView
+from finance.plaid.spend.pace_history_models import PaceHistory
 from finance.plaid.spend.reconciliation import ReportStatus
 from finance.plaid.spend.sustainability import SustainabilityView
+from finance.plaid.spend.testing import dashboard
 
 
 def _provisional() -> SustainabilityView:
@@ -59,19 +55,7 @@ def sustainability_scenarios() -> dict[str, dict[str, object]]:
 
 def _incomplete_coverage() -> SpendTransactionsView:
     view = transactions.view()
-    assert isinstance(view.spending, CompleteSpending)
-    return view.model_copy(
-        update={
-            "spending": PartialSpending(
-                account_issues=[
-                    TransactionCoverageIssue(
-                        account_label="Example Checking", reason=TransactionCoverageReason.DETACHED
-                    )
-                ],
-                recent=view.spending.recent,
-            )
-        }
-    )
+    return view.model_copy(update={"spending": spending.with_detached_account(view.spending)})
 
 
 def transaction_scenarios() -> dict[str, dict[str, object]]:
@@ -92,16 +76,36 @@ def transaction_scenarios() -> dict[str, dict[str, object]]:
     }
 
 
+def spending_scenarios() -> dict[str, dict[str, object]]:
+    """What the page shows together: a view, when it was observed, and the chart history by number of days."""
+
+    def scenario(view: SpendView, histories: dict[int, PaceHistory]) -> dict[str, object]:
+        return {
+            "view": view.model_dump(mode="json"),
+            "observed_at": view.observed_at.isoformat() if view.observed_at else None,
+            "history": {days: history.model_dump(mode="json") for days, history in histories.items()},
+        }
+
+    histories = {days: spending.history(days) for days in (7, 30, 90, 365)}
+    return {
+        "ready": scenario(dashboard.spend_view(), histories),
+        "warmup": scenario(dashboard.spend_view(warmup=True), histories),
+        "partial": scenario(spending.partial_view(), {30: spending.history(30, partial=True)}),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sustainability", type=Path, required=True)
-    parser.add_argument("--transactions", type=Path, required=True)
-    args = parser.parse_args()
-    for path, scenarios in (
-        (args.sustainability, sustainability_scenarios()),
-        (args.transactions, transaction_scenarios()),
-    ):
-        path.write_text(json.dumps(scenarios, indent=2) + "\n")
+    parser.add_argument("directory", type=Path)
+    directory = parser.parse_args().directory
+    for name, data in {
+        "configuration": dashboard.configuration().model_dump(mode="json"),
+        "net_worth": net_worth.history().model_dump(mode="json"),
+        "spending": spending_scenarios(),
+        "sustainability": sustainability_scenarios(),
+        "transactions": transaction_scenarios(),
+    }.items():
+        (directory / f"{name}.json").write_text(json.dumps(data, indent=2) + "\n")
 
 
 if __name__ == "__main__":
