@@ -2524,7 +2524,7 @@ data:
       max_idle_conns_per_host: 20
     route_grants:
       policy_namespace: agentplane-staging
-      mode: ROUTE_GRANT_MODE_OBSERVE
+      mode: ROUTE_GRANT_MODE_ENFORCE
       max_body_bytes: 33554432
 immutable: false
 ---
@@ -15652,6 +15652,8 @@ spec:
       - name: grocy-sf-reads
       - name: ssh-reads
       - name: kubernetes-inspection-reads
+      - name: llm-routes-local
+      - name: llm-routes-anthropic
       - name: ducktape-pr-failed-jobs
       - name: cluster-diagnostics
       - name: coinbase
@@ -15709,6 +15711,10 @@ spec:
       k8s-account-shared-diagnostics:
         resolve: Always
       kubernetes-inspection-reads:
+        resolve: Always
+      llm-routes-anthropic:
+        resolve: Always
+      llm-routes-local:
         resolve: Always
       ovh-billing:
         resolve: Always
@@ -15772,6 +15778,10 @@ spec:
       - name: github-identity-reads
       - name: ssh-reads
       - name: gaffer-private-branch-and-pr-creation
+      - name: llm-routes-local
+      - name: llm-routes-anthropic
+      - name: llm-routes-openai
+      - name: llm-routes-google
       - name: cluster-diagnostics
       - name: coinbase
       - name: ovh-billing
@@ -15817,6 +15827,14 @@ spec:
       k8s-account-finance-agent:
         resolve: Always
       k8s-account-shared-diagnostics:
+        resolve: Always
+      llm-routes-anthropic:
+        resolve: Always
+      llm-routes-google:
+        resolve: Always
+      llm-routes-local:
+        resolve: Always
+      llm-routes-openai:
         resolve: Always
       ovh-billing:
         resolve: Always
@@ -17621,6 +17639,10 @@ spec:
       - name: ssh-reads
       - name: kubernetes-inspection-reads
       - name: postscanmail-read
+      - name: llm-routes-local
+      - name: llm-routes-anthropic
+      - name: llm-routes-openai
+      - name: llm-routes-google
       - name: k8s-account-claude-ai
     subject:
       identity:
@@ -17672,6 +17694,14 @@ spec:
       k8s-account-claude-ai:
         resolve: Always
       kubernetes-inspection-reads:
+        resolve: Always
+      llm-routes-anthropic:
+        resolve: Always
+      llm-routes-google:
+        resolve: Always
+      llm-routes-local:
+        resolve: Always
+      llm-routes-openai:
         resolve: Always
       mimir-reads:
         resolve: Always
@@ -17834,6 +17864,10 @@ spec:
       - name: postscanmail-read
       - name: cluster-diagnostics
       - name: ovh-billing
+      - name: llm-routes-local
+      - name: llm-routes-anthropic
+      - name: llm-routes-openai
+      - name: llm-routes-google
       - name: k8s-account-haku
     subject:
       identity:
@@ -17885,6 +17919,14 @@ spec:
       k8s-account-haku:
         resolve: Always
       kubernetes-inspection-reads:
+        resolve: Always
+      llm-routes-anthropic:
+        resolve: Always
+      llm-routes-google:
+        resolve: Always
+      llm-routes-local:
+        resolve: Always
+      llm-routes-openai:
         resolve: Always
       ovh-billing:
         resolve: Always
