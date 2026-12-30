@@ -4,8 +4,14 @@ import type { MailboxSubscription } from "../../controlplane/session_dispatcher/
 import { threads } from "../threads/client";
 
 export const pendingThread = (session: string): string => "agentplane:authored:pending:" + session;
-export const threadPath = (id: string, session: string): string =>
-  "/threads/" + encodeURIComponent(id) + "?session=" + encodeURIComponent(session);
+// Only unfinished launches have no backend attachment to discover yet.
+export function pendingSession(id: string): string | undefined {
+  const prefix = pendingThread("");
+  const key = Object.keys(sessionStorage).find((key) => key.startsWith(prefix) && sessionStorage.getItem(key) === id);
+  return key?.slice(prefix.length);
+}
+
+export const threadPath = (id: string): string => "/threads/" + encodeURIComponent(id);
 
 export async function setupThread(id: string, sessionId: string): Promise<void> {
   if (sessionStorage.getItem(pendingThread(sessionId)) !== id)

@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Group, Modal, Stack, Text, VisuallyHidden } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useContext, type JSX, useState, useEffect, useRef } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { useParams } from "react-router";
 import { Markdown } from "../../../util/frontend/markdown";
 import { VirtualizedHistory } from "../../../util/frontend/transcript/virtualized_history";
 import type { Message, Thread } from "../../thread_service/api/threads_pb";
@@ -24,31 +24,24 @@ import { Composer } from "../composer/composer";
 import { useComposerDrafts, type ComposerDraftState } from "../composer/drafts";
 import { useCacheAccount } from "../composer/draft_presence";
 import { useOperatorThreadStates } from "./operator_thread_states";
-import { useRequiredSessionsLive } from "../sessions/live";
+import { useAttachedSession, useRequiredSessionsLive } from "../sessions/live";
 import { sessionDisplayStatus, sessionActivityFresh, observedSession } from "../sessions/session_status";
 import { SessionStatusIndicator } from "../sessions/session_status_indicator";
-import { attachedID, deliveryStopped, pendingThread, setupThread } from "../thread_sessions/attachments";
+import { pendingSession, setupThread } from "../thread_sessions/attachments";
 import { publish, revision } from "./client";
 import { followMessages } from "./message_sync";
-import { IndexDetails } from "./index_provider";
+import { IndexDetails, useThreadSessions } from "./index_provider";
 import { ReadProgress, ReadFailure, ThreadReadMarker } from "./read_state";
 import { ThreadActions, LifecycleFailure } from "./lifecycle";
 import { InspectLink, useDelivery } from "../thread_sessions/links";
 import "./messenger.css";
 import "../sessions/session_title.css";
 
-function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element {
+function MultipleSessions({ id, current }: { id: string; current: ReturnType<typeof useThreadSessions> }): JSX.Element {
   const details = useContext(IndexDetails);
   const live = useRequiredSessionsLive();
   if (!details) return <></>;
-  const { candidates, subscriptions, notices } = details;
-  const current = candidates.filter(
-    ({ sessionId, identity }) =>
-      identity?.uid === uid &&
-      subscriptions
-        .get(sessionId)
-        ?.some((sub) => attachedID(sub) === id && !deliveryStopped(sub) && sub.accepted !== false)
-  );
+  const { notices } = details;
   return (
     <>
       {current.map((session, index) => {
@@ -67,7 +60,7 @@ function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element
               session={sessionId}
               id={id}
               titleText={view.metadata.name ?? sessionId}
-              label={current.length > 1 ? "Inspect " + sessionId.slice(0, 8) : undefined}
+              label={"Inspect " + sessionId.slice(0, 8)}
             />
           </Group>
         );
@@ -78,42 +71,30 @@ function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element
 
 export function ThreadRoute(): JSX.Element {
   const { threadId: id = "" } = useParams();
-  const [params] = useSearchParams();
-  const session = params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + id) ?? "";
   const drafts = useComposerDrafts({ kind: "authoredThread", id });
   const account = useCacheAccount();
-  return (
-    <Messenger
-      account={account}
-      key={JSON.stringify([id, session, account])}
-      id={id}
-      session={session}
-      drafts={drafts}
-    />
-  );
+  return <Messenger account={account} key={JSON.stringify([id, account])} id={id} drafts={drafts} />;
 }
 
 function Messenger({
   id,
-  session,
   drafts,
   account,
 }: {
   account: string | null | undefined;
   id: string;
-  session: string;
   drafts: ComposerDraftState;
 }): JSX.Element {
   const client = useQueryClient();
-  const [ready, setReady] = useState(() => sessionStorage.getItem(pendingThread(session)) !== id);
+  const [launch] = useState(() => pendingSession(id));
+  const [ready, setReady] = useState(!launch);
+  const [thread, setThread] = useState<Thread>();
+  const sessions = useThreadSessions(id, thread?.agent?.uid);
+  const session = sessions.length === 1 ? sessions[0].sessionId : "";
+  useAttachedSession(session);
   const { delivery, currentSession, observed, status: deliveryStatus, stale } = useDelivery(id, ready ? session : "");
   const linked = delivery !== undefined;
   const details = useContext(IndexDetails);
-  const setLinkedSession = details?.setLinkedSession;
-  useEffect(() => {
-    setLinkedSession?.(currentSession);
-    return () => setLinkedSession?.(undefined);
-  }, [currentSession, setLinkedSession]);
   const liveThreads = useRequiredSessionsLive();
   const attached = linked
     ? liveThreads.snapshot?.sessionItems.find((t) => t.metadata.sessionId === session)
@@ -125,8 +106,7 @@ function Messenger({
   const [setupError, setSetupError] = useState("");
   // When the reader began waiting for the Thread: its setup, then its first messages and subscription.
   const [waitingSince, setWaitingSince] = useState(() => streamRegistry.now());
-  const [thread, setThread] = useState<Thread>();
-  // Even a direct Session link may have other attached Sessions outside the visible list.
+
   const setOpenThread = details?.setOpenThread;
   const uid = thread?.agent?.uid;
   useEffect(() => {
@@ -158,13 +138,13 @@ function Messenger({
   const editKey = useRef("");
   const body = edit ? editBody : (drafts.editor?.text ?? "");
   useEffect(() => {
-    if (ready || account === undefined) return;
+    if (!launch || ready || account === undefined) return;
     let live = true;
-    void setupThread(id, session).then(
+    void setupThread(id, launch).then(
       () => {
         if (live) {
           setReady(true);
-          void client.invalidateQueries({ queryKey: ["authored-links", session] });
+          void client.invalidateQueries({ queryKey: ["authored-links", launch] });
         }
       },
       (e) => {
@@ -174,7 +154,7 @@ function Messenger({
     return () => {
       live = false;
     };
-  }, [id, session, ready, retry, client, account]);
+  }, [id, launch, ready, retry, client, account]);
 
   useEffect(() => {
     if (!ready || account === undefined) return;
@@ -248,7 +228,9 @@ function Messenger({
               />
             ) : (
               !observed &&
-              session !== "" && <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />
+              (!ready || session !== "") && (
+                <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />
+              )
             )
           }
           name={
@@ -270,7 +252,7 @@ function Messenger({
             linked ? (
               <InspectLink session={session} id={id} titleText={attached?.metadata.name ?? session} />
             ) : (
-              thread?.agent?.uid && <DiscoverSessions id={id} uid={thread.agent.uid} />
+              sessions.length > 1 && <MultipleSessions id={id} current={sessions} />
             )
           }
         />

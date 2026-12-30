@@ -94,7 +94,7 @@ export function EnvironmentRoute(): JSX.Element {
       onBack={() => void navigate("/environments")}
       onOpenSession={(sessionId) => {
         const pending = sessionStorage.getItem(pendingThread(sessionId));
-        void navigate(pending ? threadPath(pending, sessionId) : "/sessions/" + encodeURIComponent(sessionId));
+        void navigate(pending ? threadPath(pending) : "/sessions/" + encodeURIComponent(sessionId));
       }}
     />
   );

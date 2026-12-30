@@ -3,14 +3,14 @@ import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
 import { appMount, visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
-import { IDLE_SESSION, RUNNING_SESSION } from "../../sessions/testing/session_ids";
+import { IDLE_SESSION } from "../../sessions/testing/session_ids";
 
 vi.setConfig({ testTimeout: 90000 });
 const touch = { ...mobile, hasTouch: true };
 const mount = appMount((route) => window.authoredThreadsVisual.mountApp(route));
 visual("test_thread_title_bar_desktop_and_phone", "both", async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
-  await mount(page, `/threads/demo?session=${IDLE_SESSION}`);
+  await mount(page, "/threads/demo");
   const title = page.locator(".agentplane-page-title-bar");
   await expect(title.getByRole("textbox", { name: "Thread name" })).toBeVisible();
   await expect(title.getByRole("link", { name: "Inspect Session" })).toBeVisible();
@@ -22,7 +22,7 @@ visual("test_marking_a_thread_read_keeps_the_title_in_place", desktop, async (pa
     window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads");
     window.authoredThreadsVisual.holdReadMarks(true);
   });
-  await mount(page, `/threads/demo?session=${IDLE_SESSION}`);
+  await mount(page, "/threads/demo");
   const link = page.locator(".agentplane-page-title-bar").getByRole("link", { name: "Inspect Session" });
   const progress = page.locator(".authored-read-progress");
   await expect(progress).toHaveCount(2);
@@ -108,6 +108,9 @@ visual("test_authored_unread_and_title", desktop, async (page, capture) => {
   await title.press("Escape");
   await expect(title).toHaveValue("WAL investigation");
   await capture({ checkpoint: "named-thread" });
+  await page.getByRole("link", { name: "Inspect Session" }).click();
+  await expect(page.getByRole("link", { name: "Back to Thread" })).toHaveText("WAL investigation");
+  await capture({ target: page.locator(".agentplane-topbar"), checkpoint: "named-thread-inspector" });
 });
 
 for (const [id0, attached] of [
@@ -117,7 +120,7 @@ for (const [id0, attached] of [
   visual("test_authored_close_without_open_session" + "[" + id0 + "]", desktop, async (page) => {
     await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
     await page.evaluate(() => window.authoredThreadsVisual.sessionFlags.set("closedSession"));
-    await mount(page, attached ? `/threads/demo?session=${IDLE_SESSION}` : "/threads/standalone");
+    await mount(page, attached ? "/threads/demo" : "/threads/standalone");
     if (attached) {
       await expect(page.getByRole("link", { name: "Inspect Session" })).toBeVisible();
     }
@@ -130,7 +133,7 @@ for (const [id0, attached] of [
 
 visual("test_authored_close", desktop, async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
-  await mount(page, `/threads/demo?session=${IDLE_SESSION}`);
+  await mount(page, "/threads/demo");
   const sidebar = page.getByRole("navigation");
   const row = sidebar.getByRole("link", { name: new RegExp("public-coder") });
   const editor = page.getByRole("textbox", { name: "Message", exact: true });
@@ -146,7 +149,7 @@ visual("test_authored_close", desktop, async (page, capture) => {
   await capture({ checkpoint: "thread-row-hover" });
   await close.click();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/threads/demo\\?session=${IDLE_SESSION}$`));
+  await expect(page).toHaveURL(/\/threads\/demo$/);
   await page.getByRole("button", { name: "Thread actions" }).click();
   await expect(page.getByRole("menuitem", { name: "Close Thread" })).toBeVisible();
   await capture({ checkpoint: "thread-title-menu" });
@@ -187,7 +190,7 @@ visual("test_authored_scroll_older", desktop, async (page, capture) => {
 visual("test_authored_read_retry", desktop, async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
   await page.evaluate(() => window.authoredThreadsVisual.threadFlags.set("readPositionOutage"));
-  await mount(page, `/threads/demo?session=${IDLE_SESSION}`);
+  await mount(page, "/threads/demo");
   await page.evaluate((value) => window.authoredThreadsVisual.ageOutage(value), 500);
   const pending = page.getByRole("status", { name: new RegExp("Mark Thread demo read") });
   await expect(pending.first()).toBeVisible();
@@ -200,7 +203,7 @@ visual("test_authored_read_retry", desktop, async (page, capture) => {
 visual("test_authored_read_refusal", desktop, async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
   await page.evaluate(() => window.authoredThreadsVisual.threadFlags.set("readPositionDenied"));
-  await mount(page, `/threads/demo?session=${IDLE_SESSION}`);
+  await mount(page, "/threads/demo");
   await expect(page.getByText(new RegExp("Could not mark read:.*denied")).first()).toBeVisible();
   await expect(page.getByRole("img", { name: "Unread changes" })).toBeVisible();
   await capture({ checkpoint: "thread-read-refused" });
@@ -209,7 +212,7 @@ visual("test_authored_read_refusal", desktop, async (page, capture) => {
 visual("test_authored_live_reorder", desktop, async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
   await page.evaluate((value) => window.authoredThreadsVisual.otherThreadReply(value), "");
-  await mount(page, `/threads/demo?session=${IDLE_SESSION}`);
+  await mount(page, "/threads/demo");
   const rows = page
     .getByRole("navigation")
     .getByRole("tabpanel", { name: "Threads" })
@@ -280,6 +283,7 @@ visual("test_authored_launch", desktop, async (page, capture) => {
 visual("test_authored_direct_thread_inspect", desktop, async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
   await mount(page, "/threads/demo");
+  await expect(page.locator(".agentplane-page-title-status .agentplane-session-status-indicator")).toBeVisible();
   const inspect = page.getByRole("link", { name: "Inspect Session" });
   await expect(inspect).toHaveAttribute("href", new RegExp(`/sessions/${IDLE_SESSION}$`));
   await expect(page.locator(".agentplane-topbar .agentplane-sidebar-list-row-notices")).toHaveText("5");
@@ -291,6 +295,7 @@ visual("test_authored_direct_thread_inspect", desktop, async (page, capture) => 
 visual("test_authored_inspector", desktop, async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
   await mount(page, "/sessions/" + IDLE_SESSION);
+  await expect(page.getByRole("link", { name: "Back to Thread" })).toHaveText("demo");
   const direct = page.getByRole("checkbox", { name: "Send directly to Session" });
   const editor = page.getByRole("textbox", { name: "Message" });
   await expect(direct).toBeVisible();
@@ -304,6 +309,7 @@ visual("test_authored_inspector", desktop, async (page, capture) => {
   await expectDraftSynced(page);
   await capture({ checkpoint: "authored-direct" });
   await page.getByRole("link", { name: "Back to Thread" }).click();
+  await expect(page).toHaveURL(/\/threads\/demo$/);
   await page.getByRole("link", { name: "Inspect Session" }).click();
   await expect(direct).not.toBeChecked();
   await expect(editor).toHaveCount(0);
@@ -344,7 +350,7 @@ visual("test_authored_messenger", desktop, async (page, capture) => {
 
 visual("test_authored_tap_to_edit", touch, async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
-  await mount(page, `/threads/demo?session=${IDLE_SESSION}`);
+  await mount(page, "/threads/demo");
   const pencil = page.getByRole("button", { name: "Edit", exact: true });
   await expect(pencil).toHaveCSS("opacity", "0");
   await page.getByText("Compare the last", { exact: false }).tap();
@@ -356,7 +362,8 @@ visual("test_authored_tap_to_edit", touch, async (page, capture) => {
 
 visual("test_authored_running", "both", async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
-  await mount(page, `/threads/demo?session=${RUNNING_SESSION}`);
+  await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("runningThread"));
+  await mount(page, "/threads/demo");
   await expect(page.getByRole("button", { name: "Interrupt" })).toBeEnabled();
   await page.getByLabel("Message", { exact: true }).fill("Can you also compare the checkpoint times?");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
@@ -368,7 +375,7 @@ visual("test_authored_running", "both", async (page, capture) => {
 
 visual("test_authored_drafts", "both", async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
-  await mount(page, `/threads/demo?session=${IDLE_SESSION}`);
+  await mount(page, "/threads/demo");
   const editor = page.getByRole("textbox", { name: "Message", exact: true });
   const drafts = page.getByRole("button", { name: new RegExp("^Drafts") });
   const pencil = page.getByRole("img", { name: "Unsent draft" }).first();
@@ -384,13 +391,13 @@ visual("test_authored_drafts", "both", async (page, capture) => {
   await expect(saved).toBeVisible();
   await capture();
   await saved.click();
-  await mount(page, `/threads/another?session=${IDLE_SESSION}`);
+  await mount(page, "/threads/another");
   await expect(editor).toHaveValue("");
   if (await page.getByRole("navigation").isVisible()) {
     await expect(page.getByRole("navigation").getByRole("img", { name: "Unsent draft" })).toBeVisible();
   }
   await editor.fill("A separate investigation");
-  await mount(page, `/threads/demo?session=${RUNNING_SESSION}`);
+  await mount(page, "/threads/demo");
   await expect(editor).toHaveValue("Which writers were active during the restart?");
   await page.reload();
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
@@ -445,7 +452,7 @@ visual("test_authored_retry", desktop, async (page, capture) => {
 
 visual("test_authored_follow", desktop, async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
-  await mount(page, `/threads/demo?session=${IDLE_SESSION}`);
+  await mount(page, "/threads/demo");
   const history = page.getByRole("region", { name: "Thread messages" });
   const composer = page.getByLabel("Message", { exact: true });
   const draft = Array.from({ length: 32 }, (_, index) => index)

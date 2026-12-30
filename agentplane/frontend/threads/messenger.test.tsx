@@ -16,6 +16,7 @@ import { mountWithTopbar } from "../testing/topbar";
 import type { FrameHandlers, StreamConnection } from "../transport/stream_reader";
 import { createAppQueryClient } from "../transport/query";
 import { DEGRADED_AFTER_MS } from "../transport/stream_status";
+import type * as IndexProviderModule from "./index_provider";
 import { ThreadRoute } from "./messenger";
 import type * as AttachmentsModule from "../thread_sessions/attachments";
 import { pendingThread } from "../thread_sessions/attachments";
@@ -51,7 +52,12 @@ vi.mock("../transport/connect", async (importOriginal) => ({
     return () => {};
   },
 }));
+vi.mock("./index_provider", async (importOriginal) => ({
+  ...(await importOriginal<typeof IndexProviderModule>()),
+  useThreadSessions: () => [{ sessionId: SESSION_ID }],
+}));
 vi.mock("../sessions/live", () => ({
+  useAttachedSession: vi.fn(),
   useRequiredSessionsLive: () => ({ snapshot: null, health: null, stream: liveStream("Threads") }),
 }));
 vi.mock("../composer/drafts", async (importOriginal) => ({
@@ -90,7 +96,7 @@ afterEach(async () => {
 async function render(): Promise<View> {
   return mountWithTopbar(
     <QueryClientProvider client={createAppQueryClient()}>
-      <MemoryRouter initialEntries={[`/threads/${THREAD_ID}?session=${SESSION_ID}`]}>
+      <MemoryRouter initialEntries={[`/threads/${THREAD_ID}`]}>
         <Routes>
           <Route path="/threads/:threadId" element={<ThreadRoute />} />
         </Routes>

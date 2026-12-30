@@ -80,6 +80,7 @@ agentplane_vitest_test(
     srcs = ["messenger.test.tsx"],
     deps = [
         ":client",
+        ":index_provider",
         ":message_sync",
         ":messenger",
         "//:node_modules/@bufbuild/protobuf",
