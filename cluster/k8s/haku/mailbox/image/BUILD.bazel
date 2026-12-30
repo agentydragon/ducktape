@@ -1,3 +1,5 @@
+load("//cluster/rendered:defs.bzl", "flux_source_files")
+
 """Stalwart server image with stalwart-cli layered in.
 
 Upstream ships the CLI only as a distroless image (a bare static binary — no
@@ -46,3 +48,5 @@ oci_load(
     image = ":image",
     repo_tags = ["registry-gitlab.allegedly.works/agentydragon/ducktape/stalwart:latest"],
 )
+
+flux_source_files()

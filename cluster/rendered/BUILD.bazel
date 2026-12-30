@@ -1,4 +1,48 @@
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load(":defs.bzl", "rendered_tree")
+
+# The tree Flux reads: every package's hand-written files under the Flux source roots
+# (cluster/cdk8s/manifest_roots.py), overlaid with the generator's output.
+rendered_tree(
+    name = "tree",
+    hand_written = [
+        "//:flux_source_files",
+        "//cluster:flux_source_files",
+        "//cluster/k8s:flux_source_files",
+        "//cluster/k8s/agentplane-staging:flux_source_files",
+        "//cluster/k8s/authentik/app/blueprints:flux_source_files",
+        "//cluster/k8s/cli-proxy-api:flux_source_files",
+        "//cluster/k8s/flux/flux-system:flux_source_files",
+        "//cluster/k8s/haku/mailbox/image:flux_source_files",
+        "//cluster/k8s/home-assistant/app:flux_source_files",
+        "//cluster/k8s/litellm/app:flux_source_files",
+        "//props:flux_source_files",
+        "//tf/gitops/agent-machine-access:flux_source_files",
+        "//tf/gitops/alloy-otlp-bearer-token:flux_source_files",
+        "//tf/gitops/cdviz-github-webhook:flux_source_files",
+        "//tf/gitops/flux-webhook-token:flux_source_files",
+        "//tf/gitops/gatus-sso:flux_source_files",
+        "//tf/gitops/github-branch-protection:flux_source_files",
+        "//tf/gitops/github-secrets-sync:flux_source_files",
+        "//tf/gitops/gitlab:flux_source_files",
+        "//tf/gitops/home-switch:flux_source_files",
+        "//tf/gitops/route53-domain-delegation:flux_source_files",
+        "//tf/gitops/sso-providers:flux_source_files",
+    ],
+    synthesized = "//cluster/cdk8s:synthesized_manifests",
+)
+
+py_library(
+    name = "assemble",
+    srcs = ["assemble.py"],
+)
+
+py_binary(
+    name = "assemble_bin",
+    main_module = "cluster.rendered.assemble",
+    visibility = ["//visibility:public"],
+    deps = [":assemble"],
+)
 
 py_library(
     name = "publish",
@@ -31,6 +75,19 @@ py_test(
         "//:conftest",
         "//testing:git_repo",
         "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_assemble",
+    srcs = ["test_assemble.py"],
+    deps = [
+        ":assemble",
+        ":conftest",
+        ":publish",
+        "//:conftest",
+        "//testing:git_repo",
         "@pypi//pytest_bazel",
     ],
 )
