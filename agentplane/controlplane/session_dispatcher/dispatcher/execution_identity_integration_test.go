@@ -135,7 +135,7 @@ func TestSessionExecutesAsTheIdentityItsEnvironmentNamedAtCreation(t *testing.T)
 	}
 	placed, stranded := open(), open()
 	stored, err := queueStore.GetSession(ctx, placed)
-	if err != nil || !proto.Equal(stored.ExecutionIdentity, named) {
+	if err != nil || !store.SameIdentity(stored.ExecutionIdentity, named) {
 		t.Fatalf("stored Session executes as %v (%v), want %v", stored.ExecutionIdentity, err, named)
 	}
 	read, err := client.GetSession(authoritySVIDContext(t), &dispatcherpb.GetSessionRequest{SessionId: placed})
@@ -214,7 +214,7 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("Identity caller SubmitInput: %v", err)
 	}
 	queued, err := queueStore.GetDispatch(ctx, "identity-owned-input")
-	if recorded, ok := queued.Attribution.(*store.IdentityAttribution); err != nil || !ok || !proto.Equal(recorded.Identity, ownerIdentity) {
+	if recorded, ok := queued.Attribution.(*store.IdentityAttribution); err != nil || !ok || !store.SameIdentity(recorded.Identity, ownerIdentity) {
 		t.Fatalf("Dispatch admitted for %#v (%v), want %#v", queued.Attribution, err, ownerAttribution)
 	}
 	if got, err := ownerClient.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: owned}); err != nil || got.GetSession().GetSessionId() != owned {
