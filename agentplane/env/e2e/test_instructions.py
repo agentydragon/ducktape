@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import grpc
 import pytest
 import pytest_bazel
 
 from agentplane.env.e2e.testing import events, launches
-from agentplane.env.e2e.testing.driver import RunnerDriver, refusal
+from agentplane.env.e2e.testing.driver import RunnerDriver
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.native.codex.testing import responses_sse
 from agentplane.env.native.codex.testing.responses import OpenAIResponses
@@ -41,38 +40,6 @@ async def test_a_session_without_instructions_sends_only_the_platform_ones(
     assert launches.PLATFORM_INSTRUCTIONS in request.system_text
     await model.reply(request, Text("PLAIN_OK"))
     await session.until(events.turn_completed)
-
-
-async def test_instructions_name_the_platform_the_environment_and_the_session_ahead_of_the_task(
-    driver: RunnerDriver, spec: session_pb2.SessionSpec
-) -> None:
-    session = await driver.attach("destination-1", spec=with_instructions(spec, INSTRUCTIONS))
-
-    instructions = session.attached.spec.instructions
-    assert instructions.startswith(launches.PLATFORM_INSTRUCTIONS)
-    assert instructions.endswith(INSTRUCTIONS)
-    assert f"Your Session ID is: {session.attached.session_id}" in instructions
-    assert "destination_ref" not in instructions
-    assert driver.gateway.environment.uid not in instructions
-
-
-async def test_reopening_a_session_with_its_own_spec_confirms_it(
-    driver: RunnerDriver, spec: session_pb2.SessionSpec
-) -> None:
-    first = await driver.attach("reopen-1", spec=with_instructions(spec, INSTRUCTIONS))
-    reopened = await driver.attach("reopen-1", spec=with_instructions(spec, INSTRUCTIONS))
-
-    assert reopened.attached.spec == first.attached.spec
-
-
-async def test_reopening_a_session_with_another_spec_is_refused(
-    driver: RunnerDriver, spec: session_pb2.SessionSpec
-) -> None:
-    await driver.attach("reopen-2", spec=with_instructions(spec, INSTRUCTIONS))
-
-    other = await refusal(driver.attach("reopen-2", spec=with_instructions(spec, "Another standing order.")))
-
-    assert other == grpc.StatusCode.ALREADY_EXISTS
 
 
 async def test_instructions_reach_the_model_on_every_turn_and_after_a_resume(

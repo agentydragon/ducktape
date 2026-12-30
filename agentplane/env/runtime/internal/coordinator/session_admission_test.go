@@ -186,6 +186,33 @@ func TestOpenSessionReservesLazilyAndIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestOpenSessionComposesInstructionsAndComparesThemOnReopen(t *testing.T) {
+	workspace := t.TempDir()
+	config := lifecycleConfig(t, workspace, "/bin/false")
+	config.PlatformInstructions = "Test platform guide."
+	r := newSessionTestRuntime(t, config)
+	ctx := sessionCallContext(r, t.Context())
+	request := openLifecycleSession("instructions-session", filepath.Join(workspace, "project"))
+	request.Spec.Instructions = "Test standing order."
+	opened, err := (&harnessHost{runtime: r}).CreateSession(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instructions := opened.GetAttached().GetSpec().GetInstructions()
+	if !strings.HasPrefix(instructions, "Test platform guide.") || !strings.Contains(instructions, "instructions-session") || !strings.HasSuffix(instructions, "Test standing order.") {
+		t.Fatalf("instructions = %q, want the platform guide, the Session ID, then the standing order", instructions)
+	}
+	reopened, err := (&harnessHost{runtime: r}).CreateSession(ctx, request)
+	if err != nil || !proto.Equal(reopened.GetAttached().GetSpec(), opened.GetAttached().GetSpec()) {
+		t.Fatalf("reopen with the same spec = %v, %v; want the opened spec", reopened.GetAttached().GetSpec(), err)
+	}
+	other := proto.CloneOf(request)
+	other.Spec.Instructions = "Another test standing order."
+	if _, err := (&harnessHost{runtime: r}).CreateSession(ctx, other); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("reopen with other instructions = %v, want AlreadyExists", err)
+	}
+}
+
 func TestOpenSessionRetainsItsExecutionIdentity(t *testing.T) {
 	workspace := t.TempDir()
 	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))
@@ -323,6 +350,74 @@ func TestOpenSessionRetryUsesPersistedSetupAfterAcknowledgementReadFailure(t *te
 	}
 }
 
+func TestFailedSetupIsTerminalAndReopenDoesNotRerunIt(t *testing.T) {
+	workspace := t.TempDir()
+	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))
+	ctx := sessionCallContext(r, t.Context())
+	runs := filepath.Join(t.TempDir(), "setup-runs")
+	script := fmt.Sprintf("printf run >> %s\nexit 7", shellQuote(runs))
+	request := openLifecycleSession("setup-failure", filepath.Join(workspace, "project"))
+	request.SetupScript = &script
+	if _, err := (&harnessHost{runtime: r}).CreateSession(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	s := r.sessions.Get(request.SessionId)
+	waitCtx, cancel := context.WithTimeout(ctx, lifecycleTestTimeout)
+	defer cancel()
+	var cursor uint64
+	for finished := false; !finished; {
+		entries, err := s.EventJournal().Since(waitCtx, cursor, 128)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			cursor = entry.Cursor
+			if done := entry.GetEvent().GetSetupFinished(); done != nil {
+				if done.GetExitCode() != 7 {
+					t.Fatalf("setup finished with %d, want 7", done.GetExitCode())
+				}
+				finished = true
+			}
+		}
+		if !finished {
+			if err := s.EventJournal().WaitBeyond(waitCtx, cursor); err != nil {
+				t.Fatalf("wait for setup to finish: %v", err)
+			}
+		}
+	}
+
+	request.SetupScript = nil
+	reopened, err := (&harnessHost{runtime: r}).CreateSession(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if attached := reopened.GetAttached(); attached.GetSetupState() != sessionpb.SetupState_SETUP_STATE_FAILED ||
+		attached.GetLaunchOutcome() != sessionpb.LaunchOutcome_LAUNCH_OUTCOME_FAILED || attached.GetHarnessState() != sessionpb.HarnessState_HARNESS_STATE_STOPPED {
+		t.Fatalf("reopened after failed setup = %v; want failed setup and launch, harness stopped", attached)
+	}
+	entries, err := s.EventJournal().Since(ctx, 0, 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, finished := 0, 0
+	for _, entry := range entries {
+		switch {
+		case entry.GetEvent().GetSetupStarted() != nil:
+			started++
+		case entry.GetEvent().GetSetupFinished() != nil:
+			finished++
+		case entry.GetEvent().GetHarnessStarted() != nil:
+			t.Fatalf("harness started after failed setup: %v", entries)
+		}
+	}
+	if started != 1 || finished != 1 {
+		t.Fatalf("setup events = %v; want one run", entries)
+	}
+	if output, err := os.ReadFile(runs); err != nil || string(output) != "run" {
+		t.Fatalf("setup runs = %q, %v; want exactly one", output, err)
+	}
+}
+
 func TestRuntimeRestartDoesNotReplayRetainedSetup(t *testing.T) {
 	workspace := t.TempDir()
 	config := lifecycleConfig(t, workspace, "/bin/false")
@@ -423,6 +518,9 @@ func TestInvalidInputAndStaleTurnNeverAdmitCommands(t *testing.T) {
 	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("bad/session", workspace)); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("invalid session ID error = %v, want InvalidArgument", err)
+	}
+	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("relative-cwd", "project/../elsewhere")); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("relative cwd error = %v, want InvalidArgument", err)
 	}
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
 		t.Fatal(err)

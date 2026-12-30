@@ -11,11 +11,7 @@ package(
 py_library(
     name = "config",
     srcs = ["config.py"],
-    deps = [
-        "//agentplane/controlplane/environments/testing/environmentcluster:identity",
-        "//agentplane/env:config_pb2",
-        "@pypi//protobuf",
-    ],
+    deps = ["//agentplane/controlplane/environments/testing/environmentcluster:identity"],
 )
 
 py_library(

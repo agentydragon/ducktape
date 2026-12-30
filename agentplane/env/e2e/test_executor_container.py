@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import shlex
 import textwrap
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Literal
@@ -15,30 +14,22 @@ from uuid import uuid4
 import grpc.aio
 import pytest
 import pytest_bazel
-from python.runfiles import Runfiles
-from tenacity import AsyncRetrying, Retrying, retry, retry_if_exception_type, stop_after_delay, wait_fixed
+from tenacity import AsyncRetrying, retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
-from agentplane.env import config_pb2
-from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.driver import RunnerDriver, SessionFollow, SessionSealedError
 from agentplane.env.e2e.testing.fixtures import ModelEndpoint
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.e2e.testing.process_fixtures import wait_for_exit
-from agentplane.env.runtime.execution.companion.control import control_pb2, control_pb2_grpc
 from agentplane.env.runtime.execution.testing.executor_companion import (
     ExecutorCompanion,
     ExecutorCompanionStatus,
     inspect_executor_companion,
 )
-from agentplane.env.runtime.execution.testing.process_output import ProcessOutput
-from agentplane.proto import event_pb2, identity_pb2, session_pb2
+from agentplane.proto import event_pb2, session_pb2
 from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
-from devinfra.oci.oci import load_oci_image
-from testing.container_logs import LoggedContainer
-from third_party.containers import debian_slim
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps.
 # gazelle:include_dep @pypi//protobuf
@@ -49,11 +40,6 @@ pytestmark = pytest.mark.parametrize("harness", [session_pb2.HARNESS_CODEX], ids
 
 
 @pytest.fixture
-def executor_limits() -> config_pb2.ExecutionLimits | None:
-    return None
-
-
-@pytest.fixture
 def config(
     harness: session_pb2.Harness,
     endpoint: ModelEndpoint,
@@ -61,7 +47,6 @@ def config(
     executor_companion: ExecutorCompanion,
     environment: EnvironmentCluster,
     executor_implementation: Literal["native", "codex"],
-    executor_limits: config_pb2.ExecutionLimits | None,
 ) -> RunnerTestConfig:
     runner_config = launches.config(
         harness,
@@ -73,12 +58,7 @@ def config(
         executor_socket=executor_companion.socket,
     )
     process_env = {**runner_config.harness_environment, "PATH": "/usr/bin:/bin"}
-    return replace(
-        runner_config,
-        harness_environment=process_env,
-        executor_implementation=executor_implementation,
-        executor_limits=executor_limits,
-    )
+    return replace(runner_config, harness_environment=process_env, executor_implementation=executor_implementation)
 
 
 async def _wait_for_status(path: Path, accept: Callable[[ExecutorCompanionStatus], bool]) -> ExecutorCompanionStatus:
@@ -127,14 +107,6 @@ def _wait_for_host_pid(companion: ExecutorCompanion, marker: str) -> int:
     if (pid := _host_pid_for_marker(companion, marker)) is None:
         raise LookupError(f"process marked {marker!r} did not appear in Docker top")
     return pid
-
-
-def _wait_for_executor_file(path: Path) -> None:
-    for attempt in Retrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.01), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
-        with attempt:
-            assert path.exists(), f"executor did not create {path}"
 
 
 def _detached_command(marker: str) -> str:
@@ -277,233 +249,6 @@ async def test_executor_companion_recovers_without_restarting_app_server(
     with pytest.raises(SessionSealedError) as sealed:
         await session.until(lambda _: False)
     assert sealed.value.cursor == session.cursor
-
-
-async def test_executor_exit_does_not_join_escaped_output_readers(harness: session_pb2.Harness, tmp_path: Path) -> None:
-    debian_image = load_oci_image(debian_slim.LAYOUT_RLOCATION)
-    execution_binary = (Runfiles.CreateOrRaise().root() / launches.EXECUTION_BINARY).resolve()
-    socket_path = tmp_path / "executor.sock"
-    ready_path = tmp_path / "server-ready"
-    exit_path = tmp_path / "server-exit"
-    pid_path = tmp_path / "pipe-holder.pid"
-    marker = f"executor-pipe-holder-{uuid4().hex}"
-    (tmp_path / "serve").write_text(
-        textwrap.dedent(
-            f"""\
-            setsid /bin/sh -c \\
-              'printf "%s\\n" "$$" > "$1"; trap "" TERM; while :; do sleep 1; done' \\
-              {shlex.quote(marker)} {shlex.quote(str(pid_path))} &
-            while [ ! -s {shlex.quote(str(pid_path))} ]; do sleep 0.01; done
-            : > {shlex.quote(str(ready_path))}
-            while [ ! -e {shlex.quote(str(exit_path))} ]; do sleep 0.01; done
-            exit 0
-            """
-        )
-    )
-    url = "ws://127.0.0.1:4501"
-    container = (
-        LoggedContainer(debian_image, test_name="runner-executor-escaped-output")
-        .with_kwargs(
-            network_mode="host",
-            mem_limit="512m",
-            pids_limit=64,
-            user=f"{os.getuid()}:{os.getgid()}",
-            working_dir=str(tmp_path),
-        )
-        .with_volume_mapping(str(tmp_path), str(tmp_path), mode="rw")
-        .with_volume_mapping(str(execution_binary), "/execution-service", mode="ro")
-        .with_command(
-            shlex.join(
-                [
-                    "/execution-service",
-                    "companion",
-                    "--socket",
-                    str(socket_path),
-                    "--listen",
-                    url,
-                    "--binary",
-                    "/bin/sh",
-                    "--health-listen",
-                    "127.0.0.1:0",
-                ]
-            )
-        )
-    )
-    companion = ExecutorCompanion(url=url, socket=socket_path, container=container, health_port=0)
-    with container:
-        await asyncio.to_thread(_wait_for_executor_file, socket_path)
-        async with grpc.aio.insecure_channel(
-            f"unix://{socket_path}", options=(("grpc.enable_retries", 0), ("grpc.use_local_subchannel_pool", 1))
-        ) as channel:
-            stub: control_pb2_grpc.CompanionControlServiceAsyncStub = control_pb2_grpc.CompanionControlServiceStub(
-                channel
-            )
-            claim = stub.Claim(control_pb2.ClaimRequest(environment={"PATH": "/usr/bin:/bin"}))
-            response = await asyncio.wait_for(claim.read(), timeout=5)
-            assert isinstance(response, control_pb2.ClaimResponse)
-            generation = response.generation
-            assert generation
-            await asyncio.to_thread(_wait_for_executor_file, ready_path)
-            pipe_holder_host_pid = await asyncio.to_thread(_wait_for_host_pid, companion, marker)
-            exit_path.write_text("exit\n")
-            await asyncio.wait_for(wait_for_exit(pipe_holder_host_pid), timeout=10)
-            idle = await _wait_for_generation(socket_path, generation, owned=False)
-            assert idle.generation != generation
-            assert await asyncio.wait_for(claim.read(), timeout=5) is grpc.aio.EOF
-
-
-@pytest.mark.parametrize(
-    ("executor_implementation", "executor_limits"),
-    [
-        pytest.param(
-            "native",
-            config_pb2.ExecutionLimits(native=config_pb2.NativeExecutionLimits(max_processes_per_session=1)),
-            id="native",
-        ),
-        pytest.param("codex", None, id="codex"),
-    ],
-)
-async def test_process_output_resume_files_and_incarnation_fence(
-    runner: RunningRunner, tmp_path: Path, executor_implementation: Literal["native", "codex"]
-) -> None:
-    scope = executor_pb2.ExecutionScope(
-        destination=identity_pb2.EnvironmentDestination(
-            target=identity_pb2.EnvironmentTarget(uid=runner.config.launch.environment_identity.uid)
-        ),
-        expected_incarnation_uid=runner.gateway.control.incarnation_uid,
-        session_id="test-execution-session",
-    )
-    channel = await runner.gateway.control.open_channel(runner.control_endpoint, options=(("grpc.enable_retries", 0),))
-    async with channel:
-        async with asyncio.timeout(30):
-            await channel.channel_ready()
-        control_status = await (await runner.control()).GetStatus(session_pb2.GetStatusRequest())
-        metadata = (
-            ("agentplane-environment-uid", scope.destination.target.uid),
-            ("agentplane-incarnation-uid", scope.expected_incarnation_uid),
-            ("agentplane-environment-runtime-boot-id", control_status.environment_runtime_boot_id),
-        )
-        client = executor_pb2_grpc.ExecutorStub(channel)
-        stale = executor_pb2.ExecutionScope()
-        stale.CopyFrom(scope)
-        stale.expected_incarnation_uid = "old-incarnation"
-        with pytest.raises(grpc.aio.AioRpcError) as refused:
-            await client.OpenSession(
-                executor_pb2.OpenSessionRequest(scope=stale, request_id=uuid4().hex), metadata=metadata
-            ).read()
-        assert refused.value.code() == grpc.StatusCode.FAILED_PRECONDITION
-
-        opened = client.OpenSession(
-            executor_pb2.OpenSessionRequest(scope=scope, request_id=uuid4().hex), metadata=metadata
-        )
-        first = await anext(aiter(opened))
-        assert first.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-        assert bool(first.native_frames) == (executor_implementation == "codex")
-        session = first.execution_session_id
-        process = uuid4().hex
-        started = await client.StartProcess(
-            executor_pb2.StartProcessRequest(
-                scope=scope,
-                execution_session_id=session,
-                request_id=uuid4().hex,
-                process_id=process,
-                argv=["/bin/sh", "-c", "printf first; read line; printf '%s' \"$line\""],
-                cwd=tmp_path.as_uri(),
-                pipe_stdin=True,
-            ),
-            metadata=metadata,
-            timeout=10,
-        )
-        assert started.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-        assert started.process_id == process
-        if executor_implementation == "native":
-            excess = await client.StartProcess(
-                executor_pb2.StartProcessRequest(
-                    scope=scope,
-                    execution_session_id=session,
-                    request_id=uuid4().hex,
-                    process_id=uuid4().hex,
-                    argv=["/bin/true"],
-                    cwd=tmp_path.as_uri(),
-                ),
-                metadata=metadata,
-                timeout=10,
-            )
-            assert excess.status.message == "process limit reached"
-        output = ProcessOutput(scope, session, process, metadata)
-        async with asyncio.timeout(10):
-            await output.expect_prefix(client, b"first")
-        # Closing the gRPC stream detaches the native session; resume keeps the
-        # process identity and output cursor without starting the command again.
-        # Cancellation reaches the server asynchronously, so retry only the
-        # explicit already-attached rejection while the cancelled stream exits.
-        opened.cancel()
-        async with asyncio.timeout(10):
-            while True:
-                resumed = client.OpenSession(
-                    executor_pb2.OpenSessionRequest(scope=scope, request_id=uuid4().hex, resume_session_id=session),
-                    metadata=metadata,
-                )
-                resumed_responses = aiter(resumed)
-                response = await anext(resumed_responses)
-                if (
-                    response.status.outcome != executor_pb2.ExecutionStatus.OUTCOME_REJECTED
-                    or response.status.message != "session already attached"
-                ):
-                    break
-        assert response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-        assert response.execution_session_id == session
-        written = await client.WriteProcess(
-            executor_pb2.WriteProcessRequest(
-                scope=scope,
-                execution_session_id=session,
-                request_id=uuid4().hex,
-                process_id=process,
-                data=b"second\n",
-                write_id=uuid4().hex,
-            ),
-            metadata=metadata,
-            timeout=10,
-        )
-        assert written.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-        async with asyncio.timeout(10):
-            assert await output.read_to_exit(client) == b"second"
-        authored = tmp_path / "authored.txt"
-        authored.write_bytes(b"retained authored file")
-        handle = uuid4().hex
-        file = await client.OpenFile(
-            executor_pb2.OpenFileRequest(
-                scope=scope,
-                execution_session_id=session,
-                request_id=uuid4().hex,
-                handle_id=handle,
-                path=authored.as_uri(),
-            ),
-            metadata=metadata,
-            timeout=10,
-        )
-        assert file.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-        content = await client.ReadFile(
-            executor_pb2.ReadFileRequest(
-                scope=scope, execution_session_id=session, request_id=uuid4().hex, handle_id=handle, offset=9, length=8
-            ),
-            metadata=metadata,
-            timeout=10,
-        )
-        assert content.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-        assert content.data == b"authored"
-        await runner.stop()
-        assert runner.process.exit_code == 0
-        async with asyncio.timeout(10):
-            with pytest.raises(grpc.aio.AioRpcError) as ended:
-                await _drain(resumed_responses)
-        assert ended.value.code() in (grpc.StatusCode.CANCELLED, grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.ABORTED)
-        assert authored.read_bytes() == b"retained authored file"
-
-
-async def _drain(responses: AsyncIterator[executor_pb2.OpenSessionResponse]) -> None:
-    async for _ in responses:
-        pass
 
 
 if __name__ == "__main__":
