@@ -76,26 +76,26 @@ package. While developing an unmerged version from this repository, run the
 source target instead:
 `bb run //devinfra/gc/native -- bazel-bases --all`.
 
-The tool only auto-selects direct-child, default MD5-named output bases whose
-recorded workspace no longer exists. It recovers the workspace from whichever of
-the persisted `server/cmdline`, `README`, and `DO_NOT_BUILD_HERE` records are
-present (a dead or never-started server does not block cleanup), requires the
-present records to agree, verifies the workspace-path hash, and rejects live
-servers, symlinks, and nested mounts.
+The tool auto-selects direct-child, default MD5-named output bases and Claude
+Code's per-session bases whose recorded workspace no longer exists. It recovers
+the workspace from whichever of the persisted `server/cmdline`, `README`, and
+`DO_NOT_BUILD_HERE` records are present (a dead or never-started server does
+not block cleanup), requires the present records to agree, verifies the
+workspace-path hash, and rejects live servers, symlinks, and nested mounts.
 Missing or contradictory provenance is reported as `REVIEW` and never deleted
 automatically. Deletion repeats the checks while holding Bazel's byte-range
 lock, refusing a busy lock, then moves the base to a sibling quarantine before
-removing it with the standard Python directory remover.
+removing it.
 
-A failed removal leaves its `.bazel-output-base-gc-*` quarantine visible as
-`REVIEW` on the next run. Resolve the reported mount or permission problem,
-confirm no process uses it, then remove that quarantine manually.
+A failed removal leaves its `.workspace-gc-base-*` quarantine for the next run,
+which retries it or reports it as `REVIEW`. Resolve the reported mount or
+permission problem first.
 
 Shared `cache/repos` and `cache/disk` directories, any legacy
 `cache/repo-contents` directory, and the `install` base are outside the eligible
 naming scheme and remain untouched. Only one output-user-root is scanned. Pass
-`--output-user-root PATH` for an explicit non-default root; session and
-temporary roots are not auto-discovered.
+`--bazel-output-user-root PATH` for an explicit non-default root; temporary
+roots are not auto-discovered.
 
 ## Claude Code Local Sandbox
 
