@@ -243,7 +243,7 @@ admission; the Action Service does not persist a readiness condition. It never j
 
 An Identity's request for an Action of a group with a `caller_profile_id`, under that profile, is allowed
 at admission without a rule: such a group reflects an Agentplane service, which authorizes the Identity
-itself. Its Decision has reason `AUTO_APPROVE` and no evidence. Discovery includes each such
+itself. Its Decision has reason `AUTO_APPROVE` (`OWN_IDENTITY` once the MCP edge names it) and no evidence. Discovery includes each such
 Action/profile pair among the auto-approval candidates whatever the caller's bindings hold.
 
 A grant with `autoApprove: {callerIdentity: {}}` matches all Actions running under the
