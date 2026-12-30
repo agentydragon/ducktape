@@ -13,8 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
@@ -53,30 +51,9 @@ func identityUID(service PolicyService) getReferenceUID {
 	}
 }
 
-func policySetUID(service PolicyService) getReferenceUID {
-	return func(ctx context.Context, name string) (string, error) {
-		response, err := service.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: name})
-		if err != nil {
-			return "", err
-		}
-		return requireReferenceIdentity("PolicySet", name, response.GetPolicySet().GetIdentity())
-	}
-}
-
 func policySetUIDs(ctx context.Context, service PolicyService, names []string) (map[string]string, error) {
 	response, err := service.ResolvePolicySetReferences(ctx, &policypb.ResolvePolicySetReferencesRequest{Names: names})
-	if status.Code(err) == codes.Unimplemented {
-		// An older PolicyService may still be serving while the provider rolls out. Keep this
-		// compatibility path limited to that version-skew signal; other errors fail closed.
-		response = &policypb.ResolvePolicySetReferencesResponse{}
-		for _, name := range names {
-			legacy, legacyErr := service.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: name})
-			if legacyErr != nil {
-				return nil, legacyErr
-			}
-			response.PolicySetIdentities = append(response.PolicySetIdentities, legacy.GetPolicySet().GetIdentity())
-		}
-	} else if err != nil {
+	if err != nil {
 		return nil, err
 	}
 	identities := response.GetPolicySetIdentities()

@@ -1,7 +1,6 @@
--- Additive analytics migration. Source clocks and raw conclusions deliberately
--- bypass the upstream aggregate views, which discard transitions and map skipped
--- checks to cancellation. Later schema changes belong in a new migration.
-CREATE OR REPLACE FUNCTION cdviz.ci_feedback(p_from timestamptz, p_to timestamptz)
+-- Test oracle for ci_feedback.sql: a direct, unoptimized replay under one constant
+-- policy. Only test_ingestion_visual.py loads it; the deployment does not.
+CREATE OR REPLACE FUNCTION cdviz.ci_feedback_reference(p_from timestamptz, p_to timestamptz)
 RETURNS TABLE (
     repository text, head_sha text, pr text, branch text,
     arrived_at timestamptz, clock text, superseded_at timestamptz,

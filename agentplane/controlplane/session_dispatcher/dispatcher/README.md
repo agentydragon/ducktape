@@ -169,8 +169,7 @@ Pod replacement, and wake with deployed services.
   sampler Session bypasses execution-Environment readiness and wake so its input remains deliverable
   while the execution environment is suspended.
 
-Roll out the settings at these values before tuning them. Older images ignore the block, and
-new images reading an older file retain those limits. Keep replicas on the same policy: during
+Keep replicas on the same policy: during
 a change each applies its own limits to the shared rows, and a shorter window can prune attempts
 that a longer window would still count. A changed deadline applies to pending wakes from their
 original request time.

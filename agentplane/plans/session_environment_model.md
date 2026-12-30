@@ -203,7 +203,7 @@ Review shell, files, patch and image tools, instructions, skills, MCP,
 hooks, cwd, persistence and recovery separately. Keep supported local
 CLI use when remote adapters leave gaps.
 
-- [OpenClaw node mode](../../cluster/docs/operations/2026_02_24_openclaw_execution_model.md)
+- OpenClaw's node mode
   forwarded shell commands but kept built-in file tools on the gateway.
   Sharing the workspace restored consistency at an isolation cost. Docker
   mode used different routing.

@@ -50,11 +50,10 @@ WHERE session_id = sqlc.arg(session_id) AND kind = sqlc.arg(kind) AND cursor > s
     AND sender_identity_uid = sqlc.arg(sender_identity_uid)::text;
 
 -- name: InsertMailboxMessage :exec
-INSERT INTO mailbox_item (session_id, cursor, kind, message_id, sender_identity_name, sender_identity_uid,
-    sender_environment_name, idempotency_key, body, from_session, sender_environment_uid)
-VALUES (sqlc.arg(session_id), sqlc.arg(cursor), sqlc.arg(kind), sqlc.arg(message_id)::uuid, sqlc.arg(sender_identity_name)::text,
-    sqlc.arg(sender_identity_uid)::text, sqlc.arg(sender_environment_name)::text, sqlc.arg(idempotency_key)::text, sqlc.arg(body)::text,
-    sqlc.narg(from_session), NULLIF(sqlc.arg(sender_environment_uid)::text, ''));
+INSERT INTO mailbox_item (session_id, cursor, kind, message_id, sender_identity_uid, idempotency_key, body, from_session,
+    sender_environment_uid)
+VALUES (sqlc.arg(session_id), sqlc.arg(cursor), sqlc.arg(kind), sqlc.arg(message_id)::uuid, sqlc.arg(sender_identity_uid)::text,
+    sqlc.arg(idempotency_key)::text, sqlc.arg(body)::text, sqlc.narg(from_session), NULLIF(sqlc.arg(sender_environment_uid)::text, ''));
 
 -- name: GetSentMailboxMessage :one
 SELECT e.session_id, e.idempotency_key, e.created_at, (e.cursor <= m.covered)::bool AS covered,

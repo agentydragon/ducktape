@@ -42,7 +42,6 @@ expiry, whichever comes first. Logout requires a same-origin POST to `/auth/logo
 ## Wire surface
 
 [FastAPI](app.py) serves the [Vite bundle](frontend/BUILD.bazel) and API.
-[`main.jsx`](frontend/main.jsx) unregisters old service workers.
 [Client](frontend/sync.js) and [state hook](frontend/use_casino.js) refresh
 `GET /state` after actions and on `/ws` `state_changed` messages.
 [Fan-out](web_support.py) reaches the user’s tabs on the same process.

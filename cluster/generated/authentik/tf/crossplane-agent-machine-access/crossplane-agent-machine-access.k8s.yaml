@@ -258,11 +258,6 @@ spec:
         order  = 0
       }
 
-      moved {
-        from = authentik_policy_binding.grocy_sf_admins
-        to   = authentik_policy_binding.grocy_sf_household
-      }
-
       resource "authentik_provider_oauth2" "grocy_mcp_sf" {
         name               = "grocy-mcp-sf"
         client_id          = "grocy-mcp-sf"
@@ -307,11 +302,6 @@ spec:
         target = authentik_application.grocy_mcp_sf.uuid
         group  = authentik_group.grocy_sf_household.id
         order  = 0
-      }
-
-      moved {
-        from = authentik_policy_binding.grocy_mcp_sf_admins
-        to   = authentik_policy_binding.grocy_mcp_sf_household
       }
 
       # Canonical OIDC client credentials. Reflector mirrors this Secret into the
@@ -419,11 +409,6 @@ spec:
         order  = 0
       }
 
-      moved {
-        from = authentik_policy_binding.grocy_vallejo_admins
-        to   = authentik_policy_binding.grocy_vallejo_household
-      }
-
       resource "authentik_provider_oauth2" "grocy_mcp_vallejo" {
         name               = "grocy-mcp-vallejo"
         client_id          = "grocy-mcp-vallejo"
@@ -463,11 +448,6 @@ spec:
         target = authentik_application.grocy_mcp_vallejo.uuid
         group  = authentik_group.grocy_vallejo_household.id
         order  = 0
-      }
-
-      moved {
-        from = authentik_policy_binding.grocy_mcp_vallejo_admins
-        to   = authentik_policy_binding.grocy_mcp_vallejo_household
       }
 
       # Canonical OIDC client credentials. Reflector mirrors this Secret into the
@@ -793,11 +773,6 @@ spec:
         ]
       }
 
-      moved {
-        from = authentik_provider_oauth2.kubectl_sandbox_mcp
-        to   = authentik_provider_oauth2.kubectl_passthrough_mcp
-      }
-
       resource "authentik_application" "kubectl_passthrough_mcp" {
         name              = "kubectl-passthrough-mcp"
         slug              = "kubectl-passthrough-mcp"
@@ -806,20 +781,10 @@ spec:
         meta_launch_url   = "https://kubectl-passthrough-mcp.allegedly.works"
       }
 
-      moved {
-        from = authentik_application.kubectl_sandbox_mcp
-        to   = authentik_application.kubectl_passthrough_mcp
-      }
-
       resource "authentik_policy_binding" "kubectl_passthrough_mcp_users" {
         target = authentik_application.kubectl_passthrough_mcp.uuid
         group  = authentik_group.kubectl_sandbox_users.id
         order  = 0
-      }
-
-      moved {
-        from = authentik_policy_binding.kubectl_sandbox_mcp_users
-        to   = authentik_policy_binding.kubectl_passthrough_mcp_users
       }
 
       ## Passthrough server needs no Secret — the OAuth2 provider is public (PKCE)

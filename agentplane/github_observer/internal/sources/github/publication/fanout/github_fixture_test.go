@@ -13,7 +13,6 @@ import (
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	githubtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"
@@ -76,8 +75,8 @@ func newGitHubFixtureAt(t *testing.T, databaseURL string) githubFixture {
 		Store: store, db: db, databaseURL: databaseURL, runner: runner,
 		owner:     subscriptionstore.Owner{Identity: model.Identity{Name: "identity-" + uuid.NewString(), UID: uuid.NewString()}},
 		sessionID: uuid.NewString(), app: base, installation: base + 1, repository: base + 2, mailbox: mailbox,
-		state:       githubstate.New(db, runner, testFreshness, testMergeability, publication.Adapter{}),
-		coordinator: New(db, runner, store, mailbox, publication.Adapter{}),
+		state:       githubstate.New(db, runner, testFreshness, testMergeability),
+		coordinator: New(db, runner, store, mailbox),
 	}
 }
 

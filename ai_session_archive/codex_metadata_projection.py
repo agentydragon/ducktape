@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from ai_session_archive.codex_metadata import CodexTitle, read_codex_titles
 from ai_session_archive.database import CodexTitleCandidateRow, CodexTitleObservationRow, ResticSnapshotRow, SessionRow
-from ai_session_archive.models import Harness, SessionKind
+from ai_session_archive.models import Harness
 from ai_session_archive.restic import ResticRepository, ResticSnapshot
 from ai_session_archive.snapshot_inventory import ensure_snapshot, error_text
 from ai_session_archive.statuses import FINISHED_METADATA, CodexMetadataStatus
@@ -33,26 +33,11 @@ class CodexMetadataProjector:
         self._restic = restic
         self._codex_roots = codex_roots
 
-    def process_snapshot(self, snapshot: ResticSnapshot, *, refresh_completed: bool = False) -> None:
-        refresh_kinds = False
+    def process_snapshot(self, snapshot: ResticSnapshot) -> None:
         with self._session_factory() as db, db.begin():
             initial = ensure_snapshot(db, self._machine_id, snapshot, lock=False)
             if initial.codex_metadata_status in FINISHED_METADATA:
-                if not refresh_completed:
-                    return
-                refresh_kinds = bool(
-                    db.scalar(
-                        select(
-                            exists().where(
-                                CodexTitleObservationRow.machine_id == self._machine_id,
-                                CodexTitleObservationRow.snapshot_id == snapshot.id,
-                                CodexTitleObservationRow.session_kind.is_(None),
-                            )
-                        )
-                    )
-                )
-                if not refresh_kinds:
-                    return
+                return
         try:
             observations, warnings, retry_errors = read_codex_titles(self._restic, snapshot.id, self._codex_roots)
             with self._session_factory() as db, db.begin():
@@ -68,16 +53,6 @@ class CodexMetadataProjector:
                         )
                     )
                 }
-                if refresh_kinds:
-                    if not retry_errors:
-                        refreshed = {item.native_session_id: item for item in observations}
-                        for existing in existing_observations.values():
-                            if existing.session_kind is None:
-                                item = refreshed.get(existing.native_session_id)
-                                existing.session_kind = (
-                                    item.session_kind.value if item is not None else SessionKind.UNKNOWN.value
-                                )
-                    return
                 if row.codex_metadata_status in FINISHED_METADATA:
                     return
                 previous = (
@@ -120,7 +95,7 @@ class CodexMetadataProjector:
         except Exception as exc:
             with self._session_factory() as db, db.begin():
                 row = db.get(ResticSnapshotRow, (self._machine_id, snapshot.id), with_for_update=True)
-                if row is not None and not refresh_kinds:
+                if row is not None:
                     row.codex_metadata_status = CodexMetadataStatus.FAILED
                     row.codex_metadata_error = error_text(exc)
 
@@ -236,6 +211,6 @@ class CodexMetadataProjector:
                     row.session_kind = latest_kinds[row.id][2]
 
 
-# Migration 0007 and `_previous_observations` compare the same columns.
+# `_previous_observations` returns the same columns.
 def _item_observed(item: CodexTitle) -> tuple[object, ...]:
     return (item.source_path, item.title, item.title_source, item.updated_at, item.session_kind.value)

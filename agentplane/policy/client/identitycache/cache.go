@@ -58,7 +58,7 @@ type Snapshot struct {
 	current bool
 }
 
-// Lookup returns the live, not-deleting Identity of a name, or ErrStale if the view could not vouch for Identities
+// Lookup returns the live Identity of a name, or ErrStale if the view could not vouch for Identities
 // when the snapshot was taken. Names are lookup keys only: the view is stored by UID, so this scans it.
 func (s Snapshot) Lookup(name string) (auth.Identity, bool, error) {
 	if !s.current {
@@ -99,7 +99,7 @@ func (c *Cache) WaitForUID(ctx context.Context, uid string) (auth.Identity, erro
 	}
 }
 
-// List returns every live, not-deleting Identity, sorted by name, or ErrStale as Lookup does.
+// List returns every live Identity, sorted by name, or ErrStale as Lookup does.
 func (s Snapshot) List() ([]auth.Identity, error) {
 	if !s.current {
 		return nil, ErrStale
@@ -134,13 +134,13 @@ func (o gone) satisfiedBy(identity auth.Identity, found bool) bool {
 	return !found || identity.UID != o.uid
 }
 
-// Created holds once the view has a live, not-deleting Identity with this UID. An Identity that is deleting
-// or has no UID can never hold, and WaitFor rejects it.
+// Created holds once the view has a live Identity with this UID. An Identity
+// without a UID can never hold, and WaitFor rejects it.
 func Created(identity *policypb.Identity) Observation {
 	return created{uid: identity.GetIdentity().GetUid()}
 }
 
-// Gone holds once that incarnation is absent from the view: deleted, deleting or replaced by another UID.
+// Gone holds once that incarnation is absent from the view: deleted or replaced by another UID.
 func Gone(uid string) Observation { return gone{uid: uid} }
 
 // New returns a view that is stale until Run completes its first snapshot. grace is how long the view keeps
@@ -237,7 +237,7 @@ func (c *Cache) WaitCurrent(ctx context.Context) error {
 	}
 }
 
-// Lookup returns the live, not-deleting Identity of a name.
+// Lookup returns the live Identity of a name.
 func (c *Cache) Lookup(name string) (auth.Identity, bool, error) {
 	return c.Snapshot().Lookup(name)
 }
@@ -257,7 +257,7 @@ func (c *Cache) GetIdentityName(ctx context.Context, uid string) (string, bool, 
 		return "", false, fmt.Errorf("identitycache: read Identity UID %q through PolicyService: %w", uid, err)
 	}
 	meta := response.GetIdentity().GetIdentity()
-	if meta.GetUid() == uid && meta.GetName() != "" && response.GetIdentity().GetDeletionTimestamp() == nil {
+	if meta.GetUid() == uid && meta.GetName() != "" {
 		return meta.GetName(), true, nil
 	}
 	return "", false, nil
@@ -285,13 +285,13 @@ func (c *Cache) GetIdentityUID(ctx context.Context, name string) (string, bool, 
 		return "", false, fmt.Errorf("identitycache: read Identity %q through PolicyService: %w", name, err)
 	}
 	meta := response.GetIdentity().GetIdentity()
-	if meta.GetUid() != "" && response.GetIdentity().GetDeletionTimestamp() == nil {
+	if meta.GetUid() != "" {
 		return meta.GetUid(), true, nil
 	}
 	return "", false, nil
 }
 
-// List returns every live, not-deleting Identity, sorted by name.
+// List returns every live Identity, sorted by name.
 func (c *Cache) List() ([]auth.Identity, error) {
 	return c.Snapshot().List()
 }
@@ -372,10 +372,6 @@ func (c *Cache) apply(synced bool, pending map[string]auth.Identity, edit func(m
 func put(view map[string]auth.Identity, identity *policypb.Identity) {
 	meta := identity.GetIdentity()
 	if meta.GetUid() == "" {
-		return
-	}
-	if identity.GetDeletionTimestamp() != nil {
-		delete(view, meta.GetUid())
 		return
 	}
 	// Names are unique among live Identities: a successor's upsert evicts

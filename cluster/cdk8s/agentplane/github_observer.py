@@ -117,7 +117,6 @@ class GitHubObserver(Construct):
             github=config_pb2.GitHub(
                 app=config_pb2.GitHubApp(
                     app_id=github.app_id,
-                    wake_policy=config_pb2.WAKE_MODE_TARGETED,
                     api_url=str(AnyHttpUrl("https://api.github.com")),
                     request_timeout=Duration(seconds=5),
                     api_version="2022-11-28",

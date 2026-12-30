@@ -21,8 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github"
 	githubclient "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client" // Distinguish GitHub transport from the Kubernetes client.
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
-	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"   // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/webhook"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
@@ -119,9 +118,8 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	}
 	defer watchMetrics.Unregister()
 	app := c.githubApp
-	publisher := publication.Adapter{Mode: wakeMode(app)}
 	delivery := mailbox.Observations{Client: dispatcher}
-	githubFanout := fanout.New(db, runner, subscriptions, delivery, publisher)
+	githubFanout := fanout.New(db, runner, subscriptions, delivery)
 	receiptMetrics, err := githubFanout.RegisterReceiptMetrics(otel.Meter("agentplane/github_observer/github"))
 	if err != nil {
 		return fmt.Errorf("initialize GitHub receipt metrics: %w", err)
@@ -139,15 +137,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	providers := map[string]sources.Provider{}
 	var webhookHandler http.Handler
 	sharedState := githubstate.New(db, runner, durations.AppFreshness(app),
-		durations.AppMergeabilityRecheck(app),
-		publisher)
+		durations.AppMergeabilityRecheck(app))
 	hints := &hintServer{}
 	if c.githubEnabled() {
-		if publisher.Mode == "app" {
-			if err := githubFanout.CatchUp(ctx, int64(app.GetAppId())); err != nil {
-				return fmt.Errorf("schedule GitHub catch-up: %w", err)
-			}
-		}
 		githubClient, err := githubclient.New(app, c.githubPrivateKey)
 		if err != nil {
 			return err

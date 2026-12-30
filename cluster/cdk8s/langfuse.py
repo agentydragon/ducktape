@@ -18,6 +18,8 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecUpgradeStrategyName,
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
+from seaweed_s3credentials_crds.com.seaweedfs.seaweed import S3CredentialsSpecReclaimPolicy
+from seaweed_s3identity_crds.com.seaweedfs.seaweed import S3IdentitySpecReclaimPolicy
 
 from cluster.cdk8s import langfuse_archive, langfuse_clickhouse_retention, namespaces, node_scheduling
 from cluster.cdk8s.clickhouse import client
@@ -88,9 +90,14 @@ def _storage(scope: Construct) -> s3.PrivateBucket:
 
 
 def _legacy_archive_identity(scope: Construct) -> None:
-    """The archiver's identity and key from before it moved to `llm-archive` (see
-    `langfuse_archive.LEGACY_IDENTITY`)."""
-    s3.identity(scope, "archive-identity", name=langfuse_archive.LEGACY_IDENTITY, namespace=_NAMESPACE)
+    """The archiver's retired identity and key, staged for deletion (see `langfuse_archive.LEGACY_IDENTITY`)."""
+    s3.identity(
+        scope,
+        "archive-identity",
+        name=langfuse_archive.LEGACY_IDENTITY,
+        namespace=_NAMESPACE,
+        reclaim_policy=S3IdentitySpecReclaimPolicy.DELETE,
+    )
     s3.credentials(
         scope,
         "archive-credentials",
@@ -98,6 +105,7 @@ def _legacy_archive_identity(scope: Construct) -> None:
         namespace=_NAMESPACE,
         secret=f"{langfuse_archive.LEGACY_IDENTITY}-s3-credentials",
         key_fields=s3.AWS_ENV_KEY_FIELDS,
+        reclaim_policy=S3CredentialsSpecReclaimPolicy.DELETE,
     )
 
 

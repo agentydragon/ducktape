@@ -17,7 +17,7 @@ _PR_API_WAIT = f"{_PR_API}api_wait_seconds"
 _PR_REFRESH_OUTSTANDING = f"{_PR_API}refresh_outstanding"
 _PR_REFRESH_OLDEST_SUCCESS = f"{_PR_API}refresh_oldest_success_seconds"
 _PR_REFRESH_WITHOUT_SUCCESS = f"{_PR_API}refresh_without_success"
-_SHADOW = f"{_GITHUB}_shadow_pages_total"
+_SHADOW = f"{_GITHUB}_event_shadow_pages_total"
 _ATTEMPTS = f"sum(increase({_WEBHOOK}_attempts_total{{{_JOB}}}[5m]))"
 _REFUSALS = f'sum(increase({_WEBHOOK}_failures_total{{{_JOB},reason=~"ingress_busy|admission_timeout"}}[5m]))'
 _LIFETIME = "Totals across reporting processes since each started. Counts can fall when replicas restart or retire."
@@ -75,7 +75,7 @@ def build_dashboard() -> dashboard.Dashboard:
         4,
         "Unpredicted nonempty pages",
         _pages(candidate=False, matched=True),
-        f"{_LIFETIME} Investigate before switching to targeted wakeups. Other triggers can also make a subscription due.",
+        f"{_LIFETIME} Investigate before narrowing wakeups by CI event. Other triggers can also make a subscription due.",
         decimals=0,
         warn=True,
     )
@@ -152,7 +152,7 @@ def build_dashboard() -> dashboard.Dashboard:
             8 + offset,
             f"Shadow routing · {title} pages",
             "short",
-            f"{_LIFETIME} A prediction covers any candidate since the last complete drain. "
+            f"{_LIFETIME} A prediction by CI event covers any candidate since the last complete drain. "
             "Workers count committed pages by whether they contained eligible mailbox entries. Other triggers can also schedule a read.",
             (_pages(candidate=True, matched=matched), "Predicted wake"),
             (_pages(candidate=False, matched=matched), "No predicted wake"),

@@ -592,7 +592,7 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 }
 
 func TestPollOvertakesQueuedCheckRun(t *testing.T) {
-	g := routedFixture(t, "targeted")
+	g := newGitHubFixture(t)
 	ctx := t.Context()
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, observation.PullRequest{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: observation.PullRequestOpen, Mergeability: observation.MergeabilityUnknown})
@@ -628,7 +628,7 @@ func TestPollOvertakesQueuedCheckRun(t *testing.T) {
 }
 
 func TestCheckPollOnlyCoversReturnedRunsQueuedBeforeTheRead(t *testing.T) {
-	g := routedFixture(t, "targeted")
+	g := newGitHubFixture(t)
 	ctx := t.Context()
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	g.observePullRequest(t, sub, observation.PullRequest{
