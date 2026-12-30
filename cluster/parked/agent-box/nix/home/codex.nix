@@ -33,7 +33,7 @@ in
   # as workstations and codex-pod (same SOPS Kubernetes Secret); the agent-box codex
   # identity is an explicit SOPS recipient of the pinned-key file.
   sops.secrets.litellm_codex_key = {
-    sopsFile = ../../../../../cluster/k8s/litellm/crossplane-keys/litellm-codex-clients-key.sops.yaml;
+    sopsFile = ../../../../../cluster/cdk8s/litellm/litellm-codex-clients-key.sops.yaml;
     key = "stringData/api-key";
   };
 

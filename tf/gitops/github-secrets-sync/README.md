@@ -7,8 +7,8 @@ Ducktape’s `fork-ci-review` environment and `PROPS_REGISTRY_URL`. See the
 ## Shared fine-grained PAT
 
 Scope to those two repositories. ESO copies
-[`external-creds/github-agentydragon-2`](../../../cluster/cdk8s/external_creds.py)
-from `cluster/k8s/external-creds/github-agentydragon-2.sops.yaml` to
+[`external-creds/github-agentydragon-2`](../../../cluster/cdk8s/external_creds/app.py)
+from `cluster/cdk8s/external_creds/github-agentydragon-2.sops.yaml` to
 [`flux-system/github-secrets-sync-pat`](../../../cluster/cdk8s/github_secrets_sync/secrets.py),
 the Authentik and Attic rotators in `agents-infra` and `nix-cache`, and the
 [rate-limit exporters](../../../cluster/cdk8s/github_exporter/app.py) in `monitoring`.
