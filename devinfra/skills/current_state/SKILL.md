@@ -58,18 +58,27 @@ too; if you can't read it, say so in the PR.
 For each candidate, name the commit after which nothing needs the old form. That is usually the one that moved the
 last reader or writer, not the one that added the new form. Then check every place under **Runs** and **Outside**.
 
-**Images.** Tags end in the commit they were built from:
+For anything in the cluster, query what runs instead of asking the user or listing it as an unknown. That includes
+where an app without a section runs. Only a failed or forbidden query makes it an unknown.
+
+**Images.** Ducktape tags end in the commit they were built from. Drop the `select` to see third-party versions:
 
 ```bash
 kubectl get pods -A -o json | jq -r '.items[] | .metadata as $m
-  | .status.containerStatuses[]? | select(.image | test("/ducktape/"))
+  | .status | (.containerStatuses[]?, .initContainerStatuses[]?) | select(.image | test("/ducktape/"))
   | [$m.namespace, $m.name, (.image | sub(".*/"; "")),
      (.state.running.startedAt // .state.terminated.finishedAt // "waiting")] | @tsv'
+kubectl get cronjobs,deployments,statefulsets,daemonsets -A -o wide   # also shows workloads with no Pod now
+kubectl get providers.pkg.crossplane.io,functions.pkg.crossplane.io,configurations.pkg.crossplane.io
+kubectl get kustomizations.kustomize.toolkit.fluxcd.io -A   # commit of the applied manifests
+kubectl get helmreleases.helm.toolkit.fluxcd.io -A          # chart versions
 git merge-base --is-ancestor <commit> <image-commit>   # run `git fetch --unshallow` first in a shallow clone
 ```
 
-- Check Pods, not Deployment specs: a stuck rollout leaves old replicas serving. For CronJobs, check both the
-  current template and the last successful Job.
+- Check Pods, not Deployment specs: a stuck rollout leaves old replicas serving. Some sidecars, such as Agentplane's
+  egress sidecar, are init containers.
+- No Pod is not proof that nothing runs: a workload may be suspended, scaled to zero or created on demand.
+- For CronJobs, check both the current template and the last successful Job.
 - An app's images differ in age. An image is rebuilt only when its contents change, so an older tag may still be
   current. If it fails the ancestor check, read the code at its commit to see whether it needs the old form.
 - `startedAt` is when this container started. A restart makes the rollout look newer than it is, never older.
