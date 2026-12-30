@@ -28,8 +28,8 @@ func checkedEgressCredential(name string, spec *policypb.EgressCredentialSpec) e
 	return nil
 }
 
-// Get is restricted to policy managers by Methods. Keyed lookups use the authenticated
-// caller so a retried create cannot adopt a same-named foreign record.
+// Methods admits policy managers and Identities the Action Service delegates. Keyed lookups use the
+// authenticated service caller so a retried create cannot adopt a same-named foreign record.
 func (s *Service) GetEgressCredential(ctx context.Context, req *policypb.GetEgressCredentialRequest) (*policypb.GetEgressCredentialResponse, error) {
 	name := req.GetName()
 	if err := checkedPolicyName(name); err != nil {
@@ -57,6 +57,9 @@ func (s *Service) GetEgressCredential(ctx context.Context, req *policypb.GetEgre
 }
 
 func (s *Service) CreateEgressCredential(ctx context.Context, req *policypb.CreateEgressCredentialRequest) (*policypb.CreateEgressCredentialResponse, error) {
+	if err := requireServiceWriter(ctx); err != nil {
+		return nil, err
+	}
 	if err := checkedEgressCredential(req.GetName(), req.GetSpec()); err != nil {
 		return nil, err
 	}
@@ -73,6 +76,9 @@ func (s *Service) CreateEgressCredential(ctx context.Context, req *policypb.Crea
 }
 
 func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.UpdateEgressCredentialRequest) (*policypb.UpdateEgressCredentialResponse, error) {
+	if err := requireServiceWriter(ctx); err != nil {
+		return nil, err
+	}
 	name, err := s.recordName(ctx, identitystore.Credential, req.GetName(), req.GetRecordUid())
 	if err != nil {
 		return nil, err
@@ -97,6 +103,9 @@ func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.Upda
 }
 
 func (s *Service) DeleteEgressCredential(ctx context.Context, req *policypb.DeleteEgressCredentialRequest) (*policypb.DeleteEgressCredentialResponse, error) {
+	if err := requireServiceWriter(ctx); err != nil {
+		return nil, err
+	}
 	name, err := s.recordName(ctx, identitystore.Credential, req.GetName(), req.GetRecordUid())
 	if err != nil {
 		return nil, err

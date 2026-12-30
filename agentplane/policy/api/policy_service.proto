@@ -4,14 +4,18 @@ package agentplane.policy.v1;
 option go_package = "github.com/agentydragon/ducktape/agentplane/policy/api/policypb";
 
 import "agentplane/policy/api/policy_types.proto";
+import "agentplane/proto/action.proto";
 import "agentplane/proto/identity.proto";
 import "agentplane/proto/browser_access.proto";
+import "buf/validate/validate.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
 // PolicyService exposes observed PolicyBindings and PolicySets. A watch opens with one `upsert` per resource, then
 // `caught_up`, then reports resource changes; reconnecting opens again.
 service PolicyService {
+  option (agentplane.proto.action_group) = "policy";
+
   rpc WatchPolicyBindings(WatchPolicyBindingsRequest) returns (stream WatchPolicyBindingsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -19,30 +23,87 @@ service PolicyService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ListPolicySetNames(ListPolicySetNamesRequest) returns (ListPolicySetNamesResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "List the names of every PolicySet."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Resolves the current registration for a workload certificate already verified by the caller.
   // This read does not verify a TLS peer or confer authority to write registrations.
   rpc ResolveWorkloadCredential(ResolveWorkloadCredentialRequest) returns (ResolveWorkloadCredentialResponse);
   // CRUD for policy records in the policy namespace.
-  rpc GetPolicySet(GetPolicySetRequest) returns (GetPolicySetResponse);
-  // Resolves a batch of names to PolicySet metadata. The response follows request order, including duplicates;
-  // if any name is absent, the whole request fails with NOT_FOUND.
-  rpc ResolvePolicySetReferences(ResolvePolicySetReferencesRequest) returns (ResolvePolicySetReferencesResponse);
+  rpc GetPolicySet(GetPolicySetRequest) returns (GetPolicySetResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read a PolicySet: the grants it carries, with the record UID that updates and deletes name."
+    };
+  }
+  rpc ResolvePolicySetReferences(ResolvePolicySetReferencesRequest) returns (ResolvePolicySetReferencesResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Resolve PolicySet names to their record UIDs, in request order, duplicates included. NOT_FOUND if any name is absent."
+    };
+  }
   rpc CreatePolicySet(CreatePolicySetRequest) returns (CreatePolicySetResponse);
   rpc UpdatePolicySet(UpdatePolicySetRequest) returns (UpdatePolicySetResponse);
-  rpc DeletePolicySet(DeletePolicySetRequest) returns (DeletePolicySetResponse);
-  rpc GetPolicyBinding(GetPolicyBindingRequest) returns (GetPolicyBindingResponse);
-  rpc CreatePolicyBinding(CreatePolicyBindingRequest) returns (CreatePolicyBindingResponse);
-  rpc UpdatePolicyBinding(UpdatePolicyBindingRequest) returns (UpdatePolicyBindingResponse);
-  rpc DeletePolicyBinding(DeletePolicyBindingRequest) returns (DeletePolicyBindingResponse);
+  rpc DeletePolicySet(DeletePolicySetRequest) returns (DeletePolicySetResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Delete the PolicySet with this exact record UID. The Crossplane provider recreates sets it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+    };
+  }
+  rpc GetPolicyBinding(GetPolicyBindingRequest) returns (GetPolicyBindingResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read a PolicyBinding: its subject, the PolicySets it grants, its expiry and status."
+    };
+  }
+  rpc CreatePolicyBinding(CreatePolicyBindingRequest) returns (CreatePolicyBindingResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Bind PolicySets to one Identity or to every Identity. To grant one Identity sets that end with it, prefer `policy__GrantIdentityPolicyBinding`. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+    };
+  }
+  rpc UpdatePolicyBinding(UpdatePolicyBindingRequest) returns (UpdatePolicyBindingResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Replace the spec of the PolicyBinding with this exact record UID. Name every subject and set by UID. The Crossplane provider restores bindings it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+    };
+  }
+  rpc DeletePolicyBinding(DeletePolicyBindingRequest) returns (DeletePolicyBindingResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Delete the PolicyBinding with this exact record UID. The Crossplane provider recreates bindings it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+    };
+  }
   // These methods manage Kubernetes intent independently of target realization.
   // Definitions identify sources and presentation only. This API never resolves values.
   rpc WatchEgressCredentials(WatchEgressCredentialsRequest) returns (stream WatchEgressCredentialsResponse);
-  rpc GetEgressCredential(GetEgressCredentialRequest) returns (GetEgressCredentialResponse);
-  rpc CreateEgressCredential(CreateEgressCredentialRequest) returns (CreateEgressCredentialResponse);
-  rpc UpdateEgressCredential(UpdateEgressCredentialRequest) returns (UpdateEgressCredentialResponse);
-  rpc DeleteEgressCredential(DeleteEgressCredentialRequest) returns (DeleteEgressCredentialResponse);
+  rpc GetEgressCredential(GetEgressCredentialRequest) returns (GetEgressCredentialResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read an EgressCredential definition: where egress takes the secret from and where it presents it. Never returns the value."
+    };
+  }
+  rpc CreateEgressCredential(CreateEgressCredentialRequest) returns (CreateEgressCredentialResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Define where egress takes a credential from and how it presents it. PolicySet egress rules then name it. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+    };
+  }
+  rpc UpdateEgressCredential(UpdateEgressCredentialRequest) returns (UpdateEgressCredentialResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Replace the definition of the EgressCredential with this exact record UID. The Crossplane provider restores credentials it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+    };
+  }
+  rpc DeleteEgressCredential(DeleteEgressCredentialRequest) returns (DeleteEgressCredentialResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Delete the EgressCredential with this exact record UID. The Crossplane provider recreates credentials it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+    };
+  }
 
   // Reports the health of one reader's interpretation of a binding. The authenticated
   // service determines the condition type it may write.
@@ -51,40 +112,41 @@ service PolicyService {
   rpc WatchIdentities(WatchIdentitiesRequest) returns (stream WatchIdentitiesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Read the live Identity directly when a watch has yet to see a create.
-  // Reader services only. Returns NotFound when absent.
+  // Reads the store, not a watch view, so it sees an Identity as soon as CreateIdentity returns.
   rpc GetIdentity(GetIdentityRequest) returns (GetIdentityResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read one live Identity by name or UID. NOT_FOUND when absent."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Checks the observed UID, removes owned grants and tombstones the Identity in one transaction.
-  // Claims, active workload registrations and bindings the Identity does not own can block deletion.
-  // FailedPrecondition carries PreconditionFailure violations for the first blocking group.
-  // Claim violations carry the owner kind (EnvironmentClaim, SessionClaim or ConnectionClaim)
-  // and claim key. validate_only performs the same checks without deleting anything.
   rpc DeleteIdentity(DeleteIdentityRequest) returns (DeleteIdentityResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Delete the Identity with this exact UID and the grants it owns. Claims by Environments, Sessions or Connections, active workload registrations and bindings it does not own block deletion: FAILED_PRECONDITION carries PreconditionFailure violations for the first blocking group, a claim's with its owner kind (EnvironmentClaim, SessionClaim or ConnectionClaim) and claim key. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Creates an Identity in the policy namespace. Nothing owns it: its creator deletes it, through
-  // DeleteIdentity. A launch creates the Identity, grants it PolicySets, then creates the
-  // environment naming it, as three operations. `ALREADY_EXISTS` if the name is taken.
-  //
-  // An idempotency_key identifies a create across the catalog. Identical retries return the
-  // original live Identity. Changed requests and retries after deletion fail ALREADY_EXISTS.
   rpc CreateIdentity(CreateIdentityRequest) returns (CreateIdentityResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Create an Identity with no grants. Nothing owns it: whoever created it deletes it with `policy__DeleteIdentity`. A launch creates the Identity, grants it PolicySets with `policy__GrantIdentityPolicyBinding`, then creates the Environment naming it. ALREADY_EXISTS if the name is taken. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Binds PolicySets to one exact Identity incarnation. The binding is owned by the Identity, so
-  // deleting the Identity deletes its grants and a later Identity of the same name inherits none.
-  //
-  // A grant is identified by `idempotency_key` within the Identity incarnation: an identical retry
-  // answers with the same binding, and the key reused for other PolicySets or `expires_at` fails
-  // `ALREADY_EXISTS`, as does the key's binding once it is being deleted. Without a key, every call
-  // creates another binding.
   rpc GrantIdentityPolicyBinding(GrantIdentityPolicyBindingRequest) returns (GrantIdentityPolicyBindingResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Grant one exact Identity PolicySets. The grant belongs to that Identity: deleting it removes the grant, and a later Identity of the same name gets none. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Revokes a grant owned by this exact Identity incarnation.
   rpc RevokeIdentityPolicyBinding(RevokeIdentityPolicyBindingRequest) returns (RevokeIdentityPolicyBindingResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Revoke a grant that this exact Identity owns. ABORTED for a binding it does not own or that Flux manages. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -159,29 +221,40 @@ message SyncIdentityClaimsResponse {
 }
 
 message CreateIdentityRequest {
-  string name = 1;
-  // Who this agent is, for the operator. Required.
-  string description = 2;
-  // Optional, chosen by the caller: 1 to 200 characters. Identical retries return the Identity the
-  // first call created.
-  string idempotency_key = 3;
+  string name = 1 [
+    (buf.validate.field).string.min_len = 1,
+    (agentplane.proto.agent_field_description) = "A DNS subdomain, unique among live Identities."
+  ];
+  string description = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (agentplane.proto.agent_field_description) = "Who this agent is, for the operator."
+  ];
+  // The key identifies a create across the catalog.
+  string idempotency_key = 3 [
+    (buf.validate.field).string.max_len = 200,
+    (agentplane.proto.agent_field_description) = "An identical retry returns the Identity the first call created. A changed request, or a retry after that Identity was deleted, fails ALREADY_EXISTS."
+  ];
 }
 message CreateIdentityResponse { Identity identity = 1; }
 message GrantIdentityPolicyBindingRequest {
-  string identity_name = 1;
-  string identity_uid = 2;
-  repeated string policy_sets = 3;
-  google.protobuf.Timestamp expires_at = 4;
-  // Optional, chosen by the caller, unique within the Identity incarnation: 1 to 200 characters.
-  // Identical retries return the binding the first call created.
-  string idempotency_key = 5;
+  string identity_name = 1 [(agentplane.proto.agent_field_description) = "Optional check: NOT_FOUND unless the Identity with identity_uid has this name."];
+  string identity_uid = 2 [(buf.validate.field).string.uuid = true];
+  repeated string policy_sets = 3 [
+    (buf.validate.field).repeated.min_items = 1,
+    (agentplane.proto.agent_field_description) = "PolicySet names."
+  ];
+  google.protobuf.Timestamp expires_at = 4 [(agentplane.proto.agent_field_description) = "When the grant ends. Omit for a grant that lasts until revoked."];
+  string idempotency_key = 5 [
+    (buf.validate.field).string.max_len = 200,
+    (agentplane.proto.agent_field_description) = "Identifies the grant within this Identity: an identical retry returns the same binding. Reusing the key for other PolicySets or expires_at, or once its binding is being deleted, fails ALREADY_EXISTS. Without a key every call creates another binding."
+  ];
 }
 message GrantIdentityPolicyBindingResponse { PolicyBinding binding = 1; }
 message RevokeIdentityPolicyBindingRequest {
-  string identity_name = 1;
-  string identity_uid = 2;
-  string binding_name = 3;
-  string binding_uid = 4;
+  string identity_name = 1 [(agentplane.proto.agent_field_description) = "Optional check: NOT_FOUND unless the Identity with identity_uid has this name."];
+  string identity_uid = 2 [(buf.validate.field).string.uuid = true];
+  string binding_name = 3 [(agentplane.proto.agent_field_description) = "Optional check: ABORTED unless the binding with binding_uid has this name."];
+  string binding_uid = 4 [(buf.validate.field).string.uuid = true];
 }
 message RevokeIdentityPolicyBindingResponse {}
 
@@ -230,9 +303,9 @@ message ResolveWorkloadCredentialResponse {
 }
 
 message GetPolicySetRequest {
-  string name = 1;
-  // When supplied, return only the live record created by this caller's keyed Create.
-  string create_idempotency_key = 2;
+  string name = 1 [(buf.validate.field).string.min_len = 1];
+  // When supplied, return only the live record created by this service caller's keyed Create.
+  string create_idempotency_key = 2 [(agentplane.proto.action_omit) = true];
 }
 message GetPolicySetResponse { PolicySet policy_set = 1; }
 message ResolvePolicySetReferencesRequest { repeated string names = 1; }
@@ -253,33 +326,38 @@ message UpdatePolicySetRequest {
 }
 message UpdatePolicySetResponse { PolicySet policy_set = 1; }
 message DeletePolicySetRequest {
-  string name = 1;
-  string record_uid = 2;
+  string name = 1 [(agentplane.proto.agent_field_description) = "Optional check: ABORTED unless the set with record_uid has this name."];
+  string record_uid = 2 [(buf.validate.field).string.uuid = true];
 }
 message DeletePolicySetResponse {}
 
 message GetPolicyBindingRequest {
-  string name = 1;
-  // When supplied, return only the live record created by this caller's keyed Create.
-  string create_idempotency_key = 2;
+  string name = 1 [(buf.validate.field).string.min_len = 1];
+  // When supplied, return only the live record created by this service caller's keyed Create.
+  string create_idempotency_key = 2 [(agentplane.proto.action_omit) = true];
 }
 message GetPolicyBindingResponse { PolicyBinding binding = 1; }
 message CreatePolicyBindingRequest {
-  string name = 1;
-  agentplane.policy.resource.v1.PolicyBindingSpec spec = 2;
-  // Optional. An identical retry returns the original live record. A name or key conflict is ALREADY_EXISTS.
-  string idempotency_key = 3;
+  string name = 1 [(buf.validate.field).string.min_len = 1, (agentplane.proto.agent_field_description) = "A DNS subdomain, unique among PolicyBindings."];
+  agentplane.policy.resource.v1.PolicyBindingSpec spec = 2 [(buf.validate.field).required = true, (agentplane.proto.agent_field_description) = "subject names one Identity (identity: name, uid, or both) or sets all_identities. policy_set_refs names each PolicySet by name, uid, or both. expires_at is optional."];
+  string idempotency_key = 3 [
+    (buf.validate.field).string.max_len = 200,
+    (agentplane.proto.agent_field_description) = "An identical retry returns the original live record. A name or key conflict is ALREADY_EXISTS."
+  ];
 }
 message CreatePolicyBindingResponse { PolicyBinding binding = 1; }
 message UpdatePolicyBindingRequest {
-  string name = 1;
-  string record_uid = 2;
-  agentplane.policy.resource.v1.PolicyBindingSpec spec = 3;
+  string name = 1 [(agentplane.proto.agent_field_description) = "Optional check: ABORTED unless the binding with record_uid has this name."];
+  string record_uid = 2 [(buf.validate.field).string.uuid = true];
+  agentplane.policy.resource.v1.PolicyBindingSpec spec = 3 [
+    (buf.validate.field).required = true,
+    (agentplane.proto.agent_field_description) = "The whole new spec. Give the subject Identity and every PolicySet by uid. A grant an Identity owns cannot change its subject."
+  ];
 }
 message UpdatePolicyBindingResponse { PolicyBinding binding = 1; }
 message DeletePolicyBindingRequest {
-  string name = 1;
-  string record_uid = 2;
+  string name = 1 [(agentplane.proto.agent_field_description) = "Optional check: ABORTED unless the binding with record_uid has this name."];
+  string record_uid = 2 [(buf.validate.field).string.uuid = true];
 }
 message DeletePolicyBindingResponse {}
 message ReportPolicyBindingConditionRequest {
@@ -351,9 +429,9 @@ message Identity {
 }
 message WatchIdentitiesRequest {}
 message GetIdentityRequest {
-  // Exactly one selector. Service-to-service lookups of pinned subjects use uid.
-  string name = 1;
-  string uid = 2;
+  // Service-to-service lookups of pinned subjects use uid.
+  string name = 1 [(agentplane.proto.agent_field_description) = "Give exactly one of name and uid."];
+  string uid = 2 [(buf.validate.field).string.uuid = true, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE];
 }
 message GetIdentityResponse { Identity identity = 1; }
 // The stream opens with one `upsert` per Identity, then `caught_up`. Afterwards, an Identity whose name has a new UID
@@ -373,11 +451,12 @@ message WatchIdentitiesResponse {
   optional int64 revision = 5;
 }
 message DeleteIdentityRequest {
-  string namespace = 1;
-  string name = 2;
-  string uid = 3;
-  // Run every check and return the same refusal, but delete nothing (AIP-163).
-  bool validate_only = 4;
+  // Optional; only the policy namespace matches.
+  string namespace = 1 [(agentplane.proto.action_omit) = true];
+  string name = 2 [(agentplane.proto.agent_field_description) = "Optional check: NOT_FOUND unless the Identity with uid has this name."];
+  string uid = 3 [(buf.validate.field).string.uuid = true];
+  // AIP-163.
+  bool validate_only = 4 [(agentplane.proto.agent_field_description) = "Run every check and return the same refusal, but delete nothing."];
 }
 message DeleteIdentityResponse {
   // The record-set revision of the delete. Absent on validate_only.
@@ -447,25 +526,29 @@ message WatchEgressCredentialsResponse {
   }
 }
 message GetEgressCredentialRequest {
-  string name = 1;
-  string create_idempotency_key = 2;
+  string name = 1 [(buf.validate.field).string.min_len = 1];
+  // When supplied, return only the live record created by this service caller's keyed Create.
+  string create_idempotency_key = 2 [(agentplane.proto.action_omit) = true];
 }
 message GetEgressCredentialResponse { EgressCredential record = 1; }
 message CreateEgressCredentialRequest {
-  string name = 1;
-  EgressCredentialSpec spec = 2;
-  string idempotency_key = 3;
+  string name = 1 [(buf.validate.field).string.min_len = 1, (agentplane.proto.agent_field_description) = "A DNS subdomain, unique among EgressCredentials."];
+  EgressCredentialSpec spec = 2 [(buf.validate.field).required = true, (agentplane.proto.agent_field_description) = "description says what the credential is for. source is a Secret key (secret_ref) or a Kubernetes ServiceAccount token (kubernetes_service_account, presented only as an Authorization Bearer header). Each target sets method: wholeValue, basicUsername, basicPassword or basicWhole with a header; schemeToken with a header and scheme; jsonField with a field; postgresPassword with nothing else."];
+  string idempotency_key = 3 [
+    (buf.validate.field).string.max_len = 200,
+    (agentplane.proto.agent_field_description) = "An identical retry returns the original live record. A name or key conflict is ALREADY_EXISTS."
+  ];
 }
 message CreateEgressCredentialResponse { EgressCredential record = 1; }
 message UpdateEgressCredentialRequest {
-  string name = 1;
-  string record_uid = 2;
-  EgressCredentialSpec spec = 3;
+  string name = 1 [(agentplane.proto.agent_field_description) = "Optional check: ABORTED unless the credential with record_uid has this name."];
+  string record_uid = 2 [(buf.validate.field).string.uuid = true];
+  EgressCredentialSpec spec = 3 [(buf.validate.field).required = true, (agentplane.proto.agent_field_description) = "description says what the credential is for. source is a Secret key (secret_ref) or a Kubernetes ServiceAccount token (kubernetes_service_account, presented only as an Authorization Bearer header). Each target sets method: wholeValue, basicUsername, basicPassword or basicWhole with a header; schemeToken with a header and scheme; jsonField with a field; postgresPassword with nothing else."];
 }
 message UpdateEgressCredentialResponse { EgressCredential record = 1; }
 message DeleteEgressCredentialRequest {
-  string name = 1;
-  string record_uid = 2;
+  string name = 1 [(agentplane.proto.agent_field_description) = "Optional check: ABORTED unless the credential with record_uid has this name."];
+  string record_uid = 2 [(buf.validate.field).string.uuid = true];
 }
 message DeleteEgressCredentialResponse {}
 
