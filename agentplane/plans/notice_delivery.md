@@ -27,8 +27,14 @@ an operator editing the task. Keep three choices independent:
 The [timing replay](../x/inbox_delivery/README.md#what-changes-prompt-volume) compares
 quiet time since the newest arrival with cooldown since the last send. On the synthetic
 storm, 5 s of quiet cuts 30 prompts to 6 but raises p95 correction read delay from 3.9 s
-to 9.7 s. Don't apply that delay to all traffic. The timing export lacks source labels,
-so the mixed-subscription experiment needs separate inputs.
+to 9.7 s. Don't apply that delay to all traffic. In a [source-aware replay](../x/inbox_delivery/README.md#which-delay-to-target),
+extending only the CI window saved prompts for both worker speeds without increasing
+p95 time to read Thread changes.
+
+For reads we could pair through Actions, most of the wait came between sampler
+admission and the first read request. Match each admitted notice to the first model
+request containing it to find out how much of that wait the delivery mechanism
+can change.
 
 Compare an idle shortcut separately. A fast worker may be idle between every check.
 Try a shorter first wait after sustained inactivity, keep a limit on early sends and

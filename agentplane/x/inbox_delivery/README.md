@@ -62,8 +62,8 @@ before each replacement. An inline summary also can't retract a prompt.
 Compare the `debounce` rows (`quiet_ms` since the newest arrival, bounded
 by `cap_ms` since the oldest pending entry) with `cooldown` (`gap_ms` since
 the last send). The longer quiet window trades prompt count for correction
-latency. The arrival-only export mixes all sources. It can't tell us what
-would happen if only CI had the longer window.
+latency. The arrival-only export mixes all sources. The [CI-only comparison](#which-delay-to-target)
+needs a category alongside each gap.
 
 For a follow-up, give each subscription a bounded quiet window and maximum
 wait. Let the agent request longer CI batching within those bounds. Schedule
@@ -75,6 +75,46 @@ the edit. Compare that policy with an idle shortcut on the same inputs.
 Vary the [prompt contents](prior_art.md#experiment-vary-content-before-timing)
 independently. Measure prompts per burst and whether the worker changes
 course before acting. Showing only a CI summary can still hide a correction.
+
+## Which delay to target
+
+In a seven-day replay, extending the quiet window **only for CI** reduced
+prompt count by 10% for the fast worker and 16% for the slow worker. Giving
+every source the longer wait saved more prompts but delayed Thread changes.
+
+| Slow worker policy         | Prompts per 100 entries | Thread read p95 | Thread reads over 10 s |
+| -------------------------- | ----------------------: | --------------: | ---------------------: |
+| Current                    |                    58.7 |          5.23 s |                     0% |
+| Wait for ack up to the cap |                    49.9 |          4.96 s |                  0.06% |
+| 5 s quiet for all          |                    42.6 |          7.63 s |                  2.62% |
+| 5 s quiet for CI only      |                    49.0 |          4.94 s |                     0% |
+
+These are simulated reads on recorded arrivals. Keep the gap export's 60 s
+clamp. Classify CI by the event keys in [notice sources](notice_sources.sql)
+and score actual Thread post and edit positions, excluding lifecycle events.
+For the CI-only variant, consider entries beyond both the covered and
+acknowledged cursors. Take the earliest of three deadlines: 5 s after the
+newest CI entry, 2 s after the newest other entry and 10 s after the oldest
+pending entry. Ignore absent categories. Send a single prompt for the batch.
+
+**Observed reads took longer.** In a separate seven-day window, matching
+Thread deliveries to notices, sampler admissions and successful self-reads
+through Actions put most of the wait **after sampler admission**.
+
+| Observed interval                | Median |     p95 |
+| -------------------------------- | -----: | ------: |
+| Arrival to preparation           | 2.01 s |  2.07 s |
+| Preparation to sampler admission | 0.24 s |  0.98 s |
+| Admission to read request        | 5.70 s | 19.50 s |
+| Read request to completion       | 0.11 s |  0.30 s |
+| Preparation to read completion   | 6.00 s | 19.73 s |
+
+The first two rows cover all Thread deliveries. Reads were observable for
+only about 9% of deliveries across five reading mailboxes. Direct RPCs
+bypass Actions. A read can precede preparation when the worker is already
+polling. Measure each interval per delivery before taking percentiles.
+Admission records a journal entry. It doesn't establish when the model
+received the update or whether it acted on it.
 
 ## Generate busy mailboxes
 
@@ -153,6 +193,7 @@ psql -XqAt -v ON_ERROR_STOP=1 -d session_dispatcher -f agentplane/x/inbox_delive
   bazel run //agentplane/x/inbox_delivery:main_bin -- --gap-export
 psql -X -v ON_ERROR_STOP=1 -d session_dispatcher -f agentplane/x/inbox_delivery/notice_sources.sql
 psql -X -v ON_ERROR_STOP=1 -d actions -f agentplane/x/inbox_delivery/read_to_ack.sql
+psql -X -v ON_ERROR_STOP=1 -v sampler=1 -d actions -f agentplane/x/inbox_delivery/notice_to_read.sql
 ```
 
 [Arrival gaps](arrival_gaps.sql) emits one row: mailbox count, entry count
@@ -174,6 +215,17 @@ by event key. Thread and direct message counts can overlap other sources.
 `behind` counts notices prepared before the previous range was fully acknowledged.
 `admitted` counts commands still in RUNNER_ADMITTED at query time; closing an
 Environment can change that state. Neither count tells us what the model read.
+
+[Notice to read](notice_to_read.sql) uses one cutoff across databases.
+Run it where the same client can switch from Actions to Dispatcher and
+the central sampler. Omit `-v sampler=1` to skip the sampler join.
+The client carries intermediate IDs, cursors and timestamps across
+connections. It pairs each Thread delivery by Session and cursor with its
+first covering notice and first observed successful self-read while still
+unacknowledged. Session and command ID identify the sampler admission.
+Compare matched deliveries with all deliveries before
+interpreting the median, p95 and maximum. Negative delays count reads that
+beat the notice.
 
 [Read to ack](read_to_ack.sql) uses successful self-mailbox Actions. For
 each distinct last cursor returned beyond the acknowledged prefix, time
