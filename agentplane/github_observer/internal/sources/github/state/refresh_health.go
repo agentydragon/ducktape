@@ -70,9 +70,9 @@ func (g *State) PRRefreshHealth(ctx context.Context, appID int64,
 
 		subject.RepositoryID = access.RepositoryID
 		record(access, grant)
-		if !seen[subject] && v.MergeabilityPendingSince.Valid {
+		if !seen[subject] && v.MergeabilityPendingSince != nil {
 			sample.PendingPairs++
-			sample.OldestPending = max(sample.OldestPending, at.Sub(v.MergeabilityPendingSince.Time))
+			sample.OldestPending = max(sample.OldestPending, at.Sub(*v.MergeabilityPendingSince))
 		}
 		record(subject, pr)
 		feedback := ReviewRefreshKey{AppID: appID, InstallationID: access.InstallationID, Subject: subject}
