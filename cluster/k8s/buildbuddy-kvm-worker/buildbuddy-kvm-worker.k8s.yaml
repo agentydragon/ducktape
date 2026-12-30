@@ -80,6 +80,41 @@ data:
         rewrite:
           ^(.*)$: gcr/$1
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: buildbuddy-kvm-pool-reader
+  namespace: buildbuddy-executor
+rules:
+  - apiGroups:
+      - pool.kubevirt.io
+    resourceNames:
+      - buildbuddy-kvm-worker
+    resources:
+      - virtualmachinepools
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: buildbuddy-kvm-pool-reader
+  namespace: buildbuddy-executor
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: buildbuddy-kvm-pool-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: oidc-ksbx-groups:haku
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: haku:access-profile:haku
+  - kind: ServiceAccount
+    name: haku
+    namespace: haku-sandbox
+---
 apiVersion: pool.kubevirt.io/v1beta1
 kind: VirtualMachinePool
 metadata:

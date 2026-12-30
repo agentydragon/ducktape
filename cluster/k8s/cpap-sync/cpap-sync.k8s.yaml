@@ -8,6 +8,49 @@ metadata:
   name: cpap-sync
 spec: {}
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cpap-gateway-reader
+  namespace: cpap-sync
+rules:
+  - apiGroups:
+      - kubevirt.io
+    resourceNames:
+      - cpap-gateway
+    resources:
+      - virtualmachines
+    verbs:
+      - get
+  - apiGroups:
+      - kubevirt.io
+    resourceNames:
+      - cpap-gateway
+    resources:
+      - virtualmachineinstances
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cpap-gateway-reader
+  namespace: cpap-sync
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cpap-gateway-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: oidc-ksbx-groups:haku
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: haku:access-profile:haku
+  - kind: ServiceAccount
+    name: haku
+    namespace: haku-sandbox
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
