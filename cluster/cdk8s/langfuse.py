@@ -85,7 +85,7 @@ def _storage(scope: Construct) -> s3.PrivateBucket:
         description="Langfuse event, export, and media objects.",
         secret_name="langfuse-seaweedfs-credentials",
         key_fields=s3.SecretKeyFields(access_key="s3-access-key-id", secret_key="s3-secret-access-key"),
-        additional_read_write_identities=[langfuse_archive.IDENTITY, langfuse_archive.LEGACY_IDENTITY],
+        additional_read_write_identities=[langfuse_archive.IDENTITY],
     )
 
 

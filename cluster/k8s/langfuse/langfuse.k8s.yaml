@@ -186,12 +186,6 @@ spec:
         - List
         - Tagging
       user: llm-archive
-    - actions:
-        - Read
-        - Write
-        - List
-        - Tagging
-      user: langfuse-archive
   adoptExisting: true
   clusterRef:
     name: seaweedfs
