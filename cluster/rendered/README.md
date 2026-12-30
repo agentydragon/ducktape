@@ -37,7 +37,8 @@ comment.
 ## The pull request check
 
 Every pull request reports `rendered-manifests / Result`. It fails unless the render and
-its publication both succeeded. It is not a required check yet.
+its publication both succeeded. It is a
+[required check](../../tf/gitops/github-branch-protection/README.md).
 
 | Pull request from                       | Caller                   | Publisher code   |
 | --------------------------------------- | ------------------------ | ---------------- |
@@ -72,9 +73,8 @@ comment. A difference means either stale committed manifests, which
 
 - Flux does not read `rendered`. Before it does, the branch needs a protection rule that
   admits only the publisher, and image automation must keep writing its pins to `devel`.
-- `rendered-manifests / Result` is not required. Require it in
-  `tf/gitops/github-branch-protection` once it has reported on same-repository and fork
-  pull requests, and drop `--verify-committed` when the committed manifests go.
+- Drop `--verify-committed` when the committed manifests go.
+- No fork pull request has run the pipeline yet; the fork caller is unobserved.
 - The comment lists files. It does not group changes by Flux Kustomization or expand
   `HelmRelease` changes.
 - Every pull request pays for a BuildBuddy runner, including ones that cannot change the

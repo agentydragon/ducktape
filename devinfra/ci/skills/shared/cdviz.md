@@ -97,7 +97,8 @@ with events as materialized (
          (j->>'completed_at')::timestamptz as done, imported_at
   from (select g->'workflow_job' as j, imported_at from events where predicate = 'finished') e
   join pr_runs r on r.run_id = j->>'run_id'
-  where j->>'name' in ('bazel-ci / Test & Build', 'Build artifacts + imports check', 'Lint and syntax checks')
+  where j->>'name' in ('bazel-ci / Test & Build', 'Build artifacts + imports check', 'Lint and syntax checks',
+                      'rendered-manifests / Result')
 )
 select f.job, count(distinct f.sha) as heads,
        percentile_disc(array[0.5, 0.9, 0.99]) within group

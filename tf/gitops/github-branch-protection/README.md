@@ -12,6 +12,8 @@ Required check names must match GitHub exactly.
 - `Lint and syntax checks` includes Gazelle drift.
 - [`Build artifacts + imports check`](../../../.github/workflows/nix-wheel-check.yml)
   checks Nix artifacts and imports.
+- [`rendered-manifests / Result`](../../../cluster/rendered/README.md#the-pull-request-check)
+  requires the rendered manifest diff to be published.
 
 [Crossplane Workspace](../../../cluster/cdk8s/github_branch_protection.py)
 uses [PostgreSQL schema `github_branch_protection`](../../../cluster/generated/github-tf/crossplane-github-branch-protection/crossplane-github-branch-protection.k8s.yaml), default workspace,
