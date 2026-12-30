@@ -14,16 +14,9 @@ Egress needs a new endpoint and [Action group](../action_service/README.md#direc
 
 ## P2: address narrower gaps when a caller needs them
 
-- History: keep raw frames and projection debugging out of routine tools.
 - Environments: review `SuspendEnvironment`, `SetEnvironmentIdleSuspend` and
   `SetEnvironmentWakeOnSend` separately because other Sessions may share the target.
-  Delegate `GetRuntimeDiagnostics` in `_ENVIRONMENT_SERVICE_DELEGATED_METHODS`
-  (`cluster/cdk8s/agentplane/environment_controller.py`) once staging pins an Environments
-  image whose CEL allowlist names it.
-- Dispatcher: `CloseSession` for worker cleanup. Delegate `ReopenSession` in `control_plane_workload.py`'s
-  Dispatcher delegation list, with its [guide](../action_service/docs/agents/session_delegation.md) entry,
-  once staging pins a control-plane image whose settings check accepts admission methods there.
-  Keep archive decisions with the [Session lifecycle work](task_dag.md#session_archive_contract--what-archiving-a-session-means).
+- Dispatcher: keep archive decisions with the [Session lifecycle work](task_dag.md#session_archive_contract--what-archiving-a-session-means).
 - [Policy](../policy/api/policy_service.proto): `ListPolicySetNames`, `GetPolicySet`,
   `GrantIdentityPolicyBinding` and `RevokeIdentityPolicyBinding` belong to the existing
   [permission request track](task_dag.md#agent_permission_requests--request-and-manage-permissions-on-an-identity).
