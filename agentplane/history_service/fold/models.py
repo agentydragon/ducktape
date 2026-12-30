@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, Index, Text, text
-from sqlalchemy.dialects.postgresql import JSON, UUID as PGUUID
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Index, LargeBinary, Text, text
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # The projection epoch the Go fold stamps its rows with (`FoldEpoch` in `internal/projection/runner.go`).
@@ -120,8 +120,7 @@ class SessionViewPayloadChunk(Base):
     field: Mapped[str] = mapped_column(Text, primary_key=True)
     generation: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     chunk_index: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    # JSON string scalars preserve U+0000 as an escape while decoding back to a string in readers.
-    text: Mapped[str] = mapped_column(JSON)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
 
 
 class SessionViewEvidence(Base):
