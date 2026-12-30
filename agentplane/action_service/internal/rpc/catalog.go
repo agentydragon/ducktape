@@ -60,20 +60,24 @@ func actionView(group, name string, action catalog.ActionDefinition, directProfi
 	return view, nil
 }
 
+func executorView(group *catalog.Group) (action_servicepb.ExecutorKind, string) {
+	switch executor := group.Executor.(type) {
+	case catalog.MCPBinding:
+		return action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP, executor.Description
+	case catalog.PodBinding:
+		return action_servicepb.ExecutorKind_EXECUTOR_KIND_POD, executor.Description
+	case catalog.ServiceBinding:
+		return executor.Kind, executor.Description
+	}
+	return action_servicepb.ExecutorKind_EXECUTOR_KIND_UNSPECIFIED, ""
+}
+
 // groupView is the group with its Actions in name order; an unavailable group lists none, and so no direct tool.
 func groupView(key string, group *catalog.Group, healthDetail bool) (*action_servicepb.ActionGroup, error) {
 	view := &action_servicepb.ActionGroup{
 		Key: key, Title: group.Title, Description: group.Description, Available: group.Available,
 	}
-	switch executor := group.Executor.(type) {
-	case catalog.MCPBinding:
-		view.ExecutorKind, view.ExecutorDescription = action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP, executor.Description
-	case catalog.PodBinding:
-		view.ExecutorKind, view.ExecutorDescription = action_servicepb.ExecutorKind_EXECUTOR_KIND_POD, executor.Description
-	case catalog.ServiceBinding:
-		view.ExecutorKind = executor.Kind
-		view.ExecutorDescription = executor.Description
-	}
+	view.ExecutorKind, view.ExecutorDescription = executorView(group)
 	if group.Health != nil {
 		view.Health = proto.CloneOf(group.Health)
 		if !healthDetail {

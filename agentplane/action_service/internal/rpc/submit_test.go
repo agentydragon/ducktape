@@ -135,6 +135,7 @@ grpc_endpoints:
 	if err != nil {
 		t.Fatal(err)
 	}
+	post.RPCMethod = "/test.Service/post"
 	post.AllowedProfiles = []string{"caller", "service"}
 	configured.Update("sessions", func(group *catalog.Group) {
 		group.Discover = func(context.Context) (map[string]catalog.ActionDefinition, error) {
@@ -159,6 +160,16 @@ grpc_endpoints:
 	request := envelope(t, "as-caller", "sessions", "post", map[string]any{})
 	request.ExecutionProfileId = new("caller")
 	request.DecidedOnly = true
+	request.DirectTool = &action_servicepb.DirectToolBinding{ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC, RpcMethod: post.RPCMethod}
+	stale := proto.CloneOf(request)
+	stale.DirectTool.RpcMethod = "/retired.Service/post"
+	_, err = s.submitAs(t, callerCertificate, stale)
+	wantCode(t, "changed direct method", err, codes.InvalidArgument)
+	stale = proto.CloneOf(request)
+	stale.ExecutionProfileId = new("service")
+	_, err = s.submitAs(t, callerCertificate, stale)
+	wantCode(t, "changed direct profile", err, codes.InvalidArgument)
+	// The same key must still be available to the current binding.
 	got, err := s.submitAs(t, callerCertificate, request)
 	if err != nil {
 		t.Fatal(err)

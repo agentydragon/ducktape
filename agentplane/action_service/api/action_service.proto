@@ -211,6 +211,15 @@ message SubmitActionRequestRequest {
   // Reject a profiled Action, including a sole implicit profile. Lets a client pin an unprofiled
   // catalog selection across a configuration change. Mutually exclusive with execution_profile_id.
   bool require_unprofiled = 8;
+  // For direct tools, verify the registered binding on the same snapshot as admission.
+  // Requires decided_only and an explicit profile selection or require_unprofiled.
+  DirectToolBinding direct_tool = 9;
+}
+
+message DirectToolBinding {
+  ExecutorKind executor_kind = 1;
+  // Full method path, empty for non-RPC tools.
+  string rpc_method = 2;
 }
 
 message SubmitActionRequestResponse {
