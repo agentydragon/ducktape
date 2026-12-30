@@ -60,7 +60,7 @@
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
       const evidenceSha =
-        "343ff6155615c1eb8623090d06ef897e108895ca536d919289eb8bf336a7ccdf";
+        "5a3d17f70539b77c19ccd2181e1cfe77a7a9d017693a75c334cde6f8810f053f";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -263,10 +263,18 @@
                 900,
               )}
               <${Text} mt="sm"
-                >Two limits of 5 s cause most of the failures that have a known
-                cause and are still live. Both are wall-clock limits, so a test
-                that is still working can hit them. The browser failure did not
-                reproduce on demand, so its PR is a candidate fix.<//
+                >Most of the live failures with a named trigger are tests that
+                hit a 5 s limit. Hitting the limit is a symptom, not a cause.
+                PRs #29275 and #29277 would have raised the limits and were
+                closed: a longer limit needs evidence of what was running, and
+                that it would have finished. In the two App failures where the
+                text did appear, the server had already sent the Session
+                history. The page then took 4.0 s and 7.5 s to start following
+                the Session. In the other page loads I measured in those test
+                runs this took under 1 s. In between, the page opens and reads
+                its saved copy from browser storage. I have not shown which step
+                was slow. The trials below used longer limits. They do not show
+                why the tests were slow.<//
               >
               ${table(
                 ["Trial", "Limit", "Failed runs", "Run"],
