@@ -71,14 +71,16 @@ function makeEnvironment(name: string, overrides: EnvironmentChanges = {}): Envi
   return changedEnvironment(readyEnvironment(name, uid), overrides);
 }
 
-function sessionItem({ metadata = {}, summary = {}, ...init }: SessionListItemInit): SessionListItem {
-  const environmentName = summary.environment?.name ?? "test-environment";
-  const uid = summary.environment?.uid ?? makeEnvironment(environmentName).uid;
-  const environment = Object.hasOwn(summary, "environment")
-    ? summary.environment === undefined
-      ? undefined
-      : { uid, ...summary.environment }
-    : { name: environmentName, uid };
+type SidebarSessionInit = Omit<SessionListItemInit, "summary"> & {
+  summary?: Omit<NonNullable<SessionListItemInit["summary"]>, "environment"> & {
+    /** The Session's Environment UID, or the name `makeEnvironment` derives it from. */
+    environment?: { name?: string; uid?: string } | undefined;
+  };
+};
+
+function sessionItem({ metadata = {}, summary = {}, ...init }: SidebarSessionInit): SessionListItem {
+  const uid = summary.environment?.uid ?? makeEnvironment(summary.environment?.name ?? "test-environment").uid;
+  const environment = Object.hasOwn(summary, "environment") && summary.environment === undefined ? undefined : { uid };
   const attachment = Object.hasOwn(summary, "attached") ? summary.attached : {};
   const attached =
     attachment === undefined
@@ -484,11 +486,11 @@ it("groups sessions by environment, showing each group's state and name", async 
   ).toBe("Environment suspended");
 });
 
-it("opens retained Session history even when its Environment is gone", async () => {
+it("opens retained Session history even when its Environment is gone, naming it by short UID", async () => {
   await render([environmentSession("t-1", "Why did the migration hang", "old-debug-3f9c")], {});
 
   const label = [...container.querySelectorAll(".agentplane-sidebar-list-group-name")].find(
-    (node) => node.textContent === "old-debug-3f9c"
+    (node) => node.textContent === makeEnvironment("old-debug-3f9c").uid.slice(0, 8)
   );
   expect(label).toBeDefined();
   expect(container.querySelector('a[href="/environments/old-debug-3f9c"]')).toBeNull();

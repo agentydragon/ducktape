@@ -173,6 +173,7 @@ ts_library(
         "//agentplane/frontend/sessions:home",
         "//agentplane/frontend/sessions:live",
         "//agentplane/frontend/sessions:page",
+        "//agentplane/frontend/sessions:placement",
         "//agentplane/frontend/system",
         "//agentplane/frontend/threads:index",
         "//agentplane/frontend/threads:index_provider",

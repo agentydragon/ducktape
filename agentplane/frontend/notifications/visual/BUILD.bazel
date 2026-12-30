@@ -20,6 +20,7 @@ agentplane_ts_visual_test(
         "//agentplane/frontend/actions/push",
         "//agentplane/frontend/actions/testing:push_routes",
         "//agentplane/frontend/connections/testing:connection_fixtures",
+        "//agentplane/frontend/environments/testing:environment_inventory",
         "//agentplane/frontend/environments/testing:environment_screens",
         "//agentplane/frontend/environments/testing:launch_routes",
         "//agentplane/frontend/environments/testing:volume_routes",

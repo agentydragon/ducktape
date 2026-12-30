@@ -25,6 +25,7 @@ import { WatchCollection } from "../transport/watch_collection";
 import type { SessionMetadata } from "../../app/api/app_service_pb";
 
 import { type SessionListItem, selectSessionListPage, type SessionListing } from "./inventory";
+import { useOptionalEnvironmentsLive } from "../environments/live";
 import {
   OPEN_SESSION_ACTIVITY_FIELDS,
   SESSION_LIST_ACTIVITY_FIELDS,
@@ -138,8 +139,14 @@ export function useSessionsLive(
     health: null,
   });
   const [connection, setConnection] = useState<StreamConnection>(() => ({ phase: "connecting", since: Date.now() }));
-  const currentListing = useRef({ listing, openSessionId, detailedListing, historicalOverrides });
-  currentListing.current = { listing, openSessionId, detailedListing, historicalOverrides };
+  // Search matches a live Environment's name; History records only its UID.
+  const environments = useOptionalEnvironmentsLive()?.snapshot;
+  const environmentNames = useMemo(
+    () => new Map((environments ?? []).map((environment) => [environment.uid, environment.name])),
+    [environments]
+  );
+  const currentListing = useRef({ listing, openSessionId, detailedListing, historicalOverrides, environmentNames });
+  currentListing.current = { listing, openSessionId, detailedListing, historicalOverrides, environmentNames };
   const refreshRef = useRef<() => void>(() => undefined);
   const environmentUID = listing?.environmentUID;
   const enabled = listing !== null;
@@ -212,7 +219,7 @@ export function useSessionsLive(
     }
 
     function currentWindow() {
-      const { listing, openSessionId, detailedListing, historicalOverrides } = currentListing.current;
+      const { listing, openSessionId, detailedListing, historicalOverrides, environmentNames } = currentListing.current;
       if (closed || !inventoryReady || !historicalReady || metadata === null || listing === null) return null;
       const data = selectSessionListPage(
         listing,
@@ -220,6 +227,7 @@ export function useSessionsLive(
         [...sessions.values()],
         metadata,
         summaries,
+        environmentNames,
         historicalSessions,
         historicalOverrides
       );
@@ -448,7 +456,7 @@ export function useSessionsLive(
   useEffect(() => {
     // Listing changes reuse the watched inventory; its CaughtUp frame gates the initial join.
     refreshRef.current();
-  }, [listing, openSessionId, detailedListing, historicalOverrides]);
+  }, [listing, openSessionId, detailedListing, historicalOverrides, environmentNames]);
 
   const stalled =
     state.snapshot && !state.snapshot.updates_connected

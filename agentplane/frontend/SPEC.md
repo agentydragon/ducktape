@@ -431,9 +431,10 @@ An operator can set, rename, or clear a Session name from the Session view. An u
 its ID as a placeholder; clearing the name restores that placeholder.
 
 The Session header and **More** menu show the Environment name from inventory for the Dispatcher's
-placement UID, including a central sampler's executor UID. Without that inventory row, use the
-History name only for the same UID, then fall back to the UID. A recorded name alone never
-selects a live Environment or supplies a link to a same-name replacement.
+placement UID, including a central sampler's executor UID. Without that inventory row they show the
+short UID. History records only the Environment UID, so the sidebar's Environment groups, Session
+search and the notification drawer also take Environment names from inventory. A Session never
+links to a same-name replacement of its Environment.
 
 ## Session command outcomes
 

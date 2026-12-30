@@ -1131,6 +1131,7 @@ ts_library(
         "//:node_modules/react-router",
         "//agentplane/app/api:app_service_pb",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/environments:live",
         "//agentplane/frontend/transport:history_service_client",
         "//agentplane/frontend/transport:live",
         "//agentplane/frontend/transport:session_dispatcher_client",
