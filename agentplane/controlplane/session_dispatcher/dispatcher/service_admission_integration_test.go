@@ -15,7 +15,6 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
-	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -148,50 +147,23 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 	}
 }
 
-// Sessions and Dispatches written before service and Identity attribution carry only the retired
-// ServiceAccount columns. They read as unattributed rather than failing every read that meets them.
-func TestUnattributedRowsStayReadable(t *testing.T) {
+// Every Session and Dispatch names its creator or actor, so a read refuses a row that names neither.
+func TestUnattributedRowsAreRefused(t *testing.T) {
 	ctx := admitted(t)
-	queueStore, databaseURL := testStoreWithURL(t, 3)
-	const sessionID, commandID, environmentName = "test-legacy-session", "test-legacy-command", "test-legacy-environment"
-	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environmentUID, input(commandID, "test legacy input")); err != nil {
+	queueStore := testStore(t, 3)
+	const sessionID, commandID = "test-unattributed-session", "test-unattributed-command"
+	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environmentUID, input(commandID, "test input")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := queueStore.DB.ExecContext(ctx, `UPDATE session_record SET service_spiffe_id=NULL WHERE session_id=$1`, sessionID); err != nil {
-		t.Fatal("seed unattributed Session:", err)
+	for _, table := range []string{"session_record", "dispatch_record"} {
+		if _, err := queueStore.DB.ExecContext(ctx, `UPDATE `+table+` SET service_spiffe_id=NULL WHERE session_id=$1`, sessionID); err != nil {
+			t.Fatalf("seed unattributed %s: %v", table, err)
+		}
 	}
-	if _, err := queueStore.DB.ExecContext(ctx, `UPDATE dispatch_record SET service_spiffe_id=NULL WHERE command_id=$1`, commandID); err != nil {
-		t.Fatal("seed unattributed Dispatch:", err)
+	if row, err := queueStore.GetSession(ctx, sessionID); err == nil {
+		t.Fatalf("read unattributed Session: %+v", row)
 	}
-	if row, err := queueStore.GetSession(ctx, sessionID); err != nil || row.Attribution != nil {
-		t.Fatalf("store read legacy Session: %+v %v", row, err)
+	if row, err := queueStore.GetDispatch(ctx, commandID); err == nil {
+		t.Fatalf("read unattributed Dispatch: %+v", row)
 	}
-	if row, err := queueStore.GetDispatch(ctx, commandID); err != nil || row.Attribution != nil {
-		t.Fatalf("store read legacy Dispatch: %+v %v", row, err)
-	}
-
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI)}
-	if got, err := service.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: sessionID}); err != nil || got.GetSession().GetSessionId() != sessionID {
-		t.Fatalf("GetSession: %v, %v", got, err)
-	}
-	if got, err := service.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{}); err != nil || len(got.GetSessions()) != 1 || got.GetSessions()[0].GetSessionId() != sessionID {
-		t.Fatalf("ListSessions: %v, %v", got, err)
-	}
-	if got, err := service.GetDispatch(ctx, &dispatcherpb.GetDispatchRequest{CommandId: commandID}); err != nil || got.GetDispatch().GetCommandId() != commandID {
-		t.Fatalf("GetDispatch: %v, %v", got, err)
-	}
-	if got, err := service.ListDispatches(ctx, &dispatcherpb.ListDispatchesRequest{Filter: testSessionDispatchFilter(sessionID)}); err != nil || len(got.GetDispatches()) != 1 || got.GetDispatches()[0].GetCommandId() != commandID {
-		t.Fatalf("ListDispatches: %v, %v", got, err)
-	}
-	if got, err := service.ListSessionDispatches(ctx, &dispatcherpb.ListSessionDispatchesRequest{SessionId: sessionID}); err != nil || len(got.GetDispatches()) != 1 || got.GetDispatches()[0].GetCommandId() != commandID {
-		t.Fatalf("ListSessionDispatches: %v, %v", got, err)
-	}
-	watch := startVersionWatch(t, ctx, queueStore, testwakeups.NewHub(t, databaseURL, store.NotifyChannel), testSessionDispatchFilter(sessionID), "")
-	if got := watch.next(t).GetDispatch(); got.GetCommandId() != commandID {
-		t.Fatalf("WatchDispatches snapshot = %v, want %s", got, commandID)
-	}
-	if watch.next(t).GetCaughtUp() == nil {
-		t.Fatal("WatchDispatches did not finish its snapshot")
-	}
-	watch.stop(t)
 }

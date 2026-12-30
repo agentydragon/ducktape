@@ -264,17 +264,8 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, environme
 	}
 
 	// Environments authorizes the wake for the row's retained effective caller: the Identity it
-	// acted as, or the service actor. Rows without one cannot wake.
+	// acted as, or the service actor.
 	request := store.WakeRequest(work.attribution)
-	if request == nil {
-		assessment := assessmentFor(environment, work.wakeAssessment,
-			environmentpb.WakeState_WAKE_STATE_DENIED,
-			environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED, nil)
-		if err := w.recordAssessment(ctx, work, owner, blocker, assessment); err != nil {
-			return false, err
-		}
-		return false, w.noteWaiting(ctx, work, owner, "environment_suspended")
-	}
 	if work.otherWake != nil {
 		w.scheduleWakeRetry(work.key, work.otherWake)
 		return false, w.noteWaiting(ctx, work, owner, "session_wake_pending")

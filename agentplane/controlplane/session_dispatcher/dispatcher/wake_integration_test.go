@@ -524,52 +524,6 @@ func TestNewSessionWakeGrantCannotBypassCancelledNotificationUncertainty(t *test
 	}
 }
 
-// An unattributed dispatch (historically, one attributed only to a ServiceAccount) is refused a
-// wake without consulting Environments.
-func TestUnattributedDispatchDoesNotWake(t *testing.T) {
-	ctx := t.Context()
-	queueStore := testStore(t, 3)
-	const uid = "00000000-0000-4000-8000-000000000092"
-	row, err := enqueueWithSession(t, queueStore, ctx, "historical-wake-session", uid,
-		input("historical-wake-command", "hello"))
-	if err != nil {
-		t.Fatal("enqueue attributed row:", err)
-	}
-	_, err = queueStore.DB.ExecContext(ctx, `UPDATE dispatch_record SET
-		service_spiffe_id=NULL,
-		actor_identity_name=NULL,actor_identity_uid=NULL,actor_identity_pod_name=NULL,actor_identity_pod_uid=NULL
-		WHERE command_id=$1`, row.CommandID)
-	if err != nil {
-		t.Fatal("seed unattributed dispatch:", err)
-	}
-	row, err = queueStore.GetDispatch(ctx, row.CommandID)
-	if err != nil || row.Attribution != nil {
-		t.Fatalf("read unattributed dispatch: %+v %v", row, err)
-	}
-	deliveryOwner := claimSessionOwner(t, queueStore, row.SessionID)
-	wake := &scriptedWake{}
-	worker := &DeliveryWorker{Store: queueStore, Wake: wake}
-	worker.init()
-	defer worker.queue.ShutDown()
-	_, err = worker.prepareDispatch(ctx, row, EnvironmentSnapshot{
-		Name: "historical-wake-environment", UID: uid,
-		Incarnation: "old-pod", Blocker: "environment_suspended", WakeOnSend: true,
-	}, deliveryOwner)
-	if err != nil {
-		t.Fatal("prepare unattributed dispatch:", err)
-	}
-	stored, err := queueStore.GetDispatch(ctx, row.CommandID)
-	if err != nil {
-		t.Fatal("read refused dispatch:", err)
-	}
-	if stored.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED ||
-		stored.WakeAssessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED ||
-		len(wake.callers) != 0 {
-		t.Fatalf("unattributed dispatch gained wake authority: assessment=%+v wake calls=%v",
-			stored.WakeAssessment, wake.callers)
-	}
-}
-
 // Queued input from an Identity's own workload wakes the suspended recipient Environment as that
 // Identity: Environments is asked for the Identity.
 func TestAnIdentitySenderWakesASuspendedRecipient(t *testing.T) {

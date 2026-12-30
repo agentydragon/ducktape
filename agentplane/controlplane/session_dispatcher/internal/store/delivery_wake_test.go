@@ -35,7 +35,6 @@ func TestWakeRequestMapsActionAttributionToServiceAndPreservesOtherKinds(t *test
 			attribution: &ServiceAttribution{ActorSPIFFEID: fakeWakeServiceSPIFFEID, Identity: identity}, want: byIdentity,
 		},
 		{name: "Identity workload", attribution: &IdentityAttribution{Identity: identity}, want: byIdentity},
-		{name: "unattributed", attribution: nil, want: nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := WakeRequest(tc.attribution); !proto.Equal(got, tc.want) {
