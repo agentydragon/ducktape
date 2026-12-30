@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router";
 import type { Credential } from "../../egress/api/egress_rules_pb";
 import type { Identity, PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
 import { useCredentialMetadata } from "../egress/credential_watch";
+import { EffectivePolicySets } from "../policy/effective_sets";
 import { policySetsByUid } from "../policy/metadata";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { TopbarTitle } from "../shell/topbar";
@@ -15,11 +16,12 @@ import { kubernetesAccounts } from "./accounts";
 import { ConfirmIdentityDelete } from "./delete";
 import { identityOrigin } from "./origin";
 import { identityBindings } from "./references";
-import { AccountsReached, BindingExpiries, OriginBadge } from "./summary";
+import { AccountsReached, OriginBadge } from "./summary";
 
 function IdentityRow({
   identity,
   bindings,
+  sets,
   setsByUid,
   credentials,
   current,
@@ -27,6 +29,7 @@ function IdentityRow({
 }: {
   identity: Identity;
   bindings: readonly PolicyBinding[];
+  sets: PolicySet[];
   setsByUid: ReadonlyMap<string, PolicySet>;
   credentials: ReadonlyMap<string, Credential> | null;
   /** Whether the rows are current; a delete waits until they are. */
@@ -38,6 +41,7 @@ function IdentityRow({
   const naming = [...split.own, ...split.referencing];
   const reached = kubernetesAccounts(naming, setsByUid, credentials);
   const [confirming, setConfirming] = useState(false);
+  const policySets = <EffectivePolicySets identityName={name} bindings={naming} sets={sets} />;
   const references =
     split.referencing.length === 0 ? (
       <Text size="sm" c="dimmed">
@@ -65,9 +69,9 @@ function IdentityRow({
           <Stack gap="xs" px="xs" hiddenFrom="sm">
             <div>
               <Text size="xs" fw={600}>
-                Bindings
+                Policy sets
               </Text>
-              <BindingExpiries bindings={naming} />
+              {policySets}
             </div>
             <div>
               <Text size="xs" fw={600}>
@@ -84,9 +88,7 @@ function IdentityRow({
           </Stack>
         </Stack>
       </Table.Td>
-      <Table.Td visibleFrom="sm">
-        <BindingExpiries bindings={naming} />
-      </Table.Td>
+      <Table.Td visibleFrom="sm">{policySets}</Table.Td>
       <Table.Td visibleFrom="sm">
         <AccountsReached reached={reached} />
       </Table.Td>
@@ -146,7 +148,10 @@ function IdentityRowSkeleton({ width }: { width: string }): JSX.Element {
         </Stack>
       </Table.Td>
       <Table.Td visibleFrom="sm">
-        <SkeletonText width={width} />
+        <Group gap="xs">
+          {badge}
+          {badge}
+        </Group>
       </Table.Td>
       <Table.Td visibleFrom="sm">{badge}</Table.Td>
       <Table.Td visibleFrom="sm">
@@ -161,13 +166,13 @@ function IdentityRowSkeleton({ width }: { width: string }): JSX.Element {
   );
 }
 
-/** Every identity with its bindings, the accounts they reach, and what references it. */
+/** Every identity with the policy sets its bindings name, the accounts they reach, and what references it. */
 function IdentityTableHead(): JSX.Element {
   return (
     <Table.Thead>
       <Table.Tr>
         <Table.Th>Identity</Table.Th>
-        <Table.Th visibleFrom="sm">Bindings</Table.Th>
+        <Table.Th visibleFrom="sm">Policy sets</Table.Th>
         <Table.Th visibleFrom="sm">Kubernetes accounts</Table.Th>
         <Table.Th visibleFrom="sm">Referenced by</Table.Th>
         <Table.Th aria-label="Actions" />
@@ -251,6 +256,7 @@ export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JS
                   key={identity.identity?.uid}
                   identity={identity}
                   bindings={resources?.bindings ?? []}
+                  sets={resources?.sets ?? []}
                   setsByUid={setsByUid}
                   credentials={credentials}
                   current={identitiesCurrent && policy.current}

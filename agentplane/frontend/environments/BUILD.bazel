@@ -182,7 +182,7 @@ ts_library(
         "//agentplane/frontend/actions:policy",
         "//agentplane/frontend/app_config:client",
         "//agentplane/frontend/environments:environment_status",
-        "//agentplane/frontend/identities:summary",
+        "//agentplane/frontend/policy:effective_sets",
         "//agentplane/frontend/policy:watch",
         "//agentplane/frontend/references:links",
         "//agentplane/frontend/sessions:live",

@@ -1,9 +1,6 @@
-import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { Badge, Group, Stack, Text, Tooltip } from "@mantine/core";
+import { Badge, Group, Text, Tooltip } from "@mantine/core";
 import type { JSX } from "react";
 
-import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
-import { TimeAgo } from "../ui/time_ago";
 import type { KubernetesAccounts } from "./accounts";
 import type { IdentityOrigin } from "./origin";
 
@@ -19,60 +16,6 @@ export function OriginBadge({ origin }: { origin: IdentityOrigin }): JSX.Element
         {origin === "git" ? "from git" : "origin unknown"}
       </Badge>
     </Tooltip>
-  );
-}
-
-function expiry(binding: PolicyBinding): Date | null {
-  const value = binding.spec?.expiresAt;
-  return value ? timestampDate(value) : null;
-}
-
-/** Each binding naming the identity, with when the Policy Controller deletes it. */
-export function BindingExpiries({
-  bindings,
-  sets,
-}: {
-  bindings: readonly PolicyBinding[];
-  sets?: readonly PolicySet[];
-}): JSX.Element {
-  if (bindings.length === 0)
-    return (
-      <Text size="sm" c="dimmed">
-        none
-      </Text>
-    );
-  return (
-    <Stack gap={2}>
-      {bindings.map((binding) => {
-        const expiresAt = expiry(binding);
-        return (
-          <Text key={binding.identity?.uid} size="sm" style={{ overflowWrap: "anywhere" }}>
-            {binding.identity?.name}
-            {sets && (
-              <>
-                {" "}
-                ·{" "}
-                {binding.spec?.policySetRefs
-                  .map(
-                    (ref) =>
-                      sets.find((set) => set.identity?.uid === ref.uid)?.identity?.name ?? "missing set " + ref.uid
-                  )
-                  .join(", ") || "no policy sets"}
-              </>
-            )}{" "}
-            <Text span size="xs" c={expiresAt && expiresAt.getTime() < Date.now() ? "red" : "dimmed"}>
-              {expiresAt ? (
-                <>
-                  expires <TimeAgo value={expiresAt} />
-                </>
-              ) : (
-                "no expiry"
-              )}
-            </Text>
-          </Text>
-        );
-      })}
-    </Stack>
   );
 }
 
