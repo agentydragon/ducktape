@@ -6,7 +6,7 @@ inputs before changing Dispatcher. These experiments are offline. They require
 no GitHub account, model or running Agentplane services.
 
 See [what other agents show](prior_art.md) for a separate comparison of
-cursor-only notices, summaries and full text. [Notification keys](latest.md)
+cursor-only notices, summaries and full text. [Replacement keys](latest.md)
 explores how one inbox read can return the latest CI status alongside reviews.
 
 ```sh
