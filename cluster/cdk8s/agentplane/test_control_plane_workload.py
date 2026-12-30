@@ -171,10 +171,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
     assert history_delegation["actors"] == [{"spiffe_id": ACTIONS_URI}]
     assert history_delegation["methods"] == [
         "/agentplane.history_service.HistoryService/FollowSession",
-        "/agentplane.history_service.HistoryService/ReadSessionObservations",
         "/agentplane.history_service.HistoryService/ReadSessionViewEntities",
-        "/agentplane.history_service.HistoryService/ReadEntityEvidence",
-        "/agentplane.history_service.HistoryService/ReadNativeFrames",
         "/agentplane.history_service.HistoryService/WatchSessionSummaries",
     ]
     assert history["reader_service_callers"] == [ACTIONS_URI, APP_URI]
