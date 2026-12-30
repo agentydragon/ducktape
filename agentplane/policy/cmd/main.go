@@ -140,12 +140,11 @@ func run(c config) error {
 		return err
 	}
 	if d := s.GetServiceDelegation(); d != nil {
-		delegation := auth.ServiceDelegationFromConfig(d, &policypb.PolicyService_ServiceDesc)
-		if methods, err = methods.WithServiceDelegation(delegation.Methods, delegation.Actors, api); err != nil {
+		if methods, err = methods.WithConfiguredDelegation(d, api, &policypb.PolicyService_ServiceDesc); err != nil {
 			return fmt.Errorf("configure PolicyService delegation: %w", err)
 		}
 	}
-	if methods[discovery.Method], err = auth.Services([]string{peertls.ActionsURI}); err != nil {
+	if methods[discovery.Method], err = auth.Services(auth.ReflectionCallers(s.GetServiceDelegation(), peertls.ActionsURI)); err != nil {
 		return err
 	}
 	serverOptions := methods.ServerOptions(0)

@@ -206,7 +206,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		RequestTimeout: c.requestTimeout(), WatchLease: c.watchLease(),
 	})
 	methods := auth.HealthMethods()
-	reflectionRule, err := auth.AnySubject(svids).AllowServiceCallers([]string{peertls.ActionsURI})
+	reflectionRule, err := auth.AnySubject(svids).AllowServiceCallers(auth.ReflectionCallers(c.settings.GetServiceDelegation(), peertls.ActionsURI))
 	if err != nil {
 		return err
 	}
@@ -220,8 +220,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		}
 	}
 	if settings := c.settings.GetServiceDelegation(); settings != nil {
-		delegation := auth.ServiceDelegationFromConfig(settings, &historypb.HistoryService_ServiceDesc)
-		historyMethods, err = historyMethods.WithServiceDelegation(delegation.Methods, delegation.Actors, identities)
+		historyMethods, err = historyMethods.WithConfiguredDelegation(settings, identities, &historypb.HistoryService_ServiceDesc)
 		if err != nil {
 			return fmt.Errorf("configure History service delegation: %w", err)
 		}

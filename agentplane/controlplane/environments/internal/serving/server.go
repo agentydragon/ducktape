@@ -222,8 +222,7 @@ func New(
 		return nil, err
 	}
 	if d := settings.GetServiceDelegation(); d != nil {
-		delegation := auth.ServiceDelegationFromConfig(d, &environmentpb.EnvironmentService_ServiceDesc)
-		methods, err = methods.WithServiceDelegation(delegation.Methods, delegation.Actors, identities)
+		methods, err = methods.WithConfiguredDelegation(d, identities, &environmentpb.EnvironmentService_ServiceDesc)
 		if err != nil {
 			return nil, err
 		}
