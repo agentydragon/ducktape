@@ -129,7 +129,14 @@ func (s *Service) SetEnvironmentIdleSuspend(ctx context.Context, request *enviro
 }
 
 func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environmentpb.SetEnvironmentIdentityRequest) (*environmentpb.SetEnvironmentIdentityResponse, error) {
-	return mutated(&environmentpb.SetEnvironmentIdentityResponse{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
+	caller, err := managementCaller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !s.serviceManagers.Has(caller) && !s.identityBinders.Has(caller) {
+		return nil, status.Error(codes.PermissionDenied, "service caller cannot change Environment Identities")
+	}
+	return mutated(&environmentpb.SetEnvironmentIdentityResponse{}, s.applyMutation(ctx, caller, request, func(access *management.Access, name, uid string) error {
 		// Never interpret a retired wire field as an instruction to unbind.
 		if len(request.ProtoReflect().GetUnknown()) != 0 {
 			return &management.InvalidEnvironmentError{Reason: "unknown Identity binding fields"}
