@@ -4,12 +4,15 @@ load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:vite_script.bzl", "vite_script")
 
-def ts_visual_test(name, test_rule, srcs, harness, title, assets = [], deps = [], page_url = None, shard_count = 1, tags = [], **kwargs):
+def ts_visual_test(name, test_rule, srcs, harness, title, assets = [], deps = [], page_url = None, shard_count = 1, tags = [], publishes_screenshots = True, **kwargs):
     """Supply an HTML entry point and its bundles to a configured vitest_test_for rule.
 
     `page_url` serves the entry point and the files beside it from that address, for a page that
     needs a web origin. The spec answers every other request with `page.route`. Without it the page
     opens from `file://`.
+
+    Set `publishes_screenshots = False` for a suite that captures nothing for review. The determinism
+    sweep fails on a `visual` target without screenshots.
     """
     env = {
         "CHROME": "$(rlocationpath @chrome_headless_shell//:executable)",
@@ -27,7 +30,7 @@ def ts_visual_test(name, test_rule, srcs, harness, title, assets = [], deps = []
             "@chrome_headless_shell//:executable",
         ],
         env = env,
-        tags = ["visual"] + tags,
+        tags = (["visual"] if publishes_screenshots else []) + tags,
         shard_count = shard_count if shard_count > 1 else None,
         deps = deps + [
             "//testing/frontend_visual:visual_page",
