@@ -59,63 +59,9 @@ prefix.
 
 ## What a new harness needs
 
-Start with a harness we cannot modify. **Candidate minimum:** the adapter can submit ordinary
-text to the intended conversation, possibly only between requests. Validate this before
-requiring even a busy/idle signal. Compare the [native protocols](../docs/common_protocol.md#harness-differences-remain-evidence)
-with at least one unrelated harness using only its public API. Record what happens to a second
-message while busy: accepted, refused, deferred or unknown. Can the adapter safely serialize
-requests using completion of its own call? If it needs another signal, identify exactly why.
-
-For example, Pi's [prompt API](https://github.com/earendil-works/pi/blob/6549fef836a13f6e9e8a073761c809616e5dd19a/packages/coding-agent/docs/rpc-commands.md#prompt)
-rejects a plain prompt while streaming. An adapter can ask for `followUp` to queue it until
-the agent stops. A [successful reply](https://github.com/earendil-works/pi/blob/6549fef836a13f6e9e8a073761c809616e5dd19a/packages/coding-agent/docs/rpc.md#run-lifecycle)
-can mean it was only queued. Keep this choice inside the adapter.
-
-- **Ordinary input only.** Use the [existing Dispatcher path](../controlplane/session_dispatcher/dispatcher/README.md#contract).
-  Keep the inbox, timers, command receipts and wake checks outside the harness. For a serial API,
-  queue behind the outstanding call. Distinguish a definite refusal from an uncertain send;
-  reconcile the original command before retrying. The agent still needs a way to read and
-  acknowledge the inbox, for example through tools. Sending the notice proves neither.
-- **Optional activity.** A host may report an active turn or idleness. Test scheduling with
-  that hint removed from the start and lost mid-turn. Unknown must still permit normal delivery
-  under the existing timing and admission rules. No adapter needs to expose its queue, echo
-  individual messages, identify turns or reveal model requests for this path.
-- **Cooperative sampler.** The central sampler can check which commands made it into a request
-  and recheck pending work at a safe boundary. Keep that optimization local. A harness without
-  those observations must never wait for them.
-
-Run the [busy PR replay](#test-whether-workers-act-on-updates) against a serial fake with no
-activity events. Hold one call open, queue a notice, release the call and verify delivery in
-order. Add another entry just after the worker reads. Verify a later notice reaches the worker
-without a turn callback, including after Dispatcher restart. Measure delivery and handling
-from outside the harness; mark unobservable model steps unknown.
-
-## API boundaries to review
-
-Trace one notice by command ID across these interfaces. Start with the smallest change that
-lets a serial harness pass the replay above. Compare these options before changing the wire API:
-
-- **Dispatcher → host.** [Notice preparation](../controlplane/session_dispatcher/internal/store/mailbox_notice.go)
-  records the covered cursor and queues ordinary text together. Keep that transaction and
-  [`HarnessHost.SubmitInput`](../harness_host/harness_host.proto)'s durable admission receipt.
-  Compare keeping notice correlation in Dispatcher with passing trusted metadata to the sampler.
-  Don't recognize a notice by matching user text. Only the agent's explicit
-  [`AcknowledgeMailbox`](../controlplane/session_dispatcher/api/session_dispatcher.proto)
-  advances the handled cursor.
-- **Host → native adapter.** [`Adapter`](../env/runtime/harness/adapter.go) combines `Submit`
-  and `BlocksCommandDispatch` with interrupts, model controls and frame handling. Try a smaller
-  input interface behind the host. Specify when it can take another message separately from
-  what it knows about the last send. A serial call returning can release the next input even
-  if model progress remains unknown. Keep ordering, placement checks and recovery at the host.
-- **Host → Dispatcher.** A healthy `WatchSessions` stream can describe a host whose harness
-  never reports turns. An empty `active_turn_id` and zero `pending_commands` cannot distinguish
-  that case from observed idle. Compare an explicit activity capability with optional activity
-  observations. Check old hosts and readers during rollout: missing evidence must leave ordinary
-  notice delivery working without claiming idleness.
-- **Sampler → notice scheduler.** Compare a local check at request construction with an optional
-  progress report keyed by command and attempt. Show how the scheduler rechecks later entries
-  when the attempt fails, ownership changes or the report never arrives. Preserve the existing
-  maximum wait for unannounced entries and the in-flight command guard.
+See [Inbox delivery interfaces](inbox_delivery_interfaces.md) for the proposed text input
+contract, optional observations and serial harness replay. The timing experiments below
+must also work when the harness reports no turns.
 
 ## Coalesce before tuning timers
 
