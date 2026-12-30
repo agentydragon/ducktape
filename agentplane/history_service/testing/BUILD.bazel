@@ -23,7 +23,6 @@ go_library(
         "//agentplane/history_service/migrations",
         "//agentplane/journal/eventblock",
         "//agentplane/policy/testing/policyservice",
-        "//agentplane/postgres/background",
         "//agentplane/testing/kubeapiserver",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",

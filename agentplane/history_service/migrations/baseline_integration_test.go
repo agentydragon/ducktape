@@ -21,7 +21,7 @@ func baselineDB(t *testing.T) *sql.DB {
 func TestHistoryBaselineCreatesUsableHistory(t *testing.T) {
 	db := baselineDB(t)
 	for range 2 {
-		if err := Schema(testBackgroundOptions).Up(t.Context(), db); err != nil {
+		if err := Schema().Up(t.Context(), db); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -51,7 +51,7 @@ func TestHistoryBaselineCreatesUsableHistory(t *testing.T) {
 
 func TestHistoryBaselinePreservesDeployedHistory(t *testing.T) {
 	db := baselineDB(t)
-	if err := Schema(testBackgroundOptions).Up(t.Context(), db); err != nil {
+	if err := Schema().Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	id := uuid.New()
@@ -63,7 +63,7 @@ func TestHistoryBaselinePreservesDeployedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := Schema(testBackgroundOptions).Up(t.Context(), db); err != nil {
+		if err := Schema().Up(t.Context(), db); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -87,7 +87,7 @@ func TestHistoryBaselineSerializesConcurrentCreation(t *testing.T) {
 	failures := make(chan error, 2)
 	for range 2 {
 		workers.Add(1)
-		go func() { defer workers.Done(); failures <- Schema(testBackgroundOptions).Up(t.Context(), db) }()
+		go func() { defer workers.Done(); failures <- Schema().Up(t.Context(), db) }()
 	}
 	workers.Wait()
 	close(failures)

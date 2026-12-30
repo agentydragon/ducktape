@@ -3,6 +3,7 @@ package projection
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -438,8 +439,16 @@ func payloadBodies(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, referen
 			return nil, err
 		}
 		var body string
-		for _, content := range rows {
-			body += string(content)
+		for _, row := range rows {
+			chunk := string(row.Content)
+			// A row stored before `content` existed, until the `payload_chunk_content` background migration fills it.
+			// CLEANUP(added 2026-12-30): Remove with the `text` write (see jsonString).
+			if row.Content == nil {
+				if err := json.Unmarshal(row.Text, &chunk); err != nil {
+					return nil, err
+				}
+			}
+			body += chunk
 		}
 
 		bodies[reference] = body
