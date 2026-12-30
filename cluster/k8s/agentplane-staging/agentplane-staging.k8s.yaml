@@ -7189,7 +7189,11 @@ data:
     recoverable. A healthy subscription replaces repeated polling; always inspect the Action's own
     API before proceeding with dependent work.
 
-    Report denial or failure and its observed reason. Treat `execution_unknown` as uncertain execution,
+    Operator approval can take hours. Carry on with other work meanwhile, and record the request ID and key where the work
+    is tracked, such as the PR. If you can't hold a subscription, check every open request each time you wake up, whatever
+    woke you.
+
+    Report denial or failure and its observed reason. A denial means no: do not ask again in another form. Treat `execution_unknown` as uncertain execution,
     not as permission to retry. If changing plans, read `/actions/recovery.md`
     before cancelling. A wait timeout, disconnect, or ended agent turn does not withdraw a request. Do
     not decide an Action yourself or call operator decision routes.
