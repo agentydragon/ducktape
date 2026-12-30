@@ -34,13 +34,10 @@
 - [ ] Finish renaming Sandbox to Environment. Reference an Environment by bare `environment_uid`;
       carry a name only for an explicit search by name. Agentplane has one namespace, so drop
       namespace fields. Keep tag numbers (binary is tag-based), but find name-keyed JSON first:
-      stored Action arguments, App SessionSpec overrides, CLI output, MCP input schemas. Stage
+      stored Action arguments, App SessionSpec overrides, CLI output, MCP input schemas. Older
+      sampler evidence can still spell the UID `sandbox_uid`. Stage
       each as expand → readers → contract, as in #24908/#24918/#24919 and #25110/#25111/#25112.
       Remaining:
-  - Retire the [legacy Runtime status reader](plans/environment_uid_consumers.md) once all
-    running Runtimes send `EnvironmentIncarnationChanged`.
-  - Remove the Dispatcher compatibility views from migrations 74 and 75 once every reader
-    and writer uses the reservation and record tables. Include Volume retention and census queries.
   - Use Session for the agent trace, Session view for its projection, and Thread for editable messages.
 
 - [ ] Recheck staging query plans after applying the candidate indexes. Before the first GitHub
@@ -77,8 +74,9 @@
       subagent operation and safe lookup of past conversations without putting task-specific procedures
       in the shared prompt.
 - [ ] Let agents reuse evidence other sessions got through past Action requests, such as a database count the operator
-      approved last week. `QueryActionRequests` ([#29171](https://github.com/agentydragon/ducktape/pull/29171)) covers
-      an Identity's own requests once it lands and staging offers it.
+      approved last week. [`QueryActionRequests`](action_service/api/action_service.proto) covers an Identity's own requests.
+  - Offer it in staging: [`actions.py`](../cluster/cdk8s/agentplane/actions.py) has no group for the
+    Action Service's own RPCs.
   - Decide whether an Identity may read other Identities' requests, and how the operator grants that. Arguments and
     results can hold private data.
 - [ ] Let an agent read its own retained Session log, including exact conversation items and Action/tool

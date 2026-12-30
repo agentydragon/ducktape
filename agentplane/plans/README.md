@@ -33,4 +33,4 @@ The [task DAG](task_dag.md) owns status, prerequisites and release decisions. St
 - [Session view budgets](session_view_budgets/README.md) — History rendering on mobile and folded tool calls.
 - [Journal retention](sampler_journal_retention.md) — ownership, replay and recovery gates. Local deletion remains on hold.
 - [Storage representations](storage_representations.md) and [event layouts](event_compaction_policy.md) — retained bytes, WAL and body sharing. [Staging measurements](../debug/storage/README.md).
-- [JSON persistence](json_persistence.md) — caller text, webhook replay and the deferred no-fact marker. [Migration census](migration_census.md) and [Environment UID consumers](environment_uid_consumers.md).
+- [JSON persistence](json_persistence.md) — caller text, webhook replay and the deferred no-fact marker. [Migration census](migration_census.md).
