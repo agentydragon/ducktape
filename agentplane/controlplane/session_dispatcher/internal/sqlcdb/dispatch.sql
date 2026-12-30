@@ -33,26 +33,3 @@ WHERE d.command_id = sqlc.arg(command_id) AND d.state_value = sqlc.arg(queued_st
         SELECT 1 FROM session_record o WHERE o.session_id = d.session_id AND o.environment_uid = d.environment_uid
             AND o.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[])))
 RETURNING *;
-
--- Dispatch change rows (ListSessionDispatches, ListEnvironmentDispatches, BatchGetDispatches and
--- the DispatchChanges reads) select the same columns, so each row converts to ListSessionDispatchesRow.
-
--- name: ListSessionDispatches :many
-SELECT d.version, d.command_id, d.session_id,
-    COALESCE(d.receipt_uid, d.environment_uid)::text AS environment_uid, d.operation_value, d.state_value, d.reason,
-    d.admission, d.delivery_blocker, d.wake_assessment, d.created_at, d.updated_at, NULL::bytea AS command
-FROM dispatch_record d LEFT JOIN session_record o ON o.session_id = d.session_id AND o.environment_uid = d.environment_uid
-WHERE d.session_id = sqlc.arg(session_id)
-    AND (COALESCE(cardinality(sqlc.arg(command_ids)::text[]), 0) = 0 OR d.command_id = ANY(sqlc.arg(command_ids)::text[]))
-    AND (sqlc.arg(privileged)::bool OR o.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
-ORDER BY d.position;
-
--- name: ListEnvironmentDispatches :many
-SELECT d.version, d.command_id, d.session_id,
-    COALESCE(d.receipt_uid, d.environment_uid)::text AS environment_uid, d.operation_value, d.state_value, d.reason,
-    d.admission, d.delivery_blocker, d.wake_assessment, d.created_at, d.updated_at, NULL::bytea AS command
-FROM dispatch_record d LEFT JOIN session_record o ON o.session_id = d.session_id AND o.environment_uid = d.environment_uid
-WHERE COALESCE(d.receipt_uid, d.environment_uid) = sqlc.arg(environment_uid)::uuid
-    AND (COALESCE(cardinality(sqlc.arg(command_ids)::text[]), 0) = 0 OR d.command_id = ANY(sqlc.arg(command_ids)::text[]))
-    AND (sqlc.arg(privileged)::bool OR o.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
-ORDER BY d.position;

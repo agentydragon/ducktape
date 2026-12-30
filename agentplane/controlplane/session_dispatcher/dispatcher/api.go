@@ -152,7 +152,6 @@ func Methods(rule auth.Rule) auth.Methods {
 		dispatcherpb.SessionDispatcherService_WatchSessions_FullMethodName:         rule,
 		dispatcherpb.SessionDispatcherService_GetDispatch_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcherService_WatchDispatches_FullMethodName:       rule,
-		dispatcherpb.SessionDispatcherService_ListDispatches_FullMethodName:        rule,
 		dispatcherpb.SessionDispatcherService_BatchGetDispatches_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcherService_ListSessionDispatches_FullMethodName: rule,
 		dispatcherpb.SessionDispatcherService_CancelDispatch_FullMethodName:        rule,
@@ -781,22 +780,6 @@ func (s *Service) CancelDispatch(ctx context.Context, request *dispatcherpb.Canc
 		return nil, apiError(err)
 	}
 	return &dispatcherpb.CancelDispatchResponse{Dispatch: dispatch}, nil
-}
-
-func (s *Service) ListDispatches(ctx context.Context, request *dispatcherpb.ListDispatchesRequest) (*dispatcherpb.ListDispatchesResponse, error) {
-	caller, err := s.readCaller(ctx)
-	if err != nil {
-		return nil, err
-	}
-	filter, err := s.dispatchFilter(request.GetFilter())
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.Store.ListDispatchesForCaller(ctx, filter, caller)
-	if err != nil {
-		return nil, apiError(err)
-	}
-	return &dispatcherpb.ListDispatchesResponse{Dispatches: rows}, nil
 }
 
 func (s *Service) InterruptTurn(ctx context.Context, request *dispatcherpb.InterruptTurnRequest) (*dispatcherpb.InterruptTurnResponse, error) {

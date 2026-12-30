@@ -98,8 +98,8 @@ placements even when `WatchMailboxStatus` reports a notice due.
 The App can record an archive decision for a canonical UUID with no Dispatcher Session.
 `ArchiveHistoricalSession` creates or archives the record. `UnarchiveHistoricalSession` retains the
 record and clears its archive mark. Repeating either decision returns the same current state and
-watch position. `ListHistoricalSessions` and `WatchHistoricalSessions` include both states.
-All four RPCs require the direct App service principal. The historical catalog carries no Identity
+watch position. `WatchHistoricalSessions` includes both states.
+All three RPCs require the direct App service principal. The historical catalog carries no Identity
 or placement and grants no access to History.
 
 Historical and executable Sessions share an exclusive UUID namespace, including after unarchive.
@@ -278,11 +278,11 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
 - Normal Session commands and CancelDispatch require the caller to match
   the opening's execution Identity and Environment UID. Normal calls also require the Environment to still name that
   Identity incarnation; a changed or missing Identity cannot authorize a write.
-- GetSession, ListSessions, WatchSessions, GetDispatch and ListDispatches filter retained rows by the recorded execution Identity.
+- GetSession, ListSessions, WatchSessions and GetDispatch filter retained rows by the recorded execution Identity.
   These reads do not require a live Environment or Identity. Old rows without a trustworthy owner are hidden
   from Identity callers but remain visible to service callers.
 - GetDispatch includes the full typed command as stored by Dispatcher. Command mutation responses omit it.
-  ListDispatches and WatchDispatches return summaries. BatchGetDispatches reads originals by Session
+  ListSessionDispatches and WatchDispatches return summaries. BatchGetDispatches reads originals by Session
   and command IDs. Presence of an original supplies
   no evidence of Runner admission.
 - WatchDispatches applies the retained Session read scope to current rows, authorizes
@@ -510,7 +510,7 @@ coalesce into the next batch.
 No transaction spans a stream send. Frontier transactions remain per stream: Hub wakeups coalesce per
 subscriber and have no shared notification epoch suitable for safely invalidating a replica-wide cache.
 
-Direct `GetDispatch`, `ListDispatches`, and `WatchDispatches` read current rows. Supported rollback
+Direct `GetDispatch` and `WatchDispatches` read current rows. Supported rollback
 images must serve versioned watches and keep migration `00024` installed.
 
 ### Session delivery workset
@@ -527,10 +527,10 @@ reads. History determines command effects. Each item includes its positive Dispa
 
 Each replacement includes its effective bounds.
 
-`dispatch_limits.filter_commands` caps the number of command IDs per ordinary List or Watch
+`dispatch_limits.filter_commands` caps the number of command IDs per ordinary watch
 request (default 1,000, before deduplication). An oversized watch gets a single `filter_limit`
 frame and no checkpoint. Split the request into smaller filters; only reuse a token for the
-identical filter. An oversized `ListDispatches` gets `INVALID_ARGUMENT`.
+identical filter.
 
 The first workset frame on every connection replaces the previous workset. Later replacements follow
 Session-specific Dispatch changes. A PostgreSQL listener interruption ends the stream with

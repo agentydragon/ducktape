@@ -62,7 +62,7 @@ func (s *Store) readDispatchChangesThrough(ctx context.Context, filter *dispatch
 	err := s.snapshot(ctx, func(q *sqlcdb.Queries) error {
 		// Get/List and watches read current rows, including their terminal outcomes.
 		scope := ScopeOf(caller)
-		var rows []sqlcdb.ListSessionDispatchesRow
+		var rows []sqlcdb.DispatchChangesForSessionRow
 		if filter.GetEnvironmentUid() != "" {
 			environmentRows, err := q.DispatchChangesForEnvironment(ctx, sqlcdb.DispatchChangesForEnvironmentParams{
 				After: after, Through: through, EnvironmentUID: filter.GetEnvironmentUid(), CommandIds: filter.GetCommandIds(),
@@ -72,18 +72,16 @@ func (s *Store) readDispatchChangesThrough(ctx context.Context, filter *dispatch
 				return err
 			}
 			for _, row := range environmentRows {
-				rows = append(rows, sqlcdb.ListSessionDispatchesRow(row))
+				rows = append(rows, sqlcdb.DispatchChangesForSessionRow(row))
 			}
 		} else {
-			sessionRows, err := q.DispatchChangesForSession(ctx, sqlcdb.DispatchChangesForSessionParams{
+			var err error
+			rows, err = q.DispatchChangesForSession(ctx, sqlcdb.DispatchChangesForSessionParams{
 				After: after, Through: through, SessionID: filter.GetSessionId(), CommandIds: filter.GetCommandIds(),
 				Privileged: scope.Privileged, OwnerUids: scope.UIDs,
 			})
 			if err != nil {
 				return err
-			}
-			for _, row := range sessionRows {
-				rows = append(rows, sqlcdb.ListSessionDispatchesRow(row))
 			}
 		}
 		for _, row := range rows {
@@ -99,8 +97,8 @@ func (s *Store) readDispatchChangesThrough(ctx context.Context, filter *dispatch
 }
 
 // dispatchChangeFrom converts a dispatch change row: every change read selects the columns of
-// ListSessionDispatches.
-func dispatchChangeFrom(row sqlcdb.ListSessionDispatchesRow) (DispatchChange, error) {
+// DispatchChangesForSession.
+func dispatchChangeFrom(row sqlcdb.DispatchChangesForSessionRow) (DispatchChange, error) {
 	change := DispatchChange{Version: row.Version}
 	dispatch := Dispatch{
 		CommandID: row.CommandID, SessionID: row.SessionID, EnvironmentUID: row.EnvironmentUID,

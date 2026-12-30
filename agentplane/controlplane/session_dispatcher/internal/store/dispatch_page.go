@@ -84,7 +84,7 @@ func (s *Store) BatchGetDispatches(ctx context.Context, sessionID string, caller
 			response.Results = append(response.Results, result)
 		}
 		for _, stored := range rows {
-			change, err := dispatchChangeFrom(sqlcdb.ListSessionDispatchesRow(stored))
+			change, err := dispatchChangeFrom(sqlcdb.DispatchChangesForSessionRow(stored))
 			if err != nil {
 				return err
 			}

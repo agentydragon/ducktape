@@ -197,7 +197,7 @@ message DispatchLimits {
   // Workset queries read one extra row to detect overflow within an int32 LIMIT.
   int32 active = 1 [default = 1024, (buf.validate.field).int32 = {gt: 0, lt: 2147483647}];
   int32 recent_per_category = 2 [default = 20, (buf.validate.field).int32 = {gt: 0, lt: 2147483647}];
-  // Maximum command IDs in a ListDispatches or WatchDispatches filter.
+  // Maximum command IDs in a WatchDispatches filter.
   int32 filter_commands = 3 [default = 1000, (buf.validate.field).int32.gt = 0];
 }
 

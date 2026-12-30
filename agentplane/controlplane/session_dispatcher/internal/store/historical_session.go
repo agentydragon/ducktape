@@ -53,10 +53,6 @@ func (s *Store) SetHistoricalSessionArchived(ctx context.Context, id string, arc
 	return &HistoricalSession{SessionID: session.SessionID, Archived: session.Archived, Version: session.Version}, nil
 }
 
-func (s *Store) ListHistoricalSessions(ctx context.Context, after string, limit int) ([]HistoricalSession, error) {
-	return historicalSessions(s.q.ListHistoricalSessions(ctx, after, int32(limit)))
-}
-
 func (s *Store) HistoricalSessionsAfter(ctx context.Context, version int64) ([]HistoricalSession, error) {
 	return historicalSessions(s.q.HistoricalSessionsAfter(ctx, version))
 }
