@@ -24,8 +24,6 @@
   once. Both YAML paths are selected in the web UI. Preserve each mode’s shell setup,
   including the full Home Manager session environment.
 
-- Decide whether connectivity diagnostics remain part of the hook contract;
-  README currently says the Rust daemon does not implement them.
 - `context_template` is present in the profiles and parsed by Rust, but Rust
   does not render it. Implement rendering or remove the unused setting and
   templates.

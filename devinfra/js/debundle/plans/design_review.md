@@ -7,7 +7,7 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 ## Constraints
 
 - Check an [authored layout](../SPEC.md#placement-planning-is-out-of-scope).
-  Preserve [output readback](../docs/architecture.md#follow-a-request).
+  Preserve [output readback](../docs/architecture.md).
   Never decide on an [unproved effect table](../docs/lessons_learned.md#do-not-trust-an-unproved-effect-table).
 - Test each model change against Node and expand the pinned
   [Test262 subset](../model/README.md#test262-execution).
@@ -22,7 +22,6 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 
 ## D. Proof
 
-- [x] **D1. Finite public clients.** [After startup](checker_steps.md#later-calls), the reinstalled output preserves live reads, saved calls, throws and explicit job checkpoints. Arbitrary browser clients and private imports remain outside this result.
 - [ ] **D3. Frames.** Factor one repeated frame argument out of two consumers, e.g. iterator and constructor proofs. Measure the savings before generalizing.
 - [ ] **D4. Evaluator changes.** Give bind, abrupt completion and requests stable interface lemmas. Migrate a proof that currently splits on every [`Res`](../corejs/State/Basic.lean) constructor.
 
@@ -75,6 +74,6 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
       [startup selection](../cli/Application/Startup.lean) and staged output. Check that the preview
       reports replay coverage without a startup certificate.
 - [ ] **E2. Concrete worlds.** List CLI, model and integration consumers of the ECMAScript and Window worlds. Keep the implementations needed for diagnostics and comparisons.
-- [ ] **E3. Old paths.** Audit [stand-ins](../cli/README.md#untouched-modules-as-opaque-stand-ins) separately: account for opaque callbacks or require full lowering for D1.
+- [ ] **E3. Old paths.** Audit [stand-ins](../cli/README.md#untouched-modules-as-opaque-stand-ins) separately: account for opaque callbacks or require full lowering for [later public calls](checker_steps.md#later-calls).
 - [ ] **E5. Reachability.** Check initializer proofs and experimental tools
       against binaries, tests and downstream users before retiring them.
