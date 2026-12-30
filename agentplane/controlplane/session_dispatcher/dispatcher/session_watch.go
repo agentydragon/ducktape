@@ -18,8 +18,6 @@ import (
 
 // Session notifications carry only a routing key, never Session data or instructions.
 func sessionWatchKey(caller store.Caller) string {
-	// CLEANUP(added 2026-12-30): The migration that drops session_record.execution_identity_name recreates
-	//   version_session_write() without the identity:<name>:<UID> notification 00083 keeps for the previous image.
 	if identity, ok := caller.(store.IdentityCaller); ok && len(identity.AdditionalOwners) == 0 {
 		return "identity:" + identity.Identity.GetUid()
 	}

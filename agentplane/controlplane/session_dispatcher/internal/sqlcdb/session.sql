@@ -92,14 +92,13 @@ ORDER BY session_record.session_id FOR UPDATE OF session_record;
 -- name: InsertSession :exec
 INSERT INTO session_record
     (session_id, environment_uid, spec, setup_script, state_value, traceparent, created_at, updated_at, wake_assessment,
-     execution_identity_name, execution_identity_uid,
-     creator_identity_name, creator_identity_uid, creator_identity_pod_name, creator_identity_pod_uid,
-     service_spiffe_id, delegated_identity_name, delegated_identity_uid, action_request_id, action_execution_id)
+     execution_identity_uid, creator_identity_uid, creator_identity_pod_name, creator_identity_pod_uid,
+     service_spiffe_id, delegated_identity_uid, action_request_id, action_execution_id)
 VALUES (sqlc.arg(session_id), sqlc.arg(environment_uid), sqlc.arg(spec), sqlc.narg(setup_script),
     sqlc.arg(state_value), sqlc.arg(traceparent), now(), now(), sqlc.arg(wake_assessment),
-    sqlc.arg(execution_identity_name)::text, sqlc.arg(execution_identity_uid)::uuid,
-    sqlc.narg(creator_identity_name), sqlc.narg(creator_identity_uid), sqlc.narg(creator_identity_pod_name), sqlc.narg(creator_identity_pod_uid),
-    sqlc.narg(service_spiffe_id), sqlc.narg(delegated_identity_name), sqlc.narg(delegated_identity_uid)::uuid,
+    sqlc.arg(execution_identity_uid)::uuid,
+    sqlc.narg(creator_identity_uid), sqlc.narg(creator_identity_pod_name), sqlc.narg(creator_identity_pod_uid),
+    sqlc.narg(service_spiffe_id), sqlc.narg(delegated_identity_uid)::uuid,
     sqlc.narg(action_request_id)::uuid, sqlc.narg(action_execution_id)::uuid);
 
 -- name: InsertSessionMailbox :exec

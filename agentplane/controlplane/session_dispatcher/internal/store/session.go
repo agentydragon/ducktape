@@ -173,8 +173,8 @@ func (s *Store) CreateSessionWithAdmissionCheck(ctx context.Context, sessionID, 
 	if err := ValidateCaller(caller); err != nil {
 		return nil, err
 	}
-	if identity := execution.Identity; identity != nil && (identity.GetName() == "" || identity.GetUid() == "") {
-		return nil, errors.New("execution identity requires a name and UID")
+	if identity := execution.Identity; identity != nil && identity.GetUid() == "" {
+		return nil, errors.New("execution identity requires a UID")
 	}
 	return s.openSession(ctx, sessionID, environmentUID, placement, spec, setupScript, execution, caller, check)
 }
@@ -284,8 +284,8 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentUID strin
 	if sessionID == "" || spec == nil {
 		return nil, errors.New("session_id and spec are required")
 	}
-	if execution.Identity == nil || execution.Identity.GetName() == "" || execution.Identity.GetUid() == "" {
-		return nil, errors.New("new Session requires a complete execution Identity")
+	if execution.Identity.GetUid() == "" {
+		return nil, errors.New("new Session requires an execution Identity")
 	}
 	if err := ValidateCaller(caller); err != nil {
 		return nil, err
@@ -339,11 +339,9 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentUID strin
 			SessionID: sessionID, EnvironmentUID: environmentUID, Spec: data,
 			SetupScript: ptrString(setupScript), StateValue: int32(SessionWaitingState),
 			Traceparent: observability.Traceparent(ctx), WakeAssessment: wakeAssessment,
-			ExecutionIdentityName: execution.Identity.GetName(), ExecutionIdentityUID: execution.Identity.GetUid(),
-			CreatorIdentityName: attribution.identityName, CreatorIdentityUID: attribution.identityUID,
+			ExecutionIdentityUID: execution.Identity.GetUid(), CreatorIdentityUID: attribution.identityUID,
 			CreatorIdentityPodName: attribution.podName, CreatorIdentityPodUID: attribution.podUID,
-			ServiceSpiffeID: attribution.service.actor, DelegatedIdentityName: attribution.service.name,
-			DelegatedIdentityUID: attribution.service.uid, ActionRequestID: attribution.service.requestID,
+			ServiceSpiffeID: attribution.service.actor, DelegatedIdentityUID: attribution.service.uid, ActionRequestID: attribution.service.requestID,
 			ActionExecutionID: attribution.service.executionID,
 		})
 		if sessionIDConflict(err) {

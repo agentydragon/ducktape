@@ -667,9 +667,8 @@ func TestServiceProofSurvivesLostReplies(t *testing.T) {
 			t.Fatalf("%s retry proof = %#v", table, recorded)
 		}
 		if n := postgres.Count(t, store.DB, "SELECT count(*) FROM "+table+` WHERE service_spiffe_id=$1
-			AND delegated_identity_name=$2 AND delegated_identity_uid=$3::uuid
-			AND action_request_id=$4::uuid AND action_execution_id=$5::uuid`,
-			peertls.ActionsURI, creator.Name, creator.Uid, action.RequestID, action.ExecutionID); n != 1 {
+			AND delegated_identity_uid=$2::uuid AND action_request_id=$3::uuid AND action_execution_id=$4::uuid`,
+			peertls.ActionsURI, creator.Uid, action.RequestID, action.ExecutionID); n != 1 {
 			t.Fatalf("%s: typed reader cannot recover the original proof", table)
 		}
 	}
