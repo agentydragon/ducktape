@@ -137,7 +137,6 @@ py_test(
         ":page_capture",
         "//:conftest",
         "//util:playwright",
-        "@pypi//pillow",
         "@pypi//playwright",
         "@pypi//pytest",
         "@pypi//pytest_bazel",

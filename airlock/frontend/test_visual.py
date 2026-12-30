@@ -1,24 +1,12 @@
 """OAuth consent layout at both widths and color schemes."""
 
-from collections.abc import AsyncIterator
-from typing import Literal
-
 import pytest
-import pytest_asyncio
 import pytest_bazel
 
-from testing.frontend_visual.capture import VisualHarness, VisualPage
+from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import Viewport
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
-
-
-@pytest_asyncio.fixture(loop_scope="session")
-async def view(
-    visual: VisualHarness, viewport: Viewport, color_scheme: Literal["light", "dark"]
-) -> AsyncIterator[VisualPage]:
-    async with visual.open(viewport=viewport, color_scheme=color_scheme) as view:
-        yield view
 
 
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])

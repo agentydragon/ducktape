@@ -12,70 +12,20 @@ primitives with deterministic page lifecycles and visual-review publication.
 from __future__ import annotations
 
 import asyncio
-import base64
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from contextlib import AsyncExitStack, asynccontextmanager
+from collections.abc import Callable, Mapping
+from contextlib import AsyncExitStack
 from types import MappingProxyType
 
-from playwright.async_api import (
-    CDPSession,
-    Error as PlaywrightError,
-    Page,
-    Request,
-    Route,
-    TimeoutError as PlaywrightTimeoutError,  # the builtin TimeoutError is another type
-)
+from playwright.async_api import Error as PlaywrightError, Page, Request, Route
 
 # The bound every wait in a visual test takes: navigations, the mount wait, a scenario's own
-# condition, the network-settle gate. Measured across a 49-target parallel uncached run: the
+# condition. Measured across a 49-target parallel uncached run: the
 # slowest navigation to network idle took 1.9s and the slowest mount after it 79ms, so this is
 # ~380x the slowest healthy mount seen under the load that produces flakes. It is no larger because
 # a bound only helps while it is what reports the failure: a `small` target (60s) must fail here,
 # naming the selector it waited for, rather than be killed by Bazel.
 WAIT_TIMEOUT_MS = 30_000
-
-# Polled once per frame. Quiet means `pending` stayed empty across a painted frame, so a response
-# whose re-render immediately starts another fetch is drained rather than captured between the two.
-# Three polls: empty, empty a frame later, empty a frame after that. The predicate is synchronous
-# because Playwright does not await a promise a predicate returns, so its memory is a page global.
-_LEDGER_QUIET_JS = """() => {
-    const empty = window.__visualNetworkLedger__.pending.length === 0;
-    window.__visualNetworkQuietPolls__ = empty ? window.__visualNetworkQuietPolls__ + 1 : 0;
-    return window.__visualNetworkQuietPolls__ >= 3;
-}"""
-
-
-class DevtoolsViewport:
-    """A page's viewport, emulated and captured over the DevTools protocol: `Emulation.setDeviceMetricsOverride`, then an unclipped `Page.captureScreenshot`.
-
-    Deviation from the Playwright viewport (a context option, captured by `page.screenshot()`): Playwright
-    emulates the metrics without setting the visible size and clips a viewport screenshot to the layout
-    viewport, and at some device scale factors that rasterizes a few pixels of the capture differently: the
-    partly covered last row and column, and some anti-aliased edges. Measured on one page set: identical at
-    a scale of 1 and 2, different at 1.5, 2.625 and 3. A lane whose published images must not change at such
-    a scale uses this; any other lane has no reason to. Attach before navigating.
-    """
-
-    def __init__(self, session: CDPSession) -> None:
-        self._session = session
-
-    @classmethod
-    async def attach(cls, page: Page, *, width: int, height: int, device_scale_factor: float) -> DevtoolsViewport:
-        session = await page.context.new_cdp_session(page)
-        await session.send(
-            "Emulation.setDeviceMetricsOverride",
-            {"mobile": False, "width": width, "height": height, "deviceScaleFactor": device_scale_factor},
-        )
-        return cls(session)
-
-    async def screenshot(self) -> bytes:
-        """The viewport as drawn, in device pixels."""
-        capture = await self._session.send(
-            "Page.captureScreenshot",
-            {"format": "png", "optimizeForSpeed": False, "fromSurface": True, "captureBeyondViewport": False},
-        )
-        return base64.b64decode(capture["data"])
 
 
 async def wait_for_stable(page: Page, *, timeout_ms: int = WAIT_TIMEOUT_MS) -> None:
@@ -130,35 +80,6 @@ async def repaint(page: Page) -> None:
         await session.send("LayerTree.disable")
 
 
-# What `page.screenshot()` does by default (`caret="hide"`), for a capture taken over the DevTools
-# protocol instead. A constructed sheet, not a `<style>`, so a page's CSP does not refuse it.
-_HIDE_CARET_JS = """() => {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync("*, *::before, *::after { caret-color: transparent !important; }");
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-    window.__visualHiddenCaret__ = sheet;
-}"""
-_SHOW_CARET_JS = """() => {
-    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== window.__visualHiddenCaret__);
-    delete window.__visualHiddenCaret__;
-}"""
-
-
-@asynccontextmanager
-async def hidden_caret(page: Page) -> AsyncIterator[None]:
-    """Hide the text caret, which blinks on wall-clock time, for a capture `page.screenshot()` does not take.
-
-    Whether a blinking caret is drawn depends on how long the capture took since the focused field last
-    changed, so a slower capture can catch it off.
-    """
-    await page.evaluate(_HIDE_CARET_JS)
-    try:
-        await wait_for_stable(page)
-        yield
-    finally:
-        await page.evaluate(_SHOW_CARET_JS)
-
-
 class PageErrors:
     """Uncaught errors a page throws, to fail the capture on.
 
@@ -170,35 +91,14 @@ class PageErrors:
 
     def __init__(self, page: Page) -> None:
         self._errors: list[str] = []
-        self._thrown = asyncio.Event()
         page.on("pageerror", self._record)
 
     def _record(self, error: PlaywrightError) -> None:
         self._errors.append(error.stack or str(error))
-        self._thrown.set()
 
     def assert_none(self, *, context: str) -> None:
         if self._errors:
             raise AssertionError(f"{context}: uncaught page errors:\n  " + "\n  ".join(self._errors))
-
-    async def wait_for[T](self, waiting: Awaitable[T], *, context: str) -> T:
-        """Await `waiting`, failing with the page's uncaught errors the moment it throws.
-
-        A scene whose page threw usually never reaches the state its selector waits for, so a plain
-        wait runs out `WAIT_TIMEOUT_MS` and reports only the selector, never the error that explains
-        it. An error thrown before the wait began fails it at once. A wait that loses the race is
-        cancelled.
-        """
-        task = asyncio.ensure_future(waiting)
-        thrown = asyncio.ensure_future(self._thrown.wait())
-        try:
-            await asyncio.wait({task, thrown}, return_when=asyncio.FIRST_COMPLETED)
-            if not task.done():
-                self.assert_none(context=context)
-            return task.result()
-        finally:
-            task.cancel()
-            thrown.cancel()
 
 
 class RequestFence:
@@ -240,30 +140,3 @@ class RequestFence:
     def assert_none_escaped(self, *, context: str) -> None:
         if self._escaped:
             raise AssertionError(f"{context}: requests escaped the harness:\n    " + "\n    ".join(self._escaped))
-
-
-async def assert_network_settled(page: Page, *, context: str, timeout_ms: int = WAIT_TIMEOUT_MS) -> None:
-    """Wait until the harness's stubbed network is quiet, then fail on anything it recorded.
-
-    The in-page half is `window.__visualNetworkLedger__`
-    (agentplane/frontend/testing/fetch_mock.ts), maintained by the
-    harness's fetch stub: `pending` holds each stubbed fetch's URL while it is in flight, and
-    `violations` records what must fail the run: an unmatched route, a rejected fetch, an unhandled
-    promise rejection. A timeout names what was still in flight instead of reporting a bare timeout.
-
-    A page with no ledger passes: a harness that stubs no fetch has nothing to settle, and
-    `RequestFence` is what keeps such a page's network empty.
-    """
-    if not await page.evaluate("Boolean(window.__visualNetworkLedger__)"):
-        return
-    await page.evaluate("window.__visualNetworkQuietPolls__ = 0")
-    try:
-        await page.wait_for_function(_LEDGER_QUIET_JS, timeout=timeout_ms)
-    except PlaywrightTimeoutError as timeout:
-        if pending := await page.evaluate("window.__visualNetworkLedger__.pending"):
-            raise AssertionError(
-                f"{context}: requests still in flight after {timeout_ms}ms: {', '.join(pending)}"
-            ) from timeout
-        raise
-    if violations := await page.evaluate("window.__visualNetworkLedger__.violations"):
-        raise AssertionError(f"{context}: network violations:\n  " + "\n  ".join(violations))

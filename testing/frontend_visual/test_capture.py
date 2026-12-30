@@ -374,28 +374,6 @@ async def test_crop_rounds_to_the_nearest_pixel_and_takes_the_whole_element(
         assert image.convert("RGB").getpixel((0, 0)) == (0, 0, 255)
 
 
-async def test_capture_includes_detached_overlay_after_scroll(page: Page, tmp_path: Path) -> None:
-    outputs = BoundTestOutputs(tmp_path, "example::test")
-    with VisualPage(page, outputs=outputs, title="Example") as view:
-        await page.set_viewport_size({"width": 300, "height": 200})
-        await page.set_content(
-            '<body style="height:400px">'
-            '<button style="position:absolute;left:80px;top:150px;width:40px;height:20px;background:blue"></button>'
-            '<div role="tooltip" style="position:fixed;left:50px;top:20px;width:60px;height:30px;background:red"></div>'
-        )
-        await page.evaluate("window.scrollTo(0, 70)")
-        tooltip = page.get_by_role("tooltip", include_hidden=True)
-        path = await view.capture(target=page.get_by_role("button"), include=tooltip, scale="css")
-        await tooltip.evaluate("el => el.hidden = true")
-        with pytest.raises(ValueError, match="included element has no visible extent"):
-            await view.capture("hidden", target=page.get_by_role("button"), include=tooltip)
-    with Image.open(path) as image:
-        assert image.size == (70, 80)
-        rgb = image.convert("RGB")
-        assert rgb.getpixel((5, 5)) == (255, 0, 0)
-        assert rgb.getpixel((60, 70)) == (0, 0, 255)
-
-
 async def test_no_capture_can_hide_a_page_error(harness: VisualHarness) -> None:
     async def crash() -> None:
         async with harness.open() as view, view.page.expect_event("pageerror"):
@@ -449,7 +427,7 @@ def inline_harness(harness: VisualHarness, tmp_path: Path) -> VisualHarness:
     )
     return VisualHarness(
         harness.playwright,
-        replace(harness.config, inline_page=InlinePage(stylesheet_paths=(stylesheet,), base_href=None)),
+        replace(harness.config, inline_page=InlinePage(stylesheet_paths=(stylesheet,), url="https://app.test/")),
         harness.outputs,
     )
 
@@ -473,14 +451,9 @@ async def test_inline_origin_and_mock_frame(inline_harness: VisualHarness, tmp_p
     inline_harness.config.harness_path.write_text(
         "localStorage.setItem('probe', 'present'); document.querySelector('#app').innerHTML = '<iframe src=\"https://frame.test/\"></iframe>';"
     )
-    assert inline_harness.config.inline_page is not None
     harness = VisualHarness(
         inline_harness.playwright,
-        replace(
-            inline_harness.config,
-            inline_page=replace(inline_harness.config.inline_page, url="https://app.test/"),
-            served_documents={"https://frame.test/": document},
-        ),
+        replace(inline_harness.config, served_documents={"https://frame.test/": document}),
         inline_harness.outputs,
     )
     async with harness.open() as view:
