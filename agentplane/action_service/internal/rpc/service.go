@@ -33,9 +33,6 @@ const (
 	maxListLimit = 128
 	// defaultListLimit is the page of QueryActionRequests without a limit.
 	defaultListLimit = 50
-	// defaultHistoryLimit and maxHistoryLimit bound a page of ListActionRequestHistory.
-	defaultHistoryLimit = 50
-	maxHistoryLimit     = 100
 )
 
 // Service is the ActionService server.
@@ -144,30 +141,6 @@ func (s *Service) QueryActionRequests(ctx context.Context, request *action_servi
 		}
 	}
 	return &action_servicepb.QueryActionRequestsResponse{ActionRequests: views, NextCursor: next}, nil
-}
-
-func (s *Service) ListActionRequestHistory(ctx context.Context, request *action_servicepb.ListActionRequestHistoryRequest) (*action_servicepb.ListActionRequestHistoryResponse, error) {
-	page := store.HistoryPage{
-		Limit: defaultHistoryLimit, Cursor: request.Cursor,
-		// Requests a policy allowed are included unless the caller says otherwise.
-		ExcludeAutoAllowed: request.IncludeAutoAllowed != nil && !*request.IncludeAutoAllowed,
-	}
-	bound, err := limit("limit", request.Limit, maxHistoryLimit)
-	if err != nil {
-		return nil, err
-	}
-	if bound != nil {
-		page.Limit = *bound
-	}
-	requests, next, err := s.store.History(ctx, grpcgate.Admitted(ctx).Principal, page)
-	if err != nil {
-		return nil, err
-	}
-	views, err := requestViews(requests)
-	if err != nil {
-		return nil, err
-	}
-	return &action_servicepb.ListActionRequestHistoryResponse{ActionRequests: views, NextCursor: next}, nil
 }
 
 func (s *Service) GetActionRequest(ctx context.Context, request *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {

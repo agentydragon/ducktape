@@ -248,7 +248,7 @@ func TestAQueryWithoutALimitIsAPageOfFifty(t *testing.T) {
 	}
 }
 
-func TestHistoryPagesTheDecidedRequestsAndCanLeaveOutThoseAPolicyAllowed(t *testing.T) {
+func TestLeftPendingOrderPagesTheDecidedRequestsAndCanLeaveOutThoseAPolicyAllowed(t *testing.T) {
 	s := serve(t)
 	auto, err := s.store.Submit(t.Context(), s.caller, store.ActionRequestInput{
 		IdempotencyKey: "test-auto-allowed", Action: store.ActionIdentity{Group: "test-group", Name: "test-action"},
@@ -266,49 +266,31 @@ func TestHistoryPagesTheDecidedRequestsAndCanLeaveOutThoseAPolicyAllowed(t *test
 		ids  []string
 		next *string
 	}
-	// ListActionRequestHistory and QueryActionRequests in ORDER_LEFT_PENDING read the same pages.
-	for name, read := range map[string]func(limit *int32, cursor *string, excludePolicyAllowed bool) page{
-		"ListActionRequestHistory": func(limit *int32, cursor *string, excludePolicyAllowed bool) page {
-			t.Helper()
-			request := &action_servicepb.ListActionRequestHistoryRequest{Limit: limit, Cursor: cursor}
-			if excludePolicyAllowed {
-				request.IncludeAutoAllowed = proto.Bool(false)
-			}
-			response, err := s.client.ListActionRequestHistory(as(t, callerCertificate), request)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return page{orderedIDs(response.GetActionRequests()), response.NextCursor}
-		},
-		"QueryActionRequests": func(limit *int32, cursor *string, excludePolicyAllowed bool) page {
-			t.Helper()
-			request := &action_servicepb.QueryActionRequestsRequest{
-				Limit: limit, Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING.Enum(), ExcludePolicyAllowed: excludePolicyAllowed,
-			}
-			if cursor != nil {
-				request.Page = &action_servicepb.QueryActionRequestsRequest_Cursor{Cursor: *cursor}
-			}
-			response, err := s.client.QueryActionRequests(as(t, callerCertificate), request)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return page{orderedIDs(response.GetActionRequests()), response.NextCursor}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			first := read(proto.Int32(2), nil, false)
-			if !slices.Equal(first.ids, []string{allowed.ID.String(), denied.ID.String()}) || first.next == nil {
-				t.Errorf("first page: %v", first)
-			}
-			last := read(proto.Int32(2), first.next, false)
-			if !slices.Equal(last.ids, []string{auto.ID.String()}) || last.next != nil {
-				t.Errorf("last page: %v", last)
-			}
-			decidedByOperator := read(nil, nil, true)
-			if !slices.Equal(decidedByOperator.ids, []string{allowed.ID.String(), denied.ID.String()}) {
-				t.Errorf("without the requests a policy allowed: %v", decidedByOperator)
-			}
-		})
+	read := func(limit *int32, cursor *string, excludePolicyAllowed bool) page {
+		t.Helper()
+		request := &action_servicepb.QueryActionRequestsRequest{
+			Limit: limit, Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING.Enum(), ExcludePolicyAllowed: excludePolicyAllowed,
+		}
+		if cursor != nil {
+			request.Page = &action_servicepb.QueryActionRequestsRequest_Cursor{Cursor: *cursor}
+		}
+		response, err := s.client.QueryActionRequests(as(t, callerCertificate), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page{orderedIDs(response.GetActionRequests()), response.NextCursor}
+	}
+	first := read(proto.Int32(2), nil, false)
+	if !slices.Equal(first.ids, []string{allowed.ID.String(), denied.ID.String()}) || first.next == nil {
+		t.Errorf("first page: %v", first)
+	}
+	last := read(proto.Int32(2), first.next, false)
+	if !slices.Equal(last.ids, []string{auto.ID.String()}) || last.next != nil {
+		t.Errorf("last page: %v", last)
+	}
+	decidedByOperator := read(nil, nil, true)
+	if !slices.Equal(decidedByOperator.ids, []string{allowed.ID.String(), denied.ID.String()}) {
+		t.Errorf("without the requests a policy allowed: %v", decidedByOperator)
 	}
 }
 
@@ -316,10 +298,6 @@ func TestAMalformedRequestIsAnInvalidArgument(t *testing.T) {
 	s := serve(t)
 	ctx := as(t, callerCertificate)
 	request := s.submit(t, s.caller, "test-request").ID.String()
-	history := func(request *action_servicepb.ListActionRequestHistoryRequest) error {
-		_, err := s.client.ListActionRequestHistory(ctx, request)
-		return err
-	}
 	events := func(request *action_servicepb.ListActionRequestEventsRequest) error {
 		_, err := s.client.ListActionRequestEvents(ctx, request)
 		return err
@@ -331,9 +309,6 @@ func TestAMalformedRequestIsAnInvalidArgument(t *testing.T) {
 	_, getErr := s.client.GetActionRequest(ctx, &action_servicepb.GetActionRequestRequest{RequestId: "test-not-a-uuid"})
 	for name, err := range map[string]error{
 		"a request ID that is not a UUID":            getErr,
-		"a history page of no requests":              history(&action_servicepb.ListActionRequestHistoryRequest{Limit: proto.Int32(0)}),
-		"a history page of 101 requests":             history(&action_servicepb.ListActionRequestHistoryRequest{Limit: proto.Int32(101)}),
-		"a cursor the service never gave":            history(&action_servicepb.ListActionRequestHistoryRequest{Cursor: proto.String("test-not-a-cursor")}),
 		"events of a request ID that is not a UUID":  events(&action_servicepb.ListActionRequestEventsRequest{RequestId: "test-not-a-uuid"}),
 		"a negative after_sequence":                  events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, AfterSequence: -1}),
 		"a page of no events":                        events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, Limit: proto.Int32(0)}),
@@ -353,9 +328,8 @@ func TestAMalformedRequestIsAnInvalidArgument(t *testing.T) {
 	}
 	// The largest pages are accepted.
 	for name, err := range map[string]error{
-		"a history page of 100 requests": history(&action_servicepb.ListActionRequestHistoryRequest{Limit: proto.Int32(100)}),
-		"a page of 128 events":           events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, Limit: proto.Int32(128)}),
-		"a query page of 128 requests":   query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(128)}),
+		"a page of 128 events":         events(&action_servicepb.ListActionRequestEventsRequest{RequestId: request, Limit: proto.Int32(128)}),
+		"a query page of 128 requests": query(&action_servicepb.QueryActionRequestsRequest{Limit: proto.Int32(128)}),
 	} {
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -399,7 +373,9 @@ func TestNativeActionServiceReadsRequests(t *testing.T) {
 	if err != nil || !slices.Equal(orderedIDs(listed.GetActionRequests()), []string{request}) {
 		t.Errorf("pending requests: %v, %v", listed, err)
 	}
-	if _, err := s.client.ListActionRequestHistory(as(t, readerCertificate), &action_servicepb.ListActionRequestHistoryRequest{}); err != nil {
+	if _, err := s.client.QueryActionRequests(as(t, readerCertificate), &action_servicepb.QueryActionRequestsRequest{
+		Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING.Enum(),
+	}); err != nil {
 		t.Errorf("service reader's history: %v", err)
 	}
 	if _, err := s.client.ListActionRequestEvents(as(t, callerCertificate), &action_servicepb.ListActionRequestEventsRequest{RequestId: request}); err != nil {

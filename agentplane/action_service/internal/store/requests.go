@@ -669,31 +669,6 @@ func decodeRequests(rows []sqlcdb.ActionRequest, err error) ([]requestRow, error
 	return requests, nil
 }
 
-// HistoryPage selects a page of History.
-type HistoryPage struct {
-	Limit int
-	// Cursor is the NextCursor of the previous page; nil starts at the newest.
-	Cursor *string
-	// ExcludeAutoAllowed leaves out requests a DecisionProvider allowed before filling the page.
-	ExcludeAutoAllowed bool
-}
-
-// History returns the requests the reader may see that left the pending state, newest transition first, and the
-// cursor of the next page, which is nil on the last.
-func (s *Store) History(ctx context.Context, principal ReadPrincipal, page HistoryPage) ([]ActionRequest, *string, error) {
-	scope := readScope(principal)
-	return s.requestPage(ctx, page.Limit, page.Cursor, func(tx *sql.Tx, after *pagePosition) ([]sqlcdb.ActionRequest, error) {
-		params := sqlcdb.HistoryParams{
-			Unrestricted: scope.Unrestricted, Namespace: scope.Namespace, Account: scope.Account, IdentityUID: scope.IdentityUID,
-			ExcludeAutoAllowed: page.ExcludeAutoAllowed, PageSize: int64(page.Limit) + 1,
-		}
-		if after != nil {
-			params.CursorAt, params.CursorID = &after.At, &after.ID
-		}
-		return sqlcdb.New(tx).History(ctx, params)
-	}, func(r requestRow) time.Time { return *r.HistoryAt })
-}
-
 func (s *Store) requestPage(ctx context.Context, limit int, cursor *string, fetch func(*sql.Tx, *pagePosition) ([]sqlcdb.ActionRequest, error), orderedAt func(requestRow) time.Time) ([]ActionRequest, *string, error) {
 	if limit < 1 {
 		return nil, nil, invalid("limit must be at least 1")

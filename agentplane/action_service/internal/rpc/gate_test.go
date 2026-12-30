@@ -60,7 +60,9 @@ func TestEachPrincipalReadsTheRequestsItMayAndEachSeesTheSameReceipt(t *testing.
 		if err != nil || !slices.Equal(requestIDs(listed.GetActionRequests()), tc.want) {
 			t.Errorf("%s lists %v, %v; want %v", name, requestIDs(listed.GetActionRequests()), err, tc.want)
 		}
-		history, err := s.client.ListActionRequestHistory(as(t, tc.token), &action_servicepb.ListActionRequestHistoryRequest{})
+		history, err := s.client.QueryActionRequests(as(t, tc.token), &action_servicepb.QueryActionRequestsRequest{
+			Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING.Enum(),
+		})
 		if err != nil || !slices.Equal(requestIDs(history.GetActionRequests()), tc.want) {
 			t.Errorf("%s's history is %v, %v; want %v", name, requestIDs(history.GetActionRequests()), err, tc.want)
 		}
