@@ -38,7 +38,7 @@ def test_main_prints_unmanaged_toml_and_preserves_live_only_config(tmp_path, mon
 
     result = tomllib.loads(live.read_text())
     assert result["approval_policy"] == "on-request"
-    assert result["features"] == {"manual_feature": True}
+    assert result["features"] == {"managed_feature": True, "manual_feature": True}
     assert result["profiles"]["openai"]["model"] == "gpt-5.1-codex"
     assert result["profiles"]["openai"]["local_note"] == "keep"
     assert result["profiles"]["scratch"]["model"] == "local"
