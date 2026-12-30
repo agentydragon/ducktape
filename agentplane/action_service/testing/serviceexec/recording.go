@@ -28,12 +28,23 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 )
+
+// Local resolves a linked descriptor for executor tests.
+func Local(api *grpc.ServiceDesc) protoreflect.ServiceDescriptor {
+	d, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(api.ServiceName))
+	if err != nil {
+		panic(err)
+	}
+	return d.(protoreflect.ServiceDescriptor)
+}
 
 // Compile builds api's Actions from its local descriptor, as a grpc group builds them from its endpoint's reflection.
 func Compile(api *grpc.ServiceDesc, delegated, service grpc.ClientConnInterface) (*serviceexec.Group, error) {
 	handlers := serviceexec.NewGroup(serviceexec.Connections{Delegated: delegated, Service: service})
-	return handlers, handlers.AddUnaryMethods(serviceexec.Local(api), time.Second)
+	return handlers, handlers.AddUnaryMethods(Local(api), time.Second)
 }
 
 // CompileWait builds a history_wait group's hand-written Actions.

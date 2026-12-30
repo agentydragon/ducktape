@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
@@ -220,7 +221,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 			add(file.Imports().Get(i).FileDescriptor)
 		}
 	}
-	desc := serviceexec.Local(&threadspb.ThreadService_ServiceDesc)
+	desc := serviceexectest.Local(&threadspb.ThreadService_ServiceDesc)
 	add(desc.ParentFile())
 	var offline bool
 	cache.fetch = func(context.Context) (*descriptorpb.FileDescriptorSet, error) {
@@ -428,7 +429,7 @@ func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
 
 func TestSubscriptionRPCNamesAreCanonicalAndRejectLegacyNames(t *testing.T) {
 	executor := serviceexec.NewGroup(serviceexec.Connections{})
-	if err := executor.AddUnaryMethods(serviceexec.Local(&dispatcherpb.SessionDispatcherService_ServiceDesc), time.Second); err != nil {
+	if err := executor.AddUnaryMethods(serviceexectest.Local(&dispatcherpb.SessionDispatcherService_ServiceDesc), time.Second); err != nil {
 		t.Fatal(err)
 	}
 	actions := executor.Actions()
