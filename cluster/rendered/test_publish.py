@@ -1,10 +1,12 @@
 import io
 import tarfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 import pytest_bazel
 
+from cluster.rendered import publish
 from cluster.rendered.conftest import SourceRepository
 from cluster.rendered.publish import (
     COMMENT_MARKER,
@@ -46,6 +48,7 @@ def _publish(
         tar_path=_write_tar(tmp_path / f"rendered-{source}.tar", {_MANIFEST: content}),
         source=source,
         replace_hand_edit=kwargs.get("replace_hand_edit", False),
+        carry_pins=kwargs.get("carry_pins", False),
     )
 
 
@@ -101,14 +104,7 @@ def test_source_off_the_rendered_line_is_rejected(source_repository: SourceRepos
 
 def test_hand_edit_blocks_publishing_until_replaced(source_repository: SourceRepository, tmp_path: Path) -> None:
     _publish(source_repository, tmp_path, source_repository.commit({"fake_generator.py": "one\n"}), "one\n")
-    # Break glass: someone commits straight to the rendered branch.
-    edit = tmp_path / "break-glass"
-    git(tmp_path, "clone", "--quiet", "--branch", _BRANCH, str(source_repository.origin), str(edit))
-    git(edit, "config", "user.name", "Fake Operator")
-    git(edit, "config", "user.email", "operator@example.invalid")
-    (edit / _MANIFEST).write_text("hand edit\n")
-    git(edit, "commit", "--quiet", "--all", "--message", "Fake incident edit")
-    git(edit, "push", "--quiet", "origin", _BRANCH)
+    _push_to_branch(source_repository, tmp_path, "hand edit\n")
     newer = source_repository.commit({"fake_generator.py": "two\n"})
 
     with pytest.raises(HandEditedBranchError):
@@ -117,6 +113,88 @@ def test_hand_edit_blocks_publishing_until_replaced(source_repository: SourceRep
 
     assert isinstance(_publish(source_repository, tmp_path, newer, "two\n", replace_hand_edit=True), Published)
     assert _branch_file(source_repository) == "two\n"
+
+
+def _pin(tag: str, *, extra: str = "") -> str:
+    return f'images:\n  - name: fake-image\n    newTag: {tag} # {{"$imagepolicy": "fake-ns:fake-image:tag"}}\n{extra}'
+
+
+def _push_to_branch(repository: SourceRepository, tmp_path: Path, content: str) -> None:
+    """Commit straight to the rendered branch, as the image automation or an operator does."""
+    clone = tmp_path / "fake-branch-writer"
+    git(tmp_path, "clone", "--quiet", "--branch", _BRANCH, str(repository.origin), str(clone))
+    git(clone, "config", "user.name", "Fake Writer")
+    git(clone, "config", "user.email", "writer@example.invalid")
+    (clone / _MANIFEST).write_text(content)
+    git(clone, "commit", "--quiet", "--all", "--message", "Fake branch commit")
+    git(clone, "push", "--quiet", "origin", _BRANCH)
+
+
+def test_render_keeps_the_pin_the_automation_wrote_on_the_branch(
+    source_repository: SourceRepository, tmp_path: Path
+) -> None:
+    _publish(source_repository, tmp_path, source_repository.commit({"fake_generator.py": "one\n"}), _pin("fake-seed"))
+    _push_to_branch(source_repository, tmp_path, _pin("fake-bumped"))
+    newer = source_repository.commit({"fake_generator.py": "two\n"})
+
+    outcome = _publish(source_repository, tmp_path, newer, _pin("fake-seed", extra="changed: true\n"), carry_pins=True)
+
+    assert isinstance(outcome, Published)
+    assert _branch_file(source_repository) == _pin("fake-bumped", extra="changed: true\n")
+
+
+def test_pin_new_to_the_branch_takes_the_source_value(source_repository: SourceRepository, tmp_path: Path) -> None:
+    _publish(source_repository, tmp_path, source_repository.commit({"fake_generator.py": "one\n"}), "one\n")
+    newer = source_repository.commit({"fake_generator.py": "two\n"})
+
+    _publish(source_repository, tmp_path, newer, _pin("fake-seed"), carry_pins=True)
+
+    assert _branch_file(source_repository) == _pin("fake-seed")
+
+
+def test_pin_bump_on_the_current_render_needs_no_new_render(
+    source_repository: SourceRepository, tmp_path: Path
+) -> None:
+    source = source_repository.commit({"fake_generator.py": "one\n"})
+    _publish(source_repository, tmp_path, source, _pin("fake-seed"))
+    _push_to_branch(source_repository, tmp_path, _pin("fake-bumped"))
+
+    assert isinstance(_publish(source_repository, tmp_path, source, _pin("fake-seed"), carry_pins=True), Skipped)
+    assert _branch_file(source_repository) == _pin("fake-bumped")
+
+
+def test_edit_beside_a_pin_bump_still_blocks_publishing(source_repository: SourceRepository, tmp_path: Path) -> None:
+    _publish(source_repository, tmp_path, source_repository.commit({"fake_generator.py": "one\n"}), _pin("fake-seed"))
+    _push_to_branch(source_repository, tmp_path, _pin("fake-bumped", extra="hand: edit\n"))
+    newer = source_repository.commit({"fake_generator.py": "two\n"})
+
+    with pytest.raises(HandEditedBranchError):
+        _publish(source_repository, tmp_path, newer, _pin("fake-seed"), carry_pins=True)
+
+
+def test_push_that_loses_to_a_concurrent_bump_is_decided_again(
+    source_repository: SourceRepository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _publish(source_repository, tmp_path, source_repository.commit({"fake_generator.py": "one\n"}), _pin("fake-seed"))
+    newer = source_repository.commit({"fake_generator.py": "two\n"})
+    real_commit_tar = publish.commit_tar
+    bumped = False
+
+    def commit_then_lose_the_race(*args: Any, **kwargs: Any) -> str:
+        # The automation pushes after the publisher read the tip and before it pushes.
+        nonlocal bumped
+        commit = real_commit_tar(*args, **kwargs)
+        if not bumped:
+            bumped = True
+            _push_to_branch(source_repository, tmp_path, _pin("fake-bumped"))
+        return commit
+
+    monkeypatch.setattr(publish, "commit_tar", commit_then_lose_the_race)
+
+    outcome = _publish(source_repository, tmp_path, newer, _pin("fake-seed", extra="changed: true\n"), carry_pins=True)
+
+    assert isinstance(outcome, Published)
+    assert _branch_file(source_repository) == _pin("fake-bumped", extra="changed: true\n")
 
 
 def test_pull_request_branch_holds_head_render_over_base_render(
@@ -175,7 +253,11 @@ def test_tar_path_outside_the_tree_is_rejected(source_repository: SourceReposito
 
     with pytest.raises(ValueError, match="unsafe path"):
         commit_tar(
-            source_repository.path, tar_path=_write_tar(tmp_path / "fake.tar", {name: "x\n"}), source=source, parents=[]
+            source_repository.path,
+            tar_path=_write_tar(tmp_path / "fake.tar", {name: "x\n"}),
+            source=source,
+            parents=[],
+            pins={},
         )
 
 

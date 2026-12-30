@@ -69,7 +69,30 @@ commit, so it reports no check.
   there. Port the edit to the generator, then rerun the publisher with `--replace-hand-edit`.
   The workflow has no input for that flag yet.
 - **Races.** The push is not forced. If the branch moved after the checks, the push fails
-  and a rerun decides again.
+  and the publisher decides again from the new tip, three times at most.
+
+## Image pins
+
+A pin is the value on a line with a Flux `$imagepolicy` marker. Once Flux reads
+`rendered`, pins have one home, the `rendered` branch:
+
+| Writer           | Writes                         | When           |
+| ---------------- | ------------------------------ | -------------- |
+| Publisher        | Everything except pin values   | After a merge  |
+| Image automation | Pin values, as its own commits | On a new image |
+
+With `--carry-pins` the publisher sets each pin in a new render to the value at the branch
+tip, keyed by the marker's policy reference (`pins.py`). A merge therefore never changes an
+image. A reference the branch has not seen keeps the value from `devel`, so a pull request
+that adds a pin commits a real tag as its seed. Values on `devel` are seeds only and go
+stale.
+
+Neither writer forces its push. A publisher that loses the race reads the new tip and
+renders again; the automation retries on its next pass. A tip that differs from the last
+render in pin values only counts as a render for the guards below.
+
+**Gotcha:** every line that mentions the marker must be a pin line. Any other mention
+fails the render, pull request renders included.
 
 ## Dry-run check
 
@@ -81,8 +104,10 @@ comment. A difference means either stale committed manifests, which
 
 ## Not done yet
 
-- Flux does not read `rendered`. Before it does, the branch needs a protection rule that
-  admits only the publisher, and image automation must keep writing its pins to `devel`.
+- Flux does not read `rendered`, and the publisher does not pass `--carry-pins`. One
+  change turns both on and moves the image automation's checkout and push branch to
+  `rendered`. The branch then needs a protection rule that admits the publisher and the
+  `ducktape-automation` App. Neither Flux writing `rendered` nor such a rule has been tried.
 - Drop `--verify-committed` when the committed manifests go. A check that the tree holds
   every hand-written file must replace it.
 - `render.py` does not build `//cluster/rendered:tree` yet. A pull request's base is

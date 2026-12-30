@@ -45,9 +45,17 @@ py_binary(
 )
 
 py_library(
+    name = "pins",
+    srcs = ["pins.py"],
+)
+
+py_library(
     name = "publish",
     srcs = ["publish.py"],
-    deps = ["//cluster/cdk8s:manifest_roots"],
+    deps = [
+        ":pins",
+        "//cluster/cdk8s:manifest_roots",
+    ],
 )
 
 py_library(
@@ -101,6 +109,18 @@ py_test(
         ":render",
         "//:conftest",
         "//testing:git_repo",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_pins",
+    srcs = ["test_pins.py"],
+    deps = [
+        ":conftest",
+        ":pins",
+        "//:conftest",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )

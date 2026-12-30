@@ -62,6 +62,7 @@ def test_render_of_up_to_date_commit_matches_committed_trees(
         tar_path=_render(tmp_path, hand_written=hand_written, synthesized=synthesized),
         source=source,
         parents=[],
+        pins={},
     )
 
     # Equal trees include the script's executable bit, which the tar does not carry.
@@ -81,6 +82,7 @@ def test_stale_committed_manifest_is_reported_under_its_root(
         ),
         source=source,
         parents=[],
+        pins={},
     )
 
     assert differing_roots(source_repository.path, source=source, rendered=rendered) == ["cluster/generated"]
