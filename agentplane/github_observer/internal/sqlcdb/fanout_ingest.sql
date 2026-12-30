@@ -1,18 +1,3 @@
--- name: CatchUp :one
-WITH batch AS (
-    SELECT id FROM subscription WHERE subscription.github_app_id = $1
-        AND expires_at > now() AND error IS NULL
-        AND (id > nullif($2, '')::uuid OR $2 = '')
-        AND (claim IS NOT NULL OR next_attempt IS NULL OR next_attempt > now())
-    ORDER BY id LIMIT 100 FOR UPDATE
-), updated AS (
-    UPDATE subscription s SET next_attempt = least(next_attempt, now()), generation = generation + 1,
-        due_reason = CASE WHEN next_attempt IS NULL OR next_attempt > now() THEN 'catch_up' ELSE due_reason END,
-        due_reason_at = CASE WHEN next_attempt IS NULL OR next_attempt > now() THEN now() ELSE due_reason_at END,
-        github_shadow_candidate = NULL FROM batch WHERE s.id = batch.id RETURNING s.id
-)
-SELECT coalesce((SELECT id::text FROM updated ORDER BY id DESC LIMIT 1), '')::text;
-
 -- name: ScheduleBranches :execrows
 WITH due AS (
         SELECT id FROM subscription WHERE github_subject_kind = 'branch'

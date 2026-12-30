@@ -16,15 +16,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
-func routedFixture(t *testing.T, mode string) githubFixture {
-	t.Helper()
-	g := newGitHubFixture(t)
-	publisher := publication.Adapter{Mode: mode}
-	g.state = githubstate.New(g.db, g.runner, testFreshness, testMergeability, publisher)
-	g.coordinator.publication = publisher
-	return g
-}
-
 func (g githubFixture) parkFollowers(t *testing.T) {
 	t.Helper()
 	postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE github_app_id = $1`, g.app)
@@ -40,7 +31,7 @@ func (g githubFixture) checkSchedule(t *testing.T, due bool, subs ...githubSubsc
 }
 
 func TestTargetedWakeFollowsDirectLinksAndQualifiedRevisionsOnce(t *testing.T) {
-	g := routedFixture(t, "targeted")
+	g := newGitHubFixture(t)
 	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}))
 	commit := g.follow(t, g.source(githubmodel.CommitSubject{SHA: commitA}))
@@ -75,98 +66,71 @@ func TestTargetedWakeFollowsDirectLinksAndQualifiedRevisionsOnce(t *testing.T) {
 	}
 }
 
-func TestEmptyPublicationSkipsOnlyForTargetedWake(t *testing.T) {
-	g := routedFixture(t, "targeted")
+func TestEmptyPublicationSkipsButInstallationChangeWakesEveryFollower(t *testing.T) {
+	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	observe := observeFanoutWakeups(t, g)
-	for _, test := range []struct {
-		name string
-		mode string
-		wake bool
-	}{
-		{name: "targeted", mode: "targeted"},
-		{name: "legacy", wake: true},
-		{name: "app", mode: "app", wake: true},
-		{name: "shadow", mode: "shadow", wake: true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			g.coordinator.publication = publication.Adapter{Mode: test.mode}
-			g.parkFollowers(t)
-			before := g.wakeState(t, sub)
-			observe("empty publication", test.wake, func() {
-				if err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
-					return g.coordinator.publication.Publish(t.Context(), tx, g.app, publication.Changes{})
-				}); err != nil {
-					t.Fatal(err)
-				}
-			})
-			if test.wake {
-				g.checkSchedule(t, true, sub)
-				return
+	publish := func(changes publication.Changes) func() {
+		return func() {
+			if err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
+				return publication.Publish(t.Context(), tx, g.app, changes)
+			}); err != nil {
+				t.Fatal(err)
 			}
-			if got := g.wakeState(t, sub); got != before {
-				t.Fatalf("empty targeted publication changed subscription: %+v -> %+v", before, got)
-			}
-		})
-	}
-	g.coordinator.publication = publication.Adapter{Mode: "targeted"}
-	g.parkFollowers(t)
-	observe("all targeted publication", true, func() {
-		if err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
-			return g.coordinator.publication.Publish(t.Context(), tx, g.app, publication.Changes{All: true})
-		}); err != nil {
-			t.Fatal(err)
 		}
-	})
+	}
+	g.parkFollowers(t)
+	before := g.wakeState(t, sub)
+	observe("empty publication", false, publish(publication.Changes{}))
+	if got := g.wakeState(t, sub); got != before {
+		t.Fatalf("empty publication changed subscription: %+v -> %+v", before, got)
+	}
+	observe("installation publication", true, publish(publication.Changes{All: true}))
 	g.checkSchedule(t, true, sub)
 }
 
 func TestWakeFencesClaimCommittingDuringPublication(t *testing.T) {
-	for _, mode := range []string{"targeted", "shadow"} {
-		t.Run(mode, func(t *testing.T) {
-			g := routedFixture(t, mode)
-			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
-			g.deliver(t, "issue_comment", onPullRequest(7))
-			before := g.wakeState(t, sub)
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
-			claim, err := g.db.BeginTx(ctx, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer claim.Rollback()
-			if _, err := claim.ExecContext(ctx, `UPDATE subscription SET claim = gen_random_uuid(),
-				claim_until = now() + interval '1 minute' WHERE id = $1`, sub.ID); err != nil {
-				t.Fatal(err)
-			}
-			// The publisher's statement snapshot still sees an unclaimed row that's already due.
-			// It must take the row lock and see the claim before deciding whether to skip the write.
-			publisher := postgres.Open(t, g.databaseURL)
-			publisher.SetMaxOpenConns(1)
-			blocked := postgres.BackendPID(t, ctx, publisher)
-			blocker := postgres.BackendPID(t, ctx, claim)
-			done := make(chan error, 1)
-			go func() {
-				done <- transaction.New(publisher).Run(ctx, func(tx transaction.Tx) error {
-					return g.coordinator.publication.Publish(ctx, tx, g.app, publication.ForSubject(publication.Subject(sub.Subject)))
-				})
-			}()
-			postgres.WaitForBlocker(t, ctx, g.db, blocked, blocker)
-			if err := claim.Commit(); err != nil {
-				t.Fatal(err)
-			}
-			if err := <-done; err != nil {
-				t.Fatal(err)
-			}
-			if got := g.wakeState(t, sub); got.generation != before.generation+1 || !got.nextAttempt.Equal(before.nextAttempt) {
-				t.Fatalf("racing claim was not fenced: %+v -> %+v", before, got)
-			}
+	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
+	g.deliver(t, "issue_comment", onPullRequest(7))
+	before := g.wakeState(t, sub)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	claim, err := g.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer claim.Rollback()
+	if _, err := claim.ExecContext(ctx, `UPDATE subscription SET claim = gen_random_uuid(),
+		claim_until = now() + interval '1 minute' WHERE id = $1`, sub.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The publisher's statement snapshot still sees an unclaimed row that's already due.
+	// It must take the row lock and see the claim before deciding whether to skip the write.
+	publisher := postgres.Open(t, g.databaseURL)
+	publisher.SetMaxOpenConns(1)
+	blocked := postgres.BackendPID(t, ctx, publisher)
+	blocker := postgres.BackendPID(t, ctx, claim)
+	done := make(chan error, 1)
+	go func() {
+		done <- transaction.New(publisher).Run(ctx, func(tx transaction.Tx) error {
+			return publication.Publish(ctx, tx, g.app, publication.ForSubject(publication.Subject(sub.Subject)))
 		})
+	}()
+	postgres.WaitForBlocker(t, ctx, g.db, blocked, blocker)
+	if err := claim.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := g.wakeState(t, sub); got.generation != before.generation+1 || !got.nextAttempt.Equal(before.nextAttempt) {
+		t.Fatalf("racing claim was not fenced: %+v -> %+v", before, got)
 	}
 }
 
 func TestTargetedNewPollAssociationRevealsEarlierBaseCIOnlyOnce(t *testing.T) {
-	g := routedFixture(t, "targeted")
+	g := newGitHubFixture(t)
 	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventWorkflowJob})
 	sub := g.follow(t, source)
 	g.parkFollowers(t)
@@ -189,7 +153,7 @@ func TestTargetedNewPollAssociationRevealsEarlierBaseCIOnlyOnce(t *testing.T) {
 }
 
 func TestTargetedBranchWakeIncludesUnknownAndRacingBases(t *testing.T) {
-	g := routedFixture(t, "targeted")
+	g := newGitHubFixture(t)
 	branch := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}))
 	var prs []githubSubscription
 	for n, base := range []string{"main", "other", "racing", ""} {
@@ -212,7 +176,7 @@ func TestTargetedBranchWakeIncludesUnknownAndRacingBases(t *testing.T) {
 }
 
 func TestTargetedPollWakesSameHeadAcrossPullRequests(t *testing.T) {
-	g := routedFixture(t, "targeted")
+	g := newGitHubFixture(t)
 	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
 	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}, githubmodel.EventFilter{Event: githubmodel.EventStatus}))
 	unrelated := g.follow(t, g.source(githubmodel.IssueSubject{Number: 8}))
@@ -255,7 +219,7 @@ func (g githubFixture) drainAndRelease(t *testing.T, sub githubSubscription) {
 }
 
 func TestEventShadowKeepsRealWakesAndCoalescesUntilDrain(t *testing.T) {
-	g := routedFixture(t, "targeted")
+	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}, githubmodel.EventFilter{Event: githubmodel.EventPush}))
 	g.addRevision(t, sub.Subject, commitA)
 	g.parkFollowers(t)
@@ -299,7 +263,7 @@ func TestEventShadowKeepsRealWakesAndCoalescesUntilDrain(t *testing.T) {
 }
 
 func TestEventShadowIncludesNewLinksAndSelectedRevisions(t *testing.T) {
-	g := routedFixture(t, "targeted")
+	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}))
 	g.drainAndRelease(t, sub)
 	g.parkFollowers(t)
@@ -325,51 +289,8 @@ func TestEventShadowIncludesNewLinksAndSelectedRevisions(t *testing.T) {
 	g.requireDelivered(t, "early CI", "status")
 }
 
-func TestShadowTracksCandidateUntilDrainAndFallbackPreservesBackoff(t *testing.T) {
-	g := routedFixture(t, "shadow")
-	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
-	unrelated := g.follow(t, g.source(githubmodel.IssueSubject{Number: 8}))
-	g.parkFollowers(t)
-	g.deliver(t, "issues", onIssue(9))
-	g.checkSchedule(t, true, pr, unrelated)
-	unmatched := g.wakeState(t, unrelated)
-	g.deliver(t, "issue_comment", onPullRequest(7), withAction("created"), labelled("match"))
-	matched := g.wakeState(t, pr)
-	g.deliver(t, "issues", onIssue(9))
-	if g.wakeState(t, pr) != matched || g.wakeState(t, unrelated) != unmatched {
-		t.Fatal("another unrelated receipt rewrote an already-due shadow window")
-	}
-	g.checkSchedule(t, true, pr, unrelated)
-	if g.shadowCandidate(t, pr) != (sql.NullBool{Valid: true, Bool: true}) || g.shadowCandidate(t, unrelated) != (sql.NullBool{Valid: true}) {
-		t.Fatal("shadow lost a candidate or selected an unrelated issue")
-	}
-	claim := g.claimSubscription(t, pr.ID)
-	claimed := g.wakeState(t, pr)
-	g.deliver(t, "issues", onIssue(9))
-	if got := g.wakeState(t, pr); got.generation != claimed.generation+1 || !got.nextAttempt.Equal(claimed.nextAttempt) {
-		t.Fatalf("shadow lost the broad wake for a claimed worker: %+v", got)
-	}
-	if err := g.reconcile(t, claim, pr); err != nil {
-		t.Fatal(err)
-	}
-	g.requireDelivered(t, "match")
-	if g.shadowCandidate(t, pr).Valid {
-		t.Fatal("complete drain left the shadow window open")
-	}
-	g.parkFollowers(t)
-	postgres.Exec(t, g.db, `UPDATE subscription SET error='limited',error_kind='rate_limited',error_since=now(),error_observed_at=now() WHERE id=$1`, unrelated.ID)
-	before := g.wakeState(t, unrelated)
-	if err := g.coordinator.CatchUp(t.Context(), g.app); err != nil {
-		t.Fatal(err)
-	}
-	g.checkSchedule(t, true, pr)
-	if g.wakeState(t, unrelated) != before || before.nextAttempt.Before(time.Now()) {
-		t.Fatal("catch-up shortened failure backoff")
-	}
-}
-
 func TestReviewNewPublishBeatsBusyDeferral(t *testing.T) {
-	g := routedFixture(t, "targeted")
+	g := newGitHubFixture(t)
 	ctx := t.Context()
 	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}))
 	statetest.Acquire(t, g.state, sub.Subject)

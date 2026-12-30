@@ -131,7 +131,7 @@ func TestAGitHubWatchStoresItsTypedCreation(t *testing.T) {
 
 func TestADueSubscriptionCarriesTheGitHubAccessItWasAuthorizedUnder(t *testing.T) {
 	g := newGitHubFixture(t)
-	subscription := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
+	subscription := g.follow(t, g.source(githubmodel.IssueSubject{Number: 7}))
 	claim := g.claimSubscription(t, subscription.ID)
 
 	due, err := g.Source(t.Context(), claim)
@@ -142,7 +142,7 @@ func TestADueSubscriptionCarriesTheGitHubAccessItWasAuthorizedUnder(t *testing.T
 	requireEqual(t, due.SourceState, sourceadapter.GitHubDueState{Access: g.access()})
 	requireEqual(t, due.Generation, int64(0))
 
-	g.deliver(t, "issues", onIssue(8))
+	g.deliver(t, "issues", onIssue(7))
 	if due, err = g.Source(t.Context(), claim); err != nil || due == nil || due.Generation != 1 {
 		t.Fatalf("sourceadapter.Source after ingress = %+v, %v; want generation 1", due, err)
 	}

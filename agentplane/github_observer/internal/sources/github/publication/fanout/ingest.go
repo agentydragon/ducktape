@@ -2,7 +2,6 @@ package fanout
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"log/slog"
 	"time"
@@ -15,30 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 )
-
-// CatchUp revisits existing followers when rolling back to broad scheduling. Page by ID so
-// a worker finishing early cannot cause us to revisit the same subscription indefinitely.
-func (c *Coordinator) CatchUp(ctx context.Context, appID int64) error {
-	var after string
-	for {
-		var last string
-		err := c.runner.Run(ctx, func(tx transaction.Tx) error {
-			if err := githubstate.Lock(ctx, tx); err != nil {
-				return err
-			}
-			catchUpRow, err := tx.Queries.CatchUp(ctx, sql.NullInt64{Int64: appID, Valid: true}, after)
-			last = catchUpRow
-			if err != nil || last == "" {
-				return err
-			}
-			return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
-		})
-		if err != nil || last == "" {
-			return err
-		}
-		after = last
-	}
-}
 
 // Receive commits a deduplicated receipt and signals the worker for new work.
 func (c *Coordinator) Receive(ctx context.Context, ingest githubstate.Ingest) (bool, error) {
@@ -74,7 +49,7 @@ func (c *Coordinator) ApplyNextReceipt(ctx context.Context) (bool, error) {
 		if err != nil || receipt == nil {
 			return err
 		}
-		return c.publication.Publish(ctx, tx, receipt.Delivery.AppID, deliveryChanges(receipt.Delivery))
+		return publication.Publish(ctx, tx, receipt.Delivery.AppID, deliveryChanges(receipt.Delivery))
 	})
 	applied := err == nil && receipt != nil
 	if c.receiptMetrics != nil {
