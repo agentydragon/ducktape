@@ -12,9 +12,6 @@ from sqlalchemy import BigInteger, Boolean, CheckConstraint, Index, LargeBinary,
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-# The projection epoch the Go fold stamps its rows with (`FoldEpoch` in `internal/projection/runner.go`).
-FOLD_EPOCH = "history-v1"
-
 
 class Base(DeclarativeBase):
     pass
@@ -92,22 +89,6 @@ class SessionViewEntity(Base):
     entity_index: Mapped[int] = mapped_column(BigInteger)
 
 
-class SessionViewPayloadManifest(Base):
-    """An immutable exact field revision; chunks are owned by its generation."""
-
-    __tablename__ = "session_view_payload_manifest"
-
-    session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
-    projection_epoch: Mapped[str] = mapped_column(Text, primary_key=True)
-    owner_cursor: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    owner_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    field: Mapped[str] = mapped_column(Text, primary_key=True)
-    generation: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    revision_cursor: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    chunk_count: Mapped[int] = mapped_column(BigInteger)
-    content_bytes: Mapped[int] = mapped_column(BigInteger)
-
-
 class SessionViewPayloadChunk(Base):
     """A UTF-8 fragment, immutable within a payload generation."""
 
@@ -121,22 +102,3 @@ class SessionViewPayloadChunk(Base):
     generation: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     chunk_index: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     content: Mapped[bytes] = mapped_column(LargeBinary)
-
-
-class SessionViewEvidence(Base):
-    __tablename__ = "session_view_evidence"
-
-    session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
-    projection_epoch: Mapped[str] = mapped_column(Text, primary_key=True)
-    entity_cursor: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    observation_cursor: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-
-
-class SessionViewNativeLink(Base):
-    __tablename__ = "session_view_native_link"
-
-    session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
-    projection_epoch: Mapped[str] = mapped_column(Text, primary_key=True)
-    entity_cursor: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    observation_cursor: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    source_sequence: Mapped[int] = mapped_column(BigInteger, primary_key=True)

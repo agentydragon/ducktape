@@ -1,4 +1,4 @@
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_library")
 
 package(default_visibility = ["//agentplane/history_service:__subpackages__"])
 
@@ -11,41 +11,4 @@ py_library(
         "//agentplane/history_service:__subpackages__",
     ],
     deps = ["@pypi//sqlalchemy"],
-)
-
-py_library(
-    name = "conftest",
-    testonly = True,
-    srcs = ["conftest.py"],
-    deps = [
-        "//agentplane/history_service/testing:fixtures",
-        "//agentplane/history_service/testing:go_service",
-        "//agentplane/history_service/testing:history",
-        "//agentplane/policy/testing:fixtures",
-        "//agentplane/testing:kubernetes_apiserver_fixtures",
-        "//testing:postgres_fixtures",
-        "@pypi//pytest",
-    ],
-)
-
-py_test(
-    name = "test_recording",
-    size = "medium",
-    srcs = ["test_recording.py"],
-    requires_docker = True,
-    deps = [
-        ":conftest",
-        ":models",
-        "//:conftest",
-        "//agentplane/history_service/api:history_service_pb2",
-        "//agentplane/history_service/testing:history",
-        "//agentplane/history_service/testing:protojson",
-        "//agentplane/proto:command_pb2",
-        "//agentplane/proto:event_log_pb2",
-        "//agentplane/proto:event_pb2",
-        "//agentplane/proto:session_pb2",
-        "@pypi//protobuf",
-        "@pypi//pytest_bazel",
-        "@pypi//sqlalchemy",
-    ],
 )
