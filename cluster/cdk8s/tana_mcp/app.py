@@ -2,7 +2,7 @@
 public Authentik-backed MCP facade in front of it, with their config, RBAC, credentials,
 Services, HTTPRoute, ServiceMonitor and PrometheusRule.
 
-The images' tags are the placeholder "unset"; the hand-written `image-pins/kustomization.yaml`
+The images' tags are the placeholder "unset"; the `image-pins/kustomization.yaml`
 overrides them at `kustomize build` time via Flux's image-automation markers
 (cluster/cdk8s/AGENTS.md § the `:tag` Setters marker). Hand-written beside this module:
 `nginx-auth-proxy.conf` and the refresh-token SOPS Secret.
@@ -22,7 +22,7 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
-from cluster.cdk8s import namespaces, node_scheduling, public_web_pki
+from cluster.cdk8s import image_pins, namespaces, node_scheduling, public_web_pki
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.flux import (
@@ -458,6 +458,9 @@ def chart(app: App) -> Chart:
 
 
 def write_manifests(root: Path) -> None:
+    image_pins.write_component(
+        root, f"{OUTPUT_DIR}/image-pins", "tana-mcp", "tana-firebase-resigner", "mcp-oauth-facade"
+    )
     nginx_config = copy_source_file(root, OUTPUT_DIR, "cluster/cdk8s/tana_mcp/nginx-auth-proxy.conf")
     write_kustomization(
         root / OUTPUT_DIR,

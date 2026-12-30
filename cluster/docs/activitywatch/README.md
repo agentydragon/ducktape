@@ -49,8 +49,8 @@ is dual-recipient (cluster-secrets + the desktops' user age keys), so one value 
 the proxy and every desktop's `AW_DEST_TOKEN`. The write route currently allows GET
 because the importer reads the destination to dedup, so a leaked write token can read
 history too; it becomes write-only once the importer syncs incrementally
-([revival-plan.md](revival-plan.md)). The server image tag is pinned in
-`cluster/k8s/activitywatch/image-pins/kustomization.yaml` and updated by image automation.
+([revival-plan.md](revival-plan.md)). Image automation
+updates the server image tag in `cluster/k8s/activitywatch/image-pins/kustomization.yaml` on the `rendered` branch.
 
 **Device transport** (`nix/home/services/activitywatch.nix`): each synced desktop runs a
 local `aw-server` under systemd, `awatcher` for window/AFK capture, and `aw-watcher-tmux`;

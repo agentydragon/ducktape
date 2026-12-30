@@ -1,6 +1,6 @@
 """The Job that registers Matrix users against Synapse's admin API.
 
-The image tag is the placeholder "unset"; the hand-written `PINS_DIR` Component, which the
+The image tag is the placeholder "unset"; the `PINS_DIR` Component, which the
 kustomization includes across the roots, overrides it at `kustomize build` time via Flux's
 image-automation marker.
 """

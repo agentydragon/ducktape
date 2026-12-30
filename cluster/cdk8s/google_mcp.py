@@ -15,7 +15,7 @@ recipients). The Google write-token Secret is not minted here: it arrives from A
 Kustomization via a `ClusterExternalSecret` scoped to this namespace only, so this chart only
 ever *references* it by name.
 
-The image tag is a deliberate placeholder ("unset") -- the hand-written `PINS_DIR` Component,
+The image tag is a deliberate placeholder ("unset") -- the `PINS_DIR` Component,
 which the kustomization includes across the roots, overrides it at `kustomize build` time via
 Flux's image-automation marker (cluster/cdk8s/AGENTS.md § the `:tag` Setters marker).
 """

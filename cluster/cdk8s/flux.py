@@ -395,10 +395,7 @@ def write_kustomization(
 ) -> None:
     """Write the plain `kustomize.config.k8s.io` `Kustomization` to `directory/kustomization.yaml`.
 
-    `components` names ordinary Kustomize `Component` directories. Today's callers pass
-    a hand-written one carrying a Flux image-automation marker (see
-    cluster/docs/cdk8s.md) -- that's specific to that use, not a property of this
-    field; a generated Component directory would work the same way.
+    `components` names Kustomize `Component` directories, such as image pins (image_pins.py).
 
     Each generated ConfigMap or Secret needs a namespace from its entry, the Kustomization,
     or a consuming overlay. An unplaced resource can fail the whole Flux apply.

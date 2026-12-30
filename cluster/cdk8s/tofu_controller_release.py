@@ -9,7 +9,9 @@ upstream release with the cluster's provider mirror. Pin it alongside the chart 
 
 from __future__ import annotations
 
-from cdk8s import ApiObjectMetadata, App, Chart, Include
+from pathlib import Path
+
+from cdk8s import ApiObjectMetadata, App, Chart, Include, Yaml
 from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecInstall,
     HelmReleaseSpecInstallCrds,
@@ -20,7 +22,7 @@ from flux_helm.io.fluxcd.toolkit.helm import (
 from flux_imagerepository_crds.io.fluxcd.toolkit.image import ImageRepository, ImageRepositorySpec
 from python.runfiles import Runfiles
 
-from cluster.cdk8s import flux, terraform
+from cluster.cdk8s import flux, image_pins, terraform
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.image_automation import newest_ci_tag_policy
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
@@ -33,7 +35,7 @@ VPA_NAME = f"{NAME}-vpa"
 VPA_OUTPUT_DIR = f"{GENERATED_ROOT}/{VPA_NAME}"
 RUNNER_NAME = "tf-runner"
 RUNNER_IMAGE = "ghcr.io/agentydragon/tf-runner"
-# Hand-written Component patching the generated HelmRelease's runner tag with
+# Component (`write_runner_tag`) patching the generated HelmRelease's runner tag with
 # an $imagepolicy marker, so the all-images ImageUpdateAutomation re-pins it
 # to the newest CI build. The literal below is only the initial value; the
 # Component patch in PINS_DIR wins at kustomize build time.
@@ -88,6 +90,37 @@ def chart(app: App) -> Chart:
         ),
     )
     return chart
+
+
+def write_runner_tag(root: Path) -> None:
+    image_pins.write_yaml(
+        root / PINS_DIR / "kustomization.yaml",
+        {
+            "apiVersion": "kustomize.config.k8s.io/v1alpha1",
+            "kind": "Component",
+            "patches": [
+                {
+                    "target": {
+                        "group": "helm.toolkit.fluxcd.io",
+                        "version": "v2",
+                        "kind": "HelmRelease",
+                        "name": NAME,
+                        "namespace": NAMESPACE,
+                    },
+                    "patch": Yaml.format_objects(
+                        [
+                            {
+                                "apiVersion": "helm.toolkit.fluxcd.io/v2",
+                                "kind": "HelmRelease",
+                                "metadata": {"name": NAME, "namespace": NAMESPACE},
+                                "spec": {"values": {"runner": {"image": {"tag": image_pins.tag(RUNNER_NAME)}}}},
+                            }
+                        ]
+                    ),
+                }
+            ],
+        },
+    )
 
 
 def vpa_chart(app: App) -> Chart:

@@ -6,7 +6,7 @@ from pathlib import Path
 from cdk8s import Chart
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
-from cluster.cdk8s import generation
+from cluster.cdk8s import generation, image_pins
 from cluster.cdk8s.dashboard import app as dashboard
 from cluster.cdk8s.flux import (
     ConfigMapArgs,
@@ -25,6 +25,7 @@ _NAMESPACE = db.NAMESPACE
 
 
 def write_directory(root: Path, artifact: ArtifactGeneratorSpecArtifacts) -> RenderedDirectory:
+    image_pins.write_component(root, f"{OUTPUT_DIR}/image-pins", "plaid-mcp-server", "plaid-mcp-sync", "plaid-spend")
     return generation.write_directory(
         root,
         artifact,

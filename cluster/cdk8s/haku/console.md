@@ -8,8 +8,8 @@ The `console.k8s.yaml` and `kustomization.yaml` in `cluster/k8s/haku/console/` a
 in one Kustomization, emitted in the central Flux chart; `console_config.py` is the non-secret config
 the `config` ConfigMap carries, rendered and checked through the console's
 own `Settings`). Regenerate per <../../docs/cdk8s.md>. The SOPS Secrets are
-hand-written beside this file. Hand-written beside the manifests: `image-pins/` and the two ConfigMaps carrying Flux image markers
-(`static-metadata.yaml`, `image-metadata.yaml`).
+hand-written beside this file. Flux image automation sets the tags in `image-pins/` and in two
+ConfigMaps (`static-metadata.yaml`, `image-metadata.yaml`).
 
 ## App-owned auth
 

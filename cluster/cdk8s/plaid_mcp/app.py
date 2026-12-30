@@ -1,10 +1,10 @@
 """plaid-mcp's web UI Deployment, webhook receiver and daily sync CronJob,
 their shared config, the Secret-managing RBAC, the Service and ingress policy.
 
-The images' tags are the placeholder "unset"; the hand-written `image-pins/kustomization.yaml`
+The images' tags are the placeholder "unset"; the `image-pins/kustomization.yaml`
 overrides them at `kustomize build` time via Flux's image-automation markers
 (cluster/cdk8s/AGENTS.md § the `:tag` Setters marker). `plaid-client-credentials.sops.yaml`
-stays hand-written beside the generated output in the flat Plaid manifest directory.
+is hand-written beside this module.
 """
 
 from __future__ import annotations

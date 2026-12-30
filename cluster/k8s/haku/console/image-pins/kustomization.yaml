@@ -1,7 +1,0 @@
-apiVersion: kustomize.config.k8s.io/v1alpha1
-kind: Component
-images:
-  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/haku-console
-    newTag: devel-20261230154333-616455a # {"$imagepolicy": "flux-system:haku-console:tag"}
-  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/haku-console-static
-    newTag: devel-20261230075701-23ace7d # {"$imagepolicy": "flux-system:haku-console-static:tag"}

@@ -367,8 +367,8 @@ check the pinned upstream cdk8s-plus source. Core kinds need no `cdk8s_import` b
 
 ## `image-pins/kustomization.yaml` and the `:tag` Setters marker
 
-Keep the [tag-only marker](../docs/container-images.md#adding-a-new-container-image)
-on `newTag`. A full image reference there once produced
+[`image_pins.py`](image_pins.py) writes every marker. Keep it tag-only (`:tag`) on `newTag`.
+A full image reference there once produced
 `repository:repository:tag` and took LiteLLM down with `InvalidImageName`.
 See [Live image automation](../docs/cdk8s.md#live-image-automation) for
 generated placeholders and additional tag consumers.

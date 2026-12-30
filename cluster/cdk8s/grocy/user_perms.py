@@ -4,7 +4,7 @@ to Grocy, and the policy they apply. Each household's `<household>/user-perms` p
 in its namespace.
 
 The base's `kustomization.yaml` hash-suffixes the policy's ConfigMap, so a policy edit changes
-the Job spec and the `force` annotation makes Flux recreate it. It includes the hand-written
+the Job spec and the `force` annotation makes Flux recreate it. It includes the
 `PINS_DIR` Component across the roots, which overrides the reconciler's "unset" placeholder
 tag (cluster/cdk8s/AGENTS.md § the `:tag` Setters marker).
 """
@@ -17,6 +17,7 @@ from pathlib import Path
 from cdk8s import App, Chart
 from cdk8s_plus_34 import k8s
 
+from cluster.cdk8s import image_pins
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs, write_kustomization
@@ -195,6 +196,7 @@ def base_chart(app: App) -> Chart:
 
 def write_manifests(root: Path) -> None:
     """The base, and each household's directory placing it in the household's namespace."""
+    image_pins.write_component(root, PINS_DIR, "grocy-user-perms-provisioner")
     write_kustomization(
         root / BASE_DIR,
         resources=[write_charts(root, BASE_DIR, base_chart)],

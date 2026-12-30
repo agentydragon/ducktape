@@ -4,7 +4,7 @@ CNPG database, the control PVC holding the OAuth credential, pull credentials an
 The credential is minted by `pair` inside the running container, not provisioned here
 (devinfra/claude/session_export/docs/deploy.md): the Deployment starts unpaired and waits.
 
-The one hand-written file is the `PINS_DIR` Component, which the kustomization includes across the roots: its
+The kustomization includes the `PINS_DIR` Component across the roots: its
 image-automation marker overrides this chart's placeholder image tag (cluster/cdk8s/AGENTS.md § the `:tag`
 Setters marker).
 """

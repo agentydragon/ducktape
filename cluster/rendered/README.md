@@ -66,9 +66,10 @@ With `--carry-pins-under cluster/k8s` the publisher sets each pin under that dir
 image automation's update path, to the value at the branch tip, keyed by the marker's policy
 reference (`pins.py`). Pins elsewhere, such as under `cluster/parked`, keep the value from
 `devel`: nothing updates them. A merge therefore never changes an
-image. A reference the branch has not seen keeps the value from `devel`, so a pull request
-that adds a pin commits a real tag as its seed. Values on `devel` are seeds only and go
-stale.
+image. A reference the branch has not seen gets the generator's seed, `unpinned`
+([`image_pins.py`](../cdk8s/image_pins.py)), until the automation's next pass. The branch is
+the only home of the values, so the publisher refuses to create it when it is missing. Push
+the last rendered commit back instead.
 
 Neither writer forces its push. A publisher that loses the race reads the new tip and
 renders again; the automation retries on its next pass. A tip that differs from the last

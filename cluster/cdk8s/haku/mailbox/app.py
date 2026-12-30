@@ -3,8 +3,8 @@
 per-public-node SMTP ingress.
 
 Hand-written beside this module: the admin SOPS Secret and the `configMapGenerator` inputs.
-The rotator commits `haku-mail-token.sops.yaml` there. Hand-written beside the output:
-`image-pins/kustomization.yaml`, which overrides the Stalwart image's `unset` tag.
+The rotator commits `haku-mail-token.sops.yaml` there.
+The `image-pins/` Component overrides the Stalwart image's `unset` tag.
 """
 
 from __future__ import annotations

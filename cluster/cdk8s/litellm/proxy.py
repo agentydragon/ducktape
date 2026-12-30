@@ -1,8 +1,7 @@
 """Kubernetes resources for the LiteLLM proxy.
 
 The Deployment's image tag is a deliberate placeholder ("unset") -- the
-image-pins/ Kustomize Component (hand-written, see
-cluster/k8s/litellm/app/image-pins/kustomization.yaml) overrides it at
+image-pins/ Kustomize Component overrides it at
 `kustomize build` time via Flux's image-automation marker. See
 cluster/docs/cdk8s.md.
 """
@@ -43,7 +42,7 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletion
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
-from cluster.cdk8s import disruption_budget, node_scheduling, pod_policy
+from cluster.cdk8s import disruption_budget, image_pins, node_scheduling, pod_policy
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.flux import (
     SOPS_DECRYPTION,
@@ -274,6 +273,7 @@ def _chart(app: App) -> Chart:
 def write_manifests(root: Path) -> Chart:
     app = App()
     chart = _chart(app)
+    image_pins.write_component(root, f"{APP_DIR}/image-pins", "tana-litellm-proxy")
     write_kustomization(
         root / APP_DIR, namespace=NAMESPACE, resources=[write_app(root, APP_DIR, app)], components=["./image-pins"]
     )

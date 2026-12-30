@@ -3,8 +3,8 @@ Job granting that role read access, Deployment, Service, route and the agents' s
 binding.
 
 The Job's `readonly-role.sql` lives beside this module and is copied in for the kustomization's
-`configMapGenerator`. The one hand-written file is the `PINS_DIR` Component, which the
-kustomization includes across the roots: it pins the image tag and copies it into
+`configMapGenerator`. The kustomization includes the `PINS_DIR` Component
+across the roots: it pins the image tag and copies it into
 `STUDY_CASINO_IMAGE_TAG`.
 """
 
@@ -32,7 +32,7 @@ from gateway_api_crds.io.k8s.networking.gateway import (
     HttpRouteSpecRulesFiltersResponseHeaderModifierSet,
 )
 
-from cluster.cdk8s import namespaces, node_scheduling, public_web_pki
+from cluster.cdk8s import image_pins, namespaces, node_scheduling, public_web_pki
 from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
 from cluster.cdk8s.container_resources import container_resources
@@ -68,8 +68,9 @@ _READONLY_ROLE = "study_casino_ro"
 _READONLY = SecretRef(namespace=_NAMESPACE, name="study-casino-db-ro")
 _SQL_CONFIG_MAP = "study-casino-db-readonly-sql"
 _REGION = "hil"
-# The PINS_DIR Component overrides the tag and copies it into STUDY_CASINO_IMAGE_TAG.
+# The PINS_DIR Component overrides the tag and copies it into IMAGE_TAG_VARIABLE.
 _PLACEHOLDER_TAG = "unset"
+IMAGE_TAG_VARIABLE = image_pins.TagVariable(deployment=_NAME, container="app", name="STUDY_CASINO_IMAGE_TAG")
 
 _PROVISIONER_SCRIPT = textwrap.dedent(
     """\
@@ -266,7 +267,7 @@ def _deployment(scope: Construct) -> None:
                             image_pull_policy="Always",
                             ports=[_SERVICE.k8s_container_port()],
                             env=[
-                                k8s.EnvVar(name="STUDY_CASINO_IMAGE_TAG", value=_PLACEHOLDER_TAG),
+                                k8s.EnvVar(name=IMAGE_TAG_VARIABLE.name, value=_PLACEHOLDER_TAG),
                                 public_web_pki.SSL_CERT_FILE,
                                 # CNPG's URI selects this role and database; the store selects
                                 # psycopg when it opens SQLAlchemy's generic PostgreSQL URI.

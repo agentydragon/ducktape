@@ -3,7 +3,7 @@ the cache bootstrap Job, and hourly JWT rotation.
 
 cdk8s writes the directory Kustomization and the typed rotator roster. The native
 `server.toml` and SOPS Secrets are hand-written beside this module and copied in. The
-hand-written image-pins Component supplies the rotator image tag (cluster/cdk8s/AGENTS.md §
+image-pins Component supplies the rotator image tag (cluster/cdk8s/AGENTS.md §
 image-pins).
 """
 

@@ -920,6 +920,7 @@ py_library(
         ":egress",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:generation",
+        "//cluster/cdk8s:image_pins",
         "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
     ],

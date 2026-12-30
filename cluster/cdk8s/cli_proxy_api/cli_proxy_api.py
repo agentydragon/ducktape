@@ -2,7 +2,7 @@
 tool-call translation (function_call -> tool_use). Backs the `codex-claude` wrapper and owns the
 Claude/Codex OAuth sessions used by the CLIProxyAPI integration.
 
-The image tag is the placeholder "unset"; the hand-written
+The image tag is the placeholder "unset"; the
 cluster/k8s/cli-proxy-api/image-pins/kustomization.yaml overrides it at `kustomize build` time via
 Flux's image-automation marker. The client and management key Secrets stay hand-written SOPS
 files beside this generator.

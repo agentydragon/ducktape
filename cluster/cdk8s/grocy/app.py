@@ -52,7 +52,7 @@ _BACKUP = "grocy-config-piraeus-backup"
 _HTTP = Port(name="http", number=80)
 # grocy/mcp.py and grocy/user_perms.py render one of theirs per household too.
 HOUSEHOLDS = ("sf", "vallejo")
-# Every grocy directory but the hand-written image-pins Components: `<household>/{app,mcp,user-perms}`
+# Every grocy directory but the image-pins Components: `<household>/{app,mcp,user-perms}`
 # and `user-perms-base`.
 ROOT = f"{GENERATED_ROOT}/grocy"
 _BACKUP_SCHEDULE = "23 */6 * * *"

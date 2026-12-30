@@ -4,8 +4,7 @@ repository volume, its S3 identity and egress policy. Trigger an extra run by ha
 
 A namespace apart from `langfuse`, so agents can read the archiver's state and logs without reading
 Langfuse's. The Langfuse bucket grants `IDENTITY` read-write (SeaweedFS's `Write` covers delete).
-Hand-written beside the generated output: `image-pins/`, whose image-automation marker overrides
-the placeholder image tag.
+The `image-pins/` Component's image-automation marker overrides the placeholder image tag.
 """
 
 from __future__ import annotations

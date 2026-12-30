@@ -39,11 +39,9 @@ distribution. [Registry decision](https://github.com/agentydragon/ducktape/pull/
    in the owning chart and add the repository to the GitHub Receiver. The `tf-runner` chart shows that path.
    [GitLab roster](../cdk8s/gitlab/image_automation.py) ·
    [GHCR chart example](../cdk8s/tofu_controller_release.py) · [GitHub Receiver](../cdk8s/flux_webhook.py)
-2. Pin the image in the workload's hand-written `image-pins/kustomization.yaml` under `cluster/k8s/`. A
-   `newTag` field takes a **tag-only** marker such as `# {"$imagepolicy": "flux-system:airlock:tag"}`. The
-   bare marker writes the full image reference into that field and breaks the pull. Regenerate the manifests
-   with `bb run //cluster/cdk8s:generate_manifests`.
-   [Airlock example](../k8s/agents/airlock/image-pins/kustomization.yaml) ·
+2. Add the policy name to the workload's `image_pins.write_component` call. A new pin deploys the tag
+   `unpinned`, so its pods fail to pull until image automation commits the newest tag.
+   [Pin writer](../cdk8s/image_pins.py) ·
    [cdk8s image pin conventions](cdk8s.md#live-image-automation)
 3. When renaming a registry path, publish the first tagged image at the new path before switching Flux to it.
    Otherwise automation can revert the workload to the old path. For an image consumed outside the cluster,
