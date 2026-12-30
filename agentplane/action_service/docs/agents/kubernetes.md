@@ -51,8 +51,9 @@ the task plainly requires it. Do not retry a denied grant under another key or n
 Use the Identity and policy namespace from `agentplane egress rules`.
 `kubectl auth whoami` identifies the impersonated account. PolicyService
 [requires an Identity subject](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy/SPEC.md#grants)
-even for a PolicySet granting use of that account. Discover existing sets with
-`kubectl get policysets -n <policy-namespace>` if allowed, otherwise ask the operator.
+even for a PolicySet granting use of that account. Find existing sets with `policy__ListPolicySetNames`
+and read one with `policy__GetPolicySet` (`policy/ListPolicySetNames` and `policy/GetPolicySet` from a
+shell). Submit them under your caller profile: they run as your Identity.
 
 Apply the binding with `kubernetes_admin` `resources_create_or_update`, using its discovered
 argument schema. Identity, `PolicySet` and `PolicyBinding` are PolicyService records that Kubernetes

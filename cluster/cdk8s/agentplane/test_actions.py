@@ -21,6 +21,7 @@ from agentplane.net.peertls.config import (
     GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
+    POLICY_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
     THREADS_URI,
 )
@@ -31,12 +32,14 @@ from cluster.cdk8s.agentplane import (
     history_service,
     mcp_edge,
     mounted_settings,
+    policy_controller,
     session_dispatcher,
     staging,
     threads,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment, ServiceActionGroupProps
+from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.testing.manifests import find_resource
 from cluster.cdk8s.testing.promtool import PromtoolRules
@@ -299,6 +302,7 @@ def test_staging_peers_and_endpoints_use_the_mounted_workload_credentials(
         actions.HISTORY_WAIT_GROUP: (history, HISTORY_SERVICE_URI),
         actions.THREADS_GROUP: (threads.service(namespace), THREADS_URI),
         actions.ACTIONS_GROUP: (actions.service(namespace), ACTIONS_URI),
+        actions.POLICY_GROUP: (policy_controller.tls_service(namespace), POLICY_CONTROLLER_URI),
     }
     endpoints = staging_settings["grpc_endpoints"]
     service_groups = {
@@ -347,6 +351,7 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
             history=None,
             history_wait=None,
             actions=None,
+            policy=None,
         ),
     )
     assert actions.history_service_callers(env_without_actions) == {}
@@ -373,6 +378,8 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
         # Threads adds the Action Service's egress itself.
         (actions.THREADS_GROUP, set()),
         (actions.ACTIONS_GROUP, {actions.NAME}),
+        # The Action Service reaches PolicyService for its own reads whatever the groups.
+        (actions.POLICY_GROUP, set()),
     ],
 )
 def test_service_action_groups_scope_endpoints_and_egress(
@@ -391,6 +398,7 @@ def test_service_action_groups_scope_endpoints_and_egress(
             history=group if group_key == actions.HISTORY_GROUP else None,
             history_wait=group if group_key == actions.HISTORY_WAIT_GROUP else None,
             actions=group if group_key == actions.ACTIONS_GROUP else None,
+            policy=group if group_key == actions.POLICY_GROUP else None,
         ),
     )
     docs = _render_actions(scratch_app, env)
@@ -423,6 +431,22 @@ def test_service_action_groups_scope_endpoints_and_egress(
     assert ("service_delegation" in mounted_settings.threads(threads_chart.to_json())) == (
         group_key == actions.THREADS_GROUP
     )
+    policy_chart = Chart(scratch_app, "policy-test", disable_resource_name_hashes=True)
+    policy_controller.PolicyController(
+        policy_chart,
+        "policy-controller",
+        env,
+        workload_namespaces={env.namespace},
+        database_url=Database.POLICY.url(policy_chart, namespace=env.namespace),
+        policy_manager_services=set(),
+        crossplane_provider_agentplane=None,
+        workload_reader_namespaces={},
+    )
+    policy_settings = mounted_settings.policy_controller(policy_chart.to_json())
+    assert ("service_delegation" in policy_settings) == (group_key == actions.POLICY_GROUP)
+    # Only the policy group's Action Service profile writes Identities, grants and policy records.
+    policy_writers = {*policy_settings["writer_services"], *policy_settings.get("policy_manager_services", [])}
+    assert (ACTIONS_URI in policy_writers) == (group_key == actions.POLICY_GROUP)
     assert actions.session_dispatcher_delegation_enabled(env) == (group_key == actions.SESSIONS_GROUP)
     assert bool(actions.history_service_callers(env)) == (
         group_key in {actions.HISTORY_GROUP, actions.HISTORY_WAIT_GROUP}

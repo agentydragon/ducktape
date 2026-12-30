@@ -7283,8 +7283,9 @@ data:
     Use the Identity and policy namespace from `agentplane egress rules`.
     `kubectl auth whoami` identifies the impersonated account. PolicyService
     [requires an Identity subject](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy/SPEC.md#grants)
-    even for a PolicySet granting use of that account. Discover existing sets with
-    `kubectl get policysets -n <policy-namespace>` if allowed, otherwise ask the operator.
+    even for a PolicySet granting use of that account. Find existing sets with `policy__ListPolicySetNames`
+    and read one with `policy__GetPolicySet` (`policy/ListPolicySetNames` and `policy/GetPolicySet` from a
+    shell). Submit them under your caller profile: they run as your Identity.
 
     Apply the binding with `kubernetes_admin` `resources_create_or_update`, using its discovered
     argument schema. Identity, `PolicySet` and `PolicyBinding` are PolicyService records that Kubernetes
@@ -11030,6 +11031,17 @@ data:
             pods_exec: shell.pods_exec
           executor_kind: EXECUTOR_KIND_MCP
         available: true
+      policy:
+        title: Policy
+        description: Read Identities and policy records as the caller Identity. Writes, grants included, run only under the Action Service profile.
+        executor:
+          description: Uses the authority selected for the Action. See its allowed execution profiles.
+          executor_kind: EXECUTOR_KIND_GRPC
+          endpoint: policy
+          service: agentplane.policy.v1.PolicyService
+        available: true
+        caller_profile_id: caller_identity
+        service_profile_id: action_service
       sandbox:
         title: Sandbox
         description: Sandboxes that run as the calling ServiceAccount, and bounded commands in them. A sandbox reaches what its caller's egress bindings allow and is admitted back to this service as that same caller, so it confers no authority the caller did not hold.
@@ -11216,6 +11228,15 @@ data:
         tls:
           ca_file: /run/agentplane/workload-trust/ca-certificates.crt
           server_uri: spiffe://agentplane/history-ingress
+          cert_file: /run/agentplane/workload-tls/tls.crt
+          key_file: /run/agentplane/workload-tls/tls.key
+          client_uri: spiffe://agentplane/actions
+        request_timeout: 40s
+      policy:
+        target: policy-controller.agentplane-staging.svc.cluster.local:8083
+        tls:
+          ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+          server_uri: spiffe://agentplane/policy-controller
           cert_file: /run/agentplane/workload-tls/tls.crt
           key_file: /run/agentplane/workload-tls/tls.key
           client_uri: spiffe://agentplane/actions
@@ -16001,9 +16022,11 @@ data:
       - spiffe://agentplane/sessions
       - spiffe://agentplane/threads
     writer_services:
+      - spiffe://agentplane/actions
       - spiffe://agentplane/app
       - spiffe://agentplane/crossplane-provider-agentplane
     policy_manager_services:
+      - spiffe://agentplane/actions
       - spiffe://agentplane/crossplane-provider-agentplane
     workload_writer_namespaces:
       environment_controller:
@@ -16068,6 +16091,9 @@ data:
       spiffe:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
     watch_write_timeout: 5s
+    service_delegation:
+      actors:
+        - spiffe_id: spiffe://agentplane/actions
 immutable: false
 ---
 apiVersion: v1

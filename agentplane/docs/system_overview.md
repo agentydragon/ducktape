@@ -156,7 +156,7 @@ flowchart LR
     sampler -->|Responses HTTPS or WebSocket: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|direct Anthropic Messages API| anthropic
     actions -->|Action Pods| k8s
-    actions -->|policy watches, workload credential resolution: Actions SVID mTLS| policy
+    actions -->|policy watches, workload credential resolution, policy-group writes: Actions SVID mTLS; policy-group reads: typed envelope for delegation| policy
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     llm -->|Identity and route-grant watches, workload credential resolution: LLM ingress SVID mTLS| policy
     hs -->|History SVID mTLS: check native journal exporter| dispatcher
@@ -790,7 +790,7 @@ flowchart LR
     actionBoxes[Action boxes] -->|mTLS box SVID :8888| egress
     standing[Haku UI and Anki sidecars] -->|mTLS standing SVID :8888| egress
     app -->|EgressAdminService mTLS gRPC :8081; App SVID| egress
-    actions -->|policy watches, workload credential resolution: Actions SVID mTLS| policy[PolicyService]
+    actions -->|policy watches, workload credential resolution, policy-group writes: Actions SVID mTLS; policy-group reads: typed envelope for delegation| policy[PolicyService]
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     policy -->|issue workload Certificates and reconcile native grants| k8s
     egress -->|credential Secret watches and impersonated API requests| k8s

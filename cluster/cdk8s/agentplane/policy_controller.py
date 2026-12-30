@@ -11,6 +11,7 @@ from google.protobuf import duration_pb2
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
+from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -93,6 +94,8 @@ class PolicyController(Construct):
         endpoint = metrics(namespace)
         grpc_tls_service = tls_service(namespace)
         provider = () if crossplane_provider_agentplane is None else (CROSSPLANE_PROVIDER_AGENTPLANE_URI,)
+        # The policy Action group's Action Service profile writes; PolicyService refuses its delegated callers' writes.
+        action_writer = () if env.actions.policy is None else (ACTIONS_URI,)
         settings = config_pb2.Settings(
             policy_namespace=namespace,
             kubernetes=config_pb2.Kubernetes(
@@ -135,8 +138,8 @@ class PolicyController(Construct):
             ),
             # The app uses the ordinary grant and Identity RPCs. PolicyService
             # authorizes policy declarations separately for the Crossplane provider's SVID.
-            writer_services=sorted({APP_URI, *provider}),
-            policy_manager_services=sorted(policy_manager_services),
+            writer_services=sorted({APP_URI, *provider, *action_writer}),
+            policy_manager_services=sorted({*policy_manager_services, *action_writer}),
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
             claim_owner_kinds={
                 ENVIRONMENT_CONTROLLER_URI: config_pb2.CLAIM_OWNER_KIND_ENVIRONMENT,
@@ -146,6 +149,12 @@ class PolicyController(Construct):
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval=_BINDING_SWEEP_INTERVAL,
             watch_write_timeout=duration_pb2.Duration(seconds=5),
+            # The policy group runs its Actions' reads as their caller.
+            service_delegation=delegation_pb2.ServiceDelegation(
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
+            )
+            if env.actions.policy is not None
+            else None,
         )
         self.crossplane_provider_agentplane = crossplane_provider_agentplane
         settings_file = SettingsFile(

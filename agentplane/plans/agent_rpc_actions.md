@@ -17,10 +17,11 @@ Egress needs a new endpoint and [Action group](../action_service/README.md#direc
 - Environments: review `SuspendEnvironment`, `SetEnvironmentIdleSuspend` and
   `SetEnvironmentWakeOnSend` separately because other Sessions may share the target.
 - Dispatcher: keep archive decisions with the [Session lifecycle work](task_dag.md#session_archive_contract--what-archiving-a-session-means).
-- [Policy](../policy/api/policy_service.proto): `ListPolicySetNames`, `GetPolicySet`,
-  `GrantIdentityPolicyBinding` and `RevokeIdentityPolicyBinding` belong to the existing
+- [Policy](../policy/api/policy_service.proto): annotate `CreatePolicySet` and `UpdatePolicySet` once the
+  [schema generator](../action_service/internal/serviceexec/schema.go) handles map and `Struct` fields
+  ([#29287](https://github.com/agentydragon/ducktape/pull/29287)). Grant listing, expiry updates and
+  their approval belong to the
   [permission request track](task_dag.md#agent_permission_requests--request-and-manage-permissions-on-an-identity).
-  Its approval and discovery decisions govern these calls.
 
 ## Publishing a candidate
 
