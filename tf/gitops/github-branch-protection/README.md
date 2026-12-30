@@ -1,12 +1,16 @@
 # GitHub Branch Protection
 
-[Ruleset](main.tf) for `agentydragon/ducktape` only. Active on
-`refs/heads/{devel,main}`. Require a PR, linear history and all checks.
-Zero required approvals. Block deletion and force pushes.
+[Rulesets](main.tf) for `agentydragon/ducktape` only.
 
-## Current Rules
+- `default-branch-protection`, on `refs/heads/{devel,main}`. Require a PR, linear history
+  and all checks. Zero required approvals. Block deletion and force pushes.
+- `rendered-branch-protection`, on [`refs/heads/rendered`](../../../cluster/rendered/README.md).
+  Block deletion and force pushes for everyone, with no bypass actor. Direct fast-forward
+  pushes stay open to its writers.
 
-Required check names must match GitHub exactly.
+## Required Checks
+
+On `default-branch-protection`. Required check names must match GitHub exactly.
 
 - `bazel-ci / Test & Build`
 - `Lint and syntax checks` includes Gazelle drift.
@@ -23,6 +27,8 @@ uses [PostgreSQL schema `github_branch_protection`](../../../cluster/generated/g
 Administration read/write for rulesets.
 
 ## Bypass Actors
+
+On `default-branch-protection`.
 
 - `RepositoryRole` 5 — admin, including automations acting as the owner.
 - `Integration` 3590331 — [`ducktape-automation`](../../../secrets/ducktape_automation.README.md)
