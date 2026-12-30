@@ -40,6 +40,7 @@ def review_test_page_data(
             source["invocation_label"] = invocation_labels[source["invocation"]]
             if source.get("configuration") is not None:
                 source["configuration_label"] = configuration_labels[source["configuration"]]
+    page["configuration_changed"] = test.configuration_changed
     page["assets"] = [
         asset_page_data(
             asset,

@@ -308,7 +308,6 @@ def test_pr_materializes_only_a_candidate_that_needs_pixel_comparison(tmp_path: 
             )
         ],
         baseline_eligible=True,
-        comparison_profile="bazel-configuration-exact-v1",
         configuration="cfg",
     )
     source = FakeBaselineSource({f"assets/{baseline_digest}.png": baseline_body})
@@ -411,10 +410,7 @@ def test_build_bundle_classifies_structured_assets_against_eligible_baseline(tmp
     )
     objects = {
         f"reviews-test-outputs/{base_sha}/tests/{candidate.slug}/metadata.json": BaselineMetadata(
-            assets=baseline_records,
-            baseline_eligible=True,
-            comparison_profile="bazel-configuration-exact-v1",
-            configuration="cfg",
+            assets=baseline_records, baseline_eligible=True, configuration="cfg"
         )
         .model_dump_json()
         .encode(),
@@ -465,7 +461,6 @@ def test_exact_candidate_digest_skips_baseline_payload_read(tmp_path: Path) -> N
             ReviewAsset(path=asset.review_filename, label=asset.label, case_id=asset.case_id, candidate_sha256=digest)
         ],
         baseline_eligible=True,
-        comparison_profile="bazel-configuration-exact-v1",
         configuration="cfg",
     )
 
@@ -488,9 +483,46 @@ def test_exact_candidate_digest_skips_baseline_payload_read(tmp_path: Path) -> N
     assert f"assets/{digest}.png" not in source.fetches
 
 
-def test_configuration_mismatch_and_incomplete_result_cannot_advance_baseline(tmp_path: Path) -> None:
+@pytest.mark.parametrize("changed", [False, True])
+def test_baseline_from_another_configuration_is_still_compared(tmp_path: Path, changed: bool) -> None:
     candidate = single_asset_test(tmp_path / "candidate")
     base_sha = "f" * 40
+    asset = candidate.assets[0]
+    baseline_body = (
+        png(tmp_path / "baseline.png", (90, 80, 70, 255)) if changed else asset.variants[0].local_path
+    ).read_bytes()
+    digest = hashlib.sha256(baseline_body).hexdigest()
+    metadata = BaselineMetadata(
+        assets=[
+            ReviewAsset(path=asset.review_filename, label=asset.label, case_id=asset.case_id, candidate_sha256=digest)
+        ],
+        baseline_eligible=True,
+        configuration="other",
+    )
+    baselines: dict[str, ResolvedBaseline | None] = {
+        candidate.slug: ResolvedBaseline(commit_sha=base_sha, metadata=metadata, fallback=False)
+    }
+    assert required_candidate_pixels([candidate], baselines) == ({asset.variants[0].sha256} if changed else set())
+    bundle = build_bundle(
+        [candidate],
+        tmp_path / "site",
+        commit_sha="a" * 40,
+        repository="r",
+        base_sha=base_sha,
+        baseline_source=FakeBaselineSource({f"assets/{digest}.png": baseline_body}),
+        resolved_baselines=baselines,
+    )
+    review = bundle.metadata.tests[0]
+    assert review.assets[0].classification == ("modified" if changed else "unchanged")
+    assert review.configuration_changed
+    assert not review.issues
+    assert review.baseline_eligible
+
+
+def test_unknown_candidate_configuration_is_not_compared(tmp_path: Path) -> None:
+    base_sha = "f" * 40
+    image = png(tmp_path / "screen.png")
+    candidate = collected_test_from_files("//ex:visuals", "Ex", [image], configuration=None)
     asset = candidate.assets[0]
     metadata = BaselineMetadata(
         assets=[
@@ -502,8 +534,7 @@ def test_configuration_mismatch_and_incomplete_result_cannot_advance_baseline(tm
             )
         ],
         baseline_eligible=True,
-        comparison_profile="bazel-configuration-exact-v1",
-        configuration="other",
+        configuration="cfg",
     )
     objects = {
         f"reviews-test-outputs/{base_sha}/tests/{candidate.slug}/metadata.json": metadata.model_dump_json().encode()
@@ -517,9 +548,13 @@ def test_configuration_mismatch_and_incomplete_result_cannot_advance_baseline(tm
         baseline_source=FakeBaselineSource(objects),
     )
     review = bundle.metadata.tests[0]
-    assert not review.baseline_eligible
     assert review.assets[0].classification is None
-    assert any("configurations cannot be compared" in issue.message for issue in review.issues)
+    assert review.issues
+    assert not review.baseline_eligible
+
+
+def test_incomplete_result_cannot_advance_baseline(tmp_path: Path) -> None:
+    candidate = single_asset_test(tmp_path / "candidate")
     incomplete = CollectedVisualTest(
         candidate.target_label,
         candidate.slug,
@@ -726,7 +761,6 @@ def test_build_bundle_falls_back_to_eligible_devel_pointer(tmp_path: Path) -> No
             )
         ],
         baseline_eligible=True,
-        comparison_profile="bazel-configuration-exact-v1",
         configuration="cfg",
     )
     objects = {

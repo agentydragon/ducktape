@@ -324,6 +324,11 @@ def _header(
     if fallbacks:
         baselines = sorted({test.base_sha[:8] for test in fallbacks if test.base_sha})
         parts.append(str(template.fallback(len(fallbacks), baselines)))
+    if reconfigured := sum(
+        test.configuration_changed and any(asset.classification in {"modified", "removed"} for asset in test.assets)
+        for test in review_tests or []
+    ):
+        parts.append(str(template.configuration_changed(reconfigured)))
     return parts
 
 
