@@ -36,6 +36,7 @@ def _settings() -> config_pb2.Settings:
         background_migrations=background_testing.runner(),
         watch_lease=Duration(seconds=300),
         mailbox_notice_quiet=Duration(seconds=2),
+        mailbox_notice_batchable_quiet=Duration(seconds=5),
         mailbox_notice_max_wait=Duration(seconds=10),
         harness_host_request_timeout=Duration(seconds=10),
         watch_write_timeout=Duration(seconds=5),
@@ -213,6 +214,7 @@ def test_invalid_settings(change: Change, rule: str) -> None:
     [
         "watch_lease",
         "mailbox_notice_quiet",
+        "mailbox_notice_batchable_quiet",
         "mailbox_notice_max_wait",
         "harness_host_request_timeout",
         "watch_write_timeout",

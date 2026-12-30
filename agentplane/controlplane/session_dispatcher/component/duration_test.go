@@ -27,7 +27,7 @@ func TestDurationSettingsResolve(t *testing.T) {
 		want durations
 	}{
 		"claims disabled": {requiredFile, durations{
-			watchLease: 300 * time.Second, mailboxNoticeQuiet: 2 * time.Second,
+			watchLease: 300 * time.Second, mailboxNoticeQuiet: 2 * time.Second, mailboxNoticeBatchableQuiet: 5 * time.Second,
 			mailboxNoticeMaxWait: 10 * time.Second, harnessHostRequestTimeout: 10 * time.Second,
 		}},
 		"claims enabled": {
@@ -35,7 +35,7 @@ func TestDurationSettingsResolve(t *testing.T) {
 				"identity_claim_sync_interval: 60s\nidentity_claim_timeout: 5s\n",
 			durations{
 				identityClaimSyncInterval: time.Minute, identityClaimTimeout: 5 * time.Second, watchLease: 300 * time.Second,
-				mailboxNoticeQuiet: 2 * time.Second, mailboxNoticeMaxWait: 10 * time.Second, harnessHostRequestTimeout: 7 * time.Second,
+				mailboxNoticeQuiet: 2 * time.Second, mailboxNoticeBatchableQuiet: 5 * time.Second, mailboxNoticeMaxWait: 10 * time.Second, harnessHostRequestTimeout: 7 * time.Second,
 			},
 		},
 	} {

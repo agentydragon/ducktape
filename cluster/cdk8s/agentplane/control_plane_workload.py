@@ -268,6 +268,7 @@ class ControlPlane(Construct):
             watch_write_timeout=duration_pb2.Duration(seconds=5),
             mailbox_message_body_limit_bytes=32 * 1024,
             mailbox_notice_quiet=duration_pb2.Duration(seconds=2),
+            mailbox_notice_batchable_quiet=duration_pb2.Duration(seconds=5),
             mailbox_notice_max_wait=duration_pb2.Duration(seconds=10),
             unacknowledged_mailbox_messages_per_sender=128,
             harness_host_request_timeout=duration_pb2.Duration(seconds=10),

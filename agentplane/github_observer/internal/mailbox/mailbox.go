@@ -9,13 +9,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
 	"github.com/google/uuid"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/status"
 )
 
 // Appender is the part of the Session Dispatcher's API a source uses to record an event.
 type Appender interface {
-	AppendMailboxEvent(ctx context.Context, in *dispatcherpb.AppendMailboxEventRequest, opts ...grpc.CallOption) (*dispatcherpb.AppendMailboxEventResponse, error)
+	AppendObservation(context.Context, *dispatcherpb.DeliverProviderObservationRequest) error
 }
 
 // Event is a provider event to record in one Session's mailbox.
@@ -27,16 +26,18 @@ type Event struct {
 	SourceEventKey string
 	SubscriptionID uuid.UUID
 	// Payload is the provider's record of the event. The Dispatcher stores it as opaque bytes.
-	Payload []byte
+	Payload   []byte
+	Batchable bool
 }
 
 // Append records the event in the mailbox of the Session the Dispatcher routes its subscription to.
 func Append(ctx context.Context, appender Appender, event Event) error {
-	_, err := appender.AppendMailboxEvent(ctx, &dispatcherpb.AppendMailboxEventRequest{
-		Event: &dispatcherpb.MailboxEvent{
-			Provider: event.Provider, SourceEventKey: event.SourceEventKey,
-			SubscriptionIds: []string{event.SubscriptionID.String()}, Payload: event.Payload,
-		},
+	class := dispatcherpb.BatchingClass_BATCHING_CLASS_DEFAULT
+	if event.Batchable {
+		class = dispatcherpb.BatchingClass_BATCHING_CLASS_BATCHABLE
+	}
+	err := appender.AppendObservation(ctx, &dispatcherpb.DeliverProviderObservationRequest{
+		Provider: event.Provider, SourceEventKey: event.SourceEventKey, SubscriptionIds: []string{event.SubscriptionID.String()}, Payload: event.Payload, BatchingClass: class,
 	})
 	transaction.RecordRPCCode(ctx, transaction.RPCCodeFromGRPC(status.Code(err)))
 	return err
@@ -49,19 +50,16 @@ type Observations struct {
 	Client dispatcherpb.SessionDispatcherServiceClient
 }
 
-func (o Observations) AppendMailboxEvent(ctx context.Context, r *dispatcherpb.AppendMailboxEventRequest, opts ...grpc.CallOption) (*dispatcherpb.AppendMailboxEventResponse, error) {
-	e := r.GetEvent()
-	if len(e.GetSubscriptionIds()) != 1 {
-		return nil, errors.New("expected one matching subscription")
+func (o Observations) AppendObservation(ctx context.Context, r *dispatcherpb.DeliverProviderObservationRequest) error {
+	if len(r.GetSubscriptionIds()) != 1 {
+		return errors.New("expected one matching subscription")
 	}
-	deliveries, err := (notificationprovider.Client{Dispatcher: o.Client}).Deliver(ctx, &dispatcherpb.DeliverProviderObservationRequest{
-		Provider: e.GetProvider(), SourceEventKey: e.GetSourceEventKey(), SubscriptionIds: e.GetSubscriptionIds(), Payload: e.GetPayload(),
-	}, opts...)
+	deliveries, err := (notificationprovider.Client{Dispatcher: o.Client}).Deliver(ctx, r)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !notificationprovider.Settled(deliveries[0]) {
-		return nil, errors.New("provider observation not settled")
+		return errors.New("provider observation not settled")
 	}
-	return &dispatcherpb.AppendMailboxEventResponse{}, nil
+	return nil
 }

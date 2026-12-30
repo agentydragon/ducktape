@@ -173,7 +173,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		Delivery: runtime, Hub: hub, Ready: ready, Claims: claims,
 	}
 	noticeDebounce := store.NoticeDebounce{
-		Quiet: timing.mailboxNoticeQuiet, MaxWait: timing.mailboxNoticeMaxWait,
+		Quiet: timing.mailboxNoticeQuiet, BatchableQuiet: timing.mailboxNoticeBatchableQuiet, MaxWait: timing.mailboxNoticeMaxWait,
 	}
 	noticeWorker := &dispatcher.MailboxNoticeWorker{
 		Store: queueStore, Hub: hub, Caller: store.ServiceCaller{SPIFFEID: peertls.SessionsURI}, Debounce: noticeDebounce,

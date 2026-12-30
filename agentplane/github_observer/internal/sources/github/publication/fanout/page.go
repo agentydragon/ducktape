@@ -9,8 +9,9 @@ import (
 
 // entry is one event bound for the Session's mailbox, named by its source event key.
 type entry struct {
-	key     string
-	payload json.RawMessage
+	batchable bool
+	key       string
+	payload   json.RawMessage
 }
 
 // page is what one recording appends to the Session mailbox and what it records once they are appended.

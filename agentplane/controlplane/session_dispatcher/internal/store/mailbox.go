@@ -63,6 +63,7 @@ type MailboxContent interface{ mailboxContent() }
 // MailboxEvent is an immutable provider payload with the provider's own key for the event. Replaying
 // the same key and content is a no-op; the same key with other content conflicts.
 type MailboxEvent struct {
+	Batchable       bool
 	Provider        string
 	SourceEventKey  string
 	SubscriptionIDs []string
@@ -95,7 +96,7 @@ func mailboxEntryFrom(row sqlcdb.MailboxItem) (*MailboxEntry, error) {
 	entry := &MailboxEntry{Cursor: row.Cursor, CreatedAt: row.CreatedAt.UTC()}
 	switch row.Kind {
 	case mailboxEventKind:
-		entry.Content = MailboxEvent{Provider: row.Provider.String, SourceEventKey: row.SourceEventKey.String, SubscriptionIDs: row.SubscriptionIds, Payload: row.Payload}
+		entry.Content = MailboxEvent{Batchable: row.Batchable, Provider: row.Provider.String, SourceEventKey: row.SourceEventKey.String, SubscriptionIDs: row.SubscriptionIds, Payload: row.Payload}
 	case mailboxMessageKind:
 		message := MailboxMessage{
 			SenderIdentityUID: row.SenderIdentityUID.String, IdempotencyKey: row.IdempotencyKey.String,
@@ -268,7 +269,7 @@ func appendMailboxEvent(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, mail
 	return insertMailboxEntry(ctx, tx, q, mailbox, func(cursor int64) error {
 		return q.InsertMailboxEvent(ctx, sqlcdb.InsertMailboxEventParams{
 			SessionID: mailbox.SessionID, Cursor: cursor, Kind: mailboxEventKind, Provider: event.Provider,
-			SourceEventKey: event.SourceEventKey, SubscriptionIds: subscriptions, Payload: payload,
+			SourceEventKey: event.SourceEventKey, SubscriptionIds: subscriptions, Payload: payload, Batchable: event.Batchable,
 		})
 	})
 }

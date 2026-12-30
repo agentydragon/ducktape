@@ -35,9 +35,9 @@ UPDATE mailbox_item SET subscription_ids = sqlc.arg(subscription_ids)::text[]
 WHERE session_id = sqlc.arg(session_id) AND cursor = sqlc.arg(cursor);
 
 -- name: InsertMailboxEvent :exec
-INSERT INTO mailbox_item (session_id, cursor, kind, provider, source_event_key, subscription_ids, payload)
+INSERT INTO mailbox_item (session_id, cursor, kind, provider, source_event_key, subscription_ids, payload, batchable)
 VALUES (sqlc.arg(session_id), sqlc.arg(cursor), sqlc.arg(kind), sqlc.arg(provider)::text, sqlc.arg(source_event_key)::text,
-    sqlc.arg(subscription_ids)::text[], sqlc.arg(payload)::bytea);
+    sqlc.arg(subscription_ids)::text[], sqlc.arg(payload)::bytea, sqlc.arg(batchable)::bool);
 
 -- name: MailboxMessageByKey :one
 SELECT * FROM mailbox_item

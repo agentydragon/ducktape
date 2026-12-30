@@ -535,3 +535,70 @@ func TestWatchProviderSubscriptions(t *testing.T) {
 		t.Fatal(f)
 	}
 }
+
+func TestProviderBatchingDeadlines(t *testing.T) {
+	const (
+		batch  = dispatcherpb.BatchingClass_BATCHING_CLASS_BATCHABLE
+		normal = dispatcherpb.BatchingClass_BATCHING_CLASS_DEFAULT
+	)
+	type arrival struct {
+		second int
+		class  dispatcherpb.BatchingClass
+	}
+	for _, tc := range []struct {
+		name   string
+		events []arrival
+		due    int
+	}{
+		{"batchable quiet", []arrival{{0, batch}, {1, batch}}, 6},
+		{"mixed review deadline", []arrival{{0, batch}, {1, normal}, {2, batch}}, 3},
+		{"oldest cap", []arrival{{0, batch}, {4, batch}, {8, batch}, {9, normal}}, 10},
+		{"old provider", []arrival{{0, 0}}, 2},
+		{"future class", []arrival{{0, 99}}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			queue, client := providerFixture(t)
+			id := providerWatch(t, queue, "a", "github", githubAssignment)
+			start := providerAccept(t, client, id)
+			if _, err := queue.AcknowledgeMailbox(ctx, "a", start, testStoreCaller()); err != nil {
+				t.Fatal(err)
+			}
+			epoch := time.Unix(1700000000, 0)
+			at := func(second int) time.Time { return epoch.Add(time.Duration(second) * time.Second) }
+			var through int64
+			for i, e := range tc.events {
+				req := &dispatcherpb.DeliverProviderObservationRequest{Provider: "github", SourceEventKey: fmt.Sprintf("event:%d", i), Payload: []byte("fact"), SubscriptionIds: []string{id}, BatchingClass: e.class}
+				result, err := client.DeliverProviderObservation(ctx, req)
+				if err != nil || len(result.GetDeliveries()) != 1 {
+					t.Fatalf("delivery: %v %v", result, err)
+				}
+				through = result.Deliveries[0].Cursor
+				if _, err := queue.DB.ExecContext(ctx, "UPDATE mailbox_delivery SET created_at = $1 WHERE session_id = 'a' AND cursor = $2", at(e.second), through); err != nil {
+					t.Fatal(err)
+				}
+				// A replay by an older provider cannot reset the original class.
+				req.BatchingClass = 0
+				if retry, err := client.DeliverProviderObservation(ctx, req); err != nil || !proto.Equal(result, retry) {
+					t.Fatalf("retry: %v %v", retry, err)
+				}
+			}
+			debounce := store.NoticeDebounce{Quiet: 2 * time.Second, BatchableQuiet: 5 * time.Second, MaxWait: 10 * time.Second}
+			due := at(tc.due)
+			before := due.Add(-time.Millisecond)
+			s, err := queue.GetMailboxStatus(ctx, "a", before, debounce, testStoreCaller())
+			if err != nil || s.NoticeDueAt == nil || !s.NoticeDueAt.Equal(due) || s.Unannounced != int64(len(tc.events)) {
+				t.Fatalf("status: %+v %v, want deadline %v", s, err, due)
+			}
+			if next, err := queue.PrepareDueMailboxNotices(ctx, before, debounce, testStoreCaller()); err != nil || !next.Equal(due) {
+				t.Fatalf("next: %v %v, want %v", next, err, due)
+			}
+			if _, err := queue.PrepareDueMailboxNotices(ctx, due, debounce, testStoreCaller()); err != nil {
+				t.Fatal(err)
+			}
+			if notice, err := queue.LatestMailboxNotice(ctx, "a"); err != nil || notice == nil || notice.ThroughCursor != through {
+				t.Fatalf("expected one combined notice through %d, got %+v %v", through, notice, err)
+			}
+		})
+	}
+}
