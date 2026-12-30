@@ -15,7 +15,7 @@ import {
   streamingInterleaved,
   unfinishedReasoning,
 } from "../../testing/session_scenes";
-import { commandFlags, recordDispatchCoverageLoss, rememberSettledCommands } from "../../testing/dispatch_fixtures";
+import { commandFlags, rememberSettledCommands } from "../../testing/dispatch_fixtures";
 import { centralSamplerOnEnvironment } from "../../testing/session_environment_fixtures";
 import { failedTurn } from "../testing/failed_turn";
 import { modelFlags } from "../testing/model_routes";
@@ -41,7 +41,6 @@ declare global {
       unfinishedReasoning: typeof unfinishedReasoning;
       commandFlags: typeof commandFlags;
       modelFlags: typeof modelFlags;
-      recordDispatchCoverageLoss: typeof recordDispatchCoverageLoss;
       rememberSettledCommands: typeof rememberSettledCommands;
       centralSamplerOnEnvironment: typeof centralSamplerOnEnvironment;
       failedTurn: typeof failedTurn;
@@ -64,7 +63,6 @@ window.sessionScenesVisual = {
   unfinishedReasoning,
   commandFlags,
   modelFlags,
-  recordDispatchCoverageLoss,
   rememberSettledCommands,
   centralSamplerOnEnvironment,
   failedTurn,

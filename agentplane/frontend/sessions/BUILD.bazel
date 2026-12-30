@@ -130,7 +130,6 @@ ts_library(
     deps = [
         ":local_commands",
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@connectrpc/connect",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/transport:connect",
         "//agentplane/frontend/transport:session_dispatcher_client",
@@ -246,7 +245,6 @@ ts_library(
     deps = [
         ":dispatcher_client",
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@connectrpc/connect",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:connect",
