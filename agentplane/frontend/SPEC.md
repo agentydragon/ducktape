@@ -85,9 +85,9 @@ stopped, or that the Thread has none; it says nothing until the subscriptions wa
 New messages use the same autosave and Drafts picker as Sessions. Drafts belong to the
 signed-in operator and authored Thread. Switching attached Sessions, leaving the Thread or
 reloading keeps this tab’s selection. Posting uses the selected revision as the retry key.
-The author can keep typing or switch drafts during a post. Success retires only the submitted
-revision; a failed post leaves the editor intact. Editing a published message stays separate
-from new-message drafts.
+Posting immediately clears the editor for the next message. Success retires only the submitted
+revision. Failure restores it if the editor is empty; otherwise it stays in Drafts without
+replacing newer text. Editing a published message stays separate from new-message drafts.
 
 Session rows on Home, the sidebar and Environment pages open the inspector at `/sessions/:sessionId`.
 A Thread row opens the messenger. Inspect Session and Back to Thread switch between the linked views.

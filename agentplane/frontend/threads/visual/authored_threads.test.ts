@@ -418,15 +418,16 @@ visual("test_authored_retry", desktop, async (page, capture) => {
   await page.evaluate("delete navigator.onLine; window.dispatchEvent(new Event('online'))");
   await page.evaluate((value) => window.authoredThreadsVisual.holdPosts(value), true);
   await editor.press("Enter");
+  await expect(editor).toHaveValue("");
+  await editor.pressSequentially("Compare them to last week.");
   await expect(send).toBeDisabled();
   const pending = await send.boundingBox();
   if (!pending) throw new Error("Missing pending");
   expect(pending.y).toEqual(ready.y);
   await page.evaluate("location.hash = '/threads'");
   await page.locator(".agentplane-shell-main-content").getByRole("link", { name: "public-coder · demo" }).click();
-  await expect(editor).toHaveValue("Check the checkpoint times.");
+  await expect(editor).toHaveValue("Compare them to last week.");
   await expect(send).toBeDisabled();
-  await editor.fill("Compare them to last week.");
   await page.evaluate((value) => window.authoredThreadsVisual.holdPosts(value), false);
   await expect(send).toBeEnabled();
   const [first, retry] = await page.evaluate(() => window.authoredThreadsVisual.postKeys);

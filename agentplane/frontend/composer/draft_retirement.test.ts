@@ -83,6 +83,23 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("keeps a failed Thread post available for retry without replacing the next message", async () => {
+  const store = new ComposerDrafts({ kind: "authoredThread", id: "thread" });
+  store.change("first");
+  await vi.runAllTimersAsync();
+  const first = store.getSnapshot().editor!;
+  const post = store.post(async () => {
+    await vi.runAllTimersAsync();
+    throw new Error("post failed");
+  });
+  expect(store.getSnapshot().editor).toBeNull();
+  store.change("next");
+  await expect(post).rejects.toThrow("post failed");
+  await vi.runAllTimersAsync();
+  expect(store.getSnapshot().editor?.text).toBe("next");
+  expect(drafts.get(first.revisionId)).toBe(first.text);
+});
+
 it("keeps the picker copy through missing and mismatched receipts, then retires only the exact sent draft", async () => {
   const store = new ComposerDrafts(target);
   store.change(" first input ");
