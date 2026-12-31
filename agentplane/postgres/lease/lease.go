@@ -125,22 +125,27 @@ func (t Table) Acquire(ctx context.Context, tx transaction, key []any, duration 
 		for i, key := range t.Key {
 			columns[i], placeholders[i] = column(key), fmt.Sprintf("$%d", i+1)
 		}
+		// EXCLUDED carries the proposed expiry from before the wait for the conflicting row.
+		// Compute a fresh one once ON CONFLICT holds the lock.
 		query = fmt.Sprintf(`INSERT INTO %[1]s (%[2]s, %[3]s, %[4]s) VALUES (%[5]s, $%[6]d, %[7]s)
-			ON CONFLICT (%[2]s) DO UPDATE SET %[3]s = EXCLUDED.%[3]s, %[4]s = EXCLUDED.%[4]s
+			ON CONFLICT (%[2]s) DO UPDATE SET %[3]s = EXCLUDED.%[3]s, %[4]s = %[7]s
 			WHERE %[1]s.%[4]s <= clock_timestamp()
 			RETURNING %[4]s, 0`,
 			t.name(), strings.Join(columns, ", "), holder, until, strings.Join(placeholders, ", "), n+1, expiry(n+2))
 	} else {
-		// A clock read before this statement waits on the row's lock is earlier than the true time, so it can only
-		// refuse a lease that expired during the wait, never take a live one.
 		generation := "0"
 		set := fmt.Sprintf("%s = $%d, %s = %s", holder, n+1, until, expiry(n+2))
 		if t.Generation != "" {
 			generation = column(t.Generation)
 			set += fmt.Sprintf(", %[1]s = %[1]s + 1", generation)
 		}
-		query = fmt.Sprintf(`UPDATE %s SET %s WHERE %s AND (%s IS NULL OR %s <= clock_timestamp()) RETURNING %s, %s`,
-			t.name(), set, t.where(), until, until, until, generation)
+		// UPDATE can evaluate SET before waiting for a row lock. Lock an available row first
+		// so time spent behind a fenced writer doesn't consume the new holder's duration.
+		query = fmt.Sprintf(`WITH available AS MATERIALIZED (
+				SELECT 1 FROM %[1]s WHERE %[2]s AND (%[3]s IS NULL OR %[3]s <= clock_timestamp()) FOR NO KEY UPDATE
+			)
+			UPDATE %[1]s SET %[4]s WHERE %[2]s AND EXISTS (SELECT FROM available) RETURNING %[3]s, %[5]s`,
+			t.name(), t.where(), until, set, generation)
 	}
 	err := tx.QueryRowContext(ctx, query, values...).Scan(&lease.Until, &lease.Generation)
 	if errors.Is(err, sql.ErrNoRows) {
