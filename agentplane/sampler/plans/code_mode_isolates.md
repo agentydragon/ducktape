@@ -222,6 +222,31 @@ request. For example, with per-call writes (decision 4, option B):
 3. The Sampler returns the recorded `Committed` reply for call 3. Writing again could overwrite a newer
    value from another cell.
 
+### Routing to a supervisor replica
+
+**Proposal; the operator has not decided it.** The Sampler dials the exact replica that holds a cell,
+and its database records which one that is. Nothing load-balances a cell's stream.
+
+1. **Discovery.** A required setting names the supervisor replicas: a DNS name, such as a headless
+   Service's on Kubernetes, which returns every Pod address without the Kubernetes API, or a static
+   address list. Each Sampler replica keeps a status watch open to every supervisor replica, reporting
+   its incarnation, free capacity and whether it is draining, as the
+   [Runtime Gateway](../../runtime_gateway/SPEC.md) keeps a stream per assigned Runtime.
+2. **Placement.** For a new cell, the Sampler picks a ready replica with room and records the cell's
+   replica address and incarnation before sending `Start`. The supervisor's admission is the final word
+   on capacity; on refusal the Sampler picks another replica.
+3. **Handoff.** The next lease owner reads those rows, dials each recorded replica and sends `Attach`. A
+   Pod restarted on the same address has a new incarnation and rejects it, and the Sampler settles the
+   cell as `INTERRUPTION_REASON_WORKER_LOST`.
+4. **Worker per Session.** A Session's cells go to the replica hosting its live worker. Once that
+   replica drains, the next cell starts a new worker on another replica; saved values are in
+   PostgreSQL, so nothing moves.
+
+Rejected here: a load-balanced address that forwards between supervisor replicas (an extra hop, and the
+stream dies when the forwarding replica rolls); hashing Sessions onto replicas (breaks per-cell
+placement and draining); supervisors dialing in to the Sampler, the shape Agentplane removed for
+Runtimes.
+
 ## What crosses a handoff
 
 - **Before tool dispatch**, record the tool intent ([`intentrecord`](../internal/intentrecord/)) apart
@@ -276,7 +301,8 @@ deadline.
 
 For each new cell, the Sampler picks a ready supervisor with capacity. A draining supervisor accepts no
 new cells, even from Sessions it already serves, but keeps serving waits, cancellation and tool calls for
-its live cells, routed by Session, cell and supervisor generation until their results commit.
+its live cells, [routed](#routing-to-a-supervisor-replica) by Session, cell and supervisor incarnation until their
+results commit.
 
 Cell 7 can finish on a draining supervisor while cell 8 from the same Session starts on a new one. Once
 cell 7's result commits, the old supervisor may exit even if nobody has called `wait(7)`; the Sampler
