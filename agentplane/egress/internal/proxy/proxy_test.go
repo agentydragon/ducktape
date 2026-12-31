@@ -55,23 +55,36 @@ const (
 	fixtureHost = "upstream.test"
 	// policyNamespace holds the lab's PolicySets, PolicyBindings and Identities.
 	policyNamespace = "test-policy"
+	runnerNamespace = "test-workloads"
 	hopAudience     = "test-egress"
 )
 
 var (
-	kube      *kubeapiserver.Server
-	runner    = auth.Account{Namespace: "test-workloads"}
-	runnerPod *corev1.Pod
-	hopToken  string // Retained only to prove Proxy-Authorization cannot authenticate.
+	startTestAPI sync.Once
+	testAPI      *kubeapiserver.Server
+	testAPIErr   error
 )
 
 func TestMain(m *testing.M) {
 	os.Exit(policyservice.RunTests(func() int {
-		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
-			kube = server
-			return nil
-		})
+		code := m.Run()
+		if testAPI != nil {
+			if err := testAPI.Stop(); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+		}
+		return code
 	}))
+}
+
+func testKubernetes(t *testing.T) *kubeapiserver.Server {
+	t.Helper()
+	startTestAPI.Do(func() { testAPI, testAPIErr = kubeapiserver.Start() })
+	if testAPIErr != nil {
+		t.Fatal(testAPIErr)
+	}
+	return testAPI
 }
 
 type countedListener struct {
@@ -169,18 +182,36 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 
 func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader, peerWrappers ...peerResolverWrapper) *lab {
 	t.Helper()
+	return newLabForWorkload(t, identityPolicy, idleTimeout, readHeaderTimeout, wrap, func(name string) workloadauthtesting.Workload {
+		return workloadauthtesting.NewRegisteredWorkload(t, identityPolicy, runnerNamespace, name)
+	}, peerWrappers...)
+}
+
+// newLabWithHopToken keeps the real Kubernetes bearer cases tied to the same Pod as the SVID.
+func newLabWithHopToken(t *testing.T) (*lab, string) {
+	t.Helper()
+	api := testKubernetes(t)
+	identityPolicy := policyservice.New(t, policyNamespace, peertls.EgressProxyURI)
+	l := newLabForWorkload(t, identityPolicy, 120*time.Second, 30*time.Second, nil, func(name string) workloadauthtesting.Workload {
+		return workloadauthtesting.NewWorkload(t, api, identityPolicy, runnerNamespace, name)
+	})
+	principal := l.workload.Principal
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+		Namespace: principal.Account.Namespace, Name: principal.PodName, UID: types.UID(principal.PodUID),
+	}, Spec: corev1.PodSpec{ServiceAccountName: principal.Account.Name}}
+	token, err := api.PodToken(t.Context(), pod, hopAudience)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l, token
+}
+
+func newLabForWorkload(t *testing.T, identityPolicy *policyservice.Fixture, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader, createWorkload func(string) workloadauthtesting.Workload, peerWrappers ...peerResolverWrapper) *lab {
+	t.Helper()
 	intercept, interceptRoot := makeCA(t, "interception")
 	upstreamCA, upstreamRoot := makeCA(t, "upstream")
 	name := "runner-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-	workload := workloadauthtesting.NewWorkload(t, kube, identityPolicy, runner.Namespace, name)
-	runner = workload.Principal.Account
-	runnerPod = &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
-		Namespace: runner.Namespace, Name: workload.Principal.PodName, UID: types.UID(workload.Principal.PodUID),
-	}, Spec: corev1.PodSpec{ServiceAccountName: runner.Name}}
-	var err error
-	if hopToken, err = kube.PodToken(t.Context(), runnerPod, hopAudience); err != nil {
-		t.Fatal(err)
-	}
+	workload := createWorkload(name)
 	proxyCA := transporttesting.NewCA(t)
 	proxyLeaf := proxyCA.Issue(t, peertls.EgressProxyURI)
 	proxyTLS, err := proxyLeaf.WorkloadServerTLSConfig(peertls.EgressProxyURI)
@@ -198,7 +229,7 @@ func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleT
 	if wrap != nil {
 		identities = wrap(identities)
 	}
-	var svids resolver.PeerResolver = workload.Policy.WorkloadResolver(t, []string{runner.Namespace}, identities)
+	var svids resolver.PeerResolver = workload.Policy.WorkloadResolver(t, []string{runnerNamespace}, identities)
 	for _, wrapPeer := range peerWrappers {
 		svids = wrapPeer(svids)
 	}

@@ -148,7 +148,7 @@ func TestRefusalsCarryTheirReasonAndAreRecorded(t *testing.T) {
 }
 
 func TestProxyAuthorizationCannotAuthenticateWithoutAnSVID(t *testing.T) {
-	l := newLab(t)
+	l, hopToken := newLabWithHopToken(t)
 	upstream := plainUpstream(t, func(http.ResponseWriter, *http.Request) { t.Error("request without an SVID reached upstream") })
 	request, err := http.NewRequestWithContext(bounded(t), http.MethodGet, "http://"+fixtureHost+":"+portOf(upstream)+"/allowed", nil)
 	if err != nil {
@@ -178,7 +178,7 @@ func TestAdmittedRequestIsSubstitutedAndLosesItsHopHeaders(t *testing.T) {
 	record := l.records.all()[0]
 	if response.StatusCode != 200 || record.Outcome != decision.Allow || !record.Substituted ||
 		*record.Address != "127.0.0.1" || *record.Binding != "runner" || *record.Policy != "egress" || *record.Rule != 0 ||
-		*record.SourcePodUID != string(runnerPod.UID) || record.Subject != (decision.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}) || record.Host != fixtureHost {
+		*record.SourcePodUID != l.workload.Principal.PodUID || record.Subject != (decision.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}) || record.Host != fixtureHost {
 		t.Errorf("status %d, record %+v", response.StatusCode, record)
 	}
 }
@@ -704,7 +704,7 @@ func TestAnOutOfRangePortIsRefusedUnrecorded(t *testing.T) {
 }
 
 func TestAdditionalHopCredentialsFailBeforePolicy(t *testing.T) {
-	l := newLab(t)
+	l, hopToken := newLabWithHopToken(t)
 	upstream := plainUpstream(t, func(http.ResponseWriter, *http.Request) { t.Error("ambiguous caller reached upstream") })
 	for _, value := range []string{"Bearer " + hopToken, "Bearer forged", ""} {
 		response := l.send(t, "GET", portOf(upstream), "/allowed", http.Header{"Proxy-Authorization": {value}}, nil)
@@ -837,8 +837,7 @@ type identityCaller struct {
 func (l *lab) identityCaller(t *testing.T) identityCaller {
 	t.Helper()
 	name := "agent-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-	identity := l.policy.CreateIdentityAndWait(t, name)
-	workload := workloadauthtesting.NewWorkloadForIdentity(t, kube, l.policy, runner.Namespace, name, identity)
+	workload := workloadauthtesting.NewRegisteredWorkload(t, l.policy, runnerNamespace, name)
 	l.index.Rules.PutIdentity(workload.Identity.UID)
 	proxyTLS, err := l.proxyCA.Issue(t, workload.URI).ClientTLSConfig(peertls.EgressProxyURI)
 	if err != nil {
