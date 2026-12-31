@@ -23,10 +23,16 @@ from agentplane.grpc.calls import dial
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, HISTORY_SERVICE_URI
-from agentplane.proto import event_log_pb2, event_pb2
-from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
-from agentplane.sampler.gateway_stack import GatewayStack, assert_history_ready, capture_sampler_failure
-from agentplane.sampler.testing import create_request, turn_completed, wait_for_command
+from agentplane.proto import event_pb2
+from agentplane.sampler.api import sampler_admin_pb2
+from agentplane.sampler.gateway_stack import (
+    GatewayStack,
+    assert_history_ready,
+    capture_sampler_failure,
+    history_entry,
+    turn_completed,
+)
+from agentplane.sampler.testing import create_request, host_idle, host_session
 
 pytest_plugins = ("agentplane.sampler.gateway_stack",)
 
@@ -49,10 +55,10 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
     )
     session_id = request.session_id
     stack = gateway_stack
-    async with capture_sampler_failure(stack.store, session_id):
+    async with capture_sampler_failure(stack, session_id):
         stub, endpoint, dispatcher = stack.sampler, stack.endpoint, stack.dispatcher
         environments, remote, running_runner = stack.environments, stack.remote, stack.runner
-        history, store = stack.history, stack.store
+        history = stack.history
         initial_companion = await asyncio.to_thread(inspect_executor_companion, executor_companion.socket)
         recovery = sampler_admin_pb2.RecoverSessionRequest(
             session_id=session_id, operator_note="Check missing session."
@@ -60,7 +66,6 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         with pytest.raises(grpc.aio.AioRpcError) as bearer_rejected:
             await stub.admin.RecoverSession(recovery, metadata=(("authorization", "Bearer ignored"),), timeout=10)
         assert bearer_rejected.value.code() == grpc.StatusCode.UNAUTHENTICATED
-        assert not await store.events(session_id, 0, limit=1000)
         with pytest.raises(grpc.aio.AioRpcError) as absent_session:
             await stub.admin.RecoverSession(recovery, timeout=10)
         assert absent_session.value.code() == grpc.StatusCode.NOT_FOUND
@@ -105,8 +110,8 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             assert [part["text"] for part in outputs[-1]["output"][-2:]] == [str(len(noise_url)), noise_url[-64:]]
             await exchange.send(*response_stream([Message(answer)], model="test-model").events)
         assert (
-            await turn_completed(stub, session_id, "shell-and-patch", timeout_s=20)
-        ).status == event_pb2.TURN_STATUS_COMPLETED
+            await turn_completed(history, session_id, "shell-and-patch")
+        ).event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
         async with dial(
             environments.runtime_target, channel_credentials=environments.channel_credentials(CENTRAL_SAMPLER_URI)
         ) as gateway_channel:
@@ -129,9 +134,13 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         parsed = ResponsesRequest.model_validate(outage_request.request.body)
         assert parsed.client_metadata.session_id == session_id
         assert any(isinstance(item, InputMessage) and item.text == outage_prompt for item in parsed.input)
-        active = await store.get_session(session_id)
-        assert active.active_turn_id == outage_command_id
-        before = await history.folded(UUID(session_id), active.cursor)
+        assert (await host_session(stub, session_id)).active_turn_id == outage_command_id
+        started = await history_entry(
+            history,
+            session_id,
+            lambda event: event.HasField("turn_started") and event.turn_started.turn_id == outage_command_id,
+        )
+        before = await history.folded(UUID(session_id), started.cursor)
         assert before.attached.active_turn_id == outage_command_id
         prefix = list((await history.reader.read_session_events(session_id, limit=before.committed_cursor)).entries)
         assert prefix[-1].cursor == before.committed_cursor
@@ -149,28 +158,15 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                         [Message("This turn completed while History was unavailable.")], model="test-model"
                     ).events
                 )
-            assert (
-                await turn_completed(stub, session_id, outage_command_id, timeout_s=20)
-            ).status == event_pb2.TURN_STATUS_COMPLETED
+            # The sampler settles the turn with History down.
+            await host_idle(stub, session_id)
 
-            outage_suffix.extend(await store.events(session_id, before.committed_cursor, limit=1000))
-            assert outage_suffix[-1].cursor == (await store.get_session(session_id)).cursor
-
-        outage_suffix: list[event_log_pb2.EventEntry] = []
         await history.restart(while_stopped=finish_with_history_stopped)
         await history.reader.redial()
-        (terminal,) = [
-            entry
-            for entry in outage_suffix
-            if entry.event.HasField("turn_completed") and entry.event.turn_completed.turn_id == outage_command_id
-        ]
+        terminal = await turn_completed(history, session_id, outage_command_id)
+        assert terminal.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
         assert terminal.cursor > before.committed_cursor
-        outage_cursor = outage_suffix[-1].cursor
-        await assert_history_ready(history, session_id, outage_cursor)
-        backfilled = await history.reader.read_session_events(
-            session_id, after_cursor=before.committed_cursor, limit=len(outage_suffix)
-        )
-        assert list(backfilled.entries) == outage_suffix
+        await assert_history_ready(history, session_id, terminal.cursor)
 
         next_command_id = str(uuid4())
         next_prompt = "Complete a fresh input after History recovery."
@@ -186,17 +182,15 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
                     [Message("The fresh input completed after History recovery.")], model="test-model"
                 ).events
             )
-        assert (
-            await turn_completed(stub, session_id, next_command_id, timeout_s=20)
-        ).status == event_pb2.TURN_STATUS_COMPLETED
-        for command_id in (outage_command_id, next_command_id):
-            await wait_for_command(store, session_id, command_id, sampler_pb2.COMMAND_OUTCOME_APPLIED)
-        recovered_snapshot = await store.get_session(session_id)
-        await assert_history_ready(history, session_id, recovered_snapshot.cursor)
+        next_terminal = await turn_completed(history, session_id, next_command_id)
+        assert next_terminal.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
+        host = await host_idle(stub, session_id)
+        assert not host.central_sampler_v1.HasField("blocked"), host
+        await assert_history_ready(history, session_id, next_terminal.cursor)
         final_page = await history.reader.read_session_events(session_id, limit=1000)
         final_history = list(final_page.entries)
-        assert final_history == await store.events(session_id, 0, limit=1000)
-        assert final_history[: len(prefix) + len(outage_suffix)] == [*prefix, *outage_suffix]
+        assert final_history[: len(prefix)] == prefix
+        assert terminal in final_history
         assert [entry.cursor for entry in final_history] == list(
             range(final_history[0].cursor, final_history[0].cursor + len(final_history))
         )
@@ -226,11 +220,8 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             if not shutdown.done():
                 shutdown.cancel()
                 await asyncio.gather(shutdown, return_exceptions=True)
-        session = await store.get_session(session_id)
-        await history.folded(UUID(session_id), session.cursor)
-        original = await store.events(session_id, 0, limit=1000)
         page = await history.reader.read_session_events(session_id, limit=1000)
-        assert list(page.entries) == original
+        assert page.entries[: len(final_history)] == final_history
         setup_events = [entry.event for entry in page.entries]
         assert sum(event.HasField("setup_started") for event in setup_events) == 1
         assert [event.setup_finished.exit_code for event in setup_events if event.HasField("setup_finished")] == [0]

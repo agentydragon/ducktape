@@ -1,50 +1,16 @@
 """Creating Sessions on an exact Environment, driving a Codex-harness turn with the scripted model and reading Session and History state, shared by the scenarios."""
 
 import asyncio
-from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
-import grpc
-
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
-from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.client import EVERY_SUMMARY_FIELD
-from agentplane.proto import event_log_pb2, event_pb2, session_pb2
+from agentplane.proto import event_pb2, session_pb2
 from agentplane.system_tests.driver.central_sampler import CentralStack
 from agentplane.system_tests.driver.tracing import tracer
 
 # gazelle:include_dep @pypi//protobuf
-
-
-async def follow_history_entries(
-    deployed: CentralStack, session_id: str, *, after_cursor: int = 0
-) -> AsyncGenerator[event_log_pb2.EventEntry]:
-    """Yield committed History entries, resuming at the last covered cursor after renewal."""
-    cursor = after_cursor
-    attached = False
-    while True:
-        reconnect = False
-        try:
-            async with aclosing(deployed.history.follow_session(session_id, after_cursor=cursor)) as frames:
-                async for frame in frames:
-                    if frame.HasField("entries"):
-                        for entry in frame.entries.entries:
-                            yield entry
-                        cursor = frame.through_cursor
-                    elif frame.HasField("caught_up"):
-                        cursor = frame.through_cursor
-                    elif frame.HasField("reconnect_required"):
-                        reconnect = True
-                        break
-                    attached = True
-        except ServiceError as error:
-            if error.code != grpc.StatusCode.NOT_FOUND or attached:
-                raise
-            await asyncio.sleep(0.2)
-            continue
-        if not reconnect:
-            return
 
 
 async def wait_for_setup(deployed: CentralStack, session_id: str) -> None:
@@ -85,7 +51,7 @@ async def wait_for_execution_progress(
             "execution.phase": event_pb2.ExecutionProgress.Phase.Name(phase),
         },
     ):
-        async with asyncio.timeout(60), aclosing(follow_history_entries(deployed, session_id)) as entries:
+        async with asyncio.timeout(60), aclosing(deployed.history.follow_session_entries(session_id)) as entries:
             async for entry in entries:
                 event = entry.event
                 if event.HasField("execution_progress"):
@@ -100,7 +66,7 @@ async def wait_for_turn_status(
 ) -> int:
     """Return the terminal event cursor so History checks can wait for this exact turn."""
     with tracer.start_as_current_span("system_test.sampler.turn"):
-        async with asyncio.timeout(timeout_s), aclosing(follow_history_entries(deployed, session_id)) as entries:
+        async with asyncio.timeout(timeout_s), aclosing(deployed.history.follow_session_entries(session_id)) as entries:
             async for entry in entries:
                 event = entry.event
                 if event.HasField("turn_completed") and event.turn_completed.turn_id == turn_id:

@@ -401,15 +401,12 @@ py_library(
     srcs = ["session.py"],
     deps = [
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
-        "//agentplane/grpc:calls",
         "//agentplane/history_service:client",
         "//agentplane/history_service/api:history_service_pb2",
-        "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/driver:central_sampler",
         "//agentplane/system_tests/driver:tracing",
-        "@pypi//grpcio",
         "@pypi//protobuf",
     ],
 )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Collection
+from contextlib import aclosing
 from types import TracebackType
 from typing import Self
 
@@ -11,8 +12,9 @@ import grpc
 from google.protobuf import field_mask_pb2
 from google.protobuf.message import Message
 
-from agentplane.grpc.calls import dial, raise_status
+from agentplane.grpc.calls import ServiceError, dial, raise_status
 from agentplane.history_service.api import history_service_pb2, history_service_pb2_grpc
+from agentplane.proto import event_log_pb2
 
 # Every `SessionSummary` field, for a selected watch whose caller reads the whole summary.
 EVERY_SUMMARY_FIELD: tuple[str, ...] = tuple(
@@ -99,6 +101,29 @@ class HistoryServiceClient:
                     return
         finally:
             call.cancel()
+
+    async def follow_session_entries(
+        self, session_id: str, *, after_cursor: int = 0
+    ) -> AsyncGenerator[event_log_pb2.EventEntry]:
+        """Yield committed raw history entries without end, resuming at the last covered cursor after planned
+        renewal and waiting while History has not recorded the Session yet; the caller bounds the wait."""
+        cursor = after_cursor
+        attached = False
+        while True:
+            try:
+                async with aclosing(self.follow_session(session_id, after_cursor=cursor)) as frames:
+                    async for frame in frames:
+                        attached = True
+                        if frame.HasField("entries"):
+                            for entry in frame.entries.entries:
+                                yield entry
+                            cursor = frame.through_cursor
+                        elif frame.HasField("caught_up"):
+                            cursor = frame.through_cursor
+            except ServiceError as error:
+                if error.code != grpc.StatusCode.NOT_FOUND or attached:
+                    raise
+                await asyncio.sleep(0.2)
 
     async def get_session_summary(self, session_id: str) -> history_service_pb2.SessionSummary:
         response: history_service_pb2.GetSessionSummaryResponse = await self.unary(

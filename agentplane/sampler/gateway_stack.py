@@ -9,14 +9,16 @@ import asyncio
 import json
 import logging
 import traceback
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass
+from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing, asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
 from google.protobuf.json_format import MessageToDict
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentplane.controlplane.environments.testing.environment_service_process import (
     EnvironmentServiceProcess,
@@ -49,10 +51,9 @@ from agentplane.net.peertls.config import (
     SESSIONS_URI,
 )
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
-from agentplane.proto import session_pb2
+from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.sampler import config_pb2 as sampler_config_pb2  # collides with the Dispatcher's config_pb2
 from agentplane.sampler.testing import Endpoint, Request, SamplerTestClient, go_sampler, settings
-from agentplane.sampler.testing_store import Store
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -74,61 +75,6 @@ pytest_plugins = (
     "testing.postgres_fixtures",
 )
 logger = logging.getLogger(__name__)
-
-
-@asynccontextmanager
-async def capture_sampler_failure(store: Store, session_id: str) -> AsyncIterator[None]:
-    directory = undeclared_outputs_dir()
-    try:
-        yield
-    except BaseException:
-        try:
-            async with asyncio.timeout(5):
-                with (directory / "sampler-events.jsonl").open("w") as output:
-                    cursor = 0
-                    while entries := await store.events(session_id, cursor):
-                        for entry in entries:
-                            output.write(json.dumps(MessageToDict(entry, preserving_proto_field_name=True)) + "\n")
-                        cursor = entries[-1].cursor
-                (directory / "sampler-intents.json").write_text(
-                    json.dumps(
-                        [
-                            {
-                                "id": intent.id,
-                                "kind": intent.kind,
-                                "request": None
-                                if intent.request is None
-                                else MessageToDict(intent.request, preserving_proto_field_name=True),
-                                "result": None
-                                if intent.result is None
-                                else MessageToDict(intent.result, preserving_proto_field_name=True),
-                            }
-                            for intent in await store.intents()
-                        ]
-                    )
-                )
-                (directory / "sampler-executor-intents.json").write_text(
-                    json.dumps(
-                        [
-                            {
-                                "id": intent.id,
-                                "request": MessageToDict(intent.request, preserving_proto_field_name=True),
-                                "result": None
-                                if intent.result is None
-                                else MessageToDict(intent.result, preserving_proto_field_name=True),
-                            }
-                            for intent in await store.executor_intents()
-                        ]
-                    )
-                )
-                (directory / "sampler-state.json").write_text(json.dumps(asdict(await store.get_session(session_id))))
-        except Exception:
-            logger.exception("Could not collect sampler failure diagnostics")
-            try:
-                (directory / "sampler-diagnostics-error.txt").write_text(traceback.format_exc())
-            except OSError:
-                logger.exception("Could not retain sampler diagnostics collection error")
-        raise
 
 
 async def assert_history_ready(history: GoHistoryService, session_id: str, through: int) -> None:
@@ -181,7 +127,88 @@ class GatewayStack:
     sampler: SamplerTestClient
     runner: RunningRunner
     remote: EnvironmentControlClient
-    store: Store
+    sampler_database: AsyncEngine
+
+
+async def history_entry(
+    history: GoHistoryService,
+    session_id: str,
+    matches: Callable[[event_pb2.Event], bool],
+    *,
+    after_cursor: int = 0,
+    timeout_s: float = 30,
+) -> event_log_pb2.EventEntry:
+    """The first entry after `after_cursor` that History records for the Session and `matches` accepts."""
+    async with (
+        asyncio.timeout(timeout_s),
+        aclosing(history.reader.follow_session_entries(session_id, after_cursor=after_cursor)) as entries,
+    ):
+        async for entry in entries:
+            if matches(entry.event):
+                return entry
+    raise AssertionError("History's follow ended")
+
+
+async def session_events(history: GoHistoryService, session_id: str) -> list[event_log_pb2.EventEntry]:
+    """Every entry History has committed for the Session, page by page."""
+    events: list[event_log_pb2.EventEntry] = []
+    while page := (
+        await history.reader.read_session_events(
+            session_id, after_cursor=events[-1].cursor if events else 0, limit=1000
+        )
+    ).entries:
+        events.extend(page)
+    return events
+
+
+async def turn_completed(
+    history: GoHistoryService, session_id: str, turn_id: str, *, timeout_s: float = 20
+) -> event_log_pb2.EventEntry:
+    """The turn's completion as History records it."""
+    return await history_entry(
+        history,
+        session_id,
+        lambda event: event.HasField("turn_completed") and event.turn_completed.turn_id == turn_id,
+        timeout_s=timeout_s,
+    )
+
+
+def _json_value(value: object) -> str:
+    return value.hex() if isinstance(value, bytes) else str(value)
+
+
+@asynccontextmanager
+async def capture_sampler_failure(stack: GatewayStack, session_id: str) -> AsyncIterator[None]:
+    """On failure keep the Session's History and every sampler table, read without knowing its columns."""
+    directory = undeclared_outputs_dir()
+    try:
+        yield
+    except BaseException:
+        try:
+            # The sampler's own tables first: History may be what failed.
+            async with asyncio.timeout(10):
+                async with stack.sampler_database.connect() as connection:
+                    tables = await connection.scalars(
+                        text("SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename")
+                    )
+                    with (directory / "sampler-tables.jsonl").open("w") as output:
+                        for table in tables.all():
+                            rows = await connection.execute(text(f'SELECT * FROM "{table}" LIMIT 1000'))
+                            for row in rows.mappings():
+                                output.write(json.dumps({"table": table, **row}, default=_json_value) + "\n")
+                (directory / "history-events.jsonl").write_text(
+                    "".join(
+                        json.dumps(MessageToDict(entry, preserving_proto_field_name=True)) + "\n"
+                        for entry in await session_events(stack.history, session_id)
+                    )
+                )
+        except Exception:
+            logger.exception("Could not collect sampler failure diagnostics")
+            try:
+                (directory / "sampler-diagnostics-error.txt").write_text(traceback.format_exc())
+            except OSError:
+                logger.exception("Could not retain sampler diagnostics collection error")
+        raise
 
 
 def actions_delegation(prefix: str, *methods: str) -> delegation_pb2.ServiceDelegation:
@@ -241,7 +268,6 @@ async def gateway_stack(
                 else None,
             ) as history,
         ):
-            store = Store(engine)
             initial_companion = await asyncio.to_thread(inspect_executor_companion, executor_companion.socket)
             assert not initial_companion.owned
             config = launches.config(
@@ -327,7 +353,7 @@ async def gateway_stack(
                         stub,
                         running_runner,
                         remote,
-                        store,
+                        engine,
                     )
 
 

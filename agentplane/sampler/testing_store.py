@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentplane.proto import event_log_pb2
 from agentplane.sampler.api import sampler_pb2
-from agentplane.sampler.internal.executorintent import executor_intent_pb2
 from agentplane.sampler.internal.intentrecord import intent_record_pb2
 
 
@@ -38,13 +37,6 @@ class IntentSnapshot:
     result: intent_record_pb2.ProviderResult | None
     # The provider body rendered from the recipe; None without a provider request.
     body: dict[str, Any] | None
-
-
-@dataclass(frozen=True)
-class ExecutorIntentSnapshot:
-    id: str
-    request: executor_intent_pb2.Request
-    result: executor_intent_pb2.Result | None
 
 
 @dataclass(frozen=True)
@@ -256,8 +248,7 @@ class Store:
         return await self.intents()
 
     async def intents(self) -> list[IntentSnapshot]:
-        """Sampling and compaction intents with their provider recipes; other kinds are in `executor_intents` and
-        `tool_intents`."""
+        """Sampling and compaction intents with their provider recipes; tool intents are in `tool_intents`."""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
@@ -290,25 +281,6 @@ class Store:
                 else self._restore_request(
                     row.api, row.profile_id, [*row.prefix_ids, *contexts.get(row.context_id, []), *row.suffix_ids]
                 ),
-            )
-            for row in rows
-        ]
-
-    async def executor_intents(self) -> list[ExecutorIntentSnapshot]:
-        async with self.engine.connect() as connection:
-            rows = (
-                await connection.execute(
-                    text(
-                        "SELECT id::text, request_proto, result_proto FROM sampler_intent "
-                        "WHERE effect_kind='executor' ORDER BY id"
-                    )
-                )
-            ).all()
-        return [
-            ExecutorIntentSnapshot(
-                id=row.id,
-                request=executor_intent_pb2.Request.FromString(row.request_proto),
-                result=None if row.result_proto is None else executor_intent_pb2.Result.FromString(row.result_proto),
             )
             for row in rows
         ]
@@ -426,21 +398,6 @@ class Store:
                     raise AssertionError(f"unknown provider_http record {payload=}")
             calls.append(call)
         return calls
-
-
-async def end_lease(store: Store, session_id: str) -> None:
-    """End the Session's ownership lease now instead of waiting for a dead owner's to run out.
-
-    `postgres/lease` tests cover a lease running out on its own.
-    """
-    async with store.engine.begin() as connection:
-        await connection.execute(
-            text(
-                "UPDATE sampler_conversation c SET lease_until=clock_timestamp() "
-                "FROM sampler_session s WHERE s.id=:session_id AND c.id=s.conversation_id"
-            ),
-            {"session_id": session_id},
-        )
 
 
 # The protobuf-generated stubs import google.protobuf directly.
