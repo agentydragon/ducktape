@@ -96,6 +96,11 @@ protoc-gen-tonic = "0.5"
 tonic = "0.14"
 tonic-prost = "0.14"
 
+# Rust API for the Bazel-managed Code Mode V8 release.
+bitflags = "2.13.2"
+paste = "1.0.15"
+temporal_capi = { version = "=0.2.3", features = ["zoneinfo64"] }
+
 [[bin]]
 name = "ducktape_fake"
 path = "main.rs"

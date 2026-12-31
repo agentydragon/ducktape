@@ -1,0 +1,120 @@
+load("@rules_cc//cc:defs.bzl", "cc_import", "cc_library")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+exports_files(["v8.BUILD.bazel"])
+
+genrule(
+    name = "unpack_v8",
+    srcs = ["@code_mode_v8_linux_x86_64_gnu//file"],
+    outs = ["librusty_v8.a"],
+    cmd = "gzip -dc $(location @code_mode_v8_linux_x86_64_gnu//file) > $@",
+)
+
+cc_import(
+    name = "v8_archive",
+    static_library = ":librusty_v8.a",
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "external_quota",
+    srcs = ["external_quota.cc"],
+    copts = ["-std=c++20"],
+    local_defines = [
+        "V8_COMPRESS_POINTERS",
+        "V8_ENABLE_SANDBOX",
+    ],
+    deps = [
+        ":v8_archive",
+        "@code_mode_v8_headers//:headers",
+    ],
+)
+
+rust_library(
+    name = "runtime",
+    srcs = [
+        "isolate.rs",
+        "runtime.rs",
+    ],
+    compile_data = ["bootstrap.js"],
+    crate_root = "runtime.rs",
+    edition = "2024",
+    link_deps = [":external_quota"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    deps = [
+        ":transport",
+        "@code_mode_rusty_v8//:v8",
+        "@crates//:anyhow",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:tokio",
+    ],
+)
+
+rust_test(
+    name = "runtime_test",
+    crate = ":runtime",
+    edition = "2024",
+)
+
+rust_library(
+    name = "transport",
+    srcs = [
+        "callbacks.rs",
+        "transport.rs",
+    ],
+    crate_root = "transport.rs",
+    edition = "2024",
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    deps = [
+        "//agentplane/code_mode:calls_rust_proto",
+        "//agentplane/code_mode:cell_rust_proto",
+        "//agentplane/code_mode:worker_rust_proto",
+        "@crates//:anyhow",
+        "@crates//:hyper-util",
+        "@crates//:tokio",
+        "@crates//:tonic",
+    ],
+)
+
+rust_library(
+    name = "sandbox",
+    srcs = ["sandbox.rs"],
+    edition = "2024",
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    deps = ["@crates//:libc"],
+)
+
+rust_test(
+    name = "sandbox_test",
+    crate = ":sandbox",
+    edition = "2024",
+)
+
+rust_binary(
+    name = "code_mode_worker",
+    srcs = ["main.rs"],
+    edition = "2024",
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    visibility = ["//agentplane/sampler:__subpackages__"],
+    deps = [
+        ":runtime",
+        ":sandbox",
+        ":transport",
+        "@crates//:anyhow",
+        "@crates//:clap",
+        "@crates//:tokio",
+    ],
+)

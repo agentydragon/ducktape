@@ -94,13 +94,15 @@ type workerRPC struct {
 	completed chan struct{}
 	stopOnce  sync.Once
 
-	mu      sync.Mutex
-	started bool
-	active  int
-	outcome *codemodepb.Finished
-	batch   *OutputBatch
-	credit  *outputCredit
-	retry   chan struct{} // a batch flush or flush tick
+	mu         sync.Mutex
+	started    bool
+	active     int
+	idle       chan struct{} // closes when the last accepted callback returns
+	completing bool
+	outcome    *codemodepb.Finished
+	batch      *OutputBatch
+	credit     *outputCredit
+	retry      chan struct{} // a batch flush or flush tick
 }
 
 func serveWorker(host *Host, conn net.Conn) *workerRPC {
@@ -114,7 +116,7 @@ func serveWorker(host *Host, conn net.Conn) *workerRPC {
 	}
 	max := int(host.limits.GetMaxWorkerMessageBytes())
 	options := append(requestvalidation.ServerOptions(),
-		grpc.MaxRecvMsgSize(max), grpc.MaxSendMsgSize(max),
+		grpc.MaxRecvMsgSize(max), grpc.MaxSendMsgSize(max), grpc.WaitForHandlers(true),
 		grpc.MaxConcurrentStreams(uint32(host.limits.GetMaxWorkerPendingRequests())+1),
 	)
 	r.server = grpc.NewServer(options...)
@@ -166,15 +168,21 @@ func (r *workerRPC) begin() (func(), error) {
 	switch {
 	case r.ctx.Err() != nil || r.host.ctx.Err() != nil:
 		return nil, status.Error(codes.Canceled, "worker is stopping")
-	case !r.started || r.outcome != nil:
+	case !r.started || r.completing || r.outcome != nil:
 		return nil, status.Error(codes.FailedPrecondition, "worker is not running")
 	case r.active >= int(r.host.limits.GetMaxWorkerPendingRequests()):
 		return nil, status.Error(codes.ResourceExhausted, "worker callback limit exceeded")
+	}
+	if r.active == 0 {
+		r.idle = make(chan struct{})
 	}
 	r.active++
 	return func() {
 		r.mu.Lock()
 		r.active--
+		if r.active == 0 {
+			close(r.idle)
+		}
 		r.mu.Unlock()
 	}, nil
 }
@@ -302,14 +310,43 @@ func (r *workerRPC) YieldOutput(ctx context.Context, _ *codemodepb.YieldOutputRe
 	return &codemodepb.YieldOutputResponse{}, nil
 }
 
-func (r *workerRPC) Complete(_ context.Context, request *codemodepb.CompleteRequest) (*codemodepb.CompleteResponse, error) {
+func (r *workerRPC) Complete(ctx context.Context, request *codemodepb.CompleteRequest) (*codemodepb.CompleteResponse, error) {
+	r.mu.Lock()
+	if r.ctx.Err() != nil || r.host.ctx.Err() != nil {
+		r.mu.Unlock()
+		return nil, status.Error(codes.Canceled, "worker is stopping")
+	}
+	if !r.started || r.completing || r.outcome != nil {
+		r.mu.Unlock()
+		return nil, status.Error(codes.FailedPrecondition, "worker must complete once")
+	}
+	r.completing = true
+	idle := r.idle
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		r.completing = false
+		r.mu.Unlock()
+	}()
+
+	// The worker has discarded unawaited promises. A canceled RPC can
+	// still be unwinding its handler when Complete arrives on another stream.
+	if idle != nil {
+		select {
+		case <-idle:
+		case <-ctx.Done():
+			return nil, status.FromContextError(ctx.Err()).Err()
+		case <-r.host.Done():
+			return nil, status.Error(codes.Canceled, "worker is stopping")
+		case <-r.ctx.Done():
+			return nil, status.Error(codes.Unavailable, "worker callbacks stopped")
+		}
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.ctx.Err() != nil || r.host.ctx.Err() != nil {
 		return nil, status.Error(codes.Canceled, "worker is stopping")
-	}
-	if !r.started || r.active != 0 || r.outcome != nil {
-		return nil, status.Error(codes.FailedPrecondition, "worker must finish its callbacks before completing once")
 	}
 	if err := r.flushLocked(); err != nil {
 		if errors.Is(err, codestore.ErrOutputBackpressure) {

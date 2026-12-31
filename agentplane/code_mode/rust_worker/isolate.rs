@@ -1,0 +1,432 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+
+use serde::Deserialize;
+use tokio::sync::{mpsc, oneshot};
+use transport::Callback;
+
+const BOOTSTRAP: &str = include_str!("bootstrap.js");
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum Operation {
+    Tool {
+        namespace: Option<String>,
+        name: String,
+        arguments_json: String,
+    },
+    Notify {
+        text: String,
+    },
+    Output {
+        media_type: String,
+        data: String,
+    },
+    Yield,
+    Load {
+        key: String,
+    },
+    Store {
+        key: String,
+        value_json: String,
+    },
+    Timer {
+        millis: u64,
+    },
+}
+
+pub enum Request {
+    Callback(Callback),
+    Timer(u64),
+}
+
+impl From<Operation> for Request {
+    fn from(op: Operation) -> Self {
+        Self::Callback(match op {
+            Operation::Tool {
+                namespace,
+                name,
+                arguments_json,
+            } => Callback::Tool {
+                namespace,
+                name,
+                arguments_json: arguments_json.into_bytes(),
+            },
+            Operation::Notify { text } => Callback::Notify(text),
+            Operation::Output { media_type, data } => Callback::Output {
+                media_type,
+                data: data.into_bytes(),
+            },
+            Operation::Yield => Callback::Yield,
+            Operation::Load { key } => Callback::Load(key),
+            Operation::Store { key, value_json } => Callback::Store {
+                key,
+                value_json: value_json.into_bytes(),
+            },
+            Operation::Timer { millis } => return Self::Timer(millis),
+        })
+    }
+}
+
+pub enum ToIsolate {
+    Result {
+        id: u64,
+        answer: Result<Option<Vec<u8>>, String>,
+    },
+    Stop,
+}
+
+pub enum FromIsolate {
+    Request { id: u64, request: Request },
+    Abandon(u64),
+}
+
+struct Pending {
+    resolver: v8::Global<v8::PromiseResolver>,
+    required: bool,
+}
+
+struct State {
+    outbound: mpsc::UnboundedSender<FromIsolate>,
+    pending: HashMap<u64, Pending>,
+    required_failure: Option<String>,
+    max_pending: usize,
+    next: u64,
+    exited: bool,
+}
+
+fn throw(scope: &mut v8::PinScope<'_, '_>, message: &str) {
+    if let Some(message) = v8::String::new(scope, message) {
+        let exception = v8::Exception::error(scope, message);
+        scope.throw_exception(exception);
+    }
+}
+
+fn dispatch(
+    scope: &mut v8::PinScope<'_, '_>,
+    args: v8::FunctionCallbackArguments<'_>,
+    mut ret: v8::ReturnValue<'_, v8::Value>,
+) {
+    let Ok(encoded) = v8::Local::<v8::String>::try_from(args.get(0)) else {
+        throw(scope, "invalid Code Mode operation");
+        return;
+    };
+    let Ok(op) = serde_json::from_str::<Operation>(&encoded.to_rust_string_lossy(scope)) else {
+        throw(scope, "invalid Code Mode operation data");
+        return;
+    };
+    let required = matches!(
+        op,
+        Operation::Output { .. } | Operation::Yield | Operation::Notify { .. }
+    );
+    let Some(resolver) = v8::PromiseResolver::new(scope) else {
+        return;
+    };
+    let global = v8::Global::new(scope, resolver);
+    let result = {
+        let mut state = scope
+            .get_slot::<RefCell<State>>()
+            .expect("Code Mode isolate state")
+            .borrow_mut();
+        if state.pending.len() >= state.max_pending {
+            None
+        } else {
+            state.next += 1;
+            let id = state.next;
+            state.pending.insert(
+                id,
+                Pending {
+                    resolver: global,
+                    required,
+                },
+            );
+            Some((
+                id,
+                state
+                    .outbound
+                    .send(FromIsolate::Request {
+                        id,
+                        request: op.into(),
+                    })
+                    .is_ok(),
+            ))
+        }
+    };
+    let Some((id, true)) = result else {
+        throw(
+            scope,
+            "too many Code Mode operations or host is unavailable",
+        );
+        return;
+    };
+    let value = v8::BigInt::new_from_u64(scope, id);
+    let result =
+        v8::Array::new_with_elements(scope, &[value.into(), resolver.get_promise(scope).into()]);
+    ret.set(result.into());
+}
+
+fn abandon(
+    scope: &mut v8::PinScope<'_, '_>,
+    args: v8::FunctionCallbackArguments<'_>,
+    _: v8::ReturnValue<'_, v8::Value>,
+) {
+    let Ok(id) = v8::Local::<v8::BigInt>::try_from(args.get(0)) else {
+        return;
+    };
+    let (id, _) = id.u64_value();
+    let mut state = scope
+        .get_slot::<RefCell<State>>()
+        .expect("Code Mode isolate state")
+        .borrow_mut();
+    if state.pending.remove(&id).is_some() {
+        let _ = state.outbound.send(FromIsolate::Abandon(id));
+    }
+}
+
+fn exit(
+    scope: &mut v8::PinScope<'_, '_>,
+    _: v8::FunctionCallbackArguments<'_>,
+    _: v8::ReturnValue<'_, v8::Value>,
+) {
+    scope
+        .get_slot::<RefCell<State>>()
+        .expect("Code Mode isolate state")
+        .borrow_mut()
+        .exited = true;
+    scope.terminate_execution();
+}
+
+fn settle(
+    scope: &mut v8::PinScope<'_, '_>,
+    id: u64,
+    result: Result<Option<Vec<u8>>, String>,
+) -> anyhow::Result<()> {
+    let pending = scope
+        .get_slot::<RefCell<State>>()
+        .expect("Code Mode isolate state")
+        .borrow_mut()
+        .pending
+        .remove(&id);
+    let Some(Pending { resolver, required }) = pending else {
+        return Ok(());
+    };
+    if let Err(error) = &result
+        && required
+    {
+        scope
+            .get_slot::<RefCell<State>>()
+            .expect("Code Mode isolate state")
+            .borrow_mut()
+            .required_failure
+            .get_or_insert_with(|| error.clone());
+    }
+    if scope.is_execution_terminating() {
+        return Ok(());
+    }
+    let resolver = v8::Local::new(scope, resolver);
+    match result {
+        Ok(Some(bytes)) => {
+            let value = std::str::from_utf8(&bytes)?;
+            let value = v8::String::new(scope, value)
+                .ok_or_else(|| anyhow::anyhow!("cannot allocate callback result"))?;
+            let value = v8::json::parse(scope, value)
+                .ok_or_else(|| anyhow::anyhow!("invalid callback JSON"))?;
+            resolver.resolve(scope, value);
+        }
+        Ok(None) => {
+            let undefined = v8::undefined(scope);
+            resolver.resolve(scope, undefined.into());
+        }
+        Err(error) => {
+            let error = v8::String::new(scope, &error)
+                .ok_or_else(|| anyhow::anyhow!("cannot allocate callback error"))?;
+            let error = v8::Exception::error(scope, error);
+            resolver.reject(scope, error);
+        }
+    }
+    Ok(())
+}
+
+pub struct Input {
+    pub source: String,
+    pub tools_json: Vec<u8>,
+    pub heap_bytes: usize,
+    pub external_bytes: usize,
+    pub max_pending: usize,
+}
+
+unsafe extern "C" {
+    fn agentplane_v8_external_quota(limit: usize) -> *mut v8::Allocator;
+}
+
+struct HeapBudget {
+    limit: usize,
+    exhausted: AtomicBool,
+    isolate: Option<v8::IsolateHandle>,
+}
+
+unsafe extern "C" fn terminate_near_heap_limit(
+    data: *mut std::ffi::c_void,
+    current: usize,
+    _: usize,
+) -> usize {
+    // SAFETY: run() owns the HeapBudget until after the isolate is disposed.
+    let budget = unsafe { &*data.cast::<HeapBudget>() };
+    budget.exhausted.store(true, Ordering::Relaxed);
+    if let Some(isolate) = &budget.isolate {
+        isolate.terminate_execution();
+    }
+    // Finishing the termination may allocate. V8 must never grow the heap
+    // beyond the configured ceiling; if trapped there it can exit the process.
+    budget.limit.max(current)
+}
+
+pub fn run(
+    input: Input,
+    started: oneshot::Sender<v8::IsolateHandle>,
+    outbound: mpsc::UnboundedSender<FromIsolate>,
+    inbound: Receiver<ToIsolate>,
+) -> anyhow::Result<()> {
+    super::initialize();
+    // SAFETY: the shim uses the native allocator from the pinned V8 archive
+    // and hands ownership of the quota wrapper to the isolate.
+    let allocator = unsafe {
+        v8::UniquePtr::from_raw(agentplane_v8_external_quota(input.external_bytes)).unwrap()
+    };
+    let mut heap_budget = Box::new(HeapBudget {
+        limit: input.heap_bytes,
+        exhausted: AtomicBool::new(false),
+        isolate: None,
+    });
+    let mut isolate = v8::Isolate::new(
+        v8::CreateParams::default()
+            .heap_limits(0, input.heap_bytes - input.heap_bytes / 8)
+            .array_buffer_allocator(allocator),
+    );
+    heap_budget.isolate = Some(isolate.thread_safe_handle());
+    isolate.add_near_heap_limit_callback(
+        terminate_near_heap_limit,
+        std::ptr::from_mut(heap_budget.as_mut()).cast(),
+    );
+    isolate.set_microtasks_policy(v8::MicrotasksPolicy::Explicit);
+    isolate.set_slot(RefCell::new(State {
+        outbound,
+        pending: HashMap::new(),
+        required_failure: None,
+        max_pending: input.max_pending,
+        next: 0,
+        exited: false,
+    }));
+    started
+        .send(isolate.thread_safe_handle())
+        .map_err(|_| anyhow::anyhow!("worker stopping"))?;
+
+    let scope = std::pin::pin!(v8::HandleScope::new(&mut isolate));
+    let scope = &mut scope.init();
+    let context = v8::Context::new(scope, Default::default());
+    let scope = &mut v8::ContextScope::new(scope, context);
+    v8::tc_scope!(let scope, scope);
+    let global = context.global(scope);
+    let dispatch_fn = v8::Function::new(scope, dispatch)
+        .ok_or_else(|| anyhow::anyhow!("cannot install dispatch"))?;
+    let abandon_fn = v8::Function::new(scope, abandon)
+        .ok_or_else(|| anyhow::anyhow!("cannot install timer cancellation"))?;
+    let exit_fn =
+        v8::Function::new(scope, exit).ok_or_else(|| anyhow::anyhow!("cannot install exit"))?;
+    let catalog = v8::String::new(scope, std::str::from_utf8(&input.tools_json)?)
+        .ok_or_else(|| anyhow::anyhow!("cannot allocate tool catalog"))?;
+    for (name, value) in [
+        ("__ap_dispatch", dispatch_fn.into()),
+        ("__ap_abandon", abandon_fn.into()),
+        ("__ap_exit", exit_fn.into()),
+        ("__ap_tools", catalog.into()),
+    ] {
+        let key = v8::String::new(scope, name).expect("constant name fits");
+        anyhow::ensure!(
+            global.set(scope, key.into(), value) == Some(true),
+            "cannot install Code Mode helpers"
+        );
+    }
+    let helpers = v8::String::new(scope, BOOTSTRAP)
+        .ok_or_else(|| anyhow::anyhow!("cannot allocate Code Mode helpers"))?;
+    if v8::Script::compile(scope, helpers, None)
+        .and_then(|script| script.run(scope))
+        .is_none()
+    {
+        anyhow::bail!("cannot initialize Code Mode helpers");
+    }
+
+    let source = v8::String::new(scope, &input.source)
+        .ok_or_else(|| anyhow::anyhow!("cannot allocate cell source"))?;
+    let name = v8::String::new(scope, "cell").expect("constant name fits");
+    let origin = v8::ScriptOrigin::new(
+        scope,
+        name.into(),
+        0,
+        0,
+        false,
+        0,
+        None,
+        false,
+        false,
+        true,
+        None,
+    );
+    let mut source = v8::script_compiler::Source::new(source, Some(&origin));
+    let module = v8::script_compiler::compile_module(scope, &mut source)
+        .ok_or_else(|| anyhow::anyhow!("cannot compile JavaScript module"))?;
+    let bound =
+        module.instantiate_module(scope, |_context, _specifier, _attributes, _referrer| None);
+    anyhow::ensure!(
+        bound == Some(true),
+        "JavaScript modules cannot import dependencies"
+    );
+    let evaluation = module.evaluate(scope);
+    let evaluation = evaluation.and_then(|v| v8::Local::<v8::Promise>::try_from(v).ok());
+
+    loop {
+        scope.perform_microtask_checkpoint();
+        let (exited, required_count, required_failure) = {
+            let state = scope
+                .get_slot::<RefCell<State>>()
+                .expect("Code Mode isolate state")
+                .borrow();
+            (
+                state.exited,
+                state.pending.values().filter(|p| p.required).count(),
+                state.required_failure.clone(),
+            )
+        };
+        if heap_budget.exhausted.load(Ordering::Relaxed) {
+            anyhow::bail!("JavaScript memory limit exceeded");
+        }
+        if let Some(error) = required_failure {
+            anyhow::bail!("{error}");
+        }
+        if exited {
+            if required_count == 0 {
+                return Ok(());
+            }
+        } else if scope.is_execution_terminating() {
+            anyhow::bail!("JavaScript execution terminated");
+        } else {
+            let Some(promise) = evaluation else {
+                anyhow::bail!("JavaScript module evaluation failed");
+            };
+            match promise.state() {
+                v8::PromiseState::Fulfilled if required_count == 0 => return Ok(()),
+                v8::PromiseState::Rejected if required_count == 0 => {
+                    let reason = promise.result(scope).to_rust_string_lossy(scope);
+                    anyhow::bail!("{reason}");
+                }
+                _ => {}
+            }
+        }
+        match inbound.recv()? {
+            ToIsolate::Result { id, answer } => settle(scope, id, answer)?,
+            ToIsolate::Stop => anyhow::bail!("JavaScript execution terminated"),
+        }
+    }
+}
