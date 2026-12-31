@@ -559,7 +559,7 @@ func TestBindingChangesReachEveryOpenStream(t *testing.T) {
 }
 
 func TestListPolicySetNamesReturnsOneSortedCallerVisibleSnapshot(t *testing.T) {
-	api, _ := fixture(t, testIdentity("alice"), binding("one", "alice", "base"), policySet("zeta"), policySet("base"), policySet("alpha"))
+	api, _ := fixture(t, testIdentity("alice"), policySet("zeta"), policySet("base"), policySet("alpha"), binding("one", "alice", "base"))
 
 	response, err := api["app"].ListPolicySetNames(testContext(t), &policypb.ListPolicySetNamesRequest{})
 	if err != nil {

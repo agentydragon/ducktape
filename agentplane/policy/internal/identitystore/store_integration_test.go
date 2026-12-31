@@ -137,9 +137,13 @@ func TestClaimsNeedAnIdentityAndAKnownOwnerKind(t *testing.T) {
 func TestBindingWritesProjectExpiry(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
+	set := httpSet("test-set")
+	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error { return tx.Insert(set) }); err != nil {
+		t.Fatal(err)
+	}
 	binding := &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
 		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
-		PolicySetRefs: []*resourcepb.SetReference{{Uid: secondUID}},
+		PolicySetRefs: []*resourcepb.SetReference{{Uid: set.UID.String()}},
 		ExpiresAt:     timestamppb.New(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)),
 	}}
 	record := PolicyRecord{Kind: Binding, Name: "test-binding", UID: uuid.New(), Proto: &recordspb.PolicySet{}}

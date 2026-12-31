@@ -359,9 +359,9 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 	missing := namespace.policySet(t, "test-missing-set", exactActions(testGroup, testAction))
 	viewed := namespace.identities.CreateIdentityAndWait(t, "test-viewed")
 	binding := namespace.binding(t, "test-binding", viewed, "test-set", "test-refused-set", "test-missing-set")
-	// Delete a set after the binding pinned it.
-	namespace.identities.DeletePolicySetRecord(t, missing)
 	index := namespace.watch(t)
+	// The binding stream can run ahead of the set stream: simulate a set this index has yet to see.
+	index.Rules.DeletePolicySet(missing.GetIdentity().GetName())
 	// Preserve the real UID and binding pin, but simulate an older watch record
 	// that would now be refused by PolicyService on write.
 	refused.Spec.Grants = []*resourcepb.Grant{refusedSchema()}

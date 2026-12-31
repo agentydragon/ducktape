@@ -141,9 +141,10 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 	f.seed(f.policyBinding(f.policy, "test-b", workload, "test-auto", "test-missing"))
 	f.seed(f.policyBinding(f.policy, "test-a", workload, "test-other-reader"))
 	f.seed(f.policyBinding(f.policy, "test-someone-else", f.identity("test-other"), "test-auto"))
-	// Delete a set after admission pinned it.
-	f.identities.DeletePolicySetRecord(t, f.set("test-missing"))
 	f.start()
+	f.eventually("the first sync", f.available)
+	// The binding stream can run ahead of the set stream: simulate a set this index has yet to see.
+	f.index.Rules.DeletePolicySet("test-missing")
 
 	auto, other := f.set("test-auto"), f.set("test-other-reader")
 	var a, b *policypb.PolicyBinding

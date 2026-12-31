@@ -6,8 +6,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
-	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -52,22 +50,6 @@ func (f *Fixture) DeleteDatabasePolicySet(t *testing.T, set *policypb.PolicySet)
 	t.Helper()
 	if _, err := f.policyManager(t).DeletePolicySet(t.Context(), &policypb.DeletePolicySetRequest{
 		RecordUid: set.GetIdentity().GetUid(),
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// DeletePolicySetRecord deletes a PolicySet even while bindings grant it, which DeletePolicySet refuses: the state
-// that rows written before that refusal can hold, for tests of readers facing a binding whose set is gone.
-func (f *Fixture) DeletePolicySetRecord(t *testing.T, set *policypb.PolicySet) {
-	t.Helper()
-	uid := uuid.MustParse(set.GetIdentity().GetUid())
-	if err := f.records.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
-		record, err := tx.PolicyByUID(identitystore.Set, uid)
-		if err != nil {
-			return err
-		}
-		return tx.Delete(record)
 	}); err != nil {
 		t.Fatal(err)
 	}

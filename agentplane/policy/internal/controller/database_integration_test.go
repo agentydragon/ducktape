@@ -32,7 +32,7 @@ func TestStaleBindingCannotExpire(t *testing.T) {
 	now := time.Now()
 	binding := &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
 		ExpiresAt: timestamppb.New(now.Add(-time.Minute)), Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
-		PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}},
+		PolicySetRefs: []*resourcepb.SetReference{{Uid: insertSet(t, store)}},
 	}}
 	insertPolicy(t, store, identitystore.Binding, "renewed", binding)
 	oldGeneration, err := store.Policy(ctx, identitystore.Binding, "renewed")
@@ -63,10 +63,11 @@ func TestCatalogExpiryWithdrawsDueBindingsAndWakesForTheNext(t *testing.T) {
 	defer store.Close()
 	// PolicyService keeps times at PostgreSQL's microsecond precision.
 	now := time.Now().Truncate(time.Microsecond)
+	set := insertSet(t, store)
 	binding := func(expires *timestamppb.Timestamp) *recordspb.PolicyBinding {
 		return &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
 			ExpiresAt: expires, Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
-			PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: set}},
 		}}
 	}
 	insertPolicy(t, store, identitystore.Binding, "due", binding(timestamppb.New(now.Add(-time.Second))))
@@ -103,12 +104,21 @@ func TestCatalogExpiryWithdrawsDueBindingsAndWakesForTheNext(t *testing.T) {
 
 // insertPolicy seeds the controller's input records, including conditions that production
 // controllers may have already written.
-func insertPolicy(t *testing.T, store *identitystore.Store, kind identitystore.PolicyKind, name string, stored proto.Message) {
+func insertPolicy(t *testing.T, store *identitystore.Store, kind identitystore.PolicyKind, name string, stored proto.Message) uuid.UUID {
 	t.Helper()
 	record := identitystore.PolicyRecord{Kind: kind, Name: name, UID: uuid.New(), Proto: stored}
 	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error { return tx.Insert(&record) }); err != nil {
 		t.Fatal(err)
 	}
+	return record.UID
+}
+
+// insertSet stores a PolicySet for test bindings to name, and returns its UID.
+func insertSet(t *testing.T, store *identitystore.Store) string {
+	t.Helper()
+	return insertPolicy(t, store, identitystore.Set, "test-set", &recordspb.PolicySet{Generation: 1, Spec: &resourcepb.PolicySetSpec{
+		Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"test.example.org"}}}}},
+	}}).String()
 }
 
 func updateStoredPolicy(t *testing.T, store *identitystore.Store, kind identitystore.PolicyKind, name string, stored proto.Message) {

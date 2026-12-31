@@ -3108,11 +3108,12 @@ Implement and test the reviewed choice. [Name resolution review](service_and_sto
 approved 2026-12-31 (row 2 of the binary-protobuf storage review). [Migration 49](../policy/migrations/00049_policy_tables.sql)
 adds `policy_set`, `egress_credential`, `policy_binding` and `policy_binding_{set,condition}`; every write fills them
 beside `policy_object`. Migrations 51 and 53 rebuild them from `policy_object`,
-[52](../policy/migrations/00052_policy_table_keys.sql) adds its unique names and Identity key, and reads use the
-tables. Each remaining step is its own release:
+[52](../policy/migrations/00052_policy_table_keys.sql) adds its unique names and Identity key,
+[54](../policy/migrations/00054_policy_binding_set_key.sql) its PolicySet key, and reads use the tables. Each
+remaining step is its own release:
 
-1. `policy_binding_set.set_uid` references `policy_set`. PolicyService then cannot hold a binding whose set is gone, so
-   its handling of one goes; reader tests that delete a granted set's record make the gap with watch skew instead.
+1. PolicyService can no longer hold a binding whose PolicySet is gone, so `EgressBindingDiagnostics.missing_sets` is
+   always empty. The frontend's `policy/state.ts` stops reading it, then the field is reserved.
 2. Writers stop writing `policy_object`. Migrations 50, 51 and 53 read it, so first squash them into a baseline past the
    [compatibility cut](../README.md#compatibility); `objectRecord`, `objectPolicies` and the `PolicyObjects` query go.
 3. Data PR the operator merges: drop `policy_object`.

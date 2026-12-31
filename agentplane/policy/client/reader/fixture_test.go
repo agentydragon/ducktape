@@ -28,12 +28,13 @@ var testCondition = Condition{Type: "EnvironmentReady", Rules: "test rules", Rea
 
 func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
 
-// faults can break or hold the PolicySet stream without interrupting the binding and Identity streams.
+// faults can break, hold or delay the PolicySet stream without interrupting the binding and Identity streams.
 type faults struct {
 	policypb.PolicyServiceClient
 
 	mu      sync.Mutex
 	held    chan struct{}
+	delayed chan struct{}
 	failing bool
 	sever   context.CancelFunc
 	// reports counts the condition RPCs for each binding.
@@ -58,7 +59,32 @@ func (f *faults) WatchPolicySets(ctx context.Context, request *policypb.WatchPol
 	f.mu.Lock()
 	f.sever = stop
 	f.mu.Unlock()
-	return f.PolicyServiceClient.WatchPolicySets(ctx, request, options...)
+	stream, err := f.PolicyServiceClient.WatchPolicySets(ctx, request, options...)
+	if err != nil {
+		return nil, err
+	}
+	return &delayedSets{ServerStreamingClient: stream, faults: f}, nil
+}
+
+// delayedSets holds each PolicySet frame while the stream is delayed, so the binding stream runs ahead of it.
+type delayedSets struct {
+	grpc.ServerStreamingClient[policypb.WatchPolicySetsResponse]
+	faults *faults
+}
+
+func (s *delayedSets) Recv() (*policypb.WatchPolicySetsResponse, error) {
+	frame, err := s.ServerStreamingClient.Recv()
+	s.faults.mu.Lock()
+	gate := s.faults.delayed
+	s.faults.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-s.Context().Done():
+			return nil, s.Context().Err()
+		case <-gate:
+		}
+	}
+	return frame, err
 }
 
 func (f *faults) ReportPolicyBindingCondition(ctx context.Context, request *policypb.ReportPolicyBindingConditionRequest, options ...grpc.CallOption) (*policypb.ReportPolicyBindingConditionResponse, error) {
@@ -77,6 +103,20 @@ func (f *faults) holdSets() (release func()) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.held = nil
+		close(gate)
+	}
+}
+
+// delaySets holds the PolicySet frames that arrive until release, as though that stream lagged the others.
+func (f *faults) delaySets() (release func()) {
+	gate := make(chan struct{})
+	f.mu.Lock()
+	f.delayed = gate
+	f.mu.Unlock()
+	return func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.delayed = nil
 		close(gate)
 	}
 }
