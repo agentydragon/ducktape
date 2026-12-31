@@ -1,0 +1,93 @@
+"""Exercise the SSO Workspace's Identity write boundary against a real API server."""
+
+import asyncio
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest_bazel
+import yaml
+from cdk8s import App, Chart
+from kubernetes_asyncio import client as k8s_client
+from more_itertools import one
+from python.runfiles import Runfiles
+
+from agentplane.testing.kubernetes_apiserver import dry_run_admitted, kubernetes_apiserver, wait_until_refused
+from cluster.cdk8s.authentik.sso_providers import add_identity_admission
+
+NAMESPACE = "test-sso-identities"
+NAME = "test-declared-identity"
+GROUP = "agentplane.m.allegedly.works"
+VERSION = "v1alpha1"
+RESOURCE = "identities"
+EXTERNAL_NAME = "crossplane.io/external-name"
+WORKSPACE_USERNAME = "system:serviceaccount:test-sso-system:test-workspace"
+
+
+def identity(name: str, external_name: str | None = None) -> dict[str, Any]:
+    metadata: dict[str, Any] = {"name": name, "namespace": NAMESPACE}
+    if external_name is not None:
+        metadata["annotations"] = {EXTERNAL_NAME: external_name}
+    return {
+        "apiVersion": f"{GROUP}/{VERSION}",
+        "kind": "Identity",
+        "metadata": metadata,
+        "spec": {"forProvider": {"description": "test identity"}},
+    }
+
+
+async def test_sso_workspace_identity_admission() -> None:
+    chart = Chart(App(), "test-sso-identity-access")
+    add_identity_admission(chart, namespace=NAMESPACE, name=NAME, workspace_username=WORKSPACE_USERNAME)
+    documents = chart.to_json()
+    policy = one(resource for resource in documents if resource["kind"] == "ValidatingAdmissionPolicy")
+    binding = one(resource for resource in documents if resource["kind"] == "ValidatingAdmissionPolicyBinding")
+    crd_path = Path(str(Runfiles.CreateOrRaise().Rlocation(os.environ["IDENTITY_CRD"])))
+    crd = yaml.safe_load(await asyncio.to_thread(crd_path.read_text))
+
+    async with kubernetes_apiserver() as server:
+        # The SSO Workspace can start before the Agentplane provider installs its CRD.
+        await server.install_admission_policy(policy, binding, namespaces=[NAMESPACE])
+        await server.install_crds(crd)
+        async with server.impersonating(WORKSPACE_USERNAME) as api:
+            workspace = k8s_client.CustomObjectsApi(api)
+
+            async def create_admitted(name: str, external_name: str | None = None) -> bool:
+                return await dry_run_admitted(
+                    workspace.create_namespaced_custom_object(
+                        GROUP, VERSION, NAMESPACE, RESOURCE, identity(name, external_name), dry_run="All"
+                    )
+                )
+
+            async def apply(name: str, external_name: str | None = None, *, dry_run: bool = True) -> object:
+                # The generated CustomObjectsApi method selects JSON Patch by default.
+                query = [("fieldManager", "test-workspace")]
+                if dry_run:
+                    query.append(("dryRun", "All"))
+                return await api.call_api(
+                    f"/apis/{GROUP}/{VERSION}/namespaces/{NAMESPACE}/{RESOURCE}/{name}",
+                    "PATCH",
+                    query_params=query,
+                    header_params={"Accept": "application/json", "Content-Type": "application/apply-patch+yaml"},
+                    body=identity(name, external_name),
+                    auth_settings=["BearerToken"],
+                )
+
+            await wait_until_refused(lambda: create_admitted("test-unrelated-identity"))
+            assert not await create_admitted(NAME, "test-other-external-name")
+            assert not await dry_run_admitted(apply("test-unrelated-identity"))
+            assert not await dry_run_admitted(apply(NAME, "test-other-external-name"))
+            await apply(NAME, dry_run=False)
+            assert await dry_run_admitted(apply(NAME, NAME))
+            assert not await dry_run_admitted(apply(NAME, "test-other-external-name"))
+
+        other_actor = k8s_client.CustomObjectsApi(server.api)
+        assert await dry_run_admitted(
+            other_actor.create_namespaced_custom_object(
+                GROUP, VERSION, NAMESPACE, RESOURCE, identity("test-unrelated-identity"), dry_run="All"
+            )
+        )
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()

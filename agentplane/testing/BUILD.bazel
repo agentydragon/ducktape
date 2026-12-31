@@ -70,6 +70,7 @@ py_library(
         "//agentplane/controlplane/environments/testing/environmentcluster:__pkg__",
         "//agentplane/x/native_contracts:__pkg__",
         "//cluster/cdk8s:__pkg__",
+        "//cluster/cdk8s/authentik:__pkg__",
     ],
     deps = [
         ":retry",
