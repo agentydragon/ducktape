@@ -247,18 +247,23 @@ policy, credential and bindings together.
 definition holds only a source reference (a Secret key or a Kubernetes ServiceAccount) and exact
 presentation targets; no secret value is part of an API message or database row. The egress proxy
 reads them through `WatchEgressCredentials` over its SVID connection. Get requires a policy manager's
-SVID or an [Action](#actions) run as an Identity; the mutating methods require a policy manager's SVID. Creation is idempotent per caller and key, and a keyed lookup uses
-the authenticated caller, so a retried create never adopts a same-named foreign record. Update
+SVID or an [Action](#actions) run as an Identity; the mutating methods require a policy manager's SVID
+or an Action delegation with a PolicyService admin grant. Creation is idempotent per service and key,
+so a retried create never adopts a same-named foreign record. Update
 and deletion require the exact record UID.
 
 ## Actions
 
 Methods with an `action` annotation form the `policy` Action group. On them, the actors that
 `service_delegation` names may send a [delegation envelope](../docs/delegated_authorization.md) for a
-live Identity; staging names the Action Service. Such a caller runs every read without a reader role, since policy records hold no secret
-values (operator, 2026-12-30). Every write it attempts is `PERMISSION_DENIED`: records change only
-under the Action Service's own profile, as a listed writer or policy manager. Keyed reads
-(`create_idempotency_key`) stay with the service that created the record.
+live Identity; staging names the Action Service. Such a caller runs ordinary reads without a
+reader role, since policy records hold no secret values (operator, 2026-12-30).
+For writes, PolicyService accepts a listed writer or policy manager, or an Action Service SVID
+delegating with Action provenance for an Identity that holds a live PolicyService admin grant.
+PolicyService checks the grant against its own database. Delegation gives no access to the
+service-only claim, watch, or workload credential methods. A delegated Action cannot attach an OIDC
+login to a new Identity. Keyed reads (`create_idempotency_key`) require the same caller proof as
+writes and use the same service receipt namespace for both forms of Action Service execution.
 
 ## Workload credentials
 

@@ -40,7 +40,7 @@ func (s *Service) GetEgressCredential(ctx context.Context, req *policypb.GetEgre
 	if req.GetCreateIdempotencyKey() == "" {
 		record, err = s.policies.Policy(ctx, identitystore.Credential, name)
 	} else {
-		key, keyErr := policyCreateKey(ctx, req.GetCreateIdempotencyKey())
+		key, keyErr := s.policyCreateKey(ctx, req.GetCreateIdempotencyKey())
 		if keyErr != nil {
 			return nil, keyErr
 		}
@@ -57,7 +57,7 @@ func (s *Service) GetEgressCredential(ctx context.Context, req *policypb.GetEgre
 }
 
 func (s *Service) CreateEgressCredential(ctx context.Context, req *policypb.CreateEgressCredentialRequest) (*policypb.CreateEgressCredentialResponse, error) {
-	if err := requireServiceWriter(ctx); err != nil {
+	if err := s.requirePolicyWriter(ctx); err != nil {
 		return nil, err
 	}
 	if err := checkedEgressCredential(req.GetName(), req.GetSpec()); err != nil {
@@ -76,7 +76,7 @@ func (s *Service) CreateEgressCredential(ctx context.Context, req *policypb.Crea
 }
 
 func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.UpdateEgressCredentialRequest) (*policypb.UpdateEgressCredentialResponse, error) {
-	if err := requireServiceWriter(ctx); err != nil {
+	if err := s.requirePolicyWriter(ctx); err != nil {
 		return nil, err
 	}
 	name, err := s.recordName(ctx, identitystore.Credential, req.GetName(), req.GetRecordUid())
@@ -103,7 +103,7 @@ func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.Upda
 }
 
 func (s *Service) DeleteEgressCredential(ctx context.Context, req *policypb.DeleteEgressCredentialRequest) (*policypb.DeleteEgressCredentialResponse, error) {
-	if err := requireServiceWriter(ctx); err != nil {
+	if err := s.requirePolicyWriter(ctx); err != nil {
 		return nil, err
 	}
 	name, err := s.recordName(ctx, identitystore.Credential, req.GetName(), req.GetRecordUid())
