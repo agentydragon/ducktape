@@ -220,8 +220,8 @@ func storedSpec(data []byte) (*sessionpb.SessionSpec, error) {
 	return spec, nil
 }
 
-func (o *Session) MatchRequest(placement placement.SessionPlacement, identity *identitypb.Identity, spec *sessionpb.SessionSpec, setupScript *string) error {
-	if spec == nil || !SameIdentity(o.ExecutionIdentity, identity) || o.Placement != placement || !ptr.Equal(o.SetupScript, setupScript) {
+func (o *Session) MatchRequest(placement placement.SessionPlacement, identityUID string, spec *sessionpb.SessionSpec, setupScript *string) error {
+	if spec == nil || identityUID == "" || o.ExecutionIdentity.GetUid() != identityUID || o.Placement != placement || !ptr.Equal(o.SetupScript, setupScript) {
 		return ErrSessionConflict
 	}
 	original := o.Spec
@@ -280,7 +280,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentUID strin
 			if err := existing.AuthorizeCreateRetry(caller); err != nil {
 				return err
 			}
-			if err := existing.MatchRequest(sessionPlacement, execution.Identity, spec, setupScript); err != nil {
+			if err := existing.MatchRequest(sessionPlacement, execution.Identity.GetUid(), spec, setupScript); err != nil {
 				return err
 			}
 			result = existing

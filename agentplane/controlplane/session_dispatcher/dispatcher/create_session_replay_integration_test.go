@@ -90,6 +90,64 @@ func TestCreateSessionWritesUIDOnlyPlacements(t *testing.T) {
 	}
 }
 
+func TestCreateSessionReplaysAcrossIdentityForms(t *testing.T) {
+	ctx := admitted(t)
+	service, queue, environment, identity := createSessionIdentityFixture(t)
+	for _, direction := range []string{"legacy to UID", "UID to legacy"} {
+		t.Run(direction, func(t *testing.T) {
+			id := uuid.NewString()
+			legacy := nativeCreateRequest(id, environment.UID, proto.CloneOf(identity))
+			legacy.Identity.Name = "ignored-request-name"
+			flat := proto.CloneOf(legacy)
+			flat.Identity = nil
+			flat.IdentityUid = proto.String(identity.GetUid())
+			first, retry := legacy, flat
+			if direction == "UID to legacy" {
+				first, retry = flat, legacy
+			}
+			opened, err := service.CreateSession(ctx, first)
+			if err != nil || opened.GetSession().GetSessionId() != id {
+				t.Fatalf("create = %v, %v", opened, err)
+			}
+			version := checkStoredPlacement(t, queue, id, environment.UID, first.Spec, nil)
+			replayed, err := service.CreateSession(ctx, retry)
+			if err != nil || !proto.Equal(replayed, opened) {
+				t.Fatalf("retry = %v, %v; want the original receipt %v", replayed, err, opened)
+			}
+			if got := checkStoredPlacement(t, queue, id, environment.UID, first.Spec, nil); got != version {
+				t.Fatalf("retry changed Session version from %d to %d", version, got)
+			}
+		})
+	}
+}
+
+func TestCreateSessionRejectsAmbiguousOrInvalidIdentity(t *testing.T) {
+	ctx := admitted(t)
+	service, _, environment, identity := createSessionIdentityFixture(t)
+	for name, setIdentity := range map[string]func(*dispatcherpb.CreateSessionRequest){
+		"neither":            func(req *dispatcherpb.CreateSessionRequest) { req.Identity = nil },
+		"legacy without UID": func(req *dispatcherpb.CreateSessionRequest) { req.Identity.Uid = "" },
+		"both with the same UID": func(req *dispatcherpb.CreateSessionRequest) {
+			req.IdentityUid = proto.String(identity.GetUid())
+		},
+		"both with an empty UID field": func(req *dispatcherpb.CreateSessionRequest) {
+			req.IdentityUid = proto.String("")
+		},
+		"not a UUID": func(req *dispatcherpb.CreateSessionRequest) {
+			req.Identity = nil
+			req.IdentityUid = proto.String("not-an-identity-uid")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := nativeCreateRequest(uuid.NewString(), environment.UID, proto.CloneOf(identity))
+			setIdentity(req)
+			if _, err := service.CreateSession(ctx, req); status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("CreateSession = %v; want INVALID_ARGUMENT", err)
+			}
+		})
+	}
+}
+
 func TestCreateSessionReplaysReceiptAfterHandoff(t *testing.T) {
 	ctx := admitted(t)
 	queue := testStore(t, 3)
