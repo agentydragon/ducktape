@@ -49,6 +49,7 @@ def _settings(**overrides: object) -> config_pb2.Settings:
         actions_target="actions:8080",
         docs_url="http://docs:8080",
         docs_timeout=Duration(seconds=10),
+        tool_list_timeout=Duration(seconds=3),
         policy_service=_policy_service(MCP_EDGE_URI),
         operator_oidc=operator_config_pb2.OperatorOidc(
             issuer="https://operator.invalid", audience="test-edge", jwks_uri="https://operator.invalid/jwks"

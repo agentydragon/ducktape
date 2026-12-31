@@ -16,6 +16,7 @@ import (
 // durationBase is a complete settings file but for the duration settings each case supplies.
 const durationBase = databasePool + `actions_target: actions:8080
 docs_url: http://docs:8080
+tool_list_timeout: 3s
 ` + rpcListener + `operator_oidc:
   issuer: https://operator.example
   audience: edge

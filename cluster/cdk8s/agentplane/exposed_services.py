@@ -14,6 +14,7 @@ from enum import Enum, auto
 
 from cdk8s import ApiObjectMetadata
 from constructs import Construct
+from google.protobuf.duration_pb2 import Duration
 from more_itertools import one
 
 from agentplane.action_service import config_pb2
@@ -280,6 +281,9 @@ def configure_tools(scope: Construct, env: Environment) -> tuple[peertls_config_
             service=service.service,
             target=service.endpoint.service.authority,
             server_uri=service.endpoint.server_uri,
+            refresh_interval=Duration(seconds=30),
+            refresh_timeout=Duration(seconds=5),
+            request_timeout=Duration(seconds=30),
         )
         for service in services
     )

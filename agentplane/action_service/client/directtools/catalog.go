@@ -44,7 +44,11 @@ func Open(ctx context.Context, settings []*peertlsconfig.ToolPeer, pin func(stri
 			return nil, err
 		}
 		h.conns = append(h.conns, conn)
-		peers = append(peers, rpctool.Peer{Group: target.GetGroup(), Service: protoreflect.FullName(target.GetService()), Conn: conn})
+		peers = append(peers, rpctool.Peer{
+			Group: target.GetGroup(), Service: protoreflect.FullName(target.GetService()), Conn: conn,
+			RefreshInterval: target.GetRefreshInterval().AsDuration(), RefreshTimeout: target.GetRefreshTimeout().AsDuration(),
+			RequestTimeout: target.GetRequestTimeout().AsDuration(),
+		})
 	}
 	catalog, err := rpctool.NewCatalog(peers)
 	if err != nil {

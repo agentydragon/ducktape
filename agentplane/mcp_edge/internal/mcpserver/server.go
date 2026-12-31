@@ -41,6 +41,8 @@ type Options struct {
 	ToolContext func(context.Context) (context.Context, error)
 	DocsURL     string
 	DocsTimeout time.Duration
+	// ToolListTimeout bounds tools/list's wait for the Action Service's group list.
+	ToolListTimeout time.Duration
 	// MaxWaitSeconds bounds wait.wait_seconds.
 	MaxWaitSeconds float64
 	// DirectWaitSeconds is how long a direct tool call waits for its Action to finish before answering with the

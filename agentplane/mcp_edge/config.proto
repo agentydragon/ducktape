@@ -54,6 +54,11 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];
+  // How long tools/list waits for the Action Service's group list. Past it, the list leaves out direct Action tools.
+  google.protobuf.Duration tool_list_timeout = 26 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   // Each fetch of a Client ID Metadata Document. Absent means 10s.
   google.protobuf.Duration client_metadata_timeout = 23 [(buf.validate.field).duration.gt = {}];
   // Each upstream OIDC request (discovery, token exchange, refresh or signing keys). Absent means 10s.

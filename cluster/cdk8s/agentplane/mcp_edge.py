@@ -121,6 +121,7 @@ class McpEdge(Construct):
             actions_target=actions.service(env.namespace).authority,
             docs_url=f"http://{docs.http_service(env.namespace).authority}",
             docs_timeout=Duration(seconds=10),
+            tool_list_timeout=Duration(seconds=3),
             watch_write_timeout=Duration(seconds=5),
             client_metadata_timeout=Duration(seconds=10),
             upstream_timeout=Duration(seconds=10),

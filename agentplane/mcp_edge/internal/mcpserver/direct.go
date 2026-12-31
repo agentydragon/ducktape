@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -104,7 +103,7 @@ func (t *tools) registerReflected(server *mcp.Server, options Options) error {
 				}
 			case *mcp.ListToolsRequest:
 				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, 3*time.Second)
+				ctx, cancel = context.WithTimeout(ctx, options.ToolListTimeout)
 				defer cancel()
 			default:
 				return next(ctx, method, req)

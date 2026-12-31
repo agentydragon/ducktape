@@ -6,6 +6,7 @@ package agentplane.net.peertls;
 
 import "agentplane/net/peertls/service_id.proto";
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 
 // Verifies a backend SVID, optionally authenticating with the caller's service SVID.
 message ClientTLS {
@@ -39,6 +40,21 @@ message ToolPeer {
   reserved caller_profile_id;
   // The group's title, which prefixes each tool's title as it does for the group's Actions.
   string title = 6 [(buf.validate.field).required = true];
+  // How often the host reads the service's reflection again, picking up new or changed methods.
+  google.protobuf.Duration refresh_interval = 7 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Deadline for one reflection read. A read that fails withdraws the service's tools until the next one succeeds.
+  google.protobuf.Duration refresh_timeout = 8 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Deadline for one tool call to the service.
+  google.protobuf.Duration request_timeout = 9 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
 }
 
 // A service's `policy_service` block: PolicyService over mutual TLS with the service's SVID.

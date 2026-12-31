@@ -47,6 +47,7 @@ const (
 	settingsWithoutPolicyService = databasePool + `actions_target: actions:8080
 docs_url: http://docs:8080
 docs_timeout: 10s
+tool_list_timeout: 3s
 ` + rpcListener + `operator_oidc:
   issuer: https://operator.example
   audience: edge
@@ -115,6 +116,7 @@ func TestOperatorServicesAreExactServiceSVIDs(t *testing.T) {
 	baseSettings := databasePool + `actions_target: actions:8080
 docs_url: http://docs:8080
 docs_timeout: 10s
+tool_list_timeout: 3s
 operator_oidc:
   issuer: https://operator.example
   audience: edge
