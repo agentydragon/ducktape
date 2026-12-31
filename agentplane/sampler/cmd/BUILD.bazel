@@ -21,6 +21,7 @@ go_library(
         "//agentplane/canonicaluuid",
         "//agentplane/grpc/environmentroute",
         "//agentplane/grpc/graceful",
+        "//agentplane/grpc/requestvalidation",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/history_service/api:session_ingress_go_proto",
         "//agentplane/identity/auth/listener",

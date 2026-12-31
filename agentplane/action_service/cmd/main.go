@@ -45,6 +45,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -722,10 +723,10 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return []any{"synced", facts.Synced, "draining", facts.Draining, "failing", facts.Failing}
 		},
 	})
-	grpcOptions := []grpc.ServerOption{
+	grpcOptions := append([]grpc.ServerOption{
 		grpctracing.ServerOption(),
 		grpc.ChainUnaryInterceptor(admission.UnaryInterceptor), grpc.ChainStreamInterceptor(admission.StreamInterceptor),
-	}
+	}, requestvalidation.ServerOptions()...)
 	transport, err := authlistener.ServerCredentialsWithServices(c.settings.GetRpc(), peertls.ActionsURI)
 	if err != nil {
 		return fmt.Errorf("Action Service RPC TLS: %w", err)

@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
@@ -109,7 +110,7 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	newGRPCServer := func(gate *admission.Gate, options ...grpc.ServerOption) *grpc.Server {
 		options = append(options, grpctracing.ServerOption(),
 			grpc.ChainUnaryInterceptor(gate.UnaryInterceptor), grpc.ChainStreamInterceptor(gate.StreamInterceptor))
-		return grpc.NewServer(options...)
+		return grpc.NewServer(append(options, requestvalidation.ServerOptions()...)...)
 	}
 	// A replica whose Identity view has not listed refuses every caller as UNAVAILABLE, so it is not ready.
 	health := probes.New(db, hub, probes.Dependency{Name: "identity view", Ready: identities.ready})

@@ -40,6 +40,7 @@ go_library(
         "//agentplane/controlplane/environments/runtimeproxy/forwarding",
         "//agentplane/env/api:environment_runtime_go_proto",
         "//agentplane/grpc/graceful",
+        "//agentplane/grpc/requestvalidation",
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",

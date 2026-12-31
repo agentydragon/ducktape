@@ -28,6 +28,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/migrations"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -187,7 +188,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	if err != nil {
 		return err
 	}
-	serverOptions = append(serverOptions, grpc.Creds(security))
+	serverOptions = append(append(serverOptions, grpc.Creds(security)), requestvalidation.ServerOptions()...)
 	grpcServer := grpc.NewServer(serverOptions...)
 	dispatcherProvider := rpc.NewProvider(options)
 	healthpb.RegisterHealthServer(grpcServer, health)

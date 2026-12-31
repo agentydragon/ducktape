@@ -16,6 +16,7 @@ go_library(
         "//agentplane/action_service/api:linkage_service_go_proto",
         "//agentplane/action_service/client/directtools",
         "//agentplane/grpc/graceful",
+        "//agentplane/grpc/requestvalidation",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",
         "//agentplane/identity/operator",

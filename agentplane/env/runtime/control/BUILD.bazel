@@ -13,6 +13,7 @@ go_library(
         "//agentplane/env/api:environment_runtime_go_proto",
         "//agentplane/env/api:executor_go_proto",
         "//agentplane/grpc/environmentroute",
+        "//agentplane/grpc/requestvalidation",
         "//agentplane/grpc/rpcerror",
         "//agentplane/grpc/streaming",
         "//agentplane/harness_host:harness_host_go_proto",

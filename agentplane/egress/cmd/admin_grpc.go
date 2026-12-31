@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/rules"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -74,7 +75,7 @@ func newAdminServer(
 		return nil, err
 	}
 	serverOptions := append(methods.ServerOptions(0), grpc.Creds(transportCredentials), grpctracing.ServerOption(), grpc.ChainUnaryInterceptor(actionstatus.Mark))
-	server := grpc.NewServer(serverOptions...)
+	server := grpc.NewServer(append(serverOptions, requestvalidation.ServerOptions()...)...)
 	// Readiness is live policy and acknowledged admission writes; liveness is the process answering.
 	healthpb.RegisterHealthServer(server, probes.NewReadiness(admin.Readiness(options.Index, options.HistoryHealth)))
 	egressrulespb.RegisterEgressRulesServiceServer(server, rules.NewService(index))

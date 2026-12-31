@@ -26,6 +26,7 @@ go_library(
         "//agentplane/grpc/actionstatus",
         "//agentplane/grpc/discovery",
         "//agentplane/grpc/graceful",
+        "//agentplane/grpc/requestvalidation",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",
         "//agentplane/net/peertls",

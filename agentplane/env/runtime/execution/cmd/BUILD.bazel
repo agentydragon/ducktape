@@ -18,6 +18,7 @@ go_binary(
         "//agentplane/env/runtime/execution/settings",
         "//agentplane/env/runtime/execution/typedbackend",
         "//agentplane/env/runtime/supervision",
+        "//agentplane/grpc/requestvalidation",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//health",
         "@org_golang_google_grpc//health/grpc_health_v1",

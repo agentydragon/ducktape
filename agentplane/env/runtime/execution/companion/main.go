@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control"
 	controlpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control/controlpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/google/uuid"
@@ -136,7 +137,7 @@ func serve(ctx context.Context, config Config, supervisor *supervision.Superviso
 		fenceRequests: make(chan struct{}, 1),
 	}
 	go state.fenceLoop(lifetime, cancel, supervisor)
-	controlServer := grpc.NewServer(grpc.MaxRecvMsgSize(1 << 20))
+	controlServer := grpc.NewServer(append([]grpc.ServerOption{grpc.MaxRecvMsgSize(1 << 20)}, requestvalidation.ServerOptions()...)...)
 	controlpb.RegisterCompanionControlServiceServer(controlServer, &companionControl{
 		lifetime: lifetime, cancel: cancel, state: state, config: config, supervisor: supervisor,
 		executor: executor, healthAddress: healthListener.Addr().String(),

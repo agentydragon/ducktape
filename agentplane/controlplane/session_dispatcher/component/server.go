@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/routeaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 
@@ -266,6 +267,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	admit := make(chan struct{})
 	serverOptions := append(methods.ServerOptions(0), startupOptions(admit)...)
 	serverOptions = append(serverOptions, api.WatchOption(), grpc.ChainUnaryInterceptor(actionstatus.Mark))
+	serverOptions = append(serverOptions, requestvalidation.ServerOptions()...)
 	if rpcCredentials != nil {
 		serverOptions = append(serverOptions, grpc.Creds(rpcCredentials))
 	}

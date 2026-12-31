@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
@@ -91,7 +92,7 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 	}
 	methods[discovery.Method] = reflectionRule
 	opts := append(methods.ServerOptions(timeout), grpctracing.ServerOption(), grpc.Creds(security))
-	server := grpc.NewServer(append(opts, grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
+	server := grpc.NewServer(append(append(opts, grpc.ChainUnaryInterceptor(actionstatus.Mark)), requestvalidation.ServerOptions()...)...)
 	changes, err := wakeups.Listen(ctx, url, store.ChangesChannel)
 	if err != nil {
 		return fmt.Errorf("Threads PostgreSQL listener unavailable: %w", err)
