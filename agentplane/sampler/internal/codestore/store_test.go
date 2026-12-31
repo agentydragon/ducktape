@@ -1,7 +1,9 @@
 package codestore
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"os"
 	"testing"
@@ -27,18 +29,19 @@ func seedSession(t *testing.T, db *sql.DB, session string, cells ...string) {
 		INSERT INTO sampler_conversation(id,api) VALUES (gen_random_uuid(),'responses') RETURNING id
 	) INSERT INTO sampler_session(id,conversation_id,service_spiffe_id,configuration,model,effort,source_id)
 	SELECT $1,id,'spiffe://agentplane/fixture-sessions','','fixture-model','medium','fixture-source' FROM c`, session)
-	postgres.Exec(t, db, `INSERT INTO code_mode_catalog(session_id,revision,tools)
-		VALUES ($1,'fixture-revision','[]')`, session)
+	sum := sha256.Sum256([]byte("[]"))
+	digest := hex.EncodeToString(sum[:])
+	postgres.Exec(t, db, `INSERT INTO code_mode_catalog(digest,tools) VALUES ($1,'[]') ON CONFLICT DO NOTHING`, digest)
 	for _, cell := range cells {
 		start, err := proto.Marshal(&codemodepb.CellStart{
-			Source: `text("fixture")`, CatalogRevision: "fixture-revision",
+			Source: `text("fixture")`, CatalogDigest: digest,
 			Limits: &codemodepb.CellLimits{UnreadOutputBytes: 4, StoreValueBytes: 24, StoreSessionKeys: 1, StoreSessionBytes: 32},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		postgres.Exec(t, db, `INSERT INTO code_mode_cell(session_id,cell_id,catalog_revision,start_proto)
-			VALUES ($1,$2,'fixture-revision',$3)`, session, cell, start)
+		postgres.Exec(t, db, `INSERT INTO code_mode_cell(session_id,cell_id,catalog_digest,start_proto)
+			VALUES ($1,$2,$3,$4)`, session, cell, digest, start)
 	}
 }
 

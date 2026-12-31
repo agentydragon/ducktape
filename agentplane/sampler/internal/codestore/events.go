@@ -93,6 +93,8 @@ func (s *Store) Finish(ctx context.Context, cell *Cell, finished *codemodepb.Fin
 		if err := q.InsertCodeModeEvent(ctx, row); err != nil {
 			return err
 		}
+		// The cell row cannot be finished while still holding a lease;
+		// PostgreSQL checks that constraint at each statement.
 		if err := cellLeases.Release(ctx, tx, cell.lease); err != nil {
 			return err
 		}
