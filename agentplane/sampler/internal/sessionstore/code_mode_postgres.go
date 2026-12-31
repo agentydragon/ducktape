@@ -43,8 +43,8 @@ func (s *Store) withCodeModeSession(ctx context.Context, op string, owner Owner,
 // ScheduleCodeModeCell persists the inputs under a caller-supplied handle.
 // Retry the same start if the commit outcome is unknown. A different start
 // cannot replace a previously created cell.
-func (s *Store) ScheduleCodeModeCell(ctx context.Context, owner Owner, id string, start *codemodepb.CellStart, catalog json.RawMessage) error {
-	if id == "" || start == nil || !json.Valid(catalog) {
+func (s *Store) ScheduleCodeModeCell(ctx context.Context, owner Owner, id, originIntentID string, start *codemodepb.CellStart, catalog json.RawMessage) error {
+	if id == "" || originIntentID == "" || start == nil || !json.Valid(catalog) {
 		return protocol.ErrInvalid
 	}
 	copy := proto.CloneOf(start)
@@ -57,10 +57,18 @@ func (s *Store) ScheduleCodeModeCell(ctx context.Context, owner Owner, id string
 	if err != nil {
 		return err
 	}
-	return s.withCodeModeSession(ctx, "sampler.code_mode_start", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
-		row, err := q.ReadCodeModeCell(ctx, session, id)
+	return s.transaction(ctx, "sampler.code_mode_start", func(ctx context.Context, tx *sql.Tx) error {
+		if err := fenceOwner(ctx, tx, owner); err != nil {
+			return err
+		}
+		session, err := sessionForConversation(ctx, tx, owner.ConversationID)
+		if err != nil {
+			return err
+		}
+		q := sqlcdb.New(tx)
+		row, err := q.ReadCodeModeCell(ctx, session.ID, id)
 		if err == nil {
-			if row.Collected || row.Expired {
+			if row.Collected || row.Expired || row.OriginIntentID != originIntentID {
 				return errCodeModeCellConflict
 			}
 			var existing codemodepb.CellStart
@@ -74,6 +82,13 @@ func (s *Store) ScheduleCodeModeCell(ctx context.Context, owner Owner, id string
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		origin, err := intentFor(ctx, tx, originIntentID)
+		if err != nil {
+			return err
+		}
+		if origin.Kind != IntentCell || origin.ConversationID != owner.ConversationID {
+			return protocol.ErrPrecondition
 		}
 		// If a concurrent collector removed the catalog after the insert
 		// observed a duplicate, insert it again before referencing it.
@@ -89,7 +104,7 @@ func (s *Store) ScheduleCodeModeCell(ctx context.Context, owner Owner, id string
 			break
 		}
 		rows, err := q.InsertCodeModeStart(ctx, sqlcdb.InsertCodeModeStartParams{
-			SessionID: session, CellID: id, CatalogDigest: copy.CatalogDigest, StartProto: payload,
+			SessionID: session.ID, CellID: id, OriginIntentID: originIntentID, CatalogDigest: copy.CatalogDigest, StartProto: payload,
 		})
 		if err != nil {
 			return err
@@ -431,9 +446,7 @@ func (s *Store) FinishCodeModeToolCall(ctx context.Context, owner Owner, settled
 // the worker in one owner-fenced transaction. Retrying the same event cannot
 // enqueue it twice, including after a Session owner changes.
 func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cellID string, seq int64, maxResultBytes uint64) error {
-	originID, pool := strings.CutPrefix(cellID, "pg:")
-	id, err := uuid.Parse(originID)
-	if !pool || err != nil || id == uuid.Nil || originID != id.String() || seq <= 0 || maxResultBytes == 0 {
+	if cellID == "" || seq <= 0 || maxResultBytes == 0 {
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.code_mode_notify", func(ctx context.Context, tx *sql.Tx) error {
@@ -477,7 +490,7 @@ func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cel
 			if err := checkInterrupt(ctx, tx, owner); err != nil {
 				return err
 			}
-			origin, err := intentFor(ctx, tx, originID)
+			origin, err := intentFor(ctx, tx, call.OriginIntentID)
 			if err != nil {
 				return err
 			}
