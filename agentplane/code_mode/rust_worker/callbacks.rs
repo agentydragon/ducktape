@@ -15,7 +15,7 @@ pub enum Callback {
     },
     Notify(String),
     Output {
-        media_type: String,
+        kind: i32,
         data: Vec<u8>,
     },
     Yield,
@@ -44,10 +44,10 @@ pub async fn send(mut client: Client, callback: Callback) -> anyhow::Result<Opti
             .await
         }
         Callback::Notify(text) => call(&mut client, call::Request::Notify(Notify { text })).await,
-        Callback::Output { media_type, data } => {
+        Callback::Output { kind, data } => {
             client
                 .output(OutputRequest {
-                    output: Some(Output { media_type, data }),
+                    output: Some(Output { kind, data }),
                 })
                 .await?;
             Ok(None)

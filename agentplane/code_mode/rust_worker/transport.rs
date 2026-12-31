@@ -3,6 +3,7 @@ use std::io;
 use std::os::unix::net::UnixStream as InheritedStream;
 use std::task::{Context, Poll};
 
+pub use cell_proto::agentplane::code_mode::output::Kind as OutputKind;
 use hyper_util::rt::TokioIo;
 use tokio::net::UnixStream;
 use tonic::codegen::{Service, http::Uri};

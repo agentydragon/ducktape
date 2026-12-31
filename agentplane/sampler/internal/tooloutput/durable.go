@@ -1,8 +1,10 @@
 package tooloutput
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -56,76 +58,62 @@ func RenderDurableCellOutput(events []*codemodepb.CellEvent, cellHandle string, 
 }
 
 func durableOutput(output *codemodepb.Output) []protocol.ContentPart {
-	data := output.GetData()
-	kind := output.GetMediaType()
-	if kind == "text/plain" {
-		return []protocol.ContentPart{{Type: "input_text", Text: string(data)}}
-	}
-	var media durableMediaInput
+	data, kind := output.GetData(), output.GetKind()
 	var family string
 	switch kind {
-	case "application/vnd.agentplane.image+json", "application/vnd.agentplane.generated-image+json":
+	case codemodepb.Output_KIND_TEXT:
+		return []protocol.ContentPart{{Type: "input_text", Text: string(data)}}
+	case codemodepb.Output_KIND_IMAGE, codemodepb.Output_KIND_GENERATED_IMAGE:
 		family = "image"
-	case "application/vnd.agentplane.audio+json":
+	case codemodepb.Output_KIND_AUDIO:
 		family = "audio"
 	default:
+		slog.Warn("omitting unsupported Code Mode output", "kind", kind.String())
 		return []protocol.ContentPart{{Type: "input_text", Text: "[Unsupported Code Mode output omitted.]"}}
 	}
-	if part, ok := media.part(data, family); ok {
-		items := []protocol.ContentPart{part}
-		if kind == "application/vnd.agentplane.generated-image+json" && media.OutputHint != "" {
-			items = append(items, protocol.ContentPart{Type: "input_text", Text: media.OutputHint})
+	var media durableMediaInput
+	if err := json.Unmarshal(data, &media); err == nil {
+		if part, ok := media.part(family); ok {
+			items := []protocol.ContentPart{part}
+			if kind == codemodepb.Output_KIND_GENERATED_IMAGE && media.OutputHint != "" {
+				items = append(items, protocol.ContentPart{Type: "input_text", Text: media.OutputHint})
+			}
+			return items
 		}
-		return items
 	}
+	// Malformed retained events must not stall the conversation or expose their contents in logs.
+	slog.Warn("omitting invalid Code Mode media output", "kind", kind.String(), "bytes", len(data))
 	return []protocol.ContentPart{{Type: "input_text", Text: "[Invalid Code Mode " + family + " output omitted.]"}}
 }
 
-// The JS output helpers accept URLs, provider objects, or individual MCP
-// media blocks. Normalize them into the same content parts as legacy cells.
+// The worker normalizes its supported JS inputs before queuing an output event.
 type durableMediaInput struct {
-	ImageURL   string `json:"image_url"`
-	AudioURL   string `json:"audio_url"`
-	Data       string `json:"data"`
-	MimeType   string `json:"mimeType"`
+	URL        string `json:"url"`
 	Detail     string `json:"detail"`
 	OutputHint string `json:"output_hint"`
-	Meta       struct {
-		ImageDetail string `json:"codex/imageDetail"`
-	} `json:"_meta"`
 }
 
-func (m *durableMediaInput) part(data []byte, family string) (protocol.ContentPart, bool) {
-	var url string
-	if err := json.Unmarshal(data, &url); err != nil {
-		if err := json.Unmarshal(data, m); err != nil {
-			return protocol.ContentPart{}, false
-		}
-		if family == "image" {
-			url = m.ImageURL
-		} else {
-			url = m.AudioURL
-		}
-		if url == "" && strings.HasPrefix(m.MimeType, family+"/") && m.Data != "" {
-			url = "data:" + m.MimeType + ";base64," + m.Data
-		}
+func (m durableMediaInput) part(family string) (protocol.ContentPart, bool) {
+	head, body, ok := strings.Cut(m.URL, ",")
+	prefix := "data:" + family + "/"
+	if !ok || body == "" || !strings.HasPrefix(head, prefix) || !strings.HasSuffix(head, ";base64") ||
+		len(head) <= len(prefix)+len(";base64") || strings.ContainsAny(head, " \r\n\t") || strings.ContainsAny(body, " \r\n\t") {
+		return protocol.ContentPart{}, false
 	}
-	head, body, ok := strings.Cut(url, ",")
-	if !ok || body == "" || !strings.HasPrefix(head, "data:"+family+"/") || !strings.HasSuffix(head, ";base64") ||
-		strings.ContainsAny(head, " \r\n\t") {
+	encoding := base64.RawStdEncoding
+	if strings.ContainsRune(body, '=') {
+		encoding = base64.StdEncoding
+	}
+	if _, err := encoding.DecodeString(body); err != nil {
 		return protocol.ContentPart{}, false
 	}
 	kind := "input_" + family
-	fields := map[string]string{"type": kind, family + "_url": url}
+	fields := map[string]string{"type": kind, family + "_url": m.URL}
 	if family == "image" {
-		detail := m.Detail
-		if detail == "" {
-			detail = m.Meta.ImageDetail
-		}
-		switch detail {
+		switch m.Detail {
 		case "":
 		case "auto", "low", "high", "original":
-			fields["detail"] = detail
+			fields["detail"] = m.Detail
 		default:
 			return protocol.ContentPart{}, false
 		}

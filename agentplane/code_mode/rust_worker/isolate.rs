@@ -5,7 +5,7 @@ use std::sync::mpsc::Receiver;
 
 use serde::Deserialize;
 use tokio::sync::{mpsc, oneshot};
-use transport::Callback;
+use transport::{Callback, OutputKind};
 
 const BOOTSTRAP: &str = include_str!("bootstrap.js");
 
@@ -21,7 +21,7 @@ enum Operation {
         text: String,
     },
     Output {
-        media_type: String,
+        kind: i32,
         data: String,
     },
     Yield,
@@ -55,8 +55,8 @@ impl From<Operation> for Request {
                 arguments_json: arguments_json.into_bytes(),
             },
             Operation::Notify { text } => Callback::Notify(text),
-            Operation::Output { media_type, data } => Callback::Output {
-                media_type,
+            Operation::Output { kind, data } => Callback::Output {
+                kind,
                 data: data.into_bytes(),
             },
             Operation::Yield => Callback::Yield,
@@ -340,7 +340,17 @@ pub fn run(
         v8::Function::new(scope, exit).ok_or_else(|| anyhow::anyhow!("cannot install exit"))?;
     let catalog = v8::String::new(scope, std::str::from_utf8(&input.tools_json)?)
         .ok_or_else(|| anyhow::anyhow!("cannot allocate tool catalog"))?;
+    // The bootstrap uses the Protobuf enum values without declaring a second enum.
+    let output_kinds = serde_json::json!({
+        "text": OutputKind::Text as i32,
+        "image": OutputKind::Image as i32,
+        "audio": OutputKind::Audio as i32,
+        "generatedImage": OutputKind::GeneratedImage as i32,
+    });
+    let output_kinds = v8::String::new(scope, &output_kinds.to_string())
+        .ok_or_else(|| anyhow::anyhow!("cannot allocate Code Mode output kinds"))?;
     for (name, value) in [
+        ("__ap_output_kinds", output_kinds.into()),
         ("__ap_dispatch", dispatch_fn.into()),
         ("__ap_abandon", abandon_fn.into()),
         ("__ap_exit", exit_fn.into()),
