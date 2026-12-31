@@ -21,13 +21,10 @@ pkg_tar(
 oci_image(
     name = "image",
     # The V8 worker dynamically links glibc and libstdc++.
-    base = "@debian_trixie_slim_linux_amd64",
+    base = "@distroless_cc_debian12_linux_amd64",
     entrypoint = ["/usr/local/bin/code_mode_supervisor"],
     labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [
-        ":executable_layer",
-        "//third_party/debian_slim:cacerts",
-    ],
+    tars = [":executable_layer"],
     user = "1000:1000",
     visibility = ["//visibility:public"],
 )
