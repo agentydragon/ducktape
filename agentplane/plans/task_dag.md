@@ -873,6 +873,8 @@ flowchart LR
     SESSION_LAUNCH_FRICTION[Alongside: fewer clicks on reused environments]
     ENVIRONMENT_BULK_DELETE[Unscheduled: delete selected Environments]
     SERVICE_CALLER_METHOD_MAP[Candidate: one map of callers to RPCs]
+    SERVICE_OPERATORS_REMOVAL_DESIGN[Unscheduled: design removal of service operators]
+    WAKE_ON_MESSAGE_REVIEW[Decision, unscheduled: reconsider automatic wake on send]
     DATABASE_READER_DESIGN[Design: whether to restore read-only database access]
     ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
     ACTION_PRESENTATION_ANNOTATIONS[Unscheduled: proto annotations for common Action presentations]
@@ -1027,14 +1029,50 @@ entry: each receiver's `service_delegation` covers its Action methods
 - A method's `action` annotation marks it delegatable; `service_delegation.methods` adds the
   others. Refuse unknown methods at startup. The server already [expands its lists per method](../controlplane/environments/internal/service/methods.go);
   remove the handler checks that repeat them.
-- Some lists are not method access. `wake_service_callers` names accepted requesters, and `service_operators` feeds the lifecycle
-  policy. Decide each separately.
+- Keep `wake_service_callers` and `service_operators` separate from the RPC map (operator, 2026-12-31).
+  Their behavior is outside this rollout.
 
 Start with Environments. Policy, History, Sampler and Dispatcher have smaller versions. Settings
 files outlive a rollout, so add the map, move writers, then remove the lists.
 
 **Exit:** granting a service caller an existing RPC changes one settings entry. Denied callers,
 unknown methods and direct use of a delegated-only method are tested.
+
+### `SERVICE_OPERATORS_REMOVAL_DESIGN` — how to remove service operators
+
+**Unscheduled.** Rai, 2026-12-31 12:12 UTC: “I think the "service operators" one might be due to
+figure out how to get rid of”.
+
+The [lifecycle policy](../controlplane/environments/lifecycle/SPEC.md) lets directly authenticated
+services in `service_operators` resume a requested stop and omit the resume token. The
+[App Resume button](../frontend/environments/client.ts) sends the Environment UID without a
+token, and [staging settings](../../cluster/cdk8s/agentplane/environment_controller.py) list both
+the App and Action Service. Trace which approved Actions and other callers actually depend on
+each privilege. Compare requiring the normal target-bound token and a separate explicit grant
+to resume a requested stop with retaining the existing operator path. Prefer separating the two
+privileges if the operator workflow can still express a fresh intent. Related:
+[`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs).
+
+**Exit:** Rai records a replacement or decides to keep the setting, with the affected callers
+and how the design preserves requested-stop and stale-token checks.
+
+### `WAKE_ON_MESSAGE_REVIEW` — whether automatic wake on send is worth keeping
+
+**Unscheduled decision.** Rai, 2026-12-31 12:12 UTC: "the wake on message behavior might be not
+worth the complexity and sweat it's been taking for us to implement".
+
+Inventory which workflows rely on automatic wake when queued work arrives. Compare their benefit
+with the cost of maintaining `wake_on_send`, `wake_service_callers`, per-requester budgets, and the
+distinction between idle suspension and a requested stop. Compare keeping the behavior, keeping a
+narrower form for demonstrated uses, and leaving work queued until explicit resume. Prefer the
+least complex option that preserves the workflows Rai wants. The existing
+[`WAKE_ON_DELIVERY_DESIGN`](#wake_on_delivery_design--whether-delivering-session-work-wakes-its-environment)
+owns the replacement policy if automatic wake stays; this review decides whether it is worth
+keeping in the first place. Related:
+[`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs).
+
+**Exit:** Rai decides whether to keep, narrow, or retire automatic wake, with the affected workflows
+and the consequence for queued work recorded.
 
 ### `ACTION_GRPC_BRIDGE_THIN` — derive gRPC Actions from their RPCs
 
