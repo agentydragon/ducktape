@@ -11,7 +11,7 @@ import { type JSX, useCallback, useEffect, useState } from "react";
 
 import { displayableError } from "../transport/client";
 import { attachedHarness } from "./harness_behavior";
-import { harnessLabel, modelPicker } from "./model_catalog";
+import { modelPicker } from "./model_catalog";
 import { listModels } from "../app_config/client";
 import { useSessionHistorySync, type HistoryWindow } from "./history/sync_context";
 import { SessionViewCommandOutcome, SessionViewFeedStatus } from "../../history_service/api/history_service_pb";
@@ -671,7 +671,7 @@ function ConversationBody({
                 harness={harness}
                 onNotifications={() => setNotificationsOpen(true)}
                 onDeliveryHistory={onOpenDeliveryHistory}
-                onDebug={openDebug}
+                onDebug={() => openDebug()}
                 hideNotificationsOnDesktop
               />
             </SessionMenu>
