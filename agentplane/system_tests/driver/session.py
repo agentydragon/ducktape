@@ -79,7 +79,7 @@ class Session:
         return await self._dispatcher.submit_input(str(self.session_id), command_id, text)
 
     async def run(self, prompt: str) -> Turn:
-        command_id = f"input-{uuid4().hex[:8]}"
+        command_id = str(uuid4())
         await self.submit_input(command_id, prompt)
         return await self.next_turn(awaiting_command_id=command_id)
 

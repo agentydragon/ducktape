@@ -3,7 +3,7 @@
 import json
 from collections.abc import Callable
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest_bazel
 from sqlalchemy import text
@@ -33,7 +33,7 @@ pytest_plugins = ("agentplane.sampler.gateway_stack",)
 policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI)
 
 MODEL = "test-model"
-TURN, NEXT_TURN = "crash-turn", "next-turn"
+TURN, NEXT_TURN = str(uuid4()), str(uuid4())
 # The process appends a line here each time it starts.
 EFFECTS = "crash-effects"
 

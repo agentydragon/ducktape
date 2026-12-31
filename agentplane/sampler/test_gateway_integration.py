@@ -76,7 +76,8 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             session_id=session_id,
             setup_script=request.setup_script,
         )
-        shell = await dispatcher.submit_input(session_id, "shell-and-patch", "Write, patch and read the file.")
+        shell_command_id = str(uuid4())
+        shell = await dispatcher.submit_input(session_id, shell_command_id, "Write, patch and read the file.")
         await admitted(dispatcher, shell)
         code = (
             "text(await tools.apply_patch("
@@ -110,7 +111,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             assert [part["text"] for part in outputs[-1]["output"][-2:]] == [str(len(noise_url)), noise_url[-64:]]
             await exchange.send(*response_stream([Message(answer)], model="test-model").events)
         assert (
-            await turn_completed(history, session_id, "shell-and-patch")
+            await turn_completed(history, session_id, shell_command_id)
         ).event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
         async with dial(
             environments.runtime_target, channel_credentials=environments.channel_credentials(CENTRAL_SAMPLER_URI)

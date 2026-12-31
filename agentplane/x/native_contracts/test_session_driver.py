@@ -1,7 +1,6 @@
 """Exercise the native Session driver against the real Dispatcher, Runtime and History."""
 
 import asyncio
-import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 from uuid import uuid4
@@ -149,7 +148,6 @@ async def test_native_session_driver_reads_exact_turn_across_history_outage_and_
         (second_id, second_text),
         (admissions[2].command_id, third_text),
     ]
-    assert re.fullmatch(r"input-[0-9a-f]{8}", admissions[2].command_id)
     assert [
         entry.event.item_completed.text
         for entry in events.of_kind(entries, "item_completed")

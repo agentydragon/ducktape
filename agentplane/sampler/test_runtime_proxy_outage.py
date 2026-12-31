@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_bazel
@@ -44,7 +44,7 @@ pytest_plugins = ("agentplane.sampler.gateway_stack",)
 policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI)
 
 MODEL = "test-model"
-FIRST_TURN = "outage-turn"
+FIRST_TURN = str(uuid4())
 # The process appends a line here once per start; Code Mode's own host process never names it.
 MARKER = "outage-marker"
 
@@ -274,7 +274,7 @@ async def _finish_and_accept_next_input(
     session_id = live.session_id
     completed = await turn_completed(stack.history, session_id, FIRST_TURN)
     assert completed.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
-    next_turn, prompt = "next-turn", f"Confirm this Session accepts input after {after}."
+    next_turn, prompt = str(uuid4()), f"Confirm this Session accepts input after {after}."
     await admitted(stack.dispatcher, await stack.dispatcher.submit_input(session_id, next_turn, prompt))
     async with await stack.endpoint.next() as next_exchange:
         parsed = ResponsesRequest.model_validate(next_exchange.request.body)
