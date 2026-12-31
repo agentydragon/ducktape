@@ -190,7 +190,7 @@ flowchart LR
     SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open] --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Sessions use any Environment of their Identity]
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT[Readers: no Environment in the spec]
     CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form] --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup and checkouts] -- setup ownership --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
+    SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction] -- setup ownership --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS[Writers stop sending it]
     CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Retire the fixed executor]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_NOTIFICATIONS[Blocked: inboxes without an Environment]
@@ -2476,7 +2476,7 @@ flowchart LR
     CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending the Environment]
     CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Blocked: retire the fixed executor]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central execution and Environment lifecycle, section 7]
-    SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup ownership and scope]
+    SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction]
     SESSION_IDENTITY_ENFORCEMENT[Blocked: enforce identity in shared Environments]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT[Blocked: services accept a Sampler Session without an Environment]
     SESSION_LIFETIME_IMPLEMENTATION[Blocked: implement reviewed Session and inbox lifetimes]
@@ -2730,7 +2730,7 @@ Environment, an incarnation change on one, and recovery of handles in both after
 
 ### `SESSION_ENVIRONMENT_SETUP_DESIGN` — choose where setup belongs
 
-**Decision.** A Sampler Session with no Environment can't run a [setup script](../sampler/SPEC.md#harnesshost)
+**Decision, partly made.** A Sampler Session with no Environment can't run a [setup script](../sampler/SPEC.md#harnesshost)
 before its first model request. Rai, 2026-12-31 11:06 UTC: "we would also need to get rid of session setup
 scripts"; 11:18 UTC, as an option: "move session init scripts to be an option only for sessions attached to an
 environment-ran harness". Both drop setup for Sampler Sessions. They differ for hosted harness Sessions, which
@@ -2738,13 +2738,14 @@ stays the operator's call and blocks nothing in the Sampler chain. Dropping it a
 opened before its Environment is Ready fails setup and stays blocked (11:06 UTC: "Tbd").
 
 The ducktape presets' setup script ([`ducktape_session_setup.sh`](../../cluster/cdk8s/agentplane/ducktape_session_setup.sh))
-clones the repository and sets the fork remote. Replace it with: (A) preset instructions telling the agent to
-clone; (B) a clone helper in the Environment image, named by the instructions; or (C) workspace setup when the
-Environment is created. **Recommendation:** B. C shares one checkout across Sessions; A repeats the steps in prose.
+clones the repository and sets the fork remote. **Decided:** a short instruction replaces it, with no clone helper
+in the image. Rai, 2026-12-31 20:36 UTC: "I would not even have a clone helper in the image I would just give a
+short instruction to agents on where they should work / possibly by default", "Like how public coder by default
+assumes ducktape".
 
 Keep the stored and pending scripts of existing Sessions, and never repeat an uncertain setup.
 
-**Exit:** Rai picks the rule for hosted harness Sessions and the checkout replacement.
+**Exit:** Rai picks the rule for hosted harness Sessions.
 
 ### `CENTRAL_SESSION_CREATION_CONTRACT` — opening a central Session without an Environment
 
