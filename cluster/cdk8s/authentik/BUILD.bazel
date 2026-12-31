@@ -121,8 +121,10 @@ py_test(
         "@pypi//cdk8s",
         "@pypi//kubernetes_asyncio",
         "@pypi//more_itertools",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",
+        "@pypi//tenacity",
         "@rules_python//python/runfiles",
     ],
 )
