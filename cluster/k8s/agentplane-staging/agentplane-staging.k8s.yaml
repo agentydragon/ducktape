@@ -2688,6 +2688,7 @@ data:
       actors:
         - spiffe_id: spiffe://agentplane/actions
       direct_tools: true
+      tool_hosts: true
 immutable: false
 ---
 apiVersion: v1
@@ -3814,6 +3815,7 @@ data:
       actors:
         - spiffe_id: spiffe://agentplane/actions
       direct_tools: true
+      tool_hosts: true
 immutable: false
 ---
 apiVersion: cilium.io/v2
@@ -4171,6 +4173,7 @@ data:
         - /agentplane.history_service.HistoryService/ReadSessionViewEntities
         - /agentplane.history_service.HistoryService/WatchSessionSummaries
       direct_tools: true
+      tool_hosts: true
     rpc:
       listen_address: 0.0.0.0:8080
       tls:
@@ -16611,6 +16614,7 @@ data:
       actors:
         - spiffe_id: spiffe://agentplane/actions
       direct_tools: true
+      tool_hosts: true
 immutable: false
 ---
 apiVersion: v1
