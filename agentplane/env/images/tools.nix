@@ -25,6 +25,7 @@ pkgs: with pkgs; [
   jq
   openssl
   kubectl # Kubernetes access with the credential returned by the egress rules endpoint
+  grpcurl # Agentplane RPCs beside `agentplane rpc`, including streaming ones (<../../cli/SPEC.md>)
 
   # FULL python3, never `python3Minimal`, whose missing `json`/`shutil` broke the Haku image's
   # scripts. nixpkgs marks it EXTERNALLY-MANAGED, so a run installs packages into a

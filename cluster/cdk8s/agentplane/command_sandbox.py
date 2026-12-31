@@ -56,8 +56,8 @@ _BUILD_HOME = k8s.Volume(name="home", empty_dir=k8s.EmptyDirVolumeSource(size_li
 TEMPLATES = {
     NAME: (
         "A box to run commands in: bash and coreutils, git, curl, ripgrep, jq, openssl, kubectl "
-        "(Kubernetes access follows the caller Identity's reviewed egress rules) and python3 (install packages into a "
-        "`python3 -m venv`). 1 core and 2Gi, and no volume: files last as long as the box's Pod."
+        "(Kubernetes access follows the caller Identity's reviewed egress rules), grpcurl and python3 (install "
+        "packages into a `python3 -m venv`). 1 core and 2Gi, and no volume: files last as long as the box's Pod."
     ),
     BUILD_NAME: (
         "The sandbox box sized for a build: the same tools plus bazel (bazelisk, which runs the "

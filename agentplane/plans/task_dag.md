@@ -931,6 +931,7 @@ flowchart LR
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
     AGENT_GENERIC_RPC_TOOLS[Unscheduled: consider generic gRPC tools for agents]
+    AGENTPLANE_RPC_TO_GRPCURL[Unscheduled: consider switching agentplane rpc to grpcurl]
     CLAUDE_REMOTE_EXECUTION_SPIKE[Stale PR: gated native Claude remote tools]
 ```
 
@@ -1485,19 +1486,19 @@ Edge lists the same Actions as MCP tools. `agentplane rpc` ([CLI SPEC](../cli/SP
 descriptors by reflection and calls any unary method with a ProtoJSON request. Consider a few generic
 tools on that model. Not designed.
 
-**`grpcurl` beside `agentplane rpc`: checked 2026-12-31 from a staging box** (grpcurl 1.9.4, the pinned
-nixpkgs version, against the sidecar's Egress rules route). It works with `-plaintext`, host:port from the
-service URL and, on sidecar platform routes, `-reflect-header 'agentplane-reflection-service: <full service
-name>'`; without the header the sidecar refuses reflection (`InvalidArgument`). `GetRules` output matched
-`agentplane rpc egress` exactly. `describe` prints proto text with the Action annotations, and grpcurl adds
-streaming RPCs and `-msg-template`. It honors `HTTPS_PROXY` (grpc-go CONNECT, as the CLI), so Sessions and
-Actions should work in managed Environments; not run there. It lacks the service-name lookup, the CLI's
-exit codes (it exits 64 + code), its error envelope and a default deadline (`-max-time`). A CONNECT refusal
-shows as a dial timeout and an unrouted service as "server does not support the reflection API". Not in any
-image: one line in [`tools.nix`](../env/images/tools.nix) adds it to Pod images and VM guests.
-**Recommendation:** add it beside `agentplane rpc`, with the endpoints from `AGENTPLANE_RPC_SERVICES`
-([#29507](https://github.com/agentydragon/ducktape/pull/29507)). Using grpcurl alone would need the sidecar to answer
-reflection without the header and one address for every service.
+`grpcurl` sits beside `agentplane rpc` in Environment images; trimming the CLI is
+[`AGENTPLANE_RPC_TO_GRPCURL`](#agentplane_rpc_to_grpcurl--consider-switching-agentplane-rpc-to-grpcurl).
+
+### `AGENTPLANE_RPC_TO_GRPCURL` — consider switching `agentplane rpc` to grpcurl
+
+**Unscheduled to-do; operator, 2026-12-31 06:42 UTC:** "We might later try to trim down agentplane grpc and switch
+to grpcurl, for later". Environment images carry grpcurl beside `agentplane rpc`
+([CLI SPEC](../cli/SPEC.md) has the recipe and its gaps). For plain grpcurl to do the whole job, the sidecar
+would answer reflection without the `agentplane-reflection-service` header (today it refuses with
+`InvalidArgument`), and every service would share one address: Sessions and Actions are HTTP-authority
+workload routes behind `HTTPS_PROXY`, the rest platform routes on the sidecar's local listener. Agents would
+lose the CLI's exit codes and error envelope, and guide recipes and tests that call `agentplane rpc` would
+change. Not designed.
 
 ### `CLAUDE_REMOTE_EXECUTION_SPIKE` — gated native Claude remote tools
 
