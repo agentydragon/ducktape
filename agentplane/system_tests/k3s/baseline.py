@@ -38,12 +38,7 @@ STOP_TIMEOUT_SECONDS = 60
 CONTAINERD_SOCKET = "/run/k3s/containerd/containerd.sock"
 WORKING_SET_SAMPLE_SECONDS = 10
 # k3s/defs.bzl imports every fixture and guest image under these repositories with a fixture-local tag.
-FIXTURE_IMAGE_REPOSITORIES = (
-    "registry-gitlab.allegedly.works/agentydragon/ducktape/",
-    # CLEANUP(added 2026-12-17): Remove once a k3s binary bump lands after the commit that moved fixture images off
-    #   this prefix; image_store_is_retainable then drops every store that can still hold such images.
-    "git.allegedly.works/ducktape-ci/",
-)
+FIXTURE_IMAGE_REPOSITORIES = ("registry-gitlab.allegedly.works/agentydragon/ducktape/",)
 # A kept image store shares the worker's work disk with a file cache that grows toward its cap. Below this
 # much free space an action has too little room for its image imports, so the
 # store is dropped. Not the scheduler's `EstimatedFreeDiskBytes`: a full cache would then keep the store from ever being kept.
