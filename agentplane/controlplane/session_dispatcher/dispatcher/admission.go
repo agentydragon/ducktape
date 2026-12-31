@@ -11,8 +11,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// AdmissionMethods restricts the historical Session catalog and Session admission
-// to the app, except that an Identity with control access can also close and reopen a Session.
+// AdmissionMethods restricts the historical Session catalog and archival to the App.
+// Closing and reopening use a separate rule and still check the caller's control access.
 func AdmissionMethods(appOnly, controlRule auth.Rule) auth.Methods {
 	return auth.Methods{
 		dispatcherpb.SessionDispatcherService_SetupThreadSubscription_FullMethodName:    appOnly,
