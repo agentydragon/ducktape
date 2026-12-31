@@ -42,7 +42,7 @@ flowchart TD
     MCP_PROCESS_ACTIONS[Process Actions on an existing Environment] --> MCP_POD_MANUAL
     UNARY_EXECUTOR_API_DESIGN[Decision: unary Executor RPCs, section 13] --> MCP_PROCESS_ACTIONS
     MCP_POD_MANUAL --> MCP_POD_AUTO[Enable bounded automatic approval in staging]
-    MCP_POD_ADMISSION[Enforce Environment lifecycle grants] --> MCP_POD_AUTO
+    MCP_POD_ADMISSION[Enforce ownership, budgets and expiry] --> MCP_POD_AUTO
     COMPUTE_POOLS[Unscheduled: pool CPU and memory capacity]
     MCP_POD_AUTO --> MCP_POD_MIGRATION[Move claude-ai]
     ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
@@ -66,16 +66,17 @@ flowchart TD
   from MCP, distinguish stdout and stderr, verify exit 7, interact with a long command, interrupt
   it and delete the Pod. Verify capacity returns even after timeout.
 - **`MCP_POD_ADMISSION` · in progress.** Enforce create and delete grants at the receiver.
-  The create grant matches the caller and acting Identity by UID. A peer with the same
-  role must not launch as the owner, read the owner's Pod readiness, execute there or delete it.
+  The create grant matches the caller and the Environment's bound Identity by UID. A peer with
+  the same role must not launch as the owner, read the owner's Pod readiness, execute there or delete it.
   Staging grants still await an operator decision. Per-Identity launch budgets and lifetime
   limits are open decisions. CPU and memory pools are separate; see `COMPUTE_POOLS`.
 - **`COMPUTE_POOLS` · unscheduled.** Running Environments would draw CPU and memory from a
   pool with finite capacity. A grant would name the pools an Identity may launch into.
   Decide what happens when a suspended Environment tries to resume into a full pool.
   Disk remains governed by storage pools.
-- **`MCP_POD_AUTO` · blocked on manual proof and admission.** With operator approval for the
-  staging grant, repeat the workflow, inspect automatic approval receipts and verify peer denial.
+- **`MCP_POD_AUTO` · blocked on manual proof and admission, including budgets and expiry.**
+  With operator approval for the staging grant, repeat the workflow, inspect automatic approval
+  receipts and verify peer denial.
 - **`MCP_POD_MIGRATION` · blocked on automatic approval, recovery and storage.** Observe
   `claude-ai` create, execute, inspect, list and dispose on the new path.
 - **`MCP_SANDBOX_RETIRE` · blocked on migration.** Remove the `sandbox` group, its executor
