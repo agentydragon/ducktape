@@ -951,9 +951,7 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 	}
 	defer anonymousConn.Close()
 	healthClient := healthpb.NewHealthClient(anonymousConn)
-	waitForModelConfigHealth(t, healthClient, "", healthpb.HealthCheckResponse_NOT_SERVING)
-	close(releaseIdentitySnapshot)
-	waitForModelConfigHealth(t, healthClient, "", healthpb.HealthCheckResponse_SERVING)
+	releaseIdentitySnapshotAndCheckReadiness(t, healthClient, releaseIdentitySnapshot)
 
 	probeCtx, cancelProbe := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancelProbe()
