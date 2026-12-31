@@ -25,7 +25,13 @@ func binaryMigrations() []background.Migration {
 	for _, table := range observationTables {
 		jobs = append(jobs, background.New(table.migrationName(), table.batch))
 	}
-	return append(jobs, background.New(deliveryMigration, deliveryBatch))
+	jobs = append(jobs, background.New(deliveryMigration, deliveryBatch))
+	// A v65 writer could commit behind a finished cursor during the dual-write
+	// rollout. The delivery trigger covered receipts, but not observations or work.
+	for _, table := range observationTables {
+		jobs = append(jobs, background.New(table.catchUpName(), table.batch))
+	}
+	return jobs
 }
 
 var schema = migrate.Schema{
@@ -34,8 +40,9 @@ var schema = migrate.Schema{
 	LockID: 0x4E4F_5446,
 	GoMigrations: []*goose.Migration{
 		goose.NewGoMigration(67, &goose.GoFunc{RunTx: Background.CreateTable}, nil),
-		goose.NewGoMigration(68, &goose.GoFunc{RunTx: enqueueObservations}, nil),
+		goose.NewGoMigration(68, &goose.GoFunc{RunTx: enqueueObservations(observationTable.migrationName)}, nil),
 		goose.NewGoMigration(69, &goose.GoFunc{RunTx: Background.Enqueue(deliveryMigration)}, nil),
+		goose.NewGoMigration(70, &goose.GoFunc{RunTx: enqueueObservations(observationTable.catchUpName)}, nil),
 	},
 }
 
