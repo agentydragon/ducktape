@@ -162,10 +162,10 @@ the payload against the stored entry and deduplicates an identical replay.
 
 Webhook `payload` contains the [event-specific fields](agents/github.md#follow-github-activity)
 selected by the [projection](../../github_observer/internal/sources/github/facts/project.go).
-The optional archive stores the authenticated webhook payload as JSONB with a separate retention
-window. Matching and rendering use the compact fact. Legacy receipts without one are retained with
-a JSON-null marker and skipped by matching; their archived payload follows the ordinary raw-body
-retention window.
+When enabled, the Observer archives the original bytes of new authenticated deliveries as `raw_body`,
+with its own [retention window](../../github_observer/README.md#github-event-retention). Matching and
+rendering use the compact protobuf fact. Receipts that predate compact facts have SQL `NULL` in
+`fact_proto` and are skipped by matching; any archived body still follows the raw-body retention policy.
 
 PR, issue, exact branch and fixed-commit subjects use native GitHub event/action names. Default CI means completed
 `check_run` and `status`; `check_suite`, `workflow_run` and `workflow_job` require explicit selection. PR comments/reviews,
