@@ -90,8 +90,9 @@ func (request *IntentPayload) prepareForInsert(ctx context.Context, tx *sql.Tx, 
 		if err != nil {
 			return nil, err
 		}
-		if policy != nil {
-			prepared.RetryCondition = conversation.retryCondition()
+		// A request rendered from no native context is never retried.
+		if condition := conversation.retryCondition(); policy != nil && condition.GetConversationContextId() != "" {
+			prepared.RetryCondition = condition
 		}
 		request.ProviderRequest = &prepared
 	}
