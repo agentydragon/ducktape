@@ -15,6 +15,15 @@ rechecks watch scope before each send, and checks cross-Identity control before 
 Revocation fails queued commands; a command already claimed may run. Receipts keep the original
 caller and service actor. Mailbox delivery uses its own policy.
 
+An Action Service call with Action provenance and a current [sessions admin grant](../../policy/SPEC.md#admin-grants)
+can reopen or close admission, create or attach Sessions, submit input, change models or reasoning
+effort, interrupt turns, and read or cancel dispatches across Identity owners. It can also get
+and list Sessions and subscriptions, and read, acknowledge, or check the status of mailboxes
+across owners. The Dispatcher keeps the delegated Identity and Action references on the call.
+Actions that send messages or create, renew, or cancel subscriptions keep their ordinary
+caller scope and grants. Provider delivery, Session watches, and app-only archive calls retain
+their own admission rules.
+
 The listener verifies workload certificates locally and resolves registrations through PolicyService
 using the Sessions service SVID, scoped to the Environment namespace. The Dispatcher uses the [in-process Environment API](component/server.go) for its `WatchEnvironments` inventory, uncached authorization and cleanup reads, and automatic wake. It shares a process and ServiceAccount with the Kubernetes reconciler.
 
