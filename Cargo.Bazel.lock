@@ -1,5 +1,9 @@
 {
-  "checksum": "d0ec09d0c47a76882f6fb25f0dac828161469f6fa996bba63ac2c615bd693267",
+  "binary_crates": [
+    "protoc-gen-prost 0.5.0",
+    "protoc-gen-tonic 0.5.0"
+  ],
+  "checksum": "d54acf67689467fcc9847f9dc2e1116cde8909c9efa2bb94bcf1c400992023af",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -11241,6 +11245,22 @@
             "target": "prometheus"
           },
           {
+            "id": "prost 0.14.6",
+            "target": "prost"
+          },
+          {
+            "id": "prost-types 0.14.6",
+            "target": "prost_types"
+          },
+          {
+            "id": "protoc-gen-prost 0.5.0",
+            "target": "protoc_gen_prost"
+          },
+          {
+            "id": "protoc-gen-tonic 0.5.0",
+            "target": "protoc_gen_tonic"
+          },
+          {
             "id": "regex 1.13.2",
             "target": "regex"
           },
@@ -11331,6 +11351,14 @@
           {
             "id": "tokio-vsock 0.7.3",
             "target": "tokio_vsock"
+          },
+          {
+            "id": "tonic 0.14.9",
+            "target": "tonic"
+          },
+          {
+            "id": "tonic-prost 0.14.9",
+            "target": "tonic_prost"
           },
           {
             "id": "tree-sitter 0.27.2",
@@ -12243,9 +12271,25 @@
     },
     "errno 0.3.15": {
       "common_attrs": {
-        "crate_features": [
-          "std"
-        ],
+        "crate_features": {
+          "common": [
+            "std"
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              "default"
+            ],
+            "aarch64-unknown-linux-gnu": [
+              "default"
+            ],
+            "x86_64-unknown-linux-gnu": [
+              "default"
+            ],
+            "x86_64-unknown-nixos-gnu": [
+              "default"
+            ]
+          }
+        },
         "deps": {
           "common": [],
           "selects": {
@@ -12269,7 +12313,7 @@
             ],
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.52.0",
+                "id": "windows-sys 0.61.2",
                 "target": "windows_sys"
               }
             ]
@@ -15689,148 +15733,71 @@
     },
     "hyper 1.13.0": {
       "common_attrs": {
-        "crate_features": {
-          "common": [
-            "client",
-            "default",
-            "http1",
-            "server"
-          ],
-          "selects": {
-            "aarch64-apple-darwin": [
-              "http2"
-            ],
-            "aarch64-unknown-linux-gnu": [
-              "http2"
-            ],
-            "wasm32-wasip1": [
-              "http2"
-            ],
-            "x86_64-pc-windows-msvc": [
-              "http2"
-            ],
-            "x86_64-unknown-linux-gnu": [
-              "http2"
-            ],
-            "x86_64-unknown-nixos-gnu": [
-              "http2"
-            ]
+        "crate_features": [
+          "client",
+          "default",
+          "http1",
+          "http2",
+          "server"
+        ],
+        "deps": [
+          {
+            "id": "atomic-waker 1.1.2",
+            "target": "atomic_waker"
+          },
+          {
+            "id": "bytes 1.12.2",
+            "target": "bytes"
+          },
+          {
+            "id": "futures-channel 0.3.34",
+            "target": "futures_channel"
+          },
+          {
+            "id": "futures-core 0.3.34",
+            "target": "futures_core"
+          },
+          {
+            "id": "h2 0.4.21",
+            "target": "h2"
+          },
+          {
+            "id": "http 1.6.0",
+            "target": "http"
+          },
+          {
+            "id": "http-body 1.1.0",
+            "target": "http_body"
+          },
+          {
+            "id": "httparse 1.10.1",
+            "target": "httparse"
+          },
+          {
+            "id": "httpdate 1.0.3",
+            "target": "httpdate"
+          },
+          {
+            "id": "itoa 1.0.19",
+            "target": "itoa"
+          },
+          {
+            "id": "pin-project-lite 0.2.19",
+            "target": "pin_project_lite"
+          },
+          {
+            "id": "smallvec 1.16.6",
+            "target": "smallvec"
+          },
+          {
+            "id": "tokio 1.54.1",
+            "target": "tokio"
+          },
+          {
+            "id": "want 0.3.2",
+            "target": "want"
           }
-        },
-        "deps": {
-          "common": [
-            {
-              "id": "atomic-waker 1.1.2",
-              "target": "atomic_waker"
-            },
-            {
-              "id": "bytes 1.12.2",
-              "target": "bytes"
-            },
-            {
-              "id": "futures-core 0.3.34",
-              "target": "futures_core"
-            },
-            {
-              "id": "http 1.6.0",
-              "target": "http"
-            },
-            {
-              "id": "http-body 1.1.0",
-              "target": "http_body"
-            },
-            {
-              "id": "httparse 1.10.1",
-              "target": "httparse"
-            },
-            {
-              "id": "httpdate 1.0.3",
-              "target": "httpdate"
-            },
-            {
-              "id": "itoa 1.0.19",
-              "target": "itoa"
-            },
-            {
-              "id": "pin-project-lite 0.2.19",
-              "target": "pin_project_lite"
-            },
-            {
-              "id": "smallvec 1.16.6",
-              "target": "smallvec"
-            },
-            {
-              "id": "tokio 1.54.1",
-              "target": "tokio"
-            },
-            {
-              "id": "want 0.3.2",
-              "target": "want"
-            }
-          ],
-          "selects": {
-            "aarch64-apple-darwin": [
-              {
-                "id": "futures-channel 0.3.34",
-                "target": "futures_channel"
-              },
-              {
-                "id": "h2 0.4.21",
-                "target": "h2"
-              }
-            ],
-            "aarch64-unknown-linux-gnu": [
-              {
-                "id": "futures-channel 0.3.34",
-                "target": "futures_channel"
-              },
-              {
-                "id": "h2 0.4.21",
-                "target": "h2"
-              }
-            ],
-            "wasm32-wasip1": [
-              {
-                "id": "futures-channel 0.3.34",
-                "target": "futures_channel"
-              },
-              {
-                "id": "h2 0.4.21",
-                "target": "h2"
-              }
-            ],
-            "x86_64-pc-windows-msvc": [
-              {
-                "id": "futures-channel 0.3.34",
-                "target": "futures_channel"
-              },
-              {
-                "id": "h2 0.4.21",
-                "target": "h2"
-              }
-            ],
-            "x86_64-unknown-linux-gnu": [
-              {
-                "id": "futures-channel 0.3.34",
-                "target": "futures_channel"
-              },
-              {
-                "id": "h2 0.4.21",
-                "target": "h2"
-              }
-            ],
-            "x86_64-unknown-nixos-gnu": [
-              {
-                "id": "futures-channel 0.3.34",
-                "target": "futures_channel"
-              },
-              {
-                "id": "h2 0.4.21",
-                "target": "h2"
-              }
-            ]
-          }
-        },
+        ],
         "edition": "2021"
       },
       "library_target_name": "hyper",
@@ -15977,6 +15944,57 @@
       ],
       "version": "0.27.10"
     },
+    "hyper-timeout 0.5.2": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "hyper 1.13.0",
+            "target": "hyper"
+          },
+          {
+            "id": "hyper-util 0.1.21",
+            "target": "hyper_util"
+          },
+          {
+            "id": "pin-project-lite 0.2.19",
+            "target": "pin_project_lite"
+          },
+          {
+            "id": "tokio 1.54.1",
+            "target": "tokio"
+          },
+          {
+            "id": "tower-service 0.3.3",
+            "target": "tower_service"
+          }
+        ],
+        "edition": "2018"
+      },
+      "library_target_name": "hyper_timeout",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "hyper-timeout",
+      "package_url": "https://github.com/hjr3/hyper-timeout",
+      "repository": {
+        "Http": {
+          "sha256": "2b90d566bffbce6a75bd8b09a05aa8c2cb1fabb6cb348f8840c9e4c90a0d83b0",
+          "url": "https://static.crates.io/crates/hyper-timeout/0.5.2/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "hyper_timeout",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.5.2"
+    },
     "hyper-tls 0.6.0": {
       "common_attrs": {
         "crate_features": [
@@ -16051,40 +16069,36 @@
             "client-legacy",
             "default",
             "http1",
+            "http2",
             "server",
+            "server-auto",
             "service",
             "tokio"
           ],
           "selects": {
             "aarch64-apple-darwin": [
               "client-proxy",
-              "client-proxy-system",
-              "http2"
+              "client-proxy-system"
             ],
             "aarch64-unknown-linux-gnu": [
               "client-proxy",
-              "client-proxy-system",
-              "http2"
+              "client-proxy-system"
             ],
             "wasm32-wasip1": [
               "client-proxy",
-              "client-proxy-system",
-              "http2"
+              "client-proxy-system"
             ],
             "x86_64-pc-windows-msvc": [
               "client-proxy",
-              "client-proxy-system",
-              "http2"
+              "client-proxy-system"
             ],
             "x86_64-unknown-linux-gnu": [
               "client-proxy",
-              "client-proxy-system",
-              "http2"
+              "client-proxy-system"
             ],
             "x86_64-unknown-nixos-gnu": [
               "client-proxy",
-              "client-proxy-system",
-              "http2"
+              "client-proxy-system"
             ]
           }
         },
@@ -24187,7 +24201,7 @@
             "cfg(windows)": [
               {
                 "alias": "windows",
-                "id": "windows-sys 0.59.0",
+                "id": "windows-sys 0.61.2",
                 "target": "windows_sys"
               }
             ]
@@ -27416,6 +27430,57 @@
       ],
       "version": "0.1.1"
     },
+    "prettyplease 0.2.37": {
+      "build_script_attrs": {
+        "links": "prettyplease02"
+      },
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "proc-macro2 1.0.107",
+            "target": "proc_macro2"
+          },
+          {
+            "id": "syn 2.0.119",
+            "target": "syn"
+          }
+        ],
+        "edition": "2021",
+        "extra_deps": [
+          ":build_script_build"
+        ]
+      },
+      "library_target_name": "prettyplease",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "prettyplease",
+      "package_url": "https://github.com/dtolnay/prettyplease",
+      "repository": {
+        "Http": {
+          "sha256": "479ca8adacdd7ce8f1fb39ce9ecccbfe93a3f1344b3d0d97f20bc0196208f62b",
+          "url": "https://static.crates.io/crates/prettyplease/0.2.37/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "prettyplease",
+            "crate_root": "src/lib.rs"
+          }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "build.rs"
+          }
+        }
+      ],
+      "version": "0.2.37"
+    },
     "prettyplease 0.3.0": {
       "build_script_attrs": {
         "links": "prettyplease03"
@@ -27691,13 +27756,24 @@
     },
     "prost 0.14.6": {
       "common_attrs": {
+        "crate_features": [
+          "default",
+          "derive",
+          "std"
+        ],
         "deps": [
           {
             "id": "bytes 1.12.2",
             "target": "bytes"
           }
         ],
-        "edition": "2021"
+        "edition": "2021",
+        "proc_macro_deps": [
+          {
+            "id": "prost-derive 0.14.6",
+            "target": "prost_derive"
+          }
+        ]
       },
       "library_target_name": "prost",
       "license": "Apache-2.0",
@@ -27727,7 +27803,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "heck 0.4.1",
+            "id": "heck 0.5.0",
             "target": "heck"
           },
           {
@@ -27841,6 +27917,10 @@
     },
     "prost-types 0.14.6": {
       "common_attrs": {
+        "crate_features": [
+          "default",
+          "std"
+        ],
         "deps": [
           {
             "id": "prost 0.14.6",
@@ -27961,6 +28041,140 @@
         }
       ],
       "version": "3.7.2"
+    },
+    "protoc-gen-prost 0.5.0": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "once_cell 1.21.4",
+            "target": "once_cell"
+          },
+          {
+            "id": "prost 0.14.6",
+            "target": "prost"
+          },
+          {
+            "id": "prost-build 0.14.6",
+            "target": "prost_build"
+          },
+          {
+            "id": "prost-types 0.14.6",
+            "target": "prost_types"
+          },
+          {
+            "id": "regex 1.13.2",
+            "target": "regex"
+          }
+        ],
+        "edition": "2021"
+      },
+      "library_target_name": "protoc_gen_prost",
+      "license": "Apache-2.0",
+      "license_ids": [
+        "Apache-2.0"
+      ],
+      "name": "protoc-gen-prost",
+      "package_url": "https://github.com/neoeinstein/protoc-gen-prost",
+      "repository": {
+        "Http": {
+          "sha256": "4018e7b5e3a213d241d79a0ef43a442a17dc23dcdd5b81b0c42b2549197897fd",
+          "url": "https://static.crates.io/crates/protoc-gen-prost/0.5.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "protoc_gen_prost",
+            "crate_root": "src/lib.rs"
+          }
+        },
+        {
+          "Binary": {
+            "crate_name": "protoc-gen-prost",
+            "crate_root": "src/main.rs"
+          }
+        }
+      ],
+      "version": "0.5.0"
+    },
+    "protoc-gen-tonic 0.5.0": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "heck 0.5.0",
+            "target": "heck"
+          },
+          {
+            "id": "prettyplease 0.2.37",
+            "target": "prettyplease"
+          },
+          {
+            "id": "proc-macro2 1.0.107",
+            "target": "proc_macro2"
+          },
+          {
+            "id": "prost 0.14.6",
+            "target": "prost"
+          },
+          {
+            "id": "prost-build 0.14.6",
+            "target": "prost_build"
+          },
+          {
+            "id": "prost-types 0.14.6",
+            "target": "prost_types"
+          },
+          {
+            "id": "protoc-gen-prost 0.5.0",
+            "target": "protoc_gen_prost"
+          },
+          {
+            "id": "quote 1.0.47",
+            "target": "quote"
+          },
+          {
+            "id": "regex 1.13.2",
+            "target": "regex"
+          },
+          {
+            "id": "syn 2.0.119",
+            "target": "syn"
+          },
+          {
+            "id": "tonic-build 0.14.11",
+            "target": "tonic_build"
+          }
+        ],
+        "edition": "2021"
+      },
+      "library_target_name": "protoc_gen_tonic",
+      "license": "Apache-2.0",
+      "license_ids": [
+        "Apache-2.0"
+      ],
+      "name": "protoc-gen-tonic",
+      "package_url": "https://github.com/neoeinstein/protoc-gen-prost",
+      "repository": {
+        "Http": {
+          "sha256": "aa40faad46fb55e5c4a3257461c43f6ed0f87b320d11d98b4ea397f6f45896be",
+          "url": "https://static.crates.io/crates/protoc-gen-tonic/0.5.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "protoc_gen_tonic",
+            "crate_root": "src/lib.rs"
+          }
+        },
+        {
+          "Binary": {
+            "crate_name": "protoc-gen-tonic",
+            "crate_root": "src/main.rs"
+          }
+        }
+      ],
+      "version": "0.5.0"
     },
     "ptr_meta 0.3.2": {
       "common_attrs": {
@@ -28436,7 +28650,7 @@
                 "target": "once_cell"
               },
               {
-                "id": "windows-sys 0.52.0",
+                "id": "windows-sys 0.61.2",
                 "target": "windows_sys"
               }
             ]
@@ -32202,7 +32416,7 @@
                 "target": "errno"
               },
               {
-                "id": "windows-sys 0.52.0",
+                "id": "windows-sys 0.61.2",
                 "target": "windows_sys"
               }
             ],
@@ -32613,7 +32827,7 @@
             ],
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.52.0",
+                "id": "windows-sys 0.61.2",
                 "target": "windows_sys"
               }
             ]
@@ -35430,7 +35644,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "errno 0.2.8",
+            "id": "errno 0.3.15",
             "target": "errno"
           },
           {
@@ -35714,31 +35928,10 @@
     },
     "slab 0.4.12": {
       "common_attrs": {
-        "crate_features": {
-          "common": [
-            "std"
-          ],
-          "selects": {
-            "aarch64-apple-darwin": [
-              "default"
-            ],
-            "aarch64-unknown-linux-gnu": [
-              "default"
-            ],
-            "wasm32-wasip1": [
-              "default"
-            ],
-            "x86_64-pc-windows-msvc": [
-              "default"
-            ],
-            "x86_64-unknown-linux-gnu": [
-              "default"
-            ],
-            "x86_64-unknown-nixos-gnu": [
-              "default"
-            ]
-          }
-        },
+        "crate_features": [
+          "default",
+          "std"
+        ],
         "edition": "2018"
       },
       "library_target_name": "slab",
@@ -35876,7 +36069,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "heck 0.4.1",
+            "id": "heck 0.5.0",
             "target": "heck"
           },
           {
@@ -35923,7 +36116,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "heck 0.4.1",
+            "id": "heck 0.5.0",
             "target": "heck"
           },
           {
@@ -38158,19 +38351,49 @@
     },
     "syn 2.0.119": {
       "common_attrs": {
-        "crate_features": [
-          "clone-impls",
-          "default",
-          "derive",
-          "extra-traits",
-          "fold",
-          "full",
-          "parsing",
-          "printing",
-          "proc-macro",
-          "visit",
-          "visit-mut"
-        ],
+        "crate_features": {
+          "common": [
+            "clone-impls",
+            "default",
+            "derive",
+            "full",
+            "parsing",
+            "printing",
+            "proc-macro"
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              "extra-traits",
+              "fold",
+              "visit",
+              "visit-mut"
+            ],
+            "aarch64-unknown-linux-gnu": [
+              "extra-traits",
+              "fold",
+              "visit",
+              "visit-mut"
+            ],
+            "x86_64-pc-windows-msvc": [
+              "extra-traits",
+              "fold",
+              "visit",
+              "visit-mut"
+            ],
+            "x86_64-unknown-linux-gnu": [
+              "extra-traits",
+              "fold",
+              "visit",
+              "visit-mut"
+            ],
+            "x86_64-unknown-nixos-gnu": [
+              "extra-traits",
+              "fold",
+              "visit",
+              "visit-mut"
+            ]
+          }
+        },
         "deps": [
           {
             "id": "proc-macro2 1.0.107",
@@ -38588,13 +38811,13 @@
           "selects": {
             "aarch64-apple-darwin": [
               {
-                "id": "getrandom 0.3.4",
+                "id": "getrandom 0.4.3",
                 "target": "getrandom"
               }
             ],
             "aarch64-unknown-linux-gnu": [
               {
-                "id": "getrandom 0.3.4",
+                "id": "getrandom 0.4.3",
                 "target": "getrandom"
               }
             ],
@@ -38606,31 +38829,31 @@
             ],
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.52.0",
+                "id": "windows-sys 0.61.2",
                 "target": "windows_sys"
               }
             ],
             "wasm32-wasip1": [
               {
-                "id": "getrandom 0.3.4",
+                "id": "getrandom 0.4.3",
                 "target": "getrandom"
               }
             ],
             "x86_64-pc-windows-msvc": [
               {
-                "id": "getrandom 0.3.4",
+                "id": "getrandom 0.4.3",
                 "target": "getrandom"
               }
             ],
             "x86_64-unknown-linux-gnu": [
               {
-                "id": "getrandom 0.3.4",
+                "id": "getrandom 0.4.3",
                 "target": "getrandom"
               }
             ],
             "x86_64-unknown-nixos-gnu": [
               {
-                "id": "getrandom 0.3.4",
+                "id": "getrandom 0.4.3",
                 "target": "getrandom"
               }
             ]
@@ -39767,6 +39990,7 @@
         "crate_features": [
           "default",
           "fs",
+          "net",
           "time"
         ],
         "deps": [
@@ -39909,33 +40133,12 @@
     },
     "tokio-util 0.7.20": {
       "common_attrs": {
-        "crate_features": {
-          "common": [
-            "codec",
-            "default",
-            "libc"
-          ],
-          "selects": {
-            "aarch64-apple-darwin": [
-              "io"
-            ],
-            "aarch64-unknown-linux-gnu": [
-              "io"
-            ],
-            "wasm32-wasip1": [
-              "io"
-            ],
-            "x86_64-pc-windows-msvc": [
-              "io"
-            ],
-            "x86_64-unknown-linux-gnu": [
-              "io"
-            ],
-            "x86_64-unknown-nixos-gnu": [
-              "io"
-            ]
-          }
-        },
+        "crate_features": [
+          "codec",
+          "default",
+          "io",
+          "libc"
+        ],
         "deps": {
           "common": [
             {
@@ -40186,17 +40389,247 @@
       ],
       "version": "1.1.7+spec-1.1.0"
     },
+    "tonic 0.14.9": {
+      "common_attrs": {
+        "crate_features": [
+          "channel",
+          "codegen",
+          "default",
+          "h2",
+          "router",
+          "server",
+          "transport"
+        ],
+        "deps": [
+          {
+            "id": "axum 0.8.9",
+            "target": "axum"
+          },
+          {
+            "id": "base64 0.22.1",
+            "target": "base64"
+          },
+          {
+            "id": "bytes 1.12.2",
+            "target": "bytes"
+          },
+          {
+            "id": "h2 0.4.21",
+            "target": "h2"
+          },
+          {
+            "id": "http 1.6.0",
+            "target": "http"
+          },
+          {
+            "id": "http-body 1.1.0",
+            "target": "http_body"
+          },
+          {
+            "id": "http-body-util 0.1.5",
+            "target": "http_body_util"
+          },
+          {
+            "id": "hyper 1.13.0",
+            "target": "hyper"
+          },
+          {
+            "id": "hyper-timeout 0.5.2",
+            "target": "hyper_timeout"
+          },
+          {
+            "id": "hyper-util 0.1.21",
+            "target": "hyper_util"
+          },
+          {
+            "id": "percent-encoding 2.3.2",
+            "target": "percent_encoding"
+          },
+          {
+            "id": "pin-project 1.2.0",
+            "target": "pin_project"
+          },
+          {
+            "id": "socket2 0.6.5",
+            "target": "socket2"
+          },
+          {
+            "id": "sync_wrapper 1.0.2",
+            "target": "sync_wrapper"
+          },
+          {
+            "id": "tokio 1.54.1",
+            "target": "tokio"
+          },
+          {
+            "id": "tokio-stream 0.1.19",
+            "target": "tokio_stream"
+          },
+          {
+            "id": "tokio-util 0.7.20",
+            "target": "tokio_util"
+          },
+          {
+            "id": "tower 0.5.3",
+            "target": "tower"
+          },
+          {
+            "id": "tower-layer 0.3.3",
+            "target": "tower_layer"
+          },
+          {
+            "id": "tower-service 0.3.3",
+            "target": "tower_service"
+          },
+          {
+            "id": "tracing 0.1.44",
+            "target": "tracing"
+          }
+        ],
+        "edition": "2024",
+        "proc_macro_deps": [
+          {
+            "id": "async-trait 0.1.92",
+            "target": "async_trait"
+          }
+        ]
+      },
+      "library_target_name": "tonic",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "tonic",
+      "package_url": "https://github.com/grpc/grpc-rust",
+      "repository": {
+        "Http": {
+          "sha256": "e2cdfc673aabd30fe8fee92e65837b644c37c5d47f0f97ae6d5e0f1237d15e1b",
+          "url": "https://static.crates.io/crates/tonic/0.14.9/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "tonic",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.14.9"
+    },
+    "tonic-build 0.14.11": {
+      "common_attrs": {
+        "crate_features": [
+          "default",
+          "transport"
+        ],
+        "deps": [
+          {
+            "id": "prettyplease 0.2.37",
+            "target": "prettyplease"
+          },
+          {
+            "id": "proc-macro2 1.0.107",
+            "target": "proc_macro2"
+          },
+          {
+            "id": "quote 1.0.47",
+            "target": "quote"
+          },
+          {
+            "id": "syn 2.0.119",
+            "target": "syn"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "tonic_build",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "tonic-build",
+      "package_url": "https://github.com/grpc/grpc-rust",
+      "repository": {
+        "Http": {
+          "sha256": "9f4e7394dec76dde7ff659c98b3811284b3c5b9d07e93f1fc8b11e5bb8f85bd2",
+          "url": "https://static.crates.io/crates/tonic-build/0.14.11/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "tonic_build",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.14.11"
+    },
+    "tonic-prost 0.14.9": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "bytes 1.12.2",
+            "target": "bytes"
+          },
+          {
+            "id": "prost 0.14.6",
+            "target": "prost"
+          },
+          {
+            "id": "tonic 0.14.9",
+            "target": "tonic"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "tonic_prost",
+      "license": "MIT",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "tonic-prost",
+      "package_url": "https://github.com/grpc/grpc-rust",
+      "repository": {
+        "Http": {
+          "sha256": "eba464054e2226f182a34489b8b079bf4c6e3e7ab5fd7fc30e024f24aa92a484",
+          "url": "https://static.crates.io/crates/tonic-prost/0.14.9/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "tonic_prost",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.14.9"
+    },
     "tower 0.5.3": {
       "common_attrs": {
         "crate_features": {
           "common": [
+            "balance",
+            "buffer",
+            "discover",
             "futures-core",
             "futures-util",
+            "indexmap",
+            "limit",
+            "load",
+            "load-shed",
             "log",
             "make",
             "pin-project-lite",
+            "ready-cache",
+            "slab",
             "sync_wrapper",
             "tokio",
+            "tokio-util",
             "tracing",
             "util"
           ],
@@ -40237,8 +40670,16 @@
             "target": "futures_util"
           },
           {
+            "id": "indexmap 2.14.2",
+            "target": "indexmap"
+          },
+          {
             "id": "pin-project-lite 0.2.19",
             "target": "pin_project_lite"
+          },
+          {
+            "id": "slab 0.4.12",
+            "target": "slab"
           },
           {
             "id": "sync_wrapper 1.0.2",
@@ -40247,6 +40688,10 @@
           {
             "id": "tokio 1.54.1",
             "target": "tokio"
+          },
+          {
+            "id": "tokio-util 0.7.20",
+            "target": "tokio_util"
           },
           {
             "id": "tower-layer 0.3.3",
@@ -43326,7 +43771,7 @@
           "selects": {
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.52.0",
+                "id": "windows-sys 0.61.2",
                 "target": "windows_sys"
               }
             ]
@@ -43997,12 +44442,8 @@
           "Win32",
           "Win32_Foundation",
           "Win32_Security",
-          "Win32_Security_Cryptography",
-          "Win32_Storage",
-          "Win32_Storage_FileSystem",
           "Win32_System",
           "Win32_System_Console",
-          "Win32_System_SystemInformation",
           "Win32_System_Threading",
           "Win32_UI",
           "Win32_UI_Input",
@@ -46087,6 +46528,10 @@
     "parking_lot 0.13.0",
     "petgraph 0.8.3",
     "prometheus 0.14.0",
+    "prost 0.14.6",
+    "prost-types 0.14.6",
+    "protoc-gen-prost 0.5.0",
+    "protoc-gen-tonic 0.5.0",
     "regex 1.13.2",
     "reqwest 0.13.5",
     "rig 0.47.2",
@@ -46111,6 +46556,8 @@
     "tokio 1.54.1",
     "tokio-tungstenite 0.30.0",
     "tokio-vsock 0.7.3",
+    "tonic 0.14.9",
+    "tonic-prost 0.14.9",
     "tree-sitter 0.27.2",
     "tree-sitter-bash 0.25.1",
     "ts-rs 12.0.1",
