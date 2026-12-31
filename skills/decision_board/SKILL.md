@@ -31,7 +31,9 @@ of taps, often on a phone.
   Publish a claude.ai artifact where the agent can; elsewhere use an HTML page
   wherever the user reads.
 - One-question decision cards are not a batch surface. Keep them for a single
-  urgent blocker, and put everything else on the board.
+  urgent blocker, and put everything else on the board. When other agents
+  already asked on their own cards, mirror those questions on the board, and
+  take one off as soon as it is answered in either place.
 
 ## Items
 
@@ -39,8 +41,8 @@ List only what needs the user's input now: asks that are open or under
 discussion. Check each item against its source right before listing it: PR
 state, the owning thread or agent, the plan file. Leave out anything merged,
 closed, superseded or already decided, anything an agent can settle without
-them, and asks that only come up later. Don't relist the user's earlier
-answers.
+them (such as a PR already set to auto-merge), and asks that only come up
+later. Don't relist the user's earlier answers.
 
 Each item has:
 
