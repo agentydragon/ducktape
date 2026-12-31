@@ -54,6 +54,7 @@ CHATGPT_SUB_ROUTES = tuple(route for route in GPT6_RESPONSES_ROUTES if route != 
 # LLM ingress.
 CENTRAL_SAMPLER_DIRECT_ANTHROPIC = False
 CENTRAL_SAMPLER_HAIKU_CANARY = HAIKU_5_5_API
+# Exclude the canary so enabling direct Anthropic access leaves Haiku on ingress.
 DIRECT_ANTHROPIC_ROUTES = (
     tuple(route for route in ANTHROPIC_API_ROUTES if route != CENTRAL_SAMPLER_HAIKU_CANARY)
     if CENTRAL_SAMPLER_DIRECT_ANTHROPIC

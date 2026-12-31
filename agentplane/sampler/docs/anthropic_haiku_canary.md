@@ -2,7 +2,7 @@
 
 Staging offers the central Sampler route `anthropic-api/ant-messages/claude-haiku-5-5`
 through LLM ingress. A separate route grant limits access to `public-coder`.
-Direct Sampler access remains disabled. See the [rollout plan](../../plans/anthropic_messages_via_litellm.md).
+Direct Sampler access remains disabled.
 
 ## Beta bundle gate
 
@@ -30,7 +30,10 @@ cache reuse, not a bound on how much thinking the model does.
   support, including delegated compaction. Check LiteLLM's deployed single-attempt
   override and make sure the ingress key admits only Haiku among organization API routes.
 - Check that the canary grant is effective in PolicyService and ingress enforces it.
-  Check the denial of an ungranted caller before making paid calls.
+  The staging model picker is shared: it lists Haiku for every Identity, but the canary
+  is intended only for `public-coder`. The Dispatcher refuses explicit Session creation
+  and model changes for ungranted execution Identities; ingress also refuses their
+  inference calls. Check the denial of an ungranted caller before making paid calls.
 - Leave the direct flag off. If the canary fails after rollout, stop offering the
   route, drain or switch affected Sessions, and restore the previous settings.
   Check Flux health, Sampler readiness and an existing route.
