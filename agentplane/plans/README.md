@@ -1,6 +1,6 @@
 # Agentplane plans
 
-The [task DAG](task_dag.md) owns status, prerequisites and release decisions. Start with the [operator’s unranked interests](task_dag.md#operator-interests-2026-11-22). Keep [deferred work](task_freezer.md) separate and follow [DAG maintenance](../docs/task_dag_maintenance.md). Use [user stories](user_stories.md) for product direction and [component docs](../docs/) for implemented contracts.
+The [task DAG](task_dag.md) owns status, prerequisites and release decisions. Start with the [operator’s priorities](task_dag.md#priorities-2026-12-31). Keep [deferred work](task_freezer.md) separate and follow [DAG maintenance](../docs/task_dag_maintenance.md). Use [user stories](user_stories.md) for product direction and [component docs](../docs/) for implemented contracts.
 
 ## Control plane and execution
 
@@ -15,6 +15,7 @@ The [task DAG](task_dag.md) owns status, prerequisites and release decisions. St
 
 - [Identity ownership](identity_ownership.md) and [Kubernetes accounts](identity_and_kubernetes_accounts.md) — binding, lifetime and teardown under the [Identities ADR](../docs/adr_identities.md).
 - [Permissions](permissions.md), [Environment operations](environment_rules.md) and [Session command authority](session_send_authority.md) — grant targets, revocation, inbox sends and outcome visibility.
+- [Auto-approval judges](auto_approval_judge.md) — candidate, not decided: a judge between deterministic Action grants and the operator, prior art and cost.
 - [Information labels](information_labels.md) — candidate, not decided: labels on data, sticky marks on Identities, conflicts, model rules and declassification.
 - [Gaffer contribution](gaffer_private_push.md) — CI and merge policy, dedicated App and rollout. [Current grants](../egress/README.md#staging-contributors).
 - [Egress gateway](../egress/plans/gateway.md) — inference cutover, spend authority, routing and policy enforcement.

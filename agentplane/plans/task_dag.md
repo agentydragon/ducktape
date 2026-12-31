@@ -18,17 +18,48 @@ intra-Environment hardening reminder here.
 
 ## Current state and scheduling
 
-### Next goal, 2026-12-28
+### Priorities, 2026-12-31
 
-**An agent connected through MCP starts a Pod and runs commands in it under automatic approval**
-([milestone](#mcp-pod-milestone)).
-Keep `sandbox/*` working for `claude-ai` until it has moved.
-Also wanted in the short to medium term, unranked:
+Rai, 2026-12-31 20:10 UTC: "I guess right now things I'd prioritize primarily would be closing out migrations,
+getting the executor env wiring and rpc from agents into a consistent state. For practical use the auto approvals
+or less likely the information labeling or perhaps some combo of them is probably on of the bigger things I feel
+would be important to design for agentplane to be actually usable." The first two groups come first, neither
+ranked above the other. Order within a group is sequencing, not rank. Work these words don't place stays unranked.
 
-- [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
-- [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs).
-- [Agent-facing RPCs](#agent-facing-rpcs) · [prioritized inventory](agent_rpc_actions.md).
-- [Requests for temporary permissions](#agent_permission_requests--request-and-manage-permissions-on-an-identity).
+**Close out migrations.**
+
+- [Actions run as the named Identity](#named_identity_actions--actions-run-as-the-identity-the-request-names):
+  step 3's canary, then step 4 retires the Action Service profile and the receivers' by-name admissions. In flight.
+- [Code Mode pool activation](#code_mode_pool_activation--run-code-mode-cells-in-the-owned-postgresql-pool),
+  then removing the pinned upstream host. In flight.
+- `CLEANUP` tombstones in code: Web Push JSON, `action_request.acting_identity_uid` and the Volume
+  `storage_class` column. Workers hold Web Push and `storage_class` (dispatcher thread, 20:12 UTC).
+- [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs) for Policy, History,
+  Sampler and Dispatcher.
+- [UIDs as canonical references](#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup).
+- [Connect facades](#app_api_grpc_facade--uniform-app-grpc-apis-with-connect-facades) and the
+  [watch RPC shape](../docs/grpc_services.md#watch-and-follow-rpcs) where older RPCs differ.
+- [Stored data cutovers](#stored-data-cutovers), checked against the [migration census](migration_census.md).
+- [Anthropic routes through LLM ingress](#anthropic_routes_via_llm_ingress--central-samplers-anthropic-api-routes-through-llm-ingress):
+  finish the Haiku canary checks. Catalog expansion and removing the disabled direct plumbing are separate,
+  unscheduled decisions.
+
+**Executor and Environment wiring and agent RPCs in one consistent state.**
+
+- [Sampler Sessions without an Environment attachment](#environment-free-central-sessions): the Identity route
+  and per-call targets, then readers, writers and the contract.
+- [Unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs), then process
+  Actions and the [MCP Pod milestone](#mcp-pod-milestone), then moving `claude-ai` off `sandbox/*`. The milestone
+  is still the next concrete goal (2026-12-28): **an agent connected through MCP starts a Pod and runs commands
+  in it under automatic approval.** Keep `sandbox/*` working for `claude-ai` until it has moved.
+- [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs),
+  [agent-facing RPCs](#agent-facing-rpcs) with their [prioritized inventory](agent_rpc_actions.md), and
+  [generic gRPC tools](#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
+- Wiring decisions: [address HarnessHost and Executor apart from their Environment](#runtime_service_addresses_design--address-harnesshost-and-executor-apart-from-their-environment)
+  and [keep the Runtime incarnation fence at all](#runtime_incarnation_fence_design--keep-the-runtime-incarnation-fence-at-all).
+
+**Design for usability:** [`AUTO_APPROVAL_DESIGN`](#auto_approval_design--approve-more-actions-without-the-operator),
+a judge or, less likely, information labels, or both.
 
 ### MCP Pod milestone
 
@@ -654,7 +685,7 @@ own Identity. Until this lands, a worker runs as an existing Identity and holds 
 
 - **Create an Identity.** PolicyService `CreateIdentity` and `DeleteIdentity` are Actions
   ([#29292](https://github.com/agentydragon/ducktape/pull/29292)). An agent's own Identity can't make the write,
-  so the agent asks Rai to approve it; it then runs as his Identity, which holds `admin {policy}`
+  so the agent asks Rai to approve it; it then runs as the operator's Identity, which holds `admin {policy}`
   ([`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)).
 - **TODO: bind permissions.** Use the existing
   [grant Action](../policy/SPEC.md#granting-and-revoking-permissions).
@@ -1134,7 +1165,7 @@ proceed independently of the bridge refactor.
 
 **In flight; the Identity worker, reported by the dispatcher thread 2026-12-31 20:12 UTC.** Rai, 14:08 UTC:
 "The whole "run as service" thing will go away. Actions service will stop offering sending rpcs as its own
-identity and will only allow acting as admin identity." His card at 14:12 UTC: the request names the Identity
+identity and will only allow acting as admin identity." The operator's card at 14:12 UTC: the request names the Identity
 it runs as, the caller's own by default, and only a person signed in with that Identity's login approves it
 ([execution profiles](../action_service/README.md#execution-profiles)).
 
@@ -1823,7 +1854,30 @@ flowchart LR
     ACTION_REQUEST_CHAINS[Unscheduled: approve a chain or group of Actions together]
     ACTION_SURFACES_DESIGN -. where group cards render .-> ACTION_REQUEST_CHAINS
     ANTHROPIC_ROUTES_VIA_LLM_INGRESS[Haiku canary in staging: finish verification before deciding expansion]
+    AUTO_APPROVAL_DESIGN[Decision: approve more Actions without the operator]
 ```
+
+### `AUTO_APPROVAL_DESIGN` — approve more Actions without the operator
+
+**Decision; Rai's main design topic for usability ([priorities](#priorities-2026-12-31)).** An Action is approved
+automatically only when the caller's typed `auto_approve` grant matches at admission
+([Action policy](../action_service/docs/action_policies.md)); everything else waits for Rai. Candidate plans,
+nothing decided:
+
+- **(A) A judge** between deterministic grants and Rai, for a reviewed set of Actions, measured in shadow first
+  ([auto-approval judges](auto_approval_judge.md#where-the-three-tiers-would-sit)).
+- **(B) Information labels** on data and Identities decide what may flow where ([plan](information_labels.md)).
+  Rai, 20:10 UTC: "less likely".
+- **(C) Both,** sharing a decision interface with separate grants and evidence.
+
+Rai's open question on consent given in messages is in the [judge plan](auto_approval_judge.md#open-questions).
+
+**Question for review:** which to design first, and for which narrow class of Actions. **Recommendation:** (A)
+in shadow on the Central Sampler → Action Service path, as the judge plan proposes, keeping (B) possible
+through a shared decision interface. Nothing here has a build go: the priorities are input (20:11 UTC).
+
+**Exit:** Rai picks the approach and the first Action class; a shadow run then measures false approvals,
+unnecessary holds, abstentions, latency and tokens before any enforcement.
 
 ### `CLAUDE_AI_SA` — review the external caller's actual authority
 
@@ -2686,7 +2740,7 @@ Environment, an incarnation change on one, and recovery of handles in both after
 before its first model request. Rai, 2026-12-31 11:06 UTC: "we would also need to get rid of session setup
 scripts"; 11:18 UTC, as an option: "move session init scripts to be an option only for sessions attached to an
 environment-ran harness". Both drop setup for Sampler Sessions. They differ for hosted harness Sessions, which
-stays his call and blocks nothing in the Sampler chain. Dropping it also ends the case where a Sampler Session
+stays the operator's call and blocks nothing in the Sampler chain. Dropping it also ends the case where a Sampler Session
 opened before its Environment is Ready fails setup and stays blocked (11:06 UTC: "Tbd").
 
 The ducktape presets' setup script ([`ducktape_session_setup.sh`](../../cluster/cdk8s/agentplane/ducktape_session_setup.sh))
