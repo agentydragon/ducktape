@@ -385,12 +385,6 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 		},
 		ErrorLog: slog.NewLogLogger(h.logger.Handler(), slog.LevelWarn),
 		ErrorHandler: func(writer http.ResponseWriter, request *http.Request, err error) {
-			// A body the route grants refuse fails as it is read, before LiteLLM has all of it.
-			var refusal *routeRefusal
-			if errors.As(err, &refusal) {
-				writeJSONError(writer, refusal.status, refusal.detail)
-				return
-			}
 			if request.Context().Err() == nil {
 				attrs := requestLogAttrs(requestID, incoming, caller)
 				var urlErr *url.Error

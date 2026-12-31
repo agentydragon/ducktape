@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
@@ -68,6 +69,7 @@ type routeGrants struct {
 	view     routeGrantView
 	enforce  bool
 	maxBytes int64
+	buffered atomic.Int64
 	logger   *slog.Logger
 	// refusals counts the calls the grants refused, or in observe mode would have refused.
 	refusals metric.Int64Counter
@@ -132,158 +134,163 @@ func (g *routeGrants) refuses(ctx context.Context, refusal *routeRefusal, route 
 	return g.enforce
 }
 
-// admitBody checks a call before its body is sent: a call with no body, or an encoded one, is decided here.
-// Any other body is checked as it streams to LiteLLM (checkedBody). It returns a refusal that stops the call.
+// admitBody finishes enforcement before ReverseProxy can open a backend request.
+// Observe mode continues to stream even when a call would be refused.
 func (g *routeGrants) admitBody(request *http.Request, identityUID string, attrs []any) *routeRefusal {
 	var refusal *routeRefusal
+	var route string
 	switch encoding := request.Header.Get("Content-Encoding"); {
 	case request.Body == nil || request.Body == http.NoBody:
 		refusal = g.decide(identityUID, "")
 	case encoding != "" && !strings.EqualFold(encoding, "identity"):
 		refusal = unreadable("the ingress reads a call's LLM route only from an unencoded body")
-	default:
-		request.Body = g.checkedBody(request.Context(), request.Body, identityUID, attrs)
+	case !g.enforce:
+		request.Body = g.observeBody(request, identityUID, attrs)
 		return nil
+	case request.ContentLength > g.maxBytes:
+		refusal = g.tooLarge()
+	default:
+		var body *grantedBody
+		body, refusal = g.bufferBody(request.Body)
+		if refusal == nil {
+			route, refusal = g.checkRoute(body.reader(), identityUID)
+			if refusal == nil {
+				body.Reader = body.reader()
+				request.Body = body
+				return nil
+			}
+			_ = body.Close()
+		}
 	}
-	if g.refuses(request.Context(), refusal, "", attrs) {
+	if g.refuses(request.Context(), refusal, route, attrs) {
 		return refusal
 	}
 	return nil
 }
 
-// errBodyClosed ends the scan of a body its reader closed before reading it all.
-var errBodyClosed = errors.New("request body closed")
-
-// checkedBody forwards a request body as it arrives while a scanner reads its top-level `model`, so the
-// ingress holds no more than the scanner's current JSON token. It keeps back the body's last byte until the
-// whole body is read and decided: LiteLLM never gets a whole call the grants refuse. Refusing, Read fails,
-// and the transport abandons the call; ReverseProxy then answers with the refusal.
-type checkedBody struct {
-	original    io.ReadCloser
-	grants      *routeGrants
-	ctx         context.Context
-	identityUID string
-	attrs       []any
-	// scan feeds the scanner; scanning is whether it still reads the body.
-	scan     *io.PipeWriter
-	scanned  chan scanResult
-	scanning bool
-	closed   atomic.Bool
-	read     int64
-	chunk    []byte
-	// out holds the bytes Read hands out next, in buf; held is the byte kept back, if any.
-	out  []byte
-	buf  []byte
-	held []byte
-	// end is what Read returns once out is empty: io.EOF, a refusal or the original's read error.
-	end error
+func (g *routeGrants) tooLarge() *routeRefusal {
+	return &routeRefusal{status: http.StatusRequestEntityTooLarge, reason: "too_large", detail: fmt.Sprintf("the request body is over %d bytes", g.maxBytes)}
 }
 
-type scanResult struct {
-	fields map[string]string
-	err    error
-}
-
-func (g *routeGrants) checkedBody(ctx context.Context, original io.ReadCloser, identityUID string, attrs []any) *checkedBody {
-	reader, writer := io.Pipe()
-	body := &checkedBody{
-		original: original, grants: g, ctx: ctx, identityUID: identityUID, attrs: slices.Clip(attrs),
-		scan: writer, scanned: make(chan scanResult, 1), scanning: true, chunk: make([]byte, 32<<10),
+func (g *routeGrants) checkRoute(body io.Reader, uid string) (string, *routeRefusal) {
+	fields, err := topLevelStrings(body, "model")
+	if err != nil {
+		return "", unreadable("the request body names no LLM route: " + err.Error())
 	}
-	// The scanner ends with the call even if nothing reads or closes the body.
-	context.AfterFunc(ctx, func() { _ = writer.CloseWithError(errBodyClosed) })
+	route := fields["model"]
+	return route, g.decide(uid, route)
+}
+
+// Use fixed blocks so an unknown Content-Length cannot cause a large reservation
+// or a growing slice to retain multiple copies. Share the budget across uploads.
+const (
+	bodyBlock  = 32 << 10
+	bodyBudget = 128 << 20
+)
+
+type grantedBody struct {
+	io.Reader
+	blocks  [][]byte
+	release func()
+}
+
+func (b *grantedBody) reader() io.Reader {
+	parts := make([]io.Reader, len(b.blocks))
+	for i, block := range b.blocks {
+		parts[i] = bytes.NewReader(block)
+	}
+	return io.MultiReader(parts...)
+}
+
+func (b *grantedBody) Close() error {
+	b.release()
+	return nil
+}
+
+func (g *routeGrants) bufferBody(input io.ReadCloser) (*grantedBody, *routeRefusal) {
+	defer input.Close()
+	body := new(grantedBody)
+	var reserved int64
+	body.release = sync.OnceFunc(func() {
+		body.blocks = nil
+		g.buffered.Add(-reserved)
+	})
+	remaining := g.maxBytes
+	for {
+		size := min(remaining+1, int64(bodyBlock))
+		reserved += size
+		if g.buffered.Add(size) > max(int64(bodyBudget), g.maxBytes+1) {
+			_ = body.Close()
+			return nil, &routeRefusal{status: http.StatusServiceUnavailable, reason: "buffer_full", detail: "request body capacity unavailable"}
+		}
+		block := make([]byte, size)
+		var n int
+		var err error
+		for n < len(block) && err == nil {
+			var read int
+			read, err = input.Read(block[n:])
+			n += read
+		}
+		remaining -= int64(n)
+		if remaining < 0 {
+			_ = body.Close()
+			return nil, g.tooLarge()
+		}
+		body.blocks = append(body.blocks, block[:n])
+		if err == io.EOF {
+			return body, nil
+		}
+		if err != nil {
+			_ = body.Close()
+			return nil, unreadable("could not read the complete request body")
+		}
+	}
+}
+
+// Observe mode never delays forwarding for a decision. Feed the scanner while
+// the transport reads; once the scanner finishes the rest passes unchecked.
+type observedBody struct {
+	io.ReadCloser
+	scan *io.PipeWriter
+	done chan struct{}
+}
+
+func (g *routeGrants) observeBody(r *http.Request, uid string, attrs []any) *observedBody {
+	reader, writer := io.Pipe()
+	body := &observedBody{ReadCloser: r.Body, scan: writer, done: make(chan struct{})}
+	ctx := r.Context()
+	stop := context.AfterFunc(ctx, func() { _ = writer.CloseWithError(ctx.Err()) })
 	go func() {
-		fields, err := topLevelStrings(reader, "model")
-		// A write after the scan ends fails instead of blocking.
-		reader.CloseWithError(io.ErrClosedPipe)
-		body.scanned <- scanResult{fields: fields, err: err}
+		defer close(body.done)
+		defer stop()
+		defer reader.Close()
+		limited := &io.LimitedReader{R: reader, N: g.maxBytes + 1}
+		route, refusal := g.checkRoute(limited, uid)
+		if limited.N == 0 {
+			route, refusal = "", g.tooLarge()
+		}
+		if ctx.Err() == nil {
+			g.refuses(ctx, refusal, route, attrs)
+		}
 	}()
 	return body
 }
 
-func (b *checkedBody) Read(p []byte) (int, error) {
-	for len(b.out) == 0 {
-		if b.end != nil {
-			return 0, b.end
-		}
-		b.fill()
+func (b *observedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 {
+		_, _ = b.scan.Write(p[:n])
 	}
-	n := copy(p, b.out)
-	b.out = b.out[n:]
-	return n, nil
+	if err != nil {
+		_ = b.scan.CloseWithError(err)
+		<-b.done
+	}
+	return n, err
 }
 
-// fill reads the next chunk of the original body, feeds it to the scanner and moves it to out, keeping back
-// the last byte until the body ends.
-func (b *checkedBody) fill() {
-	n, err := b.original.Read(b.chunk)
-	data := b.chunk[:n]
-	if n > 0 && b.scanning {
-		b.read += int64(n)
-		if b.read > b.grants.maxBytes {
-			b.stopScan(&routeRefusal{status: http.StatusRequestEntityTooLarge, reason: "too_large", detail: fmt.Sprintf("the request body is over %d bytes", b.grants.maxBytes)}, "")
-		} else if _, werr := b.scan.Write(data); werr != nil {
-			// The scanner ended before the body did: the body is malformed.
-			b.decide(<-b.scanned)
-		}
-		if b.end != nil {
-			return
-		}
-	}
-	b.buf = append(append(b.buf[:0], b.held...), data...)
-	b.out = b.buf
-	b.held = b.held[:0]
-	switch {
-	case err == io.EOF:
-		if b.scanning {
-			_ = b.scan.Close()
-			if b.decide(<-b.scanned); b.end != nil {
-				b.out = nil
-				return
-			}
-		}
-		b.end = io.EOF
-	case err != nil:
-		b.out, b.end = nil, err
-	case len(b.out) > 0:
-		b.held = append(b.held, b.out[len(b.out)-1])
-		b.out = b.out[:len(b.out)-1]
-	}
-}
-
-// decide records the scanner's verdict on the body; refusing, it sets the refusal as Read's end.
-func (b *checkedBody) decide(result scanResult) {
-	b.scanning = false
-	if b.closed.Load() || b.ctx.Err() != nil {
-		return
-	}
-	if result.err != nil {
-		b.stopScan(unreadable("the request body names no LLM route: "+result.err.Error()), "")
-		return
-	}
-	route := result.fields["model"]
-	if refusal := b.grants.decide(b.identityUID, route); b.grants.refuses(b.ctx, refusal, route, b.attrs) {
-		b.end = refusal
-	}
-}
-
-// stopScan ends the scan with a refusal. Enforcing, Read then fails; observing, the rest of the body passes
-// unread.
-func (b *checkedBody) stopScan(refusal *routeRefusal, route string) {
-	if b.scanning {
-		b.scanning = false
-		_ = b.scan.CloseWithError(errBodyClosed)
-		<-b.scanned
-	}
-	if b.grants.refuses(b.ctx, refusal, route, b.attrs) {
-		b.end = refusal
-	}
-}
-
-func (b *checkedBody) Close() error {
-	b.closed.Store(true)
-	_ = b.scan.CloseWithError(errBodyClosed)
-	return b.original.Close()
+func (b *observedBody) Close() error {
+	_ = b.scan.Close()
+	return b.ReadCloser.Close()
 }
 
 // topLevelStrings reads the named members of one JSON object. It refuses a body that is not one JSON object,
