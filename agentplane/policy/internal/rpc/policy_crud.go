@@ -128,19 +128,15 @@ func (s *Service) ListPolicyBindings(ctx context.Context, request *policypb.List
 	if err := s.requireRecordReader(ctx); err != nil {
 		return nil, err
 	}
-	uid, err := canonicaluuid.ParseCanonical(request.GetIdentityUid())
+	uid, err := uuid.Parse(request.GetIdentityUid())
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "identity_uid must be a canonical nonzero UUID")
-	}
-	afterName := request.GetAfterName()
-	if afterName != "" && checkedPolicyName(afterName) != nil {
-		return nil, status.Error(codes.InvalidArgument, "after_name must be a PolicyBinding name")
+		return nil, status.Error(codes.Internal, "convert validated Identity UID")
 	}
 	limit := request.GetPageSize()
 	if limit == 0 {
 		limit = 50
 	}
-	records, err := s.policies.LiveIdentityBindings(ctx, uid, afterName, int32(limit+1))
+	records, err := s.policies.LiveIdentityBindings(ctx, uid, request.GetAfterName(), int32(limit+1))
 	if err != nil {
 		return nil, policyError(ctx, err)
 	}

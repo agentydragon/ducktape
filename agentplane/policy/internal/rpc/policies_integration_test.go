@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
@@ -676,12 +677,34 @@ func TestListPolicyBindingsReadsLiveGrantsForExactIdentity(t *testing.T) {
 			t.Fatalf("reader %d expires_at = %v, want %v", i, got, expires)
 		}
 	}
-	for _, invalidUID := range []string{"", "test-invalid-uid", uuid.Nil.String()} {
-		_, err := f.operator.ListPolicyBindings(ctx, &policypb.ListPolicyBindingsRequest{IdentityUid: invalidUID})
-		wantCode(t, "invalid Identity selector", err, codes.InvalidArgument)
-	}
 	_, err = f.operator.ListPolicyBindings(ctx, &policypb.ListPolicyBindingsRequest{IdentityUid: uuid.NewString()})
 	wantCode(t, "missing Identity", err, codes.NotFound)
+}
+
+func TestListPolicyBindingsRequestRules(t *testing.T) {
+	const uid = "de3988e4-2a31-42e2-8116-cfab29d9b0bf"
+	for _, tc := range []struct {
+		name, uid, cursor string
+		wantInvalid       bool
+	}{
+		{"first page", uid, "", false},
+		{"next page", uid, "test-grant.example", false},
+		{"missing UID", "", "", true},
+		{"invalid UID", "test-invalid-uid", "", true},
+		{"zero UID", uuid.Nil.String(), "", true},
+		{"noncanonical UID", strings.ToUpper(uid), "", true},
+		{"invalid cursor", uid, "not-a..binding", true},
+		{"oversize cursor", uid, strings.Repeat("a", 254), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := &policypb.ListPolicyBindingsRequest{IdentityUid: tc.uid, AfterName: tc.cursor}
+			err := protovalidate.Validate(request)
+			var invalid *protovalidate.ValidationError
+			if tc.wantInvalid && !errors.As(err, &invalid) || !tc.wantInvalid && err != nil {
+				t.Fatalf("ListPolicyBindings request validation = %v; want invalid: %t", err, tc.wantInvalid)
+			}
+		})
+	}
 }
 
 func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
