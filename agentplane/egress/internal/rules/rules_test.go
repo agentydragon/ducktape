@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 )
 
 const (
@@ -20,15 +19,8 @@ const (
 	secretValue = "the-real-credential"
 )
 
-var kube *kubeapiserver.Server
-
 func TestMain(m *testing.M) {
-	os.Exit(policyservice.RunTests(func() int {
-		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
-			kube = server
-			return nil
-		})
-	}))
+	os.Exit(policyservice.RunTests(m.Run))
 }
 
 var (

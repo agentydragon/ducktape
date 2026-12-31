@@ -27,6 +27,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -37,7 +38,7 @@ import (
 )
 
 // rulesFixture serves the production Rules authentication policy over verified TLS, with live
-// WorkloadCredential and Identity reads from envtest. Its second client has no certificate.
+// workload registration and Identity reads from PolicyService. Its second client has no certificate.
 type rulesFixture struct {
 	client, noCertificate egressrulespb.EgressRulesServiceClient
 	reader                *rulesReader
@@ -63,9 +64,13 @@ type rulesCaller struct {
 
 func rulesWorkload(t *testing.T, name string) rulesCaller {
 	t.Helper()
-	namespace := "rules-" + uuid.NewString()[:8]
-	policy := policyservice.New(t, namespace, peertls.SessionsURI)
-	return rulesCaller{Workload: workloadauthtesting.NewWorkload(t, kube, policy, namespace, name), policy: policy}
+	policy := rulesPolicy(t)
+	return rulesCaller{Workload: workloadauthtesting.NewRegisteredWorkload(t, policy, policy.Namespace(), name), policy: policy}
+}
+
+func rulesPolicy(t *testing.T) *policyservice.Fixture {
+	t.Helper()
+	return policyservice.New(t, "rules-"+uuid.NewString()[:8], peertls.SessionsURI)
 }
 
 func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFixture {
@@ -302,7 +307,9 @@ func TestGetRulesAnswersNoEgressWithNoPolicies(t *testing.T) {
 }
 
 func TestGetRulesRefusesBearersAndAmbiguousWorkloadCredentials(t *testing.T) {
-	workload := rulesWorkload(t, "sb")
+	kube := kubeapiserver.StartForTest(t)
+	policy := rulesPolicy(t)
+	workload := rulesCaller{Workload: workloadauthtesting.NewWorkload(t, kube, policy, policy.Namespace(), "sb"), policy: policy}
 	fixture := serveGRPC(t, workload, githubIndex(workload.Identity, workload.policy.Namespace()))
 	bearer, err := kube.WorkloadToken(t.Context(), workload.Principal.Account, "retired-egress-rules")
 	if err != nil {
