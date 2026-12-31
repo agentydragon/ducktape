@@ -94,4 +94,8 @@ message SupervisorLimits {
     }
   ];
   uint64 max_output_batch_bytes = 17 [(buf.validate.field).uint64 = {gt: 0, lte: 9223372036854775807}];
+  // Both gRPC directions, measured in uncompressed protobuf bytes.
+  int32 max_worker_message_bytes = 18 [(buf.validate.field).int32.gte = 128];
+  // Number of concurrent worker callbacks, excluding the Commands stream.
+  int32 max_worker_pending_requests = 19 [(buf.validate.field).int32.gt = 0];
 }

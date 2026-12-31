@@ -1,0 +1,197 @@
+//go:build linux
+
+package codesupervisor
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
+)
+
+type rpcStore struct {
+	cells
+	appendEvents func(context.Context, []*codemodepb.CellEvent) ([]int64, error)
+}
+
+func (s rpcStore) LoadValue(_ context.Context, _ *codestore.Cell, key string) (json.RawMessage, error) {
+	switch key {
+	case "fixture-null":
+		return json.RawMessage("null"), nil
+	case "fixture-too-large":
+		return json.RawMessage(fmt.Sprintf("%q", strings.Repeat("x", 2048))), nil
+	default:
+		return nil, nil
+	}
+}
+
+func (s rpcStore) Append(ctx context.Context, _ *codestore.Cell, events []*codemodepb.CellEvent, _ uint64) ([]int64, error) {
+	return s.appendEvents(ctx, events)
+}
+
+func setupWorkerRPC(t *testing.T, store cells) (context.Context, *workerRPC, codemodepb.WorkerServiceClient, *codemodepb.CellStart) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+	cell := fixtureCell()
+	cell.Start.Source = "text('fixture')"
+	cell.Tools = json.RawMessage("[]")
+	limits := fixtureLimits()
+	limits.OutputFlushInterval = durationpb.New(time.Millisecond)
+	host, endHost := newHost(ctx, store, fakeWakeups{}, cell, limits)
+	t.Cleanup(endHost)
+	parent, child, err := workerSocket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	childConn, err := net.FileConn(child)
+	_ = child.Close()
+	if err != nil {
+		_ = parent.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = childConn.Close() })
+	rpc := serveWorker(host, parent)
+	t.Cleanup(rpc.close)
+	conn, err := grpc.NewClient("passthrough:///fixture-worker", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
+		return childConn, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return ctx, rpc, codemodepb.NewWorkerServiceClient(conn), cell.Start
+}
+
+func TestWorkerRPCRejectsOnlyInvalidOrOversizedRequests(t *testing.T) {
+	ctx, rpc, client, expected := setupWorkerRPC(t, rpcStore{})
+	if _, err := client.Load(ctx, &codemodepb.WorkerLoad{}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("load before Commands: %v", err)
+	}
+	commands, err := client.Commands(ctx, &codemodepb.WorkerReady{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := commands.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if command.GetStart().GetSource() != expected.GetSource() || string(command.GetStart().GetToolsJson()) != "[]" {
+		t.Fatalf("unexpected start: %v", command)
+	}
+	if _, err := client.CallTool(ctx, &codemodepb.Call{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("call with no request: %v", err)
+	}
+	if _, err := client.Store(ctx, &codemodepb.WorkerStore{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("store with no value: %v", err)
+	}
+	if _, err := client.Complete(ctx, &codemodepb.WorkerDone{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("completion with no outcome: %v", err)
+	}
+	if _, err := client.Store(ctx, &codemodepb.WorkerStore{ValueJson: []byte(strings.Repeat("x", 2048))}); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("oversized request: %v", err)
+	}
+	if _, err := client.Load(ctx, &codemodepb.WorkerLoad{Key: "fixture-too-large"}); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("oversized answer: %v", err)
+	}
+	for key, want := range map[string][]byte{"fixture-null": []byte("null"), "fixture-missing": nil} {
+		got, err := client.Load(ctx, &codemodepb.WorkerLoad{Key: key})
+		if err != nil || !proto.Equal(got, &codemodepb.WorkerLoaded{ValueJson: want}) {
+			t.Fatalf("load %s: %v, %v", key, got, err)
+		}
+	}
+	rpc.requestStop()
+	if command, err := commands.Recv(); err != nil || command.GetStop() == nil {
+		t.Fatalf("stop = %v, %v", command, err)
+	}
+}
+
+func TestWorkerOutputCreditWaitsForCommit(t *testing.T) {
+	firstAppend := make(chan struct{})
+	commit := make(chan struct{})
+	ctx, rpc, client, _ := setupWorkerRPC(t, rpcStore{appendEvents: func(ctx context.Context, events []*codemodepb.CellEvent) ([]int64, error) {
+		if len(events) != 1 || string(events[0].GetOutput().GetData()) != "fixture" {
+			return nil, fmt.Errorf("unexpected output: %v", events)
+		}
+		close(firstAppend)
+		select {
+		case <-commit:
+			return []int64{1}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}})
+	commands, err := client.Commands(ctx, &codemodepb.WorkerReady{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := commands.Recv(); err != nil {
+		t.Fatal(err)
+	}
+	acked := make(chan error, 1)
+	go func() {
+		_, err := client.Output(ctx, &codemodepb.Output{MediaType: "text/plain", Data: []byte("fixture")})
+		acked <- err
+	}()
+	select {
+	case <-firstAppend:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	select {
+	case err := <-acked:
+		t.Fatalf("outstanding output unexpectedly acknowledged: %v", err)
+	default:
+	}
+	close(commit)
+	select {
+	case err := <-acked:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, err := client.Complete(ctx, &codemodepb.WorkerDone{Outcome: &codemodepb.WorkerDone_Succeeded{Succeeded: &codemodepb.Committed{}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := rpc.outcome.GetStatus(); got != codemodepb.Finished_STATUS_SUCCEEDED {
+		t.Fatalf("completion status = %v", got)
+	}
+}
+
+func TestCellStartMustFitWorkerRPC(t *testing.T) {
+	s := &Supervisor{limits: fixtureLimits()}
+	max := uint64(s.limits.GetMaxWorkerMessageBytes())
+	for _, tt := range []struct {
+		name   string
+		change func(*codestore.Cell)
+	}{
+		{"catalog", func(c *codestore.Cell) { c.Tools = []byte(strings.Repeat("x", int(max))) }},
+		{"store envelope", func(c *codestore.Cell) { c.Start.Limits.StoreValueBytes = max - 1 }},
+		{"call result", func(c *codestore.Cell) { c.Start.Limits.CallResultBytes = max + 1 }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cell := fixtureCell()
+			if s.rejectStart(cell) {
+				t.Fatal("valid fixture rejected")
+			}
+			tt.change(cell)
+			if !s.rejectStart(cell) {
+				t.Fatal("oversized cell accepted")
+			}
+		})
+	}
+}

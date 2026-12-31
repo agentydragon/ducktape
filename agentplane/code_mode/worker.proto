@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package agentplane.code_mode;
+
+import "agentplane/code_mode/calls.proto";
+import "agentplane/code_mode/cell.proto";
+import "buf/validate/validate.proto";
+
+// One inherited Unix socketpair authenticates one worker for one cell. There
+// are no Session identifiers, leases, or credentials on this connection.
+service WorkerService {
+  rpc Commands(WorkerReady) returns (stream WorkerCommand);
+  rpc CallTool(Call) returns (CallResult);
+  rpc Load(WorkerLoad) returns (WorkerLoaded);
+  rpc Store(WorkerStore) returns (Committed);
+  // A successful reply gives the worker credit after durable publication.
+  rpc Output(.agentplane.code_mode.Output) returns (Committed);
+  rpc YieldOutput(Yield) returns (Committed);
+  rpc Complete(WorkerDone) returns (Committed);
+}
+
+message WorkerReady {}
+
+message WorkerCommand {
+  oneof command {
+    WorkerStart start = 1;
+    WorkerStop stop = 2;
+  }
+}
+
+message WorkerStart {
+  string source = 1;
+  // Exact UTF-8 JSON array used to construct ALL_TOOLS in JavaScript. The
+  // Sampler assembles built-ins and Actions into a shared JSON-schema catalog.
+  bytes tools_json = 2;
+  uint64 heap_bytes = 3;
+  uint64 external_bytes = 4;
+}
+
+message WorkerStop {}
+
+// The supervisor, not the worker, assigns cancellation or interruption.
+message WorkerDone {
+  oneof outcome {
+    option (buf.validate.oneof).required = true;
+    Committed succeeded = 1;
+    string error = 2 [(buf.validate.field).string.min_len = 1];
+  }
+}
+
+message WorkerLoad {
+  string key = 1;
+}
+
+message WorkerStore {
+  string key = 1;
+  bytes value_json = 2 [(buf.validate.field).bytes.min_len = 1];
+}
+
+message WorkerLoaded {
+  // Absent is JavaScript undefined; present JSON null is the bytes "null".
+  optional bytes value_json = 1;
+}

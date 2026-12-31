@@ -3,19 +3,22 @@ syntax = "proto3";
 
 package agentplane.code_mode;
 
+import "buf/validate/validate.proto";
+
 // A call is a CellEvent row; its seq identifies it. The Sampler derives Session
 // and caller Identity from the cell row, never from JS. store and load are not
 // calls: the supervisor reads and writes saved values itself.
 message Call {
   oneof request {
+    option (buf.validate.oneof).required = true;
     InvokeTool invoke_tool = 1;
     Notify notify = 2;
   }
 }
 
 message InvokeTool {
-  string namespace = 1;
-  string name = 2;
+  string namespace = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 2 [(buf.validate.field).string.min_len = 1];
   bytes arguments_json = 3;
 }
 

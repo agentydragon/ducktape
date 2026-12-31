@@ -58,7 +58,11 @@ func (h *Host) Append(events []*codemodepb.CellEvent) ([]int64, error) {
 
 // WaitCall subscribes before reading. Both a reconnect and the periodic scan
 // cover notifications missed before the subscription or while disconnected.
-func (h *Host) WaitCall(seq int64) (*codemodepb.CallResult, error) {
+func (h *Host) WaitCall(ctx context.Context, seq int64) (*codemodepb.CallResult, error) {
+	ctx, cancelCall := context.WithCancel(ctx)
+	defer cancelCall()
+	stop := context.AfterFunc(h.ctx, cancelCall)
+	defer stop()
 	wake, end, err := h.wakeup.SubscribeKey(inputChannel, h.cell.InputKey)
 	if err != nil {
 		return nil, err
@@ -67,7 +71,7 @@ func (h *Host) WaitCall(seq int64) (*codemodepb.CallResult, error) {
 	timer := time.NewTicker(h.limits.GetRescanInterval().AsDuration())
 	defer timer.Stop()
 	for {
-		op, cancel := h.dbContext()
+		op, cancel := context.WithTimeout(ctx, h.limits.GetDbOperationTimeout().AsDuration())
 		result, err := h.store.ReadCallResult(op, h.cell, seq)
 		cancel()
 		if result != nil || err != nil {
@@ -76,8 +80,8 @@ func (h *Host) WaitCall(seq int64) (*codemodepb.CallResult, error) {
 		select {
 		case <-wake:
 		case <-timer.C:
-		case <-h.ctx.Done():
-			return nil, h.ctx.Err()
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
 	}
 }
