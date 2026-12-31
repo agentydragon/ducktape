@@ -2,6 +2,6 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/crossplane-provider-agentplane
-    newTag: devel-20261231093937-9d127ce # {"$imagepolicy": "flux-system:crossplane-provider-agentplane:tag"}
+    newTag: devel-20261231095055-67d5e61 # {"$imagepolicy": "flux-system:crossplane-provider-agentplane:tag"}
 configurations:
   - kustomizeconfig
