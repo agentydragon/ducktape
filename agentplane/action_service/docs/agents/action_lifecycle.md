@@ -3,6 +3,16 @@
 The commands are `agentplane actions …`; each command's `--help` lists its flags and exit statuses.
 For MCP clients, use tool discovery and `get_action` to read the live argument schema.
 
+In Code Mode, omit `execution_profile_id` to call directly as your Identity:
+
+- `tools.actions__GetActionPolicy({arguments: {}})` reads your current policy. Check `synced` and the exact rule as below.
+- `tools.actions__QueryActionRequests({arguments: {idempotency_key: key}})` finds your receipt if you lost its ID.
+- `tools.actions__ListActionRequestEvents({arguments: {request_id: id, limit: 20}})` reads your request's progress.
+  After recording a page, pass its last `sequence` as `after_sequence` (a decimal string).
+
+MCP also offers `get_action_policy` and `list_action_request_events`. The corresponding Actions run
+as the Action Service: it needs an explicit `identity_uid` for policy and can read any request's events.
+
 ## Discover and check access
 
 1. Find the operation with `agentplane actions list`. Fetch its current argument schema and validation status with
