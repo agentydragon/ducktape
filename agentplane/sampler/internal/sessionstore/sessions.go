@@ -83,9 +83,6 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 			// The incarnation is a mutable Executor binding, not immutable admission data.
 			// Creation retries remain identical after the first open establishes the fence.
 			previous.ExpectedIncarnationUid = ""
-			// CLEANUP(added 2026-12-31): Compare the stored Identity whole once a migration has rewritten
-			//   the configurations stored with the Identity's name.
-			previous.ExecutionIdentity = &identitypb.Identity{Uid: previous.GetExecutionIdentity().GetUid()}
 			admission := proto.CloneOf(request)
 			admission.ExpectedIncarnationUid = ""
 			if !proto.Equal(previous, admission) {
