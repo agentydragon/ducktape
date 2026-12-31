@@ -89,6 +89,15 @@ authorizes each call separately. `SERVICE` is a name in `AGENTPLANE_RPC_SERVICES
 `actions`, `sessions`, `environments`, `history`, `policy`, `egress_rules` and `egress_admin` (the caller's own
 egress decisions and proxy health); the names match the MCP tool prefixes. Threads has no Environment route.
 
+Environment images also carry [`grpcurl`](https://github.com/fullstorydev/grpcurl), which calls streaming
+methods too and describes services as proto text. Give it the host and port of the service's configured URL,
+`-plaintext` for an `http` URL, and the full service name in the reflection header the sidecar routes by:
+`grpcurl -plaintext -reflect-header 'agentplane-reflection-service: agentplane.egress.EgressRulesService' HOST:PORT describe agentplane.egress.EgressRulesService`.
+Add `-d '{}'` and `SERVICE/METHOD` to call a method, or `-msg-template` to `describe` a request message
+as a template. Set `-max-time`; grpcurl has no default deadline. It exits 64 plus the gRPC status code. A
+refused proxy CONNECT shows only as a dial timeout, and a service the sidecar does not route as "server does
+not support the reflection API".
+
 Dispatcher mutations require caller-supplied IDs; the CLI does not mint or replace them and gRPC retries
 are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is the caller's key for
 `rpc sessions SubmitInput` and `rpc sessions InterruptTurn`. After an unknown create outcome, use `rpc sessions GetSession`
