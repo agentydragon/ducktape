@@ -28,6 +28,12 @@ func Native() *envconfig.NativeExecutionLimits {
 		MaxStdinQueueChunksPerProcess: new(int32(128)),
 		SessionRetention:              durationpb.New(time.Hour),
 		ProcessRetention:              durationpb.New(30 * time.Second),
+		UnaryProcesses: &envconfig.UnaryProcessLimits{
+			StartWait:      durationpb.New(500 * time.Millisecond),
+			MaxWait:        durationpb.New(5 * time.Second),
+			MaxIdleTimeout: durationpb.New(time.Minute),
+			MaxOutputBytes: new(int32(8_192)),
+		},
 	}
 }
 
