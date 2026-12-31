@@ -66,6 +66,10 @@
       "target": "//skills/claude_codex_workers:claude_codex_workers_skill"
     },
     {
+      "name": "decision_board",
+      "target": "//skills/decision_board:decision_board_skill"
+    },
+    {
       "name": "followups",
       "target": "//skills/followups:followups_skill"
     },
