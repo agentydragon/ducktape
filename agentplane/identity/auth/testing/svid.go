@@ -49,6 +49,24 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.
 	if err != nil {
 		t.Fatal(err)
 	}
+	principal := auth.Principal{Account: auth.Account{Namespace: namespace, Name: name}, ServiceAccountUID: string(account.UID), PodName: pod.Name, PodUID: string(pod.UID)}
+	return registerWorkload(t, policy, principal, identity)
+}
+
+// NewRegisteredWorkload seeds an accepted Pod binding in PolicyService without starting Kubernetes.
+// Tests that need Kubernetes objects or tokens must use NewWorkload.
+func NewRegisteredWorkload(t *testing.T, policy *policyservice.Fixture, namespace, name string) Workload {
+	t.Helper()
+	principal := auth.Principal{
+		Account: auth.Account{Namespace: namespace, Name: name}, ServiceAccountUID: uuid.NewString(),
+		PodName: name + "-pod", PodUID: uuid.NewString(),
+	}
+	return registerWorkload(t, policy, principal, nil)
+}
+
+func registerWorkload(t *testing.T, policy *policyservice.Fixture, principal auth.Principal, identity *auth.Identity) Workload {
+	t.Helper()
+	namespace, name := principal.Account.Namespace, principal.Account.Name
 	if identity == nil {
 		created := policy.CreateIdentityAndWait(t, name)
 		identity = &created
@@ -57,12 +75,11 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.
 	record := &registration.Registration{
 		Namespace: namespace, Name: name, Holder: registration.Environment{Name: environment.Name, UID: environment.UID},
 		Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
-		Binding: registration.Pod{Name: pod.Name, UID: pod.UID},
+		Binding: registration.Pod{Name: principal.PodName, UID: types.UID(principal.PodUID)},
 	}
 	policy.RegisterWorkload(t, record)
-	workload := Workload{Policy: policy, Environment: environment, Identity: *identity, Record: record}
+	workload := Workload{Policy: policy, Environment: environment, Identity: *identity, Record: record, Principal: principal}
 	workload.URI = workload.Issue(t, strings.ReplaceAll(uuid.NewString(), "-", ""))
-	workload.Principal = auth.Principal{Account: auth.Account{Namespace: namespace, Name: name}, ServiceAccountUID: string(account.UID), PodName: pod.Name, PodUID: string(pod.UID)}
 	workload.Subject = identitySubject(workload)
 	return workload
 }

@@ -111,7 +111,7 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 		index := policy.NewIndex()
 		indexes[n] = index
 		index.LocalAPIServer = &policy.APIServer{Host: fixtureHost, Port: portNumber, Token: func() (string, error) { return "proxy-token", nil }}
-		watcher, err := informer.New(kube.Config, informer.Config{
+		watcher, err := informer.New(testKubernetes(t).Config, informer.Config{
 			Index: index, RulesNamespace: policyNamespace, CredentialsNamespace: "test-revocation-secrets",
 			Identities: l.policy.View(), PolicyService: l.policy.Policy(),
 		})

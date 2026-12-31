@@ -21,7 +21,7 @@ import (
 )
 
 func TestWorkloadReaderRollReconnectsTheSameEgressClient(t *testing.T) {
-	namespaces := []string{runner.Namespace}
+	namespaces := []string{runnerNamespace}
 	policyFixture := policyservicetesting.NewWithWorkloadReader(t, policyNamespace, peertls.SessionsURI, peertls.EgressProxyURI, namespaces)
 	peer := policyFixture.PeerFor(peertls.EgressProxyURI)
 	l := newLabWithPolicy(t, policyFixture, 120*time.Second, 30*time.Second, nil)
