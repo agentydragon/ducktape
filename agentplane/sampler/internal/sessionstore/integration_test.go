@@ -188,7 +188,7 @@ func TestRecoveryOperationTimeoutsAreCountedWithoutBlockingSession(t *testing.T)
 }
 
 func fixtureExecutionIdentity() *identitypb.Identity {
-	return &identitypb.Identity{Name: "fixture-session-identity", Uid: "fixture-session-identity-uid"}
+	return &identitypb.Identity{Uid: "fixture-session-identity-uid"}
 }
 
 func openStoreSession(t *testing.T, store *Store, request *sessionconfig.Configuration, ownerKey string, api protocol.APIStyle) (*Session, error) {
@@ -3094,39 +3094,36 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 	}
 }
 
-// This release stores the execution Identity with its name, and the next one stores its UID alone.
-// Retries match either receipt by UID whether or not they carry the name.
-func TestStoreMatchesExecutionIdentityByUID(t *testing.T) {
+// Configurations that earlier images stored name the Identity beside its UID.
+func TestStoreRecordsExecutionIdentityByUIDAndMatchesNamedReceipts(t *testing.T) {
 	store := newTestStore(t)
 	named := testsupport.SessionConfig("")
 	named.ExecutionIdentity = &identitypb.Identity{Name: "named-identity", Uid: "named-identity-uid"}
 	testsupport.FillSessionConfigurationDefaults(named)
 	unnamed := proto.CloneOf(named)
 	unnamed.ExecutionIdentity.Name = ""
-	if _, err := openStoreSession(t, store, proto.CloneOf(unnamed), peertls.SessionsURI, protocol.APIStyleResponses); !errors.Is(err, protocol.ErrInvalid) {
-		t.Fatalf("new Session without the Identity name error=%v, want invalid", err)
-	}
 	opened, err := openStoreSession(t, store, proto.CloneOf(named), peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, receipt := range []*sessionconfig.Configuration{named, unnamed} {
-		wire, err := proto.MarshalOptions{Deterministic: true}.Marshal(receipt)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.DB().ExecContext(t.Context(), "UPDATE sampler_session SET configuration=$1 WHERE id=$2", wire, opened.ID); err != nil {
-			t.Fatal(err)
-		}
-		for _, retry := range []*sessionconfig.Configuration{named, unnamed} {
-			reopened, err := openStoreSession(t, store, proto.CloneOf(retry), peertls.SessionsURI, protocol.APIStyleResponses)
-			if err != nil {
-				t.Fatalf("receipt naming %q, retry naming %q: %v", receipt.GetExecutionIdentity().GetName(), retry.GetExecutionIdentity().GetName(), err)
-			}
-			identity, err := reopened.ExecutionIdentity()
-			if err != nil || !proto.Equal(identity, receipt.GetExecutionIdentity()) {
-				t.Fatalf("execution Identity = %v, %v, want %v", identity, err, receipt.GetExecutionIdentity())
-			}
+	stored := &sessionconfig.Configuration{}
+	if err := proto.Unmarshal(opened.Configuration, stored); err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(stored.GetExecutionIdentity(), unnamed.GetExecutionIdentity()) {
+		t.Fatalf("stored execution Identity = %v, want its UID alone", stored.GetExecutionIdentity())
+	}
+
+	wire, err := proto.MarshalOptions{Deterministic: true}.Marshal(named)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().ExecContext(t.Context(), "UPDATE sampler_session SET configuration=$1 WHERE id=$2", wire, opened.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, retry := range []*sessionconfig.Configuration{named, unnamed} {
+		if _, err := openStoreSession(t, store, proto.CloneOf(retry), peertls.SessionsURI, protocol.APIStyleResponses); err != nil {
+			t.Fatalf("retry naming %q: %v", retry.GetExecutionIdentity().GetName(), err)
 		}
 	}
 	otherUID := proto.CloneOf(named)
