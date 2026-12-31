@@ -188,7 +188,7 @@ func TestRecoveryOperationTimeoutsAreCountedWithoutBlockingSession(t *testing.T)
 }
 
 func fixtureExecutionIdentity() *identitypb.Identity {
-	return &identitypb.Identity{Name: "fixture-session-identity", Uid: "fixture-session-identity-uid"}
+	return &identitypb.Identity{Uid: "fixture-session-identity-uid"}
 }
 
 func openStoreSession(t *testing.T, store *Store, request *sessionconfig.Configuration, ownerKey string, api protocol.APIStyle) (*Session, error) {
@@ -3091,6 +3091,53 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 	var retained []byte
 	if err := store.DB().QueryRowContext(t.Context(), "SELECT configuration FROM sampler_session WHERE id=$1", opened.ID).Scan(&retained); err != nil || !bytes.Equal(retained, opened.Configuration) {
 		t.Fatalf("configuration changed after invalid retry: equal=%t err=%v", bytes.Equal(retained, opened.Configuration), err)
+	}
+}
+
+// The previous image stores the execution Identity's name beside its UID, and still does while
+// replicas of both images overlap.
+func TestStoreRecordsExecutionIdentityByUIDAndMatchesNamedReceipts(t *testing.T) {
+	store := newTestStore(t)
+	request := testsupport.SessionConfig("")
+	request.ExecutionIdentity = &identitypb.Identity{Name: "named-identity", Uid: "named-identity-uid"}
+	opened, err := openStoreSession(t, store, request, peertls.SessionsURI, protocol.APIStyleResponses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := &sessionconfig.Configuration{}
+	if err := proto.Unmarshal(opened.Configuration, stored); err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(stored.GetExecutionIdentity(), &identitypb.Identity{Uid: "named-identity-uid"}) {
+		t.Fatalf("stored execution Identity = %v, want its UID alone", stored.GetExecutionIdentity())
+	}
+
+	named, err := proto.MarshalOptions{Deterministic: true}.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().ExecContext(t.Context(), "UPDATE sampler_session SET configuration=$1 WHERE id=$2", named, opened.ID); err != nil {
+		t.Fatal(err)
+	}
+	unnamed := proto.CloneOf(request)
+	unnamed.ExecutionIdentity.Name = ""
+	for _, retry := range []*sessionconfig.Configuration{request, unnamed} {
+		reopened, err := openStoreSession(t, store, proto.CloneOf(retry), peertls.SessionsURI, protocol.APIStyleResponses)
+		if err != nil {
+			t.Fatalf("retry naming %q: %v", retry.GetExecutionIdentity().GetName(), err)
+		}
+		described, err := Describe(reopened)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !proto.Equal(described.GetAttached().GetExecutionIdentity(), &identitypb.Identity{Uid: "named-identity-uid"}) {
+			t.Fatalf("described execution Identity = %v, want its UID alone", described.GetAttached().GetExecutionIdentity())
+		}
+	}
+	otherUID := proto.CloneOf(request)
+	otherUID.ExecutionIdentity.Uid = "other-identity-uid"
+	if _, err := openStoreSession(t, store, otherUID, peertls.SessionsURI, protocol.APIStyleResponses); !errors.Is(err, ErrConflict) {
+		t.Fatalf("retry with another Identity UID error=%v, want conflict", err)
 	}
 }
 
