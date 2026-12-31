@@ -4593,10 +4593,6 @@ spec:
       namespace: agentplane-staging
     - apiVersion: external-secrets.io/v1
       kind: ExternalSecret
-      name: agentplane-staging-anthropic-api-key
-      namespace: agentplane-staging
-    - apiVersion: external-secrets.io/v1
-      kind: ExternalSecret
       name: agentplane-staging-session-secret
       namespace: agentplane-staging
   interval: 10m

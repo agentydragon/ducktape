@@ -4685,14 +4685,6 @@ data:
       },
       "health_listen": "0.0.0.0:8081",
       "connections": {
-        "anthropic-api": {
-          "base_url": "https://api.anthropic.com",
-          "auth": {
-            "anthropic_api_key": {
-              "credential_file": "/var/run/secrets/central-sampler-anthropic/api-key"
-            }
-          }
-        },
         "llm-ingress": {
           "tls": {
             "ca_file": "/run/agentplane/workload-trust/ca-certificates.crt",
@@ -4708,150 +4700,6 @@ data:
         }
       },
       "models": {
-        "anthropic-api/ant-messages/claude-fable-5-2": {
-          "connection": "anthropic-api",
-          "provider_model": "claude-fable-5-2",
-          "auto_compact_tokens": 900000,
-          "api": "anthropic_messages",
-          "anthropic_messages": {
-            "max_tokens": 32768,
-            "thinking": {
-              "adaptive": {
-                "block_binding": {
-                  "prefix_mismatch_behavior": "error"
-                }
-              }
-            },
-            "prompt_cache": {
-              "ttl": "5m"
-            },
-            "cache_diagnostics": true,
-            "per_message_effort": true,
-            "strict_tool_input": true,
-            "eager_input_streaming": true,
-            "compaction": {
-              "max_tokens": 8192,
-              "keep_recent_turns": 0
-            },
-            "message_threads": true
-          },
-          "reasoning_efforts": [
-            "high",
-            "low",
-            "max",
-            "medium",
-            "xhigh"
-          ],
-          "exec_tool_encoding": "EXEC_ENCODING_JSON"
-        },
-        "anthropic-api/ant-messages/claude-haiku-5-5": {
-          "connection": "anthropic-api",
-          "provider_model": "claude-haiku-5-5",
-          "auto_compact_tokens": 900000,
-          "api": "anthropic_messages",
-          "anthropic_messages": {
-            "max_tokens": 32768,
-            "thinking": {
-              "adaptive": {
-                "block_binding": {
-                  "prefix_mismatch_behavior": "error"
-                }
-              }
-            },
-            "prompt_cache": {
-              "ttl": "5m"
-            },
-            "cache_diagnostics": true,
-            "per_message_effort": true,
-            "strict_tool_input": true,
-            "eager_input_streaming": true,
-            "compaction": {
-              "max_tokens": 8192,
-              "keep_recent_turns": 0
-            },
-            "message_threads": true
-          },
-          "reasoning_efforts": [
-            "high",
-            "low",
-            "max",
-            "medium",
-            "xhigh"
-          ],
-          "exec_tool_encoding": "EXEC_ENCODING_JSON"
-        },
-        "anthropic-api/ant-messages/claude-opus-5-5": {
-          "connection": "anthropic-api",
-          "provider_model": "claude-opus-5-5",
-          "auto_compact_tokens": 900000,
-          "api": "anthropic_messages",
-          "anthropic_messages": {
-            "max_tokens": 32768,
-            "thinking": {
-              "adaptive": {
-                "block_binding": {
-                  "prefix_mismatch_behavior": "error"
-                }
-              }
-            },
-            "prompt_cache": {
-              "ttl": "5m"
-            },
-            "cache_diagnostics": true,
-            "per_message_effort": true,
-            "strict_tool_input": true,
-            "eager_input_streaming": true,
-            "compaction": {
-              "max_tokens": 8192,
-              "keep_recent_turns": 0
-            },
-            "message_threads": true
-          },
-          "reasoning_efforts": [
-            "high",
-            "low",
-            "max",
-            "medium",
-            "xhigh"
-          ],
-          "exec_tool_encoding": "EXEC_ENCODING_JSON"
-        },
-        "anthropic-api/ant-messages/claude-sonnet-5-5": {
-          "connection": "anthropic-api",
-          "provider_model": "claude-sonnet-5-5",
-          "auto_compact_tokens": 900000,
-          "api": "anthropic_messages",
-          "anthropic_messages": {
-            "max_tokens": 32768,
-            "thinking": {
-              "adaptive": {
-                "block_binding": {
-                  "prefix_mismatch_behavior": "error"
-                }
-              }
-            },
-            "prompt_cache": {
-              "ttl": "5m"
-            },
-            "cache_diagnostics": true,
-            "per_message_effort": true,
-            "strict_tool_input": true,
-            "eager_input_streaming": true,
-            "compaction": {
-              "max_tokens": 8192,
-              "keep_recent_turns": 0
-            },
-            "message_threads": true
-          },
-          "reasoning_efforts": [
-            "high",
-            "low",
-            "max",
-            "medium",
-            "xhigh"
-          ],
-          "exec_tool_encoding": "EXEC_ENCODING_JSON"
-        },
         "antigravity/ant-messages/claude-opus-4-6-thinking": {
           "connection": "llm-ingress",
           "provider_model": "antigravity/ant-messages/claude-opus-4-6-thinking",
@@ -5234,14 +5082,6 @@ data:
       "shutdown_budget": "55s",
       "lease": "60s",
       "context_compatibility_route_groups": {
-        "anthropic-api-claude5": {
-          "routes": [
-            "anthropic-api/ant-messages/claude-opus-5-5",
-            "anthropic-api/ant-messages/claude-sonnet-5-5",
-            "anthropic-api/ant-messages/claude-haiku-5-5",
-            "anthropic-api/ant-messages/claude-fable-5-2"
-          ]
-        },
         "antigravity-gemini-flash": {
           "routes": [
             "antigravity/ant-messages/gemini-3-flash",
@@ -5319,8 +5159,6 @@ automountServiceAccountToken: true
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  annotations:
-    secrets.exclude.reloader.stakater.com/reload: agentplane-staging-anthropic-api-key
   labels:
     app.kubernetes.io/name: central-sampler
   name: central-sampler
@@ -5436,9 +5274,6 @@ spec:
             - mountPath: /var/run/public-web-pki
               name: configmap-public-web-pki
               readOnly: true
-            - mountPath: /var/run/secrets/central-sampler-anthropic
-              name: secret-agentplane-staging-anthropic-api-key
-              readOnly: true
       dnsPolicy: ClusterFirst
       hostNetwork: false
       imagePullSecrets:
@@ -5473,13 +5308,6 @@ spec:
         - configMap:
             name: public-web-pki
           name: configmap-public-web-pki
-        - name: secret-agentplane-staging-anthropic-api-key
-          secret:
-            defaultMode: 288
-            items:
-              - key: api-key
-                path: api-key
-            secretName: agentplane-staging-anthropic-api-key
 ---
 apiVersion: v1
 kind: Service
@@ -5584,27 +5412,6 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            k8s-app: kube-dns
-            k8s:io.kubernetes.pod.namespace: kube-system
-      toPorts:
-        - ports:
-            - port: "53"
-              protocol: UDP
-            - port: "53"
-              protocol: TCP
-          rules:
-            dns:
-              - matchName: api.anthropic.com
-    - toFQDNs:
-        - matchName: api.anthropic.com
-      toPorts:
-        - ports:
-            - port: "443"
-              protocol: TCP
-          serverNames:
-            - api.anthropic.com
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: central-sampler
@@ -5714,38 +5521,6 @@ data:
             - high
             - xhigh
             - max
-        - model: anthropic-api/ant-messages/claude-opus-5-5
-          display_name: Opus 5.5
-          reasoning_efforts:
-            - low
-            - medium
-            - high
-            - xhigh
-            - max
-        - model: anthropic-api/ant-messages/claude-sonnet-5-5
-          display_name: Sonnet 5.5
-          reasoning_efforts:
-            - low
-            - medium
-            - high
-            - xhigh
-            - max
-        - model: anthropic-api/ant-messages/claude-haiku-5-5
-          display_name: Haiku 5.5
-          reasoning_efforts:
-            - low
-            - medium
-            - high
-            - xhigh
-            - max
-        - model: anthropic-api/ant-messages/claude-fable-5-2
-          display_name: Fable 5.2
-          reasoning_efforts:
-            - low
-            - medium
-            - high
-            - xhigh
-            - max
         - model: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
           display_name: Muse Glimmer 1.5 30B NVFP4 (1M) Chat Completions
           reasoning_efforts:
@@ -5777,10 +5552,6 @@ data:
           - antigravity/ant-messages/gemini-3-flash
           - antigravity/ant-messages/gemini-3.5-flash-lite
           - antigravity/ant-messages/gemini-3.8-flash-high
-          - anthropic-api/ant-messages/claude-opus-5-5
-          - anthropic-api/ant-messages/claude-sonnet-5-5
-          - anthropic-api/ant-messages/claude-haiku-5-5
-          - anthropic-api/ant-messages/claude-fable-5-2
           - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
           - basalt/oai-chat/mistral-5-nano-mxfp4-1m
           - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
@@ -5827,13 +5598,6 @@ data:
             - openai/oai-responses/gpt-6.2-sol
             - openai/oai-responses/gpt-6.1-terra
             - openai/oai-responses/gpt-6-luna
-        - id: anthropic-api
-          display_name: Anthropic API
-          models:
-            - anthropic-api/ant-messages/claude-opus-5-5
-            - anthropic-api/ant-messages/claude-sonnet-5-5
-            - anthropic-api/ant-messages/claude-haiku-5-5
-            - anthropic-api/ant-messages/claude-fable-5-2
         - id: basalt
           display_name: Basalt
           models:
@@ -17220,78 +16984,6 @@ spec:
   target:
     creationPolicy: Owner
     name: litellm-key-agentplane-staging
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: agentplane-staging-anthropic-api-key-reader
-  namespace: litellm
-rules:
-  - apiGroups:
-      - ""
-    resourceNames:
-      - litellm-anthropic-key
-    resources:
-      - secrets
-    verbs:
-      - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: agentplane-staging-anthropic-api-key-reader
-  namespace: litellm
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: agentplane-staging-anthropic-api-key-reader
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: external-creds-reader
-    namespace: agentplane-staging
----
-apiVersion: external-secrets.io/v1
-kind: ClusterSecretStore
-metadata:
-  name: kubernetes-agentplane-staging-anthropic-api-key-secret-store
-spec:
-  conditions:
-    - namespaces:
-        - agentplane-staging
-  provider:
-    kubernetes:
-      auth:
-        serviceAccount:
-          name: external-creds-reader
-      remoteNamespace: litellm
-      server:
-        caProvider:
-          key: ca.crt
-          name: kube-root-ca.crt
-          namespace: default
-          type: ConfigMap
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  annotations:
-    description: ESO copy of the canonical Anthropic API key from litellm for the central sampler.
-  name: agentplane-staging-anthropic-api-key
-  namespace: agentplane-staging
-spec:
-  data:
-    - remoteRef:
-        key: litellm-anthropic-key
-        property: api-key
-      secretKey: api-key
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-agentplane-staging-anthropic-api-key-secret-store
-  target:
-    creationPolicy: Owner
-    name: agentplane-staging-anthropic-api-key
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret

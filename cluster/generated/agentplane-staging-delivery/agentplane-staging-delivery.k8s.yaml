@@ -511,38 +511,6 @@ data:
                 - high
                 - xhigh
                 - max
-            - model: anthropic-api/ant-messages/claude-opus-5-5
-              display_name: Opus 5.5
-              reasoning_efforts:
-                - low
-                - medium
-                - high
-                - xhigh
-                - max
-            - model: anthropic-api/ant-messages/claude-sonnet-5-5
-              display_name: Sonnet 5.5
-              reasoning_efforts:
-                - low
-                - medium
-                - high
-                - xhigh
-                - max
-            - model: anthropic-api/ant-messages/claude-haiku-5-5
-              display_name: Haiku 5.5
-              reasoning_efforts:
-                - low
-                - medium
-                - high
-                - xhigh
-                - max
-            - model: anthropic-api/ant-messages/claude-fable-5-2
-              display_name: Fable 5.2
-              reasoning_efforts:
-                - low
-                - medium
-                - high
-                - xhigh
-                - max
             - model: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
               display_name: Muse Glimmer 1.5 30B NVFP4 (1M) Chat Completions
               reasoning_efforts:
@@ -574,10 +542,6 @@ data:
               - antigravity/ant-messages/gemini-3-flash
               - antigravity/ant-messages/gemini-3.5-flash-lite
               - antigravity/ant-messages/gemini-3.8-flash-high
-              - anthropic-api/ant-messages/claude-opus-5-5
-              - anthropic-api/ant-messages/claude-sonnet-5-5
-              - anthropic-api/ant-messages/claude-haiku-5-5
-              - anthropic-api/ant-messages/claude-fable-5-2
               - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
               - basalt/oai-chat/mistral-5-nano-mxfp4-1m
               - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
@@ -624,13 +588,6 @@ data:
                 - openai/oai-responses/gpt-6.2-sol
                 - openai/oai-responses/gpt-6.1-terra
                 - openai/oai-responses/gpt-6-luna
-            - id: anthropic-api
-              display_name: Anthropic API
-              models:
-                - anthropic-api/ant-messages/claude-opus-5-5
-                - anthropic-api/ant-messages/claude-sonnet-5-5
-                - anthropic-api/ant-messages/claude-haiku-5-5
-                - anthropic-api/ant-messages/claude-fable-5-2
             - id: basalt
               display_name: Basalt
               models:
