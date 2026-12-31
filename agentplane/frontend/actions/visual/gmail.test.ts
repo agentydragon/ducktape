@@ -47,6 +47,9 @@ presentations("gmail", [
   {
     name: "threads_list",
     arguments: { q: "from:deployments@example.com", labelIds: ["INBOX"], maxResults: 5, includeSpamTrash: true },
+    approval: "compact",
+    compact: ["All labels", "Inbox", "Includes spam and trash"],
+    pendingText: ["All labels", "Inbox", "Includes spam and trash"],
     result: {
       threads: [{ id: "thread-123", snippet: "Deployment review requested" }],
       resultSizeEstimate: 1,

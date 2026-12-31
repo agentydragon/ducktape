@@ -452,7 +452,7 @@ describe("Action presentation slots", () => {
     expect(label.textContent).toContain("Gmail: Search threads");
     expect(collapsed.textContent).toContain("from:alerts@example.com");
     expect(collapsed.textContent).not.toContain("Up to 5 threads");
-    expect(collapsed.textContent).not.toContain("Inbox");
+    expect(collapsed.textContent).toContain("Inbox");
     expect(collapsed.textContent).not.toContain("Includes spam and trash");
     expect(details.textContent).toContain("Up to 5 threads");
     expect(details.textContent).toContain("Inbox");

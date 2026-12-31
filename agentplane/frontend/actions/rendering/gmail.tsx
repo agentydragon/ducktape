@@ -122,15 +122,10 @@ function SearchScope({ args, requestId }: PreviewProps<z.infer<typeof searchArgu
   return (
     <Stack gap={4}>
       {args.q ? <EmailField name="Query" value={args.q} /> : <Text size="sm">All threads</Text>}
-      {!compact && (
-        <>
-          <EmailField
-            name="All labels"
-            value={args.labelIds?.map((id) => labelName(id, summaries?.labels)).join(", ")}
-          />
-          {args.maxResults != null && <Text size="sm">Up to {args.maxResults} threads</Text>}
-        </>
+      {(!compact || !needsLabelLookup(args)) && (
+        <EmailField name="All labels" value={args.labelIds?.map((id) => labelName(id, summaries?.labels)).join(", ")} />
       )}
+      {!compact && args.maxResults != null && <Text size="sm">Up to {args.maxResults} threads</Text>}
       {args.includeSpamTrash && <Text size="sm">Includes spam and trash</Text>}
       {args.pageToken && <Text size="sm">Continues a previous search</Text>}
     </Stack>
