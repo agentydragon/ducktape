@@ -101,7 +101,7 @@ identity.
 
 `PolicyService.CreateIdentity`, behind the same writer allowlist, creates an Identity of the
 requested name and description in the policy namespace, with no owner: its creator deletes it.
-`ALREADY_EXISTS` if the name is taken. A launch creates the Identity, grants it PolicySets, then
+`ALREADY_EXISTS` if the name or operator login is taken. A launch creates the Identity, grants it PolicySets, then
 creates the environment naming it, as three operations (operator, 2026-11-11).
 
 `PolicyService.GrantIdentityPolicyBinding`, behind the same allowlist, binds known PolicySets to one
@@ -150,6 +150,12 @@ The [Identity store](internal/identitystore/identities.go) assigns each Identity
 leaves a tombstone. Reusing the name creates a new incarnation. The settings parser logs and
 ignores the retired `identity_store` key.
 
+An operator Identity carries an `operator_login`: the exact issuer and subject from its OIDC login.
+The pair is unique among live Identities. Like the description, it is immutable and is part of the
+create idempotency digest. Get and Watch return the login. The CreateIdentity Action does not
+accept it; a direct PolicyService writer must declare it. Operator Identities do not back
+Environments, Sessions, Connections, or workload credentials.
+
 The catalog revision advances in commit order and survives restart. Creates and reads return
 the Identity's last change revision. [WatchIdentities](api/policy_service.proto)
 reports the revision of the read it ends on `caught_up`, the Identity's revision on `upsert`
@@ -181,16 +187,18 @@ register, release nor sync another kind's claims. It defaults to empty,
 which denies the methods.
 
 - `RegisterIdentityClaim` takes `identity_uid` and `claim_key`. An unknown or deleted UID or a mismatched
-  optional name returns `NOT_FOUND`. A retry returns the record-set revision without advancing it.
+  optional name returns `NOT_FOUND`. An operator Identity returns `FAILED_PRECONDITION`.
+  A retry returns the record-set revision without advancing it.
   The transaction holds a shared lock on the Identity. `DeleteIdentity` takes the same row for
   update before reading claims, so only one of two concurrent operations can succeed.
 - `ReleaseIdentityClaim{identity_uid, claim_key}`: idempotent; an unknown claim, or one of a deleted
   Identity, is OK.
 - `SyncIdentityClaims`: client-streaming chunks, the one with `last` completing the sync in one transaction;
   a stream that ends without `last` is `INVALID_ARGUMENT` and changes nothing. The caller kind's claims
-  registered before the stream was opened (the fence, on the database clock) become exactly the live claims
+  registered before the stream was opened (the fence, on the database clock) become exactly the eligible claims
   sent; claims registered after the fence stay, so an owner opens the stream before it lists its objects.
-  The service returns claims with a dead UID or mismatched optional name in `gone` and omits them from the live set.
+  The service returns claims with a dead UID, mismatched optional name, or operator Identity in `gone`
+  without storing them.
 
 ### Deleting an Identity
 

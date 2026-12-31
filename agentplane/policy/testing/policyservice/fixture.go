@@ -262,7 +262,7 @@ func (f *Fixture) DeleteOutOfBandAndWait(t *testing.T, identity auth.Identity) {
 func (f *Fixture) ReplaceIdentityAndWait(t *testing.T, identity auth.Identity) auth.Identity {
 	t.Helper()
 	f.deleteOutOfBand(t, identity)
-	record, err := f.records.Create(t.Context(), identity.Name, "replacement Identity "+identity.Name, nil)
+	record, err := f.records.Create(t.Context(), identity.Name, "replacement Identity "+identity.Name, nil, nil)
 	if err != nil {
 		t.Fatalf("create successor of Identity %+v: %v", identity, err)
 	}

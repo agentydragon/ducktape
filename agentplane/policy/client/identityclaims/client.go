@@ -34,13 +34,15 @@ var (
 type Claims interface {
 	// Register claims identity for the object claimKey, idempotently. Owners register before they commit the
 	// object naming the Identity, and Release if that commit fails. Errors wrap ErrIdentityGone when the
-	// incarnation is dead and ErrUnavailable when the answer is unknown; a bind fails closed on any error.
+	// incarnation is dead and ErrUnavailable when the answer is unknown. An operator Identity returns
+	// FAILED_PRECONDITION. A bind fails closed on any error.
 	Register(ctx context.Context, identity auth.Identity, claimKey string) error
 	// Release removes the claim, idempotently: an unknown claim and the claim of a deleted Identity succeed.
 	// Owners release after the object naming the Identity is gone.
 	Release(ctx context.Context, identityUID, claimKey string) error
 	// Sync replaces the claims of this owner kind that are older than the sync with the ones list returns, and
-	// returns the claims that name a dead incarnation: the owner treats those objects as naming a missing Identity.
+	// returns claims naming dead incarnations or operator Identities: the owner treats those objects as
+	// naming a missing Identity.
 	// The sync is opened before list runs, so a claim registered while list runs is never dropped; list is the
 	// owner's current objects and must not be read before Sync is called.
 	Sync(ctx context.Context, list func(ctx context.Context) ([]Claim, error)) ([]Claim, error)

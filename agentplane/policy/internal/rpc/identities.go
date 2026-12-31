@@ -23,9 +23,13 @@ import (
 )
 
 func identityMessage(record identitystore.Record, namespace string) *policypb.Identity {
+	spec := &resourcepb.IdentitySpec{Description: record.Description}
+	if record.OperatorIssuer != nil {
+		spec.OperatorLogin = &resourcepb.OperatorLogin{Issuer: *record.OperatorIssuer, Subject: *record.OperatorSubject}
+	}
 	return &policypb.Identity{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: namespace, Name: record.Name, Uid: record.UID.String()},
-		Spec:     &resourcepb.IdentitySpec{Description: record.Description},
+		Spec:     spec,
 		Revision: &record.Revision,
 	}
 }
@@ -170,10 +174,12 @@ func (s *Service) CreateIdentity(ctx context.Context, request *policypb.CreateId
 	if err != nil {
 		return nil, err
 	}
-	identity, err := s.policies.Create(ctx, request.GetName(), request.GetDescription(), keyed)
+	identity, err := s.policies.Create(ctx, request.GetName(), request.GetDescription(), request.GetOperatorLogin(), keyed)
 	switch {
 	case errors.Is(err, identitystore.ErrNameTaken):
 		return nil, status.Error(codes.AlreadyExists, "an Identity of that name exists")
+	case errors.Is(err, identitystore.ErrLoginTaken):
+		return nil, status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, identitystore.ErrKeyConflict):
 		return nil, status.Error(codes.AlreadyExists, "this idempotency_key created another Identity request")
 	case errors.Is(err, identitystore.ErrKeyDeleted):

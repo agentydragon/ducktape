@@ -10,7 +10,7 @@ import (
 
 func create(t *testing.T, store *Store, name string) Record {
 	t.Helper()
-	record, err := store.Create(t.Context(), name, "test "+name, nil)
+	record, err := store.Create(t.Context(), name, "test "+name, nil, nil)
 	if err != nil {
 		t.Fatalf("create %q: %v", name, err)
 	}
@@ -36,7 +36,7 @@ func TestCreateAssignsAUUIDAndBumpsTheRevisionPerChange(t *testing.T) {
 	if err != nil || got != first {
 		t.Fatalf("Get = %+v, %v; want %+v", got, err, first)
 	}
-	if _, err := store.Create(t.Context(), "first", "again", nil); !errors.Is(err, ErrNameTaken) {
+	if _, err := store.Create(t.Context(), "first", "again", nil, nil); !errors.Is(err, ErrNameTaken) {
 		t.Fatalf("second create of one name: %v", err)
 	}
 	if revisionOf(t, store) != 2 {
@@ -51,7 +51,7 @@ func TestConcurrentCreatesOfOneNameHaveOneWinner(t *testing.T) {
 	var wg sync.WaitGroup
 	for range callers {
 		wg.Go(func() {
-			_, err := store.Create(t.Context(), "contested", "test", nil)
+			_, err := store.Create(t.Context(), "contested", "test", nil, nil)
 			results <- err
 		})
 	}
@@ -74,24 +74,24 @@ func TestConcurrentCreatesOfOneNameHaveOneWinner(t *testing.T) {
 func TestIdempotentCreateReturnsTheFirstIdentityAndRefusesAnotherRequest(t *testing.T) {
 	store := openMigrated(t)
 	keyed := &Keyed{Key: "launch-1", Digest: "digest-a"}
-	first, err := store.Create(t.Context(), "keyed", "test", keyed)
+	first, err := store.Create(t.Context(), "keyed", "test", nil, keyed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	retry, err := store.Create(t.Context(), "keyed", "test", keyed)
+	retry, err := store.Create(t.Context(), "keyed", "test", nil, keyed)
 	if err != nil || retry != first || revisionOf(t, store) != 1 {
 		t.Fatalf("retry = %+v, %v (counter %d); want %+v", retry, err, revisionOf(t, store), first)
 	}
-	if _, err := store.Create(t.Context(), "keyed", "other", &Keyed{Key: "launch-1", Digest: "digest-b"}); !errors.Is(err, ErrKeyConflict) {
+	if _, err := store.Create(t.Context(), "keyed", "other", nil, &Keyed{Key: "launch-1", Digest: "digest-b"}); !errors.Is(err, ErrKeyConflict) {
 		t.Fatalf("same key, other digest: %v", err)
 	}
-	if _, err := store.Create(t.Context(), "keyed", "test", &Keyed{Key: "launch-2", Digest: "digest-a"}); !errors.Is(err, ErrNameTaken) {
+	if _, err := store.Create(t.Context(), "keyed", "test", nil, &Keyed{Key: "launch-2", Digest: "digest-a"}); !errors.Is(err, ErrNameTaken) {
 		t.Fatalf("other key, taken name: %v", err)
 	}
 	if _, err := store.Delete(t.Context(), "keyed", first.UID, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Create(t.Context(), "keyed", "test", keyed); !errors.Is(err, ErrKeyDeleted) {
+	if _, err := store.Create(t.Context(), "keyed", "test", nil, keyed); !errors.Is(err, ErrKeyDeleted) {
 		t.Fatalf("retry after deletion: %v", err)
 	}
 }
@@ -103,7 +103,7 @@ func TestConcurrentKeyedRetriesCreateOneIdentity(t *testing.T) {
 	var wg sync.WaitGroup
 	for range cap(uids) {
 		wg.Go(func() {
-			record, err := store.Create(t.Context(), "keyed", "test", keyed)
+			record, err := store.Create(t.Context(), "keyed", "test", nil, keyed)
 			if err != nil {
 				t.Error(err)
 				return

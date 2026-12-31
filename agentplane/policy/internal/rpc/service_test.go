@@ -69,7 +69,7 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 	seeded := map[string]types.UID{}
 	for _, value := range objects {
 		if identity, ok := value.(*identitySeed); ok {
-			row, err := store.Create(t.Context(), identity.Name, identity.Description, nil)
+			row, err := store.Create(t.Context(), identity.Name, identity.Description, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1119,7 +1119,16 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	standingRequest.IdentityName = "foreign"
 	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
 	wantCode(t, "mismatched standing Identity name", err, codes.FailedPrecondition)
+	operatorRequest := testOperatorIdentityRequest()
+	operator, err := state.policies.Create(ctx, operatorRequest.GetName(), operatorRequest.GetDescription(), operatorRequest.GetOperatorLogin(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	standingRequest.IdentityName = ""
+	standingRequest.IdentityUid = operator.UID.String()
+	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+	wantCode(t, "operator Identity cannot hold a standing credential", err, codes.FailedPrecondition)
+	standingRequest.IdentityUid = subject.UID
 	if _, err := standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest); err != nil {
 		t.Fatal(err)
 	}

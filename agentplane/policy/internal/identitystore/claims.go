@@ -53,18 +53,25 @@ func refuseWhileClaimed(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
 	return nil
 }
 
-// shareLive checks any supplied name under the same lock that protects the UID from deletion.
+// ErrOperatorIdentity means the Identity cannot back an Environment, Session or Connection.
+var ErrOperatorIdentity = errors.New("operator Identities cannot be claimed")
+
+// lockClaimTarget checks the UID, any supplied name and whether the Identity can be claimed.
 // Delete and Withdraw lock the row for update before they read the claims, so a claim written under this lock either
 // precedes that read, which then refuses, or follows the deletion, which this then does not find.
-func shareLive(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) (bool, error) {
-	liveName, err := sqlcdb.New(tx).LockClaimOwner(ctx, uid)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+func lockClaimTarget(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) error {
+	target, err := sqlcdb.New(tx).LockClaimOwner(ctx, uid)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return ErrNotFound
+	case err != nil:
+		return fmt.Errorf("lock Identity: %w", err)
+	case name != "" && name != target.Name:
+		return ErrNotFound
+	case target.IsOperator:
+		return ErrOperatorIdentity
 	}
-	if err != nil {
-		return false, fmt.Errorf("lock Identity: %w", err)
-	}
-	return name == "" || name == liveName, nil
+	return nil
 }
 
 // insertClaim records the claim; one already there stays as it is. Its time is the insert's, not the transaction's
@@ -77,16 +84,12 @@ func insertClaim(ctx context.Context, tx *sql.Tx, uid uuid.UUID, ownerKind, key 
 }
 
 // RegisterClaim records ownerKind's claim key on the live Identity name with UID uid and returns the record-set
-// revision it was stored at. ErrNotFound when no live Identity has that name and UID. A repeat is the same claim.
+// revision it was stored at. A repeat is the same claim.
 func (s *Store) RegisterClaim(ctx context.Context, ownerKind, name string, uid uuid.UUID, key string) (int64, error) {
 	var revision int64
 	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		live, err := shareLive(ctx, tx, name, uid)
-		switch {
-		case err != nil:
+		if err := lockClaimTarget(ctx, tx, name, uid); err != nil {
 			return err
-		case !live:
-			return ErrNotFound
 		}
 		if err := insertClaim(ctx, tx, uid, ownerKind, key); err != nil {
 			return err
@@ -118,23 +121,23 @@ func (s *Store) ClaimFence(ctx context.Context) (time.Time, error) {
 	return fence, nil
 }
 
-// SyncClaims makes ownerKind's claims registered before fence exactly the claims sent that name a live incarnation,
-// and returns those that name a dead one, which it does not store. Claims registered at or after fence stay, so a
-// concurrent RegisterClaim is never lost.
+// SyncClaims replaces ownerKind's claims registered before fence with the eligible claims sent.
+// Claims for dead incarnations and operator Identities are returned without storing them.
+// Claims registered at or after fence stay.
 func (s *Store) SyncClaims(ctx context.Context, ownerKind string, fence time.Time, sent []SyncClaim) ([]SyncClaim, error) {
-	var dead []SyncClaim
+	var gone []SyncClaim
 	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		dead = nil
+		gone = nil
 		var uids []uuid.UUID
 		var keys []string
 		for _, claim := range sent {
-			live, err := shareLive(ctx, tx, claim.Name, claim.UID)
-			if err != nil {
-				return err
-			}
-			if !live {
-				dead = append(dead, claim)
+			err := lockClaimTarget(ctx, tx, claim.Name, claim.UID)
+			switch {
+			case errors.Is(err, ErrNotFound), errors.Is(err, ErrOperatorIdentity):
+				gone = append(gone, claim)
 				continue
+			case err != nil:
+				return err
 			}
 			if err := insertClaim(ctx, tx, claim.UID, ownerKind, claim.Key); err != nil {
 				return err
@@ -151,5 +154,5 @@ func (s *Store) SyncClaims(ctx context.Context, ownerKind string, fence time.Tim
 		}
 		return nil
 	})
-	return dead, err
+	return gone, err
 }

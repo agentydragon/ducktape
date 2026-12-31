@@ -80,6 +80,7 @@ go_test(
         "follow_test.go",
         "helpers_test.go",
         "identity_backends_test.go",
+        "operator_identity_test.go",
         "policies_integration_test.go",
         "service_test.go",
         "stored_records_integration_test.go",
@@ -88,6 +89,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/grpc/rpctool",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth:delegation_go_proto",
         "//agentplane/identity/auth:listener_go_proto",

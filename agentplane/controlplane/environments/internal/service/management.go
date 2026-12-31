@@ -199,7 +199,8 @@ func managementError(ctx context.Context, err error) error {
 	var teardown *management.EnvironmentTearingDownError
 	var notStopped *management.EnvironmentNotStoppedError
 	switch {
-	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.InvalidArgument || status.Code(err) == codes.PermissionDenied:
+	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.InvalidArgument ||
+		status.Code(err) == codes.PermissionDenied || status.Code(err) == codes.FailedPrecondition:
 		return err
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return status.FromContextError(err).Err()

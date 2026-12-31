@@ -163,6 +163,9 @@ func (s *Service) workloadIdentity(ctx context.Context, name, uid string) (regis
 	if err != nil || (name != "" && name != identity.Name) {
 		return registration.Identity{}, status.Error(codes.FailedPrecondition, "Identity incarnation is not live or its name differs")
 	}
+	if identity.OperatorIssuer != nil {
+		return registration.Identity{}, status.Error(codes.FailedPrecondition, "operator Identities cannot hold workload credentials")
+	}
 	return registration.Identity{Name: identity.Name, UID: types.UID(identity.UID.String())}, nil
 }
 

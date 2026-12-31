@@ -92,6 +92,8 @@ func (s *Service) registerClaim(ctx context.Context, owner ClaimOwnerKind, reque
 	switch {
 	case errors.Is(err, identitystore.ErrNotFound):
 		return nil, status.Error(codes.NotFound, "no live Identity has that name and UID")
+	case errors.Is(err, identitystore.ErrOperatorIdentity):
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	case err != nil:
 		return nil, unavailableIdentity(ctx, "claimed", err)
 	}
@@ -149,12 +151,12 @@ func (s *Service) syncClaims(owner ClaimOwnerKind, stream grpc.ClientStreamingSe
 		}
 		last = chunk.GetLast()
 	}
-	dead, err := s.policies.SyncClaims(ctx, string(owner), fence, sent)
+	gone, err := s.policies.SyncClaims(ctx, string(owner), fence, sent)
 	if err != nil {
 		return unavailableIdentity(ctx, "synced", err)
 	}
 	response := &policypb.SyncIdentityClaimsResponse{}
-	for _, claim := range dead {
+	for _, claim := range gone {
 		response.Gone = append(response.Gone, &policypb.IdentityClaim{IdentityName: claim.Name, IdentityUid: claim.UID.String(), ClaimKey: claim.Key})
 	}
 	return stream.SendAndClose(response)

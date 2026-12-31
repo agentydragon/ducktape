@@ -54,8 +54,8 @@ func (c *Claimer) bind() (end func()) {
 	return c.syncMu.RUnlock
 }
 
-// register claims the incarnation for the Connection. ErrIdentityGone becomes refusedCaller; any other fault, which
-// leaves the claim state unknown, becomes an UNAVAILABLE refusal: the bind fails closed.
+// register claims the incarnation for the Connection. An absent or ineligible Identity is a
+// caller refusal. Other faults leave the claim state unknown and fail the bind closed.
 func (c *Claimer) register(ctx context.Context, connectionID uuid.UUID, identity auth.Identity) error {
 	if !c.on() {
 		return nil
@@ -68,6 +68,8 @@ func (c *Claimer) register(ctx context.Context, connectionID uuid.UUID, identity
 		return nil
 	case errors.Is(err, identityclaims.ErrIdentityGone):
 		return refusedCaller
+	case status.Code(err) == codes.FailedPrecondition:
+		return refusedOperatorIdentity
 	default:
 		slog.WarnContext(ctx, "Identity claim could not be registered", "connection", connectionID, "error", err)
 		return status.Error(codes.Unavailable, "the Identity could not be claimed for the Connection; try again")

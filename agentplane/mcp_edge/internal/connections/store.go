@@ -340,8 +340,9 @@ func (s *Store) rebind(ctx context.Context, id uuid.UUID, expectedVersion int64,
 			return false, nil
 		}
 		if err := s.claims.register(ctx, id, identity); err != nil {
-			if errors.Is(err, refusedCaller) {
-				return false, status.Error(codes.FailedPrecondition, refusedCaller.Error())
+			var refused Refusal
+			if errors.As(err, &refused) {
+				return false, status.Error(codes.FailedPrecondition, refused.Error())
 			}
 			return false, err
 		}
