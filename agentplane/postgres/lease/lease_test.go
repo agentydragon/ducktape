@@ -226,6 +226,54 @@ func TestFenceRowReadsProjectionInOneQuery(t *testing.T) {
 	}
 }
 
+func TestAcquireStartsDurationAfterWaitingForTheRow(t *testing.T) {
+	db := openDB(t, "")
+	for name, s := range subjects(t, db) {
+		t.Run(name, func(t *testing.T) {
+			s.mustAcquire(t, db)
+			s.expire(t, db)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			blocker, err := db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer blocker.Rollback()
+			if _, err := blocker.ExecContext(ctx, "SELECT 1 FROM "+s.table.name()+" WHERE "+s.table.where()+" FOR UPDATE", s.key...); err != nil {
+				t.Fatal(err)
+			}
+			contender, err := db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer contender.Rollback()
+			pid := postgres.BackendPID(t, ctx, contender)
+			var acquired Lease
+			done := make(chan error, 1)
+			go func() {
+				var err error
+				acquired, err = s.table.Acquire(ctx, contender, s.key, duration)
+				done <- err
+			}()
+			postgres.WaitForBlocker(t, ctx, db, pid, postgres.BackendPID(t, ctx, blocker))
+			// Sample the database clock while we still hold the lock, without sitting out a lease.
+			var beforeUnlock time.Time
+			if err := blocker.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&beforeUnlock); err != nil {
+				t.Fatal(err)
+			}
+			if err := blocker.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if acquired.Until.Before(beforeUnlock.Add(duration)) {
+				t.Errorf("lease began at %v, before row unlocked at or after %v", acquired.Until.Add(-duration), beforeUnlock)
+			}
+		})
+	}
+}
+
 func TestFenceRechecksExpiryAfterWaitingForTheRow(t *testing.T) {
 	db := openDB(t, "")
 	s := subjects(t, db)["row"]
