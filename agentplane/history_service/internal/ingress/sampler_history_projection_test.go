@@ -338,8 +338,9 @@ func sampleRecoveryFixture(t *testing.T, api protocol.APIStyle, id, cut string, 
 		}
 		return &samplerRecoveryResult{Audit: audit, Records: records, ContextTokens: response.Terminal.TotalTokens()}, nil
 	}
-	response, err := anthropic.Sample(t.Context(), server.Client(), server.URL, "fixture-key",
-		&samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)}, []byte(`{}`), evidence, false, protocol.ProviderHooks{})
+	response, err := anthropic.Sample(t.Context(), server.Client(), server.URL,
+		&samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)}, []byte(`{}`), evidence,
+		map[string]string{"x-api-key": "fixture-key"}, false, protocol.ProviderHooks{})
 	if err != nil {
 		return nil, err
 	}
