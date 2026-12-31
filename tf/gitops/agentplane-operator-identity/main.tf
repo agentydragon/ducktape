@@ -11,16 +11,6 @@ terraform {
   }
 }
 
-variable "identity_name" {
-  type        = string
-  description = "Identity name permitted by the Workspace's staging admission policy."
-}
-
-variable "identity_namespace" {
-  type        = string
-  description = "The staging namespace that grants this Workspace access to the Identity."
-}
-
 data "kubernetes_secret_v1" "actions_operator_login" {
   metadata {
     name      = "agentplane-actions-operator-login"

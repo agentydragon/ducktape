@@ -14,6 +14,6 @@ tf_module(
 
 filegroup(
     name = "inline_source",
-    srcs = ["main.tf"],
+    srcs = glob(["*.tf"]),
     visibility = ["//cluster/cdk8s:__subpackages__"],
 )
