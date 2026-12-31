@@ -19,7 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-// managementCaller requires a direct service. Each mutation checks its own role.
+// managementCaller requires a direct service, including on methods that admit delegation.
 func managementCaller(ctx context.Context) (string, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
@@ -37,7 +37,7 @@ func (s *Service) managementAccess() (*management.Access, error) {
 }
 
 func (s *Service) authorizeCreate(caller string) error {
-	if !s.serviceManagers.Has(caller) && !s.directCreators.Has(caller) {
+	if !s.useMethodGrants && !s.serviceManagers.Has(caller) && !s.directCreators.Has(caller) {
 		return status.Error(codes.PermissionDenied, "service caller cannot create environments directly")
 	}
 	return nil
@@ -65,7 +65,7 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 	return &environmentpb.CreateEnvironmentResponse{Uid: created.GetUid(), Name: created.GetName()}, nil
 }
 
-// controlEnvironment admits one of services, or an Identity holding operation on the target.
+// controlEnvironment accepts an admitted service or checks the effective Identity's target grant.
 func (s *Service) controlEnvironment(
 	ctx context.Context, request environmentRequest, operation resourcepb.EnvironmentAccess_Operation,
 	services sets.Set[string], apply func(*management.Access, string, string) error,
@@ -77,7 +77,7 @@ func (s *Service) controlEnvironment(
 	var identity *identitypb.Identity
 	switch admitted := admission.(type) {
 	case auth.ServiceAdmission:
-		if !services.Has(admitted.Caller.SPIFFEID) {
+		if !s.useMethodGrants && !services.Has(admitted.Caller.SPIFFEID) {
 			return status.Error(codes.PermissionDenied, "service caller cannot manage environments")
 		}
 	case auth.IdentityAdmission:
@@ -129,7 +129,7 @@ func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.
 	if err != nil {
 		return nil, err
 	}
-	if !s.serviceManagers.Has(caller) && !s.deleters.Has(caller) {
+	if !s.useMethodGrants && !s.serviceManagers.Has(caller) && !s.deleters.Has(caller) {
 		return nil, status.Error(codes.PermissionDenied, "service caller cannot delete environments")
 	}
 	target, err := s.requestTarget(ctx, request)
@@ -158,7 +158,7 @@ func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environme
 	if err != nil {
 		return nil, err
 	}
-	if !s.serviceManagers.Has(caller) && !s.identityBinders.Has(caller) {
+	if !s.useMethodGrants && !s.serviceManagers.Has(caller) && !s.identityBinders.Has(caller) {
 		return nil, status.Error(codes.PermissionDenied, "service caller cannot change Environment Identities")
 	}
 	target, err := s.requestTarget(ctx, request)

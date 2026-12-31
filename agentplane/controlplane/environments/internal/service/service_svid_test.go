@@ -25,6 +25,38 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
+func TestEnvironmentMethodMapGrantsExactSettingsMutation(t *testing.T) {
+	objects := readerWithEnvironments(t, environmentObject(environmentUID))
+	policy := newPolicy(t)
+	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
+		Claims: environmentclaims.Disabled(), UseMethodGrants: true,
+	})
+	methods, err := (DirectServiceMethods{
+		testMethodCaller: {environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName},
+	}).Methods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpcmethods.ServeTLS(t, peertls.EnvironmentControllerURI, methods, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	}, testMethodCaller, peertls.ActionsURI)
+	client := environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(server, testMethodCaller))
+	request := &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: environmentUID, WakeOnSend: true}
+	if _, err := client.SetEnvironmentWakeOnSend(t.Context(), request); err != nil {
+		t.Fatalf("the assigned RPC must work without any legacy role: %v", err)
+	}
+	if current := objects.environment(t, environmentName); !current.Spec.WakeOnSend {
+		t.Fatal("the assigned RPC did not persist the new policy")
+	}
+	if _, err := client.SetEnvironmentIdleSuspend(t.Context(), &environmentpb.SetEnvironmentIdleSuspendRequest{EnvironmentUid: environmentUID}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("an unset RPC must stay denied: %v", err)
+	}
+	actions := environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(server, peertls.ActionsURI))
+	if _, err := actions.SetEnvironmentWakeOnSend(t.Context(), request); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("the legacy built-in Actions grant must not leak into map mode: %v", err)
+	}
+}
+
 func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	const (
 		readerID   = peertls.CentralSamplerURI

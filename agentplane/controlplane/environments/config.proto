@@ -118,6 +118,15 @@ message RecordStore {
   ];
 }
 
+message ServiceCallerMethods {
+  message Grant {
+    // Fully qualified gRPC method names, such as /agentplane.environments.v1.EnvironmentService/GetEnvironment.
+    repeated string methods = 1;
+  }
+  // Exact service SPIFFE IDs. An empty map grants no direct service access.
+  map<string, Grant> callers = 1;
+}
+
 message EnvironmentService {
   option (buf.validate.message).cel = {
     id: "environment_service.delegatable_methods"
@@ -138,6 +147,10 @@ message EnvironmentService {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
+  // Direct service admission only. This does not grant Identity delegation or lifecycle eligibility.
+  // CLEANUP(added 2026-12-31): Remove the legacy RPC caller lists after staging renders and runs with this field.
+  // Keep service_operators and wake_service_callers for lifecycle decisions.
+  ServiceCallerMethods service_caller_methods = 28;
   repeated string service_readers = 3 [(buf.validate.field).repeated = {
     unique: true
     items: {
@@ -164,6 +177,7 @@ message EnvironmentService {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
+  // Services with explicit resume authority in the lifecycle policy.
   repeated string service_operators = 6 [(buf.validate.field).repeated = {
     unique: true
     items: {

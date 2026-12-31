@@ -53,10 +53,12 @@ type Service struct {
 	watchWriteTimeout  time.Duration
 	assignmentInterval time.Duration
 	// writes reads and writes the Environments management changes.
-	writes                 recordstore.Records
-	environments           *environmentreader.Reader
-	runtime                runtimeconfig.Catalog
-	lifecycle              *resume.Manager
+	writes       recordstore.Records
+	environments *environmentreader.Reader
+	runtime      runtimeconfig.Catalog
+	lifecycle    *resume.Manager
+	// CLEANUP(added 2026-12-31): Remove this switch and the handler role checks after staging uses service_caller_methods.
+	useMethodGrants        bool
 	serviceReaders         sets.Set[string]
 	serviceManagers        sets.Set[string]
 	settingsWriters        sets.Set[string]
@@ -107,6 +109,7 @@ func New(
 		workloadInspector:      options.WorkloadInspector,
 		registrationWatch:      options.RegistrationWatch,
 		minimumIdleSuspend:     options.MinimumIdleSuspendAfter,
+		useMethodGrants:        options.UseMethodGrants,
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
 		settingsWriters:        managersAndActions,
@@ -137,11 +140,13 @@ type Options struct {
 	// with Unavailable.
 	WorkloadInspector requester.Inspector
 	RegistrationWatch policypb.PolicyServiceClient
-	ServiceReaders    sets.Set[string]
-	ServiceManagers   sets.Set[string]
-	VolumeManagers    sets.Set[string]
-	DirectCreators    sets.Set[string]
-	Deleters          sets.Set[string]
+	// UseMethodGrants means the interceptor and embedded Sessions enforce per-RPC direct service grants.
+	UseMethodGrants bool
+	ServiceReaders  sets.Set[string]
+	ServiceManagers sets.Set[string]
+	VolumeManagers  sets.Set[string]
+	DirectCreators  sets.Set[string]
+	Deleters        sets.Set[string]
 	// Operators may suspend any Environment. Resume authority is the lifecycle manager's OperatorServiceCallers.
 	Operators sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
@@ -181,7 +186,7 @@ func (s *Service) WakeEnvironment(ctx context.Context, request *environmentpb.Wa
 }
 
 func (s *Service) wake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, executor string) (*environmentpb.WakeEnvironmentResponse, error) {
-	if !s.wakeExecutors.Has(executor) {
+	if !s.useMethodGrants && !s.wakeExecutors.Has(executor) {
 		return nil, status.Error(codes.PermissionDenied, "caller is not a wake executor")
 	}
 	target, err := s.requestTarget(ctx, request)
@@ -260,7 +265,7 @@ func (s *Service) canReadEnvironment(ctx context.Context, identity *auth.Identit
 // broadReader applies only to direct credentials; delegated actors never lend their grants to a caller.
 func (s *Service) broadReader(ctx context.Context, caller environmentCaller) bool {
 	if caller.localSessions {
-		return caller.service != nil && s.serviceReaders.Has(caller.service.SPIFFEID)
+		return caller.service != nil && (s.useMethodGrants || s.serviceReaders.Has(caller.service.SPIFFEID))
 	}
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
@@ -268,7 +273,8 @@ func (s *Service) broadReader(ctx context.Context, caller environmentCaller) boo
 	}
 	switch admitted := admission.(type) {
 	case auth.ServiceAdmission:
-		return caller.service != nil && admitted.Caller == *caller.service && s.serviceReaders.Has(admitted.Caller.SPIFFEID)
+		return caller.service != nil && admitted.Caller == *caller.service &&
+			(s.useMethodGrants || s.serviceReaders.Has(admitted.Caller.SPIFFEID))
 	default:
 		return false
 	}

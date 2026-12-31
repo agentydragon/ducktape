@@ -183,6 +183,7 @@ func New(
 			return nil, fmt.Errorf("Runtime proxy: %w", err)
 		}
 	}
+	methodGrants := settings.GetServiceCallerMethods()
 	serviceOptions := environmentservice.Options{
 		WatchWriteTimeout: settings.GetWatchWriteTimeout().AsDuration(),
 		Claims:            claims, Records: records, WorkloadInspector: inspector, RegistrationWatch: policy,
@@ -196,6 +197,7 @@ func New(
 		StoragePoolWriters:      sets.New(settings.GetStoragePoolWriters()...),
 		IdentityBinders:         sets.New(settings.GetIdentityBinders()...),
 		MinimumIdleSuspendAfter: settings.GetMinimumIdleSuspendAfter().AsDuration(),
+		UseMethodGrants:         methodGrants != nil,
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server
@@ -208,17 +210,22 @@ func New(
 	if err != nil {
 		return nil, err
 	}
-	methods, err := environmentservice.Callers{
-		Readers:            settings.GetServiceReaders(),
-		Managers:           settings.GetServiceManagers(),
-		VolumeManagers:     settings.GetVolumeManagers(),
-		DirectCreators:     settings.GetDirectCreators(),
-		Deleters:           settings.GetServiceDeleters(),
-		Operators:          settings.GetServiceOperators(),
-		WakeExecutors:      settings.GetWakeExecutors(),
-		StoragePoolWriters: settings.GetStoragePoolWriters(),
-		IdentityBinders:    settings.GetIdentityBinders(),
-	}.Methods(svids)
+	var methods auth.Methods
+	if methodGrants != nil {
+		methods, err = directServiceMethods(methodGrants).Methods(svids)
+	} else {
+		methods, err = environmentservice.Callers{
+			Readers:            settings.GetServiceReaders(),
+			Managers:           settings.GetServiceManagers(),
+			VolumeManagers:     settings.GetVolumeManagers(),
+			DirectCreators:     settings.GetDirectCreators(),
+			Deleters:           settings.GetServiceDeleters(),
+			Operators:          settings.GetServiceOperators(),
+			WakeExecutors:      settings.GetWakeExecutors(),
+			StoragePoolWriters: settings.GetStoragePoolWriters(),
+			IdentityBinders:    settings.GetIdentityBinders(),
+		}.Methods(svids)
+	}
 	if err != nil {
 		return nil, err
 	}
