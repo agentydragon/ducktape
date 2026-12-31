@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -745,67 +746,71 @@ func TestAnthropicHTTPErrorDoesNotPersistResponseBody(t *testing.T) {
 }
 
 func TestAnthropicSemanticProgressResetsIdleBudget(t *testing.T) {
-	server := providertest.SSEServer(t, func(stream providertest.SSEStream, r *http.Request) {
-		stream.Data(`{"type":"message_start","message":{"id":"msg_progress","role":"assistant","content":[],"usage":{"input_tokens":1}}}`)
-		stream.Data(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`)
-		for range 5 {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-time.After(20 * time.Millisecond):
+	synctest.Test(t, func(t *testing.T) {
+		sseClient := providertest.SSEClient(func(stream providertest.SSEStream, r *http.Request) {
+			stream.Data(`{"type":"message_start","message":{"id":"msg_progress","role":"assistant","content":[],"usage":{"input_tokens":1}}}`)
+			stream.Data(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`)
+			for range 5 {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(20 * time.Millisecond):
+				}
+				stream.Data(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"piece"}}`)
 			}
-			stream.Data(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"piece"}}`)
-		}
-		stream.Data(`{"type":"content_block_stop","index":0}`)
-		stream.Data(`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`)
-		stream.Data(`{"type":"message_stop"}`)
-	})
+			stream.Data(`{"type":"content_block_stop","index":0}`)
+			stream.Data(`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`)
+			stream.Data(`{"type":"message_stop"}`)
+		})
 
-	ctx, hooks, progress := providertest.IdleBudget(t, 70*time.Millisecond)
-	recorder := &providertest.EvidenceRecorder{}
-	response, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), 250*time.Millisecond), server.URL, testConfig(), []byte(`{}`), recorder, map[string]string{"x-api-key": "fixture-key"}, false, hooks)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if response == nil || recorder.SemanticProgress != 10 || progress.Load() != 10 {
-		t.Fatalf("response=%v, semantic progress writes=%d, idle callbacks=%d", response, recorder.SemanticProgress, progress.Load())
-	}
-	if !recorder.HeadRecorded {
-		t.Fatal("response head was not persisted before streaming")
-	}
+		ctx, hooks, progress := providertest.IdleBudget(t, 70*time.Millisecond)
+		recorder := &providertest.EvidenceRecorder{}
+		response, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(sseClient, 250*time.Millisecond), "https://fixture.invalid", testConfig(), []byte(`{}`), recorder, map[string]string{"x-api-key": "fixture-key"}, false, hooks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response == nil || recorder.SemanticProgress != 10 || progress.Load() != 10 {
+			t.Fatalf("response=%v, semantic progress writes=%d, idle callbacks=%d", response, recorder.SemanticProgress, progress.Load())
+		}
+		if !recorder.HeadRecorded {
+			t.Fatal("response head was not persisted before streaming")
+		}
+	})
 }
 
 func TestAnthropicPingsAndEmptyDeltasDoNotResetIdleBudget(t *testing.T) {
-	server := providertest.SSEServer(t, func(stream providertest.SSEStream, r *http.Request) {
-		stream.Data(`{"type":"message_start","message":{"id":"msg_idle","role":"assistant","content":[],"usage":{"input_tokens":1}}}`)
-		stream.Data(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`)
-		for index := 0; ; index++ {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-time.After(8 * time.Millisecond):
+	synctest.Test(t, func(t *testing.T) {
+		sseClient := providertest.SSEClient(func(stream providertest.SSEStream, r *http.Request) {
+			stream.Data(`{"type":"message_start","message":{"id":"msg_idle","role":"assistant","content":[],"usage":{"input_tokens":1}}}`)
+			stream.Data(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`)
+			for index := range 20 {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(8 * time.Millisecond):
+				}
+				if index%2 == 0 {
+					stream.Data(`{"type":"ping"}`)
+				} else {
+					stream.Data(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":""}}`)
+				}
 			}
-			if index%2 == 0 {
-				stream.Data(`{"type":"ping"}`)
-			} else {
-				stream.Data(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":""}}`)
-			}
+		})
+
+		ctx, hooks, progress := providertest.IdleBudget(t, 45*time.Millisecond)
+		recorder := &observedProviderEvidence{}
+		_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(sseClient, time.Second), "https://fixture.invalid", testConfig(), []byte(`{}`), recorder, map[string]string{"x-api-key": "fixture-key"}, false, hooks)
+		var timeout *protocol.ProviderPhaseTimeoutError
+		if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
+			t.Fatalf("ping-only stream error=%v, want semantic-idle timeout", err)
+		}
+		if recorder.SemanticProgress != 2 || progress.Load() != 2 {
+			t.Fatalf("ping/empty-delta stream reported %d progress writes and %d idle callbacks, want only message and block start", recorder.SemanticProgress, progress.Load())
+		}
+		if !recorder.HeadRecorded || len(recorder.streamEventProgress(`"type":"ping"`)) == 0 {
+			t.Fatalf("timeout lost parsed ping evidence: head=%t payloads=%v", recorder.HeadRecorded, recorder.Payloads)
 		}
 	})
-
-	ctx, hooks, progress := providertest.IdleBudget(t, 45*time.Millisecond)
-	recorder := &observedProviderEvidence{}
-	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, testConfig(), []byte(`{}`), recorder, map[string]string{"x-api-key": "fixture-key"}, false, hooks)
-	var timeout *protocol.ProviderPhaseTimeoutError
-	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
-		t.Fatalf("ping-only stream error=%v, want semantic-idle timeout", err)
-	}
-	if recorder.SemanticProgress != 2 || progress.Load() != 2 {
-		t.Fatalf("ping/empty-delta stream reported %d progress writes and %d idle callbacks, want only message and block start", recorder.SemanticProgress, progress.Load())
-	}
-	if !recorder.HeadRecorded || len(recorder.streamEventProgress(`"type":"ping"`)) == 0 {
-		t.Fatalf("timeout lost parsed ping evidence: head=%t payloads=%v", recorder.HeadRecorded, recorder.Payloads)
-	}
 }
 
 func TestAnthropicCompactionUsesProviderPhaseHooks(t *testing.T) {

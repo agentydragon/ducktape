@@ -22,8 +22,8 @@ import (
 // SSEStream writes server-sent events to one response and flushes after each, so the client
 // receives them as they are sent.
 type SSEStream struct {
-	w       http.ResponseWriter
-	flusher http.Flusher
+	w     io.Writer
+	flush func()
 }
 
 // Data sends one event carrying payload.
@@ -34,7 +34,9 @@ func (s SSEStream) Comment(text string) { s.send(": " + text) }
 
 func (s SSEStream) send(line string) {
 	_, _ = io.WriteString(s.w, line+"\n\n")
-	s.flusher.Flush()
+	if s.flush != nil {
+		s.flush()
+	}
 }
 
 // SSEServer starts a server that answers every request with an event stream written by handle,
@@ -43,10 +45,40 @@ func SSEServer(t testing.TB, handle func(stream SSEStream, r *http.Request)) *ht
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "text/event-stream")
-		handle(SSEStream{w: w, flusher: w.(http.Flusher)}, r)
+		handle(SSEStream{w: w, flush: w.(http.Flusher).Flush}, r)
 	}))
 	t.Cleanup(server.Close)
 	return server
+}
+
+// SSEClient streams a scripted response without sockets, so tests can use a virtual clock. Closing the
+// response or canceling the request unblocks the script if it was writing an event.
+func SSEClient(handle func(SSEStream, *http.Request)) *http.Client {
+	return &http.Client{Transport: sseTransport(handle)}
+}
+
+type sseTransport func(SSEStream, *http.Request)
+
+func (handle sseTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	reader, writer := io.Pipe()
+	stop := context.AfterFunc(request.Context(), func() {
+		_ = writer.CloseWithError(request.Context().Err())
+	})
+	go func() {
+		defer stop()
+		// Cancellation can also end the script before AfterFunc runs. Report that as a read error,
+		// the way the HTTP transport does, rather than as EOF from a normally completed stream.
+		defer func() { _ = writer.CloseWithError(request.Context().Err()) }()
+		if request.Body != nil {
+			defer request.Body.Close()
+		}
+		handle(SSEStream{w: writer}, request)
+	}()
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"text/event-stream"}},
+		Body:       reader,
+	}, nil
 }
 
 // IdleBudget starts a semantic-idle budget for one provider call and counts the semantic progress
