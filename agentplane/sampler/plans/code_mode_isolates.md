@@ -31,6 +31,8 @@ load the ID. Neither needs the old process.
 - Own the host or patch Codex's, on the decision board: "Own".
 - On worker units, after comparing them: "let's measure then and see what we get and put it into plan".
   After the measurement, on a decision card: "Process per cell".
+- When `store()` writes become durable, on a decision card: "Each store commits at once". Then:
+  "store/load should be done by the code mode supervisor".
 
 ## Goals
 
@@ -99,7 +101,7 @@ Other facts the design builds on:
 
 Keep the helpers in the [advertised contract](../internal/toolcontract/exec_description.txt): `ALL_TOOLS`,
 `tools`, timers, `notify`, `exit`, `yield_control` and text, image, audio and generated-image output.
-`store` and `load` keep their names; their semantics are decision 4.
+`store` and `load` keep their names but return promises (decision 4).
 
 The Sampler owns the output cursor and applies each `exec` or `wait`'s observation deadline and output
 budget. Cancelling a wait stops observation; terminating a cell requests its cancellation in the cell's
@@ -205,7 +207,7 @@ Every limit is a required setting with a validated range, passed to the componen
 | Supervisor    | Cancellation budget; drain grace                                 | Worker retirement; drain                                           |
 | Sampler       | Heap, unread output bytes and run time per cell, in `CellStart`  | The supervisor; it fails a cell above its own ceilings             |
 | Sampler       | Bytes per call result                                            | The Sampler's result writes                                        |
-| Sampler       | Bytes per saved value, keys per Session, total bytes per Session | The transaction that commits the write                             |
+| Sampler       | Bytes per saved value, keys per Session, total bytes per Session | The supervisor's store transaction, from `CellStart`'s limits      |
 | Sampler       | Retention of results nobody collected                            | A cleanup of finished cells' rows                                  |
 
 `RLIMIT_AS` cannot bound a worker: V8's sandbox reserves address space, and the pinned host's virtual size
@@ -222,9 +224,20 @@ cell's UTF-8 JSON in a `json` column, as [Agentplane payload rules](../../AGENTS
 require for opaque JSON from agents. The Sampler and supervisor pass it through unparsed. A missing key
 loads as `undefined` and stored JSON `null` as `null`. An idle Session needs nothing resident.
 
-Who writes values, and when cells see each other's writes, is decision 4. Under either option, a write
-takes effect only once it commits, interruption after commit cannot undo it, and concurrent writes to a
-key apply in database order. A load followed by a store is not an atomic increment.
+Each `store` commits at once (decision 4). The supervisor running the cell writes the value in its own
+transaction, fenced by the cell's lease, and the promise `store` returned settles when it commits.
+`load` returns a promise for the committed value. So a write survives any later interruption, other
+cells see it as soon as it commits, and concurrent writes to a key apply in database order. A load
+followed by a store is not an atomic increment.
+
+The supervisor writes values itself rather than asking the Sampler: a call through the Sampler would
+add a notification round trip, and would stall while the Session has no owner. The same transaction
+checks the store limits in `CellStart`, so a `store` over a limit rejects its promise.
+
+Models trained on Codex call `store` without `await`. A cell's `Finished` waits for its pending stores to
+settle, so such a write still commits. An un-awaited `load` gives the cell a promise instead of the
+value, so the [advertised contract](../internal/toolcontract/exec_description.txt) must say to await
+both.
 
 ## Protocol: rows and notifications
 
@@ -243,7 +256,7 @@ output, `wait` on a finished cell, and recovery after a handoff.
 | `code_mode_cell_event`  | Session, cell, `seq` from 1            | Supervisor holding the cell's lease                         | `CellEvent`: output, yield, a call or the final `Finished`                                                                     |
 | `code_mode_call_result` | Session, cell, `seq` of the call event | The Session's Sampler owner, once                           | [`CallResult`](../../code_mode/calls.proto)                                                                                    |
 | `code_mode_catalog`     | Session, revision                      | Sampler                                                     | The enabled tools, in a `json` column                                                                                          |
-| `code_mode_value`       | Session, key                           | Decision 4                                                  | A saved value, in a `json` column                                                                                              |
+| `code_mode_value`       | Session, key                           | Supervisor running a cell, fenced by its lease              | A saved value, in a `json` column                                                                                              |
 
 | Channel                   | Sent with                        | Payload       | Wakes                                                                                  |
 | ------------------------- | -------------------------------- | ------------- | -------------------------------------------------------------------------------------- |
@@ -352,19 +365,8 @@ Each open one has a recommendation.
    Session's own SVID. **Recommended:** through the Sampler first. Direct calls remove the delegating
    authority from the code-mode path but need intent recording redesigned and a registration holder for
    the worker.
-4. **When writes become visible.**
-   - A, like Codex: a cell starts with a snapshot of its Session's values, which the supervisor reads
-     when it claims the cell. `store` and `load` stay synchronous inside the worker. The supervisor
-     commits the cell's writes with its `Finished` event, fenced by the cell lease; a cancelled or
-     interrupted cell's writes are lost, as today. The cell row carries the Session's store limits, and
-     the `Load` and `Store` calls go away.
-   - B, this draft's earlier choice: each `store` is a call the Session's owner commits, and its promise
-     settles at commit, so writes survive interruption and other cells see them at once. This changes
-     the advertised helpers, and models trained on Codex call `store` without `await`. Every `load` also
-     becomes a round trip through PostgreSQL.
-
-   **Recommended:** A. It keeps the agent-facing contract, and the build example above behaves the same
-   when the cell finishes. Choose B only for a workflow that needs writes from interrupted cells.
+4. **When writes become visible.** **Decided:** each `store` commits at once, rather than with the cell's
+   end as in Codex; see [Session store](#session-store).
 
 5. **Extend Codex's host or own one.** **Decided:** own the supervisor and worker, using Codex's
    runtime as the reference for helper behavior. Upstream keeps values and output in memory, speaks only
@@ -381,7 +383,7 @@ Build these on [`internal/acceptance`](../internal/acceptance/), which already k
 
 1. Run the build example. Kill the worker, then the Sampler owner, before dispatch, after dispatch, and
    after completion but before collection. Check saved values, unread output and that nothing dispatches
-   twice. Repeat with two cells writing the same key, under each option of decision 4.
+   twice. Repeat with two cells writing the same key, and with an un-awaited `store`.
 2. Measure worker start latency, idle memory and peak memory for each worker unit at staging's Session
    count. The first pass is below. Still to measure: cgroup and sandbox setup per process, and our own
    build of the worker. Use the results to set the limits above.
