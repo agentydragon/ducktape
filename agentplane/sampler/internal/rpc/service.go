@@ -138,10 +138,6 @@ func (s *HarnessHost) CreateSession(ctx context.Context, request *harnesshostpb.
 		!strings.HasPrefix(spec.GetCwd(), "/") {
 		return nil, status.Error(codes.InvalidArgument, "invalid sampler request")
 	}
-	request, err = s.Store.ResolveRetryIdentityName(ctx, request, principal)
-	if err != nil {
-		return nil, samplerError(ctx, err)
-	}
 	configuration, err := s.sessionConfiguration(request)
 	if err != nil {
 		return nil, err

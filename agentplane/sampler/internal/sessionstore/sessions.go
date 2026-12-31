@@ -23,32 +23,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// ResolveRetryIdentityName recovers a missing execution Identity name only
-// from an admission owned by this caller. CreateSession still checks both UIDs.
-func (s *Store) ResolveRetryIdentityName(ctx context.Context, request *harnesshostpb.CreateSessionRequest, ownerKey string) (*harnesshostpb.CreateSessionRequest, error) {
-	identity := request.GetExecutionIdentity()
-	if identity.GetUid() == "" || identity.GetName() != "" {
-		return request, nil
-	}
-	if ownerKey == "" {
-		return nil, ErrForbidden
-	}
-	existing, err := s.GetSession(ctx, request.GetSessionId(), ownerKey)
-	if errors.Is(err, protocol.ErrMissing) {
-		return nil, protocol.ErrInvalid
-	}
-	if err != nil {
-		return nil, err
-	}
-	previous, err := existing.configurationWithIdentity()
-	if err != nil {
-		return nil, err
-	}
-	retry := proto.CloneOf(request)
-	retry.ExecutionIdentity.Name = previous.GetExecutionIdentity().GetName()
-	return retry, nil
-}
-
 // NewConfiguration derives the durable executor binding from a HarnessHost request.
 // Only the first successful Executor OpenSession establishes the incarnation fence.
 func NewConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
@@ -79,7 +53,7 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 	if placement.GetCentralSamplerV1() == nil || sessionplacement.TargetUID(placement) != executor.GetTarget().GetUid() {
 		return nil, protocol.ErrInvalid
 	}
-	if identity := request.GetExecutionIdentity(); identity == nil || identity.GetName() == "" || identity.GetUid() == "" {
+	if request.GetExecutionIdentity().GetUid() == "" {
 		return nil, protocol.ErrInvalid
 	}
 	if _, err := newNativeContext(api); err != nil {
@@ -106,9 +80,12 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 			}
 			// The incarnation is a mutable Executor binding, not immutable admission data.
 			// Creation retries remain identical after the first open establishes the fence.
+			// Retries match the Identity by UID, with or without its name on either side.
 			previous.ExpectedIncarnationUid = ""
+			previous.ExecutionIdentity = &identitypb.Identity{Uid: previous.GetExecutionIdentity().GetUid()}
 			admission := proto.CloneOf(request)
 			admission.ExpectedIncarnationUid = ""
+			admission.ExecutionIdentity = &identitypb.Identity{Uid: request.GetExecutionIdentity().GetUid()}
 			if !proto.Equal(previous, admission) {
 				return ErrConflict
 			}
@@ -124,6 +101,12 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		// The previous image refuses a receipt without the Identity's name.
+		// CLEANUP(added 2026-12-31): Store the Identity by its UID alone once staging runs only images
+		//   with this commit.
+		if request.GetExecutionIdentity().GetName() == "" {
+			return protocol.ErrInvalid
 		}
 		conversationID := uuid.NewString()
 		// Freeze the effective prompt at first admission. Session.Configuration below keeps the raw
@@ -227,8 +210,7 @@ func (session *Session) configurationWithIdentity() (*sessionconfig.Configuratio
 	if err := proto.Unmarshal(session.Configuration, request); err != nil {
 		return nil, fmt.Errorf("decode stored session configuration: %w", err)
 	}
-	identity := request.GetExecutionIdentity()
-	if identity == nil || identity.GetName() == "" || identity.GetUid() == "" {
+	if request.GetExecutionIdentity().GetUid() == "" {
 		return nil, protocol.ErrInvalid
 	}
 	return request, nil

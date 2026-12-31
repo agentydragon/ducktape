@@ -3094,6 +3094,48 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 	}
 }
 
+// This release stores the execution Identity with its name, and the next one stores its UID alone.
+// Retries match either receipt by UID whether or not they carry the name.
+func TestStoreMatchesExecutionIdentityByUID(t *testing.T) {
+	store := newTestStore(t)
+	named := testsupport.SessionConfig("")
+	named.ExecutionIdentity = &identitypb.Identity{Name: "named-identity", Uid: "named-identity-uid"}
+	testsupport.FillSessionConfigurationDefaults(named)
+	unnamed := proto.CloneOf(named)
+	unnamed.ExecutionIdentity.Name = ""
+	if _, err := openStoreSession(t, store, proto.CloneOf(unnamed), peertls.SessionsURI, protocol.APIStyleResponses); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("new Session without the Identity name error=%v, want invalid", err)
+	}
+	opened, err := openStoreSession(t, store, proto.CloneOf(named), peertls.SessionsURI, protocol.APIStyleResponses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, receipt := range []*sessionconfig.Configuration{named, unnamed} {
+		wire, err := proto.MarshalOptions{Deterministic: true}.Marshal(receipt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.DB().ExecContext(t.Context(), "UPDATE sampler_session SET configuration=$1 WHERE id=$2", wire, opened.ID); err != nil {
+			t.Fatal(err)
+		}
+		for _, retry := range []*sessionconfig.Configuration{named, unnamed} {
+			reopened, err := openStoreSession(t, store, proto.CloneOf(retry), peertls.SessionsURI, protocol.APIStyleResponses)
+			if err != nil {
+				t.Fatalf("receipt naming %q, retry naming %q: %v", receipt.GetExecutionIdentity().GetName(), retry.GetExecutionIdentity().GetName(), err)
+			}
+			identity, err := reopened.ExecutionIdentity()
+			if err != nil || !proto.Equal(identity, receipt.GetExecutionIdentity()) {
+				t.Fatalf("execution Identity = %v, %v, want %v", identity, err, receipt.GetExecutionIdentity())
+			}
+		}
+	}
+	otherUID := proto.CloneOf(named)
+	otherUID.ExecutionIdentity.Uid = "other-identity-uid"
+	if _, err := openStoreSession(t, store, otherUID, peertls.SessionsURI, protocol.APIStyleResponses); !errors.Is(err, ErrConflict) {
+		t.Fatalf("retry with another Identity UID error=%v, want conflict", err)
+	}
+}
+
 func TestStoreRetryConflictsOnRetiredExecutionPrincipal(t *testing.T) {
 	store := newTestStore(t)
 	target := &identitypb.EnvironmentTarget{Uid: "retired-principal-environment-uid"}
