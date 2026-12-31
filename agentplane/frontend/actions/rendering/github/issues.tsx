@@ -475,6 +475,29 @@ function IssueWriteArguments({
   );
 }
 
+function IssueListScope({ args, compact }: { args: z.infer<typeof readList>; compact?: boolean }): JSX.Element {
+  return (
+    <Stack gap={4}>
+      {compact ? <RepoSlug args={args} /> : <RepoTarget repo={args} path="/issues" />}
+      <Field name="State" value={args.state ? displayState(args.state) : "Open and closed"} />
+      <Field name="Labels" value={args.labels?.join(", ")} />
+      <Field name="Updated since" value={args.since} />
+      {!compact && <Field name="Page size" value={args.perPage} />}
+      {!compact && args.after && <Text size="sm">Continues a previous page.</Text>}
+      {args.field_filters?.length ? (
+        <Stack gap={4}>
+          <Text size="sm" fw={600}>
+            Issue field filters
+          </Text>
+          {args.field_filters.map((filter, i) => (
+            <Field key={i} name={filter.field_name} value={filter.value} />
+          ))}
+        </Stack>
+      ) : null}
+    </Stack>
+  );
+}
+
 export const issueRenderers: GitHubRenderer[] = [
   [
     "issue_read",
@@ -497,27 +520,8 @@ export const issueRenderers: GitHubRenderer[] = [
     githubPresentation({
       schema: readList,
       cardDecision: true,
-      compact: RepoSlug,
-      request: ({ args }) => (
-        <Stack gap={4}>
-          <RepoTarget repo={args} path="/issues" />
-          <Field name="State" value={args.state ? displayState(args.state) : "Open and closed"} />
-          <Field name="Labels" value={args.labels?.join(", ")} />
-          <Field name="Updated since" value={args.since} />
-          <Field name="Page size" value={args.perPage} />
-          {args.after && <Text size="sm">Continues a previous page.</Text>}
-          {args.field_filters?.length ? (
-            <Stack gap={4}>
-              <Text size="sm" fw={600}>
-                Issue field filters
-              </Text>
-              {args.field_filters.map((filter, i) => (
-                <Field key={i} name={filter.field_name} value={filter.value} />
-              ))}
-            </Stack>
-          ) : null}
-        </Stack>
-      ),
+      compact: ({ args }) => <IssueListScope args={args} compact />,
+      request: ({ args }) => <IssueListScope args={args} />,
       result: defineResultPreview(listResult, ({ result }) => (
         <ResultRows
           count={result.issues.length}

@@ -130,6 +130,9 @@ presentations("github", [
   {
     name: "list_pull_requests",
     arguments: { owner: "example", repo: "service", state: "open", base: "devel" },
+    approval: "compact",
+    compact: ["example/service", "Open", "Base branch", "devel"],
+    pendingText: ["example/service", "Open", "Base branch", "devel"],
     result: [
       {
         number: 42,
@@ -263,6 +266,9 @@ presentations("github", [
       labels: ["deployments"],
       field_filters: [{ field_name: "Priority", value: "P1" }],
     },
+    approval: "compact",
+    compact: ["example/service", "Open", "deployments", "Priority", "P1"],
+    pendingText: ["example/service", "Open", "deployments", "Priority", "P1"],
     result: {
       issues: [
         {
@@ -446,6 +452,9 @@ presentations("github", [
   {
     name: "list_commits",
     arguments: { owner: "example", repo: "service", sha: "devel", path: "docs", perPage: 5 },
+    approval: "compact",
+    compact: ["example/service", "Ref", "devel", "Path", "docs"],
+    pendingText: ["example/service", "Ref", "devel", "Path", "docs"],
     result: [
       {
         sha: "0123456789abcdef0123456789abcdef01234567",

@@ -354,6 +354,18 @@ const postedComment = z.object({
 });
 const replyResult = z.union([postedComment, z.object({ comment: postedComment, reaction: postedComment })]);
 
+function PullRequestListScope({ args, compact }: { args: z.infer<typeof listPulls>; compact?: boolean }): JSX.Element {
+  return (
+    <Stack gap={4}>
+      {compact ? <RepoSlug args={args} /> : <RepoTarget repo={args} path="/pulls" />}
+      <Field name="State" value={displayState(args.state ?? "open")} />
+      <Field name="Head branch" value={args.head} />
+      <Field name="Base branch" value={args.base} />
+      {!compact && <Field name="Page size" value={args.perPage} />}
+    </Stack>
+  );
+}
+
 export const reviewRenderers: GitHubRenderer[] = [
   [
     "list_pull_requests",
@@ -361,16 +373,8 @@ export const reviewRenderers: GitHubRenderer[] = [
       schema: listPulls,
       cardDecision: true,
       result: listPullsResult,
-      compact: ({ args }) => <Field name="Repository" value={`${args.owner}/${args.repo}`} />,
-      request: ({ args }) => (
-        <Stack gap={4}>
-          <RepoTarget repo={args} path="/pulls" />
-          <Field name="State" value={displayState(args.state ?? "open")} />
-          <Field name="Head branch" value={args.head} />
-          <Field name="Base branch" value={args.base} />
-          <Field name="Page size" value={args.perPage} />
-        </Stack>
-      ),
+      compact: ({ args }) => <PullRequestListScope args={args} compact />,
+      request: ({ args }) => <PullRequestListScope args={args} />,
     }),
   ],
   [

@@ -199,6 +199,20 @@ function refHref(repo: z.infer<typeof repoInput>, mode: "tree" | "releases/tag",
 }
 const commitDetail = { none: "Summary only", stats: "Includes change counts", full_patch: "Includes file patches" };
 
+function CommitListScope({ args, compact }: { args: z.infer<typeof commitList>; compact?: boolean }): JSX.Element {
+  return (
+    <Stack gap={4}>
+      {compact ? <RepoSlug args={args} /> : <RepoTarget repo={args} />}
+      <Field name="Ref" value={args.sha || "Default branch"} />
+      <Field name="Path" value={args.path} />
+      <Field name="Author" value={args.author} />
+      <Field name="Since" value={args.since} />
+      <Field name="Until" value={args.until} />
+      {!compact && <Field name="Page size" value={args.perPage} />}
+    </Stack>
+  );
+}
+
 export const repositoryRenderers: GitHubRenderer[] = [
   [
     "create_repository",
@@ -319,18 +333,8 @@ export const repositoryRenderers: GitHubRenderer[] = [
     githubPresentation({
       cardDecision: true,
       schema: commitList,
-      compact: RepoSlug,
-      request: ({ args }) => (
-        <Stack gap={4}>
-          <RepoTarget repo={args} />
-          <Field name="Ref" value={args.sha || "Default branch"} />
-          <Field name="Path" value={args.path} />
-          <Field name="Author" value={args.author} />
-          <Field name="Since" value={args.since} />
-          <Field name="Until" value={args.until} />
-          <Field name="Page size" value={args.perPage} />
-        </Stack>
-      ),
+      compact: ({ args }) => <CommitListScope args={args} compact />,
+      request: ({ args }) => <CommitListScope args={args} />,
       result: defineResultPreview(z.array(commitResult).nullable(), ({ result }) => (
         <ResultRows count={result?.length ?? 0} name="commits">
           {result?.map((commit, index) => (
