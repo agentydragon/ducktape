@@ -930,6 +930,7 @@ flowchart LR
     AGENT_JSON_PERSISTENCE[Unscheduled: preserve remaining opaque JSON inputs]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
+    AGENT_GENERIC_RPC_TOOLS[Unscheduled: consider generic gRPC tools for agents]
     CLAUDE_REMOTE_EXECUTION_SPIKE[Stale PR: gated native Claude remote tools]
 ```
 
@@ -1455,8 +1456,35 @@ Reasons to own the host, from the [tool recovery proposal](sampling_outside_envi
 host passes primitive strings), serializable environment handles, and explicit cancellation and
 waits. The pinned host already exposes the generated Action catalog. What the pinned host provides today and an
 owned one would have to keep: `notify`, `store`/`load`, yield and the host-loss recovery contract. The
-Go plan keeps the sampler's `codemode` package as one owner until this decides. **Exit:** keep or
-replace, decided against a concrete Environment-free workflow that needs the difference.
+Go plan keeps the sampler's `codemode` package as one owner until this decides.
+
+**Keep state across rolls; operator, 2026-12-31 06:16–06:18 UTC:** "Is there a plan somewhere for maybe
+rolling out own, one that can lose less state across rolls and such?" It "was supposed to involve things
+like storing data in postgres for store/load and orderly drains for peaceful rolls". Open, as the operator recalls
+them: "how much sandboxing we would do around the node isolates and such" and "to what degree it should
+or shouldn't be separated from sampler". Today every change of lease owner loses the Session's live cells
+and `store`/`load` values; rollouts caused 66% of the
+[observed losses](../sampler/debug/code_mode_host_loss/README.md). That plan is draft
+[#27057](https://github.com/agentydragon/ducktape/pull/27057) (`agentplane/sampler/plans/code_mode_isolates.md`),
+not reviewed or built: `store`/`load` in PostgreSQL through the Sampler, reattachment after a lease
+handoff, and bounded drains. Its last revision runs one isolate per thread in a shared supervisor
+process (an earlier one had a sandboxed process per cell) and leaves its own Deployment versus a Sampler
+sidecar to measurement.
+
+**Exit:** keep or replace, decided against a concrete need: an Environment-free workflow that needs
+the difference, or keeping Code Mode state across Sampler rolls.
+
+### `AGENT_GENERIC_RPC_TOOLS` — consider generic gRPC tools instead of one tool per RPC
+
+**Unscheduled to-do; operator, 2026-12-31 06:19 UTC:** "I wonder if we could avoid building all those
+tool objects and such manually in the js and instead give agents some relatively generic grpc calling
+tools", "And maybe whether grpcurl alone might work instead of or together with agentplane grpc". Today
+the Sampler gives Code Mode one tool per ready Action, each with its own description and JSON Schema
+([`codemode_actions.go`](../sampler/internal/residentruntime/session/codemode_actions.go)), and the MCP
+Edge lists the same Actions as MCP tools. `agentplane rpc` ([CLI SPEC](../cli/SPEC.md)) already reads
+descriptors by reflection and calls any unary method with a ProtoJSON request. Consider a few generic
+tools on that model, and whether plain `grpcurl` with the configured endpoints and credentials could
+replace or sit beside `agentplane rpc`. Not designed.
 
 ### `CLAUDE_REMOTE_EXECUTION_SPIKE` — gated native Claude remote tools
 
