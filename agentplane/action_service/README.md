@@ -136,8 +136,7 @@ Invoke reflected RPCs as yourself through Code Mode, MCP Edge or the CLI. The re
 checks your Identity directly. Actions keeps the caller profile only for the hand-written
 `history_wait` executor.
 
-The [agent RPC authority proposal](../docs/agent_rpc_authority.md) describes how selected reads
-could skip the durable workflow and how an operator could approve a specific disclosure.
+[Agent RPC authority](../docs/agent_rpc_authority.md) describes how the tool hosts call those RPCs as the agent.
 
 Rules listing Actions match the resolved profile ID, Action and arguments. For these rules a null
 or omitted `policy.executionProfileId` matches only unprofiled requests.
@@ -349,11 +348,12 @@ group descriptions, or hidden schemas through nested payloads.
 
 ### Direct tools
 
-The hosts discover annotated unary RPCs directly. To request service authority
-through Actions, pass `service_profile_id`'s value as `execution_profile_id`.
-The hand-written `history_wait` group still pins `wait_for_turn` to the caller.
+MCP Edge and the Central Sampler call annotated unary RPCs as the agent, with no Action
+([agent RPC authority](../docs/agent_rpc_authority.md)). To request service authority through Actions, pass
+`service_profile_id`'s value as `execution_profile_id`. The hand-written `history_wait` group still pins
+`wait_for_turn` to the caller.
 
-Other groups retain explicit direct tools. A direct call submits with `decided_only`.
+Other groups list explicit direct tools, which submit Actions with `decided_only`.
 The generic `request_action` tool can submit any allowed profile and wait for an operator when needed.
 
 A group's `direct_tools` names Actions an external Connection also gets as MCP tools of their own

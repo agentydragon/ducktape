@@ -76,8 +76,7 @@ lowers those maxima. Both profiles derive from the same typed input contract.
 Reflected service Actions use exact protobuf RPC method names for discovery, submission, policy
 matching and execution. The separate Action annotation name has been retired. Historical request
 receipts retain their stored Action name and RPC method pin and remain readable; frontend renderers
-continue to recognize names recorded before the cutover. Deploy alias retirement only after the
-[drain gate](docs/action_name_alias_retirement.md) is verified. Go and Python Sandbox Action names
+key by that method pin. Go and Python Sandbox Action names
 are generated from a shared JSON Schema enum. Externally supplied MCP schemas and policy-authored
 argument schemas retain their own JSON Schema contracts.
 The Action Service compiles `pattern` and `patternProperties` in Unicode-aware ECMAScript mode.

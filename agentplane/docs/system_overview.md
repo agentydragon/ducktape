@@ -130,7 +130,9 @@ flowchart LR
     app -->|mTLS peer plus operator OIDC: ConnectionService and health| edge
     app -->|PolicyService gRPC :8083: service SVID only| policy
     edge -->|static guide HTTP| docsserver
-    edge -->|authenticated ActionService gRPC| actions
+    edge -->|ActionService gRPC: edge SVID + typed Connection delegation| actions
+    edge -->|agent tools, reflection and annotated unary RPCs: edge SVID + typed Connection delegation| threads & policy & egressRules & hs
+    edge -->|agent tools via controlplane:8080: edge SVID + typed Connection delegation| gw & environmentService
     edge -->|public MCP client metadata: gRPC| actions
     notif -->|GitHub watches and events: mTLS| gw
     actions -->|Repository visibility and refresh hints: mTLS| notif
@@ -148,7 +150,9 @@ flowchart LR
     sampler -->|continuation, commands and ownership leases| samplerdb
     samplerdb -->|NOTIFY: central_sampler_work| sampler
     samplerdb -->|NOTIFY: central_sampler_outbox| sampler
-    sampler -.->|optional Action tools: service mTLS and Session delegation, gRPC| actions
+    sampler -.->|optional Action and agent tools: service mTLS and Session delegation, gRPC| actions
+    sampler -.->|optional agent tools, reflection and annotated unary RPCs: sampler SVID + typed Session delegation| threads & policy & egressRules & hs
+    sampler -.->|optional agent tools via controlplane:8080: sampler SVID + typed Session delegation| gw & environmentService
     sampler -->|Executor gRPC, sampler SVID mTLS| runtimeGateway
     sampler -->|mTLS sampler SVID + typed Session delegation: journal push| hs
     cleanup[Manual Sampler journal Job] -->|sampler SVID mTLS for prefix protection on apply| hs
@@ -844,6 +848,28 @@ external MCP bearers, then calls Actions with its exact service SVID and typed C
 Action audience bearer and has no bearer fallback. Its gRPC listener on port 8443 checks the App
 service SVID against the workload CA; operator OIDC remains required for App's operator methods and
 is separate from the edge's Connection delegation. The App uses that TLS listener.
+
+## Agent tool calls
+
+MCP Edge and the Central Sampler call each offered service's annotated unary RPCs as the agent, with no Action
+([agent RPC authority](agent_rpc_authority.md)). Each host reads reflection with its own service SVID and calls with
+typed delegation: Connection provenance from Edge, Session provenance from the Sampler. Receivers admit both hosts on
+those methods through `service_delegation.tool_hosts`.
+
+```mermaid
+flowchart LR
+    subgraph peers[Offered services]
+        actions[ActionService]
+        controlplane[SessionDispatcherService and EnvironmentService via controlplane:8080]
+        history[HistoryService]
+        threads[ThreadService]
+        policy[PolicyService]
+        egress[EgressRulesService and EgressAdminService :8081]
+    end
+    mcp_client([MCP client]) -->|MCP over OAuth| edge[MCP edge]
+    edge -->|reflection; annotated unary RPCs: edge SVID + typed Connection delegation| peers
+    sampler[Central sampler: Code Mode] -->|reflection; annotated unary RPCs: sampler SVID + typed Session delegation| peers
+```
 
 ## Action Service certificate callers
 
