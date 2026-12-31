@@ -27,6 +27,7 @@ def direct_method_grants(
     readers: Iterable[str],
     managers: Iterable[str],
     volume_managers: Iterable[str],
+    volume_provisioners: Iterable[str],
     direct_creators: Iterable[str],
     deleters: Iterable[str],
     operators: Iterable[str],
@@ -55,6 +56,7 @@ def direct_method_grants(
         *VOLUME_ACCESS,
     )
     grant(volume_managers, *VOLUME_ACCESS)
+    grant(volume_provisioners, "CreateVolume", "GetVolume")
     grant(direct_creators, "CreateEnvironment")
     grant(deleters, "DeleteEnvironment")
     grant(operators, "ResumeEnvironment", "SuspendEnvironment")

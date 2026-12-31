@@ -247,6 +247,8 @@ def test_environment_receiver_owns_authority_on_shared_listener(
             "WatchVolumes",
         },
         CROSSPLANE_PROVIDER_AGENTPLANE_URI: {
+            "CreateVolume",
+            "GetVolume",
             "CreateStoragePool",
             "DeleteStoragePool",
             "GetStoragePool",

@@ -284,6 +284,7 @@ def mount_settings(
         readers=authority.service_readers,
         managers=authority.service_managers,
         volume_managers=authority.volume_managers,
+        volume_provisioners=env.volume_provisioners,
         direct_creators=authority.direct_creators,
         deleters=authority.service_deleters,
         operators=authority.service_operators,
