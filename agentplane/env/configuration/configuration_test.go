@@ -302,7 +302,7 @@ func TestConfigurationExecutorOwnerWireContract(t *testing.T) {
 		{name: "relative companion socket", kind: "pod", owner: map[string]any{"companion": map[string]any{"socket": "executor.sock"}}, want: "environment.executor.owner.companion.socket"},
 		{name: "systemd cannot own Pod executor", kind: "pod", owner: systemd, want: "pid1 supervision requires a companion executor owner"},
 		{name: "companion cannot own VM executor", kind: "vm", owner: companion, want: "systemd supervision a systemd one"},
-		{name: "systemd placement under companion", kind: "pod", owner: companion, placement: backend.PlacementSystemd, want: "requires a native executor with a systemd owner"},
+		{name: "systemd placement under companion", kind: "pod", owner: companion, placement: backend.PlacementSystemd, want: "executor.systemd_placement"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			value, path, launch := configurationFixture(t)

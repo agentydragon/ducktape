@@ -83,6 +83,8 @@ def executor_companion(tmp_path: Path) -> Iterator[ExecutorCompanion]:
     debian_image = load_oci_image(debian_slim.LAYOUT_RLOCATION)
     runfiles_root = Runfiles.CreateOrRaise().root()
     execution_binary = (runfiles_root / launches.EXECUTION_BINARY).resolve()
+    # The Central Sampler gateway test runs the pinned Codex CLI as a tool inside this container.
+    codex_binary = (runfiles_root / launches.CODEX_BINARY).resolve()
     socket_path = tmp_path / "executor.sock"
     # Port 0 makes the companion open and keep both listeners itself, and the native backend inherits the
     # executor's: no other process can take either between choosing and binding.
@@ -95,6 +97,7 @@ def executor_companion(tmp_path: Path) -> Iterator[ExecutorCompanion]:
         .with_kwargs(network_mode="host", mem_limit="512m", pids_limit=512, user=f"{os.getuid()}:{os.getgid()}")
         .with_volume_mapping(str(tmp_path), str(tmp_path), mode="rw")
         .with_volume_mapping(str(execution_binary), "/execution-service", mode="ro")
+        .with_volume_mapping(str(codex_binary.parent.parent), "/opt/codex", mode="ro")
         .with_command(
             shlex.join(
                 [
