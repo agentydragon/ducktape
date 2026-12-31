@@ -192,9 +192,8 @@ providers retry their appends. Reads stay available.
 - Central sampler V1 keeps today's Environment-backed identity, admission, notification and wake
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
   attachment API, and it does not permit a central Session to open without an Environment.
-- `CreateSession` requires exactly one execution Identity reference: `identity_uid` or the legacy
-  `identity.uid`. It returns `INVALID_ARGUMENT` if neither or both are supplied.
-  [Dispatcher](api.go) matches the Identity by UID and ignores `identity.name`.
+- `CreateSession` requires the execution Identity in `identity_uid`, a canonical lowercase,
+  nonzero UUID. A missing or invalid UID returns `INVALID_ARGUMENT`.
   A UID other than the Environment's fails fresh creation with `FAILED_PRECONDITION`, and one other than
   the retained execution Identity fails an authorized retry with `ALREADY_EXISTS`. Naming the Identity grants no
   authority.
