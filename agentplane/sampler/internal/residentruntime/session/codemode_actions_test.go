@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -47,6 +48,7 @@ type codeModeActionService struct {
 	recoveryKeys       []string
 	profiles           []*pb.ExecutionProfile
 	profileMode        pb.ActionProfileMode
+	reflected          bool
 	allowedProfileIDs  []string
 	catalogReady       chan struct{}
 	duplicate          bool
@@ -103,6 +105,10 @@ func (s *codeModeActionService) WatchActionGroups(_ *pb.WatchActionGroupsRequest
 			Group: "fixture", Name: "echo", Description: "Fixture Action", InputSchema: schema,
 			ProfileMode: s.profileMode, AllowedProfileIds: append([]string(nil), s.allowedProfileIDs...),
 		}},
+	}
+	if s.reflected {
+		group.ExecutorKind = pb.ExecutorKind_EXECUTOR_KIND_GRPC
+		group.Actions[0].RpcMethod = "/test.fixture.Service/Echo"
 	}
 	if s.duplicate {
 		group.Actions = append(group.Actions, group.Actions[0])
@@ -355,21 +361,21 @@ func TestCodeModeActionsRunWithoutExecutorAndPersistTerminalReceipts(t *testing.
 
 func TestActionSubmissionPreservesUnprofiledInputAndStrictlyParsesProfileEnvelope(t *testing.T) {
 	arguments := json.RawMessage(`{"value":"preserved"}`)
-	unprofiled, selected, err := actionSubmission(&pb.Action{}, arguments)
+	unprofiled, selected, _, err := actionSubmission(&pb.Action{}, arguments)
 	if err != nil || selected != nil || unprofiled.AsMap()["value"] != "preserved" {
 		t.Fatalf("unprofiled submission = %v, profile=%v, err=%v", unprofiled, selected, err)
 	}
 
-	implicit, selected, err := actionSubmission(&pb.Action{AllowedProfileIds: []string{"caller"}}, json.RawMessage(`{"arguments":{"value":"selected"}}`))
+	implicit, selected, _, err := actionSubmission(&pb.Action{AllowedProfileIds: []string{"caller"}}, json.RawMessage(`{"arguments":{"value":"selected"}}`))
 	if err != nil || selected != nil || implicit.AsMap()["value"] != "selected" {
 		t.Fatalf("single-profile submission = %v, profile=%v, err=%v", implicit, selected, err)
 	}
-	multiple, selected, err := actionSubmission(&pb.Action{AllowedProfileIds: []string{"caller", "service"}}, json.RawMessage(`{"arguments":{}}`))
+	multiple, selected, _, err := actionSubmission(&pb.Action{AllowedProfileIds: []string{"caller", "service"}}, json.RawMessage(`{"arguments":{}}`))
 	if err != nil || selected != nil || len(multiple.AsMap()) != 0 {
 		t.Fatalf("unselected profiled submission = %v, profile=%v, err=%v", multiple, selected, err)
 	}
 
-	chosen, profileID, err := actionSubmission(&pb.Action{AllowedProfileIds: []string{"caller", "service"}}, json.RawMessage(`{"arguments":{"value":"chosen"},"execution_profile_id":"unlisted"}`))
+	chosen, profileID, _, err := actionSubmission(&pb.Action{AllowedProfileIds: []string{"caller", "service"}}, json.RawMessage(`{"arguments":{"value":"chosen"},"execution_profile_id":"unlisted"}`))
 	if err != nil || profileID == nil || *profileID != "unlisted" || chosen.AsMap()["value"] != "chosen" {
 		t.Fatalf("selected profiled submission = %v, profile=%v, err=%v", chosen, profileID, err)
 	}
@@ -378,8 +384,36 @@ func TestActionSubmissionPreservesUnprofiledInputAndStrictlyParsesProfileEnvelop
 		`{"arguments":{},"execution_profile_id":null}`,
 		`{"arguments":{}} {}`,
 	} {
-		if _, _, err := actionSubmission(&pb.Action{AllowedProfileIds: []string{"caller", "service"}}, json.RawMessage(invalid)); err == nil {
+		if _, _, _, err := actionSubmission(&pb.Action{AllowedProfileIds: []string{"caller", "service"}}, json.RawMessage(invalid)); err == nil {
 			t.Errorf("profiled submission accepted invalid envelope %s", invalid)
+		}
+	}
+}
+
+func TestDirectToolKeepsArgumentsEnvelopeBeforeProfilesArrive(t *testing.T) {
+	action := &pb.Action{Group: "fixture", Name: "echo", RpcMethod: "/test.fixture.Service/Echo"}
+	input := json.RawMessage(`{"arguments":{"value":"test payload"}}`)
+	for _, profiles := range [][]string{nil, {"caller"}} {
+		action.AllowedProfileIds = profiles
+		definition, err := toolDefinition("fixture", action, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, after, found := strings.Cut(definition.Description, "```json\n")
+		encoded, _, terminated := strings.Cut(after, "\n```")
+		var schema protocol.JSONSchema
+		if !found || !terminated || json.Unmarshal([]byte(encoded), &schema) != nil {
+			t.Fatalf("direct tool description lacks its input schema: %s", definition.Description)
+		}
+		if !slices.Equal(schema.Required, []string{"arguments"}) {
+			t.Fatalf("direct tool does not require the arguments envelope with profiles %v: %v", profiles, schema)
+		}
+		if _, advertised := schema.Properties["execution_profile_id"]; advertised != (len(profiles) != 0) {
+			t.Fatalf("direct tool profile field = %v with profiles %v", advertised, profiles)
+		}
+		args, profile, runAs, err := actionSubmission(action, input)
+		if err != nil || profile != nil || runAs != nil || args.GetFields()["value"].GetStringValue() != "test payload" {
+			t.Fatalf("direct input changed with profiles %v: args=%v profile=%v runAs=%v err=%v", profiles, args, profile, runAs, err)
 		}
 	}
 }
@@ -454,6 +488,45 @@ func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *te
 	if submission.ExecutionProfileId == nil || *submission.ExecutionProfileId != "service" ||
 		submission.GetArguments().GetFields()["value"].GetStringValue() != "fixture input" {
 		t.Fatalf("profiled Submit changed selection or Action arguments: %v", submission)
+	}
+}
+
+func TestCodeModeReflectedActionOnlySubmitsExplicitNamedIdentity(t *testing.T) {
+	const operatorUID = "11111111-1111-4111-8111-111111111111"
+	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, true, false)
+	service.reflected = true
+	service.profileMode = pb.ActionProfileMode_ACTION_PROFILE_MODE_PROFILED
+	service.allowedProfileIDs = []string{"caller", "caller-without-named"}
+	service.profiles = []*pb.ExecutionProfile{
+		{Id: "caller", Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, AllowNamedIdentity: true},
+		{Id: "caller-without-named", Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY},
+	}
+	turn := service.openTurn(t, client, "named-reflected-action-turn")
+	for i, tc := range []struct{ input, message string }{
+		{`{"arguments":{}}`, "Direct RPC is unavailable"},
+		{`{"arguments":{},"execution_profile_id":"caller"}`, "Direct RPC is unavailable"},
+		{`{"arguments":{},"execution_profile_id":"caller-without-named","run_as_identity_uid":"` + operatorUID + `"}`, "requires an explicit caller profile that permits named approval"},
+	} {
+		id := int64(30 + i)
+		if err := turn.peer.Send(actionDelegateFrameWithInput(id, turn.code.ID(), json.RawMessage(tc.input))); err != nil {
+			t.Fatal(err)
+		}
+		failure := runtimetesting.ReceiveDelegateResponse(t, turn.peer, id, "error")
+		if !strings.Contains(failure.Message, tc.message) {
+			t.Fatalf("reflected input %s produced %q, want %q", tc.input, failure.Message, tc.message)
+		}
+	}
+	input := json.RawMessage(`{"arguments":{"value":"test payload"},"execution_profile_id":"caller","run_as_identity_uid":"` + operatorUID + `"}`)
+	if err := turn.peer.Send(actionDelegateFrameWithInput(33, turn.code.ID(), input)); err != nil {
+		t.Fatal(err)
+	}
+	assertActionDelegateOutcome(t, turn.peer, 33, pb.ActionState_ACTION_STATE_SUCCEEDED)
+	request := service.recoveredSubmission(t)
+	if request.GetRunAsIdentityUid() != operatorUID || request.GetExecutionProfileId() != "caller" || request.GetDecidedOnly() {
+		t.Fatalf("unexpected submission envelope: %v", request)
+	}
+	if args := request.GetArguments().GetFields(); len(args) != 1 || args["value"].GetStringValue() != "test payload" {
+		t.Fatalf("unexpected Action arguments: %v", args)
 	}
 }
 

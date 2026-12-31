@@ -524,6 +524,40 @@ func TestGRPCResultIsReturnedAsStructuredContent(t *testing.T) {
 	}
 }
 
+func TestRequestActionForwardsNamedIdentityOutsideArguments(t *testing.T) {
+	const operatorUID = "11111111-1111-4111-8111-111111111111"
+	const profile = "test-named-caller"
+	seen := make(chan *pb.SubmitActionRequestRequest, 1)
+	core := &fakeCore{
+		unary: func(_ context.Context, rpc string, request proto.Message) (proto.Message, error) {
+			if rpc != "SubmitActionRequest" {
+				return nil, status.Error(codes.Unimplemented, "unexpected test core call")
+			}
+			seen <- request.(*pb.SubmitActionRequestRequest)
+			return &pb.SubmitActionRequestResponse{ActionRequest: testRequest(pb.ActionState_ACTION_STATE_DECISION_PENDING)}, nil
+		},
+		watch: noWatch,
+	}
+	session := newHarness(t, core, Options{MaxWaitSeconds: 30}).connect(t, callerToken)
+	result := callTool(t, session, "request_action", `{"request": {"idempotency_key": "test-named", "title": "test named approval", `+
+		`"action": {"group": "test-threads", "name": "PostThreadMessage"}, "arguments": {"body": "test message"}, `+
+		`"execution_profile_id": "`+profile+`", "run_as_identity_uid": "`+operatorUID+`"}, "respond_with": "receipt"}`)
+	if result.IsError {
+		t.Fatalf("request failed: %v", result.Content)
+	}
+	select {
+	case request := <-seen:
+		if request.GetRunAsIdentityUid() != operatorUID || request.GetExecutionProfileId() != profile || request.GetDecidedOnly() {
+			t.Fatalf("unexpected submission envelope: %v", request)
+		}
+		if args := request.GetArguments().GetFields(); len(args) != 1 || args["body"].GetStringValue() != "test message" {
+			t.Fatalf("unexpected Action arguments: %v", args)
+		}
+	default:
+		t.Fatal("request did not reach the Action Service RPC")
+	}
+}
+
 func TestRequestActionWaitsForTheResultItsToolAnswered(t *testing.T) {
 	succeeded := answeredRequest(t)
 	recorder := &recordingCore{}

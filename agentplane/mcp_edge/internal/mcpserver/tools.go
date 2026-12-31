@@ -67,16 +67,18 @@ type schemaValidationView struct {
 }
 
 type executionProfileView struct {
-	ID          string `json:"id"`
-	Description string `json:"description"`
-	Mode        string `json:"mode"`
+	ID                 string `json:"id"`
+	Description        string `json:"description"`
+	Mode               string `json:"mode"`
+	AllowNamedIdentity bool   `json:"allow_named_identity,omitempty"`
 }
 
 func profileView(profile *pb.ExecutionProfile) executionProfileView {
 	return executionProfileView{
-		ID:          profile.GetId(),
-		Description: profile.GetDescription(),
-		Mode:        strings.ToLower(strings.TrimPrefix(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")),
+		ID:                 profile.GetId(),
+		AllowNamedIdentity: profile.GetAllowNamedIdentity(),
+		Description:        profile.GetDescription(),
+		Mode:               strings.ToLower(strings.TrimPrefix(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")),
 	}
 }
 
@@ -211,6 +213,7 @@ type requestActionInput struct {
 		Title              string         `json:"title"`
 		Description        *string        `json:"description"`
 		ExecutionProfileID *string        `json:"execution_profile_id"`
+		RunAsIdentityUID   *string        `json:"run_as_identity_uid"`
 	} `json:"request"`
 	Wait          waitOptions `json:"wait"`
 	IncludeFields []string    `json:"include_fields"`
@@ -366,6 +369,7 @@ func (t *tools) requestAction(ctx context.Context, input requestActionInput) (*m
 		Title:              input.Request.Title,
 		Description:        input.Request.Description,
 		ExecutionProfileId: input.Request.ExecutionProfileID,
+		RunAsIdentityUid:   input.Request.RunAsIdentityUID,
 	})
 	if err != nil {
 		return nil, submitError(err)
