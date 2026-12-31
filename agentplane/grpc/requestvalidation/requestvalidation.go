@@ -44,6 +44,11 @@ func check(message any) error {
 	if !ok {
 		return status.Errorf(codes.Internal, "request validation got %T, not a protobuf message", message)
 	}
+	return Validate(m)
+}
+
+// Validate checks the protobuf rules and returns a gRPC status on failure.
+func Validate(m proto.Message) error {
 	err := protovalidate.Validate(m)
 	var violations *protovalidate.ValidationError
 	if errors.As(err, &violations) {

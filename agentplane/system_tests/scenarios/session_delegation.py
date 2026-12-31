@@ -76,8 +76,8 @@ async def an_identity_drives_a_session_it_was_granted(
             container=ENVIRONMENT_RUNTIME_CONTAINER,
         )
     )
-    execution = {"uid": descriptor["identity_uid"]}
-    assert execution == {"uid": worker.uid}
+    execution_uid = descriptor["identity_uid"]
+    assert execution_uid == worker.uid
 
     await assert_retired_submission(cluster, delegator_view, "policy", "ListPolicySetNames", {})
     delegator_identity = await environment_identity(cluster, delegator_view)
@@ -99,7 +99,7 @@ async def an_identity_drives_a_session_it_was_granted(
         "cwd": WORKING_DIRECTORY,
         "reasoning_effort": "low",
     }
-    opened = await delegator.rpc("sessions", "CreateSession", {**session, "spec": spec, "identity": execution})
+    opened = await delegator.rpc("sessions", "CreateSession", {**session, "spec": spec, "identity_uid": execution_uid})
     assert opened["session"]["sessionId"] == session_id, opened
     await client.wait_for_session_view(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
     command_id = str(uuid4())

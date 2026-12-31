@@ -200,7 +200,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 else {"environment_hosted": {"environment_uid": environment.uid, "harness": harness}}
             )
             return {
-                "identity": {"uid": environment.execution_identity.uid},
+                "identity_uid": environment.execution_identity.uid,
                 "session_id": session_id,
                 "spec": {
                     "placement": placement,

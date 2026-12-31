@@ -49,7 +49,7 @@ const changeSettings = {
 presentations("sessions", [
   rpcExample(methods.createSession, {
     arguments: {
-      identity: { uid: "example-identity" },
+      identityUid: "81000000-0000-4000-8000-000000000003",
       sessionId: EXAMPLE_SESSION,
       spec: {
         placement: {
