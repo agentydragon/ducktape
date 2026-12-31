@@ -48,8 +48,8 @@ existing executor and incarnation binding through a separate, wire-compatible st
 message. Creation retries compare immutable configuration,
 independently of changes to the stored incarnation. History announcements carry the derived
 `EnvironmentDestination` and repeat the placement equality check. The
-Dispatcher requires and supplies the complete execution Identity named by the executor's Environment,
-retaining it in the immutable configuration across retries and restarts. The authenticated sampler
+Dispatcher supplies the execution Identity named by the executor's Environment. The Sampler requires its
+UID and retains the UID alone in the immutable configuration across retries and restarts. The authenticated sampler
 actor remains the journal producer identity and is retained separately by History. Deployed History and
 Gateway connections verify the exact receiver service URI and present
 `spiffe://agentplane/central-sampler` over mTLS. `gateway.tls.server_uri` must be

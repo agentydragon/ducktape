@@ -56,6 +56,8 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 	if request.GetExecutionIdentity().GetUid() == "" {
 		return nil, protocol.ErrInvalid
 	}
+	request = proto.CloneOf(request)
+	request.ExecutionIdentity = &identitypb.Identity{Uid: request.GetExecutionIdentity().GetUid()}
 	if _, err := newNativeContext(api); err != nil {
 		return nil, err
 	}
@@ -80,12 +82,12 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 			}
 			// The incarnation is a mutable Executor binding, not immutable admission data.
 			// Creation retries remain identical after the first open establishes the fence.
-			// Retries match the Identity by UID, with or without its name on either side.
 			previous.ExpectedIncarnationUid = ""
+			// CLEANUP(added 2026-12-31): Compare the stored Identity whole once a migration has rewritten
+			//   the configurations stored with the Identity's name.
 			previous.ExecutionIdentity = &identitypb.Identity{Uid: previous.GetExecutionIdentity().GetUid()}
 			admission := proto.CloneOf(request)
 			admission.ExpectedIncarnationUid = ""
-			admission.ExecutionIdentity = &identitypb.Identity{Uid: request.GetExecutionIdentity().GetUid()}
 			if !proto.Equal(previous, admission) {
 				return ErrConflict
 			}
@@ -101,12 +103,6 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
-		}
-		// The previous image refuses a receipt without the Identity's name.
-		// CLEANUP(added 2026-12-31): Store the Identity by its UID alone once staging runs only images
-		//   with this commit.
-		if request.GetExecutionIdentity().GetName() == "" {
-			return protocol.ErrInvalid
 		}
 		conversationID := uuid.NewString()
 		// Freeze the effective prompt at first admission. Session.Configuration below keeps the raw
