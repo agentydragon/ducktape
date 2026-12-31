@@ -11499,7 +11499,7 @@ data:
           description: Created and exec'd by this service, as the caller, in its own namespace.
           namespace: agentplane-staging
           templates:
-            sandbox: "A box to run commands in: bash and coreutils, git, curl, ripgrep, jq, openssl, kubectl (Kubernetes access follows the caller Identity's reviewed egress rules) and python3 (install packages into a `python3 -m venv`). 1 core and 2Gi, and no volume: files last as long as the box's Pod."
+            sandbox: "A box to run commands in: bash and coreutils, git, curl, ripgrep, jq, openssl, kubectl (Kubernetes access follows the caller Identity's reviewed egress rules), grpcurl and python3 (install packages into a `python3 -m venv`). 1 core and 2Gi, and no volume: files last as long as the box's Pod."
             sandbox-build: "The sandbox box sized for a build: the same tools plus bazel (bazelisk, which runs the version a workspace's `.bazelversion` names) and gcc, 2 cores and 4Gi, and a home directory that survives the container being killed for running out of memory, though not the box's Pod."
           max_output_bytes: 200000
           max_timeout: 1800s
