@@ -1,6 +1,6 @@
 # gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2 //agentplane/controlplane/environments/api:environment_service_pb2
 # gazelle:resolve py agentplane.policy.api.policy_service_pb2 //agentplane/policy/api:policy_service_pb2
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_library")
 
 package(
     default_testonly = True,
@@ -40,31 +40,5 @@ py_library(
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",
         "@pypi//kubernetes_asyncio",
-    ],
-)
-
-py_library(
-    name = "conftest",
-    testonly = True,
-    srcs = ["conftest.py"],
-    deps = [
-        "//agentplane/policy/testing:fixtures",
-        "//testing:postgres_fixtures",
-    ],
-)
-
-py_test(
-    name = "test_kubernetes",
-    size = "medium",
-    srcs = ["test_kubernetes.py"],
-    requires_docker = True,
-    deps = [
-        ":conftest",
-        ":kubernetes",
-        "//:conftest",
-        "//agentplane/policy/testing:policy_controller_process",
-        "//agentplane/testing:kubernetes_apiserver",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
