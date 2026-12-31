@@ -49,6 +49,7 @@ go_test(
         "records_integration_test.go",
         "store_integration_test.go",
         "volume_identity_integration_test.go",
+        "volume_storage_class_integration_test.go",
         "volumes_integration_test.go",
         "writes_integration_test.go",
     ],

@@ -62,16 +62,11 @@ type Volume struct {
 	UID     uuid.UUID
 	PoolUID uuid.UUID
 	// IdentityUID is the Identity whose Environments may attach the Volume.
-	IdentityUID   uuid.UUID
-	Purpose       volumepb.VolumePurpose
-	Layout        environmentapi.VolumeLayout
-	Kubernetes    KubernetesVolume
-	CapacityBytes int64
-}
-
-// KubernetesVolume holds the resolved PVC configuration, even before a claim is pinned.
-type KubernetesVolume struct {
-	StorageClass string
+	IdentityUID      uuid.UUID
+	Purpose          volumepb.VolumePurpose
+	Layout           environmentapi.VolumeLayout
+	PoolStorageClass string
+	CapacityBytes    int64
 }
 
 // ClaimPin identifies the PVC originally bound to a Volume. It says nothing
@@ -84,7 +79,7 @@ type ClaimPin struct {
 // response cannot allocate another Volume or change the original intent.
 // The pool fixes the StorageClass, so the caller supplies none.
 func (s *Store) CreateVolume(ctx context.Context, v Volume) (Volume, error) {
-	if v.PoolUID == uuid.Nil || v.Kubernetes.StorageClass != "" {
+	if v.PoolUID == uuid.Nil || v.PoolStorageClass != "" {
 		return Volume{}, ErrPoolPlacement
 	}
 	purpose, err := storedPurpose(v.Purpose)
@@ -96,9 +91,9 @@ func (s *Store) CreateVolume(ctx context.Context, v Volume) (Volume, error) {
 		if err != nil {
 			return err
 		}
-		v.Kubernetes.StorageClass = pool.Kubernetes.StorageClass
+		v.PoolStorageClass = pool.Kubernetes.StorageClass
 		inserted, err := q.InsertVolume(ctx, sqlcdb.InsertVolumeParams{
-			UID: v.UID, Purpose: purpose, Layout: string(v.Layout.Type), Filesystem: v.Layout.Filesystem, StorageClass: v.Kubernetes.StorageClass, CapacityBytes: v.CapacityBytes, PoolUID: v.PoolUID,
+			UID: v.UID, Purpose: purpose, Layout: string(v.Layout.Type), Filesystem: v.Layout.Filesystem, CapacityBytes: v.CapacityBytes, PoolUID: v.PoolUID,
 			IdentityUID: v.IdentityUID,
 		})
 		if err != nil {
@@ -163,7 +158,7 @@ func volume(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) (Volume, *Cla
 	if err != nil {
 		return Volume{}, nil, err
 	}
-	v := Volume{UID: uid, PoolUID: row.PoolUID, IdentityUID: row.IdentityUID, Purpose: purpose, Kubernetes: KubernetesVolume{StorageClass: row.StorageClass}, CapacityBytes: row.CapacityBytes}
+	v := Volume{UID: uid, PoolUID: row.PoolUID, IdentityUID: row.IdentityUID, Purpose: purpose, PoolStorageClass: row.StorageClass, CapacityBytes: row.CapacityBytes}
 	v.Layout.Type, v.Layout.Filesystem = environmentapi.VolumeLayoutType(row.Layout), row.Filesystem
 	if row.ClaimUID == nil {
 		return v, nil, nil

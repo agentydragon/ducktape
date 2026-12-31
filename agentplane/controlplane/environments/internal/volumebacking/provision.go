@@ -27,7 +27,7 @@ func Provision(ctx context.Context, rows *recordstore.Store, reader client.Reade
 			mode = corev1.PersistentVolumeBlock
 		}
 		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "volume-" + v.UID.String(), Namespace: namespace, Annotations: map[string]string{provisionAnnotation: token.String()}}, Spec: corev1.PersistentVolumeClaimSpec{
-			StorageClassName: &v.Kubernetes.StorageClass, VolumeMode: &mode, AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+			StorageClassName: &v.PoolStorageClass, VolumeMode: &mode, AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
 			Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: *resource.NewQuantity(v.CapacityBytes, resource.BinarySI)}},
 		}}
 		key := client.ObjectKeyFromObject(pvc)
@@ -40,7 +40,7 @@ func Provision(ctx context.Context, rows *recordstore.Store, reader client.Reade
 		}
 		spec := pvc.Spec
 		if pvc.UID == "" || client.ObjectKeyFromObject(pvc) != key || !pvc.DeletionTimestamp.IsZero() || len(pvc.OwnerReferences) != 0 ||
-			pvc.Annotations[provisionAnnotation] != token.String() || spec.StorageClassName == nil || *spec.StorageClassName != v.Kubernetes.StorageClass ||
+			pvc.Annotations[provisionAnnotation] != token.String() || spec.StorageClassName == nil || *spec.StorageClassName != v.PoolStorageClass ||
 			spec.VolumeMode == nil || *spec.VolumeMode != mode || spec.Resources.Requests.Storage().Value() != v.CapacityBytes ||
 			len(spec.AccessModes) != 1 || spec.AccessModes[0] != corev1.ReadWriteOnce || spec.DataSource != nil || spec.DataSourceRef != nil {
 			return recordstore.ClaimPin{}, recordstore.ErrVolumeConflict

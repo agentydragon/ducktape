@@ -156,7 +156,7 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 		return nil, rpcerror.Fail(ctx, codes.Internal, "reading volume failed", err)
 	}
 	backing := &pb.KubernetesVolumeBacking{
-		StorageClass: v.Kubernetes.StorageClass, Namespace: s.namespace, ClaimName: "volume-" + id.String(),
+		StorageClass: v.PoolStorageClass, Namespace: s.namespace, ClaimName: "volume-" + id.String(),
 		State: pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_PROVISIONING,
 	}
 	out := &pb.Volume{
