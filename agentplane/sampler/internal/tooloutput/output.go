@@ -43,12 +43,16 @@ func RenderCellOutput(observation Observation, cellHandle string, maxTokens int,
 	if observation.Kind == ObservationResult && observation.Cell.ErrorText != nil {
 		items = append(items, protocol.ContentPart{Type: "input_text", Text: "Script error:\n" + *observation.Cell.ErrorText})
 	}
+	return renderCellItems(status, "Output:", items, maxTokens, wallTime)
+}
+
+func renderCellItems(status, outputLabel string, items []protocol.ContentPart, maxTokens int, wallTime time.Duration) ([]protocol.ContentPart, error) {
 	items, err := truncateCodeModeResult(items, maxTokens)
 	if err != nil {
 		return nil, err
 	}
 	seconds := math.Round(wallTime.Seconds()*10) / 10
-	header := protocol.ContentPart{Type: "input_text", Text: fmt.Sprintf("%s\nWall time %.1f seconds\nOutput:\n", status, seconds)}
+	header := protocol.ContentPart{Type: "input_text", Text: fmt.Sprintf("%s\nWall time %.1f seconds\n%s\n", status, seconds, outputLabel)}
 	return append([]protocol.ContentPart{header}, items...), nil
 }
 
