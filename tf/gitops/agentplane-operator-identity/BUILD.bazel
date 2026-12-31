@@ -1,0 +1,19 @@
+load("@rules_tf//tf:def.bzl", "tf_module", "tf_providers_versions")
+
+tf_providers_versions(
+    name = "providers",
+    providers = {"kubernetes": "hashicorp/kubernetes:~>3.0"},
+    tf_version = "1.13.11",
+)
+
+tf_module(
+    name = "agentplane-operator-identity",
+    providers = ["kubernetes"],
+    providers_versions = ":providers",
+)
+
+filegroup(
+    name = "inline_source",
+    srcs = ["main.tf"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+)
