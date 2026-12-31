@@ -92,7 +92,7 @@ func (s *Service) registerClaim(ctx context.Context, owner ClaimOwnerKind, reque
 	switch {
 	case errors.Is(err, identitystore.ErrNotFound):
 		return nil, status.Error(codes.NotFound, "no live Identity has that name and UID")
-	case errors.Is(err, identitystore.ErrOperatorIdentity):
+	case errors.Is(err, identitystore.ErrLoginIdentity):
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	case err != nil:
 		return nil, unavailableIdentity(ctx, "claimed", err)

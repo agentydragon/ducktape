@@ -19,6 +19,7 @@ const (
 	// reasonIdentityClaimUnavailable is why no workload starts: PolicyService did not take the Environment's claim on its
 	// Identity, so the Identity could still be deleted under it.
 	reasonIdentityClaimUnavailable = "IdentityClaimUnavailable"
+	reasonIdentityHasOIDCLogin     = "IdentityHasOIDCLogin"
 	// claimRetry is how long a failed bind waits: no watch event ends it.
 	claimRetry = 5 * time.Second
 )
@@ -39,6 +40,8 @@ func (r *Reconciler) holdClaim(ctx context.Context, environment *environmentapi.
 			return nil, nil
 		case errors.Is(err, identityclaims.ErrIdentityGone):
 			return &unready{reason: runtimecredentials.ReasonIdentityMissing, message: fmt.Sprintf("Identity %s does not exist", identity.Name), retryAfter: claimRetry}, nil
+		case errors.Is(err, identityclaims.ErrLoginIdentity):
+			return &unready{reason: reasonIdentityHasOIDCLogin, message: fmt.Sprintf("Identity %s has an OIDC login and cannot back an Environment", identity.Name)}, nil
 		default:
 			return &unready{reason: reasonIdentityClaimUnavailable, message: fmt.Sprintf("claiming Identity %s failed: %v", identity.Name, err), retryAfter: claimRetry}, nil
 		}

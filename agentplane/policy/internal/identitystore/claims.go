@@ -53,8 +53,8 @@ func refuseWhileClaimed(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
 	return nil
 }
 
-// ErrOperatorIdentity means the Identity cannot back an Environment, Session or Connection.
-var ErrOperatorIdentity = errors.New("operator Identities cannot be claimed")
+// ErrLoginIdentity refuses a claim while OIDC logins and claim-backed workloads cannot share an Identity.
+var ErrLoginIdentity = errors.New("an Identity with an OIDC login cannot be claimed")
 
 // lockClaimTarget checks the UID, any supplied name and whether the Identity can be claimed.
 // Delete and Withdraw lock the row for update before they read the claims, so a claim written under this lock either
@@ -68,8 +68,8 @@ func lockClaimTarget(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID
 		return fmt.Errorf("lock Identity: %w", err)
 	case name != "" && name != target.Name:
 		return ErrNotFound
-	case target.IsOperator:
-		return ErrOperatorIdentity
+	case target.HasOidcLogin:
+		return ErrLoginIdentity
 	}
 	return nil
 }
@@ -122,7 +122,7 @@ func (s *Store) ClaimFence(ctx context.Context) (time.Time, error) {
 }
 
 // SyncClaims replaces ownerKind's claims registered before fence with the eligible claims sent.
-// Claims for dead incarnations and operator Identities are returned without storing them.
+// Claims for dead incarnations and Identities with OIDC logins are returned without storing them.
 // Claims registered at or after fence stay.
 func (s *Store) SyncClaims(ctx context.Context, ownerKind string, fence time.Time, sent []SyncClaim) ([]SyncClaim, error) {
 	var gone []SyncClaim
@@ -133,7 +133,7 @@ func (s *Store) SyncClaims(ctx context.Context, ownerKind string, fence time.Tim
 		for _, claim := range sent {
 			err := lockClaimTarget(ctx, tx, claim.Name, claim.UID)
 			switch {
-			case errors.Is(err, ErrNotFound), errors.Is(err, ErrOperatorIdentity):
+			case errors.Is(err, ErrNotFound), errors.Is(err, ErrLoginIdentity):
 				gone = append(gone, claim)
 				continue
 			case err != nil:

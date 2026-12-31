@@ -34,7 +34,7 @@ func TestPolicyServiceRejectsInvalidAdminServices(t *testing.T) {
 	}
 }
 
-func TestPolicyServiceReservesAdminForOperatorIdentities(t *testing.T) {
+func TestPolicyServiceRequiresAnOIDCLoginForAdmin(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := t.Context()
 	operator, err := f.provider.CreateIdentity(ctx, testOperatorIdentityRequest())
@@ -100,11 +100,11 @@ func TestPolicyServiceReservesAdminForOperatorIdentities(t *testing.T) {
 	})
 	wantCode(t, "GrantIdentityPolicyBinding cannot give admin to a plain Identity", err, codes.FailedPrecondition)
 	if _, err := bind("test-admin-operator", adminUID, identity(operatorUID)); err != nil {
-		t.Fatalf("bind admin to an operator Identity: %v", err)
+		t.Fatalf("bind admin to an Identity with an OIDC login: %v", err)
 	}
 	if _, err := f.provider.UpdatePolicySet(ctx, &policypb.UpdatePolicySetRequest{
 		RecordUid: adminUID, Spec: adminPolicySpec(resourcepb.AdminAccess_SERVICE_HISTORY, resourcepb.AdminAccess_SERVICE_POLICY),
 	}); err != nil {
-		t.Fatalf("update admin set bound only to an operator Identity: %v", err)
+		t.Fatalf("update admin set bound only to an Identity with an OIDC login: %v", err)
 	}
 }

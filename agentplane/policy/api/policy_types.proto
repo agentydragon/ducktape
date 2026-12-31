@@ -22,7 +22,7 @@ message IdentitySpec {
   OidcLogin oidc_login = 2;
 }
 
-// The exact OIDC issuer and subject of an operator. Set only at Identity creation.
+// An Identity's exact OIDC issuer and subject. Set only at Identity creation.
 message OidcLogin {
   string issuer = 1 [(buf.validate.field).string.min_len = 1];
   string subject = 2 [(buf.validate.field).string.min_len = 1];
@@ -219,7 +219,7 @@ message Grant {
   }
 }
 
-// Lets an operator Identity use the named services' Action Service permissions.
+// Lets its holder use the named services' Action Service permissions.
 message AdminAccess {
   enum Service {
     SERVICE_UNSPECIFIED = 0;

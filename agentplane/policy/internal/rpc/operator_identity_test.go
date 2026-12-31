@@ -19,7 +19,7 @@ func testOperatorIdentityRequest() *policypb.CreateIdentityRequest {
 	}
 }
 
-func TestOperatorIdentityLoginLifecycle(t *testing.T) {
+func TestOIDCLoginIdentityLifecycle(t *testing.T) {
 	f := newDatabaseFixture(t)
 	ctx := testContext(t)
 	request := testOperatorIdentityRequest()
@@ -64,7 +64,7 @@ func TestOperatorIdentityLoginLifecycle(t *testing.T) {
 	}
 }
 
-func TestOperatorIdentityCannotBeClaimed(t *testing.T) {
+func TestIdentityWithOIDCLoginCannotBeClaimed(t *testing.T) {
 	f := newDatabaseFixture(t)
 	created, err := f.provider.CreateIdentity(testContext(t), testOperatorIdentityRequest())
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -200,6 +201,8 @@ func managementError(ctx context.Context, err error) error {
 	var teardown *management.EnvironmentTearingDownError
 	var notStopped *management.EnvironmentNotStoppedError
 	switch {
+	case errors.Is(err, identityclaims.ErrLoginIdentity):
+		return status.Error(codes.FailedPrecondition, identityclaims.ErrLoginIdentity.Error())
 	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.InvalidArgument ||
 		status.Code(err) == codes.PermissionDenied || status.Code(err) == codes.FailedPrecondition:
 		return err

@@ -28,7 +28,7 @@ func PreferenceTargetID(value string) (uuid.UUID, error) {
 func VerifiedOperator(ctx context.Context) (preferences.Operator, error) {
 	caller, ok := auth.CallerFromContext(ctx)
 	if !ok || caller.Kind != auth.CallerOperator || caller.Issuer == "" || caller.Subject == "" {
-		return preferences.Operator{}, status.Error(codes.Unauthenticated, "Verified operator identity is required")
+		return preferences.Operator{}, status.Error(codes.Unauthenticated, "Verified operator sign-in is required")
 	}
 	return preferences.Operator{Issuer: caller.Issuer, Subject: caller.Subject}, nil
 }

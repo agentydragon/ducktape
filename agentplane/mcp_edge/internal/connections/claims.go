@@ -68,8 +68,8 @@ func (c *Claimer) register(ctx context.Context, connectionID uuid.UUID, identity
 		return nil
 	case errors.Is(err, identityclaims.ErrIdentityGone):
 		return refusedCaller
-	case status.Code(err) == codes.FailedPrecondition:
-		return refusedOperatorIdentity
+	case errors.Is(err, identityclaims.ErrLoginIdentity):
+		return refusedLoginIdentity
 	default:
 		slog.WarnContext(ctx, "Identity claim could not be registered", "connection", connectionID, "error", err)
 		return status.Error(codes.Unavailable, "the Identity could not be claimed for the Connection; try again")
