@@ -20515,3 +20515,41 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: egress
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sso-provider-identity-writer
+  namespace: agentplane-staging
+rules:
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - identities
+    verbs:
+      - create
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resourceNames:
+      - operator-agentydragon
+    resources:
+      - identities
+    verbs:
+      - get
+      - patch
+      - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sso-provider-identity-writer
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sso-provider-identity-writer
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: opentofu-sso-providers
+    namespace: crossplane-system
