@@ -1,0 +1,33 @@
+load("@rules_oci//oci:defs.bzl", "oci_image")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+
+pkg_files(
+    name = "executables",
+    srcs = [
+        "//agentplane/code_mode/rust_worker:code_mode_worker",
+        "//agentplane/sampler/supervisor:code_mode_supervisor",
+    ],
+    attributes = pkg_attributes(mode = "0755"),
+    prefix = "/usr/local/bin",
+    strip_prefix = strip_prefix.files_only(),
+)
+
+pkg_tar(
+    name = "executable_layer",
+    srcs = [":executables"],
+)
+
+oci_image(
+    name = "image",
+    # The V8 worker dynamically links glibc and libstdc++.
+    base = "@debian_trixie_slim_linux_amd64",
+    entrypoint = ["/usr/local/bin/code_mode_supervisor"],
+    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
+    tars = [
+        ":executable_layer",
+        "//third_party/debian_slim:cacerts",
+    ],
+    user = "1000:1000",
+    visibility = ["//visibility:public"],
+)
