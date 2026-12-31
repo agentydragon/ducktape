@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
@@ -70,7 +71,7 @@ func TestStartOwnedUsesManagedProcessAdmission(t *testing.T) {
 	wantErr := errors.New("managed admission refused")
 	var observed supervision.ProcessConfig
 	start := StartOwned(StartConfig{
-		Config: Config{Owner: OwnerSystemd, Placement: PlacementDirect, URL: endpoint, Limits: limits, Shell: &Shell{Name: "sh", Path: "/bin/sh"}},
+		Config: Config{Owner: OwnerSystemd, Placement: PlacementDirect, URL: endpoint, Limits: limits, Shutdown: ShutdownPolicy{FenceTimeout: 51 * time.Second, StopGrace: 2 * time.Second}, Shell: &Shell{Name: "sh", Path: "/bin/sh"}},
 		Binary: binary, StateDir: "/state",
 		Environment: map[string]string{"PATH": "/bin", "OPENAI_API_KEY": "secret"},
 		LaunchProcess: func(_ context.Context, config supervision.ProcessConfig) (*supervision.ManagedProcess, error) {
@@ -81,7 +82,7 @@ func TestStartOwnedUsesManagedProcessAdmission(t *testing.T) {
 	if _, err := start(t.Context()); !errors.Is(err, wantErr) {
 		t.Fatalf("managed start error = %v, want %v", err, wantErr)
 	}
-	if observed.StopGrace != executorStopGrace || observed.FenceTimeout != fenceDeadline || observed.Dir != "/state" || len(observed.Command) != len(wantPrefix)+1 || !slices.Equal(observed.Command[:len(wantPrefix)], wantPrefix) {
+	if observed.StopGrace != 2*time.Second || observed.FenceTimeout != 51*time.Second || observed.Dir != "/state" || len(observed.Command) != len(wantPrefix)+1 || !slices.Equal(observed.Command[:len(wantPrefix)], wantPrefix) {
 		t.Fatalf("managed process configuration = %+v", observed)
 	}
 	wire, err := base64.RawURLEncoding.DecodeString(observed.Command[len(wantPrefix)])
@@ -145,7 +146,7 @@ func TestStartOwnedIsOwnedAndFencedByProcessController(t *testing.T) {
 	}
 	id := items.Items[0].Metadata().ID()
 	desired, found, err := supervision.ReadDesiredState(ctx, store, namespace, id)
-	if err != nil || !found || desired.Owner != "execution-service" || desired.Generation != 42 || desired.StopTimeout != fenceDeadline {
+	if err != nil || !found || desired.Owner != "execution-service" || desired.Generation != 42 || desired.StopTimeout != 90*time.Second {
 		t.Fatalf("executor desired state = %+v, found=%t, error=%v", desired, found, err)
 	}
 	status, found, err := supervision.ReadStatus(ctx, store, namespace, id)
@@ -210,9 +211,11 @@ func TestFenceContainerBindsDelayedInspectToObservedGeneration(t *testing.T) {
 type claimTestCompanion struct {
 	controlpb.UnimplementedCompanionControlServiceServer
 	released chan struct{}
+	shutdown chan *envconfig.ExecutorShutdown
 }
 
-func (s *claimTestCompanion) Claim(_ *controlpb.ClaimRequest, stream grpc.ServerStreamingServer[controlpb.ClaimResponse]) error {
+func (s *claimTestCompanion) Claim(request *controlpb.ClaimRequest, stream grpc.ServerStreamingServer[controlpb.ClaimResponse]) error {
+	s.shutdown <- request.GetShutdown()
 	if err := stream.Send(&controlpb.ClaimResponse{Generation: "g1"}); err != nil {
 		return err
 	}
@@ -241,15 +244,19 @@ func TestClaimHandshakeContextDoesNotEndEstablishedLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := grpc.NewServer()
-	fake := &claimTestCompanion{released: make(chan struct{})}
+	fake := &claimTestCompanion{released: make(chan struct{}), shutdown: make(chan *envconfig.ExecutorShutdown, 1)}
 	controlpb.RegisterCompanionControlServiceServer(server, fake)
 	go func() { _ = server.Serve(listener) }()
 	defer server.Stop()
 	handshake, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	instance, err := claimContainer(handshake, socket, map[string]string{"PATH": "/usr/bin"}, nil, nil)
+	instance, err := claimContainer(handshake, socket, map[string]string{"PATH": "/usr/bin"}, nil, nil, (ShutdownPolicy{FenceTimeout: 63 * time.Second, StopGrace: 2 * time.Second}).Companion())
 	if err != nil {
 		cancel()
 		t.Fatal(err)
+	}
+	policy := ShutdownPolicyFromProto(<-fake.shutdown)
+	if policy.FenceTimeout != 21*time.Second || policy.StopGrace != 2*time.Second {
+		t.Fatalf("claim sent shutdown %+v, want a 21s companion fence and 2s stop grace", policy)
 	}
 	cancel()
 	select {
@@ -339,4 +346,26 @@ func TestCommandRejectsMissingShell(t *testing.T) {
 	if _, err := Command("/test/bin/executor", "ws://127.0.0.1:4501", limitstest.Execution(), nil); err == nil {
 		t.Fatal("execution command accepted an omitted shell")
 	}
+}
+
+func TestMonitorRequiresConsecutiveFailuresSpanningConfiguredWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		policy := HealthPolicy{FailureWindow: healthInterval, ProbeTimeout: 400 * time.Millisecond}
+		var probes int
+		badProbe := errors.New("test probe failed")
+		err := Monitor(t.Context(), policy, "test backend", func(ctx context.Context) error {
+			deadline, ok := ctx.Deadline()
+			if !ok || time.Until(deadline) != policy.ProbeTimeout {
+				t.Fatalf("probe deadline = %v (present=%t), want %s", deadline, ok, policy.ProbeTimeout)
+			}
+			probes++
+			if probes == 2 {
+				return nil // Success breaks the failure streak.
+			}
+			return badProbe
+		})
+		if !errors.Is(err, ErrExecutionBackendLost) || !errors.Is(err, badProbe) || probes != 4 {
+			t.Fatalf("monitor ended after %d probes with %v; want failure at probe 4", probes, err)
+		}
+	})
 }

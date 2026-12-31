@@ -191,12 +191,15 @@ message CodexReadiness {
   reserved exec_server_ready_timeout_ms, exec_server_probe_timeout_ms, exec_server_probe_interval_ms,
     exec_server_dependency_timeout_ms, app_server_start_timeout_ms, app_server_initialize_timeout_ms;
 
+  // CLEANUP(added 2026-12-31): Reserve fields 7–10 after both staging Runtime ConfigMaps
+  // write the new executor readiness block and executor_dependency_timeout, and no launch writer uses these keys.
   google.protobuf.Duration exec_server_ready_timeout = 7 [(buf.validate.field).duration.gt = {}];
   google.protobuf.Duration exec_server_probe_timeout = 8 [(buf.validate.field).duration.gt = {}];
   google.protobuf.Duration exec_server_probe_interval = 9 [(buf.validate.field).duration.gt = {}];
   google.protobuf.Duration exec_server_dependency_timeout = 10 [(buf.validate.field).duration.gt = {}];
   google.protobuf.Duration app_server_start_timeout = 11 [(buf.validate.field).duration.gt = {}];
   google.protobuf.Duration app_server_initialize_timeout = 12 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration executor_dependency_timeout = 13 [(buf.validate.field).duration.gt = {}];
 }
 
 // `pid1` supervises as a container's PID 1; `systemd` as a VM guest's systemd service, which alone takes the VM fields.
@@ -370,7 +373,50 @@ message Executor {
     (buf.validate.field).int32.gt = 0
   ];
   ExecutorTransport transport = 9 [(buf.validate.field).required = true];
+  // CLEANUP(added 2026-12-31): Require these blocks once the Pod and VM Runtime
+  // ConfigMaps and test launch writers supply them.
+  ExecutorReadiness readiness = 10;
+  ExecutorHealth health = 11;
+  ExecutorShutdown shutdown = 12;
 }
+
+message ExecutorReadiness {
+  google.protobuf.Duration ready_timeout = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
+  ];
+  google.protobuf.Duration probe_timeout = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
+  ];
+  google.protobuf.Duration probe_interval = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
+  ];
+}
+
+message ExecutorHealth {
+  google.protobuf.Duration failure_window = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
+  ];
+  google.protobuf.Duration probe_timeout = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
+  ];
+}
+
+message ExecutorShutdown {
+  google.protobuf.Duration fence_timeout = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
+  ];
+  google.protobuf.Duration stop_grace = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
+  ];
+}
+
 
 // Runtime-side OpenSession policy.
 message ExecutorTransport {

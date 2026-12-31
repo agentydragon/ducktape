@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
@@ -45,7 +44,7 @@ func runOwned(ctx context.Context, config Config, ready func(executorpb.Executor
 	var supervisor *supervision.Supervisor
 	switch config.Owner {
 	case backend.OwnerCompanion:
-		fence, finish := context.WithTimeout(ctx, 90*time.Second)
+		fence, finish := context.WithTimeout(ctx, config.Shutdown.FenceTimeout)
 		err = backend.FenceContainer(fence, config.ContainerSocket, "")
 		finish()
 	case backend.OwnerSystemd:
@@ -64,7 +63,7 @@ func runOwned(ctx context.Context, config Config, ready func(executorpb.Executor
 		Config: backend.Config{
 			CommandTimeouts: config.CommandTimeouts,
 			URL:             config.ExecutorURL, Owner: config.Owner, ContainerSocket: config.ContainerSocket, Shell: config.Shell,
-			Limits: config.Limits, Placement: config.Placement,
+			Limits: config.Limits, Placement: config.Placement, Shutdown: config.Shutdown,
 		},
 		Binary: config.Binary, StateDir: config.WorkingDirectory, Environment: config.Environment, Supervisor: supervisor, CommandSupervisor: config.CommandSupervisor, LaunchProcess: launchProcess,
 	}), ready)
@@ -76,6 +75,8 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 		return err
 	}
 	config.Readiness = readinessConfig
+	config.Health = config.Health.Resolve()
+	config.Shutdown = config.Shutdown.Resolve()
 	lifetime, cancel := context.WithCancel(ctx)
 	defer cancel()
 	instance, err := start(lifetime)
@@ -89,7 +90,7 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 	}
 	var fencedBackendLoss error
 	defer func() {
-		stopCtx, stop := context.WithTimeout(context.Background(), 90*time.Second)
+		stopCtx, stop := context.WithTimeout(context.Background(), config.Shutdown.FenceTimeout)
 		defer stop()
 		stopErr := instance.Stop(stopCtx)
 		result = errors.Join(result, stopErr)
@@ -159,7 +160,7 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 		return fmt.Errorf("execution backend readiness: %w", err)
 	}
 	monitor := func(label string, check backend.Probe) {
-		if err := backend.Monitor(lifetime, label, check); err != nil {
+		if err := backend.Monitor(lifetime, config.Health, label, check); err != nil {
 			select {
 			case backendDone <- err:
 			default:

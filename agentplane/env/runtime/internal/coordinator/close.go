@@ -122,7 +122,7 @@ func (r *Runtime) closeComponents(desired lifecycle.EnvironmentDesired) (error, 
 	sessionLossErr := r.failureErr
 	r.mu.Unlock()
 
-	fenceCtx, cancel := context.WithTimeout(r.lifecycleContext, executionFenceGrace)
+	fenceCtx, cancel := context.WithTimeout(r.lifecycleContext, r.executionFenceJoinTimeout())
 	defer cancel()
 	var nativeErr error
 	if sessionsStarted {

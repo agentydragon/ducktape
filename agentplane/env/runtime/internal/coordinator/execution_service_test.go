@@ -36,16 +36,17 @@ func TestRuntimeExecutionServiceConfigCarriesResolvedReadiness(t *testing.T) {
 
 func TestRuntimeExecutionReadyTimeoutPreservesConfiguredWindow(t *testing.T) {
 	for _, test := range []struct {
-		name        string
-		probeWindow time.Duration
-		want        time.Duration
+		name         string
+		probeWindow  time.Duration
+		fenceTimeout time.Duration
+		want         time.Duration
 	}{
-		{name: "default window plus setup", probeWindow: 20 * time.Second, want: 140 * time.Second},
-		{name: "override above former fixed cap", probeWindow: 45 * time.Second, want: 165 * time.Second},
-		{name: "saturates instead of overflowing", probeWindow: time.Duration(1<<63 - 1), want: time.Duration(1<<63 - 1)},
+		{name: "default window plus setup", probeWindow: 20 * time.Second, fenceTimeout: 90 * time.Second, want: 140 * time.Second},
+		{name: "override above former fixed cap", probeWindow: 45 * time.Second, fenceTimeout: 135 * time.Second, want: 210 * time.Second},
+		{name: "saturates instead of overflowing", probeWindow: time.Duration(1<<63 - 1), fenceTimeout: 90 * time.Second, want: time.Duration(1<<63 - 1)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := executionServiceReadyTimeout(test.probeWindow); got != test.want {
+			if got := executionServiceReadyTimeout(test.probeWindow, test.fenceTimeout); got != test.want {
 				t.Fatalf("runtime Execution readiness timeout = %s, want %s", got, test.want)
 			}
 		})

@@ -747,6 +747,44 @@ func TestConfigurationResolvesIndependentCodexReadinessWindows(t *testing.T) {
 	}
 }
 
+func TestConfigurationPrefersExplicitExecutorLifecyclePolicy(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, launch := configurationFixture(t)
+	executor := configurationPodExecutor()
+	executor["readiness"] = map[string]any{"ready_timeout": "9s", "probe_timeout": "1s", "probe_interval": "0.200s"}
+	executor["health"] = map[string]any{"failure_window": "11s", "probe_timeout": "2s"}
+	executor["shutdown"] = map[string]any{"fence_timeout": "72s", "stop_grace": "4s"}
+	value["environment"] = map[string]any{"supervision": "pid1", "executor": executor}
+	value["codex_readiness"] = map[string]any{
+		"exec_server_ready_timeout": "91s", "exec_server_probe_timeout": "92s", "exec_server_probe_interval": "93s",
+		"exec_server_dependency_timeout": "94s", "executor_dependency_timeout": "12s",
+		"app_server_start_timeout": "7s", "app_server_initialize_timeout": "6s",
+	}
+	writeJSONFixture(t, path, value)
+	resolved, _, _, err := load(path, launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := resolved.ExecutionBackend
+	if want := (backend.Readiness{Timeout: 9 * time.Second, ProbeTimeout: time.Second, ProbeInterval: 200 * time.Millisecond}); got.Readiness != want {
+		t.Errorf("readiness = %+v, want %+v", got.Readiness, want)
+	}
+	if want := (backend.HealthPolicy{FailureWindow: 11 * time.Second, ProbeTimeout: 2 * time.Second}); got.Health != want {
+		t.Errorf("health = %+v, want %+v", got.Health, want)
+	}
+	if want := (backend.ShutdownPolicy{FenceTimeout: 72 * time.Second, StopGrace: 4 * time.Second}); got.Shutdown != want {
+		t.Errorf("shutdown = %+v, want %+v", got.Shutdown, want)
+	}
+	if want := (codexappserver.Readiness{ExecServerDependencyTimeout: 12 * time.Second, StartupTimeout: 7 * time.Second, InitializeTimeout: 6 * time.Second}); resolved.CodexAppServerReadiness != want {
+		t.Errorf("app-server readiness = %+v, want %+v", resolved.CodexAppServerReadiness, want)
+	}
+	executor["shutdown"].(map[string]any)["stop_grace"] = "24s"
+	writeJSONFixture(t, path, value)
+	if _, _, _, err := load(path, launch); err == nil || !strings.Contains(err.Error(), "one third of the fence timeout") {
+		t.Fatalf("out-of-budget stop grace error = %v", err)
+	}
+}
+
 func TestConfigurationRejectsInvalidCodexReadinessDurations(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	for _, test := range []struct {

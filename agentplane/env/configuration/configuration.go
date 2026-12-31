@@ -35,17 +35,31 @@ const (
 const DefaultSessionReconcileConcurrency = 16
 
 // Zero (an omitted window) keeps the component's default.
-func resolveReadiness(c *envconfig.CodexReadiness) (backend.Readiness, codexappserver.Readiness, error) {
-	execReadiness, err := backend.Readiness{
+func resolveReadiness(executor *envconfig.ExecutorReadiness, c *envconfig.CodexReadiness) (backend.Readiness, codexappserver.Readiness, error) {
+	// CLEANUP(added 2026-12-31): Remove legacy reads when both Runtime ConfigMaps
+	// and the test launch writers have switched to the new readiness fields.
+	native := backend.Readiness{
 		Timeout:       c.GetExecServerReadyTimeout().AsDuration(),
 		ProbeTimeout:  c.GetExecServerProbeTimeout().AsDuration(),
 		ProbeInterval: c.GetExecServerProbeInterval().AsDuration(),
-	}.Resolve()
+	}
+	if executor != nil {
+		native = backend.Readiness{
+			Timeout:       executor.GetReadyTimeout().AsDuration(),
+			ProbeTimeout:  executor.GetProbeTimeout().AsDuration(),
+			ProbeInterval: executor.GetProbeInterval().AsDuration(),
+		}
+	}
+	execReadiness, err := native.Resolve()
 	if err != nil {
 		return backend.Readiness{}, codexappserver.Readiness{}, err
 	}
+	dependency := c.GetExecutorDependencyTimeout()
+	if dependency == nil {
+		dependency = c.GetExecServerDependencyTimeout()
+	}
 	appReadiness, err := codexappserver.Readiness{
-		ExecServerDependencyTimeout: c.GetExecServerDependencyTimeout().AsDuration(),
+		ExecServerDependencyTimeout: dependency.AsDuration(),
 		StartupTimeout:              c.GetAppServerStartTimeout().AsDuration(),
 		InitializeTimeout:           c.GetAppServerInitializeTimeout().AsDuration(),
 	}.Resolve()
@@ -127,7 +141,9 @@ func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) *bac
 
 		URL: config.GetUrl(), Owner: owner,
 		Placement: config.GetPlacement(), ContainerSocket: socket,
-		Limits: config.GetLimits(),
+		Limits:   config.GetLimits(),
+		Health:   backend.HealthPolicyFromProto(config.GetHealth()),
+		Shutdown: backend.ShutdownPolicyFromProto(config.GetShutdown()),
 	}
 	if shell := config.GetShell(); shell != nil {
 		out.Shell = &backend.Shell{Name: shell.GetName(), Path: shell.GetPath()}
@@ -272,7 +288,7 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 	if err != nil {
 		return Resolved{}, nil, err
 	}
-	execReadiness, appReadiness, err := resolveReadiness(f.GetCodexReadiness())
+	execReadiness, appReadiness, err := resolveReadiness(f.GetEnvironment().GetExecutor().GetReadiness(), f.GetCodexReadiness())
 	if err != nil {
 		return Resolved{}, nil, err
 	}
