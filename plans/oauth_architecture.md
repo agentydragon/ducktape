@@ -27,7 +27,7 @@ traces and test artifacts.
 
 ### Authority schema
 
-Review one forward migration from the [0138 baseline](../haku/console/migrations/versions/0138_final_schema.py)
+Review one forward migration from the [baseline](../haku/console/migrations/versions/0141_baseline.py)
 with focused invariant tests. Preserve static Agent, grant and tool-call history.
 
 - Move required display name and normalized unique key onto Agent. Remove
