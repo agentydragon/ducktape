@@ -1,8 +1,8 @@
 """The directory the bootstrap `flux-system` Kustomization applies (`gotk-sync.yaml`): Flux itself,
 the generated Kustomization graph, and the sources that graph reads.
 
-The YAML here is hand-written because OpenTofu also applies `gotk-*.yaml` from the checkout to an
-empty cluster (cluster/terraform/main/flux.tf), before Flux can read the rendered branch.
+The YAML here is hand-written. An empty cluster gets `gotk-*.yaml` by hand, before Flux can read
+the rendered branch (cluster/docs/bootstrap_dependencies.md, "L5: Flux GitOps").
 """
 
 from pathlib import Path

@@ -5,15 +5,6 @@ exports_files(
     visibility = ["//cluster/cdk8s/providers/source_watcher:__pkg__"],
 )
 
-filegroup(
-    name = "flux_bootstrap_files",
-    srcs = [
-        "gotk-components.yaml",
-        "gotk-sync.yaml",
-    ],
-    visibility = ["//cluster/terraform/main:__pkg__"],
-)
-
 py_library(
     name = "app",
     srcs = ["app.py"],

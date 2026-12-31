@@ -141,18 +141,36 @@ that Secret before it can decrypt any GitOps-managed credentials.
 
 ## L5: Flux GitOps
 
-Created by `tofu apply` Phase 3. OpenTofu applies the committed bootstrap
-manifests from `cluster/cdk8s/flux_bootstrap/` and waits for the root Flux
-`GitRepository` and `Kustomization` to become Ready.
+Not in OpenTofu. A running cluster's Flux applies its own manifests from the `rendered`
+branch. An empty cluster needs them applied once by hand, after L4:
+
+```bash
+export KUBECONFIG=cluster/terraform/main/kubeconfig
+base=https://raw.githubusercontent.com/agentydragon/ducktape/rendered/cluster/k8s/flux/flux-system
+
+kubectl apply -f "$base/gotk-components.yaml"
+kubectl wait --for=condition=Established --timeout=60s \
+  crd/gitrepositories.source.toolkit.fluxcd.io \
+  crd/kustomizations.kustomize.toolkit.fluxcd.io
+kubectl -n flux-system rollout status deployment/source-controller --timeout=300s
+kubectl -n flux-system rollout status deployment/kustomize-controller --timeout=300s
+
+kubectl apply -f "$base/gotk-sync.yaml"
+kubectl -n flux-system wait --for=condition=Ready --timeout=300s \
+  gitrepository.source.toolkit.fluxcd.io/flux-system
+kubectl -n flux-system wait --for=condition=Ready --timeout=600s \
+  kustomization.kustomize.toolkit.fluxcd.io/flux-system
+```
+
+Flux then deploys everything else. The source of both files is `cluster/cdk8s/flux_bootstrap/`.
 
 | Dependency                                | Why                                    |
 | ----------------------------------------- | -------------------------------------- |
 | L1: cluster age key (deployed in Phase 2) | Flux decrypts `*.sops.yaml` in-cluster |
 | L4: nodes Ready, networking functional    | Flux pods must schedule                |
 
-**If Flux is broken but cluster is healthy**: inspect and update the committed
-manifests under `cluster/cdk8s/flux_bootstrap/`, then run `tofu apply` to re-apply
-the bootstrap manifests.
+**If Flux is broken but cluster is healthy**: fix the manifests under
+`cluster/cdk8s/flux_bootstrap/`, merge, wait for the render, then run the commands above.
 
 ### Git source authentication boundary
 
@@ -214,8 +232,9 @@ If the CA changed, existing kubelet TLS state is invalid:
 3. Start temp PG: `podman run -d --name tofu-pg -e POSTGRES_PASSWORD=tofu -e POSTGRES_DB=tfstate -p 15432:5432 docker.io/postgres:18-alpine`
 4. `tofu init -reconfigure` with `PG_CONN_STR` pointing to temp PG
 5. `bazel run //cluster:bootstrap` (on wyrm2, add `-- --exclude=proxmox_virtual_environment_vm.wyrm2`)
-6. Deploy the persisted Nebula identities and exported kubelet bootstrap material to NixOS workers
-7. Migrate state to in-cluster PG: `tofu init -migrate-state` — **verify with `tofu state list` before deleting temp PG**
+6. Install Flux with the commands in [L5](#l5-flux-gitops)
+7. Deploy the persisted Nebula identities and exported kubelet bootstrap material to NixOS workers
+8. Migrate state to in-cluster PG: `tofu init -migrate-state` — **verify with `tofu state list` before deleting temp PG**
 
 To recover one lost layer instead, use that layer's "If … is lost" paragraph (L1: Nebula CA, cluster age key,
 cluster tokens, OVH credentials; L2: tofu state).
