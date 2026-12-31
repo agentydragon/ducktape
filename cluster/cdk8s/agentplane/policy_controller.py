@@ -149,7 +149,8 @@ class PolicyController(Construct):
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval=_BINDING_SWEEP_INTERVAL,
             watch_write_timeout=duration_pb2.Duration(seconds=5),
-            # The policy group runs its Actions' reads as their caller.
+            # MCP Edge and the Sampler call PolicyService as the agent; the Action Service may call as the requesting
+            # Identity.
             service_delegation=delegation_pb2.ServiceDelegation(
                 direct_tools=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
             )
