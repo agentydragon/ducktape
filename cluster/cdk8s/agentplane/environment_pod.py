@@ -249,7 +249,6 @@ class PodSetup(Construct):
                     owner=config_pb2.ExecutorOwner(
                         companion=config_pb2.ExecutorOwner.Companion(socket=_EXECUTOR_SOCKET)
                     ),
-                    implementation="native",
                     placement="direct",
                 )
                 if self.env.isolated_codex_executor

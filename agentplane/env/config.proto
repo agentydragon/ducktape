@@ -334,6 +334,9 @@ message ResourceLimits {
 }
 
 message Executor {
+  reserved 5;
+  reserved implementation;
+
   option (buf.validate.message).cel = {
     id: "executor.systemd_placement"
     message: "systemd executor placement requires a systemd owner"
@@ -355,9 +358,6 @@ message Executor {
       ]
     }
   ];
-  // CLEANUP(added 2026-12-31): Reserve this field with UPSTREAM_CODEX_EXECUTOR_RETIREMENT
-  // step 2 (agentplane/plans/task_dag.md), after no Environment keeps a Runtime that requires it.
-  string implementation = 5;
   ExecutionLimits limits = 6;
   // Open or opening Executor connections per Runtime.
   int32 max_open_connections = 7 [
@@ -374,6 +374,9 @@ message Executor {
 
 // Runtime-side OpenSession policy.
 message ExecutorTransport {
+  reserved 2, 3, 4;
+  reserved codex_send_timeout, codex_dial_timeout, codex_notification_queue_capacity;
+
   google.protobuf.Duration native_send_timeout = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).duration = {
@@ -381,11 +384,6 @@ message ExecutorTransport {
       lte: {seconds: 2147483647}
     }
   ];
-  // CLEANUP(added 2026-12-31): Reserve these three fields with UPSTREAM_CODEX_EXECUTOR_RETIREMENT
-  // step 2 (agentplane/plans/task_dag.md), after no Environment keeps a Runtime that requires them.
-  google.protobuf.Duration codex_send_timeout = 2;
-  google.protobuf.Duration codex_dial_timeout = 3;
-  int32 codex_notification_queue_capacity = 4;
 }
 
 // `companion` claims a separate container's executor through its ownership socket; `systemd` starts it in the guest.

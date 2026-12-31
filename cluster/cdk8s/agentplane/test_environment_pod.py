@@ -114,7 +114,6 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
     assert runner["args"] == ["--config", CONFIG_FILE, "--launch-file", LAUNCH_FILE]
     config = _runner_configuration(staging_manifests, pod)
     assert config["environment"]["supervision"] == "pid1"
-    assert config["environment"]["executor"]["implementation"] == "native"
     assert config["environment"]["executor"]["shell"] == {"name": "bash", "path": "/bin/bash"}
     assert config["environment"]["executor"]["placement"] == "direct"
     assert executor["command"] == ["/run/agentplane/environment/bin/agentplane-execution-service"]
@@ -202,12 +201,7 @@ def test_environment_can_keep_codex_execution_inside_the_runner(scratch_chart: C
 
 
 def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> None:
-    transport = config_pb2.ExecutorTransport(
-        native_send_timeout=duration_pb2.Duration(seconds=3),
-        codex_send_timeout=duration_pb2.Duration(seconds=6),
-        codex_dial_timeout=duration_pb2.Duration(seconds=9),
-        codex_notification_queue_capacity=7,
-    )
+    transport = config_pb2.ExecutorTransport(native_send_timeout=duration_pb2.Duration(seconds=3))
     deadlines = config_pb2.RuntimeDeadlines(
         session_startup=duration_pb2.Duration(seconds=110),
         command_startup=duration_pb2.Duration(seconds=40),
@@ -235,12 +229,7 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
     ).data
     config = json.loads(runtime_config["environment-runtime.json"])
 
-    assert config["environment"]["executor"]["transport"] == {
-        "native_send_timeout": "3s",
-        "codex_send_timeout": "6s",
-        "codex_dial_timeout": "9s",
-        "codex_notification_queue_capacity": 7,
-    }
+    assert config["environment"]["executor"]["transport"] == {"native_send_timeout": "3s"}
     assert config["deadlines"] == {
         "session_startup": "110s",
         "command_startup": "40s",

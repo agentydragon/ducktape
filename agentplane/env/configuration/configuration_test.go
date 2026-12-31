@@ -867,26 +867,6 @@ func TestExecutorTransport(t *testing.T) {
 	}
 }
 
-func TestLegacyExecutorSettingsAreAccepted(t *testing.T) {
-	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
-	value, path, launch := configurationFixture(t)
-	executor := configurationPodExecutor()
-	executor["implementation"] = "native"
-	executor["transport"] = map[string]any{
-		"native_send_timeout": "10s", "codex_send_timeout": "200ms",
-		"codex_dial_timeout": "300ms", "codex_notification_queue_capacity": 7,
-	}
-	value["environment"] = map[string]any{"supervision": "pid1", "executor": executor}
-	writeJSONFixture(t, path, value)
-	config, _, _, err := load(path, launch)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := config.ExecutionBackend.Transport.NativeSendTimeout; got != 10*time.Second {
-		t.Fatalf("send timeout = %v, want 10s", got)
-	}
-}
-
 func TestExecutorConnectionLimit(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launch := configurationFixture(t)
