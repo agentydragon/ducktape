@@ -34,7 +34,9 @@ const (
 type message struct {
 	Origin protocol.RecordOrigin `json:"-"`
 	Role   Role                  `json:"role"`
-	// The legacy storage format needs this marker during rollout. Older records also use it for environment notices.
+	// Stored compaction handoffs carry this marker alongside their typed origin. Keep reading it while
+	// retained handoffs or older generated environment notices can carry the marker without an origin.
+	// Provider requests omit it.
 	CompactionGenerated bool       `json:"sampler_compaction_summary,omitempty"`
 	Content             string     `json:"content,omitempty"`
 	Reasoning           string     `json:"reasoning_content,omitempty"`
