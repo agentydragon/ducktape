@@ -178,6 +178,9 @@ func anthropicBetas(config *samplerconfig.AnthropicMessages) string {
 	if config.GetPerMessageEffort() {
 		betas = append(betas, "mid-conversation-output-config-2026-07-01")
 	}
+	if config.GetPerTurnControlBeta() {
+		betas = append(betas, "per-turn-control-2026-07-01")
+	}
 	if thinking := thinkingRequest(config.GetThinking()); thinking != nil && thinking.BlockBinding != nil {
 		betas = append(betas, "thinking-binding-controls-2026-08-01")
 	}
@@ -219,7 +222,7 @@ func (r Response) Audit() (*intentrecord.AnthropicResult, error) {
 	return audit, nil
 }
 
-func Sample(ctx context.Context, client *http.Client, baseURL, credential string, config *samplerconfig.AnthropicMessages, wire []byte, evidence protocol.EvidenceSink, compaction bool, hooks protocol.ProviderHooks) (*Response, error) {
+func Sample(ctx context.Context, client *http.Client, baseURL string, config *samplerconfig.AnthropicMessages, wire []byte, evidence protocol.EvidenceSink, authHeaders map[string]string, compaction bool, hooks protocol.ProviderHooks) (*Response, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/v1/messages", bytes.NewReader(wire))
 	if err != nil {
 		return nil, err
@@ -227,7 +230,9 @@ func Sample(ctx context.Context, client *http.Client, baseURL, credential string
 	for name, value := range Headers(config) {
 		request.Header.Set(name, value)
 	}
-	request.Header.Set("x-api-key", credential)
+	for name, value := range authHeaders {
+		request.Header.Set(name, value)
+	}
 	const requestIDHeader = "request-id"
 	response, err := providerio.Do(client, request, requestIDHeader, evidence, hooks)
 	if err != nil {

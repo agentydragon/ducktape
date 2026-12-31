@@ -620,6 +620,11 @@ func TestAuthMethodForms(t *testing.T) {
 			c.Models["claude"] = anthropicModel()
 			anthropicKey(c)
 		}, AuthTypeAnthropicAPIKey, nil},
+		{"Anthropic through ingress over the service SVID", func(c *samplerconfig.Settings) {
+			c.Models["claude"] = anthropicModel()
+			c.Models["claude"].Connection = proto.String("provider")
+			ingress(c)
+		}, AuthTypeAgentplaneIngress, nil},
 		{"ingress over the service SVID", func(c *samplerconfig.Settings) { ingress(c) }, AuthTypeAgentplaneIngress, nil},
 		{"ingress with a workload token", func(c *samplerconfig.Settings) {
 			ingress(c).Source = &samplerconfig.AgentplaneIngressAuth_CredentialFile{CredentialFile: "/fixture/token"}

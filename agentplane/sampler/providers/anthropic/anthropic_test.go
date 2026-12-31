@@ -590,7 +590,7 @@ func TestAnthropicRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
 				_, _ = io.WriteString(w, `{"error":"fixture"}`)
 			}))
 			defer server.Close()
-			_, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), nil, false, protocol.ProviderHooks{})
+			_, err := Sample(t.Context(), server.Client(), server.URL, testConfig(), []byte(`{}`), nil, map[string]string{"x-api-key": "fixture-key"}, false, protocol.ProviderHooks{})
 			var failure *protocol.ProviderFailure
 			if !errors.As(err, &failure) || failure.RetryAfter != 9*time.Second {
 				t.Fatalf("HTTP %d error=%v, want provider failure with Retry-After 9s", status, err)
@@ -599,7 +599,7 @@ func TestAnthropicRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
 	defer server.Close()
-	_, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), nil, false, protocol.ProviderHooks{})
+	_, err := Sample(t.Context(), server.Client(), server.URL, testConfig(), []byte(`{}`), nil, map[string]string{"x-api-key": "fixture-key"}, false, protocol.ProviderHooks{})
 	var failure *protocol.ProviderFailure
 	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
 		t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
@@ -697,7 +697,7 @@ func TestAnthropicPersistsParsedStreamEvidence(t *testing.T) {
 	defer server.Close()
 
 	recorder := &observedProviderEvidence{}
-	response, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false, protocol.ProviderHooks{})
+	response, err := Sample(t.Context(), server.Client(), server.URL, testConfig(), []byte(`{}`), recorder, map[string]string{"x-api-key": "fixture-key"}, false, protocol.ProviderHooks{})
 	if err != nil || response == nil {
 		t.Fatalf("response=%+v error=%v", response, err)
 	}
@@ -727,7 +727,7 @@ func TestAnthropicHTTPErrorDoesNotPersistResponseBody(t *testing.T) {
 	defer server.Close()
 
 	recorder := &providertest.EvidenceRecorder{}
-	_, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false, protocol.ProviderHooks{})
+	_, err := Sample(t.Context(), server.Client(), server.URL, testConfig(), []byte(`{}`), recorder, map[string]string{"x-api-key": "fixture-key"}, false, protocol.ProviderHooks{})
 	var failure *protocol.ProviderFailure
 	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
 		t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
@@ -763,7 +763,7 @@ func TestAnthropicSemanticProgressResetsIdleBudget(t *testing.T) {
 
 	ctx, hooks, progress := providertest.IdleBudget(t, 70*time.Millisecond)
 	recorder := &providertest.EvidenceRecorder{}
-	response, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), 250*time.Millisecond), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false, hooks)
+	response, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), 250*time.Millisecond), server.URL, testConfig(), []byte(`{}`), recorder, map[string]string{"x-api-key": "fixture-key"}, false, hooks)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -795,7 +795,7 @@ func TestAnthropicPingsAndEmptyDeltasDoNotResetIdleBudget(t *testing.T) {
 
 	ctx, hooks, progress := providertest.IdleBudget(t, 45*time.Millisecond)
 	recorder := &observedProviderEvidence{}
-	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false, hooks)
+	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, testConfig(), []byte(`{}`), recorder, map[string]string{"x-api-key": "fixture-key"}, false, hooks)
 	var timeout *protocol.ProviderPhaseTimeoutError
 	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
 		t.Fatalf("ping-only stream error=%v, want semantic-idle timeout", err)
@@ -820,7 +820,7 @@ func TestAnthropicCompactionUsesProviderPhaseHooks(t *testing.T) {
 	ctx, hooks, stop := providerio.WithProviderIdleTimeout(t.Context(), 120*time.Millisecond)
 	defer stop()
 	recorder := &providertest.EvidenceRecorder{}
-	response, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, true, hooks)
+	response, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, testConfig(), []byte(`{}`), recorder, map[string]string{"x-api-key": "fixture-key"}, true, hooks)
 	if err != nil {
 		t.Fatal(err)
 	}
