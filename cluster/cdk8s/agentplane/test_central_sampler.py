@@ -304,7 +304,11 @@ def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) ->
         sampler,
         turn_timeout=duration_pb2.Duration(seconds=123),
         tool_budgets=config_pb2.ToolBudgets(
-            foreground_yield_ms=625, background_yield_ms=7250, view_image_bytes=2048, prompt_image_input_bytes=4096
+            foreground_yield_ms=625,
+            background_yield_ms=7250,
+            view_image_bytes=2048,
+            prompt_image_input_bytes=4096,
+            code_mode_default_output_tokens=1234,
         ),
         provider_batch_events=17,
         provider_read_buffer_bytes=8192,
@@ -325,6 +329,7 @@ def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) ->
         "background_yield_ms": 7250,
         "view_image_bytes": 2048,
         "prompt_image_input_bytes": 4096,
+        "code_mode_default_output_tokens": 1234,
     }
     assert config["provider_batch_events"] == 17
     assert config["provider_read_buffer_bytes"] == 8192

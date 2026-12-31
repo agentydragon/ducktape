@@ -6,7 +6,7 @@ Run JavaScript code to orchestrate/compose tool calls
 - Runs raw JavaScript -- no Node, no file system, no network access, no console.
 {{ input_contract }}
 - `yield_time_ms` asks `exec` to yield early if the script is still running. Defaults to {{ default_exec_yield_time_ms }} ms.
-- `max_output_tokens` sets the token budget for direct `exec` results. Defaults to 10000 tokens.
+- `max_output_tokens` sets the token budget for direct `exec` results. Defaults to {{ default_output_tokens }} tokens.
 - When the JS code is fully evaluated, the isolate's lifetime ends and unawaited promises are silently discarded.
 
 - Global helpers:

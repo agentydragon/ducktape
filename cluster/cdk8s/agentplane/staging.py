@@ -974,6 +974,7 @@ def environment() -> Environment:
                 background_yield_ms=300_000,
                 view_image_bytes=32 << 20,
                 prompt_image_input_bytes=1 << 30,
+                code_mode_default_output_tokens=10_000,
             ),
             # Off by operator decision (2026-12-19): each exec frame repeats the ~0.8 MiB tool catalog,
             # which had grown to ~69 GiB across the Sampler and History journals.

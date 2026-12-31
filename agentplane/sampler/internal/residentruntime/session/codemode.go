@@ -23,10 +23,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
-// Codex rust-v0.162.1 core/src/unified_exec/mod.rs DEFAULT_MAX_OUTPUT_TOKENS, the
-// resolve_max_tokens fallback for both exec max_output_tokens and wait max_tokens.
-const defaultCodeModeMaxOutputTokens = 10_000
-
 type CodeMode struct {
 	budgets samplersettings.ToolBudgets
 	*codemode.Session
@@ -70,7 +66,7 @@ func (r *CodeMode) Execute(ctx context.Context, call protocol.ToolInvocation) ([
 	if duration := observation.Cell.CodeModeHostDurationNS; duration != nil {
 		wallTime = time.Duration(*duration)
 	}
-	maxTokens := defaultCodeModeMaxOutputTokens
+	maxTokens := r.budgets.CodeModeDefaultOutputTokens
 	if prepared.maxTokens != nil {
 		maxTokens = *prepared.maxTokens
 	}
@@ -85,7 +81,7 @@ func (r *CodeMode) Execute(ctx context.Context, call protocol.ToolInvocation) ([
 type preparedCall struct {
 	operation codemode.Operation
 	execute   bool
-	// maxTokens is the model's output token budget; nil uses the Codex default.
+	// maxTokens is the model's output token budget; nil uses the configured default.
 	maxTokens *int
 }
 
@@ -122,7 +118,7 @@ func (r *CodeMode) prepareExecute(callID string, source toolcontract.ExecSource)
 	if err != nil {
 		return preparedCall{}, &execPreparationError{cause: err}
 	}
-	request := codemode.ExecuteRequest{ToolCallID: callID, Source: source.Code, EnabledTools: definitions, YieldTimeMS: source.YieldTimeMS, MaxOutputTokens: source.MaxOutputTokens}
+	request := codemode.ExecuteRequest{ToolCallID: callID, Source: source.Code, EnabledTools: definitions, YieldTimeMS: source.YieldTimeMS}
 	return preparedCall{
 		operation: codemode.ExecuteOperation{SessionOperation: codemode.SessionOperation{Method: "session/execute", SessionID: r.ID()}, Request: request},
 		execute:   true, maxTokens: source.MaxOutputTokens,

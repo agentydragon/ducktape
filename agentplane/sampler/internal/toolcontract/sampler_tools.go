@@ -117,7 +117,7 @@ func Definitions(b settings.ToolBudgets) []protocol.CodeToolDefinition {
 
 // ModelSurface assembles and validates the provider-facing model surface from the native tools.
 func ModelSurface(encoding protocol.ExecEncoding, b settings.ToolBudgets) (protocol.ToolSurface, error) {
-	description, err := ExecToolDescription(Definitions(b), encoding)
+	description, err := ExecToolDescription(Definitions(b), encoding, b.CodeModeDefaultOutputTokens)
 	if err != nil {
 		return protocol.ToolSurface{}, err
 	}
@@ -127,6 +127,6 @@ func ModelSurface(encoding protocol.ExecEncoding, b settings.ToolBudgets) (proto
 	}
 	return protocol.ToolSurface{
 		Description: description, Parameters: parameters, FreeformGrammar: ExecFreeformGrammar,
-		WaitDescription: WaitToolDescription(), WaitParameters: WaitToolParameters(),
+		WaitDescription: WaitToolDescription(b.CodeModeDefaultOutputTokens), WaitParameters: WaitToolParameters(b.CodeModeDefaultOutputTokens),
 	}, nil
 }

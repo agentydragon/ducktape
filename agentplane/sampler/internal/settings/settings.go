@@ -98,13 +98,20 @@ func (s Settings) Buffers() BufferLimits {
 	}
 }
 
-// ToolBudgets applies to nested executor tools and inline Code Mode images.
+// ToolBudgets applies to nested executor tools and model-facing Code Mode output.
 type ToolBudgets struct {
 	ForegroundYieldMS, BackgroundYieldMS  uint64
 	ViewImageBytes, PromptImageInputBytes int
+	CodeModeDefaultOutputTokens           int
 }
 
 func (s Settings) Tools() ToolBudgets {
 	b := s.GetToolBudgets()
-	return ToolBudgets{ForegroundYieldMS: uint64(b.GetForegroundYieldMs()), BackgroundYieldMS: uint64(b.GetBackgroundYieldMs()), ViewImageBytes: int(b.GetViewImageBytes()), PromptImageInputBytes: int(b.GetPromptImageInputBytes())}
+	return ToolBudgets{
+		ForegroundYieldMS:           uint64(b.GetForegroundYieldMs()),
+		BackgroundYieldMS:           uint64(b.GetBackgroundYieldMs()),
+		ViewImageBytes:              int(b.GetViewImageBytes()),
+		PromptImageInputBytes:       int(b.GetPromptImageInputBytes()),
+		CodeModeDefaultOutputTokens: int(b.GetCodeModeDefaultOutputTokens()),
+	}
 }

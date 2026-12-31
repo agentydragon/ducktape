@@ -13,9 +13,8 @@ import (
 	"github.com/invopop/jsonschema"
 )
 
-// The embedded codex/*.txt files are verbatim copies of Codex rust-v0.162.1
-// code-mode-protocol/src/description.rs constants (one trailing newline added):
-// WAIT_DESCRIPTION_TEMPLATE and LEGACY_IMAGE_HELPER_DESCRIPTION.
+// The embedded wait and image helper templates come from Codex rust-v0.162.1
+// code-mode-protocol/src/description.rs. The wait template substitutes the configured budget.
 var (
 	//go:embed exec_description.txt
 	execDescriptionTemplate string
@@ -56,12 +55,12 @@ func templateText(text string) string { return strings.TrimSuffix(text, "\n") }
 // Mode Only with freeform exec, the default
 // `unified_image_budget = false` (legacy image helper) and no model message overrides.
 // The sampler-owned exec template adapts the upstream description to the selected contract.
-func ExecToolDescription(definitions []protocol.CodeToolDefinition, encoding protocol.ExecEncoding) (string, error) {
+func ExecToolDescription(definitions []protocol.CodeToolDefinition, encoding protocol.ExecEncoding, defaultOutputTokens int) (string, error) {
 	inputContract := "- Accepts raw JavaScript source text, not JSON, quoted strings, or markdown code fences.\n" +
 		"- You may optionally start the tool input with a first-line pragma like `// @exec: {\"yield_time_ms\": 10000, \"max_output_tokens\": 1000}`."
 	if encoding == protocol.ExecEncodingJSON {
 		inputContract = "- Pass JavaScript source in the JSON code field.\n" +
-			"- To resume a yielded cell, pass cell_id instead of code, with optional yield_time_ms (default 10000), max_output_tokens (default 10000), and terminate: true.\n" +
+			"- To resume a yielded cell, pass cell_id instead of code, with optional yield_time_ms (default 10000), max_output_tokens (default {{ default_output_tokens }}), and terminate: true.\n" +
 			"- Resume only after exec reports Script running with cell ID. Each resume returns new output or completion.\n" +
 			"- Pass exactly one of code or cell_id; terminate is only valid with cell_id."
 	}
@@ -70,6 +69,7 @@ func ExecToolDescription(definitions []protocol.CodeToolDefinition, encoding pro
 		"{{ image_helper }}", templateText(legacyImageHelperDescription),
 		"{{ input_contract }}", inputContract,
 	).Replace(templateText(execDescriptionTemplate))
+	description = strings.ReplaceAll(description, "{{ default_output_tokens }}", strconv.Itoa(defaultOutputTokens))
 	// TODO: Codex also renders DEFERRED_NESTED_TOOLS_GUIDANCE (plus TOOL_SEARCH_GUIDANCE with
 	// ranked search) and the "Shared MCP Types" MCP_TYPESCRIPT_PREAMBLE section here, even with no
 	// such tools. Add them back as upstream renders them once MCP/Action tools and tool
@@ -106,15 +106,15 @@ func JSONExecToolParameters() (json.RawMessage, error) {
 }
 
 // Codex rust-v0.162.1 core/src/tools/code_mode/wait_spec.rs create_wait_tool.
-func WaitToolDescription() string {
-	return "Waits on a yielded `exec` cell and returns new output or completion.\n" + strings.TrimSpace(waitDescriptionTemplate)
+func WaitToolDescription(defaultOutputTokens int) string {
+	return "Waits on a yielded `exec` cell and returns new output or completion.\n" + strings.ReplaceAll(strings.TrimSpace(waitDescriptionTemplate), "{{ default_output_tokens }}", strconv.Itoa(defaultOutputTokens))
 }
 
 // Codex rust-v0.162.1 core/src/tools/code_mode/wait_spec.rs create_wait_tool parameters.
-func WaitToolParameters() json.RawMessage {
+func WaitToolParameters(defaultOutputTokens int) json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{` +
 		`"cell_id":{"type":"string","description":"Identifier of the running exec cell."},` +
-		`"max_tokens":{"type":"number","description":"Output token budget for this wait call. Defaults to 10000 tokens."},` +
+		`"max_tokens":{"type":"number","description":"Output token budget for this wait call. Defaults to ` + strconv.Itoa(defaultOutputTokens) + ` tokens."},` +
 		`"terminate":{"type":"boolean","description":"True stops the running exec cell; false or omitted waits for output."},` +
 		`"yield_time_ms":{"type":"number","description":"Wait before yielding more output. Defaults to 10000 ms."}` +
 		`},"required":["cell_id"],"additionalProperties":false}`)
