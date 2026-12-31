@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/coder/websocket"
 )
@@ -74,7 +76,7 @@ func TestCapabilityDiscoveryRemote(t *testing.T) {
 		{ID: "file", Path: uri(filepath.Join(root, ".mcp.json"))},
 	}
 
-	got := discoverOverWebSocket(t, DefaultLimits(), roots)
+	got := discoverOverWebSocket(t, nil, roots)
 	want := discoverWithPinnedCodex(t, roots)
 	if got.Error != nil || want.Error != nil || !reflect.DeepEqual(got.Result.Roots, want.Result.Roots) {
 		t.Fatalf("discovery differs from pinned Codex\nshim: %s\nCodex: %s", describeDiscovery(got), describeDiscovery(want))
@@ -85,7 +87,7 @@ func TestCapabilityDiscoveryRemote(t *testing.T) {
 
 	// A root-wide grant with a narrower read denial still requires sandbox enforcement.
 	restricted := json.RawMessage(fmt.Sprintf(`{"permissions":{"type":"managed","file_system":{"type":"restricted","entries":[{"path":{"type":"special","value":{"kind":"root"}},"access":"read"},{"path":{"type":"path","path":%q},"access":"deny"}]},"network":"restricted"},"windowsSandboxLevel":"disabled"}`, uri(root)))
-	blocked := discoverOverWebSocket(t, DefaultLimits(), []discoveryProbeRoot{
+	blocked := discoverOverWebSocket(t, nil, []discoveryProbeRoot{
 		{ID: "blocked", Path: uri(root), Sandbox: restricted},
 		roots[1],
 	})
@@ -106,13 +108,13 @@ func TestCapabilityDiscoveryConfiguredLimits(t *testing.T) {
 	} {
 		writeDiscoveryFixture(t, filepath.Join(root, path), contents)
 	}
-	limits := DefaultLimits()
-	limits.MaxDiscoveryRoots = 1
-	limits.MaxDiscoveryDepth = 1
-	limits.MaxDiscoveryDirectories = 2
-	limits.MaxDiscoveryEntries = 5
-	limits.MaxDiscoveryFileBytes = 4
-	limits.MaxDiscoveryBundleBytes = 4
+	limits := new(envconfig.CodexProtocolLimits)
+	limits.MaxDiscoveryRoots = new(int32(1))
+	limits.MaxDiscoveryDepth = new(int32(1))
+	limits.MaxDiscoveryDirectories = new(int32(2))
+	limits.MaxDiscoveryEntries = new(int32(5))
+	limits.MaxDiscoveryFileBytes = new(int32(4))
+	limits.MaxDiscoveryBundleBytes = new(int32(4))
 
 	request := discoveryProbeRoot{ID: "limited", Path: uri(root)}
 	tooMany := discoverOverWebSocket(t, limits, []discoveryProbeRoot{request, request})
@@ -138,10 +140,10 @@ func TestCapabilityDiscoveryConfiguredLimits(t *testing.T) {
 		{name: "entries", depth: 6, directories: 10, entries: 1, want: []string{"large"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			limits := DefaultLimits()
-			limits.MaxDiscoveryDepth = test.depth
-			limits.MaxDiscoveryDirectories = test.directories
-			limits.MaxDiscoveryEntries = test.entries
+			limits := new(envconfig.CodexProtocolLimits)
+			limits.MaxDiscoveryDepth = new(int32(test.depth))
+			limits.MaxDiscoveryDirectories = new(int32(test.directories))
+			limits.MaxDiscoveryEntries = new(int32(test.entries))
 			got := discoverOverWebSocket(t, limits, []discoveryProbeRoot{request})
 			if got.Error != nil || len(got.Result.Roots) != 1 || got.Result.Roots[0].Error != nil {
 				t.Fatalf("limited discovery failed: %s", describeDiscovery(got))
@@ -167,7 +169,7 @@ func writeDiscoveryFixture(t *testing.T, path, contents string) {
 	}
 }
 
-func discoverOverWebSocket(t *testing.T, limits Limits, roots []discoveryProbeRoot) discoveryReply {
+func discoverOverWebSocket(t *testing.T, limits *envconfig.CodexProtocolLimits, roots []discoveryProbeRoot) discoveryReply {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()

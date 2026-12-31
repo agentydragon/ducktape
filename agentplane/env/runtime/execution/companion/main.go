@@ -321,7 +321,14 @@ func (s *companionControl) command(request *controlpb.ClaimRequest) ([]string, [
 	if request.GetShellName() != "" || request.GetShellPath() != "" {
 		shell = &backend.Shell{Name: request.GetShellName(), Path: request.GetShellPath()}
 	}
-	return backend.Command(s.config.Binary, endpoint, request.GetLimitsJson(), shell), files, nil
+	command, err := backend.Command(s.config.Binary, endpoint, request.GetLimits(), shell)
+	if err != nil {
+		for _, file := range files {
+			_ = file.Close()
+		}
+		return nil, nil, err
+	}
+	return command, files, nil
 }
 
 type companionOwnership struct {

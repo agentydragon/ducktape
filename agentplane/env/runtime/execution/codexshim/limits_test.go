@@ -3,11 +3,14 @@ package codexshim
 import (
 	"strings"
 	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
 func TestLargeWriteAndFileLimit(t *testing.T) {
-	limits := DefaultLimits()
-	limits.MaxOpenFiles = 1
+	limits := new(envconfig.CodexProtocolLimits)
+	limits.MaxOpenFiles = new(int32(1))
 	ctx := t.Context()
 	ws := dialShim(t, ctx, serveShim(t, limits))
 	if got := shimCall(t, ctx, ws, 1, "initialize", map[string]any{"clientName": "test"}); got["error"] != nil {
@@ -30,9 +33,9 @@ func TestLargeWriteAndFileLimit(t *testing.T) {
 }
 
 func TestInvalidLimits(t *testing.T) {
-	limits := DefaultLimits()
-	limits.MaxMessageBytes = 0
-	if limits.Validate() == nil {
+	limits := new(envconfig.CodexProtocolLimits)
+	limits.MaxMessageBytes = new(int32(0))
+	if protosettings.Validate(limits) == nil {
 		t.Fatal("zero limit accepted")
 	}
 }

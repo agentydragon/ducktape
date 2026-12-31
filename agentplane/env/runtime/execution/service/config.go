@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 )
@@ -28,7 +29,7 @@ type Config struct {
 	ExecutorURL       string
 	Placement         string
 	CommandSupervisor *supervision.Supervisor
-	LimitsJSON        string
+	Limits            *envconfig.ExecutionLimits
 	Environment       map[string]string
 	Owner             backend.Owner
 	Readiness         backend.Readiness

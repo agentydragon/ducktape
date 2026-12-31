@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 )
 
@@ -257,8 +259,7 @@ func TestReclaimOnlyClosedMatchingProcess(t *testing.T) {
 }
 
 func TestSessionProcessLimitRefusesOnlyThatSessionsNextStart(t *testing.T) {
-	limits := DefaultLimits()
-	limits.MaxProcessesPerSession = 1
+	limits := &envconfig.NativeExecutionLimits{MaxProcessesPerSession: new(int32(1))}
 	server, err := NewWithLimits(limits)
 	if err != nil {
 		t.Fatal(err)
@@ -354,7 +355,7 @@ func TestCloseConcurrentWithExpiration(t *testing.T) {
 
 func TestFullGlobalBufferReusesOwnRetainedBytes(t *testing.T) {
 	server := New()
-	globalOutput := int64(server.limits.MaxOutputBytes)
+	globalOutput := int64(server.limits.GetMaxOutputBytes())
 	server.outputBytes.Store(globalOutput)
 	p := &process{server: server, changed: make(chan struct{}), chunks: []Chunk{{Seq: 1, Stream: "stdout", Data: []byte("old")}}, bytes: 3, next: 2}
 	var wg sync.WaitGroup

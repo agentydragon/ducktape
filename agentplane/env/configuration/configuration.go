@@ -1,7 +1,6 @@
 package configuration
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -16,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/settings"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/session"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
@@ -25,10 +23,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const (
@@ -116,9 +112,9 @@ func executorOwner(owner *envconfig.ExecutorOwner) (backend.Owner, string) {
 
 // resolveExecutor composes the executor backend; vm is nil under PID 1 supervision. The schema already pairs each
 // owner with its supervision and each placement with its owner and budget.
-func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) (*backend.Config, error) {
+func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) *backend.Config {
 	if config == nil {
-		return nil, nil
+		return nil
 	}
 	t := config.GetTransport()
 	owner, socket := executorOwner(config.GetOwner())
@@ -131,6 +127,7 @@ func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) (*ba
 
 		URL: config.GetUrl(), Owner: owner,
 		Placement: config.GetPlacement(), ContainerSocket: socket,
+		Limits: config.GetLimits(),
 	}
 	if shell := config.GetShell(); shell != nil {
 		out.Shell = &backend.Shell{Name: shell.GetName(), Path: shell.GetPath()}
@@ -142,47 +139,7 @@ func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) (*ba
 			out.WorkloadLauncher = launcher(vm, supervision.CommandSlice, resourceLimits(vm.GetResources().GetExecutorWorkload()), supervision.ResourceLimits{})
 		}
 	}
-	if limits := config.GetLimits(); limits != nil {
-		// The execution service decodes the block with its own JSON types.
-		raw, err := executorLimits(limits)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := settings.Parse(raw); err != nil {
-			return nil, fmt.Errorf("execution limits: %w", err)
-		}
-		out.LimitsJSON = raw
-	}
-	return out, nil
-}
-
-// executorLimits renders limits as the execution service's JSON, which carries native retention as
-// *_seconds integers; the schema holds the Durations to whole seconds within int32.
-func executorLimits(limits *envconfig.ExecutionLimits) (string, error) {
-	out := proto.CloneOf(limits)
-	native := out.GetNative()
-	retention := map[string]*durationpb.Duration{
-		"session_retention_seconds": native.GetSessionRetention(),
-		"process_retention_seconds": native.GetProcessRetention(),
-	}
-	if native != nil {
-		native.SessionRetention, native.ProcessRetention = nil, nil
-	}
-	raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(out)
-	if err != nil {
-		return "", err
-	}
-	var document map[string]map[string]any
-	if err := json.Unmarshal(raw, &document); err != nil {
-		return "", err
-	}
-	for key, value := range retention {
-		if value != nil {
-			document["native"][key] = value.GetSeconds()
-		}
-	}
-	raw, err = json.Marshal(document)
-	return string(raw), err
+	return out
 }
 
 // resolveEnvironment selects supervision and supplies the resources an executor owner can use. The returned
@@ -197,10 +154,7 @@ func resolveEnvironment(f *envconfig.Configuration) (*supervision.SystemdLaunche
 		}
 		systemdLauncher = launcher(vm, supervision.WorkloadSlice, resourceLimits(vm.GetResources().GetAggregate()), resourceLimits(vm.GetResources().GetProcess()))
 	}
-	executor, err := resolveExecutor(f.GetEnvironment().GetExecutor(), vm)
-	if err != nil {
-		return nil, nil, nil, err
-	}
+	executor := resolveExecutor(f.GetEnvironment().GetExecutor(), vm)
 	if executor != nil {
 		if err := executor.Validate(systemdLauncher); err != nil {
 			return nil, nil, nil, err

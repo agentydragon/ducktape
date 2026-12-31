@@ -12,13 +12,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+
 	"github.com/coder/websocket"
 )
 
 func TestFilesystemRPCParity(t *testing.T) {
-	limits := DefaultLimits()
-	limits.MaxReadDirectoryEntries = 4
-	limits.MaxReadFileBytes = 5
+	limits := new(envconfig.CodexProtocolLimits)
+	limits.MaxReadDirectoryEntries = new(int32(4))
+	limits.MaxReadFileBytes = new(int32(5))
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	ws := dialShim(t, ctx, serveShim(t, limits))
@@ -168,12 +170,13 @@ func TestWalkLimitsIncludeSerializedErrors(t *testing.T) {
 	p.Options.MaxDirectories = 1
 	p.Options.MaxEntries = 2
 	p.Options.FollowDirectorySymlinks = true
-	p.limits.MaxWalkDepth = 1
+	p.limits = new(envconfig.CodexProtocolLimits)
+	p.limits.MaxWalkDepth = new(int32(1))
 	if _, err := walkFiles(root, p); filesystemRPCError(err) != (rpcError{-32600, "filesystem walk limits exceed maximums: depth=1, directories=10000, entries=50000"}) {
 		t.Fatalf("walk validation error = %v", err)
 	}
-	p.limits.MaxWalkDepth = 3
-	p.limits.MaxWalkResponseBytes = 512
+	p.limits.MaxWalkDepth = new(int32(3))
+	p.limits.MaxWalkResponseBytes = new(int32(512))
 	result, err := walkFiles(root, p)
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +185,7 @@ func TestWalkLimitsIncludeSerializedErrors(t *testing.T) {
 	if err != nil || !strings.Contains(string(full), `"message":`) {
 		t.Fatalf("walk response without truncation = %s, %v", full, err)
 	}
-	p.limits.MaxWalkResponseBytes = len(full) - 1
+	p.limits.MaxWalkResponseBytes = new(int32(len(full) - 1))
 	result, err = walkFiles(root, p)
 	if err != nil {
 		t.Fatal(err)

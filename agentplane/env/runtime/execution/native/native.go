@@ -2,13 +2,13 @@
 package native
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/url"
 	"os"
 	"os/exec"
@@ -22,6 +22,10 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"google.golang.org/protobuf/proto"
+
 	"golang.org/x/sys/unix"
 )
 
@@ -33,77 +37,6 @@ var (
 	ErrInvalidRequest  = errors.New("invalid request")
 	ErrUnknownFile     = errors.New("file handle not found")
 )
-
-// Limits bounds native execution resources and retention within one server.
-type Limits struct {
-	MaxSessions                   int `json:"max_sessions"`
-	MaxProcessesPerSession        int `json:"max_processes_per_session"`
-	MaxFilesPerSession            int `json:"max_files_per_session"`
-	MaxWritesPerProcess           int `json:"max_writes_per_process"`
-	MaxProcesses                  int `json:"max_processes"`
-	MaxOutputBytesPerProcess      int `json:"max_output_bytes_per_process"`
-	MaxOutputBytes                int `json:"max_output_bytes"`
-	MaxWrites                     int `json:"max_writes"`
-	MaxReadBytes                  int `json:"max_read_bytes"`
-	MaxStdinQueueBytesPerProcess  int `json:"max_stdin_queue_bytes_per_process"`
-	MaxStdinQueueBytes            int `json:"max_stdin_queue_bytes"`
-	MaxStdinQueueChunksPerProcess int `json:"max_stdin_queue_chunks_per_process"`
-	SessionRetentionSeconds       int `json:"session_retention_seconds"`
-	ProcessRetentionSeconds       int `json:"process_retention_seconds"`
-}
-
-// DefaultLimits returns the limits used by New.
-func DefaultLimits() Limits {
-	return Limits{
-		MaxSessions:                   256,
-		MaxProcessesPerSession:        512,
-		MaxFilesPerSession:            128,
-		MaxWritesPerProcess:           4096,
-		MaxProcesses:                  1024,
-		MaxOutputBytesPerProcess:      1 << 20,
-		MaxOutputBytes:                128 << 20,
-		MaxWrites:                     65536,
-		MaxReadBytes:                  1 << 20,
-		MaxStdinQueueBytesPerProcess:  4 << 20,
-		MaxStdinQueueBytes:            64 << 20,
-		MaxStdinQueueChunksPerProcess: 128,
-		SessionRetentionSeconds:       3600,
-		ProcessRetentionSeconds:       30,
-	}
-}
-
-// Validate checks that every limit is positive and retention fits a duration.
-func (l Limits) Validate() error {
-	bounds := []struct {
-		name  string
-		value int
-	}{
-		{"max sessions", l.MaxSessions},
-		{"max processes per session", l.MaxProcessesPerSession},
-		{"max files per session", l.MaxFilesPerSession},
-		{"max retained writes per process", l.MaxWritesPerProcess},
-		{"max processes", l.MaxProcesses},
-		{"max output bytes per process", l.MaxOutputBytesPerProcess},
-		{"max output bytes", l.MaxOutputBytes},
-		{"max retained writes", l.MaxWrites},
-		{"max read bytes", l.MaxReadBytes},
-		{"max stdin queue bytes per process", l.MaxStdinQueueBytesPerProcess},
-		{"max stdin queue bytes", l.MaxStdinQueueBytes},
-		{"max stdin queue chunks per process", l.MaxStdinQueueChunksPerProcess},
-		{"session retention", l.SessionRetentionSeconds},
-		{"process retention", l.ProcessRetentionSeconds},
-	}
-	for _, bound := range bounds {
-		if bound.value <= 0 {
-			return fmt.Errorf("%s must be positive", bound.name)
-		}
-	}
-	const maxRetentionSeconds = math.MaxInt64 / int64(time.Second)
-	if int64(l.SessionRetentionSeconds) > maxRetentionSeconds || int64(l.ProcessRetentionSeconds) > maxRetentionSeconds {
-		return errors.New("retention seconds exceed the supported duration")
-	}
-	return nil
-}
 
 type StartRequest struct {
 	ProcessID   string
@@ -149,7 +82,7 @@ type CommandLauncher func(context.Context, *exec.Cmd, bool) (ManagedCommand, err
 
 type Server struct {
 	mu             sync.Mutex
-	limits         Limits
+	limits         *envconfig.NativeExecutionLimits
 	sessions       map[string]*Session
 	closed         bool
 	outputBytes    atomic.Int64
@@ -212,19 +145,19 @@ type process struct {
 	stdinDone    chan struct{}
 }
 
-func New() *Server { return newServer(DefaultLimits()) }
+func New() *Server { return newServer(nil) }
 
 // NewWithLimits validates limits before using them for new sessions.
-func NewWithLimits(limits Limits) (*Server, error) {
-	if err := limits.Validate(); err != nil {
+func NewWithLimits(limits *envconfig.NativeExecutionLimits) (*Server, error) {
+	if err := protosettings.Validate(limits); err != nil {
 		return nil, err
 	}
-	return newServer(limits), nil
+	return newServer(proto.CloneOf(limits)), nil
 }
 
 // NewWithLauncher uses an external owner for command placement. A nil launcher
 // retains the existing direct-child behavior.
-func NewWithLauncher(limits Limits, launcher CommandLauncher, startup, fence time.Duration) (*Server, error) {
+func NewWithLauncher(limits *envconfig.NativeExecutionLimits, launcher CommandLauncher, startup, fence time.Duration) (*Server, error) {
 	s, err := NewWithLimits(limits)
 	if err != nil {
 		return nil, err
@@ -237,7 +170,7 @@ func NewWithLauncher(limits Limits, launcher CommandLauncher, startup, fence tim
 	return s, nil
 }
 
-func newServer(limits Limits) *Server {
+func newServer(limits *envconfig.NativeExecutionLimits) *Server {
 	return &Server{limits: limits, sessions: make(map[string]*Session), fatal: make(chan error, 1), waitChild: waitChild}
 }
 
@@ -267,7 +200,7 @@ func (s *Server) OpenSession(resume string) (*Session, error) {
 		session.attachments++
 		return session, nil
 	}
-	if len(s.sessions) >= s.limits.MaxSessions {
+	if len(s.sessions) >= int(s.limits.GetMaxSessions()) {
 		return nil, errors.New("session limit reached")
 	}
 	idb := make([]byte, 16)
@@ -295,7 +228,7 @@ func (s *Server) Detach(id string) {
 	}
 	session.expiryGeneration++
 	generation := session.expiryGeneration
-	session.expiry = time.AfterFunc(time.Duration(s.limits.SessionRetentionSeconds)*time.Second, func() { s.expire(id, session, generation) })
+	session.expiry = time.AfterFunc(cmp.Or(s.limits.GetSessionRetention().AsDuration(), time.Hour), func() { s.expire(id, session, generation) })
 }
 
 func (s *Server) expire(id string, session *Session, generation uint64) {
@@ -651,7 +584,7 @@ func (s *Session) reserve(id string) error {
 	if s.closed {
 		return errors.New("session closed")
 	}
-	if len(s.processes)+len(s.starting) >= s.server.limits.MaxProcessesPerSession {
+	if len(s.processes)+len(s.starting) >= int(s.server.limits.GetMaxProcessesPerSession()) {
 		return errors.New("process limit reached")
 	}
 	if _, ok := s.processes[id]; ok {
@@ -662,7 +595,7 @@ func (s *Session) reserve(id string) error {
 	}
 	for {
 		n := s.server.processCount.Load()
-		if n >= int64(s.server.limits.MaxProcesses) {
+		if n >= int64(s.server.limits.GetMaxProcesses()) {
 			return errors.New("global process limit reached")
 		}
 		if s.server.processCount.CompareAndSwap(n, n+1) {
@@ -817,7 +750,7 @@ func (p *process) maybeClose() {
 		seq := p.next
 		p.next++
 		p.closedSeq = &seq
-		time.AfterFunc(time.Duration(p.server.limits.ProcessRetentionSeconds)*time.Second, func() { p.session.reclaim(p.id, p) })
+		time.AfterFunc(cmp.Or(p.server.limits.GetProcessRetention().AsDuration(), 30*time.Second), func() { p.session.reclaim(p.id, p) })
 	}
 }
 
@@ -926,7 +859,7 @@ func (p *process) notify() {
 func (p *process) readPipe(stream string, r io.Reader, wg *sync.WaitGroup) {
 	defer wg.Done()
 	limits := p.server.limits
-	b := make([]byte, min(16384, limits.MaxOutputBytesPerProcess, limits.MaxOutputBytes, limits.MaxReadBytes))
+	b := make([]byte, min(16384, int(limits.GetMaxOutputBytesPerProcess()), int(limits.GetMaxOutputBytes()), int(limits.GetMaxReadBytes())))
 	for {
 		n, err := r.Read(b)
 		if n > 0 {
@@ -946,12 +879,12 @@ func (p *process) readPipe(stream string, r io.Reader, wg *sync.WaitGroup) {
 				p.server.outputBytes.Add(-int64(size))
 				return true
 			}
-			for p.bytes > limits.MaxOutputBytesPerProcess-n && evict() {
+			for p.bytes > int(limits.GetMaxOutputBytesPerProcess())-n && evict() {
 			}
 			reserved := false
 			for {
 				total := p.server.outputBytes.Load()
-				if int64(n) > int64(limits.MaxOutputBytes)-total {
+				if int64(n) > int64(limits.GetMaxOutputBytes())-total {
 					if evict() {
 						continue
 					}
@@ -998,8 +931,8 @@ func (s *Session) Read(ctx context.Context, id string, after *uint64, maxBytes i
 	if err != nil {
 		return ReadResult{}, err
 	}
-	if maxBytes <= 0 || maxBytes > s.server.limits.MaxReadBytes {
-		maxBytes = s.server.limits.MaxReadBytes
+	if maxBytes <= 0 || maxBytes > int(s.server.limits.GetMaxReadBytes()) {
+		maxBytes = int(s.server.limits.GetMaxReadBytes())
 	}
 	if wait < 0 {
 		wait = 0
@@ -1067,15 +1000,15 @@ func (s *Session) WriteContext(ctx context.Context, id, writeID string, data []b
 			return "", err
 		}
 		limits := p.server.limits
-		if len(p.writes) >= limits.MaxWritesPerProcess {
+		if len(p.writes) >= int(limits.GetMaxWritesPerProcess()) {
 			p.writeMu.Unlock()
 			return "", errors.New("write limit reached")
 		}
-		if len(data) > limits.MaxStdinQueueBytesPerProcess || len(data) > limits.MaxStdinQueueBytes {
+		if len(data) > int(limits.GetMaxStdinQueueBytesPerProcess()) || len(data) > int(limits.GetMaxStdinQueueBytes()) {
 			p.writeMu.Unlock()
 			return "", fmt.Errorf("%w: stdin write exceeds queue byte limit", ErrInvalidRequest)
 		}
-		if len(p.stdinQueue) < limits.MaxStdinQueueChunksPerProcess && len(data) <= limits.MaxStdinQueueBytesPerProcess-p.stdinBytes {
+		if len(p.stdinQueue) < int(limits.GetMaxStdinQueueChunksPerProcess()) && len(data) <= int(limits.GetMaxStdinQueueBytesPerProcess())-p.stdinBytes {
 			err := p.enqueueStdinLocked(writeID, data)
 			p.writeMu.Unlock()
 			if err != nil {
@@ -1098,7 +1031,7 @@ func (p *process) enqueueStdinLocked(writeID string, data []byte) error {
 	limits := p.server.limits
 	for {
 		n := p.server.writeCount.Load()
-		if n >= int64(limits.MaxWrites) {
+		if n >= int64(limits.GetMaxWrites()) {
 			return errors.New("global write ID limit reached")
 		}
 		if p.server.writeCount.CompareAndSwap(n, n+1) {
@@ -1107,7 +1040,7 @@ func (p *process) enqueueStdinLocked(writeID string, data []byte) error {
 	}
 	for {
 		n := p.server.stdinBytes.Load()
-		if int64(len(data)) > int64(limits.MaxStdinQueueBytes)-n {
+		if int64(len(data)) > int64(limits.GetMaxStdinQueueBytes())-n {
 			p.server.writeCount.Add(-1)
 			return errors.New("global stdin queue byte limit reached")
 		}
@@ -1183,7 +1116,7 @@ func (s *Session) OpenFile(id, path string) error {
 	if s.closed {
 		return errors.New("session closed")
 	}
-	if len(s.files) >= s.server.limits.MaxFilesPerSession {
+	if len(s.files) >= int(s.server.limits.GetMaxFilesPerSession()) {
 		return errors.New("file handle limit reached")
 	}
 	if s.files[id] != nil {
@@ -1198,7 +1131,7 @@ func (s *Session) OpenFile(id, path string) error {
 }
 
 func (s *Session) ReadFile(id string, offset int64, length int) ([]byte, bool, error) {
-	if offset < 0 || length < 0 || length > s.server.limits.MaxReadBytes {
+	if offset < 0 || length < 0 || length > int(s.server.limits.GetMaxReadBytes()) {
 		return nil, false, fmt.Errorf("%w: invalid file range", ErrInvalidRequest)
 	}
 	s.mu.Lock()

@@ -3,6 +3,7 @@ package backend
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	executorcontrol "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control"
 	controlpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control/controlpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
@@ -23,6 +25,7 @@ import (
 	"golang.org/x/sys/unix"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -130,7 +133,7 @@ type Config struct {
 	URL              string
 	Placement        string
 	WorkloadLauncher *supervision.SystemdLauncher
-	LimitsJSON       string
+	Limits           *envconfig.ExecutionLimits
 	ContainerSocket  string
 	Launcher         *supervision.SystemdLauncher
 	Readiness        Readiness
@@ -189,15 +192,19 @@ func (c Config) Validate(harnessLauncher *supervision.SystemdLauncher) error {
 }
 
 // Command builds the supervised execution service command.
-func Command(binary, endpoint, limitsJSON string, shell *Shell) []string {
+func Command(binary, endpoint string, limits *envconfig.ExecutionLimits, shell *Shell) ([]string, error) {
 	command := []string{binary, "serve", "--listen", endpoint}
 	if shell != nil {
 		command = append(command, "--shell-name", shell.Name, "--shell-path", shell.Path)
 	}
-	if limitsJSON != "" {
-		command = append(command, "--limits-json", limitsJSON)
+	if limits != nil {
+		raw, err := proto.Marshal(limits)
+		if err != nil {
+			return nil, fmt.Errorf("marshal execution limits: %w", err)
+		}
+		command = append(command, "--limits-proto", base64.RawURLEncoding.EncodeToString(raw))
 	}
-	return command
+	return command, nil
 }
 
 type StartConfig struct {
@@ -233,7 +240,7 @@ func StartOwned(config StartConfig) Start {
 		}
 		switch config.Config.Owner {
 		case OwnerCompanion:
-			return claimContainer(ctx, config.Config.ContainerSocket, env, config.Config.LimitsJSON, config.Config.Shell)
+			return claimContainer(ctx, config.Config.ContainerSocket, env, config.Config.Limits, config.Config.Shell)
 		case OwnerSystemd:
 		default:
 			return nil, errors.New("execution backend requires an explicit owner")
@@ -241,7 +248,10 @@ func StartOwned(config StartConfig) Start {
 		if config.Supervisor == nil && config.LaunchProcess == nil {
 			return nil, errors.New("execution backend supervisor is not configured")
 		}
-		command := Command(config.Binary, config.Config.URL, config.Config.LimitsJSON, config.Config.Shell)
+		command, err := Command(config.Binary, config.Config.URL, config.Config.Limits, config.Config.Shell)
+		if err != nil {
+			return nil, err
+		}
 		var commandListener *net.UnixListener
 		if config.Config.Placement == PlacementSystemd {
 			if err := config.Config.CommandTimeouts.Validate(); err != nil {
@@ -253,7 +263,6 @@ func StartOwned(config StartConfig) Start {
 			if err := config.CommandSupervisor.WaitCommandScope(ctx); err != nil {
 				return nil, fmt.Errorf("command scope readiness: %w", err)
 			}
-			var err error
 			commandListener, err = supervision.ListenCommandSocket("/run/agentplane-environment-runtime-lifetime/execution-commands.sock")
 			if err != nil {
 				return nil, err
@@ -455,7 +464,7 @@ func FenceContainer(ctx context.Context, socket, previous string) error {
 	})
 }
 
-func claimContainer(ctx context.Context, socket string, env map[string]string, limitsJSON string, shell *Shell) (*supervision.Instance, error) {
+func claimContainer(ctx context.Context, socket string, env map[string]string, limits *envconfig.ExecutionLimits, shell *Shell) (*supervision.Instance, error) {
 	connection, err := executorcontrol.Dial(socket)
 	if err != nil {
 		return nil, err
@@ -463,7 +472,7 @@ func claimContainer(ctx context.Context, socket string, env map[string]string, l
 	// The handshake is bounded by ctx; the established stream lives until Stop.
 	leaseCtx, cancelLease := context.WithCancel(context.Background())
 	stopHandshake := context.AfterFunc(ctx, cancelLease)
-	request := &controlpb.ClaimRequest{Environment: env, LimitsJson: limitsJSON}
+	request := &controlpb.ClaimRequest{Environment: env, Limits: limits}
 	if shell != nil {
 		request.ShellName, request.ShellPath = shell.Name, shell.Path
 	}

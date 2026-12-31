@@ -12,13 +12,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 )
 
 const largeStdinWrite = 2 << 20
 
 func TestBlockedStdinWriteCanCancelAndResume(t *testing.T) {
-	limits := DefaultLimits()
-	limits.MaxStdinQueueBytesPerProcess = largeStdinWrite
+	limits := &envconfig.NativeExecutionLimits{MaxStdinQueueBytesPerProcess: new(int32(largeStdinWrite))}
 	server, err := NewWithLimits(limits)
 	if err != nil {
 		t.Fatal(err)

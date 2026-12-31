@@ -17,6 +17,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
+
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/envpolicy"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
 	"github.com/coder/websocket"
@@ -33,39 +36,8 @@ type Handler struct {
 	Server    *native.Server
 	ShellName string
 	ShellPath string
-	Limits    Limits
+	Limits    *envconfig.CodexProtocolLimits
 	observe   func(string)
-}
-
-// Limits bounds resources consumed by each Codex connection.
-type Limits struct {
-	MaxMessageBytes         int64 `json:"max_message_bytes"`
-	MaxConcurrentRequests   int   `json:"max_concurrent_requests"`
-	MaxOpenFiles            int   `json:"max_open_files"`
-	MaxBufferedHTTPBytes    int64 `json:"max_buffered_http_bytes"`
-	MaxWalkDepth            int   `json:"max_walk_depth"`
-	MaxWalkDirectories      int   `json:"max_walk_directories"`
-	MaxWalkEntries          int   `json:"max_walk_entries"`
-	MaxWalkResponseBytes    int   `json:"max_walk_response_bytes"`
-	MaxDiscoveryRoots       int   `json:"max_discovery_roots"`
-	MaxDiscoveryDepth       int   `json:"max_discovery_depth"`
-	MaxDiscoveryDirectories int   `json:"max_discovery_directories"`
-	MaxDiscoveryEntries     int   `json:"max_discovery_entries"`
-	MaxDiscoveryFileBytes   int   `json:"max_discovery_file_bytes"`
-	MaxDiscoveryBundleBytes int   `json:"max_discovery_bundle_bytes"`
-	MaxReadFileBytes        int64 `json:"max_read_file_bytes"`
-	MaxReadDirectoryEntries int   `json:"max_read_directory_entries"`
-}
-
-func DefaultLimits() Limits {
-	return Limits{MaxMessageBytes: 16 << 20, MaxConcurrentRequests: 64, MaxOpenFiles: 128, MaxBufferedHTTPBytes: 8 << 20, MaxWalkDepth: 64, MaxWalkDirectories: 10000, MaxWalkEntries: 50000, MaxWalkResponseBytes: 4 << 20, MaxDiscoveryRoots: 128, MaxDiscoveryDepth: 6, MaxDiscoveryDirectories: 2000, MaxDiscoveryEntries: 20000, MaxDiscoveryFileBytes: 1 << 20, MaxDiscoveryBundleBytes: 16 << 20, MaxReadFileBytes: 512 << 20, MaxReadDirectoryEntries: 50000}
-}
-
-func (l Limits) Validate() error {
-	if l.MaxMessageBytes <= 0 || l.MaxMessageBytes == int64(^uint64(0)>>1) || l.MaxConcurrentRequests <= 0 || l.MaxOpenFiles <= 0 || l.MaxBufferedHTTPBytes <= 0 || l.MaxBufferedHTTPBytes == int64(^uint64(0)>>1) || l.MaxWalkDepth <= 0 || l.MaxWalkDirectories <= 0 || l.MaxWalkEntries <= 0 || l.MaxWalkResponseBytes < minWalkResponseBytes || l.MaxDiscoveryRoots <= 0 || l.MaxDiscoveryDepth <= 0 || l.MaxDiscoveryDirectories <= 0 || l.MaxDiscoveryEntries <= 0 || l.MaxDiscoveryFileBytes <= 0 || l.MaxDiscoveryBundleBytes <= 0 || l.MaxReadFileBytes <= 0 || l.MaxReadFileBytes == int64(^uint64(0)>>1) || l.MaxReadDirectoryEntries <= 0 {
-		return errors.New("all Codex protocol limits must be positive")
-	}
-	return nil
 }
 
 type request struct {
@@ -74,7 +46,7 @@ type request struct {
 	Params json.RawMessage `json:"params"`
 }
 type params struct {
-	limits          Limits
+	limits          *envconfig.CodexProtocolLimits
 	ResumeSessionID string `json:"resumeSessionId"`
 	Roots           []struct {
 		ID      string          `json:"id"`
@@ -135,10 +107,7 @@ type params struct {
 func nonnull(v json.RawMessage) bool { return len(v) > 0 && string(v) != "null" }
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	limits := h.Limits
-	if limits == (Limits{}) {
-		limits = DefaultLimits()
-	}
-	if limits.Validate() != nil {
+	if protosettings.Validate(limits) != nil {
 		http.Error(w, "invalid executor limits", http.StatusInternalServerError)
 		return
 	}
@@ -147,9 +116,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ws.CloseNow()
-	ws.SetReadLimit(limits.MaxMessageBytes)
-	requests := make(chan struct{}, limits.MaxConcurrentRequests)
-	control := make(chan struct{}, limits.MaxConcurrentRequests)
+	ws.SetReadLimit(int64(limits.GetMaxMessageBytes()))
+	requests := make(chan struct{}, int(limits.GetMaxConcurrentRequests()))
+	control := make(chan struct{}, int(limits.GetMaxConcurrentRequests()))
 	ctx, cancel := context.WithCancel(r.Context())
 	var wg sync.WaitGroup
 	var handleMu sync.Mutex
@@ -282,7 +251,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					reply(ctx, ws, q.ID, nil, rpcError{-32600, "handle already exists"})
 					return
 				}
-				if q.Method == "fs/open" && len(handles) >= limits.MaxOpenFiles {
+				if q.Method == "fs/open" && len(handles) >= int(limits.GetMaxOpenFiles()) {
 					reply(ctx, ws, q.ID, nil, rpcError{-32600, "file handle limit reached"})
 					return
 				}

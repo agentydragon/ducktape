@@ -29,8 +29,8 @@ Native execution limits are optional overrides in the Runtime configuration, for
 }
 ```
 
-Unspecified limits use `native.DefaultLimits` and `codexshim.DefaultLimits`. Values are counts or
-bytes, except native retention settings, which are seconds. Unknown fields and invalid values are
+Omitted values keep the defaults in [the settings schema](../../config.proto). Native retention
+is configured as a protobuf duration (for example, `"30s"`). Unknown fields and invalid values are
 rejected. The `codex` limit block configures the WebSocket shim. Changes take effect on backend restart.
 
 See the [owner and placement rules](../docs/config.md#file-fields) and the
@@ -80,7 +80,6 @@ and per-connection outstanding-call limits are outside this counter.
 - `backend/`: shared backend configuration, launch, health monitoring and fencing.
 - `companion/`: Pod PID-1 ownership protocol and its client, shared reaper integration.
 - `service/`: environment identity and embedded adapter lifetime under Runtime ownership.
-- `settings/`: native and Codex limit overrides, parsed for Runtime and the server.
 - `cmd/`: `agentplane-execution-service` entrypoint (`companion`, `serve`, `command-helper`); `testing/`: shared companion container fixtures.
 
 **Deviation:** the proto keeps the published `agentplane.executor` wire package while source and

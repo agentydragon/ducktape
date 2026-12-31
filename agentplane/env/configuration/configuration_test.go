@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/settings"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"go.uber.org/zap/zapcore"
@@ -950,8 +949,8 @@ func TestVMExecutionLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if limits, err := settings.Parse(config.ExecutionBackend.LimitsJSON); err != nil || limits.Native.MaxSessions != 3 {
-		t.Fatalf("limits = %q, error %v", config.ExecutionBackend.LimitsJSON, err)
+	if limits := config.ExecutionBackend.Limits.GetNative(); limits.GetMaxSessions() != 3 {
+		t.Fatalf("native limits = %v, want max_sessions=3", limits)
 	}
 	executor["limits"] = map[string]any{"native": map[string]any{"max_sessions": 3, "session_retention": "90s", "process_retention": "5s"}}
 	writeJSONFixture(t, path, value)
@@ -959,10 +958,9 @@ func TestVMExecutionLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The execution service reads retention as *_seconds.
-	if limits, err := settings.Parse(config.ExecutionBackend.LimitsJSON); err != nil || limits.Native.MaxSessions != 3 ||
-		limits.Native.SessionRetentionSeconds != 90 || limits.Native.ProcessRetentionSeconds != 5 {
-		t.Fatalf("limits = %q, error %v", config.ExecutionBackend.LimitsJSON, err)
+	if limits := config.ExecutionBackend.Limits.GetNative(); limits.GetMaxSessions() != 3 ||
+		limits.GetSessionRetention().AsDuration() != 90*time.Second || limits.GetProcessRetention().AsDuration() != 5*time.Second {
+		t.Fatalf("native limits = %v, want max_sessions=3, session_retention=90s, process_retention=5s", limits)
 	}
 	for _, invalid := range []struct {
 		native map[string]any

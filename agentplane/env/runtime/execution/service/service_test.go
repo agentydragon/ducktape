@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
@@ -398,8 +400,7 @@ func TestConfiguredReadinessDeadlineAndCancellationFenceBackend(t *testing.T) {
 }
 
 func TestNativeHealthChecksDoNotConsumeExecutionSessions(t *testing.T) {
-	limits := native.DefaultLimits()
-	limits.MaxSessions = 1
+	limits := &envconfig.NativeExecutionLimits{MaxSessions: new(int32(1))}
 	core, err := native.NewWithLimits(limits)
 	if err != nil {
 		t.Fatal(err)

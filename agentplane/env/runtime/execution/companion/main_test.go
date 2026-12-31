@@ -2,6 +2,7 @@ package companion
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,10 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control"
 	controlpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control/controlpb"
@@ -304,15 +309,29 @@ func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend
 
 func TestCommandPassesClaimedShellAndLimits(t *testing.T) {
 	c := &companionControl{config: Config{Binary: "/bin/executor"}, executor: executorEndpoint{url: "ws://127.0.0.1:4501"}}
-	command, files, err := c.command(&controlpb.ClaimRequest{ShellName: "bash", ShellPath: "/run/current-system/sw/bin/bash", LimitsJson: `{"native":{"max_sessions":3}}`})
+	limits := &envconfig.ExecutionLimits{
+		Native: &envconfig.NativeExecutionLimits{ProcessRetention: durationpb.New(5 * time.Second)},
+		Codex:  &envconfig.CodexProtocolLimits{MaxConcurrentRequests: new(int32(7))},
+	}
+	command, files, err := c.command(&controlpb.ClaimRequest{
+		ShellName: "bash", ShellPath: "/test/bin/bash", Limits: limits,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range files {
 		defer f.Close()
 	}
-	want := []string{"/bin/executor", "serve", "--listen", "ws://127.0.0.1:4501", "--shell-name", "bash", "--shell-path", "/run/current-system/sw/bin/bash", "--limits-json", `{"native":{"max_sessions":3}}`}
-	if !slices.Equal(command, want) {
-		t.Fatalf("command = %q, want %q", command, want)
+	prefix := []string{"/bin/executor", "serve", "--listen", "ws://127.0.0.1:4501", "--shell-name", "bash", "--shell-path", "/test/bin/bash", "--limits-proto"}
+	if len(command) != len(prefix)+1 || !slices.Equal(command[:len(prefix)], prefix) {
+		t.Fatalf("command = %q, want prefix %q followed by limits", command, prefix)
+	}
+	wire, err := base64.RawURLEncoding.DecodeString(command[len(prefix)])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var received envconfig.ExecutionLimits
+	if err := proto.Unmarshal(wire, &received); err != nil || !proto.Equal(&received, limits) {
+		t.Fatalf("claimed limits: %v, %v; want %v", &received, err, limits)
 	}
 }

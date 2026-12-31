@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package agentplane.env.runtime.execution.companion.control;
 
+import "agentplane/env/config.proto";
+
 option go_package = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control/controlpb";
 
 // Local ownership of the Pod executor. The server listens only on a Unix socket.
@@ -29,10 +31,11 @@ message ClaimRequest {
   map<string, string> environment = 1;
   reserved 2;
   reserved "implementation";
-  // Native executor settings resolved from the Environment Runtime configuration.
-  string limits_json = 3;
+  reserved 3;
+  reserved "limits_json";
   string shell_name = 4;
   string shell_path = 5;
+  agentplane.env.ExecutionLimits limits = 6;
 }
 
 message ClaimResponse {
