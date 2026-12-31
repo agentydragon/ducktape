@@ -859,7 +859,11 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     gateway = mounted_settings.sessions(docs)
     controller = mounted_settings.environments(docs)
     assert set(certificate["uris"]) <= set(gateway["dispatcher_service_callers"])
-    assert set(certificate["uris"]) <= set(controller["environment_service"]["service_readers"])
+    callers = controller["environment_service"]["service_caller_methods"]["callers"]
+    assert (
+        "/agentplane.environments.v1.EnvironmentService/ListEnvironments"
+        in callers[one(certificate["uris"])]["methods"]
+    )
     proxy_readers = set(controller["environment_service"]["runtime_proxy"]["readers"])
     assert set(certificate["uris"]).isdisjoint(proxy_readers)
     runtime_proxy_test_reader = find_resource(docs, "Certificate", fixture_chart.RUNTIME_PROXY_TEST_READER_CERTIFICATE)[
