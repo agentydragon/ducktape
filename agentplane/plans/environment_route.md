@@ -7,8 +7,8 @@ and [AIP-4222](https://google.aip.dev/client-libraries/4222): the request holds 
 routers read it. Design accepted by the operator, 2026-12-31 UTC. Status and order:
 [`ENVIRONMENT_ROUTE_FIELD`](task_dag.md#environment_route_field--route-runtime-calls-by-a-request-field).
 
-Next, agents call the Executor in their own Environment over gRPC, naming it with that same field
-(operator, 2026-12-31). That work is [process Actions](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
+Next, agents call the Executor in their own Environment by that same field:
+[Executor by Environment UID](executor_by_environment.md).
 
 ## Today
 

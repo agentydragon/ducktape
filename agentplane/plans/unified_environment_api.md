@@ -56,10 +56,9 @@ Image choice and placement come later as new fields.
    small unary service on Environments, which already forwards Executor calls and checks the
    [Identity binding](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
    on each one. Generate its Actions from annotations.
-   - **Route:** agents call the Executor in their own Environment over gRPC and name it with the
-     request's `environment_uid` field (operator, 2026-12-31), once proxies
-     [route by that field](environment_route.md). No deployment enables the Identity Executor route
-     yet (`identity_executor`), and Executor methods carry no `action` annotation.
+   - **Route:** callers name the Environment with the request's `environment_uid` (operator,
+     2026-12-31). [Executor by Environment UID](executor_by_environment.md) covers the route,
+     `bytes` and unary forms.
    - **Operations:** start, read, write, signal and terminate a process. File RPCs can come later.
    - **Session:** Actions cannot hold the `OpenSession` stream. Add a unary way to create an execution
      session. The native backend keeps a [detached session](../env/runtime/execution/SPEC.md#sessions-and-effects)
