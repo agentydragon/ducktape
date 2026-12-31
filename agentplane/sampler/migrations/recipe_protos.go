@@ -206,7 +206,9 @@ func (c *convertedRecipe) convert(wire string, columns recipeColumns) error {
 	return err
 }
 
+// A route without a replacement message_role stored no role; the proto writer stores it as unspecified.
 var legacyChatRoles = map[string]intentrecord.ChatRole{
+	"":          intentrecord.ChatRole_CHAT_ROLE_UNSPECIFIED,
 	"assistant": intentrecord.ChatRole_CHAT_ROLE_ASSISTANT,
 	"user":      intentrecord.ChatRole_CHAT_ROLE_USER,
 }

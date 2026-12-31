@@ -90,8 +90,8 @@ func expectProto(t *testing.T, what string, wire []byte, message, want proto.Mes
 
 func TestRecipeProtosConvertJSON(t *testing.T) {
 	db := legacyFixture(t)
-	const retried, fresh, compaction = "00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000a2",
-		"00000000-0000-4000-8000-0000000000a3"
+	const retried, fresh, compaction, unsetRole = "00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000a2",
+		"00000000-0000-4000-8000-0000000000a3", "00000000-0000-4000-8000-0000000000a5"
 	beginJSONAttempt(t, db, retried, "sampling", "responses", `{"kind":"sampling","method":"POST","api":"responses",
 		"connection":"fixture-connection","provider_model":"fixture-model","url":"https://provider.invalid/v1",
 		"headers":{"content-type":"application/json"},"extra_headers":{"x-fixture":"route"},"context_id":"fixture-context",
@@ -108,6 +108,12 @@ func TestRecipeProtosConvertJSON(t *testing.T) {
 		"url":"https://provider.invalid/v1","headers":{"content-type":"application/json"},"profile_id":"fixture-profile",
 		"projection_key":"","compaction_control":{"keep_recent_tokens":2000,"chat_user_messages_only":true,
 		"replacement_role":"user","replacement_template":"Summary: {summary}"}}`, nil)
+	// A route without a replacement message_role wrote no replacement_role.
+	beginJSONAttempt(t, db, unsetRole, "compaction", "chat_completions", `{"kind":"compaction","method":"POST",
+		"api":"chat_completions","connection":"fixture-connection","provider_model":"fixture-model",
+		"url":"https://provider.invalid/v1","headers":{"content-type":"application/json"},"profile_id":"fixture-profile",
+		"projection_key":"","compaction_control":{"keep_recent_turns":0,"keep_recent_tokens":2000,"chat_user_messages_only":true,
+		"per_message_effort":false,"replacement_template":"Summary: {summary}"}}`, nil)
 	convertProtos(t, db)
 
 	read := func(id string) (request []byte, retryContext, retryEffort sql.NullString) {
@@ -142,6 +148,13 @@ func TestRecipeProtosConvertJSON(t *testing.T) {
 			ChatCompletions: &intentrecord.ChatCompactionSettings{
 				KeepRecentTokens: 2000, ReplacementRole: intentrecord.ChatRole_CHAT_ROLE_USER, ReplacementTemplate: "Summary: {summary}",
 			},
+		}},
+	})
+	request, _, _ = read(unsetRole)
+	expectProto(t, "compaction recipe without a replacement role", request, &intentrecord.ProviderRequest{}, &intentrecord.ProviderRequest{
+		ProtocolHeaders: map[string]string{"content-type": "application/json"},
+		CompactionSettings: &intentrecord.CompactionSettings{Api: &intentrecord.CompactionSettings_ChatCompletions{
+			ChatCompletions: &intentrecord.ChatCompactionSettings{KeepRecentTokens: 2000, ReplacementTemplate: "Summary: {summary}"},
 		}},
 	})
 }
