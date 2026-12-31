@@ -30,6 +30,7 @@ import (
 
 var (
 	ErrUnknownSession  = errors.New("session not found")
+	ErrForeignSession  = errors.New("execution session belongs to a different caller")
 	ErrSessionAttached = errors.New("session already attached")
 	ErrUnknownProcess  = errors.New("process not found")
 	ErrProcessExists   = errors.New("process ID already exists")
@@ -95,7 +96,16 @@ type Server struct {
 	commandStartup time.Duration
 	commandFence   time.Duration
 }
+
+// Attribution identifies the caller within this backend lifetime. The local
+// Codex transport has neither a sampler Session nor a delegated Identity.
+type Attribution struct {
+	SessionID   string
+	IdentityUID string
+}
+
 type Session struct {
+	owner            Attribution
 	id               string
 	server           *Server
 	mu               sync.Mutex
@@ -181,6 +191,17 @@ func (s *Server) Fatal() <-chan error { return s.fatal }
 func (s *Server) fail(err error)      { s.fatalOnce.Do(func() { s.fatal <- err }) }
 
 func (s *Server) OpenSession(resume string) (*Session, error) {
+	return s.openSession(Attribution{}, resume)
+}
+
+func (s *Server) OpenAttributedSession(owner Attribution, resume string) (*Session, error) {
+	if (owner.SessionID == "") == (owner.IdentityUID == "") {
+		return nil, fmt.Errorf("%w: exactly one attribution required", ErrInvalidRequest)
+	}
+	return s.openSession(owner, resume)
+}
+
+func (s *Server) openSession(owner Attribution, resume string) (*Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -190,6 +211,12 @@ func (s *Server) OpenSession(resume string) (*Session, error) {
 		session, ok := s.sessions[resume]
 		if !ok {
 			return nil, ErrUnknownSession
+		}
+		if session.owner != owner {
+			if owner == (Attribution{}) {
+				return nil, ErrUnknownSession
+			}
+			return nil, ErrForeignSession
 		}
 		if session.attachments != 0 {
 			return nil, ErrSessionAttached
@@ -209,7 +236,7 @@ func (s *Server) OpenSession(resume string) (*Session, error) {
 		return nil, err
 	}
 	id := hex.EncodeToString(idb)
-	session := &Session{id: id, server: s, processes: make(map[string]*process), starting: make(map[string]struct{}), files: make(map[string]*os.File), attachments: 1, changed: make(chan struct{})}
+	session := &Session{owner: owner, id: id, server: s, processes: make(map[string]*process), starting: make(map[string]struct{}), files: make(map[string]*os.File), attachments: 1, changed: make(chan struct{})}
 	s.sessions[id] = session
 	return session, nil
 }
@@ -243,7 +270,7 @@ func (s *Server) expire(id string, session *Session, generation uint64) {
 	session.close()
 }
 
-func (s *Server) Session(id string) (*Session, error) {
+func (s *Server) Session(owner Attribution, id string) (*Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -252,6 +279,9 @@ func (s *Server) Session(id string) (*Session, error) {
 	session := s.sessions[id]
 	if session == nil {
 		return nil, ErrUnknownSession
+	}
+	if session.owner != owner {
+		return nil, ErrForeignSession
 	}
 	return session, nil
 }

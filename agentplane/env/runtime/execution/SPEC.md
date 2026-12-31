@@ -73,6 +73,9 @@ clients; cursor reads remain authoritative for output and exit state.
 
 Closing the stream releases its connection-scoped file handles and workers; it does not terminate
 processes. A detached session is retained for one hour, after which its processes are terminated.
+The native registry retains its caller's attribution until expiry. A typed resume by another
+caller returns `PERMISSION_DENIED` before changing the attachment or expiry. Local Codex sessions
+are separate: a WebSocket cannot resume a typed session and a typed call cannot adopt a WebSocket session.
 Resuming a retained session preserves process IDs and output sequence cursors. Restarting the
 backend loses its session registry, processes and handles; no reconstruction replays prior commands.
 If file-handle cleanup cannot be confirmed, a replacement connection is refused.

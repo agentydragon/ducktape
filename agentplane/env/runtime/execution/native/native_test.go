@@ -59,6 +59,24 @@ func TestProcessResumeAndOutput(t *testing.T) {
 	}
 }
 
+func TestSessionLookupRequiresOriginalAttribution(t *testing.T) {
+	server := newTestServer(t)
+	defer server.Close()
+	owner := Attribution{IdentityUID: "test-identity"}
+	session, err := server.OpenAttributedSession(owner, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, other := range []Attribution{{IdentityUID: "test-other"}, {SessionID: owner.IdentityUID}, {}} {
+		if _, err := server.Session(other, session.ID()); !errors.Is(err, ErrForeignSession) {
+			t.Errorf("foreign lookup = %v, want foreign session", err)
+		}
+	}
+	if got, err := server.Session(owner, session.ID()); err != nil || got != session {
+		t.Fatalf("owner lookup = %p, %v, want %p", got, err, session)
+	}
+}
+
 func TestFileRange(t *testing.T) {
 	server := newTestServer(t)
 	defer server.Close()
@@ -181,7 +199,7 @@ func TestStaleExpiryCannotDeleteRenewedSession(t *testing.T) {
 	}
 	server.Detach(session.ID())
 	server.expire(session.ID(), session, stale)
-	if _, err := server.Session(session.ID()); err != nil {
+	if _, err := server.Session(Attribution{}, session.ID()); err != nil {
 		t.Fatalf("stale expiration removed session: %v", err)
 	}
 }

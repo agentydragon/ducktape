@@ -52,18 +52,29 @@ func uncertain(err error) *pb.ExecutionStatus {
 	return &pb.ExecutionStatus{Outcome: pb.ExecutionStatus_OUTCOME_UNKNOWN, Message: err.Error()}
 }
 
-func (s *Server) session(id string) (*native.Session, error) {
+func attribution(scope *pb.ExecutionScope) native.Attribution {
+	return native.Attribution{SessionID: scope.GetSessionId(), IdentityUID: scope.GetIdentityUid()}
+}
+
+func (s *Server) session(scope *pb.ExecutionScope, id string) (*native.Session, error) {
 	if id == "" {
 		return nil, errors.New("execution session ID required")
 	}
-	return s.native.Session(id)
+	owner := attribution(scope)
+	if owner == (native.Attribution{}) {
+		return nil, errors.New("execution attribution required")
+	}
+	return s.native.Session(owner, id)
 }
 
 func (s *Server) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSessionServer) error {
 	if r.GetRequestId() == "" {
 		return status.Error(codes.InvalidArgument, "request ID required")
 	}
-	sess, err := s.native.OpenSession(r.GetResumeSessionId())
+	sess, err := s.native.OpenAttributedSession(attribution(r.GetScope()), r.GetResumeSessionId())
+	if errors.Is(err, native.ErrForeignSession) {
+		return status.Error(codes.PermissionDenied, err.Error())
+	}
 	if err == nil {
 		defer s.native.Detach(sess.ID())
 	}
@@ -101,7 +112,7 @@ func (s *Server) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSe
 }
 
 func (s *Server) StartProcess(ctx context.Context, r *pb.StartProcessRequest) (*pb.StartProcessResponse, error) {
-	sess, err := s.session(r.GetExecutionSessionId())
+	sess, err := s.session(r.GetScope(), r.GetExecutionSessionId())
 	if err != nil {
 		return &pb.StartProcessResponse{Status: rejected(err)}, nil
 	}
@@ -119,7 +130,7 @@ func (s *Server) StartProcess(ctx context.Context, r *pb.StartProcessRequest) (*
 }
 
 func (s *Server) ReadProcess(ctx context.Context, r *pb.ReadProcessRequest) (*pb.ReadProcessResponse, error) {
-	sess, err := s.session(r.GetExecutionSessionId())
+	sess, err := s.session(r.GetScope(), r.GetExecutionSessionId())
 	if err != nil {
 		return &pb.ReadProcessResponse{Status: rejected(err)}, nil
 	}
@@ -136,7 +147,7 @@ func (s *Server) ReadProcess(ctx context.Context, r *pb.ReadProcessRequest) (*pb
 }
 
 func (s *Server) WriteProcess(ctx context.Context, r *pb.WriteProcessRequest) (*pb.WriteProcessResponse, error) {
-	sess, err := s.session(r.GetExecutionSessionId())
+	sess, err := s.session(r.GetScope(), r.GetExecutionSessionId())
 	if err != nil {
 		return &pb.WriteProcessResponse{Status: rejected(err)}, nil
 	}
@@ -145,7 +156,7 @@ func (s *Server) WriteProcess(ctx context.Context, r *pb.WriteProcessRequest) (*
 }
 
 func (s *Server) SignalProcess(ctx context.Context, r *pb.SignalProcessRequest) (*pb.SignalProcessResponse, error) {
-	sess, err := s.session(r.GetExecutionSessionId())
+	sess, err := s.session(r.GetScope(), r.GetExecutionSessionId())
 	if err == nil {
 		if r.Signal != "interrupt" {
 			err = errors.New("unsupported signal")
@@ -157,7 +168,7 @@ func (s *Server) SignalProcess(ctx context.Context, r *pb.SignalProcessRequest) 
 }
 
 func (s *Server) TerminateProcess(ctx context.Context, r *pb.TerminateProcessRequest) (*pb.TerminateProcessResponse, error) {
-	sess, err := s.session(r.GetExecutionSessionId())
+	sess, err := s.session(r.GetScope(), r.GetExecutionSessionId())
 	var running bool
 	if err == nil {
 		running, err = sess.Terminate(r.ProcessId)
@@ -166,7 +177,7 @@ func (s *Server) TerminateProcess(ctx context.Context, r *pb.TerminateProcessReq
 }
 
 func (s *Server) GetFileMetadata(ctx context.Context, r *pb.GetFileMetadataRequest) (*pb.GetFileMetadataResponse, error) {
-	sess, err := s.session(r.GetExecutionSessionId())
+	sess, err := s.session(r.GetScope(), r.GetExecutionSessionId())
 	if err != nil {
 		return &pb.GetFileMetadataResponse{Status: rejected(err)}, nil
 	}
@@ -175,7 +186,7 @@ func (s *Server) GetFileMetadata(ctx context.Context, r *pb.GetFileMetadataReque
 }
 
 func (s *Server) OpenFile(ctx context.Context, r *pb.OpenFileRequest) (*pb.OpenFileResponse, error) {
-	sess, err := s.session(r.GetExecutionSessionId())
+	sess, err := s.session(r.GetScope(), r.GetExecutionSessionId())
 	if err == nil {
 		err = sess.OpenFile(r.HandleId, r.Path)
 	}
@@ -187,7 +198,7 @@ func (s *Server) OpenFile(ctx context.Context, r *pb.OpenFileRequest) (*pb.OpenF
 }
 
 func (s *Server) ReadFile(ctx context.Context, r *pb.ReadFileRequest) (*pb.ReadFileResponse, error) {
-	sess, err := s.session(r.GetExecutionSessionId())
+	sess, err := s.session(r.GetScope(), r.GetExecutionSessionId())
 	if err != nil {
 		return &pb.ReadFileResponse{Status: rejected(err)}, nil
 	}
@@ -199,7 +210,7 @@ func (s *Server) ReadFile(ctx context.Context, r *pb.ReadFileRequest) (*pb.ReadF
 }
 
 func (s *Server) CloseFile(ctx context.Context, r *pb.CloseFileRequest) (*pb.CloseFileResponse, error) {
-	sess, err := s.session(r.GetExecutionSessionId())
+	sess, err := s.session(r.GetScope(), r.GetExecutionSessionId())
 	if err != nil {
 		return &pb.CloseFileResponse{Status: rejected(err)}, nil
 	}
