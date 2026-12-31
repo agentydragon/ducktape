@@ -32,8 +32,7 @@ PolicyService stores its records in a table per kind ([schema](migrations/00054_
 keyed grant as columns, with a `policy_binding_set` row per PolicySet reference in order and a
 `policy_binding_condition` row per reader condition. Binding times are stored at PostgreSQL's microsecond precision.
 Names are unique per table, and a binding's Identity and the PolicySets it names must exist. A binding's labels are
-not stored: an Identity-owned binding reads with its owner's UID label. The older `policy_object` table is no longer
-read or written.
+not stored: an Identity-owned binding reads with its owner's UID label.
 [Storage discussion](https://github.com/agentydragon/ducktape/pull/23566#issuecomment-7646948321)
 
 ## Running

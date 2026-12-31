@@ -3047,7 +3047,6 @@ flowchart LR
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
     UID_CANONICAL_REFERENCES[In progress: UIDs as canonical references, names for lookup]
     POLICY_DELETE_REFERENCED[Unscheduled: deleting an egress credential that others name]
-    POLICY_TYPED_TABLES[In progress: a table per policy record kind]
     RECORD_COLOCATION_DESIGN -. same block or cascade question .-> POLICY_DELETE_REFERENCED
     LINKED_DELETE_RULES[Decision: one deletion rule per kind of link]
     LINKED_DELETE_RULES -. rule for configuration references .-> POLICY_DELETE_REFERENCED
@@ -3149,16 +3148,6 @@ Deletion of managed credentials already fails.
   A same-name replacement requires each referrer to adopt its new UID explicitly.
 
 Implement and test the reviewed choice. [Name resolution review](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference)
-
-### `POLICY_TYPED_TABLES` — a table per policy record kind
-
-**In progress, reported 2026-12-31 by the project thread "Split PolicyService records into typed tables".** Operator
-approved 2026-12-31 (row 2 of the binary-protobuf storage review). PolicyService reads and writes only
-`policy_set`, `egress_credential`, `policy_binding` and `policy_binding_{set,condition}`
-([baseline 54](../policy/migrations/00054_baseline.sql)). Remaining step: a data PR the operator merges drops
-`policy_object`.
-
-Exit: PolicyService reads and writes only the per-kind tables; upgrade, expiry and deletion are tested on them.
 
 ### `LINKED_DELETE_RULES` — one deletion rule per kind of link
 
