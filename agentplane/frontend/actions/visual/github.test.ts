@@ -410,6 +410,9 @@ presentations("github", [
   {
     name: "get_file_contents",
     arguments: { owner: "example", repo: "service", path: "docs", ref: "refs/heads/devel" },
+    approval: "compact",
+    compact: ["example/service", "Path", "docs", "Ref", "refs/heads/devel"],
+    pendingText: ["example/service", "Path", "docs", "Ref", "refs/heads/devel"],
     result: [
       {
         name: "readiness.md",
@@ -429,6 +432,9 @@ presentations("github", [
       sha: "0123456789abcdef0123456789abcdef01234567",
       detail: "full_patch",
     },
+    approval: "compact",
+    compact: ["Includes file patches"],
+    pendingText: ["Includes file patches"],
     result: {
       sha: "0123456789abcdef0123456789abcdef01234567",
       html_url: "https://github.com/example/service/commit/0123456789abcdef0123456789abcdef01234567",

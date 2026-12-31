@@ -197,6 +197,17 @@ function refHref(repo: z.infer<typeof repoInput>, mode: "tree" | "releases/tag",
   if (segments.some((part) => part === "" || part === "." || part === "..")) return undefined;
   return `${repositoryHref(repo)}/${mode}/${segments.map(encodeURIComponent).join("/")}`;
 }
+function FileReadScope({ args, compact }: { args: z.infer<typeof fileArgs>; compact?: boolean }): JSX.Element {
+  return (
+    <Stack gap={4}>
+      {compact ? <RepoSlug args={args} /> : <RepoTarget repo={args} />}
+      <Field name="Path" value={args.path || "Repository root"} />
+      <Field name="Ref" value={args.ref || "Default branch"} />
+      <Field name="Commit" value={args.sha} />
+    </Stack>
+  );
+}
+
 const commitDetail = { none: "Summary only", stats: "Includes change counts", full_patch: "Includes file patches" };
 
 export const repositoryRenderers: GitHubRenderer[] = [
@@ -256,15 +267,8 @@ export const repositoryRenderers: GitHubRenderer[] = [
     githubPresentation({
       schema: fileArgs,
       cardDecision: true,
-      compact: ({ args }) => <RepoSlug args={args} detail={args.path || "Repository root"} />,
-      request: ({ args }) => (
-        <Stack gap={4}>
-          <RepoTarget repo={args} />
-          <Field name="Path" value={args.path || "Repository root"} />
-          <Field name="Ref" value={args.ref || "Default branch"} />
-          <Field name="Commit" value={args.sha} />
-        </Stack>
-      ),
+      compact: ({ args }) => <FileReadScope args={args} compact />,
+      request: ({ args }) => <FileReadScope args={args} />,
       result: defineResultPreview(z.union([directory, fileContent]), ({ result }) => {
         if (Array.isArray(result))
           return (
@@ -302,7 +306,12 @@ export const repositoryRenderers: GitHubRenderer[] = [
     githubPresentation({
       schema: commitGet,
       cardDecision: true,
-      compact: ({ args }) => <RepoSlug args={args} detail={args.sha} />,
+      compact: ({ args }) => (
+        <Stack gap={4}>
+          <RepoSlug args={args} detail={args.sha} />
+          <Text size="sm">{commitDetail[args.detail ?? "stats"]}</Text>
+        </Stack>
+      ),
       request: ({ args }) => (
         <Stack gap={4}>
           <RepoTarget repo={args} />
