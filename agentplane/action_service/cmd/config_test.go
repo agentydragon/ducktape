@@ -175,7 +175,7 @@ func TestActionGroupsAreReadFromTheFileWithTheirKeysAsWritten(t *testing.T) {
 		t.Fatal("expected an empty group before discovery")
 	}
 	if binding := group.Executor.(catalog.MCPBinding); !strings.Contains(string(binding.Config.Legacy), `"X-Test-Header"`) {
-		t.Errorf("the MCP configuration is read as %s", binding.Config)
+		t.Errorf("the MCP configuration is read as %s", binding.Config.Legacy)
 	}
 }
 

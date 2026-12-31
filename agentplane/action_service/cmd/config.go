@@ -45,7 +45,7 @@ func loadConfig() (config, error) {
 		return config{}, errors.New("AGENTPLANE_ACTIONS_CONFIG_FILE is required")
 	}
 	var settings actionconfig.Settings
-	if err := protosettings.DecodeStrict(path, &settings); err != nil {
+	if err := protosettings.Decode(path, &settings, (&actionconfig.McpExecutorConfig{}).ProtoReflect().Descriptor().FullName()); err != nil {
 		return config{}, protosettings.Redact("Action Service", err)
 	}
 	// Violations name fields and rules, never values.

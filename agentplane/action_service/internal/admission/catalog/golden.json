@@ -1126,7 +1126,21 @@
    "views": null
   },
   {
-   "accepted_by_go": false,
+   "accepted_by_go": true,
+   "held": {
+    "test-group": {
+     "actions": {},
+     "available": true,
+     "description": "test group description",
+     "direct_tools": null,
+     "executor": {
+      "config": {},
+      "description": "test MCP executor",
+      "kind": "mcp"
+     },
+     "title": "test group"
+    }
+   },
    "input": {
     "test-group": {
      "description": "test group description",

@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 
 	"buf.build/go/protovalidate"
@@ -54,16 +55,8 @@ func Load(path string, message proto.Message) error {
 }
 
 // Decode reads path into message without checking its rules, for settings completed from another source first.
-func Decode(path string, message proto.Message) error {
-	return decode(path, message, true)
-}
-
-// DecodeStrict reads settings without validating their rules, rejecting unknown fields.
-func DecodeStrict(path string, message proto.Message) error {
-	return decode(path, message, false)
-}
-
-func decode(path string, message proto.Message, discardUnknown bool) error {
+// Unknown fields in a strict message or its descendants are errors rather than warnings.
+func Decode(path string, message proto.Message, strictMessages ...protoreflect.FullName) error {
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -72,15 +65,16 @@ func decode(path string, message proto.Message, discardUnknown bool) error {
 	if err := one(contents, &document); err != nil {
 		return err
 	}
-	if discardUnknown {
-		for _, unknown := range unknownFields(&document, message.ProtoReflect().Descriptor(), "") {
-			slog.Warn("ignoring unknown settings field", "path", path, "field", unknown)
+	for _, field := range unknownFields(&document, message.ProtoReflect().Descriptor(), "", strictMessages, false, true) {
+		if field.strict {
+			return fmt.Errorf("%w: unknown field %s", ErrInvalidSettings, field.path)
 		}
+		slog.Warn("ignoring unknown settings field", "path", path, "field", field.path)
 	}
 	if null := nullString(&document, message.ProtoReflect().Descriptor(), ""); null != "" {
 		return fmt.Errorf("%w: %s: null is not a string", ErrInvalidSettings, null)
 	}
-	options := protoyaml.UnmarshalOptions{Path: path, DiscardUnknown: discardUnknown}
+	options := protoyaml.UnmarshalOptions{Path: path, DiscardUnknown: true}
 	if err := options.Unmarshal(contents, message); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidSettings, err)
 	}
@@ -126,17 +120,18 @@ func one(contents []byte, document *yaml.Node) error {
 
 // unknownFields lists the dotted paths of mapping keys that name no field, matching keys as protoyaml does: by JSON
 // name, then by proto name. Well-known types keep their own YAML forms and are not descended into.
-func unknownFields(node *yaml.Node, descriptor protoreflect.MessageDescriptor, prefix string) []string {
+func unknownFields(node *yaml.Node, descriptor protoreflect.MessageDescriptor, prefix string, strictMessages []protoreflect.FullName, strict, warn bool) []unknownField {
 	if node.Kind == yaml.DocumentNode {
 		if len(node.Content) == 0 {
 			return nil
 		}
-		return unknownFields(node.Content[0], descriptor, prefix)
+		return unknownFields(node.Content[0], descriptor, prefix, strictMessages, strict, warn)
 	}
 	if node.Kind != yaml.MappingNode || descriptor.FullName().Parent() == "google.protobuf" {
 		return nil
 	}
-	var unknown []string
+	strict = strict || slices.Contains(strictMessages, descriptor.FullName())
+	var unknown []unknownField
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key, value := node.Content[i].Value, node.Content[i+1]
 		field := descriptor.Fields().ByJSONName(key)
@@ -146,17 +141,30 @@ func unknownFields(node *yaml.Node, descriptor protoreflect.MessageDescriptor, p
 		path := prefix + key
 		switch {
 		case field == nil:
-			unknown = append(unknown, path)
-		case field.Message() == nil || field.IsMap():
+			if warn || strict {
+				unknown = append(unknown, unknownField{path: path, strict: strict})
+			}
+		case field.IsMap():
+			if child := field.MapValue().Message(); child != nil && (strict || len(strictMessages) > 0) && value.Kind == yaml.MappingNode {
+				for j := 0; j+1 < len(value.Content); j += 2 {
+					unknown = append(unknown, unknownFields(value.Content[j+1], child, path+"."+value.Content[j].Value+".", strictMessages, strict, false)...)
+				}
+			}
+		case field.Message() == nil:
 		case field.IsList() && value.Kind == yaml.SequenceNode:
 			for index, item := range value.Content {
-				unknown = append(unknown, unknownFields(item, field.Message(), path+"."+strconv.Itoa(index)+".")...)
+				unknown = append(unknown, unknownFields(item, field.Message(), path+"."+strconv.Itoa(index)+".", strictMessages, strict, warn)...)
 			}
 		default:
-			unknown = append(unknown, unknownFields(value, field.Message(), path+".")...)
+			unknown = append(unknown, unknownFields(value, field.Message(), path+".", strictMessages, strict, warn)...)
 		}
 	}
 	return unknown
+}
+
+type unknownField struct {
+	path   string
+	strict bool
 }
 
 // nullString is the dotted path of the first string set to YAML null, or "". protoyaml would decode it as the text
