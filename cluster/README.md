@@ -35,7 +35,7 @@ Inventory: [nodes](docs/topology.md#nodes).
 Region is `topology.kubernetes.io/region`. Never schedule workloads needing persistent
 availability on roaming nodes; the laptops are tainted
 `node-role.kubernetes.io/roaming=true:NoSchedule`, and marked out of service while offline
-(<roaming_node_controller/README.md>), so DaemonSets need no roaming-specific rollout
+(<controllers/roaming_node_controller/README.md>), so DaemonSets need no roaming-specific rollout
 budget or Helm `disableWait`. A DaemonSet that tolerates every taint still counts an
 offline laptop.
 

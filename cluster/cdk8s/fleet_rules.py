@@ -291,7 +291,7 @@ def vpa_auto_mode_policies_set_controlled_values(objects: list[dict[str, Any]]) 
 def daemonsets_leave_offline_nodes(objects: list[dict[str, Any]]) -> list[str]:
     """No DaemonSet tolerates `node.kubernetes.io/out-of-service`: one that does keeps
     counting an offline roaming laptop and blocks its rollout
-    (`cluster/roaming_node_controller/README.md`)."""
+    (`cluster/controllers/roaming_node_controller/README.md`)."""
     return [
         f"DaemonSet/{obj['metadata']['name']} toleration {toleration} matches the out-of-service taint "
         "the roaming node controller sets on offline laptops; name the taint keys or effects it tolerates"
