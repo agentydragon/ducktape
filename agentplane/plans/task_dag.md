@@ -1784,6 +1784,8 @@ flowchart LR
     NOTIFICATION_INGRESS_BOUNDARY[Deferred: public-route security check]
     LLM_ROUTE_GRANT_REVIEW[Unscheduled: revisit the accounts' LLM route sets]
     OPERATOR_APPROVAL_SIGNING[Unscheduled: fewer things can approve an Action as the operator]
+    ACTION_REQUEST_CHAINS[Unscheduled: approve a chain or group of Actions together]
+    ACTION_SURFACES_DESIGN -. where group cards render .-> ACTION_REQUEST_CHAINS
     ANTHROPIC_ROUTES_VIA_LLM_INGRESS[Unscheduled: central sampler's Anthropic API routes through LLM ingress]
 ```
 
@@ -1825,6 +1827,18 @@ it pins no subject. The App keeps the operator's access and refresh tokens
 ([operator federation](../docs/operator_federation.md)). So Authentik, the App and the Action Service
 can each produce an operator Decision. One shape: the operator's client signs the exact request, for
 example with a passkey, and the executing side verifies the signature before acting.
+
+### `ACTION_REQUEST_CHAINS` — approve a chain or group of Actions together
+
+**Unscheduled, to consider; operator, 2026-12-31:** "consider adding something like ability for agents to submit a
+chain of sequential actions or a group that can be easily approved together". Today each request is approved and
+runs on its own, so a step that needs an earlier one costs one approval each and can run too early. Two cases from
+2026-12-31: `CreatePolicySet` then `GrantIdentityPolicyBinding` for it, where the binding was approved first, ran
+before the set existed and failed `INVALID_ARGUMENT`; and `SuspendEnvironment` then `ResumeEnvironment`, where resume
+must wait until the Environment is suspended. Shapes: a chain, whose steps run in order, each only after the one
+before succeeded, with the rest cancelled on a failure; and a group of independent requests decided with one tap.
+Settle whether one approval covers every step's exact arguments, whether a later step may name an earlier one's
+result (such as a created UID), and how a chain waits for an asynchronous state like Suspended.
 
 ### `SESSION_GRANT_REQUESTS` — an agent asks for read and control of named Sessions
 
