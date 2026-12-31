@@ -27,8 +27,9 @@ names for creation and discovery and sends the observed record UID for mutations
   deleted, including when the object is deleted. A record deleted by another caller is reported the same way and not
   recreated (the key's Identity is gone); delete and re-apply the object to create a new one. Nothing protects a
   record from another caller's `DeleteIdentity`.
-- `forProvider.description` is immutable: PolicyService has no update, and a new description would need a new record
-  with a new UID. The provider refuses a change with a `Synced=False` condition and changes nothing.
+- Set `forProvider.operatorLogin: {issuer, subject}` to declare an Identity with that exact OIDC login.
+  The provider passes it to Create and compares it on Observe. The login and description are immutable:
+  a change sets `Synced=False` and leaves the record untouched.
 - Delete (the default policy) is `DeleteIdentity` with the recorded UID, so only that incarnation goes. PolicyService
   refuses with `FAILED_PRECONDITION` while claims, or PolicyBindings and WorkloadCredentials not owned by the
   Identity, name it; the object stays held by its finalizer and Crossplane retries with backoff.

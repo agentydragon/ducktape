@@ -7,6 +7,7 @@ go_library(
     visibility = ["//cluster/providers/agentplane:__subpackages__"],
     deps = [
         "//agentplane/policy/api:policy_service_go_proto",
+        "//agentplane/policy/api:policy_types_go_proto",
         "//cluster/providers/agentplane/apis/v1alpha1",
         "@agentplane_provider_controller_runtime//:controller-runtime",
         "@agentplane_provider_crossplane_apis//core/v2:core",
@@ -16,6 +17,7 @@ go_library(
         "@agentplane_provider_grpc//:grpc",
         "@agentplane_provider_grpc//codes",
         "@agentplane_provider_grpc//status",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 
@@ -41,5 +43,6 @@ go_test(
         "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@agentplane_provider_k8s_apimachinery//pkg/runtime",
         "@agentplane_provider_k8s_apimachinery//pkg/types",
+        "@org_golang_google_protobuf//proto",
     ],
 )

@@ -15,6 +15,16 @@ type IdentityParameters struct {
 	// refuses the change, since a new description would need a new record with a new UID.
 	// +kubebuilder:validation:MinLength=1
 	Description string `json:"description"`
+	// OperatorLogin links this Identity to an exact OIDC issuer and subject. It cannot change after creation.
+	OperatorLogin *OperatorLogin `json:"operatorLogin,omitempty"`
+}
+
+// OperatorLogin is the exact OIDC login paired with this Identity.
+type OperatorLogin struct {
+	// +kubebuilder:validation:MinLength=1
+	Issuer string `json:"issuer"`
+	// +kubebuilder:validation:MinLength=1
+	Subject string `json:"subject"`
 }
 
 // IdentityObservation records which record this object created. The UID is what tells it from another
