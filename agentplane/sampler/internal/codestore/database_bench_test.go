@@ -107,7 +107,7 @@ func BenchmarkCodeModeOutputCommit(b *testing.B) {
 			events := make([]*codemodepb.CellEvent, batchSize)
 			for i := range events {
 				events[i] = &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{
-					Data: make([]byte, 1024), Kind: codemodepb.Output_KIND_TEXT,
+					Content: &codemodepb.Output_Data{Data: make([]byte, 1024)}, Kind: codemodepb.Output_KIND_TEXT,
 				}}}
 			}
 			b.SetBytes(int64(batchSize) * 1024)

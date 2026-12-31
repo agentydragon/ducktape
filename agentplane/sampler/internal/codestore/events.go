@@ -15,6 +15,12 @@ import (
 // ErrOutputBackpressure means the whole batch must wait for the Sampler to read output.
 var ErrOutputBackpressure = errors.New("Code Mode unread output is full")
 
+// UnreadOutputBytes is the payload size charged to the cell's unread budget.
+// Text keeps its original raw byte accounting; media is charged by its serialized size.
+func UnreadOutputBytes(output *codemodepb.Output) uint64 {
+	return uint64(len(output.GetData()) + proto.Size(output.GetMedia()))
+}
+
 // Append publishes an ordered batch. A refused batch leaves no events or
 // cursor changes. Its caller retries backpressure only after a wakeup or rescan.
 func (s *Store) Append(ctx context.Context, cell *Cell, events []*codemodepb.CellEvent, maxEventBytes uint64) ([]int64, error) {
@@ -28,7 +34,7 @@ func (s *Store) Append(ctx context.Context, cell *Cell, events []*codemodepb.Cel
 		switch payload := event.GetPayload().(type) {
 		case *codemodepb.CellEvent_Output:
 			kind = "output"
-			outputBytes += uint64(len(payload.Output.GetData()))
+			outputBytes += UnreadOutputBytes(payload.Output)
 		case *codemodepb.CellEvent_YieldSignal:
 			kind = "yield"
 		case *codemodepb.CellEvent_Call:

@@ -11,7 +11,13 @@ import (
 
 func fixtureDurableOutput(kind codemodepb.Output_Kind, data string) *codemodepb.CellEvent {
 	return &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{
-		Kind: kind, Data: []byte(data),
+		Kind: kind, Content: &codemodepb.Output_Data{Data: []byte(data)},
+	}}}
+}
+
+func fixtureDurableMedia(kind codemodepb.Output_Kind, media *codemodepb.Media) *codemodepb.CellEvent {
+	return &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{
+		Kind: kind, Content: &codemodepb.Output_Media{Media: media},
 	}}}
 }
 
@@ -41,12 +47,13 @@ func TestDurableOutputReportsInterruptionOnlyWhenItsEventIsRead(t *testing.T) {
 
 func TestDurableOutputNormalizesMediaAndCanAdvancePastInvalidMedia(t *testing.T) {
 	got, err := RenderDurableCellOutput([]*codemodepb.CellEvent{
-		fixtureDurableOutput(codemodepb.Output_KIND_IMAGE,
-			`{"url":"data:image/png;base64,AQID","detail":"original"}`),
-		fixtureDurableOutput(codemodepb.Output_KIND_AUDIO, `{"url":"data:audio/wav;base64,BAUG"}`),
-		fixtureDurableOutput(codemodepb.Output_KIND_GENERATED_IMAGE,
-			`{"url":"data:image/png;base64,AQID","output_hint":"fixture hint"}`),
-		fixtureDurableOutput(codemodepb.Output_KIND_IMAGE, `{"url":"data:image/png;base64,!"}`),
+		fixtureDurableMedia(codemodepb.Output_KIND_IMAGE,
+			&codemodepb.Media{DataUrl: "data:image/png;base64,AQID", Detail: codemodepb.Media_DETAIL_ORIGINAL}),
+		fixtureDurableMedia(codemodepb.Output_KIND_AUDIO,
+			&codemodepb.Media{DataUrl: "data:audio/wav;base64,BAUG"}),
+		fixtureDurableMedia(codemodepb.Output_KIND_GENERATED_IMAGE,
+			&codemodepb.Media{DataUrl: "data:image/png;base64,AQID", OutputHint: "fixture hint"}),
+		fixtureDurableMedia(codemodepb.Output_KIND_IMAGE, &codemodepb.Media{DataUrl: "data:image/png;base64,!"}),
 		fixtureDurableOutput(codemodepb.Output_Kind(999), "fixture unknown kind"),
 		fixtureDurableOutput(codemodepb.Output_KIND_TEXT, "fixture later text"),
 	}, "fixture-cell", 1024, 0)

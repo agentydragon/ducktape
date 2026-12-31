@@ -5,7 +5,7 @@ use std::sync::mpsc::Receiver;
 
 use serde::Deserialize;
 use tokio::sync::{mpsc, oneshot};
-use transport::{Callback, OutputKind};
+use transport::{Callback, Media, MediaDetail, Output, OutputContent, OutputKind};
 
 const BOOTSTRAP: &str = include_str!("bootstrap.js");
 
@@ -20,9 +20,15 @@ enum Operation {
     Notify {
         text: String,
     },
-    Output {
-        kind: i32,
+    Text {
         data: String,
+    },
+    Media {
+        kind: i32,
+        data_url: String,
+        detail: i32,
+        #[serde(default)]
+        output_hint: String,
     },
     Yield,
     Load {
@@ -55,10 +61,23 @@ impl From<Operation> for Request {
                 arguments_json: arguments_json.into_bytes(),
             },
             Operation::Notify { text } => Callback::Notify(text),
-            Operation::Output { kind, data } => Callback::Output {
+            Operation::Text { data } => Callback::Output(Output {
+                kind: OutputKind::Text as i32,
+                content: Some(OutputContent::Data(data.into_bytes())),
+            }),
+            Operation::Media {
                 kind,
-                data: data.into_bytes(),
-            },
+                data_url,
+                detail,
+                output_hint,
+            } => Callback::Output(Output {
+                kind,
+                content: Some(OutputContent::Media(Media {
+                    data_url,
+                    detail,
+                    output_hint,
+                })),
+            }),
             Operation::Yield => Callback::Yield,
             Operation::Load { key } => Callback::Load(key),
             Operation::Store { key, value_json } => Callback::Store {
@@ -119,7 +138,8 @@ fn dispatch(
     };
     let required = matches!(
         op,
-        Operation::Output { .. }
+        Operation::Text { .. }
+            | Operation::Media { .. }
             | Operation::Yield
             | Operation::Notify { .. }
             | Operation::Store { .. }
@@ -342,10 +362,16 @@ pub fn run(
         .ok_or_else(|| anyhow::anyhow!("cannot allocate tool catalog"))?;
     // The bootstrap uses the Protobuf enum values without declaring a second enum.
     let output_kinds = serde_json::json!({
-        "text": OutputKind::Text as i32,
         "image": OutputKind::Image as i32,
         "audio": OutputKind::Audio as i32,
         "generatedImage": OutputKind::GeneratedImage as i32,
+        "details": {
+            "": MediaDetail::Unspecified as i32,
+            "auto": MediaDetail::Auto as i32,
+            "low": MediaDetail::Low as i32,
+            "high": MediaDetail::High as i32,
+            "original": MediaDetail::Original as i32,
+        },
     });
     let output_kinds = v8::String::new(scope, &output_kinds.to_string())
         .ok_or_else(|| anyhow::anyhow!("cannot allocate Code Mode output kinds"))?;

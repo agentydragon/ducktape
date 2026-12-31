@@ -31,7 +31,7 @@ mod tests {
     fn async_module_uses_the_worker_callbacks() {
         use std::sync::mpsc;
         use tokio::sync::{mpsc as async_mpsc, oneshot};
-        use transport::{Callback, OutputKind};
+        use transport::{Callback, OutputContent, OutputKind};
 
         let (results, inbound) = mpsc::channel();
         let (outbound, mut requests) = async_mpsc::unbounded_channel();
@@ -87,9 +87,12 @@ mod tests {
                     assert_eq!(name, "fixture_echo");
                     Some(arguments_json)
                 }
-                ("output", Callback::Output { kind, data }) => {
-                    assert_eq!(kind, OutputKind::Text as i32);
-                    assert_eq!(data, b"fixture");
+                ("output", Callback::Output(output)) => {
+                    assert_eq!(output.kind, OutputKind::Text as i32);
+                    assert_eq!(
+                        output.content,
+                        Some(OutputContent::Data(b"fixture".to_vec()))
+                    );
                     None
                 }
                 _ => panic!("wrong {expected} callback"),
@@ -108,7 +111,7 @@ mod tests {
     fn media_helpers_throw_before_dispatch_and_normalize_inline_media() {
         use std::sync::mpsc;
         use tokio::sync::{mpsc as async_mpsc, oneshot};
-        use transport::{Callback, OutputKind};
+        use transport::{Callback, Media, MediaDetail, OutputContent, OutputKind};
 
         let (answers, inbound) = mpsc::channel();
         let (outbound, mut requests) = async_mpsc::unbounded_channel();
@@ -144,31 +147,41 @@ mod tests {
             )
         });
         handle.blocking_recv().unwrap();
-        for (expected_kind, expected_data) in [
+        for (expected_kind, data_url, detail, output_hint) in [
             (
                 OutputKind::Image,
-                serde_json::json!({"url":"data:image/png;base64,AQID","detail":"original"}),
+                "data:image/png;base64,AQID",
+                MediaDetail::Original,
+                "",
             ),
             (
                 OutputKind::Audio,
-                serde_json::json!({"url":"data:audio/wav;base64,BAUG"}),
+                "data:audio/wav;base64,BAUG",
+                MediaDetail::Unspecified,
+                "",
             ),
             (
                 OutputKind::GeneratedImage,
-                serde_json::json!({"url":"data:image/png;base64,AQID","output_hint":"fixture hint"}),
+                "data:image/png;base64,AQID",
+                MediaDetail::Unspecified,
+                "fixture hint",
             ),
         ] {
             let Some(super::FromIsolate::Request {
                 id,
-                request: super::Request::Callback(Callback::Output { kind, data }),
+                request: super::Request::Callback(Callback::Output(output)),
             }) = requests.blocking_recv()
             else {
                 panic!("missing {expected_kind:?} output");
             };
-            assert_eq!(kind, expected_kind as i32);
+            assert_eq!(output.kind, expected_kind as i32);
             assert_eq!(
-                serde_json::from_slice::<serde_json::Value>(&data).unwrap(),
-                expected_data
+                output.content,
+                Some(OutputContent::Media(Media {
+                    data_url: data_url.to_owned(),
+                    detail: detail as i32,
+                    output_hint: output_hint.to_owned(),
+                }))
             );
             answers
                 .send(super::ToIsolate::Result {

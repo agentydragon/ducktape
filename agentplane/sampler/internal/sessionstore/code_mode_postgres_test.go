@@ -56,15 +56,18 @@ func TestCodeModeCursorCommitsWithTheToolAnswer(t *testing.T) {
 	if err := store.ScheduleCodeModeCell(ctx, owner, id, codeModeFixtureStart(), []byte("[]")); err != nil {
 		t.Fatal(err)
 	}
-	output := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{Data: []byte("hi")}}}
+	media := &codemodepb.Media{DataUrl: "data:image/png;base64,AQID", Detail: codemodepb.Media_DETAIL_LOW}
+	output := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{
+		Kind: codemodepb.Output_KIND_IMAGE, Content: &codemodepb.Output_Media{Media: media},
+	}}}
 	payload, err := proto.Marshal(output)
 	if err != nil {
 		t.Fatal(err)
 	}
 	postgres.Exec(t, store.DB(), `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
 		VALUES ($1,$2,1,'output',$3)`, session.ID, id, payload)
-	postgres.Exec(t, store.DB(), `UPDATE code_mode_cell SET unread_output_bytes=2,last_event_seq=1
-		WHERE session_id=$1 AND cell_id=$2`, session.ID, id)
+	postgres.Exec(t, store.DB(), `UPDATE code_mode_cell SET unread_output_bytes=$3,last_event_seq=1
+		WHERE session_id=$1 AND cell_id=$2`, session.ID, id, proto.Size(media))
 	result := ToolResult{
 		Output:         []protocol.ContentPart{{Type: "input_text", Text: "hi"}},
 		CodeModeCursor: &CodeModeCursor{CellID: id, ThroughSeq: 2, MaxEvents: 2},

@@ -227,7 +227,7 @@ func (r *workerRPC) Output(ctx context.Context, request *codemodepb.OutputReques
 	defer end()
 	output := request.GetOutput()
 	event := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: output}}
-	if uint64(proto.Size(event)) > r.host.limits.GetMaxEventBytes() || uint64(len(output.GetData())) > r.host.cell.Start.GetLimits().GetUnreadOutputBytes() {
+	if uint64(proto.Size(event)) > r.host.limits.GetMaxEventBytes() || codestore.UnreadOutputBytes(output) > r.host.cell.Start.GetLimits().GetUnreadOutputBytes() {
 		return nil, status.Error(codes.ResourceExhausted, "output exceeds the event or unread output limit")
 	}
 	for {

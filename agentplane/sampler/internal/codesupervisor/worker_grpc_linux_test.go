@@ -151,7 +151,7 @@ func TestWorkerOutputCreditWaitsForCommit(t *testing.T) {
 	}
 	acked := make(chan error, 1)
 	go func() {
-		_, err := client.Output(ctx, &codemodepb.OutputRequest{Output: &codemodepb.Output{Kind: codemodepb.Output_KIND_TEXT, Data: []byte("fixture")}})
+		_, err := client.Output(ctx, &codemodepb.OutputRequest{Output: &codemodepb.Output{Kind: codemodepb.Output_KIND_TEXT, Content: &codemodepb.Output_Data{Data: []byte("fixture")}}})
 		acked <- err
 	}()
 	select {
