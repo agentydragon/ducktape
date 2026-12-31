@@ -28,6 +28,10 @@ message CellLimits {
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];
+  // Checked in the transaction that commits each store.
+  uint64 store_value_bytes = 5 [(buf.validate.field).uint64.gt = 0];
+  uint64 store_session_keys = 6 [(buf.validate.field).uint64.gt = 0];
+  uint64 store_session_bytes = 7 [(buf.validate.field).uint64.gt = 0];
 }
 
 // One code_mode_cell_event row, written by the supervisor holding the cell's

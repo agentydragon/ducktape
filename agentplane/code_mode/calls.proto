@@ -4,25 +4,13 @@ syntax = "proto3";
 package agentplane.code_mode;
 
 // A call is a CellEvent row; its seq identifies it. The Sampler derives Session
-// and caller Identity from the cell row, never from JS.
-// Load and Store are calls only if writes commit per call (plan decision 4, option B).
+// and caller Identity from the cell row, never from JS. store and load are not
+// calls: the supervisor reads and writes saved values itself.
 message Call {
   oneof request {
-    Load load = 1;
-    Store store = 2;
-    InvokeTool invoke_tool = 3;
-    Notify notify = 4;
+    InvokeTool invoke_tool = 1;
+    Notify notify = 2;
   }
-}
-
-message Load {
-  string key = 1;
-}
-
-message Store {
-  string key = 1;
-  // UTF-8 JSON, opaque to the Sampler. Load must return these exact bytes.
-  bytes value = 2;
 }
 
 message InvokeTool {
@@ -40,13 +28,10 @@ message Notify {
 message CallResult {
   oneof result {
     bytes tool_result_json = 1; // InvokeTool.
-    MissingKey missing_key = 2;
-    Committed committed = 3; // Store or Notify.
-    string error = 4;
-    string outcome_unknown = 5;
-    bytes stored_value = 6; // Load. Empty bytes are distinct from MissingKey.
+    Committed committed = 2; // Notify.
+    string error = 3;
+    string outcome_unknown = 4;
   }
 }
 
-message MissingKey {}
 message Committed {}
