@@ -21,8 +21,6 @@ Require deterministic coverage of exact readback or explicit rejection at the ty
 
 Reuse coverage for [signed bytes, redelivery and expiry](../github_observer/internal/sources/github/publication/fanout/github_ingest_integration_test.go) and [check names through polling and late snapshots](../github_observer/internal/sources/github/publication/fanout/github_commit_integration_test.go).
 
-The [Observer schema](../github_observer/migrations/00073_baseline.sql) uses SQL NULL in `github_delivery.fact_proto` for receipts without a fact. Preserve receipt deduplication and skip these receipts when matching.
-
 ## Browser login
 
 Revisit a child table keyed by session ID and state only if login attempts need independent expiry or consumption. Preserve concurrent [pending attempts](../app/internal/auth/session/store.go) and one-time completion.

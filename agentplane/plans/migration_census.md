@@ -92,8 +92,3 @@ Investigate nonterminal work before removing a reader. A successful execution ca
 [stored result](../action_service/internal/store/requests.go) remains JSON. Preserve the original
 arguments and results for idempotency and audit. Check consumers of historical JSON separately from
 readers of binary Session records.
-
-## Other retained data
-
-- GitHub Observer: trace `github_legacy_projection` in triggers and branch and fanout
-  queries. Current webhook inputs can still require the function.

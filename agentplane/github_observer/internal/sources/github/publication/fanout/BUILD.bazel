@@ -70,6 +70,7 @@ go_test(
     tags = ["requires_docker"],
     x_defs = {"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout.goldenRlocation": "$(rlocationpath //agentplane/github_observer/internal/subscriptionstore:golden.json)"},
     deps = [
+        "//agentplane/github_observer:storage_go_proto",
         "//agentplane/github_observer/internal/mailbox/testing",
         "//agentplane/github_observer/internal/sourceadapter",
         "//agentplane/github_observer/internal/sources",

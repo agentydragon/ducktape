@@ -38,7 +38,8 @@ row. Each `subscription` row is a Dispatcher watch under the Dispatcher's subscr
 keeps its Session, creation key, version and cancellation; this service keeps the owner Identity, source
 binding and schedule. Following a watch takes a per-watch advisory lock.
 Subscription `creation_proto` remains a binary protobuf snapshot. GitHub matches compact receipt facts.
-Matching skips older receipts whose fact is JSON null. Their normal retention policy still applies.
+Receipts without a fact have SQL NULL in `github_delivery.fact_proto`. They still deduplicate
+redeliveries and expire under normal retention, but matching skips them.
 
 One PostgreSQL LISTEN connection per replica distributes committed invalidations, never payloads.
 Workers drain durable state at startup and after reconnect. Source claims, generations and

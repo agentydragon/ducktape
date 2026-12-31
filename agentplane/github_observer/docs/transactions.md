@@ -162,6 +162,6 @@ not events that GitHub itself sends out of order.
 With zero body retention the transaction stores no request body. Body cleanup nulls only expired bodies.
 It takes row locks with `SKIP LOCKED` outside the GitHub advisory lock. A concurrent deletion
 serializes on the receipt row. A later batch revisits skipped rows through the partial body index.
-Migration 00033 marks legacy receipts without a compact fact as JSON null, which is not matchable.
+Matching skips receipts where `fact_proto IS NULL`.
 Body cleanup leaves the receipt's position, digest, links and delivery checkpoint intact. Receipt
 cleanup at fact retention skips pending work and later removes the whole receipt and its links.

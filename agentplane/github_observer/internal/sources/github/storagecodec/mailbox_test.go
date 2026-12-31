@@ -107,15 +107,18 @@ func TestCommentObservationUsesLowerCamelJSONFields(t *testing.T) {
 	}
 }
 
-func TestReplayOnlyWhenTypedDecodeFails(t *testing.T) {
+func TestReadReplayOnlyComment(t *testing.T) {
 	const comment = `{"body":"a\ud800b"}`
-	wire, err := MigrateObservation("issue_comment", []byte(comment))
-	var obs storagepb.Observation
+	wire, err := EncodeObservation(&storagepb.Observation{Replay: []byte(comment)})
 	if err != nil {
-		t.Errorf("migrate comment: %v", err)
-	} else if err := proto.Unmarshal(wire, &obs); err != nil || obs.Value != nil || string(obs.Replay) != comment {
-		t.Errorf("expected replay-only comment, got %v, %v", &obs, err)
+		t.Fatal(err)
 	}
+	if got, err := ReadObservation(wire); err != nil || string(got) != comment {
+		t.Errorf("read replay-only comment = %s, %v; want %s", got, err, comment)
+	}
+}
+
+func TestReplayOnlyWhenTypedDecodeFails(t *testing.T) {
 	for _, payload := range []string{
 		`{"check_run":{"id":1,"pull_requests":{}}}`,
 		`{"pull_request":{"number":1.5}}`,
