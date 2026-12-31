@@ -58,7 +58,7 @@ class LiveRead:
     # The executor's process and the native session that runs it.
     process_id: str
     native_session_id: str
-    # History cursor of the start cell's result; every later executor record belongs to the read or its recovery.
+    # History cursor of the start cell's answer; every later executor record belongs to the read or its recovery.
     cursor: int
     # Touching this file lets the process print `finished` and exit.
     release: Path
@@ -90,18 +90,10 @@ def _whole_executor_record(entry: event_log_pb2.EventEntry, direction: str) -> b
     )
 
 
-def _cell_result(entry: event_log_pb2.EventEntry) -> dict[str, object] | None:
-    """The payload of a whole code-mode cell result record."""
-    boundary = entry.event.boundary_record
-    if not (
-        entry.event.HasField("boundary_record")
-        and boundary.boundary == "cell"
-        and boundary.direction == "result"
-        and boundary.fragment_count == 1
-    ):
-        return None
-    result: dict[str, object] = json.loads(boundary.payload)
-    return result
+def _answered(entry: event_log_pb2.EventEntry, call_id: str) -> bool:
+    """Whether the entry answers the model's code-mode call `call_id`: its cell completed or yielded."""
+    completed = entry.event.item_completed
+    return entry.event.HasField("item_completed") and completed.item_id == call_id and completed.HasField("tool")
 
 
 @asynccontextmanager
@@ -142,10 +134,9 @@ async def _failed_resume(stack: GatewayStack, session_id: str, *, after: int, re
     resumes: set[str] = set()
     async with _follow(stack, session_id, after=after) as entries:
         async for entry in entries:
-            if (cell := _cell_result(entry)) is not None:
-                assert cell.get("call_id") != read_call_id, (
-                    "the model-facing read returned before a resume through the Runtime proxy failed"
-                )
+            assert not _answered(entry, read_call_id), (
+                "the model-facing read returned before a resume through the Runtime proxy failed"
+            )
             if (dispatched := _executor_request(entry)) is not None:
                 correlation, request = dispatched
                 if request.WhichOneof("operation") == "open_session" and request.open_session.HasField(
@@ -224,10 +215,10 @@ async def _start_live_read(
     process_ids: list[str] = []
     native_session_id = None
     initializes: set[str] = set()
-    # The start cell's executor records all precede its result.
+    # The start cell's executor records all precede its answer.
     async with _follow(stack, session_id, after=0) as entries:
         async for entry in entries:
-            if (cell := _cell_result(entry)) is not None and cell.get("call_id") == "start-process":
+            if _answered(entry, "start-process"):
                 cursor = entry.cursor
                 break
             if (dispatched := _executor_request(entry)) is not None:
@@ -349,7 +340,7 @@ async def test_outage_past_resume_budget_reports_unknown_outcome(
             # The read settles while the proxy is still down.
             settled.append(await _settled_cell(stack, await stack.endpoint.next_after_cold_tool(), "read"))
             async with _follow(stack, live.session_id, after=failed) as entries:
-                settled_read = await anext(entry async for entry in entries if _cell_result(entry) is not None)
+                settled_read = await anext(entry async for entry in entries if _answered(entry, "read"))
             await _assert_history_active_through(stack, live.session_id, settled_read.cursor)
 
         await proxy.restart(while_stopped=while_stopped)
