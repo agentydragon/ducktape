@@ -20,6 +20,68 @@ Capture the completion records before a retirement removes them. A missing or un
 job blocks retirement on a populated database. Use the [squash procedure](../postgres/background/README.md#squashes)
 to check the upgrade and rollback images before changing the migration registrations.
 
+## Sampler Chat Completions compaction marker
+
+Before stopping writes of `sampler_compaction_summary`, verify that all serving and
+rollback Sampler images recognize restored handoffs by typed origin. After the last
+marker writer is gone, check `central_sampler` before removing the read fallback.
+Restart the census if a marker writer returns.
+
+In psql, start one read-only snapshot and set the first cursor:
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '10s';
+```
+
+```psql
+\set after_id ''
+```
+
+Run this page query. Set `after_id` to the returned `next_after_id` and repeat in the
+same transaction until `context_rows` is zero. Add the two counts across the pages,
+then end the transaction with `ROLLBACK`.
+
+```sql
+WITH page AS MATERIALIZED (
+    SELECT id, api, content_id
+    FROM public.sampler_context
+    WHERE id > :'after_id'
+    ORDER BY id
+    LIMIT 1000
+), refs AS MATERIALIZED (
+    SELECT page.id, page.api, entry.kind, entry.payload,
+           CASE WHEN page.api = 'chat_completions' AND entry.kind = 'sampler_context_record'
+                THEN convert_from(entry.payload, 'UTF8')::jsonb
+           END AS wrapper
+    FROM page
+    JOIN public.sampler_content AS entry ON entry.id = page.content_id
+)
+SELECT count(*) AS context_rows, max(refs.id) AS next_after_id,
+       count(*) FILTER (
+           WHERE refs.api = 'chat_completions'
+             AND (refs.wrapper #>> '{origin,kind}') IS DISTINCT FROM 'compaction'
+             AND position(
+                 convert_to('"sampler_compaction_summary":true', 'UTF8')
+                 IN CASE WHEN refs.kind = 'chat_completions_message' THEN refs.payload
+                         WHEN native.kind = 'chat_completions_message' THEN native.payload
+                    END
+             ) > 0
+       ) AS marker_candidates,
+       count(*) FILTER (WHERE refs.wrapper IS NOT NULL
+                        AND native.kind IS DISTINCT FROM 'chat_completions_message') AS unresolved_wrappers
+FROM refs
+LEFT JOIN public.sampler_content AS native ON native.id = refs.wrapper ->> 'native_id';
+```
+
+Both totals must be zero to clear the gate without further investigation. A direct
+message has no typed origin; a wrapped message relies on the marker only if its
+origin does not already identify it as compaction. The byte search is conservative:
+it can also find nested fields in canonical JSON or records no longer reachable
+from a retained context. Investigate nonzero counts before deciding whether the
+read fallback is still needed. An unresolved wrapper or an interrupted snapshot
+leaves the result unknown.
+
 ## Environments and Dispatcher (session_dispatcher)
 
 Check schema versions first. Expect [typed records](../controlplane/environments/README.md#typed-environment-fields)
