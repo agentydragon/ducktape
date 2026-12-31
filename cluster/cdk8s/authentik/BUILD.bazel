@@ -46,6 +46,7 @@ py_library(
     data = ["//tf/gitops/sso-providers:inline_source"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
+        "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:opentofu",
         "@pypi//cdk8s",

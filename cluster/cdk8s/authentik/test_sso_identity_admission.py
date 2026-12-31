@@ -13,7 +13,7 @@ from more_itertools import one
 from python.runfiles import Runfiles
 
 from agentplane.testing.kubernetes_apiserver import dry_run_admitted, kubernetes_apiserver, wait_until_refused
-from cluster.cdk8s.authentik.sso_providers import add_identity_admission
+from cluster.cdk8s.authentik.sso_providers import add_identity_access, add_identity_admission
 
 NAMESPACE = "test-sso-identities"
 NAME = "test-declared-identity"
@@ -21,7 +21,9 @@ GROUP = "agentplane.m.allegedly.works"
 VERSION = "v1alpha1"
 RESOURCE = "identities"
 EXTERNAL_NAME = "crossplane.io/external-name"
-WORKSPACE_USERNAME = "system:serviceaccount:test-sso-system:test-workspace"
+WORKSPACE_NAMESPACE = "test-sso-system"
+WORKSPACE_NAME = "test-workspace"
+WORKSPACE_USERNAME = f"system:serviceaccount:{WORKSPACE_NAMESPACE}:{WORKSPACE_NAME}"
 
 
 def identity(name: str, external_name: str | None = None) -> dict[str, Any]:
@@ -34,6 +36,25 @@ def identity(name: str, external_name: str | None = None) -> dict[str, Any]:
         "metadata": metadata,
         "spec": {"forProvider": {"description": "test identity"}},
     }
+
+
+def test_sso_workspace_identity_rbac() -> None:
+    chart = Chart(App(), "test-sso-identity-rbac")
+    add_identity_access(
+        chart, namespace=NAMESPACE, name=NAME, workspace_namespace=WORKSPACE_NAMESPACE, workspace_name=WORKSPACE_NAME
+    )
+    documents = chart.to_json()
+    role = one(resource for resource in documents if resource["kind"] == "Role")
+    binding = one(resource for resource in documents if resource["kind"] == "RoleBinding")
+    assert role["metadata"]["namespace"] == binding["metadata"]["namespace"] == NAMESPACE
+    assert role["rules"] == [
+        {"apiGroups": [GROUP], "resources": [RESOURCE], "verbs": ["create"]},
+        {"apiGroups": [GROUP], "resources": [RESOURCE], "resourceNames": [NAME], "verbs": ["get", "patch", "delete"]},
+    ]
+    assert binding["roleRef"]["name"] == role["metadata"]["name"]
+    assert binding["subjects"] == [
+        {"apiGroup": "", "kind": "ServiceAccount", "name": WORKSPACE_NAME, "namespace": WORKSPACE_NAMESPACE}
+    ]
 
 
 async def test_sso_workspace_identity_admission() -> None:

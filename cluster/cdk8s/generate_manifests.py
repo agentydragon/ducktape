@@ -243,7 +243,7 @@ def generate_manifests(root: Path) -> None:
     write_generated_readme(root)
     mesh = nebula_mesh.load(Runfiles.CreateOrRaise().root() / "ducktape/nebula-mesh.json")
     agentplane_staging_resource_chart = agentplane_generation.write_environment_manifests(
-        root, staging.LAYOUT, staging.chart
+        root, staging.LAYOUT, staging.chart, sso_providers.staging_identity_access_chart
     )
     agentplane_staging_health_checks = agentplane_generation.environment_health_checks(
         agentplane_staging_resource_chart, staging.ENV.namespace
