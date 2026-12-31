@@ -73,7 +73,11 @@ func New(
 // Create validates and creates a running Environment, applying the process defaults and recording an
 // immutable creator/request intent so an identical retry by the same creator is idempotent.
 func (a *Access) Create(ctx context.Context, creator recordstore.CreateActor, request *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
-	if err := auth.ValidateServiceCallers([]string{creator.ServiceSPIFFEID}); err != nil {
+	if creator.ServiceSPIFFEID == "" {
+		if !canonicaluuid.Valid(creator.IdentityUID) || creator.IdentityUID != request.GetActingIdentityUid() {
+			return nil, status.Error(codes.PermissionDenied, "direct Identity creation requires the caller's own Identity UID")
+		}
+	} else if err := auth.ValidateServiceCallers([]string{creator.ServiceSPIFFEID}); err != nil {
 		return nil, err
 	}
 	if err := validateCreate(request, a.minimumIdleSuspend); err != nil {
@@ -336,6 +340,12 @@ func (a *Access) deleteUnclaimed(ctx context.Context, resource *environmentapi.E
 // Delete begins teardown of the exact current Environment. Running Environments are refused; repeated
 // requests against an Environment already deleting are idempotent.
 func (a *Access) Delete(ctx context.Context, name, uid string) error {
+	return a.DeleteWithAuthorization(ctx, name, uid, nil)
+}
+
+// DeleteWithAuthorization checks authority after reading the revision that the deletion will
+// compare, and again if that revision changes. A rebind cannot carry an earlier grant across it.
+func (a *Access) DeleteWithAuthorization(ctx context.Context, name, uid string, authorize func() error) error {
 	if uid == "" {
 		return &InvalidEnvironmentError{Reason: "Environment UID is required"}
 	}
@@ -343,6 +353,11 @@ func (a *Access) Delete(ctx context.Context, name, uid string) error {
 		resource, err := a.incarnation(ctx, name, uid)
 		if err != nil {
 			return err
+		}
+		if authorize != nil {
+			if err := authorize(); err != nil {
+				return err
+			}
 		}
 		return a.beginTeardown(ctx, resource, name, uid)
 	})

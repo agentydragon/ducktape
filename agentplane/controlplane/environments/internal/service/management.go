@@ -40,9 +40,17 @@ func (s *Service) managementAccess() (*management.Access, error) {
 }
 
 func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
-	caller, err := s.managementCaller(ctx)
+	caller, identity, err := s.environmentMutationCaller(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if identity != nil {
+		if err := s.lifecycle.CheckCreateGrant(ctx, request.GetActingIdentityUid(), identity); err != nil {
+			return nil, err
+		}
+		if err := checkGrantedCreateSpec(request); err != nil {
+			return nil, err
+		}
 	}
 	access, err := s.managementAccess()
 	if err != nil {
@@ -50,6 +58,9 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 	}
 	created, err := access.Create(ctx, caller, request)
 	if err != nil {
+		if identity != nil {
+			err = grantedCreateError(err)
+		}
 		return nil, managementError(ctx, err)
 	}
 	if created.GetNamespace() != s.namespace || created.GetName() != request.GetName() || created.GetUid() == "" {
@@ -115,15 +126,22 @@ func (s *Service) SuspendEnvironment(ctx context.Context, request *environmentpb
 }
 
 func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*environmentpb.DeleteEnvironmentResponse, error) {
-	if _, err := s.managementCaller(ctx); err != nil {
+	_, identity, err := s.environmentMutationCaller(ctx)
+	if err != nil {
 		return nil, err
 	}
 	target, err := s.requestTarget(ctx, request)
 	if err != nil {
 		return nil, err
 	}
+	var authorize func() error
+	if identity != nil {
+		authorize = func() error {
+			return s.lifecycle.CheckGrant(ctx, target, identity, resourcepb.EnvironmentAccess_OPERATION_DELETE)
+		}
+	}
 	return mutated(&environmentpb.DeleteEnvironmentResponse{}, s.applyMutation(ctx, target, func(access *management.Access, name, uid string) error {
-		return access.Delete(ctx, name, uid)
+		return access.DeleteWithAuthorization(ctx, name, uid, authorize)
 	}))
 }
 
@@ -186,7 +204,8 @@ func managementError(ctx context.Context, err error) error {
 	case errors.Is(err, identityclaims.ErrLoginIdentity):
 		return status.Error(codes.FailedPrecondition, identityclaims.ErrLoginIdentity.Error())
 	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.InvalidArgument ||
-		status.Code(err) == codes.PermissionDenied || status.Code(err) == codes.FailedPrecondition:
+		status.Code(err) == codes.PermissionDenied || status.Code(err) == codes.FailedPrecondition ||
+		status.Code(err) == codes.NotFound || status.Code(err) == codes.Unauthenticated:
 		return err
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return status.FromContextError(err).Err()

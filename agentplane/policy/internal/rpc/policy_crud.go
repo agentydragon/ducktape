@@ -707,14 +707,6 @@ func validateRules(rules []*resourcepb.Grant) error {
 			if err := resolution.CheckEnvironment(p.Environment, true); err != nil {
 				return status.Errorf(codes.InvalidArgument, "grants[%d].environment: %v", i, err)
 			}
-			// CLEANUP(added 2026-12-31): Drop this write gate after staging runs the
-			// Environments and Dispatcher readers for both operations and the
-			// installed Crossplane PolicySet CRD accepts them.
-			for _, operation := range p.Environment.GetOperations() {
-				if operation == resourcepb.EnvironmentAccess_OPERATION_CREATE || operation == resourcepb.EnvironmentAccess_OPERATION_DELETE {
-					return status.Errorf(codes.InvalidArgument, "grants[%d].environment: %s is not enabled for PolicySet writes", i, operation)
-				}
-			}
 			valid = true
 
 		}

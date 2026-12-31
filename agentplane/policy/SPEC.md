@@ -69,6 +69,10 @@ uses the operations of that resource only. Every operation in an Environment gra
 applies to each listed selector; a single selector must match all of its constraints.
 Use separate grants for different operation/target pairs. Binding a Session requires
 a bound Identity constraint. Evaluate self against the caller even for a shared binding.
+`OPERATION_CREATE` requires every selector in its grant to be
+`bound_identity: {self: true}`, without an Environment UID. PolicyService
+rejects any other create selector. `OPERATION_DELETE` has the same selector
+semantics as suspend. Neither operation grants Session placement or execution.
 
 Enforcers dispatch on the selected permission, retaining its original index for
 diagnostics. A missing permission or unknown constraint invalidates the set.

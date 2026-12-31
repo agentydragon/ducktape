@@ -83,8 +83,8 @@ def environment_service_authority(
     wake_service_callers: frozenset[str],
     delegate_to_actions: bool,
 ) -> EnvironmentServiceAuthority:
-    """Compose only the EnvironmentService slice of the Gateway's existing grants. Environment creation, deletion and
-    Volume calls accept only a direct service caller, so the Environment Service refuses them for an Identity."""
+    """Compose EnvironmentService admission. Identity create and delete grants and delegated admin
+    authority are checked by the service. Ordinary Identity grants do not authorize Volume RPCs."""
     environments = ExposedServiceKey.ENVIRONMENTS in env.actions.exposed_services
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Environment inventory, bindings and inbox tags here; the Policy Controller reads

@@ -126,6 +126,8 @@ func TestEnvironmentPolicyAcceptsEveryOperation(t *testing.T) {
 			resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION,
 			resourcepb.EnvironmentAccess_OPERATION_SUSPEND,
 			resourcepb.EnvironmentAccess_OPERATION_CONFIGURE,
+			resourcepb.EnvironmentAccess_OPERATION_CREATE,
+			resourcepb.EnvironmentAccess_OPERATION_DELETE,
 		},
 		Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}},
 	}
@@ -140,20 +142,25 @@ func TestEnvironmentPolicyAcceptsEveryOperation(t *testing.T) {
 	wantCode(t, "repeated operation", err, codes.InvalidArgument)
 }
 
-func TestEnvironmentPolicyWaitsForCreateAndDeleteReaders(t *testing.T) {
+func TestEnvironmentCreatePolicyRefusesAnyNonSelfSelector(t *testing.T) {
 	f := openPolicyFixture(t)
-	for name, operation := range map[string]resourcepb.EnvironmentAccess_Operation{
-		"create": resourcepb.EnvironmentAccess_OPERATION_CREATE,
-		"delete": resourcepb.EnvironmentAccess_OPERATION_DELETE,
+	const pin = "00000000-0000-4000-8000-000000000008"
+	for name, selector := range map[string]*resourcepb.EnvironmentSelector{
+		"pinned-identity":  {BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: pin}},
+		"named-identity":   {BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-other"}},
+		"environment-only": {Environment: &resourcepb.EnvironmentTarget{Uid: pin}},
+		"environment-and-self": {
+			Environment:   &resourcepb.EnvironmentTarget{Uid: pin},
+			BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			request := &policypb.CreatePolicySetRequest{
-				Name:           "test-environment-" + name,
-				IdempotencyKey: name,
+				Name: "test-environment-" + name, IdempotencyKey: name,
 				Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{
 					Environment: &resourcepb.EnvironmentAccess{
-						Operations:   []resourcepb.EnvironmentAccess_Operation{operation},
-						Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}},
+						Operations:   []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_CREATE},
+						Environments: []*resourcepb.EnvironmentSelector{selector},
 					},
 				}}}},
 			}

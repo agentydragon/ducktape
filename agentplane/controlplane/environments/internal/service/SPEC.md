@@ -49,19 +49,27 @@ binding, not proof that a current or prior runtime used that Identity. PolicySer
 - Suspend checks the exact target the same way: an Identity needs a matching `environment` rule with `suspend`.
   The wake-on-send and idle suspend settings need `configure`. Direct service callers need the corresponding RPC grant.
   Missing grants are hidden as for resume.
-- Management mutations require admission to the RPC. Create, delete and binding changes require a direct service caller.
-  Delegation and a read grant never confer general management. The service records the
-  authenticated caller and the request in create intent, so an identical retry can recover
-  the same Environment while a different caller or
-  request cannot adopt its name. Create returns the persisted object's exact target handle. A
-  successful write retains the UID assigned by the record store even if the name is later replaced;
-  an uncertain write succeeds only after the same create intent is found in the live record.
-- The service must authorize the exact acting Identity
-  and Volumes before creation. Identity claims prevent deletion;
-  they neither confer authority nor exclude another Environment from using the Identity.
-  Creation grants no deletion authority.
-- A direct service with `DeleteEnvironment` may request deletion by exact UID regardless of
-  who created the Environment. This grant does not allow suspension.
+- Direct service callers and admitted delegated Environments admin Actions retain their management
+  authority. An Identity calling directly or through method-scoped delegation may also create
+  or delete with a matching Environment grant. A read grant alone never authorizes management.
+- Identity create requires `create` selecting only `bound_identity: {self: true}`. The caller's live
+  Identity UID must equal the proposed Environment binding. It can name a new Environment, the
+  Kubernetes Pod backend with its CPU, memory and ephemeral-storage requests and limits, and
+  two distinct Volume UIDs with claims for the workspace and harness store. Both Volumes must
+  belong to the caller and have no Environment reservation, including a suspended or deleting
+  Environment. The insert and both reservations commit together. A rejected attachment commits
+  nothing. This path cannot allocate Volumes, select a pool, template or preset, select a VM,
+  or set wake-on-send or idle suspend at launch. Change those settings with `configure`.
+- Agents call CreateEnvironment directly as themselves (Edge, Sampler, or CLI). The reflected
+  Action with a named Identity cannot name the requesting agent's own Identity.
+- Create records the authenticated creator and original request. An identical retry by the
+  same caller can recover the same UID; a different caller or request cannot adopt the name.
+  The controller checks the Identity claim before starting the Environment. A claim neither
+  grants authority nor excludes other Environments from using the Identity.
+- An Identity needs a `delete` grant on the exact target. The same selectors and missing-grant
+  behavior as suspend apply. Create does not grant delete, and delete does not grant suspend.
+  A create without a matching grant returns `PERMISSION_DENIED` without looking up the name.
+  Delete retains the Volumes for reuse after teardown.
 - Suspend, delete and policy changes [take an Environment UID](../../api/environment_service.proto)
   and fence writes on the live record UID and resourceVersion. Delete requires reported
   suspension. Reconcile uncertain outcomes against the same intent before retrying.
@@ -93,8 +101,8 @@ mutation-time checks.
 
 ## Independent Volumes
 
-Each Volume RPC accepts only direct service callers granted that method. The four unary methods let the Action
-Service manage retained Volumes independently of watch, pool and Environment creation grants.
+Each Volume RPC accepts the configured direct services and admitted delegated Environments admin Actions.
+Ordinary Environment create and delete grants do not authorize Volume RPCs.
 
 The App watches these volumes on the Volumes page and fetches them automatically on the Environments page. A reservation
 reports the Environment UID even while it is suspended. The launch

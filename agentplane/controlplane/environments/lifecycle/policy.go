@@ -371,6 +371,27 @@ func (s *Policy) ActionAdmin(ctx context.Context, uid string) bool {
 		access.IsAdmin(s.environmentRules, reader.Identity{UID: uid})
 }
 
+// CheckCreateGrant authorizes a proposed binding without looking up an Environment.
+func (s *Policy) CheckCreateGrant(ctx context.Context, boundUID string, caller *identitypb.Identity) error {
+	if !validIdentity(caller) {
+		return status.Error(codes.Unauthenticated, errInvalidCaller.Error())
+	}
+	if s.environmentRules == nil || s.policyReady == nil {
+		return status.Error(codes.Unavailable, "environment policy is unavailable")
+	}
+	if err := s.policyReady(); err != nil {
+		return rpcerror.Fail(ctx, codes.Unavailable, "environment policy is unavailable", err)
+	}
+	live, err := s.callerIdentityCurrent(ctx, caller)
+	if err != nil {
+		return rpcerror.Fail(ctx, codes.Unavailable, "caller Identity state is unavailable", err)
+	}
+	if live && access.CanCreate(s.environmentRules, reader.Identity{UID: caller.GetUid()}, boundUID) {
+		return nil
+	}
+	return status.Error(codes.PermissionDenied, "this call requires an Environment create grant for the caller's Identity")
+}
+
 // CheckGrant requires the caller's current Identity to hold operation on the target. A caller that cannot read the
 // target finds it missing.
 func (s *Policy) CheckGrant(
