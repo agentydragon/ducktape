@@ -33,7 +33,7 @@ from agentplane.system_tests.driver.environment_cleanup import delete_environmen
 from agentplane.system_tests.driver.environment_diagnostics import capture_cleanup_diagnostics, container_mount_sources
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_ready, is_stopped
 from agentplane.system_tests.driver.fixture_database import psql_command
-from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
+from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
 from agentplane.system_tests.driver.native_platform import native_environment_client
 from agentplane.system_tests.driver.session_spec import environment_session_spec
@@ -410,7 +410,7 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
             cwd="/state/workspaces/work",
         )
         created = await stub.CreateSession(
-            pb.CreateSessionRequest(session_id=session, spec=spec, identity=identity_ref(identity)), timeout=15
+            pb.CreateSessionRequest(session_id=session, spec=spec, identity_uid=identity["uid"]), timeout=15
         )
         assert created.session.status.materialization == pb.SessionStatus.MATERIALIZATION_WAITING
         queued = await stub.ChangeReasoningEffort(
@@ -753,7 +753,7 @@ async def _wakes_only_opted_in_environment(
                 created = await stub.CreateSession(
                     pb.CreateSessionRequest(
                         session_id=session,
-                        identity=identity_ref(identity),
+                        identity_uid=identity["uid"],
                         spec=environment_session_spec(
                             uid,
                             harness=session_pb2.HARNESS_CODEX,

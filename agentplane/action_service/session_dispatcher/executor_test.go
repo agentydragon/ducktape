@@ -22,9 +22,11 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+const testExecutionIdentityUID = "00000000-0000-4000-8000-00000000a400"
+
 func createRequest() store.ExecutionRequest {
 	return requestFor("CreateSession", map[string]any{
-		"session_id": serviceexectest.SessionID, "identity": map[string]string{"uid": "test-identity-uid"},
+		"session_id": serviceexectest.SessionID, "identity_uid": testExecutionIdentityUID,
 		"spec": map[string]any{"cwd": "/workspace", "instructions": "Investigate the child task.", "placement": map[string]any{"environment_hosted": map[string]any{"harness": "HARNESS_CLAUDE", "environment_uid": "environment-uid-1"}}},
 	})
 }
@@ -40,7 +42,7 @@ func TestOpenForwardsRecordedCallerAndReturnsTypedSession(t *testing.T) {
 	if outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome state = %s, want succeeded (%s)", outcome.State, outcome.Error)
 	}
-	if backend.GotOpen == nil || backend.GotOpen.GetSessionId() != serviceexectest.SessionID || backend.GotOpen.GetIdentity().GetName() != "" || backend.GotOpen.GetIdentity().GetUid() != "test-identity-uid" || backend.GotOpen.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid() != "environment-uid-1" ||
+	if backend.GotOpen == nil || backend.GotOpen.GetSessionId() != serviceexectest.SessionID || backend.GotOpen.GetIdentity() != nil || backend.GotOpen.GetIdentityUid() != testExecutionIdentityUID || backend.GotOpen.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid() != "environment-uid-1" ||
 		backend.GotOpen.GetSpec().GetInstructions() != "Investigate the child task." || backend.GotOpen.GetSpec().GetCwd() != "/workspace" {
 		t.Fatalf("CreateSession request = %v", backend.GotOpen)
 	}

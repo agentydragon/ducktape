@@ -284,7 +284,8 @@ async def deployed_session_command_cannot_cross_deletion(
         runner: harness_host_pb2_grpc.HarnessHostStub = harness_host_pb2_grpc.HarnessHostStub(runtime_channel)
         guard = harness_host_pb2.DeliveryGuard(environment_uid=uid, placement_generation=1)
         await dispatcher.CreateSession(
-            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
+            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity_uid=identity.uid),
+            timeout=15,
         )
         await session_until(
             dispatcher,
@@ -457,7 +458,8 @@ async def deployed_session_command_cannot_cross_deletion(
         assert retained.session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED
         assert retained.session.placement.environment_hosted.environment_uid == uid
         retry = await dispatcher.CreateSession(
-            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
+            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity_uid=identity.uid),
+            timeout=15,
         )
         assert retry.session == retained.session
         evidence["retained_session_after_environment_deletion"] = True
@@ -482,7 +484,7 @@ async def deployed_session_command_cannot_cross_deletion(
         # A replacement Environment can host a new Session, but cannot adopt the old one.
         await dispatcher.CreateSession(
             session_dispatcher_pb2.CreateSessionRequest(
-                session_id=replacement_session, spec=replacement_spec, identity=replacement_identity
+                session_id=replacement_session, spec=replacement_spec, identity_uid=replacement_identity.uid
             ),
             timeout=15,
         )

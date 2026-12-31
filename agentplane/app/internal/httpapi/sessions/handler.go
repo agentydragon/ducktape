@@ -19,7 +19,6 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/google/uuid"
@@ -146,7 +145,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	}
 	opening := &dispatcherpb.CreateSessionRequest{
 		SessionId: id.String(), Spec: spec, SetupScript: setupScript,
-		Identity: &identitypb.Identity{Name: bound.GetName(), Uid: bound.GetUid()},
+		IdentityUid: new(bound.GetUid()),
 	}
 	dispatchCtx, dispatchSpan := observability.Start(ctx, "agentplane.dispatcher.create_session")
 	response, err := h.dispatcher.CreateSession(dispatchCtx, opening)

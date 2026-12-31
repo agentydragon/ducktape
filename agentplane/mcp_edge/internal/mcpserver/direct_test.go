@@ -379,30 +379,6 @@ func TestAHiddenDirectToolStillReachesTheCoreDecidedOnlyCheck(t *testing.T) {
 	}
 }
 
-func TestSessionToolSchemaPreservesCatalogAndRequiredNames(t *testing.T) {
-	for _, required := range [][]any{{"uid"}, {"name", "uid"}} {
-		schema, err := structpb.NewStruct(map[string]any{
-			"properties": map[string]any{"identity": map[string]any{
-				"properties": map[string]any{"name": map[string]any{}, "uid": map[string]any{}},
-				"required":   required,
-			}},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		original := proto.CloneOf(schema)
-		action := &pb.Action{Group: "alias", Name: "CreateSession", InputSchema: schema, RpcMethod: "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSession"}
-		got := toolInputSchema(action)
-		action.Group, action.RpcMethod = "sessions", "/other.Service/CreateSession"
-		if !proto.Equal(schema, original) || !proto.Equal(toolInputSchema(action), original) {
-			t.Fatal("Session projection changed the catalog or an unrelated action")
-		}
-		if proto.Equal(got, original) != slices.Contains(required, any("name")) {
-			t.Errorf("CreateSession: expected only optional names to be removed, got %v", got)
-		}
-	}
-}
-
 type readPeer struct {
 	pb.UnimplementedActionServiceServer
 }

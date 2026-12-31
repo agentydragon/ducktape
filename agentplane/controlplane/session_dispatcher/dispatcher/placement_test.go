@@ -19,7 +19,7 @@ func sessionSpecFor(harness sessionpb.Harness, environmentUID string) *sessionpb
 
 func nativeCreateRequest(sessionID, environmentUID string, identity *identitypb.Identity) *dispatcherpb.CreateSessionRequest {
 	return &dispatcherpb.CreateSessionRequest{
-		SessionId: sessionID, Identity: identity,
+		SessionId: sessionID, IdentityUid: new(identity.GetUid()),
 		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CODEX, environmentUID),
 	}
 }

@@ -218,8 +218,8 @@ func TestSessionConnectPreservesPresetPresenceAndWireContract(t *testing.T) {
 			if spec.GetPlacement().GetEnvironmentHosted().GetHarness() != test.wantHarness || spec.GetModel() != test.wantModel || spec.GetInstructions() != test.wantInstructions || spec.GetReasoningEffort() != test.wantEffort || spec.GetCwd() != "/work/"+id || !reflect.DeepEqual(peer.opening.SetupScript, test.wantSetup) {
 				t.Fatalf("spec %v setup %v", spec, peer.opening.SetupScript)
 			}
-			if peer.opening.GetIdentity().GetName() != "demo-identity" || peer.opening.GetIdentity().GetUid() != "identity-uid" {
-				t.Fatalf("Dispatcher Identity %v", peer.opening.GetIdentity())
+			if peer.opening.GetIdentity() != nil || peer.opening.GetIdentityUid() != "identity-uid" {
+				t.Fatalf("Dispatcher identity_uid = %q, legacy identity = %v", peer.opening.GetIdentityUid(), peer.opening.GetIdentity())
 			}
 			if !reflect.DeepEqual(peer.calls, []string{"metadata", "dispatch"}) {
 				t.Fatalf("calls %v", peer.calls)

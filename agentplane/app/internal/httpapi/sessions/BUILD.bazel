@@ -20,7 +20,6 @@ go_library(
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/observability",
         "//agentplane/policy/api:policy_service_go_proto",
-        "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/proto/sessionplacement",
         "@com_github_google_uuid//:uuid",

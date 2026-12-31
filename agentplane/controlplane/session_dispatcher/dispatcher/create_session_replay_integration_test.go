@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -73,7 +74,7 @@ func TestCreateSessionWritesUIDOnlyPlacements(t *testing.T) {
 		want := &sessionpb.SessionSpec{Placement: placement}
 		for _, encoding := range []string{"uid", "nested"} {
 			t.Run(kind+"/"+encoding, func(t *testing.T) {
-				req := &dispatcherpb.CreateSessionRequest{SessionId: uuid.NewString(), Identity: identity, Spec: proto.CloneOf(want)}
+				req := &dispatcherpb.CreateSessionRequest{SessionId: uuid.NewString(), IdentityUid: new(identity.GetUid()), Spec: proto.CloneOf(want)}
 				if encoding == "nested" {
 					if _, err := service.CreateSession(ctx, nestedCreateRequest(req, environment.Name, environment.UID)); status.Code(err) != codes.InvalidArgument {
 						t.Fatalf("retired placement: %v", err)
@@ -90,13 +91,20 @@ func TestCreateSessionWritesUIDOnlyPlacements(t *testing.T) {
 	}
 }
 
+func legacyIdentityRequest(id, environmentUID string, identity *identitypb.Identity) *dispatcherpb.CreateSessionRequest {
+	req := nativeCreateRequest(id, environmentUID, identity)
+	req.Identity = proto.CloneOf(identity)
+	req.IdentityUid = nil
+	return req
+}
+
 func TestCreateSessionReplaysAcrossIdentityForms(t *testing.T) {
 	ctx := admitted(t)
 	service, queue, environment, identity := createSessionIdentityFixture(t)
 	for _, direction := range []string{"legacy to UID", "UID to legacy"} {
 		t.Run(direction, func(t *testing.T) {
 			id := uuid.NewString()
-			legacy := nativeCreateRequest(id, environment.UID, proto.CloneOf(identity))
+			legacy := legacyIdentityRequest(id, environment.UID, identity)
 			legacy.Identity.Name = "ignored-request-name"
 			flat := proto.CloneOf(legacy)
 			flat.Identity = nil
@@ -139,7 +147,7 @@ func TestCreateSessionRejectsAmbiguousOrInvalidIdentity(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			req := nativeCreateRequest(uuid.NewString(), environment.UID, proto.CloneOf(identity))
+			req := legacyIdentityRequest(uuid.NewString(), environment.UID, identity)
 			setIdentity(req)
 			if _, err := service.CreateSession(ctx, req); status.Code(err) != codes.InvalidArgument {
 				t.Fatalf("CreateSession = %v; want INVALID_ARGUMENT", err)
