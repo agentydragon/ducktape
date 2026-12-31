@@ -2334,6 +2334,9 @@ flowchart LR
     RUNNER_STORE_SESSION_IDENTITY --> RUNNER_IDENTITY_LEGACY_CLEANUP
     HARNESS_IDENTITY_DESIGN --> RUNNER_STORE_SESSION_IDENTITY
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
+    ENVIRONMENT_ROUTE_FIELD[Candidate: route Runtime calls by a request field]
+    RUNTIME_SERVICE_ADDRESSES_DESIGN[Decision, unscheduled: address HarnessHost and Executor apart from their Environment]
+    ENVIRONMENT_ROUTE_FIELD -. related routing key .-> RUNTIME_SERVICE_ADDRESSES_DESIGN
 ```
 
 ### `DISPATCHER_PERSISTENCE_MODEL_DESIGN` — decide on an immediate-or-fail send
@@ -2782,6 +2785,43 @@ wheels and every caller before removing old per-Session-process assumptions and 
 Do not delete retained runner stores, native conversations or History. Confirm exact UID/Session
 routing to the private store, suspended-queue retry and restart on the deployed images before retiring
 old paths.
+
+### `ENVIRONMENT_ROUTE_FIELD` — route Runtime calls by a request field
+
+**Candidate; design accepted by the operator, 2026-12-31 UTC. Not started.** HarnessHost and
+EnvironmentRuntime calls name their Environment in a header; Executor calls name it in
+`ExecutionScope.destination`. Route all three by a request field that an `environment_route` method
+option names, and drop caller routing headers. The [plan](environment_route.md) holds the contract and
+five steps: protos and Runtime, proxies, callers, headers out, scope destination out. No
+prerequisites. The last step waits until no Environment keeps an older Runtime image.
+
+**Exit:** every routed method names its field, and the Runtime Gateway and Environments route by it
+alone. No caller sends `x-agentplane-environment-uid` or `x-agentplane-incarnation-uid`.
+`ExecutionScope.destination` is reserved. The contract is in the
+[Runtime proxy SPEC](../controlplane/environments/runtimeproxy/SPEC.md#destination-and-deadline).
+
+### `RUNTIME_SERVICE_ADDRESSES_DESIGN` — address HarnessHost and Executor apart from their Environment
+
+**Decision, unscheduled; operator, 2026-12-31 UTC.** The operator asked to think later "about
+whether we should maybe have separate harness host / executor addresses separate from environment to
+demonolithize, if that would make sense". Today one Runtime per Environment serves HarnessHost,
+Executor and EnvironmentRuntime, and every route names the Environment. The Central Sampler already
+serves HarnessHost without one.
+
+- **Could gain:** an execution-only Environment that serves Executor and no harness
+  ([unified Environment API](unified_environment_api.md#decisions-still-needed)), a harness hosted
+  apart from where its commands run, and replacing one service's server without the others.
+- **Would change:** what each routing field holds, the proxies' table from address to Runtime
+  connection, the Identity check against the Environment's binding
+  ([Runtime proxy authorization](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)),
+  incarnation fences and autosuspend accounting.
+- `ENVIRONMENT_ROUTE_FIELD` doesn't wait for this. Separate addresses would add a route kind or
+  option, but proxies would still read the address from the request.
+
+Related: [`SESSION_RUNTIME_MODEL_DESIGN`](#session_runtime_model_design--sessions-harness-placement-and-execution-attachments).
+
+**Exit:** a decision to keep Environment-addressed routing, or an address model with examples for
+a native Session, the Central Sampler and an execution-only Environment.
 
 ## 14. Identity and Kubernetes accounts cutover
 
