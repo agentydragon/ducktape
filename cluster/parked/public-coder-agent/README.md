@@ -30,7 +30,8 @@ are ready.
 2. Restore the gateway-side attachment from the commit that removed it (git history of
    `cluster/cdk8s/public_coder/egress.py`, `add_gateway_resources`): the standing Identity,
    PolicySet, PolicyBindings, credential copies and network policies, plus the Identity's
-   Action PolicyBinding in `actions_staging_policies.py`. Add `public-coder-agent` to
+   Action PolicyBinding in `actions_staging_policies.py`. For ClickHouse access, restore the
+   `public_coder_analytics` reader, its Secret and the app's two env vars from git history too. Add `public-coder-agent` to
    staging's `{external,standing}_workload_namespaces` and declare its standing registration,
    whose Secret holds the relay's SVID.
 3. Add `public-coder-agent` back to the `public-coder-agent` LiteLLM key's reflection list

@@ -49,10 +49,6 @@ NATIVE = ServiceRef(name=NAME, port=Port(name="native", number=9000), pods=_READ
 SCHEMA_FILE = "schema.sql"  # the key of every schema ConfigMap, and the hand-written file it is generated from
 PASSWORD_KEY = "password"  # the key of every user's credentials Secret
 ADMIN_CREDENTIALS = SecretRef(namespace=NAMESPACE, name="clickhouse-admin-credentials")  # admin-credentials.sops.yaml
-# public-coder's read-only account. Its credentials Secret (public-coder-credentials.sops.yaml) is
-# read by Agentplane egress through an exact-secret ExternalSecret store.
-PUBLIC_CODER_USER = "public_coder_analytics"
-PUBLIC_CODER_CREDENTIALS = "clickhouse-public-coder-credentials"
 AIQUOTA_INGEST_CREDENTIALS = "clickhouse-aiquota-credentials"
 AIQUOTA_HISTORY_USER = "aiquota_history_reader"
 AIQUOTA_HISTORY_CREDENTIALS = "clickhouse-aiquota-history-credentials"

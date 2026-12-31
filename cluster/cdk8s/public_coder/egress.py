@@ -26,7 +26,6 @@ LABELS = {"app.kubernetes.io/name": NAMESPACE}
 SERVICE_ACCOUNT = "openclaw"
 GATEWAY = egress.proxy("agentplane-staging")
 GITHUB_CREDENTIAL = "github-pat"
-CLICKHOUSE_CREDENTIAL = "public-coder-clickhouse"
 AIQUOTA_CREDENTIAL = "aiquota-read"
 BRAVE_CREDENTIAL = "brave-search"
 MATRIX_CREDENTIAL = "public-coder-matrix"

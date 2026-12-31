@@ -21,7 +21,6 @@ from external_secrets_crds.io.external_secrets import (
 from agentplane.egress.resources import placeholder_of
 from cluster.cdk8s import namespaces
 from cluster.cdk8s.agentplane import egress, exposed_services, platform_routes
-from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.config_format import compact_json_config, json_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
@@ -147,11 +146,6 @@ def _openclaw_container() -> k8s.Container:
             # Authorization headers. See F7, F10, F16.
             _env("GITHUB_TOKEN", placeholder_of(public_coder_egress.GITHUB_CREDENTIAL)),
             _env("GH_PAT", placeholder_of(public_coder_egress.GITHUB_CREDENTIAL)),
-            # Native ClickHouse reader credentials for normalized and raw AIQuota history. This
-            # is deliberately a non-secret placeholder: the Agentplane egress gateway swaps it only
-            # inside Authorization for the private ClickHouse ClusterIP host.
-            _env("CLICKHOUSE_PUBLIC_CODER_USER", client.PUBLIC_CODER_USER),
-            _env("CLICKHOUSE_PUBLIC_CODER_PASSWORD", placeholder_of(public_coder_egress.CLICKHOUSE_CREDENTIAL)),
             # This placeholder grants access only when Agentplane egress substitutes it for
             # dashboard.allegedly.works' scoped quota API paths. The actual shared bearer is
             # mounted only into the Agentplane egress gateway.

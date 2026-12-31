@@ -1,6 +1,6 @@
 """The central ClickHouse: the ClickHouseInstallation (one shard, two replicas), its
 three-member Keeper quorum, the client Service, ingress NetworkPolicies, the PodMonitor, and
-the secret-free diagnostics grant for Haku and public-coder.
+the secret-free diagnostics grant for Haku and claude-ai.
 
 Existing users' credentials are hand-written `*.sops.yaml` Secrets beside this
 generator; the AIQuota history reader's password is minted in-cluster by ESO. Pod templates
@@ -78,7 +78,6 @@ SOPS_FILES = (
     "cluster/cdk8s/clickhouse/aiquota-credentials.sops.yaml",
     "cluster/cdk8s/clickhouse/langfuse-credentials.sops.yaml",
     "cluster/cdk8s/clickhouse/grafana-credentials.sops.yaml",
-    "cluster/cdk8s/clickhouse/public-coder-credentials.sops.yaml",
 )
 _KEEPER_NAME = "clickhouse-keeper"
 # The Keeper operator's client Service in front of the quorum.
@@ -288,19 +287,6 @@ def _users() -> dict[str, object]:
         "grafana/profile": "grafana_readonly",
         "grafana/quota": "readonly",
         "grafana/grants/query": ["GRANT SELECT ON aiquota.*"],
-        # The public-coder agent receives a non-secret placeholder only. Its
-        # Agentplane egress credential replaces that placeholder in Basic auth
-        # before forwarding to the private ClusterIP service. Keep the account scoped
-        # to the AIQuota tenant tables: ClickHouse system metadata remains
-        # unavailable to the agent.
-        f"{client.PUBLIC_CODER_USER}/password": _password(client.PUBLIC_CODER_CREDENTIALS),
-        f"{client.PUBLIC_CODER_USER}/networks/ip": _ANY_ADDRESS,
-        f"{client.PUBLIC_CODER_USER}/profile": "readonly",
-        f"{client.PUBLIC_CODER_USER}/quota": "readonly",
-        f"{client.PUBLIC_CODER_USER}/grants/query": [
-            "GRANT SELECT ON aiquota.aiquota_windows",
-            "GRANT SELECT ON aiquota.raw_http_observations",
-        ],
         # Agent sandboxes may read the typed history, not raw OAuth
         # responses or ClickHouse's other tenants. POST query bodies bypass proxy
         # path/method narrowing; the database's readonly profile is the barrier.
@@ -560,8 +546,7 @@ def networkpolicy_chart(app: App) -> Chart:
                     from_=_from_namespace(DASHBOARD.pods.namespace, DASHBOARD.pods.selector),
                     ports=_ports(client.HTTP.pod_port),
                 ),
-                # The agent app itself cannot reach ClickHouse. Agentplane egress is the only
-                # public-coder-side caller admitted for its native read-only account.
+                # Agentplane egress forwards agent queries as the AIQuota history reader.
                 k8s.NetworkPolicyIngressRule(
                     from_=_from_namespace(
                         cilium.AGENTPLANE_STAGING_PROXY.namespace, {"app.kubernetes.io/name": "egress"}
@@ -606,7 +591,7 @@ def networkpolicy_chart(app: App) -> Chart:
 
 
 def agent_diagnostics_rbac_chart(app: App) -> Chart:
-    """Public, secret-free ClickHouse control-plane diagnostics for Haku and public-coder.
+    """Public, secret-free ClickHouse control-plane diagnostics for Haku and claude-ai.
 
     The main resources include their observed status. This intentionally grants no
     Secrets, pod exec, writes, or status-subresource mutation.
@@ -646,7 +631,7 @@ def agent_diagnostics_rbac_chart(app: App) -> Chart:
         metadata=k8s.ObjectMeta(
             name=reader.name,
             namespace=reader.namespace,
-            annotations={"description": "Binds Haku and public-coder to secret-free ClickHouse status."},
+            annotations={"description": "Binds Haku and claude-ai to secret-free ClickHouse status."},
         ),
         role_ref=reader.ref(),
         subjects=[subject.k8s() for subject in (*access.HAKU_IDENTITIES, access.CLAUDE_AI)],

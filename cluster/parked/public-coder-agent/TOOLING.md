@@ -25,13 +25,6 @@ Never print credentials or probe unrelated repositories.
 - **AIQuota.** Check [permitted GET paths](../../cdk8s/agentplane/egress_staging_credentials.py)
   before sending `AIQUOTA_API_BEARER_TOKEN` as a bearer to
   `https://dashboard.allegedly.works/api/quota/v1/quotas` or provider reads.
-- **ClickHouse.** Use HTTP Basic with `CLICKHOUSE_PUBLIC_CODER_USER` and
-  `CLICKHOUSE_PUBLIC_CODER_PASSWORD` through the proxy at
-  `http://clickhouse.clickhouse.svc.cluster.local:8123/`.
-  Exclude Service suffixes and CIDRs from `NO_PROXY` so substitution runs.
-  [public_coder_analytics](../../cdk8s/clickhouse/installation.py) has a
-  read-only profile and quota, with SELECT on `aiquota.aiquota_windows`
-  and `aiquota.raw_http_observations`.
 - **Brave Search.** Scope `BRAVE_API_KEY` substitution to
   `X-Subscription-Token` on `api.search.brave.com`. Restore the ExternalSecret
   from the shared Brave key rather than provisioning a second copy.
