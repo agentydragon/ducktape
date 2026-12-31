@@ -63,6 +63,6 @@ func sandboxGroups(t *testing.T, namespace, directTools string) *catalog.Catalog
 			"executor": {"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "`+namespace+`",
 				"templates": {"test-template": "the test box"}, "max_timeout": "1800s"}},
 		"test-mcp": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e",
-			"config": {"transport": "streamable-http", "url": "http://`+refusing+`/mcp", "auth": "none"}}}
+			"mcp_config": {"streamable_http": {"url": "http://`+refusing+`/mcp", "no_auth": {}}}}}
 	}`)
 }

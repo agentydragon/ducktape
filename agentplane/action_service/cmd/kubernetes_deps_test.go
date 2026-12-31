@@ -57,10 +57,10 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
     executor:
       executor_kind: EXECUTOR_KIND_MCP
       description: Remote server
-      config:
-        transport: streamable-http
-        url: http://127.0.0.1:12345/mcp
-        auth: none
+      mcp_config:
+        streamable_http:
+          url: http://127.0.0.1:12345/mcp
+          no_auth: {}
 `)
 	loadCalls := 0
 	d, err := runtimeDeps(remoteMCP, func() (*rest.Config, error) {

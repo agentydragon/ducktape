@@ -70,7 +70,7 @@ func TestMCPSettingsRejectAmbiguousBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, settings := range map[string]string{
-		"both shapes":     http + "      config: {transport: stdio, command: test-command}\n",
+		"legacy config":   "      config: {transport: stdio, command: test-command}\n",
 		"both transports": strings.Replace(http, "streamable_http:", "stdio: {command: test-command}, streamable_http:", 1),
 		"both auth modes": strings.Replace(http, "no_auth: {}", "no_auth: {}, static_bearer_file: /test/bearer", 1),
 		"misspelled key":  strings.Replace(http, "no_auth:", "headerz: {}, no_auth:", 1),
@@ -160,9 +160,11 @@ const testActionGroups = `action_groups:
     executor:
       executor_kind: EXECUTOR_KIND_MCP
       description: Test MCP executor.
-      config:
-        server_id: test-group
-        headers: {X-Test-Header: test}
+      mcp_config:
+        streamable_http:
+          url: https://mcp.test/mcp
+          oauth_server_id: test-group
+          headers: {X-Test-Header: test}
 `
 
 func TestActionGroupsAreReadFromTheFileWithTheirKeysAsWritten(t *testing.T) {
@@ -174,8 +176,9 @@ func TestActionGroupsAreReadFromTheFileWithTheirKeysAsWritten(t *testing.T) {
 	if !ok || len(group.Actions) != 0 {
 		t.Fatal("expected an empty group before discovery")
 	}
-	if binding := group.Executor.(catalog.MCPBinding); !strings.Contains(string(binding.Config.Legacy), `"X-Test-Header"`) {
-		t.Errorf("the MCP configuration is read as %s", binding.Config.Legacy)
+	binding := group.Executor.(catalog.MCPBinding)
+	if got := binding.Config.GetStreamableHttp().GetHeaders()["X-Test-Header"]; got != "test" {
+		t.Errorf("MCP header = %q, want test", got)
 	}
 }
 
@@ -335,7 +338,8 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
   jwks_uri: https://issuer.test.example/jwks/
   profile: never-print-this
 `,
-		"action group":                       requiredFile + strings.Replace(testActionGroups, "server_id: test-group", "server_id: never-print-this", 1),
+		"action group":                       requiredFile + strings.Replace(testActionGroups, "oauth_server_id: test-group", "oauth_server_id: never-print-this", 1),
+		"MCP OAuth ID of another type":       requiredFile + strings.Replace(testActionGroups, "oauth_server_id: test-group", "oauth_server_id: [never-print-this]", 1),
 		"action group field of another type": requiredFile + strings.Replace(testActionGroups, "available: true", "available: never-print-this", 1),
 		"executor kind":                      requiredFile + strings.Replace(testActionGroups, "executor_kind: EXECUTOR_KIND_MCP", "executor_kind: never-print-this", 1),
 		"executor field of another kind":     requiredFile + strings.Replace(testActionGroups, "executor_kind: EXECUTOR_KIND_MCP", "executor_kind: EXECUTOR_KIND_MCP\n      namespace: never-print-this", 1),

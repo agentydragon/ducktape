@@ -201,10 +201,10 @@ test-mcp:
   executor:
     executor_kind: EXECUTOR_KIND_MCP
     description: Loopback MCP server
-    config:
-      transport: streamable-http
-      auth: none
-      url: "`+upstream.URL+`"
+    mcp_config:
+      streamable_http:
+        no_auth: {}
+        url: "`+upstream.URL+`"
 `, nil)
 	if err != nil {
 		t.Fatal(err)

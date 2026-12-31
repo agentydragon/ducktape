@@ -88,7 +88,7 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 				"title": "Remote MCP", "description": "A local remote tool fixture", "direct_tools": []string{"echo"},
 				"executor": map[string]any{
 					"executor_kind": "EXECUTOR_KIND_MCP", "description": "A local remote MCP server",
-					"config": map[string]any{"transport": "streamable-http", "url": remote.URL, "auth": "none"},
+					"mcp_config": map[string]any{"streamable_http": map[string]any{"url": remote.URL, "no_auth": map[string]any{}}},
 				},
 			},
 		}

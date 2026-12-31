@@ -172,7 +172,11 @@ async def action_fixture(
                     executor=config_pb2.Executor(
                         executor_kind=executor_kind_pb2.EXECUTOR_KIND_MCP,
                         description="Echo the supplied text",
-                        config={"transport": "streamable-http", "url": f"{echo_origin}/mcp", "auth": "none"},
+                        mcp_config=config_pb2.McpExecutorConfig(
+                            streamable_http=config_pb2.McpStreamableHttpConfig(
+                                url=f"{echo_origin}/mcp", no_auth=config_pb2.McpStreamableHttpConfig.NoAuth()
+                            )
+                        ),
                     ),
                 )
             },

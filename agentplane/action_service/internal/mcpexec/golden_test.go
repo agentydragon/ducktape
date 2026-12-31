@@ -3,7 +3,6 @@ package mcpexec
 import (
 	_ "embed"
 	"encoding/json"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,17 +11,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// golden.json holds MCP binding configs, tool lists, and tool results with their expected Go behavior.
+// golden.json holds MCP tool lists and tool results with their expected Go behavior.
 //
 //go:embed golden.json
 var goldenJSON []byte
 
 type golden struct {
-	Configs []struct {
-		Name   string          `json:"name"`
-		Config json.RawMessage `json:"config"`
-		Valid  bool            `json:"valid"`
-	} `json:"configs"`
 	Tools []struct {
 		Name    string            `json:"name"`
 		Tools   []json.RawMessage `json:"tools"`
@@ -37,47 +31,32 @@ type golden struct {
 	} `json:"results"`
 }
 
-func TestBindingsMatchExpectedAcceptance(t *testing.T) {
-	for _, vector := range jsonassert.Decode[golden](t, goldenJSON).Configs {
-		t.Run(vector.Name, func(t *testing.T) {
-			_, err := parseLegacyServer(vector.Config)
-			if (err == nil) != vector.Valid {
-				t.Fatalf("valid = %v; parseServer error = %v", vector.Valid, err)
+func TestHTTPTransportRejectsUnsafeEndpointsAndHeaders(t *testing.T) {
+	const endpoint = "https://mcp.test/mcp"
+	for _, test := range []struct {
+		name    string
+		url     string
+		headers map[string]string
+	}{
+		{name: "scheme", url: "ftp://mcp.test/mcp"},
+		{name: "missing host", url: "https:///mcp"},
+		{name: "URL credentials", url: "https://test-user:mcp-test-password@mcp.test/mcp"},
+		{name: "query", url: endpoint + "?test=1"},
+		{name: "fragment", url: endpoint + "#test"},
+		{name: "Authorization header", url: endpoint, headers: map[string]string{"authorization": "Bearer test-token"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := checkedHTTPServer(httpServer{URL: test.url, Headers: test.headers})
+			if err == nil {
+				t.Fatal("accepted unsafe settings")
 			}
-			// A config can hold a credential, so a refusal names fields, never a value but the words of the
-			// transport and auth vocabularies.
-			for _, value := range stringValues(t, vector.Config) {
-				if err != nil && value != "" && !slices.Contains(vocabulary, value) && strings.Contains(err.Error(), value) {
-					t.Errorf("the refusal %q quotes the value %q", err, value)
+			for _, secret := range []string{"mcp-test-password", "test-token"} {
+				if strings.Contains(err.Error(), secret) {
+					t.Errorf("configuration error contains a credential: %q", err)
 				}
 			}
 		})
 	}
-}
-
-var vocabulary = []string{"stdio", "streamable-http", "none", "oauth", "static_bearer"}
-
-// stringValues are the strings a JSON document holds as values.
-func stringValues(t *testing.T, document json.RawMessage) []string {
-	t.Helper()
-	var values []string
-	var walk func(any)
-	walk = func(v any) {
-		switch v := v.(type) {
-		case string:
-			values = append(values, v)
-		case []any:
-			for _, item := range v {
-				walk(item)
-			}
-		case map[string]any:
-			for _, item := range v {
-				walk(item)
-			}
-		}
-	}
-	walk(jsonassert.Decode[any](t, document))
-	return values
 }
 
 func TestToolsAreMirroredAsActions(t *testing.T) {

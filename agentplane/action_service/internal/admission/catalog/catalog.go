@@ -20,7 +20,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // keyPattern is what a group key and other stable identifiers match: a lowercase identifier.
@@ -71,16 +70,9 @@ type Binding interface{ isBinding() }
 type MCPBinding struct {
 	// Description is the executor as a caller sees it, such as whose account it acts as.
 	Description           string
-	Config                MCPConfig
+	Config                *actionconfig.McpExecutorConfig
 	PresentationBindingID string
 	PresentationContracts map[string]string
-}
-
-// MCPConfig carries the backend settings from the catalog to the executor. No caller sees them.
-type MCPConfig struct {
-	Typed *actionconfig.McpExecutorConfig
-	// CLEANUP(added 2026-12-31): Remove Legacy with Executor.config once the staging settings and rollback image use mcp_config.
-	Legacy json.RawMessage
 }
 
 // WithPresentation attaches only the contract reviewed for this tool on the binding.
@@ -385,12 +377,13 @@ func newGroup(key string, s *actionconfig.ActionGroup) (*Group, error) {
 func binding(key string, s *actionconfig.Executor) (Binding, error) {
 	switch s.GetExecutorKind() {
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP:
-		config, err := mcpConfig(key, s)
-		if err != nil {
-			return nil, err
+		config := s.GetMcpConfig()
+		// The operator settings page joins a group to its MCP server's linkage by this key.
+		if oauth, set := config.GetStreamableHttp().GetAuth().(*actionconfig.McpStreamableHttpConfig_OauthServerId); set && oauth.OauthServerId != key {
+			return nil, errors.New("mcp_config.streamable_http.oauth_server_id must be the group's key")
 		}
 		return MCPBinding{
-			Description: s.GetDescription(), Config: config,
+			Description: s.GetDescription(), Config: proto.CloneOf(config),
 			PresentationBindingID: s.GetPresentationBindingId(), PresentationContracts: maps.Clone(s.GetPresentationContracts()),
 		}, nil
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_POD:
@@ -406,26 +399,6 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 	default:
 		return nil, errors.New("unsupported executor kind")
 	}
-}
-
-func mcpConfig(key string, s *actionconfig.Executor) (MCPConfig, error) {
-	// The operator settings page joins a group to its MCP server's linkage by this key.
-	if typed := s.GetMcpConfig(); typed != nil {
-		if oauth, set := typed.GetStreamableHttp().GetAuth().(*actionconfig.McpStreamableHttpConfig_OauthServerId); set && oauth.OauthServerId != key {
-			return MCPConfig{}, errors.New("mcp_config.streamable_http.oauth_server_id must be the group's key")
-		}
-		return MCPConfig{Typed: proto.CloneOf(typed)}, nil
-	}
-	if serverID, set := s.GetConfig().GetFields()["server_id"]; set {
-		if _, null := serverID.GetKind().(*structpb.Value_NullValue); !null && serverID.GetStringValue() != key {
-			return MCPConfig{}, errors.New("config.server_id must be the group's key")
-		}
-	}
-	legacy, err := jsonObject(s.GetConfig())
-	if err != nil {
-		return MCPConfig{}, fmt.Errorf("config %w", err)
-	}
-	return MCPConfig{Legacy: legacy}, nil
 }
 
 // ValidateActionNames validates that configured Action names exactly match the executor's offered Actions.
@@ -485,19 +458,6 @@ func ApplyGroupProfiles(group *Group, actions map[string]ActionDefinition) (map[
 		actions[name] = definition
 	}
 	return actions, nil
-}
-
-// jsonObject is a settings object as JSON; an empty object when it is absent.
-func jsonObject(value *structpb.Struct) (json.RawMessage, error) {
-	if value == nil {
-		return json.RawMessage(`{}`), nil
-	}
-	document, err := value.MarshalJSON()
-	if err != nil {
-		// Such as a NaN, which has no JSON representation.
-		return nil, errors.New("must be a JSON object")
-	}
-	return document, nil
 }
 
 func checkLength(name, value string, minimum, maximum int) error {

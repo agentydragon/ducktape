@@ -18,7 +18,6 @@ import "agentplane/postgres/background/runner.proto";
 import "agentplane/proto/database_pool.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
-import "google/protobuf/struct.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/action_service/actionconfig";
 
@@ -344,8 +343,8 @@ message Executor {
   };
   option (buf.validate.message).cel = {
     id: "executor.mcp_config"
-    message: "only an mcp executor can use config or mcp_config; they cannot be combined"
-    expression: "this.executor_kind == 1 ? !(has(this.config) && has(this.mcp_config)) : !has(this.config) && !has(this.mcp_config)"
+    message: "only an mcp executor can use mcp_config"
+    expression: "this.executor_kind == 1 || !has(this.mcp_config)"
   };
   option (buf.validate.message).cel = {
     id: "executor.presentation"
@@ -389,9 +388,8 @@ message Executor {
       max_len: 2000
     }
   ];
-  // CLEANUP(added 2026-12-31): Remove config and its legacy reader after staging renders mcp_config for every
-  // MCP group and the oldest Action Service image supported for rollback accepts mcp_config.
-  google.protobuf.Struct config = 3;
+  reserved 3;
+  reserved config;
   // mcp: backend settings, never shown to a caller.
   McpExecutorConfig mcp_config = 15;
   // mcp: unique among the groups.

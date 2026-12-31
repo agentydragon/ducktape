@@ -246,7 +246,7 @@ func TestConfiguredHeadersAndAMountedBearerAreSentOnEveryRequest(t *testing.T) {
 	server.AddTool(&mcp.Tool{Name: "test_tool", InputSchema: objectSchema}, answering(&calls{}, textResult("unused")))
 	u := newUpstream(t, server, nil)
 	bearer := filepath.Join(t.TempDir(), "test-bearer")
-	groups := mcpGroupWithSettings(t, "mcp_config", `{"streamable_http": {"url": "`+u.url()+`",
+	groups := mcpGroup(t, `{"streamable_http": {"url": "`+u.url()+`",
 		"static_bearer_file": "`+bearer+`", "headers": {"X-Test-Header": "test-value"}}}`)
 	supervise(t, groups, nil, executorTiming())
 	connectFailed := action_servicepb.McpUnavailableReason_MCP_UNAVAILABLE_REASON_CONNECT_FAILED
@@ -314,7 +314,7 @@ func (f fixture) linkages(t *testing.T) *linkage.Authority {
 }
 
 func oauthConfig(url string) string {
-	return `{"transport": "streamable-http", "url": "` + url + `", "auth": "oauth", "server_id": "` + testGroup + `"}`
+	return `{"streamable_http": {"url": "` + url + `", "oauth_server_id": "` + testGroup + `"}}`
 }
 
 var linkageUnavailable = action_servicepb.McpUnavailableReason_MCP_UNAVAILABLE_REASON_LINKAGE_UNAVAILABLE
@@ -408,7 +408,7 @@ func TestAStdioServerRunsWithoutThisProcesssEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	config, err := json.Marshal(map[string]any{
-		"transport": "stdio", "command": command, "env": map[string]string{stdioServerVariable: "1"},
+		"stdio": map[string]any{"command": command, "env": map[string]string{stdioServerVariable: "1"}},
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -386,7 +386,7 @@ func echoUpstream(t *testing.T, down *atomic.Bool) string {
 // mcpGroup is the settings of a group bound to the MCP server at endpoint.
 func mcpGroup(endpoint string) string {
 	return `{"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e",
-		"config": {"transport": "streamable-http", "url": "` + endpoint + `", "auth": "none"}}}`
+		"mcp_config": {"streamable_http": {"url": "` + endpoint + `", "no_auth": {}}}}}`
 }
 
 // An MCP group whose server is down leaves the service serving, and an allowed request of the group waiting for it:
@@ -424,7 +424,7 @@ func TestTheServiceRunsAnMCPGroupsActionOnceItsServerIsBack(t *testing.T) {
 func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 	var down atomic.Bool
 	groups := newCatalog(t, `{"test-linked": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e",
-		"config": {"transport": "streamable-http", "url": "`+echoUpstream(t, &down)+`", "server_id": "test-linked", "auth": "oauth"}}}}`)
+		"mcp_config": {"streamable_http": {"url": "`+echoUpstream(t, &down)+`", "oauth_server_id": "test-linked"}}}}}`)
 	provider := oauthprovider.New(t, oauthprovider.Options{ExpiresIn: 3600})
 	shared := provider.Server("test-shared")
 	shared.ClientId, shared.UseSharedCimd = nil, new(true)
