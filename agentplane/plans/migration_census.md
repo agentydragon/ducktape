@@ -5,6 +5,21 @@ the time and active staging images with the results. Treat a timeout or a
 missing result as unknown. Recheck after a rollback or a change of writer. See
 [cutover tasks](task_dag.md#stored-data-cutovers).
 
+## Sampler and History backfill retirement
+
+In the App's **System** view, record the schema version and the completion time of each
+job. Check the rendered image pins and the running replicas separately: the view can
+report the database version through a replica that still runs older code.
+
+| Service                     | Contract to verify on every replica                                                                                                                                                                                                                       | Finished jobs to record                                                       |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Sampler (`central_sampler`) | [Goose 104](../sampler/migrations/00104_drop_intent_json.sql) drops the intent, interrupt, and recipe JSON columns; [106](../sampler/migrations/migrations.go) requires the Session Identity rewrite. Require at least 106 before retiring all four jobs. | `recipe_protos`, `intent_protos`, `interrupt_protos`, `session_identity_uids` |
+| History (`sandbox_service`) | [Goose 64](../history_service/migrations/00064_drop_payload_chunk_text.sql) drops the old payload chunk text column.                                                                                                                                      | `payload_chunk_content`                                                       |
+
+Capture the completion records before a retirement removes them. A missing or unfinished
+job blocks retirement on a populated database. Use the [squash procedure](../postgres/background/README.md#squashes)
+to check the upgrade and rollback images before changing the migration registrations.
+
 ## Environments and Dispatcher (session_dispatcher)
 
 Check schema versions first. Expect [typed records](../controlplane/environments/README.md#typed-environment-fields)
