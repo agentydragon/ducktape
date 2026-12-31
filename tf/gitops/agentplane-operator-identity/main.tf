@@ -28,8 +28,8 @@ resource "kubernetes_manifest" "operator" {
     }
     spec = {
       forProvider = {
-        description = "Rai's Authentik login for Action approvals"
-        operatorLogin = {
+        description = "Rai's Authentik login"
+        oidcLogin = {
           issuer  = data.kubernetes_secret_v1.actions_operator_login.data["issuer"]
           subject = data.kubernetes_secret_v1.actions_operator_login.data["subject"]
         }
