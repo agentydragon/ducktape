@@ -151,6 +151,16 @@ A watch of one object sends the object's complete current value in each message,
 value when the stream opens. The server may skip intermediate values; a reconnect starts with the
 current value.
 
+Some watches send a complete snapshot of a group as one value:
+
+- [Environments `WatchEnvironmentResourceSummaries`](../controlplane/environments/internal/service/resources.go)
+  sends one batch per sample for the requested UIDs. The browser uses omissions in that batch to
+  mark prior warnings stale. An omitted measurement does not remove the Environment.
+- [Action Service `WatchExecutionProfiles`](../action_service/internal/rpc/catalog.go) sends one
+  snapshot of the catalog, which changes only when the service rolls. The Sampler replaces its
+  catalog with that snapshot. The stream stays open and ends a planned drain with
+  `reconnect_required` so the Sampler can read a fresh catalog on reconnect.
+
 ### Follow
 
 - The request names where to start: after a cursor, where zero is the beginning, or at the tail.
