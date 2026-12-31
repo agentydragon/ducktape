@@ -3,12 +3,6 @@
 [Task DAG: Agent-facing RPCs](task_dag.md#agent-facing-rpcs) owns scheduling and dependencies.
 Remove candidates here as they land.
 
-## P1: keep work moving between Sessions
-
-| Service and candidate RPCs                                                          | Agent task and first check                                                                                                    |
-| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Action Service: `GetActionPolicy`, `ListActionRequestEvents`, `CancelActionRequest` | Use caller-scoped reads for policy and progress. Review cancellation separately as a write. Test withdrawal racing execution. |
-
 ## P2: address narrower gaps when a caller needs them
 
 - Dispatcher: keep archive decisions with the [Session lifecycle work](task_dag.md#session_archive_contract--what-archiving-a-session-means).
