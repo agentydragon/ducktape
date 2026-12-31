@@ -35,6 +35,7 @@ Every write also fills a table per kind ([schema](migrations/00049_policy_tables
 `policy_set` and `egress_credential` keep the spec as binary protobuf; `policy_binding` keeps subject, expiry and
 keyed grant as columns, with a `policy_binding_set` row per PolicySet reference in order and a
 `policy_binding_condition` row per reader condition. Binding times are stored at PostgreSQL's microsecond precision.
+Names are unique per table and a binding's Identity must exist ([keys](migrations/00052_policy_table_keys.sql)).
 
 ## Running
 
