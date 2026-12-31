@@ -205,7 +205,7 @@ State backend record: <decisions.md> § "OpenTofu State Backend".
 
 ### CNPG Backup Strategy
 
-Scope: single-instance Proxmox CNPG clusters (`firecrawl`, `inventree`, `tandoor`, all parked) and
+Scope: single-instance Proxmox CNPG clusters (`inventree`, parked) and
 SeaweedFS-hosted backups. `matrix-db` and `props-db` are outside this gap after moving
 to 2-instance OVH-HA clusters (<cnpg_conventions.md> § Current Compliance).
 

@@ -10,7 +10,7 @@ sections from [Why cloud](#why-cloud-vs-the-self-hosted-worker) on describe the 
 architecture as it was built**, before parking — historical until resumed.
 
 - **Cluster access path:** the public, Authentik-authed `kubectl-machine-mcp`
-  passthrough MCP (<../../../../../cluster/parked/kubectl-machine-mcp/README.md>).
+  passthrough MCP ([README](https://github.com/agentydragon/ducktape/blob/d37d07b64c/cluster/parked/kubectl-machine-mcp/README.md)).
 
 > **Retired (2026-06-26):** the first imperative bring-up for this agent (`provision.sh` plus
 > `haku.{agent,environment,deployment}.yaml`) and **Path B** (the cloud agent `curl`ing
@@ -79,8 +79,8 @@ Checked 2026-11-21:
 Recreate with `ant`, as <../self_hosted/provision.sh> does for the self-hosted agent: a fresh
 environment, agent, vault, credentials and deployment, with model, toolset and MCP URLs copied
 from <../self_hosted/haku.agent.yaml>. Never reuse IDs from `haku-cloud-agent-ids`. Also needed:
-the parked `kubectl-machine-mcp`
-(<../../../../../cluster/parked/kubectl-machine-mcp/README.md>), a `haku-k8s` JWT input (the
+the deleted `kubectl-machine-mcp`
+([README](https://github.com/agentydragon/ducktape/blob/d37d07b64c/cluster/parked/kubectl-machine-mcp/README.md)), a `haku-k8s` JWT input (the
 Authentik rotation no longer publishes a copy for this agent), and a new credential path for
 `haku-console`.
 
