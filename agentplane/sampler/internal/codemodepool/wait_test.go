@@ -12,11 +12,11 @@ import (
 
 func TestWaitKeepsEventsAfterYieldUnread(t *testing.T) {
 	req := WaitRequest{CellID: "fixture-window-cell", MaxEvents: 4}
-	text := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{Kind: codemodepb.Output_KIND_TEXT}}}
+	call := fixtureWaitCall()
 	yield := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_YieldSignal{YieldSignal: &codemodepb.Yield{}}}
 	finish := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Finished{Finished: &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}}}
 	snapshot := sessionstore.CodeModeObservation{ReadSeq: 7, Finished: true, Events: []sessionstore.CodeModeEvent{
-		{Seq: 8, Event: text}, {Seq: 9, Event: yield}, {Seq: 10, Event: finish},
+		{Seq: 8, Event: call}, {Seq: 9, Event: yield}, {Seq: 10, Event: finish},
 	}}
 	window, err := wait(t.Context(), req, func(_ context.Context) (sessionstore.CodeModeObservation, error) {
 		return snapshot, nil
@@ -57,7 +57,7 @@ func TestWaitRereadsAfterWakeAndTimeout(t *testing.T) {
 					}
 					return sessionstore.CodeModeObservation{}, nil
 				}
-				event := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{Kind: codemodepb.Output_KIND_TEXT}}}
+				event := fixtureWaitCall()
 				if signal == "activity" {
 					event.Payload = &codemodepb.CellEvent_YieldSignal{YieldSignal: &codemodepb.Yield{}}
 				}
@@ -85,4 +85,10 @@ func TestWaitPropagatesCancellation(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || window.Cursor != nil {
 		t.Fatalf("cancelled wait = %+v, %v", window, err)
 	}
+}
+
+func fixtureWaitCall() *codemodepb.CellEvent {
+	return &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
+		Request: &codemodepb.Call_Notify{Notify: &codemodepb.Notify{Text: "fixture waiting"}},
+	}}}
 }

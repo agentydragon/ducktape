@@ -22,7 +22,6 @@ func NewObserver(store *sessionstore.Store, wakes *wakeups.Hub) *Observer {
 }
 
 type WaitRequest struct {
-	SessionID string
 	CellID    string
 	MaxEvents int32
 	// Timeout bounds waiting for events. Zero takes one snapshot.
@@ -40,9 +39,9 @@ type Window struct {
 }
 
 // Wait reads to the first yield or finish, the event limit, or the timeout.
-// The Store authorizes reads with owner. SessionID only selects wakeups.
+// The same owner determines the Session to read and the activity key.
 func (o *Observer) Wait(ctx context.Context, owner sessionstore.Owner, req WaitRequest) (Window, error) {
-	if req.SessionID == "" || req.CellID == "" || req.MaxEvents <= 0 || req.Timeout < 0 {
+	if req.CellID == "" || req.MaxEvents <= 0 || req.Timeout < 0 {
 		return Window{}, protocol.ErrInvalid
 	}
 	read := func(ctx context.Context) (sessionstore.CodeModeObservation, error) {
@@ -51,8 +50,12 @@ func (o *Observer) Wait(ctx context.Context, owner sessionstore.Owner, req WaitR
 	if req.Timeout == 0 {
 		return wait(ctx, req, read, nil, nil)
 	}
+	session, err := o.store.GetSessionForConversation(ctx, owner)
+	if err != nil {
+		return Window{}, err
+	}
 	// Subscribe before reading so a commit between the read and select wakes us.
-	wake, unsubscribe, err := o.wakes.SubscribeKey(activityChannel, req.SessionID)
+	wake, unsubscribe, err := o.wakes.SubscribeKey(activityChannel, session.ID)
 	if err != nil {
 		return Window{}, err
 	}
