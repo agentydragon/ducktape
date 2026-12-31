@@ -434,17 +434,20 @@ func TestObservationPagesSeekTheRetainedPrefix(t *testing.T) {
 		{"before the first cursor", pointer(0), nil, 30, nil},
 		{"after the last cursor", nil, pointer(9), 30, nil},
 		{"between", pointer(5), pointer(1), 2, []*historypb.SessionObservation{{Cursor: 2, Kind: started}, {Cursor: 3, Kind: native}}},
-		{"empty window", pointer(3), pointer(2), 30, nil},
+		{"adjacent exclusive bounds", pointer(3), pointer(2), 30, nil},
+		{"inverted bounds", pointer(2), pointer(4), 30, nil},
 	} {
 		want := &historypb.ReadSessionObservationsResponse{LastCursor: 5, Observations: test.want}
 		if got := observationPage(t, store, sessionID, test.before, test.after, test.limit); !proto.Equal(got, want) {
 			t.Errorf("%s: got %v, want %v", test.name, got, want)
 		}
 	}
-	_, err := store.ReadObservations(t.Context(), sessionID, nil, nil, 201)
-	assertError(t, err, ErrInvalidArgument)
+	for _, limit := range []int{0, 201} {
+		_, err := store.ReadObservations(t.Context(), sessionID, nil, nil, limit)
+		assertError(t, err, ErrInvalidArgument)
+	}
 	// Cursors are bigint in PostgreSQL.
-	_, err = store.ReadObservations(t.Context(), sessionID, pointer(math.MaxInt64+1), nil, 30)
+	_, err := store.ReadObservations(t.Context(), sessionID, pointer(math.MaxInt64+1), nil, 30)
 	assertError(t, err, ErrInvalidArgument)
 	_, err = store.ReadObservations(t.Context(), uuid.New(), nil, nil, 30)
 	assertError(t, err, ErrNotFound)

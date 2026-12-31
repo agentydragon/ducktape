@@ -36,6 +36,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -250,6 +251,40 @@ func TestAFailureReachesTheClientAsAFixedStatus(t *testing.T) {
 				t.Errorf("the client was told the cause: %q", got.Message())
 			}
 		})
+	}
+}
+
+func TestReadSessionObservationsOmitsLargeStderrBody(t *testing.T) {
+	server := newServer(t, time.Minute)
+	sessionID, _ := server.record(t)
+	body := strings.Repeat("x", 1<<20)
+	entry := testEntry(1)
+	entry.GetEvent().GetHarnessStderr().Data = []byte(body)
+	if _, err := server.history.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{entry}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := callContext(t)
+	observations, err := server.client.ReadSessionObservations(ctx, &historypb.ReadSessionObservationsRequest{SessionId: sessionID.String(), Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := observations.GetObservations()
+	if len(got) != 1 || got[0].GetCursor() != 1 || got[0].GetKind() != historypb.EventKind_EVENT_KIND_HARNESS_STDERR {
+		t.Fatalf("observation page does not identify the stderr entry: %v", got)
+	}
+	if size := proto.Size(observations); size > 128 {
+		t.Errorf("observation page is %d bytes; want cursor and kind only", size)
+	}
+
+	events, err := server.client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{
+		SessionId: sessionID.String(), Limit: 1, MaxBytes: 2 << 20,
+		Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: 0},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := events.GetEntries(); len(got) != 1 || string(got[0].GetEvent().GetHarnessStderr().GetData()) != body {
+		t.Fatal("event read did not return the full stderr body")
 	}
 }
 
