@@ -91,7 +91,7 @@ func (r environmentRows) exists(t *testing.T, name string) bool {
 func (r environmentRows) replace(t *testing.T, name string) {
 	t.Helper()
 	replacement := r.read(t, name)
-	replacement.UID, replacement.Annotations = replacementUID, nil
+	replacement.UID = replacementUID
 	r.record(t, replacement)
 }
 
@@ -170,8 +170,8 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 		stored.Spec.IdleSuspendAfter.Duration != time.Minute {
 		t.Fatalf("stored create spec = %#v", stored.Spec)
 	}
-	if stored.Preset == nil || *stored.Preset != preset || len(stored.Labels) != 0 || stored.Annotations[environmentapi.CreateIntentAnnotation] != "" {
-		t.Fatalf("stored metadata = %#v", stored)
+	if stored.Preset == nil || *stored.Preset != preset {
+		t.Fatalf("stored preset = %#v", stored.Preset)
 	}
 	retry, err := access.Create(context.Background(), appCreator, request)
 	if err != nil || retry.GetUid() != created.GetUid() {

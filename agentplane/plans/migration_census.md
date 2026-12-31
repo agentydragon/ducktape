@@ -8,7 +8,7 @@ missing result as unknown. Recheck after a rollback or a change of writer. See
 ## Environments and Dispatcher (session_dispatcher)
 
 Check schema versions first. Expect [typed records](../controlplane/environments/README.md#typed-environment-fields)
-for every Environment, including binary details.
+for every Environment.
 A receipt count alone cannot show whether every retryable create has a matching receipt.
 
 ```sql
@@ -25,12 +25,10 @@ SET LOCAL statement_timeout = '10s';
 SELECT count(*) AS inventory,
        count(*) FILTER (WHERE s.environment_uid IS NULL) AS missing_spec,
        count(*) FILTER (WHERE l.environment_uid IS NULL) AS missing_lifecycle,
-       count(*) FILTER (WHERE d.environment_uid IS NULL) AS missing_details,
        count(c.environment_uid) AS binary_receipts
 FROM environment_records.environment_record r
 LEFT JOIN environment_records.environment_spec s ON s.environment_uid = r.uid
 LEFT JOIN environment_records.environment_lifecycle l ON l.environment_uid = r.uid
-LEFT JOIN environment_records.environment_record_details d ON d.environment_uid = r.uid
 LEFT JOIN environment_records.environment_create_receipt c ON c.environment_uid = r.uid;
 ROLLBACK;
 ```

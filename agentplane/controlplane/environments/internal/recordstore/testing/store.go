@@ -136,7 +136,7 @@ func Forget(t *testing.T, db *sql.DB, name types.NamespacedName) {
 		RETURNING resource_version::text`, name.Namespace, name.Name)
 }
 
-// RefuseWrites fails the write after all dependent fields have been inserted.
+// RefuseWrites fails the write at its commit, after all dependent fields have been inserted.
 // The SQL condition can inspect the new fields via NEW.environment_uid.
 func RefuseWrites(t *testing.T, db *sql.DB, condition string) (allow func()) {
 	t.Helper()
@@ -148,13 +148,13 @@ func RefuseWrites(t *testing.T, db *sql.DB, condition string) (allow func()) {
 			END IF;
 			RETURN NEW;
 		END $$;
-		CREATE TRIGGER refuse_environment_record_write AFTER INSERT ON environment_record_details
-			FOR EACH ROW EXECUTE FUNCTION refuse_environment_record_write()`); err != nil {
+		CREATE CONSTRAINT TRIGGER refuse_environment_record_write AFTER INSERT ON environment_spec
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_environment_record_write()`); err != nil {
 		t.Fatal(err)
 	}
 	return func() {
 		t.Helper()
-		if _, err := db.ExecContext(t.Context(), `DROP TRIGGER refuse_environment_record_write ON environment_record_details;
+		if _, err := db.ExecContext(t.Context(), `DROP TRIGGER refuse_environment_record_write ON environment_spec;
 			DROP FUNCTION refuse_environment_record_write()`); err != nil {
 			t.Fatal(err)
 		}

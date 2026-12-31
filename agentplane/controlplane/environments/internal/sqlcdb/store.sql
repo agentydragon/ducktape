@@ -4,13 +4,13 @@ SELECT s.uid, s.namespace, s.name, s.resource_version::text AS resource_version,
     COALESCE(s.acting_identity_uid::text, '')::text AS acting_identity_uid,
     ra.generation, ra.incarnation_uid, ra.host, ra.port, ra.expected_peer_uri,
     ra.admission, ra.accepted_boot_id,
-    d.details_proto, s.backend_proto,
+    s.backend_proto,
     e.created_at, e.delete_requested_at, e.spec_generation, e.preset,
     e.claim_id, e.desired_running, e.wake_on_send, e.allow_service_account_resume,
     e.wake_generation, e.idle_suspend_after_ns, e.scope_runtime_state,
     l.idle_hold_generation, l.idle_suspend_at, l.incarnation_name,
     l.incarnation_uid AS current_uid, l.quiesced_incarnation_uid, l.quiesce_target_uid,
-    l.quiesce_attempted_at, l.stop_acknowledged, l.quiescing, l.teardown_started, l.stopped_confirmed,
+    l.quiesce_attempted_at, l.quiescing, l.teardown_started, l.stopped_confirmed,
     l.operating_mode, l.suspended_by,
     e.harness_store_uid, e.workspace_volume_uid,
     hb.claim_name AS state_claim_name, hb.claim_uid AS state_claim_uid,
@@ -22,7 +22,6 @@ FROM environment_record s
 LEFT JOIN runtime_assignment ra ON ra.environment_uid = s.uid
 LEFT JOIN environment_spec e ON e.environment_uid = s.uid
 LEFT JOIN environment_lifecycle l ON l.environment_uid = s.uid
-LEFT JOIN environment_record_details d ON d.environment_uid = s.uid
 LEFT JOIN environment_volume_binding hb ON hb.environment_uid = s.uid AND hb.purpose = 'HarnessStore'
 LEFT JOIN environment_volume_binding wb ON wb.environment_uid = s.uid AND wb.purpose = 'Workspace'
 LEFT JOIN environment_runner_credential c ON c.environment_uid = s.uid

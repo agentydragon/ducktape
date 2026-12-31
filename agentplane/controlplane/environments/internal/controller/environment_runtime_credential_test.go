@@ -547,37 +547,6 @@ func getRuntimeCredential(t *testing.T, r *Reconciler, environment *environmenta
 	return runtimecredentials.Binding(getEnvironmentObject(t, r, environment))
 }
 
-func TestStatusBindingIgnoresRunnerCredentialAnnotations(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	// An Environment writer with patch access only to the main resource sets the VM credential annotations on
-	// the Environment, pointing at another generation.
-	environment := credentialTestEnvironment()
-	environment.Annotations = map[string]string{
-		environmentapi.EnvironmentRuntimeCredentialMetadataKey: "fedcba9876543210fedcba9876543210",
-		runtimecredentials.LastVMIUIDAnnotation:                "vmi-other",
-	}
-	r, c := newCredentialReconciler(t, environment)
-	issued := requestIssued(t, r, environment, nil)
-	pod := runtimeCredentialTestPod("pod-current", issued.ID)
-	if err := c.Create(ctx, pod); err != nil {
-		t.Fatal(err)
-	}
-	requestIssued(t, r, environment, registration.Pod{Name: pod.Name, UID: pod.UID})
-	current := getEnvironmentObject(t, r, environment)
-	current.Status.RunnerCredential = &environmentapi.RunnerCredential{Kind: environmentapi.RunnerCredentialKindPod, PodUID: "pod-current"}
-	if err := r.Rows.WriteStatus(ctx, current); err != nil {
-		t.Fatal(err)
-	}
-	w, pending, err := r.ensureRuntimeCredential(ctx, current, workload{pod: pod}, true)
-	if err != nil || pending != nil || !w.runtimeIncarnationPublished {
-		t.Fatalf("annotations unbound the Environment Runtime credential: pending=%v err=%v", pending, err)
-	}
-	if got := getRuntimeCredential(t, r, environment); got != *current.Status.RunnerCredential {
-		t.Fatalf("status binding changed to %#v", got)
-	}
-}
-
 func TestVMChildWriteSurvivesFailedCredentialStatusWrite(t *testing.T) {
 	t.Parallel()
 	for _, restart := range []bool{false, true} {

@@ -26,15 +26,15 @@ INSERT INTO environment_create_receipt (
 INSERT INTO environment_lifecycle (
     environment_uid, idle_hold_generation, idle_suspend_at,
     incarnation_name, incarnation_uid, quiesced_incarnation_uid,
-    quiesce_target_uid, quiesce_attempted_at, stop_acknowledged,
-    quiescing, deletion_sessions_sealed, teardown_started,
-    stopped_confirmed, operating_mode, suspended_by
+    quiesce_target_uid, quiesce_attempted_at, quiescing,
+    teardown_started, stopped_confirmed, operating_mode,
+    suspended_by
 ) VALUES (
     $1, $2, $3,
     $4, $5, $6,
     $7, $8, $9,
     $10, $11, $12,
-    $13, $14, $15
+    $13
 );
 
 -- name: ProjectRunnerCredential :exec
@@ -75,6 +75,3 @@ SELECT EXISTS (SELECT FROM environment_lifecycle WHERE environment_uid = $1);
 -- name: GetEnvironmentReceipt :one
 SELECT creator_spiffe_id, initial_identity_uid, request_proto
 FROM environment_create_receipt WHERE environment_uid = $1;
-
--- name: ProjectDetails :exec
-INSERT INTO environment_record_details (environment_uid, details_proto) VALUES ($1, $2);

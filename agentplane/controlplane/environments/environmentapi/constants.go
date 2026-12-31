@@ -1,11 +1,6 @@
 package environmentapi
 
 const (
-	// CreateIntentAnnotation is the receipt an Environment's creator writes with it, so that its retry of the same create
-	// adopts the Environment where another create of the name is refused. Each creator compares it only with its own
-	// receipts.
-	CreateIntentAnnotation = "agentplane.allegedly.works/create-intent"
-
 	ConditionRunning                     = "Running"
 	ConditionWorkloadReady               = "WorkloadReady"
 	ConditionEnvironmentRuntimeConnected = "EnvironmentRuntimeConnected"

@@ -287,8 +287,6 @@ type Environment struct {
 	Generation        int64
 	CreationTimestamp metav1.Time
 	DeletionTimestamp *metav1.Time
-	Labels            map[string]string `json:"labels,omitempty"`
-	Annotations       map[string]string `json:"annotations,omitempty"`
 	Spec              EnvironmentSpec
 	Status            EnvironmentStatus
 }
