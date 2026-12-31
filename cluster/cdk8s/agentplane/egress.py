@@ -592,8 +592,11 @@ class Egress(Construct):
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
             # The egress_admin group's Action Service profile reads every caller's decisions.
             admin_grpc_service_callers=[APP_URI, *([ACTIONS_URI] if env.actions.egress_admin is not None else [])],
-            # MCP Edge and Sampler call annotated methods as the agent.
-            service_delegation=delegation_pb2.ServiceDelegation(direct_tools=True)
+            # Pinned receivers require actors. Without explicit methods the updated
+            # receiver grants only the direct hosts access as an Identity.
+            service_delegation=delegation_pb2.ServiceDelegation(
+                direct_tools=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
+            )
             if actions.egress_service_delegation_enabled(env)
             else None,
             ca_cert="/etc/agentplane-egress/ca/tls.crt",

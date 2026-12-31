@@ -299,7 +299,7 @@ def _service_action_groups(groups: Mapping[str, ServiceActionGroupProps]) -> dic
                 )
             ),
             available=True,
-            caller_profile_id=group_props.caller_profile_id if group_key == HISTORY_WAIT_GROUP else None,
+            caller_profile_id=group_props.caller_profile_id,
             service_profile_id=group_props.service_profile_id,
         )
     return result

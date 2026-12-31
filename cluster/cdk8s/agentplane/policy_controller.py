@@ -149,8 +149,11 @@ class PolicyController(Construct):
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval=_BINDING_SWEEP_INTERVAL,
             watch_write_timeout=duration_pb2.Duration(seconds=5),
-            # MCP Edge and Sampler call annotated methods as the agent.
-            service_delegation=delegation_pb2.ServiceDelegation(direct_tools=True)
+            # Pinned receivers require actors. Without explicit methods the updated
+            # receiver grants only the direct hosts access as an Identity.
+            service_delegation=delegation_pb2.ServiceDelegation(
+                direct_tools=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
+            )
             if env.actions.policy is not None
             else None,
         )

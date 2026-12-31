@@ -52,7 +52,6 @@ _METRICS_PORT = Port(name="metrics", number=8080)
 _CONTROLLER_METRICS = Port(name="metrics", number=8084)
 _DATABASE_CONNECTIONS = 4
 _HEALTH_PORT = 8081
-
 OPERATOR_SERVICE_CALLERS = frozenset({APP_URI})
 # Service requesters whose sends may wake an Environment: the App, Action-attributed sends (the Actions
 # broker grant), and the Session Dispatcher's own mailbox notices.
@@ -98,8 +97,11 @@ def environment_service_authority(
         # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
         wake_executors=frozenset({SESSIONS_URI}),
         service_delegation=(
-            delegation_pb2.ServiceDelegation(direct_tools=env.actions.environments is not None)
-            if delegate_to_actions and env.actions.environments is not None
+            delegation_pb2.ServiceDelegation(
+                direct_tools=env.actions.environments is not None,
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
+            )
+            if delegate_to_actions
             else None
         ),
     )

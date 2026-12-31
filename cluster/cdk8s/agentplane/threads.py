@@ -7,7 +7,7 @@ from google.protobuf.duration_pb2 import Duration
 
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as tls_pb2
-from agentplane.net.peertls.config import POLICY_CONTROLLER_URI, SESSION_DISPATCHER_URI, THREADS_URI
+from agentplane.net.peertls.config import ACTIONS_URI, POLICY_CONTROLLER_URI, SESSION_DISPATCHER_URI, THREADS_URI
 from agentplane.thread_service import config_pb2
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, policy_controller, session_dispatcher, workload_tls
@@ -71,8 +71,11 @@ class Threads(Construct):
             connections=12,
             request_timeout=Duration(seconds=15),
             watch_lease=Duration(seconds=300),
-            # MCP Edge and Sampler call annotated methods as the agent.
-            service_delegation=delegation_pb2.ServiceDelegation(direct_tools=True)
+            # Pinned receivers require actors. Without explicit methods the updated
+            # receiver grants only the direct hosts access as an Identity.
+            service_delegation=delegation_pb2.ServiceDelegation(
+                direct_tools=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
+            )
             if env.actions.threads is not None
             else None,
         )

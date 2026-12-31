@@ -47,7 +47,6 @@ CONFIG_FILE_ENV = "AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE"
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-history-service"
 # Exact network destination for opaque workload TLS through the central proxy.
 EGRESS_POLICY = "runner-ingress"
-# Delegation covers every HistoryService Action method; these are the reads it covers besides those.
 _FOLLOW_SESSION = "/agentplane.history_service.HistoryService/FollowSession"
 
 
@@ -94,9 +93,7 @@ class HistoryService(Construct):
         service_delegation = (
             delegation_pb2.ServiceDelegation(
                 direct_tools=env.actions.history is not None,
-                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
-                if env.actions.history_wait is not None
-                else (),
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
                 methods=(_FOLLOW_SESSION,) if env.actions.history_wait is not None else (),
             )
             if delegation_actor is not None
