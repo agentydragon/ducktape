@@ -201,7 +201,7 @@ async def its_identity_reads_rules_directly_and_cannot_submit_as_itself(
             CLI,
             "--json",
             "rpc",
-            "egress",
+            "egress_rules",
             "GetRules",
             "{}",
             container=ENVIRONMENT_RUNTIME_CONTAINER,

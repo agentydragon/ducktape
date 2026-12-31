@@ -53,8 +53,9 @@ def agent_cli_environment(urls: ServiceUrls) -> dict[str, str]:
     return {
         "AGENTPLANE_DOCS_URL": urls.docs,
         exposed_services.RPC_SERVICES_ENV: compact_json_config(urls.rpc_services),
-        # CLEANUP(added 2026-12-31): Remove these once the `agentplane-cli` pin in nix/artifact-pins.json reads
-        #   AGENTPLANE_RPC_SERVICES and no Environment runs an image built from an older pin.
+        # CLEANUP(added 2026-12-31): Remove these once the CLIs that read AGENTPLANE_RPC_SERVICES are pinned: the
+        #   staging `agentplane-runner-disk` image (Pods and VMs), with no Environment left on an older one, and the
+        #   `agentplane-cli` pin in nix/artifact-pins.json (sandbox, build and openclaw images).
         "AGENTPLANE_ACTIONS_URL": urls.actions,
         "AGENTPLANE_SESSIONS_URL": urls.sessions,
         "AGENTPLANE_ENVIRONMENTS_URL": urls.platform_routes,
