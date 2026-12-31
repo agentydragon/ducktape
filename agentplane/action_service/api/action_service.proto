@@ -79,7 +79,7 @@ service ActionService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Find Action requests, newest first, with their arguments, Decision and Execution. Under a caller-identity profile it finds the requests your Identity submitted; under an Action Service profile, every request. Filter by submitting Identity, state, group, Action name, submission time, idempotency key and whether a policy allowed them, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters and order."
+      description: "Find Action requests, newest first, with their arguments, Decision and Execution. Called as yourself, it finds the requests your Identity submitted; under the Action Service profile, every request. Filter by submitting Identity, state, group, Action name, submission time, idempotency key and whether a policy allowed them, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters and order."
     };
   }
 

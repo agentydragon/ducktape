@@ -52,8 +52,6 @@ ansible/collections/
 
 # Kubernetes and Helm
 **/Chart.lock
-# Helm subchart dependencies (downloaded by helm dep update)
-cluster/charts/*/charts/
 
 # Terraform
 **/.terraform/

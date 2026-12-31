@@ -12,7 +12,7 @@ from cdk8s import App, Chart
 from cdk8s_plus_34 import k8s
 
 from cluster.cdk8s import piraeus_storage, stateful_infra
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
+from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 
 NAME = "descheduler"
@@ -94,15 +94,18 @@ def _values() -> dict[str, object]:
     }
 
 
+_CHART = ChartPin(repository="https://kubernetes-sigs.github.io/descheduler", chart="descheduler", version="0.37.0")
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, "helmrelease", disable_resource_name_hashes=True)
     helm_release(
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://kubernetes-sigs.github.io/descheduler"),
-        chart="descheduler",
-        version="0.37.0",
+        repository=https_helm_repository(chart, NAME, NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="30m",
         install=RETRY_FAILED_INSTALL,
         values=_values(),

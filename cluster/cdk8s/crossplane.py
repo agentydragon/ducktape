@@ -31,7 +31,7 @@ from cluster.cdk8s.flux import (
     flux_kustomization_depends_on_many,
 )
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
+from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
 from cluster.cdk8s.providers.crossplane.deployment_runtime_config import PACKAGE_RUNTIME, DeploymentRuntimeConfig
@@ -46,7 +46,7 @@ from cluster.cdk8s.vpa_policy import (
 NAME = "crossplane"
 NAMESPACE = "crossplane-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
-VERSION = "2.5.0"
+_CHART = ChartPin(repository="https://charts.crossplane.io/stable", chart="crossplane", version="2.5.0")
 LITELLM_PROVIDER_KUSTOMIZATION_NAME = "crossplane-provider-litellm"
 LITELLM_PROVIDER_OUTPUT_DIR = f"{GENERATED_ROOT}/{LITELLM_PROVIDER_KUSTOMIZATION_NAME}"
 LITELLM_PROVIDER_PACKAGE = litellm_release.PACKAGE_REFERENCE
@@ -120,9 +120,9 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://charts.crossplane.io/stable"),
-        chart=NAME,
-        version=VERSION,
+        repository=https_helm_repository(chart, NAME, NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="30m",
         chart_interval="12h",
         install=RETRY_FAILED_INSTALL,

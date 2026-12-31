@@ -34,7 +34,7 @@ spec:
               protocol: TCP
 ```
 
-Parked example: <../parked/manifold-mcp/networkpolicy.yaml>.
+[Example with a metrics port](https://github.com/agentydragon/ducktape/blob/d37d07b64c/cluster/parked/manifold-mcp/networkpolicy.yaml).
 
 ### Debugging a mis-classified source
 

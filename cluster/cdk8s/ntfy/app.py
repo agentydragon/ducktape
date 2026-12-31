@@ -36,7 +36,7 @@ from cluster.cdk8s import namespaces, pod_policy
 from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.external_secrets.kubernetes_store import ESO_SERVICE_ACCOUNT, cluster_secret_store
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.monitoring.namespace import NAMESPACE as MONITORING_NAMESPACE
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
 from cluster.cdk8s.probes import http_probe
@@ -45,7 +45,7 @@ from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Port, ServiceRef
 
 NAME = "ntfy"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/ntfy"
+OUTPUT_DIR = f"{LEGACY_ROOT}/ntfy"
 CREDENTIALS_FILE = "cluster/cdk8s/ntfy/credentials.sops.yaml"
 NAMESPACE = NAME
 HOSTNAME = "ntfy.allegedly.works"

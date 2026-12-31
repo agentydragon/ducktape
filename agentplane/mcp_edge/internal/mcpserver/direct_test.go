@@ -169,43 +169,6 @@ func TestANameNoGroupOffersAsADirectToolIsAnUnknownTool(t *testing.T) {
 	}
 }
 
-func TestLegacyCallerRPCDoesNotFallBackToSubmission(t *testing.T) {
-	catalog := proto.CloneOf(directCatalog)
-	action := catalog.ActionGroups[0].Actions[0]
-	action.AllowedProfileIds = []string{"caller", "service"}
-	action.DirectToolProfileId = new("caller")
-	action.RpcMethod = "/test.Service/alpha"
-	catalog.ActionGroups[0].ExecutorKind = pb.ExecutorKind_EXECUTOR_KIND_GRPC
-	var reads atomic.Int32
-	var submitted atomic.Bool
-	core := &fakeCore{unary: func(_ context.Context, rpc string, message proto.Message) (proto.Message, error) {
-		switch rpc {
-		case "ListActionGroups":
-			if reads.Add(1) == 1 {
-				return catalog, nil
-			}
-			return nil, status.Error(codes.Unavailable, "unrelated peer offline")
-		case "SubmitActionRequest":
-			request := message.(*pb.SubmitActionRequestRequest)
-			binding := request.GetDirectTool()
-			if binding.GetExecutorKind() != pb.ExecutorKind_EXECUTOR_KIND_GRPC || binding.GetRpcMethod() != action.RpcMethod || request.GetExecutionProfileId() != "caller" {
-				t.Errorf("unexpected submission: %v", request)
-			}
-			submitted.Store(true)
-			return nil, status.Error(codes.InvalidArgument, "binding changed")
-		default:
-			return nil, status.Error(codes.Unimplemented, rpc)
-		}
-	}}
-	h := newHarness(t, core, Options{MaxWaitSeconds: 30})
-	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"test-mcp__alpha","arguments":{}}}`
-	response := post(t, h.url(), mcpHeaders("Bearer "+callerToken), call)
-	body, err := io.ReadAll(response.Body)
-	if err != nil || reads.Load() != 1 || submitted.Load() {
-		t.Fatalf("catalog reads %d, response %s, error %v", reads.Load(), body, err)
-	}
-}
-
 func TestDirectToolListingMatchesTheSelectedProfile(t *testing.T) {
 	for _, tc := range []struct {
 		name              string

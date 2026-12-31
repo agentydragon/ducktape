@@ -19,7 +19,8 @@ UPDATE sampler_native_recovery_totals SET recoveries = recoveries + 1,
 
 -- Keep any retained input from an older attempt that differs from its recipe.
 -- name: LockUnresolvedIntents :many
-SELECT i.id, i.generation, i.effect_kind, COALESCE(i.request_json, r.request_json) AS request, i.request_proto
+SELECT i.id, i.generation, i.effect_kind, COALESCE(i.request_json, r.request_json) AS request, i.request_proto,
+    r.request_proto AS recipe_proto
 FROM sampler_intent i
 LEFT JOIN sampler_provider_attempt a ON a.intent_id = i.id
 LEFT JOIN sampler_request_recipe r ON (r.step_id, r.recipe_id) = (a.step_id, a.recipe_id)

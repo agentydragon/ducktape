@@ -492,9 +492,9 @@ and unary handlers, or an authority no longer supported. This pins the method, n
 revision. Drain older unary requests before upgrading: they lack the required method pin.
 
 A `grpc` group offers the annotated unary methods of the service it names on its endpoint, under the
-group's own key, title and description. Each of its Actions allows the group's caller and service
-profiles, and its direct tool runs under the caller's. Its Actions withdraw while the service does not
-answer reflection. Settings refuse a `grpc_endpoints` entry that no group names.
+group's own key, title and description. Each of its Actions allows only the group's service profile: an
+agent calls the same RPCs as itself through MCP Edge or the Sampler, with no Action. A stored request under
+another profile is refused. Its Actions withdraw while the service does not answer reflection. Settings refuse a `grpc_endpoints` entry that no group names.
 
 `environments/ListEnvironments` and `environments/GetEnvironment` return the current snapshot immediately. Caller Identity
 inventory contains only Environments bound to that exact live Identity. A service profile can return

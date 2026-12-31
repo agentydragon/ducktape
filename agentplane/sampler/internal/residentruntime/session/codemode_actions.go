@@ -81,9 +81,7 @@ func toolDefinition(namespace string, action *pb.Action, profiles map[string]*pb
 		if direct {
 			schema["required"] = []string{"arguments"}
 			description += "\nCall directly as your Session Identity."
-			if len(action.GetAllowedProfileIds()) == 0 {
-				delete(schema["properties"].(map[string]any), "execution_profile_id")
-			} else {
+			if len(action.GetAllowedProfileIds()) != 0 {
 				description += " To request service authority via Actions, specify execution_profile_id."
 			}
 		} else if action.GetRpcMethod() != "" {
@@ -104,15 +102,16 @@ func toolDefinition(namespace string, action *pb.Action, profiles map[string]*pb
 }
 
 func profiledActionSchema(actionSchema map[string]any, allowedProfileIDs []string) map[string]any {
+	properties := map[string]any{"arguments": actionSchema}
+	if len(allowedProfileIDs) != 0 {
+		properties["execution_profile_id"] = map[string]any{
+			"type": "string", "enum": allowedProfileIDs,
+			"description": "Action Service execution profile ID. This is submission metadata, not an Action argument.",
+		}
+	}
 	wrapped := map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"arguments": actionSchema,
-			"execution_profile_id": map[string]any{
-				"type": "string", "enum": allowedProfileIDs,
-				"description": "Action Service execution profile ID. This is submission metadata, not an Action argument.",
-			},
-		},
+		"type":                 "object",
+		"properties":           properties,
 		"required":             []string{"arguments"},
 		"additionalProperties": false,
 	}
@@ -251,6 +250,7 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	if err != nil {
 		return reject("Invalid Action input: " + err.Error())
 	}
+	// Without a profile, a direct tool calls the service as the Session Identity.
 	if binding := snapshot.DirectTool(action.GetGroup(), action.GetName()); binding != nil && profileID == nil {
 		raw, err := protojson.Marshal(arguments)
 		if err != nil {

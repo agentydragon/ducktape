@@ -169,45 +169,41 @@ def history_service_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
 _SERVICE_GROUPS = {
     ENVIRONMENTS_GROUP: (
         "Environments",
-        "Find, refresh, and resume existing environments using each Action's selected authority.",
+        "Find, create, configure, suspend, resume and delete Environments, and manage Volumes and storage pools.",
         _SESSIONS_ENDPOINT,
     ),
     SESSIONS_GROUP: (
         "Sessions",
-        "Create and control Sessions using each Action's selected authority. Submit input after creation.",
+        "Create and control Sessions, their mailboxes and inbox subscriptions. Submit input after creation.",
         _SESSIONS_ENDPOINT,
     ),
-    THREADS_GROUP: ("Threads", "Read, post and edit authored messages as the caller Identity.", _THREADS_ENDPOINT),
-    HISTORY_GROUP: (
-        "History",
-        "Read retained Session turns, summaries, and event pages using each Action's selected authority.",
-        _HISTORY_ENDPOINT,
+    THREADS_GROUP: (
+        "Threads",
+        "Read, post and edit authored Thread messages. Threads refuses the Action Service: call these RPCs as yourself.",
+        _THREADS_ENDPOINT,
     ),
+    HISTORY_GROUP: ("History", "Read retained Session turns, summaries, and event pages.", _HISTORY_ENDPOINT),
     HISTORY_WAIT_GROUP: (
         "History waits",
         "Wait for a turn to complete in a Session's retained History using each Action's selected authority.",
         _HISTORY_ENDPOINT,
     ),
-    ACTIONS_GROUP: (
-        "Actions",
-        "Find past Action requests, with their arguments and results, using each Action's selected authority.",
-        _ACTIONS_ENDPOINT,
-    ),
+    ACTIONS_GROUP: ("Actions", "Find past Action requests, with their arguments and results.", _ACTIONS_ENDPOINT),
     POLICY_GROUP: (
         "Policy",
-        "Read Identities and policy records as the caller Identity. "
-        "Writes, grants included, run only under the Action Service profile.",
+        "Read Identities and policy records. PolicyService refuses an Identity's own writes, grants included: "
+        "they run only under the Action Service profile.",
         _POLICY_ENDPOINT,
     ),
     EGRESS_RULES_GROUP: (
         "Egress rules",
-        "Read the hosts, methods and paths the caller Identity's egress policies let it reach, "
-        "and its credential placeholders.",
+        "Read the hosts, methods and paths your egress policies let you reach, and your credential placeholders. "
+        "The Action Service has no egress rules: call this RPC as yourself.",
         _EGRESS_ENDPOINT,
     ),
     EGRESS_ADMIN_GROUP: (
         "Egress decisions and health",
-        "Read the egress proxy's health and the requests it allowed or refused: the caller Identity's own, "
+        "Read the egress proxy's health and the requests it allowed or refused: your own, "
         "or under the Action Service profile any caller's.",
         _EGRESS_ENDPOINT,
     ),
@@ -230,19 +226,24 @@ def _endpoints(
 def configure_tools(
     scope: Construct, env: Environment, history: ServiceRef, dispatcher: ServiceRef, egress: ServiceRef
 ) -> tuple[peertls_config_pb2.ToolPeer, ...]:
-    """Pin both hosts to the same services as Actions."""
+    """Pin both hosts to the same services and caller profiles as Actions."""
     endpoints = _endpoints(env, history, dispatcher, egress)
     groups = configured_service_action_groups(env)
     peers = []
     used: set[str] = set()
-    for key in groups:
+    for key, props in groups.items():
         if key == HISTORY_WAIT_GROUP:
             continue
         title, _, endpoint = _SERVICE_GROUPS[key]
         target, uri = endpoints[endpoint]
         peers.append(
             peertls_config_pb2.ToolPeer(
-                group=key, title=title, service=SERVICE_BY_GROUP[key], target=target.authority, server_uri=uri
+                group=key,
+                title=title,
+                service=SERVICE_BY_GROUP[key],
+                target=target.authority,
+                server_uri=uri,
+                caller_profile_id=props.caller_profile_id,
             )
         )
         if endpoint != _ACTIONS_ENDPOINT:
@@ -274,8 +275,7 @@ def configure_tools(
 
 
 def _service_action_groups(groups: Mapping[str, ServiceActionGroupProps]) -> dict[str, config_pb2.ActionGroup]:
-    """Each group offers every Action under both of its profiles."""
-    description = "Uses the authority selected for the Action. See its allowed execution profiles."
+    """A grpc group offers its Actions only under the Action Service profile; History waits offer both profiles."""
     result = {}
     for group_key, group_props in groups.items():
         title, group_description, endpoint = _SERVICE_GROUPS[group_key]
@@ -285,13 +285,16 @@ def _service_action_groups(groups: Mapping[str, ServiceActionGroupProps]) -> dic
             executor=(
                 config_pb2.Executor(
                     executor_kind=executor_kind_pb2.EXECUTOR_KIND_HISTORY_WAIT,
-                    description=description,
+                    description="Waits under the authority selected for the Action. See its allowed execution profiles.",
                     endpoint=endpoint,
                 )
                 if group_key == HISTORY_WAIT_GROUP
                 else config_pb2.Executor(
                     executor_kind=executor_kind_pb2.EXECUTOR_KIND_GRPC,
-                    description=description,
+                    description=(
+                        "Once approved, calls the service as the Action Service, which checks the Action Service's "
+                        "access rather than yours. To act as yourself, call the RPC directly instead."
+                    ),
                     endpoint=endpoint,
                     service=SERVICE_BY_GROUP[group_key],
                 )
@@ -423,7 +426,7 @@ class Actions(Construct):
                         endpoint: _peer(*endpoints[endpoint], _ENDPOINT_TIMEOUT_SECONDS)
                         for endpoint in sorted({group.executor.endpoint for group in service_groups.values()})
                     },
-                    # The Actions group runs this service's Actions as their caller through its own executor.
+                    # Lets this service's own executor call its API as the requesting Identity.
                     service_delegation=delegation_pb2.ServiceDelegation(
                         actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
                     )

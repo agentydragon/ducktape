@@ -15,7 +15,7 @@ import pytest_bazel
 import yaml
 from python.runfiles import Runfiles
 
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT, PARKED_ROOT
+from cluster.cdk8s.manifest_roots import FLUX_ROOT, GENERATED_ROOT, MANIFEST_ROOTS, PARKED_ROOT
 from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS
 from cluster.cdk8s.testing.manifests import find_resource
 
@@ -46,7 +46,7 @@ def active_manifests_by_path(manifests_by_path: ManifestsByPath) -> ManifestsByP
     return {
         path: docs
         for path, docs in manifests_by_path.items()
-        if path.is_relative_to(GENERATED_ROOT) or path.is_relative_to(HAND_WRITTEN_ROOT)
+        if any(path.is_relative_to(root) for root in MANIFEST_ROOTS)
     }
 
 
@@ -390,7 +390,7 @@ def test_litellm_crossplane_keys_are_published_once_each(documents: list[dict[st
 
 def test_namespace_readers_can_reconcile_before_the_application(manifests_by_path: ManifestsByPath) -> None:
     # Diagnostics must come up even when the application in the target namespace is unhealthy.
-    graph = manifests_by_path[Path(HAND_WRITTEN_ROOT, "flux/kustomizations.k8s.yaml")]
+    graph = manifests_by_path[Path(FLUX_ROOT, "kustomizations.k8s.yaml")]
     roles = find_resource(graph, "Kustomization", "claude-rbac")["metadata"]
     root = Path(GENERATED_ROOT, "agents/namespace-rbac")
     readers = [

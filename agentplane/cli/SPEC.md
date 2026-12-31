@@ -86,12 +86,13 @@ Use `{}` for an empty request. Calls return the full ProtoJSON response.
 For example, `agentplane rpc sessions GetDispatch '{"commandId":"ID"}'` returns a receipt
 under `.dispatch`. Use `CancelDispatch` with the same request to cancel a queued command.
 Reflection and invocation share a deadline and the configured endpoint credentials. The server
-authorizes each call separately. `rpc threads` uses `AGENTPLANE_THREADS_URL` and optional
-`AGENTPLANE_THREADS_CREDENTIAL` where configured.
+authorizes each call separately. `rpc egress_admin` (the caller's own egress decisions and proxy health) shares
+`AGENTPLANE_EGRESS_GRPC_URL` with `rpc egress`. `rpc threads` uses `AGENTPLANE_THREADS_URL` and `rpc policy` uses
+`AGENTPLANE_POLICY_URL`, each with an optional `_CREDENTIAL` variable, where configured.
 
 Dispatcher mutations require caller-supplied IDs; the CLI does not mint or replace them and gRPC retries
 are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is the caller's key for
-`rpc sessions SubmitInput` and `rpc sessions InterruptTurn`. After an unknown create outcome, use the `sessions/GetSession` Action
+`rpc sessions SubmitInput` and `rpc sessions InterruptTurn`. After an unknown create outcome, use `rpc sessions GetSession`
 with the same ID. After an unknown input outcome, use `rpc sessions GetDispatch` with the same
 command ID.
 

@@ -10,10 +10,10 @@ from cdk8s import App, Chart
 from cluster.cdk8s import node_scheduling
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.generation import write_charts
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.secret_ref import SecretRef
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/authentik/db"
+OUTPUT_DIR = f"{LEGACY_ROOT}/authentik/db"
 NAMESPACE = "authentik"
 # Existing replicas have node-local claims and cannot move; Authentik's server selects the
 # same OVH zone to stay beside all database members.

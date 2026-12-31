@@ -54,7 +54,7 @@ from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.kubevirt.virtual_machine_pool import container_disk_pool_template
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, LEGACY_ROOT
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.oci_cache import zot
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy, isolate_ingress
@@ -75,7 +75,7 @@ _MIN_REPLICA_COUNT = 2
 _MAX_REPLICA_COUNT = 8
 # Selects every worker's pods for one Service, whatever their names.
 _WORKER_LABELS = {"app.kubernetes.io/part-of": NAME}
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}"
+OUTPUT_DIR = f"{LEGACY_ROOT}/{NAME}"
 AUTOSCALER_NAME = f"{NAME}-autoscaler"
 AUTOSCALER_OUTPUT_DIR = f"{GENERATED_ROOT}/{AUTOSCALER_NAME}"
 

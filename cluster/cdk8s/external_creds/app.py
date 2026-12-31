@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import Role, RoleBinding, RolePolicyRule, Secret, ServiceAccount
 
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import SecretStoreRef
 from cluster.cdk8s.secret_ref import SecretRef
 
 NAMESPACE = "ducktape-flux"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/external-creds"
+OUTPUT_DIR = f"{LEGACY_ROOT}/external-creds"
 _SOURCE_DIR = "cluster/cdk8s/external_creds"
 READER_NAME = "external-creds-reader"
 STORE_NAME = "kubernetes-external-creds-secret-store"

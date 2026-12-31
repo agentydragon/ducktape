@@ -72,8 +72,7 @@ concrete authoring seam.
   part of deliberate revival; do not reactivate to measure coverage. Other raw packages
   (`devinfra/x/firecracker/deploy`, `x/codex_pod_image/deploy`) need an owner/use decision;
   no active central node for them was found in this audit.
-- **Parked/vendor/example trees:** `cluster/parked`, vendored Browsertrix charts,
-  archived experiments and documentation examples are outside the active conversion
+- **Parked/vendor/example trees:** `cluster/parked`, archived experiments and documentation examples are outside the active conversion
   target. Their presence must not inflate an active-manifest completion percentage.
 
 ## Mixed-directory layout

@@ -11,12 +11,12 @@ from __future__ import annotations
 from cdk8s import App, Chart
 
 from cluster.cdk8s import namespaces
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.seaweedfs import s3
 
 NAMESPACE = "seaweedfs-credentials"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/seaweedfs/external-credentials"
+OUTPUT_DIR = f"{LEGACY_ROOT}/seaweedfs/external-credentials"
 SOPS_FILES = (
     "cluster/cdk8s/seaweedfs/claude-reader-credentials.sops.yaml",
     "cluster/cdk8s/seaweedfs/drivefs-artifacts-credentials.sops.yaml",

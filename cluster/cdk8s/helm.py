@@ -4,6 +4,7 @@ charts with."""
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from cdk8s import ApiObjectMetadata
 from constructs import Construct
@@ -24,7 +25,22 @@ from flux_helm.io.fluxcd.toolkit.helm import (
 )
 from flux_source.io.fluxcd.toolkit.source import HelmRepository, HelmRepositorySpec, HelmRepositorySpecType
 
+
 # Uninstall and retry a failed install three times before the release stalls.
+@dataclass(frozen=True)
+class ChartPin:
+    """A Helm chart at an exact version, and the repository serving it.
+
+    Renovate updates `version` by reading these calls as text (`renovate.json5`, `cdk8s_chart`):
+    write all three arguments as string literals, in this order. A version range is not a pin;
+    pass it to `helm_release` directly.
+    """
+
+    repository: str
+    chart: str
+    version: str
+
+
 RETRY_FAILED_INSTALL = HelmReleaseSpecInstall(remediation=HelmReleaseSpecInstallRemediation(retries=3))
 
 

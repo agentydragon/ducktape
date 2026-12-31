@@ -4,9 +4,9 @@ from cdk8s import Chart
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthChecks
 
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/buildbuddy-executor"
+OUTPUT_DIR = f"{LEGACY_ROOT}/buildbuddy-executor"
 SOURCE_FILES = (
     "cluster/cdk8s/buildbuddy_executor/api-key.sops.yaml",
     "cluster/cdk8s/buildbuddy_executor/helmrelease.yaml",

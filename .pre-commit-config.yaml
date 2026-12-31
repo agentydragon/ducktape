@@ -21,9 +21,6 @@ exclude: |
     # Generated content
     x/llm/instruct_logseq/.*|
 
-    # Vendored upstream source; validate the chart with Helm instead.
-    cluster/charts/browsertrix/.*|
-
     # Specimens committed snapshot code
     props/specimens/[^/]+/[^/]+/code/.*
   )$
@@ -91,7 +88,7 @@ repos:
         types: [yaml]
         args: ["--allow-multiple-documents"]
         # Skip Helm/Flux dirs (Go templating), chart values
-        exclude: "cluster/cdk8s/authentik/blueprints/|cluster/generated/|cluster/parked/|cluster/charts/"
+        exclude: "cluster/cdk8s/authentik/blueprints/|cluster/generated/|cluster/parked/"
       - id: check-toml
         name: check toml
         entry: check-toml

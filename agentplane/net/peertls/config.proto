@@ -35,8 +35,9 @@ message ToolPeer {
   string server_uri = 2 [(buf.validate.field).string.(agentplane.net.peertls.service_spiffe_id) = true, (buf.validate.field).required = true];
   string service = 3 [(buf.validate.field).required = true];
   string group = 4 [(buf.validate.field).required = true];
-  reserved 5;
-  reserved caller_profile_id;
+  // CLEANUP(added 2026-12-31): Remove with its cdk8s writer once the mcp-edge and central-sampler images
+  //   that ignore it are pinned on staging. Nothing reads it.
+  string caller_profile_id = 5;
   // The group's title, which prefixes each tool's title as it does for the group's Actions.
   string title = 6 [(buf.validate.field).required = true];
 }

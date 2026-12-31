@@ -19,7 +19,7 @@ from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import (
@@ -33,7 +33,7 @@ from cluster.cdk8s.vpa_policy import ContainerPolicy, ControlledValues
 from util.settings_contract import validate_settings_fragment
 
 NAME = "airlock"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/airlock"
+OUTPUT_DIR = f"{LEGACY_ROOT}/agents/airlock"
 PINS_DIR = f"{OUTPUT_DIR}/image-pins"
 SOPS_FILES = (
     "cluster/cdk8s/airlock/oura-client-credentials.sops.yaml",

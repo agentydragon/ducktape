@@ -27,14 +27,14 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletion
 from cluster.cdk8s import namespaces, piraeus_storage
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.pod_policy import harden
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy, deny_all_egress
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 NAME = NAMESPACE = "session-backup"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}"
+OUTPUT_DIR = f"{LEGACY_ROOT}/{NAME}"
 REST_SERVER_AUTH_FILE = "cluster/cdk8s/session_backup/rest-server-auth.sops.yaml"
 HOSTNAME = "ai-session-backups.allegedly.works"
 _HDD_CLAIM = "session-backup-data-hdd"

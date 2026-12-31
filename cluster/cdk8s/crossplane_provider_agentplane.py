@@ -29,7 +29,7 @@ from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.providers.crossplane.deployment_runtime_config import DeploymentRuntimeConfig
 from cluster.cdk8s.service_ref import Pods
 from cluster.cdk8s.settings_file import SettingsFile
@@ -37,7 +37,7 @@ from cluster.providers.agentplane.internal.policyservice import config_pb2
 
 NAME = "crossplane-provider-agentplane"
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/{NAME}-image-pins"
 PROVIDER_NAME = "crossplane-provider-agentplane"
 # The image tag comes from the Component in PINS_DIR.
 _PACKAGE = f"{image_automation.GITLAB_REGISTRY}/crossplane-provider-agentplane:unset"

@@ -8,6 +8,7 @@ proto_library(
     name = "intent_record_proto",
     srcs = ["intent_record.proto"],
     deps = [
+        "//agentplane/sampler/internal/conversationstate:conversation_state_proto",
         "//agentplane/sampler/internal/executorintent:executor_intent_proto",
         "@protobuf//:timestamp_proto",
     ],
@@ -17,7 +18,10 @@ go_proto_library(
     name = "intentrecord",
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord",
     proto = ":intent_record_proto",
-    deps = ["//agentplane/sampler/internal/executorintent"],
+    deps = [
+        "//agentplane/sampler/internal/conversationstate",
+        "//agentplane/sampler/internal/executorintent",
+    ],
 )
 
 py_proto_library_with_mypy_stubs(

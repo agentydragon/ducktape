@@ -187,7 +187,7 @@ Parked clusters (retained in Git; R2/R3 bind again on revival):
 
 - `Props` (<../../props/deploy/>): suspended 2026-08-20 for a temporary teardown
   (<decisions.md> § "Parked application manifests").
-- Proxmox-single: `firecrawl-db`, `inventree-db`, `tandoor-db` (`parked/{firecrawl,inventree,tandoor}/db`). Their
+- Proxmox-single: `firecrawl-db`, `inventree-db` (`parked/{firecrawl,inventree}/db`). Their
   manifests still name the retired `local-path` StorageClass — re-point to
   `piraeus-ssd-local` when reviving.
 - `wayback-archive-db` (<../../x/loom/wayback/deploy/>): OVH-HA shape,

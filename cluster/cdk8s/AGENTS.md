@@ -184,10 +184,9 @@ node or pass its timing fields and predecessors.
 - **Output routing is by `spec.path`**; Kustomizations whose `path` isn't their own
   directory are listed explicitly in the writer — keep them explicit.
 - **A directory's root is written once**: its module's `OUTPUT_DIR` (or e.g. `BASE_DIR`)
-  is `f"{GENERATED_ROOT}/..."`, `f"{HAND_WRITTEN_ROOT}/..."` or `f"{PARKED_ROOT}/..."`
-  (`manifest_roots.py`), and `generate_manifests.py` passes that constant. Moving roots is
-  that edit plus any hand-written files; `GENERATED_ROOT` iff the generator writes every
-  file in the directory.
+  starts with a constant from `manifest_roots.py`, and `generate_manifests.py` passes that
+  `OUTPUT_DIR`. New directories use `GENERATED_ROOT`, or `IMAGE_PINS_ROOT` for an image-pin
+  Component. `LEGACY_ROOT` is only for the directories already there.
 
 Worked edge, `monitoring-crds -> cpap-sync`:
 

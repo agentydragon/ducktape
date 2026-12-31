@@ -144,7 +144,7 @@ from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.haku import namespace as haku_namespace, ui_egress as haku_ui_egress
 from cluster.cdk8s.haku_gitlab_ci import egress_gateway, runner as haku_gitlab_ci
 from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT, LEGACY_ROOT
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.providers.agentplane.identity import Identity
 from cluster.cdk8s.providers.agentplane.policy_binding import git_owned_policy_binding_spec
@@ -677,8 +677,8 @@ LAYOUT = ManifestLayout(
         "Complete Agentplane staging environment, including namespace, database, egress, LLM ingress, "
         "Actions, app, environment Pod and VM setup, and operator RBAC."
     ),
-    output_dir=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}",
-    image_pins=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}/image-pins",
+    output_dir=f"{LEGACY_ROOT}/{STAGING_NAMESPACE}",
+    image_pins=f"{IMAGE_PINS_ROOT}/{STAGING_NAMESPACE}/image-pins",
     pinned_images=(
         "agentplane-action-service",
         "agentplane-app",

@@ -250,7 +250,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	preparation := requestPreparation(config, session, metadata, false, r.settings.Tools())
 	request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, config)
 	policy := runtimeProviderAttemptPolicy(r.settings, config, frontier)
-	step := samplingStep{extraHeaders: request.ExtraHeaders}
+	step := samplingStep{extraHeaders: request.RouteHeaders}
 	if frontier != nil {
 		step.recovery = conversation.Transcript
 	}
@@ -259,7 +259,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	} else if frontier.RetrySuppressed == sessionstore.ProviderRetrySuppressionHostLoss {
 		step.id, step.wire, err = r.store.BeginSamplingAfterHostLoss(ctx, owner, session.ID, frontier.IntentID, request, preparation, policy)
 	} else {
-		step.extraHeaders = frontier.ProviderRequest.ExtraHeaders
+		step.extraHeaders = frontier.ProviderRequest.RouteHeaders
 		step.id, step.wire, err = r.store.BeginSamplingRetry(ctx, owner, frontier.IntentID, policy)
 	}
 	if err != nil {
@@ -397,7 +397,7 @@ func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live
 		Preparation: requestPreparation(config, session, protocol.SessionAttribution{}, false, r.settings.Tools()),
 		Policy:      runtimeProviderAttemptPolicy(r.settings, config, nil),
 	}
-	step := samplingStep{extraHeaders: next.Request.ExtraHeaders}
+	step := samplingStep{extraHeaders: next.Request.RouteHeaders}
 	step.id, step.wire, step.snapshot, err = r.store.FinishToolAndBeginSampling(ctx, owner, intentID, call, result, next)
 	if err != nil && (step.snapshot != nil || errors.As(err, new(*sessionstore.ProviderAdvanceReadError))) {
 		return samplingStep{}, &deferredError{cause: err}

@@ -140,8 +140,8 @@ def write_directory(
     `json6902_patches`. `namespace`, `components`, `generator_options`, `config_map_generator`,
     `secret_generator` and `configurations` are `write_kustomization`'s.
 
-    For a directory whose `kustomization.yaml` the generator owns: under `GENERATED_ROOT` or
-    `HAND_WRITTEN_ROOT` (manifest_roots.py).
+    For a directory whose `kustomization.yaml` the generator owns: under one of
+    `MANIFEST_ROOTS` (manifest_roots.py).
     Pass an already-built `app` when the Flux graph derives readiness from its charts;
     `chart_builders`, if any, add further charts to that same app before writing.
     One keeping a hand-written `kustomization.yaml` uses `write_charts`. The returned

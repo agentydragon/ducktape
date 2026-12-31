@@ -19,11 +19,11 @@ from cluster.cdk8s.haku import console
 from cluster.cdk8s.haku.console import Console
 from cluster.cdk8s.haku.database import NAMESPACE, Db
 from cluster.cdk8s.haku.migration import Migration
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 
 NAME = console.NAME
-PATH = f"{HAND_WRITTEN_ROOT}/haku/console"
+PATH = f"{LEGACY_ROOT}/haku/console"
 # Long enough for the slowest cold path -- CNPG bootstrapping a fresh two-instance Cluster,
 # then the migration converging on its retries behind it.
 TIMEOUT = "20m"

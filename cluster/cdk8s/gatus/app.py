@@ -23,7 +23,7 @@ from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gatus import config
-from cluster.cdk8s.helm import helm_release, https_helm_repository
+from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
@@ -35,6 +35,7 @@ _NAMESPACE = "gatus"
 _HOSTNAME = "status.allegedly.works"
 DATABASE = cluster.PostgresRef.generated(name="gatus-db", namespace=_NAMESPACE)
 _HELM_REPOSITORY = "twin"
+_CHART = ChartPin(repository="https://twin.github.io/helm-charts", chart="gatus", version="1.5.0")
 # The chart's Service: port 80 to the Pods' `http` (8080), selecting `app.kubernetes.io/name`.
 SERVICE = ServiceRef(name=_NAME, port=Port(name="http", number=80), pods=cilium.PROBER, target_port=8080)
 
@@ -66,7 +67,7 @@ def _database(scope: Construct) -> None:
 
 
 def _helm_release(scope: Construct, config_map: ConfigMap) -> None:
-    repository = https_helm_repository(scope, _HELM_REPOSITORY, _NAMESPACE, url="https://twin.github.io/helm-charts")
+    repository = https_helm_repository(scope, _HELM_REPOSITORY, _NAMESPACE, url=_CHART.repository)
     # Empty ConfigMap required by the gatus Helm chart. The chart hardcodes
     # envFrom.configMapRef with the release name but skips creating it when
     # externalConfigMap is set (chart bug).
@@ -76,8 +77,8 @@ def _helm_release(scope: Construct, config_map: ConfigMap) -> None:
         _NAME,
         _NAMESPACE,
         repository=repository,
-        chart="gatus",
-        version="1.5.0",
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="15m",
         install=HelmReleaseSpecInstall(
             strategy=HelmReleaseSpecInstallStrategy(name=HelmReleaseSpecInstallStrategyName.RETRY_ON_FAILURE)

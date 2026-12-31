@@ -5,13 +5,18 @@ from __future__ import annotations
 from cdk8s import App, Chart
 
 from cluster.cdk8s import namespaces
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
+from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 
 NAME = "nvidia-device-plugin"
 NAMESPACE = "nvidia-device-plugin"
 OUTPUT_DIR = f"{GENERATED_ROOT}/nvidia-device-plugin"
+
+
+_CHART = ChartPin(
+    repository="https://nvidia.github.io/k8s-device-plugin", chart="nvidia-device-plugin", version="0.20.2"
+)
 
 
 def chart(app: App) -> Chart:
@@ -27,9 +32,9 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(chart, "nvidia", NAMESPACE, url="https://nvidia.github.io/k8s-device-plugin"),
-        chart=NAME,
-        version="0.20.2",
+        repository=https_helm_repository(chart, "nvidia", NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         values={

@@ -89,6 +89,7 @@ func AssertNoUnresolvedNestedIntents(t *testing.T, store *sessionstore.Store, ow
 
 // ExecutorIntent is a stored executor intent. Result is nil while the intent is unresolved.
 type ExecutorIntent struct {
+	ID      string
 	Request *executorintent.Request
 	Result  *executorintent.Result
 }
@@ -99,10 +100,10 @@ func ExecutorIntents(t *testing.T, store *sessionstore.Store, conversationID str
 	var intents []ExecutorIntent
 	postgres.Scan(t, store.DB(), func(rows *sql.Rows) error {
 		var requestWire, resultWire []byte
-		if err := rows.Scan(&requestWire, &resultWire); err != nil {
+		intent := ExecutorIntent{Request: &executorintent.Request{}}
+		if err := rows.Scan(&intent.ID, &requestWire, &resultWire); err != nil {
 			return err
 		}
-		intent := ExecutorIntent{Request: &executorintent.Request{}}
 		if err := proto.Unmarshal(requestWire, intent.Request); err != nil {
 			return err
 		}
@@ -114,7 +115,7 @@ func ExecutorIntents(t *testing.T, store *sessionstore.Store, conversationID str
 		}
 		intents = append(intents, intent)
 		return nil
-	}, "SELECT request_proto, result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='executor'", conversationID)
+	}, "SELECT id::text, request_proto, result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='executor'", conversationID)
 	return intents
 }
 
@@ -150,27 +151,45 @@ func ToolIntents(t *testing.T, store *sessionstore.Store, conversationID string)
 	return intents
 }
 
+// CellIntent is a stored cell intent. Result is nil while the intent is unresolved.
+type CellIntent struct {
+	Request *intentrecord.CellRequest
+	Result  *intentrecord.CellResult
+}
+
+// CellIntents returns a conversation's cell intents, in no particular order.
+func CellIntents(t *testing.T, store *sessionstore.Store, conversationID string) []CellIntent {
+	t.Helper()
+	var intents []CellIntent
+	postgres.Scan(t, store.DB(), func(rows *sql.Rows) error {
+		var requestWire, resultWire []byte
+		if err := rows.Scan(&requestWire, &resultWire); err != nil {
+			return err
+		}
+		intent := CellIntent{Request: &intentrecord.CellRequest{}}
+		if err := proto.Unmarshal(requestWire, intent.Request); err != nil {
+			return err
+		}
+		if resultWire != nil {
+			intent.Result = &intentrecord.CellResult{}
+			if err := proto.Unmarshal(resultWire, intent.Result); err != nil {
+				return err
+			}
+		}
+		intents = append(intents, intent)
+		return nil
+	}, "SELECT request_proto, result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='cell'", conversationID)
+	return intents
+}
+
 // CellResult returns the result of a conversation's only cell intent; nil while it is unresolved.
 func CellResult(t *testing.T, store *sessionstore.Store, conversationID string) *intentrecord.CellResult {
 	t.Helper()
-	var results []*intentrecord.CellResult
-	postgres.Scan(t, store.DB(), func(rows *sql.Rows) error {
-		var wire []byte
-		if err := rows.Scan(&wire); err != nil {
-			return err
-		}
-		if wire == nil {
-			results = append(results, nil)
-			return nil
-		}
-		result := &intentrecord.CellResult{}
-		results = append(results, result)
-		return proto.Unmarshal(wire, result)
-	}, "SELECT result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='cell'", conversationID)
-	if len(results) != 1 {
-		t.Fatalf("cell intents=%d, want 1", len(results))
+	intents := CellIntents(t, store, conversationID)
+	if len(intents) != 1 {
+		t.Fatalf("cell intents=%d, want 1", len(intents))
 	}
-	return results[0]
+	return intents[0].Result
 }
 
 // MatchingExecutorIntents returns a conversation's executor intents whose requests match.

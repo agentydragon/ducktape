@@ -1,11 +1,10 @@
 # cdk8s for cluster manifests
 
 Python cdk8s (`cluster/cdk8s/`) generates resources under two roots
-(`cluster/cdk8s/manifest_roots.py`), mirroring one sub-path layout. A Flux Kustomization
-directory every file of which is generated lives under `cluster/generated`. A directory
-that copies hand-written inputs, such as [SOPS secrets](#sops-secrets-in-a-converted-directory),
-keeps the `cluster/k8s` path it had when those files lived there, so Flux's `spec.path`
-does not change. New directories go under `cluster/generated`. The exception
+(`cluster/cdk8s/manifest_roots.py`), mirroring one sub-path layout. A new Flux Kustomization
+directory goes under `cluster/generated`, also when it copies hand-written inputs such as
+[SOPS secrets](#sops-secrets-in-a-converted-directory). Older ones stay under `cluster/k8s`, so
+that Flux's `spec.path` does not change. The exception
 is an `image-pins` Component, which may be a `cluster/k8s` directory of its own
 that a generated directory includes across the roots ([the mixed-directory rule](cdk8s_remainder.md#mixed-directory-layout)). A directory is
 never split across the roots, and never nested inside another Kustomization's path or
@@ -152,7 +151,7 @@ comment next to the `depends_on` entry.
 
 `cluster/cdk8s/flux_bootstrap` copies Flux's hand-written bootstrap manifests into
 `cluster/k8s/flux/flux-system` and writes the `kustomization.yaml` that lists them beside the
-central chart. OpenTofu applies the same `gotk-*.yaml` to an empty cluster. `test_flux_build` runs the Flux CLI against the bootstrap
+central chart. An empty cluster gets the same `gotk-*.yaml` [by hand](bootstrap_dependencies.md#l5-flux-gitops). `test_flux_build` runs the Flux CLI against the bootstrap
 Kustomization's configured path and checks that it includes the app graph.
 `cluster/validation` checks dependencies across application owners in the rendered tree.
 

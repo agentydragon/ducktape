@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from cdk8s import ApiObjectMetadata, App, Chart
 
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import (
     ClusterExternalSecret,
     ClusterSecretStoreRef,
@@ -18,7 +18,7 @@ from cluster.cdk8s.providers.external_secrets.external_secret import (
 )
 
 NAME = "alloy-otlp-bearer"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/alloy-otlp-bearer"
+OUTPUT_DIR = f"{LEGACY_ROOT}/agents/alloy-otlp-bearer"
 # The rotator writes this path (authentik/jwt_roster.py).
 SECRET_FILE = "cluster/cdk8s/alloy-otlp-bearer.sops.yaml"
 

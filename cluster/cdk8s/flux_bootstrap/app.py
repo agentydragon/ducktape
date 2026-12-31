@@ -1,8 +1,8 @@
 """The directory the bootstrap `flux-system` Kustomization applies (`gotk-sync.yaml`): Flux itself,
 the generated Kustomization graph, and the sources that graph reads.
 
-The YAML here is hand-written because OpenTofu also applies `gotk-*.yaml` from the checkout to an
-empty cluster (cluster/terraform/main/flux.tf), before Flux can read the rendered branch.
+The YAML here is hand-written. An empty cluster gets `gotk-*.yaml` by hand, before Flux can read
+the rendered branch (cluster/docs/bootstrap_dependencies.md, "L5: Flux GitOps").
 """
 
 from pathlib import Path
@@ -10,9 +10,9 @@ from pathlib import Path
 from cluster.cdk8s import ducktape_flux, flux_sources
 from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.generation import copy_source_file, manifest_file
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import FLUX_ROOT
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/flux"
+OUTPUT_DIR = FLUX_ROOT
 _FLUX_DIR = "flux-system"
 
 

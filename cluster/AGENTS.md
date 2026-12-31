@@ -21,7 +21,8 @@ Getting these wrong is destructive or silently corrupting.
 
 ## Bootstrap
 
-- Done = `bazel run //cluster:bootstrap` from committed state → working cluster. Debug
+- Done = `bazel run //cluster:bootstrap` from committed state, plus the
+  [Flux install](docs/bootstrap_dependencies.md#l5-flux-gitops) on an empty cluster → working cluster. Debug
   freely, but every fix lands as committed config, never an imperative patch. SSO is
   required for all in-scope apps.
 - Bootstrap is the only supported method: preflight, targeted applies against
@@ -173,7 +174,9 @@ precaution based on a suspected, not proven, diskless-primary reattachment issue
   hand-written files are not published to the `rendered` branch, so `test_kubeconform`
   schema-validates only its generated ones. `props/deploy` is not published either.
 - Full unwire only when explicitly asked: remove its Kustomization from the central chart,
-  keep the manifests. Revive by re-adding it without the annotation/suspension and moving
+  keep the manifests. If the operator drops the app for good, delete the manifests and record the
+  last commit that had them, and why it went, in <docs/decisions.md> § "Deleted manifests".
+  Revive a parked app by re-adding it without the annotation/suspension and moving
   the directory under a manifest root (`cdk8s/manifest_roots.py`).
 - Inventory and reasons: <docs/decisions.md> § "Parked application manifests".
 

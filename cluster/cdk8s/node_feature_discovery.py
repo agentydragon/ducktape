@@ -6,7 +6,7 @@ from __future__ import annotations
 from cdk8s import App, Chart
 
 from cluster.cdk8s import namespaces
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
+from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
 from cluster.cdk8s.vpa_policy import ContainerPolicy, ControlledValues
@@ -14,6 +14,13 @@ from cluster.cdk8s.vpa_policy import ContainerPolicy, ControlledValues
 NAME = "node-feature-discovery"
 NAMESPACE = "node-feature-discovery"
 OUTPUT_DIR = f"{GENERATED_ROOT}/node-feature-discovery"
+
+
+_CHART = ChartPin(
+    repository="https://kubernetes-sigs.github.io/node-feature-discovery/charts",
+    chart="node-feature-discovery",
+    version="0.20.1",
+)
 
 
 def chart(app: App) -> Chart:
@@ -42,11 +49,9 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(
-            chart, "nfd", NAMESPACE, url="https://kubernetes-sigs.github.io/node-feature-discovery/charts"
-        ),
-        chart=NAME,
-        version="0.20.1",
+        repository=https_helm_repository(chart, "nfd", NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         values={

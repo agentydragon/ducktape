@@ -32,9 +32,12 @@ class CommandSnapshot:
 @dataclass(frozen=True)
 class IntentSnapshot:
     id: str
-    request: dict[str, Any]
+    kind: str
+    # None for an intent begun without a provider request.
+    request: intent_record_pb2.ProviderRequest | None
     result: intent_record_pb2.ProviderResult | None
-    body: dict[str, Any] | None = None
+    # The provider body rendered from the recipe; None without a provider request.
+    body: dict[str, Any] | None
 
 
 @dataclass(frozen=True)
@@ -52,13 +55,6 @@ class ToolIntentSnapshot:
 
 
 @dataclass(frozen=True)
-class CellIntentSnapshot:
-    id: str
-    request: intent_record_pb2.CellRequest
-    result: intent_record_pb2.CellResult | None
-
-
-@dataclass(frozen=True)
 class ProviderCalls:
     """An intent's `provider_http` journal records: the response head of each provider call, and each continuation
     of an earlier provider response that a call sent."""
@@ -68,29 +64,12 @@ class ProviderCalls:
     continuations: list[dict[str, Any]]
 
 
-@dataclass(frozen=True)
-class ProcessSnapshot:
-    id: str
-    conversation_id: str
-    status: str
-    buffered_output: bytes
-    conversation_owner: str | None
-
-
 def _loads(value: str | bytes | bytearray | memoryview | None) -> Any:
     if value is None:
         return None
     if isinstance(value, memoryview):
         value = value.tobytes()
     return json.loads(value)
-
-
-def _json(value: str | bytes | bytearray | memoryview | None) -> dict[str, Any] | None:
-    decoded = _loads(value)
-    if decoded is None:
-        return None
-    assert isinstance(decoded, dict)
-    return decoded
 
 
 def _content_references(kind: str, payload: dict[str, Any]) -> list[str]:
@@ -216,11 +195,7 @@ class Store:
         assert api == "anthropic_messages", f"unsupported sampler API {api}"
         return self._restore_anthropic_record(content_id)
 
-    def _restore_request(self, request: dict[str, Any], record_ids: list[str]) -> dict[str, Any] | None:
-        profile_id = request.get("profile_id")
-        api = request.get("api")
-        if not profile_id or not api:
-            return None
+    def _restore_request(self, api: str, profile_id: str, record_ids: list[str]) -> dict[str, Any]:
         if api == "chat_completions":
             profile = self._content(profile_id, "chat_completions_request")
             return {**profile, "messages": [self._restore_record(api, key) for key in record_ids]}
@@ -275,161 +250,49 @@ class Store:
             ).one()
         return CommandSnapshot(outcome=row.outcome, failure_reason=row.failure_reason)
 
-    async def transcript_items(self, session_id: str) -> list[dict[str, Any]]:
-        """Append-only conversation transcript, retained across compaction."""
-        async with self.engine.connect() as connection:
-            row = (
-                await connection.execute(
-                    text(
-                        "SELECT c.api, c.transcript_context_id FROM sampler_conversation c "
-                        "JOIN sampler_session s ON s.conversation_id=c.id WHERE s.id=:session_id"
-                    ),
-                    {"session_id": session_id},
-                )
-            ).one()
-        if row.transcript_context_id is None:
-            return []
-        return await self._records(row.api, row.transcript_context_id)
-
-    async def active_context(self, session_id: str) -> list[dict[str, Any]]:
-        """The active native model context, exposed as its record list for assertions."""
-        async with self.engine.connect() as connection:
-            row = (
-                await connection.execute(
-                    text(
-                        "SELECT c.api, c.active_context_id, c.transcript_context_id FROM sampler_conversation c "
-                        "JOIN sampler_session s ON s.conversation_id=c.id WHERE s.id=:session_id"
-                    ),
-                    {"session_id": session_id},
-                )
-            ).one()
-        context_id = row.active_context_id or row.transcript_context_id
-        if context_id is None:
-            return []
-        return await self._records(row.api, context_id)
-
-    async def _records(self, api: str, context_id: str) -> list[dict[str, Any]]:
-        ids = (await self._context_record_ids([context_id]))[context_id]
-        await self._prefetch_content(ids)
-        return [self._restore_record(api, content_id) for content_id in ids]
-
-    async def resident_generation(self, session_id: str) -> int | None:
-        async with self.engine.connect() as connection:
-            generation = await connection.scalar(
-                text(
-                    "SELECT c.generation FROM sampler_conversation c "
-                    "JOIN sampler_session s ON s.conversation_id=c.id "
-                    "WHERE s.id=:session_id AND s.active_turn IS NULL "
-                    "AND c.owner IS NOT NULL AND c.lease_until>clock_timestamp()"
-                ),
-                {"session_id": session_id},
-            )
-        return None if generation is None else int(generation)
-
-    async def has_live_cell(self, session_id: str) -> bool:
-        async with self.engine.connect() as connection:
-            found = await connection.scalar(
-                text(
-                    "SELECT EXISTS(SELECT 1 FROM sampler_cell c "
-                    "JOIN sampler_session s ON s.conversation_id=c.conversation_id "
-                    "WHERE s.id=:session_id AND c.status='live')"
-                ),
-                {"session_id": session_id},
-            )
-        return bool(found)
-
     async def unblocked_intents(self, session_id: str) -> list[IntentSnapshot]:
         """Inspect the intents in a single-Session test after confirming it can continue."""
         assert not (await self.get_session(session_id)).blocked
         return await self.intents()
 
-    async def assert_abandoned_attempts(
-        self, command_id: str, kind: str, intents: list[IntentSnapshot], *, count: int
-    ) -> list[IntentSnapshot]:
-        """One failed provider step accounts for every intent of this kind in the fixture."""
-        async with self.engine.connect() as connection:
-            rows = (
-                await connection.execute(
-                    text(
-                        "SELECT a.intent_id::text AS id, s.kind, a.step_id, a.attempt_no, "
-                        "COALESCE(a.budget_at_retry,s.budget) AS budget, a.predecessor_id::text AS previous_id, "
-                        "a.retry_not_before IS NOT NULL AS scheduled "
-                        "FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) "
-                        "WHERE s.command_id=:command_id ORDER BY a.attempt_no"
-                    ),
-                    {"command_id": command_id},
-                )
-            ).all()
-        attempts = [intent for intent in intents if intent.request.get("kind") == kind]
-        assert len(rows) == len(attempts) == count
-        assert {row.id for row in rows} == {intent.id for intent in attempts}
-        assert all(intent.result is not None and intent.result.HasField("abandoned") for intent in attempts)
-        previous_id = None
-        for number, row in enumerate(rows, start=1):
-            assert row.kind == kind
-            assert row.step_id == rows[0].step_id
-            assert row.attempt_no == number
-            assert row.budget == 3
-            assert row.previous_id == previous_id
-            assert row.scheduled == (number < count)
-            previous_id = row.id
-        return attempts
-
-    async def tool_execution_kinds(self, session_id: str, call_id: str) -> set[str]:
-        async with self.engine.connect() as connection:
-            kinds = await connection.scalars(
-                text(
-                    "SELECT e.effect_kind FROM sampler_tool_execution e "
-                    "JOIN sampler_session s USING (conversation_id) "
-                    "WHERE s.id=:session_id AND e.call_id=:call_id AND e.cell_id IS NOT NULL"
-                ),
-                {"session_id": session_id, "call_id": call_id.encode()},
-            )
-            return set(kinds)
-
     async def intents(self) -> list[IntentSnapshot]:
-        """Sampling and compaction intents, whose requests are JSON or provider recipes; other kinds are in
-        `executor_intents`, `tool_intents` and `cell_intents`."""
+        """Sampling and compaction intents with their provider recipes; other kinds are in `executor_intents` and
+        `tool_intents`."""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
                     text(
-                        "SELECT i.id::text, COALESCE(i.request_json,r.request_json)::text AS request, "
-                        "i.result_proto AS result FROM sampler_intent i "
+                        "SELECT i.id::text, i.effect_kind, r.request_proto AS request, i.result_proto AS result, "
+                        "r.api, r.profile_id, r.context_id, r.prefix_ids, r.suffix_ids "
+                        "FROM sampler_intent i "
                         "LEFT JOIN sampler_provider_attempt a ON a.intent_id=i.id "
                         "LEFT JOIN sampler_request_recipe r USING (step_id,recipe_id) "
-                        "WHERE i.request_proto IS NULL ORDER BY i.id"
+                        "WHERE i.effect_kind IN ('sampling','compaction') ORDER BY i.id"
                     )
                 )
             ).all()
-        parsed: list[tuple[str, dict[str, Any], intent_record_pb2.ProviderResult | None]] = []
-        context_heads: list[str] = []
-        content_roots: list[str] = []
-        for row in rows:
-            request = _json(row.request)
-            assert request is not None
-            result = None if row.result is None else intent_record_pb2.ProviderResult.FromString(row.result)
-            parsed.append((row[0], request, result))
-            if request.get("context_id"):
-                context_heads.append(request["context_id"])
-            if request.get("profile_id"):
-                content_roots.append(request["profile_id"])
-                content_roots.extend(request.get("prefix_ids", []))
-                content_roots.extend(request.get("suffix_ids", []))
-        contexts = await self._context_record_ids(context_heads)
-        for ids in contexts.values():
-            content_roots.extend(ids)
-        await self._prefetch_content(content_roots)
-        intents = []
-        for intent_id, request, result in parsed:
-            record_ids = [
-                *request.get("prefix_ids", []),
-                *contexts.get(request.get("context_id", ""), []),
-                *request.get("suffix_ids", []),
+        recipes = [row for row in rows if row.request is not None]
+        contexts = await self._context_record_ids([row.context_id for row in recipes if row.context_id])
+        await self._prefetch_content(
+            [
+                *(root for row in recipes for root in (row.profile_id, *row.prefix_ids, *row.suffix_ids)),
+                *(record for ids in contexts.values() for record in ids),
             ]
-            body = self._restore_request(request, record_ids)
-            intents.append(IntentSnapshot(id=intent_id, request=request, result=result, body=body))
-        return intents
+        )
+        return [
+            IntentSnapshot(
+                id=row[0],
+                kind=row.effect_kind,
+                request=None if row.request is None else intent_record_pb2.ProviderRequest.FromString(row.request),
+                result=None if row.result is None else intent_record_pb2.ProviderResult.FromString(row.result),
+                body=None
+                if row.request is None
+                else self._restore_request(
+                    row.api, row.profile_id, [*row.prefix_ids, *contexts.get(row.context_id, []), *row.suffix_ids]
+                ),
+            )
+            for row in rows
+        ]
 
     async def executor_intents(self) -> list[ExecutorIntentSnapshot]:
         async with self.engine.connect() as connection:
@@ -468,62 +331,6 @@ class Store:
             )
             for row in rows
         ]
-
-    async def cell_intents(self) -> list[CellIntentSnapshot]:
-        async with self.engine.connect() as connection:
-            rows = (
-                await connection.execute(
-                    text(
-                        "SELECT id::text, request_proto, result_proto FROM sampler_intent "
-                        "WHERE effect_kind='cell' ORDER BY id"
-                    )
-                )
-            ).all()
-        return [
-            CellIntentSnapshot(
-                id=row.id,
-                request=intent_record_pb2.CellRequest.FromString(row.request_proto),
-                result=None if row.result_proto is None else intent_record_pb2.CellResult.FromString(row.result_proto),
-            )
-            for row in rows
-        ]
-
-    async def process(self, session_id: int) -> ProcessSnapshot | None:
-        """The process the model knows by unified exec `session_id` (unique in this fixture)."""
-        async with self.engine.connect() as connection:
-            row = (
-                await connection.execute(
-                    text(
-                        "SELECT p.id, p.conversation_id::text, p.status, p.buffered_output, c.owner::text "
-                        "FROM sampler_process p JOIN sampler_conversation c ON c.id=p.conversation_id "
-                        "WHERE p.model_session_id=:session_id"
-                    ),
-                    {"session_id": session_id},
-                )
-            ).one_or_none()
-        if row is None:
-            return None
-        return ProcessSnapshot(
-            id=row.id,
-            conversation_id=row.conversation_id,
-            status=row.status,
-            buffered_output=row.buffered_output,
-            conversation_owner=row.owner,
-        )
-
-    async def queued_notifications(self, session_id: str) -> list[str]:
-        async with self.engine.connect() as connection:
-            texts = (
-                await connection.scalars(
-                    text(
-                        "SELECT n.text FROM sampler_notification n "
-                        "JOIN sampler_session s ON s.conversation_id=n.conversation_id "
-                        "WHERE s.id=:session_id ORDER BY n.sequence"
-                    ),
-                    {"session_id": session_id},
-                )
-            ).all()
-        return list(texts)
 
     async def events(self, session_id: str, after: int, *, limit: int = 256) -> list[event_log_pb2.EventEntry]:
         async with self.engine.connect() as connection:

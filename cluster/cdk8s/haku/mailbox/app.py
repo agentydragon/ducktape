@@ -23,7 +23,7 @@ from cluster.cdk8s.flux import ConfigMapArgs, GeneratorOptions
 from cluster.cdk8s.generation import copy_source_file
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.haku import mailbox_endpoint, namespace
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import (
@@ -36,7 +36,7 @@ from cluster.cdk8s.service_ref import Port, ServiceRef
 
 NAME = "haku-mailbox"
 NAMESPACE = "haku-mailbox"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/haku/mailbox"
+OUTPUT_DIR = f"{LEGACY_ROOT}/haku/mailbox"
 
 _INGRESS_NAME = "haku-mailbox-smtp-ingress"  # the ingress pods' label value and nginx ConfigMap name
 _INGRESS_LABELS = {"app.kubernetes.io/name": _INGRESS_NAME}

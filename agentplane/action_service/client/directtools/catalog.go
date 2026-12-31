@@ -84,6 +84,7 @@ func (h *Hosts) Bindings() []*Binding {
 		if err := input.UnmarshalJSON(tool.Schema); err != nil {
 			continue
 		}
+		// A direct call runs under no execution profile: the receiver checks the caller's own access.
 		action := &pb.Action{Group: tool.Group, Name: tool.Name, Description: tool.Description, RpcMethod: tool.Path, InputSchema: input}
 		bindings = append(bindings, &Binding{Tool: tool, GroupTitle: h.titles[tool.Group], Action: action})
 	}
