@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -1665,6 +1666,103 @@ func TestExecutorRebindQueuesNoticeDuringFrozenCompaction(t *testing.T) {
 	rebound, err := store.GetSession(ctx, session.ID, "")
 	if err != nil || rebound.WorkspacePrepared {
 		t.Fatalf("workspace state after executor rebind=%+v err=%v", rebound, err)
+	}
+}
+
+func TestStoreRecoveryPreservesLinkedCodeModeCall(t *testing.T) {
+	for _, scenario := range []string{"handoff", "failed turn", "handoff with lost legacy host"} {
+		t.Run(scenario, func(t *testing.T) {
+			store, session, owner := claimedSession(t)
+			ctx := t.Context()
+			const cellID = "fixture-pool-recovery"
+			if err := store.ScheduleCodeModeCell(ctx, owner, cellID, codeModeFixtureStart(), []byte("[]")); err != nil {
+				t.Fatal(err)
+			}
+			call := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
+				Request: &codemodepb.Call_InvokeTool{InvokeTool: &codemodepb.InvokeTool{
+					Name: "fixture_pool_call", ArgumentsJson: []byte(`{}`),
+				}},
+			}}}
+			payload, err := proto.Marshal(call)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Record the state that the worker and supervisor commit while the cell awaits a tool reply.
+			postgres.Exec(t, store.DB(), `UPDATE code_mode_cell SET claimed_at=clock_timestamp(),
+				supervisor_incarnation=gen_random_uuid(), lease_holder=gen_random_uuid(),
+				lease_until=clock_timestamp()+interval '1 minute', last_event_seq=1 WHERE session_id=$1 AND cell_id=$2`, session.ID, cellID)
+			postgres.Exec(t, store.DB(), `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
+				VALUES ($1,$2,1,'call',$3)`, session.ID, cellID, payload)
+			postgres.Exec(t, store.DB(), `INSERT INTO code_mode_value(session_id,key,value)
+				VALUES ($1,'fixture-key','"fixture saved value"')`, session.ID)
+			dispatch, err := store.PrepareCodeModeToolCall(ctx, owner, cellID, 1)
+			if err != nil || !dispatch.Dispatch || dispatch.IntentID == "" {
+				t.Fatalf("first dispatch = %+v, %v", dispatch, err)
+			}
+			var legacyIntent string
+			if scenario == "handoff with lost legacy host" {
+				if err := store.StampCodeHostInstance(ctx, owner, uuid.NewString()); err != nil {
+					t.Fatal(err)
+				}
+				legacyIntent, err = store.RecordToolIntent(ctx, owner, &intentrecord.ToolRequest{ToolName: "fixture_legacy_call"})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if scenario == "failed turn" {
+				if err := store.FailExecution(ctx, owner, session.ID, nil, errors.New("fixture turn failed")); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := store.Release(ctx, owner); err != nil {
+				t.Fatal(err)
+			}
+
+			successor := claim(t, store, session)
+			changed, err := store.ReconcileCodeHostLoss(ctx, successor, uuid.NewString(), protocol.ExecEncodingFreeform)
+			if err != nil || changed != (legacyIntent != "") {
+				t.Fatalf("host loss reconciliation = %v, %v; legacy intent = %q", changed, err, legacyIntent)
+			}
+			if err := store.CheckRecovery(ctx, successor); err != nil {
+				t.Fatalf("linked call prevented successor from continuing: %v", err)
+			}
+			if n := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE id=$1 AND result_proto IS NULL`, dispatch.IntentID); n != 1 {
+				t.Fatalf("linked intent %s was settled by legacy recovery", dispatch.IntentID)
+			}
+			recovered, err := store.PrepareCodeModeToolCall(ctx, successor, cellID, 1)
+			if err != nil || recovered.Dispatch || recovered.IntentID != dispatch.IntentID {
+				t.Fatalf("successor recovered %+v, %v; want original intent %s without dispatch", recovered, err, dispatch.IntentID)
+			}
+			cell, err := store.ReadCodeModeCell(ctx, successor, cellID, 2)
+			if err != nil || cell.Finished || cell.Collected || cell.Expired || len(cell.Events) != 1 || !proto.Equal(cell.Events[0].Event, call) {
+				t.Fatalf("durable cell after recovery = %+v, %v", cell, err)
+			}
+			var saved string
+			if err := store.DB().QueryRowContext(ctx, `SELECT value #>> '{}' FROM code_mode_value WHERE session_id=$1 AND key='fixture-key'`, session.ID).Scan(&saved); err != nil || saved != "fixture saved value" {
+				t.Fatalf("saved value after recovery = %q, %v", saved, err)
+			}
+			conversation, err := store.Read(ctx, successor)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wire, err := json.Marshal(conversation.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := bytes.Contains(wire, []byte("live-cell handles are unavailable")); got != (legacyIntent != "") {
+				t.Fatalf("unexpected host loss notice: %s", wire)
+			}
+			if bytes.Contains(wire, []byte(dispatch.IntentID)) || bytes.Contains(wire, []byte("fixture_pool_call")) {
+				t.Fatalf("pool call reported lost: %s", wire)
+			}
+			if legacyIntent != "" && !bytes.Contains(wire, []byte(legacyIntent)) {
+				t.Fatalf("lost legacy intent was not reported: %s", wire)
+			}
+			if scenario == "handoff" {
+				if epoch, err := store.CodeSessionEpoch(ctx, successor); err != nil || epoch != 0 {
+					t.Fatalf("pool-only handoff reset the legacy epoch: %d, %v", epoch, err)
+				}
+			}
+		})
 	}
 }
 
