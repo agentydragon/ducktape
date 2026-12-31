@@ -132,8 +132,7 @@ type Group struct {
 	// ObservedActions is the last discovery published for open watches. Nil means
 	// unavailable. New requests still call Discover, including after failures.
 	ObservedActions map[string]ActionDefinition
-	// CallerProfileID is history_wait's caller profile; a reflected group has none, since agents call its RPCs
-	// directly. ServiceProfileID is the Action Service profile.
+	// CallerProfileID delegates a live Identity. ServiceProfileID calls with service authority.
 	CallerProfileID  string
 	ServiceProfileID string
 	// HiddenActions remain executable for already-admitted requests but are not discoverable or newly submittable.
@@ -320,8 +319,11 @@ func New(groups map[string]*actionconfig.ActionGroup, profiles map[string]*actio
 		changed: make(chan struct{}),
 	}
 	for id, profile := range profiles {
+		if profile.GetAllowNamedIdentity() && profile.GetExecutionMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
+			return nil, fmt.Errorf("profile %s: allow_named_identity requires caller identity mode", id)
+		}
 		c.profiles[id] = &action_servicepb.ExecutionProfile{
-			Id: id, Mode: profile.GetExecutionMode(), Description: profile.GetDescription(),
+			Id: id, Mode: profile.GetExecutionMode(), Description: profile.GetDescription(), AllowNamedIdentity: profile.GetAllowNamedIdentity(),
 		}
 	}
 	presentationBindings := make(map[string]string)
@@ -336,6 +338,9 @@ func New(groups map[string]*actionconfig.ActionGroup, profiles map[string]*actio
 			}
 			if id := group.CallerProfileID; id != "" && c.profiles[id].GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
 				return nil, fmt.Errorf("group %s: invalid caller profile", key)
+			}
+			if id := group.CallerProfileID; group.Reflected() && id != "" && !c.profiles[id].GetAllowNamedIdentity() {
+				return nil, fmt.Errorf("group %s: a reflected caller profile must allow named Identities", key)
 			}
 			if id := group.ServiceProfileID; id != "" && c.profiles[id].GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE {
 				return nil, fmt.Errorf("group %s: invalid service profile", key)
@@ -465,6 +470,10 @@ func ApplyGroupProfiles(group *Group, actions map[string]ActionDefinition) (map[
 		}
 		if group.Reflected() {
 			definition.AllowedProfiles = []string{group.ServiceProfileID}
+			if group.CallerProfileID != "" {
+				definition.AllowedProfiles = append(definition.AllowedProfiles, group.CallerProfileID)
+				slices.Sort(definition.AllowedProfiles)
+			}
 			actions[name] = definition
 			continue
 		}

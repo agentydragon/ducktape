@@ -77,7 +77,7 @@ service ActionService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Find Action requests, newest first, with their arguments, Decision and Execution. Called as yourself, it finds the requests your Identity submitted; under the Action Service profile, every request. Filter by submitting Identity, state, group, Action name, submission time, idempotency key and whether a policy allowed them, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters and order."
+      description: "Find Action requests, newest first, with their arguments, Decision and Execution. Called as yourself, it finds the requests your Identity submitted; under the Action Service profile, every request. Acting as an Identity with an Actions admin grant also reads every request. Filter by submitting Identity, state, group, Action name, submission time, idempotency key and whether a policy allowed them, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters and order."
     };
   }
 
@@ -216,6 +216,9 @@ message SubmitActionRequestRequest {
   // For direct tools, verify the registered binding on the same snapshot as admission.
   // Requires decided_only and an explicit profile selection or require_unprofiled.
   DirectToolBinding direct_tool = 9;
+  // Optional Identity incarnation to delegate at execution under a caller_identity profile.
+  // Selecting another Identity requires its operator's approval and cannot be decided_only.
+  optional string acting_identity_uid = 10;
 }
 
 message DirectToolBinding {
@@ -428,6 +431,7 @@ message ExecutionProfile {
   string id = 1;
   string description = 3;
   ExecutionProfileMode mode = 4;
+  bool allow_named_identity = 5;
 }
 
 message GetActionPolicyRequest {
@@ -503,6 +507,8 @@ message ActionRequest {
   string presentation_contract = 21;
   // Full gRPC method recorded at admission. Empty for local Actions and older receipts.
   string rpc_method = 22;
+  // Set when the request asks to execute as a different Identity.
+  optional string acting_identity_uid = 23;
 }
 
 // The authenticated component that submitted a delegated Action request.

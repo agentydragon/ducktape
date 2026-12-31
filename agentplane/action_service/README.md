@@ -121,9 +121,10 @@ from these optional votes.
 ## Execution profiles
 
 An execution profile is a service-configured authority context referenced by stable ID. Configure profiles
-on the group with `caller_profile_id` and `service_profile_id`. A `grpc` group has only the service profile, which
-its reflected RPCs need explicitly, and its settings refuse `caller_profile_id`. Other one-profile Actions select their profile implicitly. An
-Action with multiple profiles requires the caller to send `execution_profile_id` in the request
+on the group with `caller_profile_id` and `service_profile_id`. A `grpc` group requires an explicit
+service profile and may offer a caller Identity profile with `allow_named_identity`. Other
+one-profile Actions select their profile implicitly. An Action with multiple profiles requires the caller
+to send `execution_profile_id` in the request
 envelope, outside its arguments. The Action Service rejects unknown or disallowed IDs and never
 falls back to another profile. It stores the resolved profile snapshot with the request so a pending
 approval and its eventual execution retain the selected context.
@@ -132,9 +133,20 @@ approval and its eventual execution retain the selected context.
 `GetAction` lists the IDs accepted for that Action. In `caller_identity` mode the backend checks the
 authenticated caller. In `action_service` mode Actions uses its workload SVID.
 
-Invoke reflected RPCs as yourself through Code Mode, MCP Edge or the CLI. The receiver
-checks your Identity directly. Actions keeps the caller profile only for the hand-written
-`history_wait` executor.
+Invoke reflected RPCs as yourself through Code Mode, MCP Edge or the CLI. The receiver checks
+your Identity directly. To request execution as a different operator Identity, get its live
+UID with `agentplane rpc policy GetIdentity '{"name":"<identity-name>"}'`. Submit that UID
+as `acting_identity_uid` on an enabled caller Identity profile. It belongs in the request
+envelope and is separate from the submitting Identity and the Action arguments. The request
+always waits for a human decision; `decided_only` refuses it without creating a request.
+Only the operator login declared on the named Identity can approve it, though any operator
+can deny it. A workload submitting a reflected Action on the caller profile must name a different
+Identity. Operators whose verified login maps to an Identity can use that profile to submit as
+themselves.
+
+Enable `allow_named_identity` on staging only after the approval card displays the selected
+Identity, the system test for named approvals has landed, every Action replica checks the
+approver's login, and every configured receiver is ready for delegated operator Identities.
 
 [Agent RPC authority](../docs/agent_rpc_authority.md) describes how the tool hosts call those RPCs as the agent.
 

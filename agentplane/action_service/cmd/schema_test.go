@@ -133,7 +133,7 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 			"history_wait executor without an endpoint",
 			"action_groups:\n" + serviceGroup("test-waits", bothProfiles, "executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: A test executor."), "executor.grpc",
 		},
-		{"grpc group with a caller profile", "action_groups:\n" + serviceGroup("test-history", bothProfiles, grpcExecutor) + endpointBlock, "action_group.grpc"},
+		{"grpc group with a direct tool", "action_groups:\n" + serviceGroup("test-history", serviceProfile+"    direct_tools: [get]\n", grpcExecutor) + endpointBlock, "action_group.grpc"},
 		{
 			"mcp executor naming an endpoint",
 			"action_groups:\n  test-group:\n    title: Test group\n    description: A test group.\n" +

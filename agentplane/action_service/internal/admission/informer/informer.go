@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -66,6 +67,17 @@ func (i *Index) AdmitsIdentity(identity auth.Identity) (admitted, available bool
 // ActionAdmin reports a current grant to act as an admin on this service.
 func (i *Index) ActionAdmin(identity auth.Identity) bool {
 	return i.Health.Available() && adminaccess.Granted(i.admins, reader.Identity{UID: identity.UID}, resourcepb.AdminAccess_SERVICE_ACTIONS)
+}
+
+// IdentityForOperator resolves a trusted login in the local WatchIdentities snapshot.
+func (i *Index) IdentityForOperator(issuer, subject string) (auth.Identity, bool, error) {
+	return i.Identities.Snapshot().LookupOIDCLogin(identitycache.OIDCLogin{Issuer: issuer, Subject: subject})
+}
+
+// OperatorForIdentity returns the verified login an Identity requires to approve its use.
+func (i *Index) OperatorForIdentity(uid string) (store.OperatorPrincipal, bool, error) {
+	login, found, err := i.Identities.Snapshot().OIDCLoginFor(uid)
+	return store.OperatorPrincipal{Issuer: login.Issuer, Subject: login.Subject}, found, err
 }
 
 // Resolve is the Identity's PolicyBindings in name order, each with how the sets it names stand, and whether the Index

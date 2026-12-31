@@ -102,6 +102,9 @@ func (g *Group) Attempt(ctx context.Context, request store.ExecutionRequest) (st
 }
 
 func (g *Group) selectExecution(ctx context.Context, request store.ExecutionRequest) (context.Context, grpc.ClientConnInterface, error) {
+	if request.ActingIdentityUID != nil && request.ExecutionProfile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
+		return nil, nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "a named Identity requires caller Identity mode")
+	}
 	if profile := request.ExecutionProfile; profile != nil {
 		switch profile.GetMode() {
 		case action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY:
@@ -115,15 +118,29 @@ func (g *Group) selectExecution(ctx context.Context, request store.ExecutionRequ
 	return delegated, g.connections.Delegated, err
 }
 
-// delegatedContext names the request's recorded Identity incarnation as the effective caller of every
-// backend call. Retained ServiceAccount Actions fail closed; they are never re-attributed to an Identity.
 func delegatedContext(ctx context.Context, request store.ExecutionRequest) (context.Context, error) {
+	envelope, err := delegationEnvelope(request)
+	if err != nil {
+		return nil, err
+	}
+	return workloadgrpc.WithDelegation(ctx, envelope)
+}
+
+// delegationEnvelope uses the named Identity when selected and otherwise the recorded caller.
+func delegationEnvelope(request store.ExecutionRequest) (*delegationpb.Delegation, error) {
 	if request.RequestID == uuid.Nil || request.ExecutionID == uuid.Nil {
 		return nil, errors.New("the Action correlation identity is incomplete")
 	}
 	envelope := &delegationpb.Delegation{Provenance: &delegationpb.Delegation_Action{Action: &delegationpb.ActionProvenance{
 		RequestId: request.RequestID.String(), ExecutionId: request.ExecutionID.String(),
 	}}}
+	if uid := request.ActingIdentityUID; uid != nil {
+		if request.ExecutionProfile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
+			return nil, errors.New("a named Identity requires caller Identity mode")
+		}
+		envelope.EffectiveCaller = &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Uid: *uid}}
+		return envelope, nil
+	}
 	switch caller := request.Caller.(type) {
 	case store.ServiceAccountCaller:
 		return nil, errors.New("the recorded ServiceAccount caller cannot be delegated; reattribute or replay is not allowed")
@@ -137,5 +154,5 @@ func delegatedContext(ctx context.Context, request store.ExecutionRequest) (cont
 	default:
 		return nil, errors.New("the request was recorded for a kind of caller this release does not know")
 	}
-	return workloadgrpc.WithDelegation(ctx, envelope)
+	return envelope, nil
 }

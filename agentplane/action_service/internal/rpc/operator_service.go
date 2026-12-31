@@ -9,6 +9,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // OperatorService is the OperatorActionService server.
@@ -44,6 +46,13 @@ func (s *OperatorService) DecideActionRequest(ctx context.Context, request *oper
 	decided, _, err := s.store.Decide(ctx, id, store.DecisionInput{
 		Verdict: verdict, ExpectedVersion: request.GetExpectedVersion(), IdempotencyKey: request.GetIdempotencyKey(),
 		DecisionNote: request.DecisionNote,
+		CanApproveIdentity: func(uid string) (bool, error) {
+			expected, found, err := s.gate.OperatorForIdentity(uid)
+			if err != nil {
+				return false, status.Error(codes.Unavailable, "the live operator Identity cannot be verified")
+			}
+			return found && expected == operator, nil
+		},
 	}, operator)
 	if err != nil {
 		return nil, err

@@ -142,6 +142,18 @@ func (s *Store) Decide(ctx context.Context, id uuid.UUID, input DecisionInput, o
 				Message: fmt.Sprintf("request was already decided; current state is %s", storedState(row.State)),
 			}
 		}
+		if uid := row.ActingIdentityUID; uid != nil && input.Verdict == VerdictAllow {
+			if input.CanApproveIdentity == nil {
+				return ErrPermissionDenied
+			}
+			approved, err := input.CanApproveIdentity(*uid)
+			if err != nil {
+				return err
+			}
+			if !approved {
+				return ErrPermissionDenied
+			}
+		}
 		if dispatch, err = recordDecision(ctx, tx, &row, now(), decisionRecord{
 			Verdict:        input.Verdict,
 			IdempotencyKey: input.IdempotencyKey,

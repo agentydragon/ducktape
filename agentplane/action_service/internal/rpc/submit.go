@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/google/uuid"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -38,11 +39,20 @@ type Submissions struct {
 
 func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error) {
 	var caller store.Owner
+	var fromOperator bool
 	switch principal := grpcgate.Admitted(ctx).Principal.(type) {
 	case store.Owner:
 		caller = principal
 	case store.OperatorPrincipal:
-		return nil, status.Error(codes.PermissionDenied, "an operator cannot submit a request")
+		id, found, err := s.gate.IdentityForOperator(principal)
+		if err != nil {
+			return nil, status.Error(codes.Unavailable, "the operator Identity cannot be verified")
+		}
+		if !found {
+			return nil, status.Error(codes.PermissionDenied, "operator login has no Identity")
+		}
+		caller = store.IdentityPrincipal{Identity: store.Identity{Name: id.Name, UID: id.UID}}
+		fromOperator = true
 	default:
 		// A service reader acts as no caller.
 		return nil, grpcgate.ErrUnauthenticated
@@ -57,7 +67,9 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 	}
 	// Never infer elevated authority from a singleton offer. This also
 	// refuses old direct-tool submissions during a rolling upgrade.
-	if group.Reflected() && (request.ExecutionProfileId == nil || request.GetExecutionProfileId() != group.ServiceProfileID || group.ServiceProfileID == "") {
+	if group.Reflected() && (request.ExecutionProfileId == nil ||
+		(request.GetExecutionProfileId() != group.ServiceProfileID &&
+			((request.ActingIdentityUid == nil && !fromOperator) || request.GetExecutionProfileId() != group.CallerProfileID))) {
 		return nil, invalidRequest("call the RPC directly as yourself or explicitly select the Action Service profile")
 	}
 	if request.GetRequireUnprofiled() && (request.ExecutionProfileId != nil || len(definition.AllowedProfiles) != 0) {
@@ -66,6 +78,36 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 	input.ExecutionProfile, err = s.executionProfile(definition, request.ExecutionProfileId)
 	if err != nil {
 		return nil, err
+	}
+	if fromOperator || request.ActingIdentityUid != nil {
+		if input.ExecutionProfile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY ||
+			!input.ExecutionProfile.GetAllowNamedIdentity() {
+			return nil, invalidRequest("named Identities require an enabled caller Identity profile")
+		}
+	}
+	if requested := request.ActingIdentityUid; requested != nil {
+		uid, err := canonicaluuid.ParseCanonical(*requested)
+		if err != nil {
+			return nil, invalidRequest("acting_identity_uid must be a canonical nonzero UUID")
+		}
+		self, isIdentity := caller.(store.IdentityPrincipal)
+		if isIdentity && self.Identity.UID == uid.String() {
+			if group.Reflected() && !fromOperator {
+				return nil, invalidRequest("call the RPC directly as yourself; a named acting Identity must differ from the caller")
+			}
+		} else {
+			if request.GetDecidedOnly() {
+				return nil, status.Error(codes.PermissionDenied, "a different acting Identity requires an operator decision")
+			}
+			_, found, err := s.gate.OperatorForIdentity(uid.String())
+			if err != nil {
+				return nil, status.Error(codes.Unavailable, "the acting Identity cannot be verified")
+			}
+			if !found {
+				return nil, status.Error(codes.FailedPrecondition, "acting Identity must be live and have an operator login")
+			}
+			input.ActingIdentityUID = requested
+		}
 	}
 	if binding := request.GetDirectTool(); binding != nil {
 		profile, offered := group.DirectTools[input.Action.Name]
@@ -95,13 +137,15 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 		RequestID: uuid.New(), Attribution: grpcgate.Admitted(ctx).Attribution,
 		PresentationContract: definition.PresentationContract, PresentationBindingID: definition.PresentationBindingID,
 	}
-	switch decision := s.decide(ctx, caller, group, input.Action, input.ExecutionProfile, arguments).(type) {
-	case policies.Allow:
-		admission.Vote = &decision.Vote
-	case policies.NoOpinion:
-		if request.GetDecidedOnly() {
-			// Nothing is stored, so no operator is asked and the key stays unused.
-			return nil, status.Error(codes.PermissionDenied, decision.ReasonDescription)
+	if input.ActingIdentityUID == nil {
+		switch decision := s.decide(ctx, caller, group, input.Action, input.ExecutionProfile, arguments).(type) {
+		case policies.Allow:
+			admission.Vote = &decision.Vote
+		case policies.NoOpinion:
+			if request.GetDecidedOnly() {
+				// Nothing is stored, so no operator is asked and the key stays unused.
+				return nil, status.Error(codes.PermissionDenied, decision.ReasonDescription)
+			}
 		}
 	}
 	submitted, err := s.store.Submit(ctx, caller, input, admission)

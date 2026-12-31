@@ -54,3 +54,14 @@ go_test(
         "@org_golang_google_protobuf//reflect/protoregistry",
     ],
 )
+
+go_test(
+    name = "delegation_test",
+    srcs = ["delegation_test.go"],
+    embed = [":serviceexec"],
+    deps = [
+        "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/internal/store",
+        "@com_github_google_uuid//:uuid",
+    ],
+)

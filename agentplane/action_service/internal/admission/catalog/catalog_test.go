@@ -153,6 +153,28 @@ grpc_endpoints:
 	if binding, ok := group.Executor.(ServiceBinding); !ok || binding != want {
 		t.Fatalf("executor = %#v, want %#v", group.Executor, want)
 	}
+	named := strings.Replace(document, "    service_profile_id:", "    caller_profile_id: test-caller\n    service_profile_id:", 1)
+	configured, err := settingstest.Settings(named, profiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(configured.GetActionGroups(), configured.GetExecutionProfiles()); err == nil || !strings.Contains(err.Error(), "must allow named Identities") {
+		t.Fatalf("reflected caller profile without named Identity opt-in: %v", err)
+	}
+	profiles["test-caller"].AllowNamedIdentity = new(true)
+	configured, err = settingstest.Settings(named, profiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	namedCatalog, err := New(configured.GetActionGroups(), configured.GetExecutionProfiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	namedGroup, _ := namedCatalog.Group("test-sessions")
+	offered, err := ApplyGroupProfiles(namedGroup, map[string]ActionDefinition{"Read": {}})
+	if err != nil || !slices.Equal(offered["Read"].AllowedProfiles, []string{"test-caller", "test-service"}) {
+		t.Fatalf("named caller and legacy service profiles: %v, %v", offered, err)
+	}
 	if _, err := settingstest.Settings(strings.Replace(document, "endpoint: test-endpoint,", "endpoint: test-endpoint, namespace: unexpected,", 1), profiles); err == nil {
 		t.Fatal("accepted an unsupported service executor field")
 	}

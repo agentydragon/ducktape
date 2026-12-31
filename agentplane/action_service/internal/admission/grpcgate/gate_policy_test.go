@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -106,6 +107,14 @@ type recoveringCallers struct {
 }
 
 func (*recoveringCallers) ActionAdmin(auth.Identity) bool { return false }
+
+func (*recoveringCallers) IdentityForOperator(string, string) (auth.Identity, bool, error) {
+	return auth.Identity{}, false, nil
+}
+
+func (*recoveringCallers) OperatorForIdentity(string) (store.OperatorPrincipal, bool, error) {
+	return store.OperatorPrincipal{}, false, nil
+}
 
 func (c *recoveringCallers) PolicyHealth() (<-chan struct{}, bool) {
 	return c.changed, c.available
