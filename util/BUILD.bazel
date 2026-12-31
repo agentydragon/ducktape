@@ -159,6 +159,16 @@ py_test(
 )
 
 py_library(
+    name = "http_responses",
+    srcs = ["http_responses.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@pypi//fastapi",
+        "@pypi//starlette",
+    ],
+)
+
+py_library(
     name = "oidc_login",
     srcs = ["oidc_login.py"],
     visibility = ["//visibility:public"],

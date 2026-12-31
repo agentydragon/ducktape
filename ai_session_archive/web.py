@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.engine import Engine
@@ -26,6 +26,7 @@ from ai_session_archive.models import (
     SessionVersion,
 )
 from ai_session_archive.web_settings import WebSettings
+from util.http_responses import index_file_response, no_store
 from util.oidc_login import LoginConfig, install_login
 from util.vite_bundle_files import ViteBundleFiles
 
@@ -42,10 +43,6 @@ class Versions(BaseModel):
     data: list[SessionVersion]
 
 
-def _no_store(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
-
-
 def _archive_session(request: Request) -> Iterator[Session]:
     factory = cast(sessionmaker[Session], request.app.state.session_factory)
     with factory() as session:
@@ -58,7 +55,7 @@ ArchiveSession = Annotated[Session, Depends(_archive_session)]
 def create_routes_app() -> FastAPI:
     """Register the production routes without acquiring runtime resources."""
     app = FastAPI(title="Workstation session archive")
-    api = APIRouter(prefix="/api", dependencies=[Depends(_no_store)])
+    api = APIRouter(prefix="/api", dependencies=[Depends(no_store)])
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:
@@ -152,11 +149,11 @@ def create_app(*, engine: Engine, settings: WebSettings, frontend_dir: Path | No
 
         @app.get("/", include_in_schema=False)
         def home() -> FileResponse:
-            return FileResponse(index, headers={"Cache-Control": "no-store"})
+            return index_file_response(index)
 
         @app.get("/sessions/{session_id}", include_in_schema=False)
         def session_page(session_id: str) -> FileResponse:
-            return FileResponse(index, headers={"Cache-Control": "no-store"})
+            return index_file_response(index)
 
         app.mount("/", ViteBundleFiles(directory=frontend_dir), name="frontend")
     return app

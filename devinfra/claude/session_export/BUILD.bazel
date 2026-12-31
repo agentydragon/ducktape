@@ -206,6 +206,7 @@ py_library(
     deps = [
         ":models",
         ":store",
+        "//util:http_responses",
         "@pypi//fastapi",
         "@pypi//pydantic",
         "@pypi//starlette",
@@ -317,6 +318,7 @@ py_library(
         ":settings",
         ":store",
         ":supervisor",
+        "//util:http_responses",
         "//util:oidc_login",
         "//util:vite_bundle_files",
         "@pypi//fastapi",
