@@ -175,6 +175,15 @@ enabled ([test](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code
 The remaining risk is a V8 escape, or a cell exhausting shared memory. Workers never run inside the
 supervisor's process, so an escape does not reach its database role.
 
+**Runtime decision (2026-12-31).** Build the worker in Rust with `rusty_v8`, using the same
+sandboxed V8 152.2.0 Linux release artifacts as
+[Codex 0.171.0](https://github.com/openai/codex/tree/rust-v0.171.0).
+Bazel pins the archive and bindings by digest for each supported target. The worker neither fetches
+them at runtime nor builds V8 from C++ as part of ordinary remote builds. At startup the worker must
+confirm the V8 sandbox is enabled before executing JavaScript. Keep the unprivileged process, seccomp,
+V8 memory limits, and Pod memory backstop described below. Building and publishing the worker does
+not activate it on staging; activation is a separate configuration change.
+
 The boundary that matters is between Sessions, since they can belong to different Identities. Cells in
 one Session deliberately share saved values and reach the same workspace through authorized tools, so
 walling them off from each other buys little.
