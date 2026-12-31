@@ -1,27 +1,18 @@
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
-import {
-  SessionStatus_Admission,
-  SessionStatus_RequiredEnvironment,
-} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { Button, Group, Menu, Modal, Popover, Select, Stack, Text, UnstyledButton } from "@mantine/core";
-import type { LangfuseSearch, TraceSearch } from "../../app/public_config_pb";
-import { setSessionAdmission } from "./dispatcher_client";
+import { SessionStatus_RequiredEnvironment } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { Button, Group, Modal, Popover, Select, Stack, Text, UnstyledButton } from "@mantine/core";
 import { type SessionListItem } from "./inventory";
 import { Operation } from "../../proto/command_pb";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../proto/session_pb";
-import { useIdentityResolution } from "../references/directory";
-import { EnvironmentLink, SessionLink } from "../references/links";
-import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
-import { IconChevronDown, IconHistory } from "../ui/icons";
+import { SessionLink } from "../references/links";
+import { IconChevronDown } from "../ui/icons";
 import { type JSX, useCallback, useEffect, useState } from "react";
 
 import { displayableError } from "../transport/client";
-import { attachedHarness, harnessBehavior } from "./harness_behavior";
-import { harnessLabel, modelPicker } from "./model_catalog";
+import { attachedHarness } from "./harness_behavior";
+import { modelPicker } from "./model_catalog";
 import { listModels } from "../app_config/client";
-import { langfuseEnvironmentTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
-import { traceSearchUrl } from "../observability/trace_search";
 import { useSessionHistorySync, type HistoryWindow } from "./history/sync_context";
 import { SessionViewCommandOutcome, SessionViewFeedStatus } from "../../history_service/api/history_service_pb";
 import { historyRows } from "./history/rows";
@@ -59,7 +50,7 @@ import { TimeAgo, useNow } from "../ui/time_ago";
 import { AUTOSUSPEND_BLOCKER_LABELS, autosuspendHint } from "./environment_autosuspend";
 import { NotificationStatus } from "../notifications/notification_status";
 import { DeliveryHistoryFallback } from "./commands/command_delivery_history";
-import { SessionArchiveFallback, SessionArchiveMenuItem, SessionMenu } from "./session_menu";
+import { SessionArchiveFallback, SessionMenu, SessionMenuItems } from "./session_menu";
 import { TopbarActions } from "../shell/topbar";
 
 import { DraftOnlyComposer, SessionComposer, type SessionComposerProps } from "../composer/composer";
@@ -211,8 +202,8 @@ interface SessionConversationProps {
   resumeControl: SessionComposerProps["resumeControl"];
   composerPlaceholder: string;
   onOpenDeliveryHistory: () => void;
-  traceSearch: TraceSearch | null;
-  langfuseSearch: LangfuseSearch | null;
+  openNotificationsFromMenu: boolean;
+  onCloseMenu: () => void;
   environment?: EnvironmentDescriptor;
   environmentUid?: string;
   environmentLabel: string;
@@ -231,8 +222,8 @@ function ConversationBody({
   resumeControl,
   composerPlaceholder,
   onOpenDeliveryHistory,
-  traceSearch,
-  langfuseSearch,
+  openNotificationsFromMenu,
+  onCloseMenu,
   environment,
   environmentUid,
   environmentLabel,
@@ -253,8 +244,6 @@ function ConversationBody({
   const idleSince = timestampLabel(summary.idleSince);
   const activityAge = modelActivityAge(lastModelActivityAt, now);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [admissionError, setAdmissionError] = useState<string | null>(null);
-  const sessionClosed = sessionItem.session?.status?.admission === SessionStatus_Admission.CLOSED;
   const { confirmedIds } = history;
   const commands = useSessionCommands(sessionItem, confirmedIds, delivery);
   const onInputEchoLoaded = useCallback(
@@ -293,19 +282,6 @@ function ConversationBody({
   const status = sessionStatusFromSnapshot(snapshotItem, activityFresh);
   const confirmedIdle = status.kind === "idle" || status.kind === "turn_error";
   const harness = attachedHarness(attachment);
-  const { llmTraceScope } = harnessBehavior(harness);
-  const environmentIdentity = useIdentityResolution(environment?.identityUid ?? "");
-  const environmentTraceIdentity =
-    environment?.identityUid && environmentIdentity.kind === "found" && environmentIdentity.name
-      ? { name: environmentIdentity.name, uid: environment.identityUid }
-      : null;
-  const langfuseTraceUrl = !langfuseSearch
-    ? null
-    : llmTraceScope === "session"
-      ? langfuseSessionTraceUrl(langfuseSearch, sessionItem.metadata.sessionId)
-      : environmentTraceIdentity
-        ? langfuseEnvironmentTraceUrl(langfuseSearch, environmentTraceIdentity)
-        : null;
   const environmentAutosuspend = autosuspendHint(environment, inventoryFresh, now);
   const [picker, setPicker] = useState(() => modelPicker(null, Harness.UNSPECIFIED));
   const [modelError, setModelError] = useState<string | null>(null);
@@ -679,79 +655,25 @@ function ConversationBody({
                       ? [sessionItem.metadata.sessionId]
                       : []
                   }
-                  opened={notificationsOpen}
-                  onClose={() => setNotificationsOpen(false)}
+                  opened={notificationsOpen || openNotificationsFromMenu}
+                  onClose={() => {
+                    setNotificationsOpen(false);
+                    if (openNotificationsFromMenu) onCloseMenu();
+                  }}
                 />
               </>
             )}
             <SessionMenu>
-              <Menu.Label>
-                Session: <SessionLink id={sessionId} />
-              </Menu.Label>
-              {sessionItem.historical ? (
-                <Menu.Label>Historical record · no live Session</Menu.Label>
-              ) : (
-                <>
-                  {/* Always here: the topbar drops the same label when the Session's name leaves it no room. */}
-                  <Menu.Label>
-                    Environment: {environmentUid ? <EnvironmentLink uid={environmentUid} /> : "Unavailable"}
-                  </Menu.Label>
-                  <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
-                </>
-              )}
-              <Menu.Divider />
-              {!sessionItem.historical && (
-                <Menu.Item hiddenFrom="sm" onClick={() => setNotificationsOpen(true)}>
-                  Notifications
-                </Menu.Item>
-              )}
-              {!sessionItem.historical && <Menu.Item onClick={onOpenDeliveryHistory}>Delivery history</Menu.Item>}
-              {!sessionItem.historical && (
-                <Menu.Item
-                  color={sessionClosed ? undefined : "red"}
-                  closeMenuOnClick={false}
-                  onClick={() => {
-                    setAdmissionError(null);
-                    setSessionAdmission(sessionId, sessionClosed ? "reopen" : "close").catch((cause: unknown) =>
-                      setAdmissionError(displayableError(cause))
-                    );
-                  }}
-                >
-                  {sessionClosed ? "Reopen Session" : "Close Session"}
-                </Menu.Item>
-              )}
-              {admissionError && (
-                <Menu.Label c="red" style={{ overflowWrap: "anywhere" }}>
-                  {admissionError}
-                </Menu.Label>
-              )}
-              <SessionArchiveMenuItem sessionItem={sessionItem} />
-              <Menu.Item leftSection={<IconHistory />} onClick={() => openDebug()}>
-                Debug history
-              </Menu.Item>
-              {traceSearch && (
-                <Menu.Item
-                  component="a"
-                  href={traceSearchUrl(traceSearch, { kind: "session", id: sessionItem.metadata.sessionId })}
-                  target="_blank"
-                  rel="noreferrer"
-                  leftSection={<GrafanaIcon />}
-                >
-                  Session traces Grafana
-                </Menu.Item>
-              )}
-              {langfuseTraceUrl && (
-                <Menu.Item
-                  component="a"
-                  href={langfuseTraceUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  leftSection={<LangfuseIcon />}
-                >
-                  {llmTraceScope === "session" ? "Session" : "Identity"} LLM traces Langfuse
-                </Menu.Item>
-              )}
-              <Menu.Divider />
+              <SessionMenuItems
+                sessionItem={sessionItem}
+                environment={environment}
+                environmentUid={environmentUid}
+                harness={harness}
+                onNotifications={() => setNotificationsOpen(true)}
+                onDeliveryHistory={onOpenDeliveryHistory}
+                onDebug={() => openDebug()}
+                hideNotificationsOnDesktop
+              />
             </SessionMenu>
           </TopbarActions>
         </SessionComposer>

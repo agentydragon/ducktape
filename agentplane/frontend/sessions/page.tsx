@@ -2,6 +2,7 @@ import { readDraftReceipts, submittedDrafts } from "./commands/draft_receipts";
 import { Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 import { displayableError } from "../transport/client";
@@ -37,7 +38,6 @@ import { useSessionNotices } from "../notifications/session_notices";
 import { EnvironmentLink } from "../references/links";
 import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import { finishSessionCreate, withinSessionCreate } from "../observability/tracing";
-import { useFrontendConfig } from "../app_config/frontend_config";
 import { appDocumentTitle, sessionDocumentTitle } from "../shell/tab_metadata";
 import { useSessionHistorySync } from "./history/sync_context";
 import { ProjectionEpochContext } from "./history/evidence";
@@ -93,6 +93,14 @@ export function SessionPage(props: SessionPageProps): JSX.Element {
 function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPageProps): JSX.Element {
   const sync = useSessionHistorySync();
   const [historySession, setHistorySession] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const panel = searchParams.get("sessionPanel");
+  const closePanel = () => {
+    if (panel === null) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("sessionPanel");
+    void setSearchParams(next, { replace: true });
+  };
   const attachment = useThreadAttachment(sessionId);
   const [direct, setDirect] = useState(false);
   const showInput = attachment?.guarded === false || direct;
@@ -130,9 +138,6 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   const topbarStatus = sessionDisplayStatus(snapshotItem, sessionActivityFresh(sessionsLive));
   // A failed read of the Session; changes report at their own controls.
   const [error, setError] = useState<string | null>(null);
-  const frontendConfig = useFrontendConfig();
-  const traceSearch = frontendConfig?.traceSearch ?? null;
-  const langfuseSearch = frontendConfig?.langfuseSearch ?? null;
   const placement = sessionItem?.session?.placement?.kind;
   const harness =
     attachedHarness(sessionItem?.summary.attached) ??
@@ -261,7 +266,12 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     [topbarStatus.kind, topbarStatus.closed, topbarStatus.stale]
   );
   return (
-    <ChronologicalDebugProvider key={sessionId} sessionId={sessionId}>
+    <ChronologicalDebugProvider
+      key={sessionId}
+      sessionId={sessionId}
+      openedFromMenu={panel === "debug"}
+      onCloseMenu={closePanel}
+    >
       <TopbarTitle>
         <PageTitleBar
           status={
@@ -303,8 +313,11 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
       </TopbarTitle>
       <CommandDeliveryHistory
         delivery={delivery}
-        opened={historySession === sessionId}
-        onClose={() => setHistorySession(null)}
+        opened={historySession === sessionId || panel === "delivery"}
+        onClose={() => {
+          setHistorySession(null);
+          if (panel === "delivery") closePanel();
+        }}
       />
       {(!sessionItem || !showConversation) && <DeliveryHistoryFallback onOpen={openDeliveryHistory} />}
       {sessionItem && !showConversation && <SessionArchiveFallback sessionItem={sessionItem} />}
@@ -411,8 +424,8 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
                 }
                 composerPlaceholder={composerPlaceholder}
                 onOpenDeliveryHistory={openDeliveryHistory}
-                traceSearch={traceSearch}
-                langfuseSearch={langfuseSearch}
+                openNotificationsFromMenu={panel === "notifications"}
+                onCloseMenu={closePanel}
                 environment={environment}
                 environmentUid={recordedUid}
                 environmentLabel={environmentLabel}
