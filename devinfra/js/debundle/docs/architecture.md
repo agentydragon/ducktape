@@ -19,7 +19,7 @@ checks it, and publishes only after output readback succeeds.
    layout. [Renames](../checker/Graph/RenameState.lean) change readable names on that checked result while preserving
    the installed programs and source rows.
 4. The comparison checks the complete statement orders. [Summaries](../checker/Footprint/) describe one statement each;
-   [Replay](../checker/Graph/Replay.lean) supports refusal evidence. Keep shared execution laws in CoreJS.
+   [Evidence](../checker/Refusal/Evidence.lean) locates the statements of a refused split. Keep shared execution laws in CoreJS.
 5. [OutputLayout.stage](../checker/Graph/Output.lean) stages the tree once. [Graph realization](../checker/Graph/Realization.lean)
    checks imports and returns the verified decode. [Publication](../cli/Application/PublishGraph.lean) ties the resolved
    layout, reinstallation, and startup result to that decode before promoting the directory.
