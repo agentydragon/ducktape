@@ -33,14 +33,24 @@ SELECT pg_try_advisory_lock($1::bigint)::boolean AS locked;
 SELECT pg_advisory_unlock($1::bigint);
 
 -- name: ClaimRefresh :one
-UPDATE mcp_oauth_token_state AS token SET refresh_claim_id = $2, refresh_claim_expires_at = $4
-FROM mcp_server_linkage AS linkage
-WHERE linkage.server_id = $1 AND token.id = linkage.token_state_id
-    AND token.refresh_token <> '' AND token.expires_at <= $5
-    AND (token.refresh_failure_action IS NULL OR token.refresh_failure_action = $6)
-    AND (token.refresh_retry_at IS NULL OR token.refresh_retry_at <= $3)
-    AND (token.refresh_claim_expires_at IS NULL OR token.refresh_claim_expires_at <= $3)
-RETURNING token.refresh_claim_id, token.id, token.token_revision, token.refresh_token, linkage.token_endpoint;
+-- UPDATE can evaluate SET before waiting for the row. Lock the due token first
+-- so the wait cannot consume the claim while the provider request is still ahead.
+WITH due AS MATERIALIZED (
+    SELECT token.id, linkage.token_endpoint
+    FROM mcp_server_linkage AS linkage
+    JOIN mcp_oauth_token_state AS token ON token.id = linkage.token_state_id
+    WHERE linkage.server_id = sqlc.arg(server_id)
+        AND token.refresh_token <> ''
+        AND token.expires_at <= clock_timestamp() + make_interval(secs => sqlc.arg(skew_seconds)::float8)
+        AND (token.refresh_failure_action IS NULL OR token.refresh_failure_action = sqlc.arg(refresh_failure_action))
+        AND (token.refresh_retry_at IS NULL OR token.refresh_retry_at <= clock_timestamp())
+        AND (token.refresh_claim_expires_at IS NULL OR token.refresh_claim_expires_at <= clock_timestamp())
+    FOR NO KEY UPDATE OF token
+)
+UPDATE mcp_oauth_token_state AS token SET refresh_claim_id = sqlc.arg(refresh_claim_id),
+    refresh_claim_expires_at = clock_timestamp() + make_interval(secs => sqlc.arg(claim_seconds)::float8)
+FROM due WHERE token.id = due.id
+RETURNING token.refresh_claim_id, token.id, token.token_revision, token.refresh_token, due.token_endpoint;
 
 -- name: SaveRefresh :execrows
 UPDATE mcp_oauth_token_state SET access_token = sqlc.arg(access_token), refresh_token = COALESCE(sqlc.arg(next_token), refresh_token),

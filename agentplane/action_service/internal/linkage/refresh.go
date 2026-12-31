@@ -107,14 +107,12 @@ type claim struct {
 // outcome. A token is due within refreshSkew of its expiry, unless the provider refused its last refresh or the next
 // retry is not due yet. A token without an expiry is never refreshed. It fails only when the database does.
 func (a *Authority) refreshIfDue(ctx context.Context, server *actionconfig.McpServer) error {
-	at := now()
 	row, err := sqlcdb.New(a.db).ClaimRefresh(ctx, sqlcdb.ClaimRefreshParams{
-		ServerID:              server.GetServerId(),
-		RefreshClaimID:        new(uuid.New()),
-		RefreshRetryAt:        &at,
-		RefreshClaimExpiresAt: new(at.Add(a.timing.ClaimTTL)),
-		ExpiresAt:             new(at.Add(refreshSkew)),
-		RefreshFailureAction:  new(string(RefreshRetrying)),
+		ServerID:             server.GetServerId(),
+		RefreshClaimID:       new(uuid.New()),
+		ClaimSeconds:         a.timing.ClaimTTL.Seconds(),
+		SkewSeconds:          refreshSkew.Seconds(),
+		RefreshFailureAction: new(string(RefreshRetrying)),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil

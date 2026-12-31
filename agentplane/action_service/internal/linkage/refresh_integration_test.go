@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/oauthprovider"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
 // due grants tokens that are due for refresh as soon as they are granted: they expire within a minute.
@@ -139,7 +140,15 @@ func TestOneReplicaAtATimeRefreshesAToken(t *testing.T) {
 	link(t, first, testServer)
 	release := provider.Hold()
 	defer release()
-	before := time.Now().Truncate(time.Microsecond)
+	blocker, err := f.db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Rollback()
+	if _, err := blocker.ExecContext(t.Context(), "SELECT 1 FROM mcp_oauth_token_state FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	pid := postgres.BackendPID(t, t.Context(), blocker)
 	refreshed := make(chan *linkage.Token, 1)
 	go func() {
 		token, err := first.Token(context.Background(), testServer)
@@ -148,13 +157,28 @@ func TestOneReplicaAtATimeRefreshesAToken(t *testing.T) {
 		}
 		refreshed <- token
 	}()
-	eventually.Eventually(t, "the first replica's refresh", func() bool { return len(provider.Requests("refresh_token")) == 1 })
-	var expires time.Time
-	if err := f.db.QueryRowContext(t.Context(), "SELECT refresh_claim_expires_at FROM mcp_oauth_token_state").Scan(&expires); err != nil {
+	// The whole claim duration must still be available after the wait for the token row.
+	eventually.Eventually(t, "refresh waiting for the token row", func() bool {
+		var waiting bool
+		if err := f.db.QueryRowContext(t.Context(), "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))", pid).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		return waiting
+	})
+	var before time.Time
+	if err := blocker.QueryRowContext(t.Context(), "SELECT clock_timestamp()").Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if expires.Before(before.Add(f.timing.ClaimTTL)) || expires.After(time.Now().Add(f.timing.ClaimTTL)) {
-		t.Errorf("claim expires at %v, want TTL %v", expires, f.timing.ClaimTTL)
+	if err := blocker.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	eventually.Eventually(t, "the first replica's refresh", func() bool { return len(provider.Requests("refresh_token")) == 1 })
+	var expires, after time.Time
+	if err := f.db.QueryRowContext(t.Context(), "SELECT refresh_claim_expires_at, clock_timestamp() FROM mcp_oauth_token_state").Scan(&expires, &after); err != nil {
+		t.Fatal(err)
+	}
+	if expires.Before(before.Add(f.timing.ClaimTTL)) || expires.After(after.Add(f.timing.ClaimTTL)) {
+		t.Errorf("claim started at %v, want between %v and %v", expires.Add(-f.timing.ClaimTTL), before, after)
 	}
 	// The first replica's claim holds the token: the second serves it as it stands.
 	token, err := second.Token(t.Context(), testServer)
