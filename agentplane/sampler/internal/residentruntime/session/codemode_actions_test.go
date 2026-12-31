@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -385,6 +386,34 @@ func TestActionSubmissionPreservesUnprofiledInputAndStrictlyParsesProfileEnvelop
 	} {
 		if _, _, _, err := actionSubmission(&pb.Action{AllowedProfileIds: []string{"caller", "service"}}, json.RawMessage(invalid)); err == nil {
 			t.Errorf("profiled submission accepted invalid envelope %s", invalid)
+		}
+	}
+}
+
+func TestDirectToolKeepsArgumentsEnvelopeBeforeProfilesArrive(t *testing.T) {
+	action := &pb.Action{Group: "fixture", Name: "echo", RpcMethod: "/test.fixture.Service/Echo"}
+	input := json.RawMessage(`{"arguments":{"value":"test payload"}}`)
+	for _, profiles := range [][]string{nil, {"caller"}} {
+		action.AllowedProfileIds = profiles
+		definition, err := toolDefinition("fixture", action, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, after, found := strings.Cut(definition.Description, "```json\n")
+		encoded, _, terminated := strings.Cut(after, "\n```")
+		var schema protocol.JSONSchema
+		if !found || !terminated || json.Unmarshal([]byte(encoded), &schema) != nil {
+			t.Fatalf("direct tool description lacks its input schema: %s", definition.Description)
+		}
+		if !slices.Equal(schema.Required, []string{"arguments"}) {
+			t.Fatalf("direct tool does not require the arguments envelope with profiles %v: %v", profiles, schema)
+		}
+		if _, advertised := schema.Properties["execution_profile_id"]; advertised != (len(profiles) != 0) {
+			t.Fatalf("direct tool profile field = %v with profiles %v", advertised, profiles)
+		}
+		args, profile, runAs, err := actionSubmission(action, input)
+		if err != nil || profile != nil || runAs != nil || args.GetFields()["value"].GetStringValue() != "test payload" {
+			t.Fatalf("direct input changed with profiles %v: args=%v profile=%v runAs=%v err=%v", profiles, args, profile, runAs, err)
 		}
 	}
 }
