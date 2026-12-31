@@ -76,6 +76,17 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
+      - agentplane-actions-operator-login
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
       - agentplane-mcp-oauth
     resources:
       - secrets
