@@ -16,7 +16,12 @@ from agentplane.app.api import app_service_pb2
 from agentplane.app.browser.session_browser_helpers import click_evidence, wait_for_async_function
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.session_browser import SessionBrowser, freeze_page_clock, message_composer
+from agentplane.app.testing.session_browser import (
+    SessionBrowser,
+    freeze_page_clock,
+    message_composer,
+    show_fixed_environment_id,
+)
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
@@ -411,6 +416,7 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
                 assert not remaining, f"Sent inputs still have saved drafts: {remaining}"
         # No unsent draft remains in the picker, and the local store's last write has settled.
         await expect(page.get_by_role("button", name="Drafts", exact=True)).to_be_visible(timeout=30_000)
+        await show_fixed_environment_id(page, environment)
         await review_view.capture(label="Transferred command delivery after reload")
         assert attempted.empty()
         assert source.runner.commands.empty()

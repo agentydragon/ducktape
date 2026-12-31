@@ -17,6 +17,7 @@ from agentplane.app.testing.session_browser import (
     create_browser_session,
     freeze_page_clock,
     message_composer,
+    show_fixed_environment_id,
 )
 from agentplane.app.testing.session_test_support import SessionHTTP
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
@@ -88,6 +89,7 @@ async def test_archived_session_page_survives_deleted_environment_and_reload(
             )
         ).to_be_visible()
         await expect(page.get_by_role("navigation").get_by_text("Test archived session", exact=True)).to_be_visible()
+        await show_fixed_environment_id(page, environment)
         await review_view.capture(label="Archived Session after reload")
         assert await event_logs.events(session_id, limit=100) == session_source.entries
 

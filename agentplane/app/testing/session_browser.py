@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from playwright.async_api import Locator, Page, async_playwright
+from playwright.async_api import Locator, Page, async_playwright, expect
 
 from agentplane.app.testing import browser_timing, history_probe, session_view_marks
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
@@ -398,6 +398,22 @@ async def freeze_page_clock(page: Page) -> None:
     connects here, so with a live clock the spinner depends on how long the page has been open.
     """
     await page.add_init_script(frozen_clock_script((SOURCE_EPOCH + 600) * 1000))
+
+
+async def show_fixed_environment_id(page: Page, environment: EnvironmentCluster) -> None:
+    """Rewrite the short ID that the sidebar and the title bar show for a deleted `environment`.
+
+    For a capture: the UID is random in every run, and a deleted Environment has no name to show instead.
+    """
+    short_id = environment.uid[:8]
+    await expect(page.get_by_text(short_id).filter(visible=True)).to_have_count(2)
+    await page.evaluate(
+        """shortId => {
+            const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            while (texts.nextNode()) texts.currentNode.data = texts.currentNode.data.replace(shortId, "00000000");
+        }""",
+        short_id,
+    )
 
 
 def message_composer(page: Page) -> Locator:
