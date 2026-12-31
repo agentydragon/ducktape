@@ -18303,6 +18303,46 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
+  annotations:
+    description: Lets claude-ai launch Environments from its retained Volume pair and operate its own Environments.
+  name: claude-ai-retained-environment-launch
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - environment:
+          environments:
+            - boundIdentity:
+                self: true
+          operations:
+            - OPERATION_CREATE
+            - OPERATION_READ
+            - OPERATION_RESUME
+            - OPERATION_SUSPEND
+            - OPERATION_DELETE
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicyBinding
+metadata:
+  name: claude-ai-retained-environment-launch
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    policySetRefs:
+      - name: claude-ai-retained-environment-launch
+    subject:
+      identity:
+        name: claude-ai
+  referencePolicies:
+    identity:
+      resolve: Always
+    policySets:
+      claude-ai-retained-environment-launch:
+        resolve: Always
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
   name: ankiweb-sync
   namespace: agentplane-staging
 spec:
