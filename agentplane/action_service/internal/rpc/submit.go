@@ -69,7 +69,7 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 	// refuses old direct-tool submissions during a rolling upgrade.
 	if group.Reflected() && (request.ExecutionProfileId == nil ||
 		(request.GetExecutionProfileId() != group.ServiceProfileID &&
-			((request.ActingIdentityUid == nil && !fromOperator) || request.GetExecutionProfileId() != group.CallerProfileID))) {
+			((request.RunAsIdentityUid == nil && !fromOperator) || request.GetExecutionProfileId() != group.CallerProfileID))) {
 		return nil, invalidRequest("call the RPC directly as yourself or explicitly select the Action Service profile")
 	}
 	if request.GetRequireUnprofiled() && (request.ExecutionProfileId != nil || len(definition.AllowedProfiles) != 0) {
@@ -79,16 +79,16 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 	if err != nil {
 		return nil, err
 	}
-	if fromOperator || request.ActingIdentityUid != nil {
+	if fromOperator || request.RunAsIdentityUid != nil {
 		if input.ExecutionProfile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY ||
 			!input.ExecutionProfile.GetAllowNamedIdentity() {
 			return nil, invalidRequest("named Identities require an enabled caller Identity profile")
 		}
 	}
-	if requested := request.ActingIdentityUid; requested != nil {
+	if requested := request.RunAsIdentityUid; requested != nil {
 		uid, err := canonicaluuid.ParseCanonical(*requested)
 		if err != nil {
-			return nil, invalidRequest("acting_identity_uid must be a canonical nonzero UUID")
+			return nil, invalidRequest("run_as_identity_uid must be a canonical nonzero UUID")
 		}
 		self, isIdentity := caller.(store.IdentityPrincipal)
 		if isIdentity && self.Identity.UID == uid.String() {
@@ -106,7 +106,7 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 			if !found {
 				return nil, status.Error(codes.FailedPrecondition, "acting Identity must be live and have an operator login")
 			}
-			input.ActingIdentityUID = requested
+			input.RunAsIdentityUID = requested
 		}
 	}
 	if binding := request.GetDirectTool(); binding != nil {
@@ -137,7 +137,7 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 		RequestID: uuid.New(), Attribution: grpcgate.Admitted(ctx).Attribution,
 		PresentationContract: definition.PresentationContract, PresentationBindingID: definition.PresentationBindingID,
 	}
-	if input.ActingIdentityUID == nil {
+	if input.RunAsIdentityUID == nil {
 		switch decision := s.decide(ctx, caller, group, input.Action, input.ExecutionProfile, arguments).(type) {
 		case policies.Allow:
 			admission.Vote = &decision.Vote

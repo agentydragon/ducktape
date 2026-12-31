@@ -218,7 +218,7 @@ message SubmitActionRequestRequest {
   DirectToolBinding direct_tool = 9;
   // Optional Identity incarnation to delegate at execution under a caller_identity profile.
   // Selecting another Identity requires its operator's approval and cannot be decided_only.
-  optional string acting_identity_uid = 10;
+  optional string run_as_identity_uid = 10;
 }
 
 message DirectToolBinding {
@@ -508,7 +508,7 @@ message ActionRequest {
   // Full gRPC method recorded at admission. Empty for local Actions and older receipts.
   string rpc_method = 22;
   // Set when the request asks to execute as a different Identity.
-  optional string acting_identity_uid = 23;
+  optional string run_as_identity_uid = 23;
 }
 
 // The authenticated component that submitted a delegated Action request.

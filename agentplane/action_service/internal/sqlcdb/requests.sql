@@ -24,13 +24,13 @@ VALUES ($1, $2, $3, $4, $5);
 INSERT INTO action_request (id, idempotency_key, action_group, action_name, arguments, title,
     description, caller_namespace, caller_name, caller_uid, caller_identity_name, caller_identity_uid,
     state, version, created_at, updated_at, delegation_actor_proto, provenance_session_id,
-    provenance_connection_id, provenance_connection_grant_id, execution_profile_proto, presentation_contract, presentation_binding_id, rpc_method, acting_identity_uid)
+    provenance_connection_id, provenance_connection_grant_id, execution_profile_proto, presentation_contract, presentation_binding_id, rpc_method, run_as_identity_uid)
 VALUES (sqlc.arg(id), sqlc.arg(idempotency_key), sqlc.arg(action_group), sqlc.arg(action_name), sqlc.arg(arguments)::json,
     sqlc.arg(title), sqlc.arg(description), sqlc.arg(caller_namespace), sqlc.arg(caller_name), sqlc.arg(caller_uid),
     sqlc.arg(caller_identity_name), sqlc.arg(caller_identity_uid), 'decision_pending', 1, sqlc.arg(created_at), sqlc.arg(created_at),
     sqlc.arg(delegation_actor_proto), sqlc.arg(provenance_session_id),
     sqlc.arg(provenance_connection_id), sqlc.arg(provenance_connection_grant_id),
-    sqlc.narg(profile)::bytea, sqlc.arg(presentation_contract), sqlc.arg(presentation_binding_id), sqlc.arg(rpc_method), sqlc.narg(acting_identity_uid))
+    sqlc.narg(profile)::bytea, sqlc.arg(presentation_contract), sqlc.arg(presentation_binding_id), sqlc.arg(rpc_method), sqlc.narg(run_as_identity_uid))
 ON CONFLICT (caller_namespace, caller_name, idempotency_key) DO NOTHING
 RETURNING *;
 
@@ -38,13 +38,13 @@ RETURNING *;
 INSERT INTO action_request (id, idempotency_key, action_group, action_name, arguments, title,
     description, caller_namespace, caller_name, caller_uid, caller_identity_name, caller_identity_uid,
     state, version, created_at, updated_at, delegation_actor_proto, provenance_session_id,
-    provenance_connection_id, provenance_connection_grant_id, execution_profile_proto, presentation_contract, presentation_binding_id, rpc_method, acting_identity_uid)
+    provenance_connection_id, provenance_connection_grant_id, execution_profile_proto, presentation_contract, presentation_binding_id, rpc_method, run_as_identity_uid)
 VALUES (sqlc.arg(id), sqlc.arg(idempotency_key), sqlc.arg(action_group), sqlc.arg(action_name), sqlc.arg(arguments)::json,
     sqlc.arg(title), sqlc.arg(description), sqlc.arg(caller_namespace), sqlc.arg(caller_name), sqlc.arg(caller_uid),
     sqlc.arg(caller_identity_name), sqlc.arg(caller_identity_uid), 'decision_pending', 1, sqlc.arg(created_at), sqlc.arg(created_at),
     sqlc.arg(delegation_actor_proto), sqlc.arg(provenance_session_id),
     sqlc.arg(provenance_connection_id), sqlc.arg(provenance_connection_grant_id),
-    sqlc.narg(profile)::bytea, sqlc.arg(presentation_contract), sqlc.arg(presentation_binding_id), sqlc.arg(rpc_method), sqlc.narg(acting_identity_uid))
+    sqlc.narg(profile)::bytea, sqlc.arg(presentation_contract), sqlc.arg(presentation_binding_id), sqlc.arg(rpc_method), sqlc.narg(run_as_identity_uid))
 ON CONFLICT (caller_identity_uid, idempotency_key) DO NOTHING
 RETURNING *;
 

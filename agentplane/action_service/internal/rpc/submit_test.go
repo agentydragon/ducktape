@@ -26,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -223,7 +224,7 @@ grpc_endpoints:
 	s.bind(t, grant)
 	request := envelope(t, "test-reflected-self", "sessions", "post", map[string]any{})
 	request.ExecutionProfileId = new("caller")
-	request.ActingIdentityUid = &s.caller.Identity.UID
+	request.RunAsIdentityUid = &s.caller.Identity.UID
 	request.DecidedOnly = true
 	_, err = s.submitAs(t, callerCertificate, request)
 	wantCode(t, "workload cannot use its own UID on a reflected Action", err, codes.InvalidArgument)
@@ -242,10 +243,10 @@ grpc_endpoints:
 		_, found, err := s.index.OperatorForIdentity(uid)
 		return err == nil && found
 	})
-	request.ActingIdentityUid = &uid
+	request.RunAsIdentityUid = &uid
 	request.DecidedOnly = false
 	receipt, err := s.submitAs(t, s.operatorToken, request)
-	if err != nil || receipt.GetCallerIdentity().GetUid() != uid || receipt.ActingIdentityUid != nil {
+	if err != nil || receipt.GetCallerIdentity().GetUid() != uid || receipt.RunAsIdentityUid != nil {
 		t.Fatalf("the matching operator can submit as self: %v, %v", receipt, err)
 	}
 }
@@ -383,8 +384,20 @@ sessions:
 		_, found, err := s.index.OperatorForIdentity(uid)
 		return err == nil && found
 	})
-	request := envelope(t, "test-named", "sessions", "change", map[string]any{})
-	request.ActingIdentityUid = &uid
+	// An Action argument named for the Environment's own Identity is not the approval principal.
+	targetUID := s.otherCaller.Identity.UID
+	wire, err := json.Marshal(map[string]any{
+		"idempotency_key": "test-named", "action": map[string]string{"group": "sessions", "name": "change"},
+		"title": "test named approval", "run_as_identity_uid": uid,
+		"arguments": map[string]string{"acting_identity_uid": targetUID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := new(action_servicepb.SubmitActionRequestRequest)
+	if err := protojson.Unmarshal(wire, request); err != nil {
+		t.Fatal(err)
+	}
 	request.ExecutionProfileId = new("service")
 	_, err = s.submitAs(t, callerCertificate, request)
 	wantCode(t, "service profile with a named Identity", err, codes.InvalidArgument)
@@ -397,7 +410,7 @@ sessions:
 	}
 	request.DecidedOnly = false
 	received, err := s.submitAs(t, callerCertificate, request)
-	if err != nil || received.GetState() != pending || received.GetActingIdentityUid() != uid || received.GetCallerIdentity().GetUid() != s.caller.Identity.UID {
+	if err != nil || received.GetState() != pending || received.GetRunAsIdentityUid() != uid || received.GetCallerIdentity().GetUid() != s.caller.Identity.UID {
 		t.Fatalf("named submission: %v, %v", received, err)
 	}
 	decision := &operator_action_servicepb.DecideActionRequestRequest{
@@ -410,13 +423,16 @@ sessions:
 	if err != nil || approved.GetState() != allowed {
 		t.Fatalf("matching operator approval: %v, %v", approved, err)
 	}
+	if got := received.GetArguments().GetFields()["acting_identity_uid"].GetStringValue(); got != targetUID || got == received.GetRunAsIdentityUid() {
+		t.Fatalf("the stored Action argument is %q and the approval principal is %q", got, received.GetRunAsIdentityUid())
+	}
 	requestID := uuid.MustParse(received.GetId())
 	claim, err := s.store.ClaimExecution(t.Context(), requestID, "test-executor", time.Minute, func(action store.ActionIdentity) bool { return true })
 	if err != nil || claim == nil {
 		t.Fatalf("claim approved execution: %v, %v", claim, err)
 	}
 	payload, err := s.store.MarkRunning(t.Context(), requestID)
-	if err != nil || payload.ActingIdentityUID == nil || *payload.ActingIdentityUID != uid {
+	if err != nil || payload.RunAsIdentityUID == nil || *payload.RunAsIdentityUID != uid {
 		t.Fatalf("worker execution payload = %+v, %v", payload, err)
 	}
 	request.IdempotencyKey = "test-named-denial"
@@ -429,9 +445,17 @@ sessions:
 		t.Fatalf("another operator can deny: %v, %v", denied, err)
 	}
 	request.IdempotencyKey = "test-operator-self"
-	request.ActingIdentityUid = nil
+	// The test database can omit the old column after the new code is deployed.
+	if _, err := s.db.ExecContext(t.Context(), "ALTER TABLE action_request DROP COLUMN acting_identity_uid"); err != nil {
+		t.Fatal(err)
+	}
+	read, err := s.client.GetActionRequest(as(t, callerCertificate), &action_servicepb.GetActionRequestRequest{RequestId: received.GetId()})
+	if err != nil || read.GetActionRequest().GetRunAsIdentityUid() != uid {
+		t.Fatalf("named receipt after dropping the old column: %v, %v", read, err)
+	}
+	request.RunAsIdentityUid = nil
 	self, err := s.submitAs(t, s.operatorToken, request)
-	if err != nil || self.GetCallerIdentity().GetUid() != uid || self.ActingIdentityUid != nil {
+	if err != nil || self.GetCallerIdentity().GetUid() != uid || self.RunAsIdentityUid != nil {
 		t.Fatalf("operator's default Identity: %v, %v", self, err)
 	}
 }

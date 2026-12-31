@@ -11,7 +11,7 @@ import (
 func TestNamedIdentityReplacesOnlyTheEffectiveCaller(t *testing.T) {
 	owner, acting := uuid.NewString(), uuid.NewString()
 	request := store.ExecutionRequest{
-		Caller: store.IdentityCaller{Identity: store.Identity{UID: owner}}, ActingIdentityUID: &acting,
+		Caller: store.IdentityCaller{Identity: store.Identity{UID: owner}}, RunAsIdentityUID: &acting,
 		RequestID: uuid.New(), ExecutionID: uuid.New(),
 		ExecutionProfile: &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY},
 	}
@@ -28,6 +28,6 @@ func TestNamedIdentityReplacesOnlyTheEffectiveCaller(t *testing.T) {
 		}
 	}
 	check(acting)
-	request.ActingIdentityUID = nil
+	request.RunAsIdentityUID = nil
 	check(owner)
 }

@@ -150,14 +150,14 @@ grpc_endpoints:
 	submit := func(group, method string, args map[string]any) *action_servicepb.ActionRequest {
 		t.Helper()
 		request := envelope(t, "test-workflow-"+group, group, method, args)
-		request.ActingIdentityUid = &operatorIdentity.UID
+		request.RunAsIdentityUid = &operatorIdentity.UID
 		request.ExecutionProfileId = new("operator")
 		request.DecidedOnly = true
 		_, err := s.submitAs(t, callerCertificate, request)
 		wantCode(t, "named workflow cannot take the caller's granted fast path", err, codes.PermissionDenied)
 		request.DecidedOnly = false
 		receipt, err := s.submitAs(t, callerCertificate, request)
-		if err != nil || receipt.GetState() != pending || receipt.GetActingIdentityUid() != operatorIdentity.UID ||
+		if err != nil || receipt.GetState() != pending || receipt.GetRunAsIdentityUid() != operatorIdentity.UID ||
 			receipt.GetCallerIdentity().GetUid() != s.caller.Identity.UID {
 			t.Fatalf("named workflow submission = %v, %v", receipt, err)
 		}

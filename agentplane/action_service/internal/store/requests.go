@@ -128,7 +128,7 @@ func decodeRequest(row sqlcdb.ActionRequest) (requestRow, error) {
 	r := requestRow{ActionRequest: ActionRequest{
 		RPCMethod: row.RpcMethod,
 		ID:        row.ID, IdempotencyKey: row.IdempotencyKey, Action: ActionIdentity{Group: row.ActionGroup, Name: row.ActionName},
-		Title: row.Title, Description: row.Description, Arguments: row.Arguments, Version: row.Version, ActingIdentityUID: row.ActingIdentityUID,
+		Title: row.Title, Description: row.Description, Arguments: row.Arguments, Version: row.Version, RunAsIdentityUID: row.RunAsIdentityUID,
 		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
 		PresentationContract: row.PresentationContract, PresentationBindingID: row.PresentationBindingID,
 	}, HistoryAt: utc(row.HistoryAt)}
@@ -438,7 +438,7 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 	default:
 		panic(fmt.Sprintf("unknown owner %T", owner))
 	}
-	if input.ActingIdentityUID != nil {
+	if input.RunAsIdentityUID != nil {
 		if input.ExecutionProfile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY ||
 			!input.ExecutionProfile.GetAllowNamedIdentity() || admission.Vote != nil {
 			return ActionRequest{}, invalid("a named Identity requires the enabled caller Identity profile and a human decision")
@@ -466,7 +466,7 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 		params := sqlcdb.SubmitAccountParams{
 			ID: admission.RequestID, IdempotencyKey: input.IdempotencyKey, ActionGroup: input.Action.Group, ActionName: input.Action.Name, Arguments: input.Arguments,
 			Title: input.Title, Description: input.Description, CallerNamespace: namespace, CallerName: name, CallerUID: uid,
-			CallerIdentityName: identityName, CallerIdentityUID: identityUID, CreatedAt: at, ActingIdentityUID: input.ActingIdentityUID,
+			CallerIdentityName: identityName, CallerIdentityUID: identityUID, CreatedAt: at, RunAsIdentityUID: input.RunAsIdentityUID,
 			DelegationActorProto: delegationActor, ProvenanceSessionID: sessionID, ProvenanceConnectionID: connectionID, ProvenanceConnectionGrantID: connectionGrantID,
 			RpcMethod: admission.RPCMethod, Profile: executionProfile, PresentationContract: admission.PresentationContract, PresentationBindingID: admission.PresentationBindingID,
 		}

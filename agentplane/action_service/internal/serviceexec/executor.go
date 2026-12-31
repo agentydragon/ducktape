@@ -102,7 +102,7 @@ func (g *Group) Attempt(ctx context.Context, request store.ExecutionRequest) (st
 }
 
 func (g *Group) selectExecution(ctx context.Context, request store.ExecutionRequest) (context.Context, grpc.ClientConnInterface, error) {
-	if request.ActingIdentityUID != nil && request.ExecutionProfile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
+	if request.RunAsIdentityUID != nil && request.ExecutionProfile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
 		return nil, nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "a named Identity requires caller Identity mode")
 	}
 	if profile := request.ExecutionProfile; profile != nil {
@@ -134,7 +134,7 @@ func delegationEnvelope(request store.ExecutionRequest) (*delegationpb.Delegatio
 	envelope := &delegationpb.Delegation{Provenance: &delegationpb.Delegation_Action{Action: &delegationpb.ActionProvenance{
 		RequestId: request.RequestID.String(), ExecutionId: request.ExecutionID.String(),
 	}}}
-	if uid := request.ActingIdentityUID; uid != nil {
+	if uid := request.RunAsIdentityUID; uid != nil {
 		if request.ExecutionProfile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
 			return nil, errors.New("a named Identity requires caller Identity mode")
 		}

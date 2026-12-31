@@ -554,7 +554,7 @@ describe("service worker notifications", () => {
     expect(previous.actions).toHaveLength(2);
 
     const operatorUid = "135ba4e5-f2a8-43a3-a73c-ea818b62a718";
-    pending.actingIdentityUid = operatorUid;
+    pending.runAsIdentityUid = operatorUid;
     const notice = await show(worker);
     expect(notice.body).toContain(`Runs as Operator Identity · UID ${operatorUid}.`);
     expect(notice.body).not.toContain("test-agent");
