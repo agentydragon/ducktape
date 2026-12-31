@@ -8,10 +8,9 @@ import socket
 import httpx
 import pytest
 import pytest_bazel
-from google.protobuf.json_format import ParseDict
 
-from agentplane.app.testing.connect import rpc
-from agentplane.app.testing.connect_stream import results, rpc_stream
+from agentplane.app.testing.connect import rpc, rpc_proto
+from agentplane.app.testing.connect_stream import data_frames, rpc_stream
 from agentplane.app.testing.go_app import AppProcess, spawn_go_app
 from agentplane.app.testing.session_test_support import SessionHTTP
 from agentplane.controlplane.environments.api import environment_service_pb2
@@ -19,6 +18,7 @@ from agentplane.controlplane.environments.testing.environmentcluster.kubernetes 
 from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
+# gazelle:include_dep @pypi//protobuf
 pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
@@ -45,18 +45,24 @@ async def test_go_app_serves_a_parent_owned_listener(empty_postgres_url: str, en
 
 async def test_go_app_serves_environment_and_session_views_from_generated_contract(http: httpx.AsyncClient) -> None:
     environments: list[environment_service_pb2.EnvironmentDescriptor] = []
-    async with rpc_stream(http, "environments", "WatchEnvironments") as response:
+    request = environment_service_pb2.WatchEnvironmentsRequest()
+    async with rpc_stream(http, "environments", "WatchEnvironments", request, binary=True) as response:
         assert response.status_code == 200
-        async for message in results(response):
-            frame = ParseDict(message, environment_service_pb2.WatchEnvironmentsResponse())
+        async for message in data_frames(response):
+            frame = environment_service_pb2.WatchEnvironmentsResponse.FromString(message)
             if frame.WhichOneof("frame") == "upsert":
                 environments.append(frame.upsert)
             elif frame.WhichOneof("frame") == "caught_up":
                 break
     (listed,) = [row for row in environments if row.name == "test-runner"]
-    environment_response = await rpc(http, "environments", "GetEnvironment", {"environmentUid": str(listed.uid)})
+    environment_response = await rpc_proto(
+        http,
+        "environments",
+        "GetEnvironment",
+        environment_service_pb2.GetEnvironmentRequest(environment_uid=listed.uid),
+    )
     assert environment_response.status_code == 200, environment_response.text
-    environment = ParseDict(environment_response.json(), environment_service_pb2.GetEnvironmentResponse()).environment
+    environment = environment_service_pb2.GetEnvironmentResponse.FromString(environment_response.content).environment
     assert (environment.name, environment.uid) == (listed.name, listed.uid)
     assert environment.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
     assert environment.kubernetes_diagnostics.HasField("pod")

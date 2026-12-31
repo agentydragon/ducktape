@@ -14,7 +14,7 @@ from google.protobuf import json_format
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from agentplane.app.testing.connect_stream import ConnectStreamError, results, rpc_stream
+from agentplane.app.testing.connect_stream import ConnectStreamError, data_frames, rpc_stream
 from agentplane.app.testing.go_app import AppProcess
 from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.app.testing.replication_process import EnvironmentsAccess, app_process
@@ -86,10 +86,15 @@ async def app(
 async def test_sigterm_cancels_dispatcher_streams_and_closes_the_database(
     app: AppProcess, http: httpx.AsyncClient, engine: AsyncEngine, peer: Peer
 ) -> None:
-    async with rpc_stream(http, "dispatcher", "WatchDispatches") as response:
+    request = session_dispatcher_pb2.WatchDispatchesRequest(
+        filter=session_dispatcher_pb2.DispatchFilter(session_id="test-dispatch-session")
+    )
+    async with rpc_stream(http, "dispatcher", "WatchDispatches", request, binary=True) as response:
         assert response.status_code == 200
-        frames = results(response)
-        assert "caughtUp" in await anext(frames)
+        frames = data_frames(response)
+        checkpoint = session_dispatcher_pb2.WatchDispatchesResponse.FromString(await anext(frames))
+        assert checkpoint.HasField("caught_up")
+        assert checkpoint.resume_token == "test-dispatch-cursor"
         app.process.terminate()
         async with asyncio.timeout(5):
             with pytest.raises(ConnectStreamError) as error:
