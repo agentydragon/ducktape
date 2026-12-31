@@ -24,7 +24,10 @@ protobuf catalog. Sending it verbatim also keeps it consistent with the stored c
 - `Output` returns credit only after a successful database commit. The supervisor can combine
   concurrent output and flush it with a call or yield. The worker waits for earlier output credits
   before sending a later call or yield; gRPC does not order independent RPCs. An ambiguous commit
-  stops callbacks rather than retrying the write.
+  stops callbacks rather than retrying the write. When the unread-output limit blocks a flush,
+  advancing the Sampler's read cursor releases capacity without notifying the worker. The required
+  `output_flush_interval` bounds how long the supervisor waits before retrying, apart from time
+  spent in the database.
 - Protovalidate checks unary and streaming requests. The required supervisor message size applies
   to both gRPC directions and the launcher supplies the same size to the worker before it connects.
   An oversized RPC returns `RESOURCE_EXHAUSTED` without closing the connection. Before launch the
