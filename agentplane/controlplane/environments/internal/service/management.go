@@ -142,13 +142,13 @@ func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.
 }
 
 func (s *Service) SetEnvironmentWakeOnSend(ctx context.Context, request *environmentpb.SetEnvironmentWakeOnSendRequest) (*environmentpb.SetEnvironmentWakeOnSendResponse, error) {
-	return mutated(&environmentpb.SetEnvironmentWakeOnSendResponse{}, s.controlEnvironment(ctx, request, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE, s.serviceManagers, func(access *management.Access, name, uid string) error {
+	return mutated(&environmentpb.SetEnvironmentWakeOnSendResponse{}, s.controlEnvironment(ctx, request, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE, s.settingsWriters, func(access *management.Access, name, uid string) error {
 		return access.SetWakeOnSend(ctx, name, uid, request.GetWakeOnSend())
 	}))
 }
 
 func (s *Service) SetEnvironmentIdleSuspend(ctx context.Context, request *environmentpb.SetEnvironmentIdleSuspendRequest) (*environmentpb.SetEnvironmentIdleSuspendResponse, error) {
-	return mutated(&environmentpb.SetEnvironmentIdleSuspendResponse{}, s.controlEnvironment(ctx, request, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE, s.serviceManagers, func(access *management.Access, name, uid string) error {
+	return mutated(&environmentpb.SetEnvironmentIdleSuspendResponse{}, s.controlEnvironment(ctx, request, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE, s.settingsWriters, func(access *management.Access, name, uid string) error {
 		return access.SetIdleSuspendAfter(ctx, name, uid, request.GetIdleSuspendAfter())
 	}))
 }

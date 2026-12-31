@@ -93,7 +93,10 @@ func (s *Service) poolReader(ctx context.Context, list bool, createKey string) (
 	}
 	if caller.service != nil {
 		if list {
-			return "", s.volumeManager(ctx)
+			if !s.poolListers.Has(caller.service.SPIFFEID) {
+				return "", status.Error(codes.PermissionDenied, "storage pool listing requires a manager or the Action Service")
+			}
+			return "", nil
 		}
 		return s.poolManager(ctx)
 	}

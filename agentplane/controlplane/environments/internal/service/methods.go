@@ -11,7 +11,7 @@ import (
 
 // Callers grants direct service access at the RPC boundary. Handlers independently
 // check the matching role before returning inventory or making a mutation. Operators
-// may resume and suspend any Environment, but not change its settings.
+// may resume and suspend any Environment. Managers and the Action Service may also change settings.
 type Callers struct {
 	Readers            []string
 	Managers           []string
@@ -59,7 +59,10 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	if err != nil {
 		return nil, fmt.Errorf("environment suspenders: %w", err)
 	}
-	configure, err := allowWorkload(c.Managers)
+	managerAndActions := slices.Concat(c.Managers, []string{peertls.ActionsURI})
+	slices.Sort(managerAndActions)
+	managerAndActions = slices.Compact(managerAndActions)
+	configure, err := allowWorkload(managerAndActions)
 	if err != nil {
 		return nil, fmt.Errorf("environment managers: %w", err)
 	}
@@ -92,7 +95,7 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	poolListers, err := allowWorkload(c.Managers)
+	poolListers, err := allowWorkload(managerAndActions)
 	if err != nil {
 		return nil, err
 	}

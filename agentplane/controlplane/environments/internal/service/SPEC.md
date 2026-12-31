@@ -48,7 +48,7 @@ binding, not proof that a current or prior runtime used that Identity. PolicySer
   grant can authorize a resume without granting inventory access.
 - Suspend checks the exact target the same way: an Identity needs a matching `environment` rule with `suspend`.
   The wake-on-send and idle suspend settings need `configure`. A manager may do all three; a service operator
-  may suspend.
+  may suspend. The Action Service may change the two settings through approved Actions.
   Missing grants are hidden as for resume.
 - General management requires an exact service SVID explicitly listed as a manager.
   Delegation and a read grant never confer general management. The service records the
@@ -161,6 +161,7 @@ agentplane rpc environments GetStoragePool '{"name":"builds"}'
 Pass `nextAfterUid` as `afterUid` for another page. The rule grants no Volume
 access, mutation or keyed create recovery. A delegated call needs a separate
 actor grant for that RPC and checks the effective Identity's read permission.
+The Action Service may list pools through an approved Action.
 
 A manager selects a UID from `ListStoragePools`. Every explicit `CreateVolume`
 requires `poolUid`. Retry with the original request. Read the original pool UID

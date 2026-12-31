@@ -523,7 +523,7 @@ func TestAdminActionsRefuseDelegatedIdentityAndBindersOnlyRebind(t *testing.T) {
 	}
 
 	binder := serviceContext(t, peertls.ActionsURI)
-	if _, err := rpc.SetEnvironmentWakeOnSend(binder, &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: environmentUID, WakeOnSend: true}); status.Code(err) != codes.PermissionDenied {
+	if _, err := rpc.DeleteEnvironment(binder, &environmentpb.DeleteEnvironmentRequest{EnvironmentUid: environmentUID}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("Identity binder gained general management: %v", err)
 	}
 	if _, err := rpc.SetEnvironmentIdentity(binder, rebind); err != nil {
@@ -995,26 +995,46 @@ func TestRevalidateDescriptorRefreshesIdentityAfterSameUIDChange(t *testing.T) {
 	}
 }
 
-func TestOperatorCanSuspendButNotConfigure(t *testing.T) {
+func TestOnlyActionsCanConfigureWithoutManagerRole(t *testing.T) {
 	objects := baseReader(t)
-	methods, err := (Callers{Operators: []string{peertls.ActionsURI}}).Methods(nil)
+	methods, err := (Callers{Operators: []string{peertls.GitHubObserverURI}}).Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{
-		Claims: environmentclaims.Disabled(), Operators: sets.New(peertls.ActionsURI),
+		Claims: environmentclaims.Disabled(), Operators: sets.New(peertls.GitHubObserverURI),
 	})
 	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	}))
-	operator := serviceContext(t, peertls.ActionsURI)
-	configure := &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: environmentUID, WakeOnSend: true}
-	if _, err := rpc.SetEnvironmentWakeOnSend(operator, configure); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("operator gained configure: %v", err)
+	operator, actions := serviceContext(t, peertls.GitHubObserverURI), serviceContext(t, peertls.ActionsURI)
+	wake := &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: environmentUID, WakeOnSend: true}
+	idle := &environmentpb.SetEnvironmentIdleSuspendRequest{EnvironmentUid: environmentUID, IdleSuspendAfter: durationpb.New(2 * time.Hour)}
+	if _, err := rpc.SetEnvironmentWakeOnSend(operator, wake); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("other operator gained wake-on-send access: %v", err)
+	}
+	if _, err := rpc.SetEnvironmentIdleSuspend(operator, idle); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("other operator gained idle suspend access: %v", err)
+	}
+	if _, err := rpc.ListStoragePools(operator, &environmentpb.ListStoragePoolsRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("other operator gained pool listing: %v", err)
+	}
+	if _, err := rpc.SetEnvironmentWakeOnSend(actions, wake); err != nil {
+		t.Fatalf("Actions wake-on-send: %v", err)
+	}
+	if _, err := rpc.SetEnvironmentIdleSuspend(actions, idle); err != nil {
+		t.Fatalf("Actions idle suspend: %v", err)
+	}
+	if _, err := rpc.ListStoragePools(actions, &environmentpb.ListStoragePoolsRequest{}); err != nil {
+		t.Fatalf("Actions pool listing: %v", err)
+	}
+	spec := objects.environment(t, environmentName).Spec
+	if !spec.WakeOnSend || spec.IdleSuspendAfter == nil || spec.IdleSuspendAfter.Duration != 2*time.Hour {
+		t.Fatalf("Action settings were not applied: %+v", spec)
 	}
 	suspend := &environmentpb.SuspendEnvironmentRequest{EnvironmentUid: environmentUID}
-	if _, err := rpc.SuspendEnvironment(serviceContext(t, peertls.GitHubObserverURI), suspend); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("service without operator role suspend: %v", err)
+	if _, err := rpc.SuspendEnvironment(actions, suspend); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("settings writer without operator role gained suspend access: %v", err)
 	}
 	if _, err := rpc.SuspendEnvironment(operator, suspend); err != nil {
 		t.Fatal(err)
