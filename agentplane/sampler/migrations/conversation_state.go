@@ -25,20 +25,9 @@ type legacyContextControl struct {
 		TurnComplete bool     `json:"turn_complete"`
 		LateCalls    []string `json:"late_calls"`
 	} `json:"boundary"`
-	PendingEffort     *string `json:"pending_effort"`
-	ExecutionSnapshot *struct {
-		Cells []struct {
-			CellID string `json:"cell_id"`
-			Status string `json:"status"`
-		} `json:"cells"`
-		Processes []struct {
-			SessionID int64  `json:"session_id"`
-			Status    string `json:"status"`
-			TTY       bool   `json:"tty"`
-			ExitCode  *int32 `json:"exit_code"`
-		} `json:"processes"`
-	} `json:"execution_snapshot"`
-	SettledHead string `json:"settled_head"`
+	PendingEffort     *string                  `json:"pending_effort"`
+	ExecutionSnapshot *legacyExecutionSnapshot `json:"execution_snapshot"`
+	SettledHead       string                   `json:"settled_head"`
 }
 
 type convertedConversation struct {
@@ -121,23 +110,12 @@ func convertContextControl(wire sql.NullString) ([]byte, error) {
 	if err := decodeStrict(wire.String, &legacy); err != nil {
 		return nil, fmt.Errorf("context control: %w", err)
 	}
-	control := &conversationstate.ContextControl{PendingEffort: legacy.PendingEffort, SettledHead: legacy.SettledHead}
+	control := &conversationstate.ContextControl{
+		PendingEffort: legacy.PendingEffort, ExecutionSnapshot: legacy.ExecutionSnapshot.proto(), SettledHead: legacy.SettledHead,
+	}
 	if b := legacy.Boundary; b != nil {
 		control.Boundary = &conversationstate.TranscriptBoundary{
 			Head: b.Head, Count: b.Count, TurnComplete: b.TurnComplete, LateCalls: b.LateCalls,
-		}
-	}
-	if snapshot := legacy.ExecutionSnapshot; snapshot != nil {
-		control.ExecutionSnapshot = &conversationstate.ExecutionSnapshot{}
-		for _, cell := range snapshot.Cells {
-			control.ExecutionSnapshot.Cells = append(control.ExecutionSnapshot.Cells,
-				&conversationstate.ExecutionSnapshot_Cell{CellId: cell.CellID, Status: cell.Status})
-		}
-		for _, process := range snapshot.Processes {
-			control.ExecutionSnapshot.Processes = append(control.ExecutionSnapshot.Processes,
-				&conversationstate.ExecutionSnapshot_Process{
-					SessionId: process.SessionID, Status: process.Status, Tty: process.TTY, ExitCode: process.ExitCode,
-				})
 		}
 	}
 	return proto.MarshalOptions{}.MarshalAppend([]byte{}, control)
