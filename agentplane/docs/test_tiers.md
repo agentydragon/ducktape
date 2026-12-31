@@ -16,6 +16,18 @@ and keep assertions about protocol behavior in the cheaper tier.
 
 The System tier's k3s fixtures stay single-replica; a two-replica nested k3s roll and the associated RBE kernel change are waived.
 
+## k3s targets
+
+Keep cases that need a running cluster (Pods, PVCs, deployed policy) in separate Bazel targets.
+Put new cases that can run without the cluster in a cheaper target. When touching a k3s target,
+move any such cases out.
+
+The KVM suite uses Rai's constrained self-hosted BuildBuddy pool (`test.Pool=kvm-vm`,
+`test.use-self-hosted-executors=true`). The Pod, Dispatcher and MCP suites use managed executors.
+`K3S_TAGS` adds `requires-network`; it does not select a pool.
+See [execution properties](../system_tests/k3s/defs.bzl) and
+[CI routing](../../devinfra/ci/README.md#where-bazel-ci-runs-tests).
+
 ## Timers and leases
 
 Operator rule, 2026-12-23: a test never sits out a production-length timer (lease, claim, idle timeout,

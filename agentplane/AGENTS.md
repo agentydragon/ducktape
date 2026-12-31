@@ -137,6 +137,8 @@ or make the duration a setting ([timers and leases](docs/test_tiers.md#timers-an
 fake, fixture or launcher, check the [shared helper index](testing/README.md) and extend it; shared helpers go in
 `agentplane/testing/` or the owning service's `testing/`.
 
+Keep real k3s cases in [separate Bazel targets](docs/test_tiers.md#k3s-targets).
+
 ## System overview diagram
 
 A PR that adds, removes, splits or renames a service or Deployment, or changes traffic between them
