@@ -21,10 +21,6 @@ type CommandTimeouts struct {
 	Startup, Message, Fence time.Duration
 }
 
-func DefaultCommandTimeouts() CommandTimeouts {
-	return CommandTimeouts{Startup: 30 * time.Second, Message: 5 * time.Second, Fence: 90 * time.Second}
-}
-
 func (d CommandTimeouts) Validate() error {
 	if d.Startup <= 0 || d.Message <= 0 || d.Fence <= 0 {
 		return errors.New("command timeouts must be positive")
@@ -38,10 +34,9 @@ func (d CommandTimeouts) Args() []string {
 }
 
 func (d *CommandTimeouts) BindFlags(flags *flag.FlagSet) {
-	defaults := DefaultCommandTimeouts()
-	flags.DurationVar(&d.Startup, "command-startup", defaults.Startup, "systemd command startup timeout")
-	flags.DurationVar(&d.Message, "command-message", defaults.Message, "command protocol write timeout")
-	flags.DurationVar(&d.Fence, "command-fence", defaults.Fence, "systemd command fencing timeout")
+	flags.DurationVar(&d.Startup, "command-startup", 0, "systemd command startup timeout")
+	flags.DurationVar(&d.Message, "command-message", 0, "command protocol write timeout")
+	flags.DurationVar(&d.Fence, "command-fence", 0, "systemd command fencing timeout")
 }
 
 // PID 1 needs time to consume SIGCHLD before leaving its OOM stop state.

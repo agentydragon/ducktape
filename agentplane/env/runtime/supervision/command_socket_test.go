@@ -22,7 +22,7 @@ func TestCommandSocketRejectsOtherProcess(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- DefaultCommandTimeouts().ServeCommands(ctx, listener, nil, "", os.Getppid)
+		done <- (CommandTimeouts{Startup: 2 * time.Second, Message: time.Second, Fence: 3 * time.Second}).ServeCommands(ctx, listener, nil, "", os.Getppid)
 	}()
 	defer func() {
 		cancel()
@@ -45,13 +45,32 @@ func TestCommandSocketRejectsOtherProcess(t *testing.T) {
 }
 
 func TestCommandTimeoutArgs(t *testing.T) {
-	for _, want := range []CommandTimeouts{DefaultCommandTimeouts(), {Startup: 41 * time.Second, Message: 250 * time.Millisecond, Fence: 2 * time.Minute}} {
-		var got CommandTimeouts
-		flags := flag.NewFlagSet("command-helper", flag.ContinueOnError)
-		got.BindFlags(flags)
-		if err := flags.Parse(append(want.Args(), "/socket")); err != nil || got != want || flags.Arg(0) != "/socket" {
-			t.Fatalf("parsed %+v, %v; want %+v", got, err, want)
-		}
+	want := CommandTimeouts{Startup: 41 * time.Second, Message: 250 * time.Millisecond, Fence: 2 * time.Minute}
+	args := want.Args()
+	for _, test := range []struct {
+		name  string
+		args  []string
+		valid bool
+	}{
+		{"configured", args, true},
+		{"missing startup", args[2:], false},
+		{"missing message", append(append([]string(nil), args[:2]...), args[4:]...), false},
+		{"missing fence", args[:4], false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var got CommandTimeouts
+			flags := flag.NewFlagSet("command-helper", flag.ContinueOnError)
+			got.BindFlags(flags)
+			if err := flags.Parse(test.args); err != nil {
+				t.Fatal(err)
+			}
+			if err := got.Validate(); (err == nil) != test.valid {
+				t.Fatalf("command timeout args %q: validation error = %v, want valid=%t", test.args, err, test.valid)
+			}
+			if test.valid && got != want {
+				t.Fatalf("parsed %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 
