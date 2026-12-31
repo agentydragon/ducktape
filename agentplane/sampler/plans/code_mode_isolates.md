@@ -366,6 +366,11 @@ with tested limits and the supervisor's restricted database role, and switch new
 `postgres_pool` by changing the setting. Revert that setting to roll back; keep the pool and its
 database grants until PostgreSQL cells have settled, so their handles and results remain usable.
 
+Before activating the pool, verify that its staging nodes run Linux 6.12 or later with Landlock enabled
+and that the supervisor container can use Landlock ABI 6 or later under its runtime seccomp policy.
+Run a real cell with the worker sandbox enabled on every eligible node class. A worker that refuses to
+start on an unsupported host confirms fail-closed behavior but does not satisfy this gate.
+
 Allow legacy cells the existing Sampler drain opportunity before terminating a replica. Any still
 live when their legacy host is lost receive the existing host-loss result. Legacy in-memory saved
 values cannot move into PostgreSQL. Announce that one-time reset before switching. Keep the pinned
