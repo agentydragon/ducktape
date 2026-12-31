@@ -9,19 +9,19 @@ import "buf/validate/validate.proto";
 // One inherited Unix socketpair authenticates one worker for one cell. There
 // are no Session identifiers, leases, or credentials on this connection.
 service WorkerService {
-  rpc Commands(WorkerReady) returns (stream WorkerCommand);
-  rpc CallTool(Call) returns (CallResult);
-  rpc Load(WorkerLoad) returns (WorkerLoaded);
-  rpc Store(WorkerStore) returns (Committed);
+  rpc Commands(CommandsRequest) returns (stream CommandsResponse);
+  rpc CallTool(CallToolRequest) returns (CallToolResponse);
+  rpc Load(LoadRequest) returns (LoadResponse);
+  rpc Store(StoreRequest) returns (StoreResponse);
   // A successful reply gives the worker credit after durable publication.
-  rpc Output(.agentplane.code_mode.Output) returns (Committed);
-  rpc YieldOutput(Yield) returns (Committed);
-  rpc Complete(WorkerDone) returns (Committed);
+  rpc Output(OutputRequest) returns (OutputResponse);
+  rpc YieldOutput(YieldOutputRequest) returns (YieldOutputResponse);
+  rpc Complete(CompleteRequest) returns (CompleteResponse);
 }
 
-message WorkerReady {}
+message CommandsRequest {}
 
-message WorkerCommand {
+message CommandsResponse {
   oneof command {
     option (buf.validate.oneof).required = true;
     WorkerStart start = 1;
@@ -40,8 +40,42 @@ message WorkerStart {
 
 message WorkerStop {}
 
+message CallToolRequest {
+  Call call = 1 [(buf.validate.field).required = true];
+}
+
+message CallToolResponse {
+  CallResult result = 1;
+}
+
+message LoadRequest {
+  string key = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message LoadResponse {
+  // Absent is JavaScript undefined; present JSON null is the bytes "null".
+  optional bytes value_json = 1;
+}
+
+message StoreRequest {
+  string key = 1 [(buf.validate.field).string.min_len = 1];
+  bytes value_json = 2 [(buf.validate.field).bytes.min_len = 1];
+}
+
+message StoreResponse {}
+
+message OutputRequest {
+  Output output = 1 [(buf.validate.field).required = true];
+}
+
+message OutputResponse {}
+
+message YieldOutputRequest {}
+
+message YieldOutputResponse {}
+
 // The supervisor, not the worker, assigns cancellation or interruption.
-message WorkerDone {
+message CompleteRequest {
   oneof outcome {
     option (buf.validate.oneof).required = true;
     Committed succeeded = 1;
@@ -49,16 +83,4 @@ message WorkerDone {
   }
 }
 
-message WorkerLoad {
-  string key = 1 [(buf.validate.field).string.min_len = 1];
-}
-
-message WorkerStore {
-  string key = 1 [(buf.validate.field).string.min_len = 1];
-  bytes value_json = 2 [(buf.validate.field).bytes.min_len = 1];
-}
-
-message WorkerLoaded {
-  // Absent is JavaScript undefined; present JSON null is the bytes "null".
-  optional bytes value_json = 1;
-}
+message CompleteResponse {}
