@@ -132,8 +132,7 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
         ExposedService(
             ExposedServiceKey.THREADS,
             "Threads",
-            "Read, post and edit authored Thread messages. Threads refuses the Action Service: call these RPCs as "
-            "yourself.",
+            "Read, post and edit authored Thread messages. Approved Actions can act as a named Threads admin.",
             threads_pb2.DESCRIPTOR.services_by_name["ThreadService"].full_name,
             Endpoint("threads", threads.service(namespace), THREADS_URI),
             None,
@@ -149,8 +148,7 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
         ExposedService(
             ExposedServiceKey.POLICY,
             "Policy",
-            "Read Identities and policy records. PolicyService refuses an Identity's own writes, grants included: "
-            "they run only under the Action Service profile.",
+            "Read Identities and policy records. Policy writes require an approved Action with PolicyService authority.",
             policy_service_pb2.DESCRIPTOR.services_by_name["PolicyService"].full_name,
             Endpoint("policy", policy_controller.tls_service(namespace), POLICY_CONTROLLER_URI),
             EnvironmentReach.PLATFORM_ROUTE,
@@ -167,8 +165,8 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
         ExposedService(
             ExposedServiceKey.EGRESS_ADMIN,
             "Egress decisions and health",
-            "Read the egress proxy's health and the requests it allowed or refused: your own, "
-            "or under the Action Service profile any caller's.",
+            "Read the egress proxy's health and the requests it allowed or refused. "
+            "The receiver limits results to the selected caller's authority.",
             egress_admin_pb2.DESCRIPTOR.services_by_name["EgressAdminService"].full_name,
             egress_admin,
             EnvironmentReach.PLATFORM_ROUTE,
@@ -226,7 +224,7 @@ def proxy_passthrough_services(namespace: str) -> tuple[ServiceRef, ...]:
 
 
 def service_action_groups(env: Environment) -> dict[str, config_pb2.ActionGroup]:
-    """A grpc group offers its Actions only under the Action Service profile; History waits offer both profiles."""
+    """Attach the profiles offered by reflected RPCs and History waits."""
     groups: dict[str, config_pb2.ActionGroup] = {}
     service_profile_id = env.actions.exposed_service_profile_id
     if service_profile_id is not None:
@@ -237,13 +235,14 @@ def service_action_groups(env: Environment) -> dict[str, config_pb2.ActionGroup]
                 executor=config_pb2.Executor(
                     executor_kind=executor_kind_pb2.EXECUTOR_KIND_GRPC,
                     description=(
-                        "Once approved, calls the service as the Action Service, which checks the Action Service's "
-                        "access rather than yours. To act as yourself, call the RPC directly instead."
+                        "Call the service with the authority selected by the Action's execution profile. "
+                        "To act as yourself, call the RPC directly."
                     ),
                     endpoint=service.endpoint.key,
                     service=service.service,
                 ),
                 available=True,
+                caller_profile_id=env.actions.exposed_caller_profile_id,
                 service_profile_id=service_profile_id,
             )
     history_wait = env.actions.history_wait

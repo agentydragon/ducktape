@@ -347,9 +347,23 @@ def test_staging_peers_and_endpoints_use_the_mounted_workload_credentials(
         assert trust_mount["configMap"]["name"] == "agentplane-workload-ca-bundle"
 
 
+def test_staging_rpc_actions_offer_named_operator_approval(staging_manifests: list[dict[str, Any]]) -> None:
+    settings = mounted_settings.actions(staging_manifests)
+    groups = {key: group for key, group in settings["action_groups"].items() if "endpoint" in group["executor"]}
+    assert set(groups) == set(ExposedServiceKey) | {actions.HISTORY_WAIT_GROUP}
+    for key, group in groups.items():
+        caller = settings["execution_profiles"][group["caller_profile_id"]]
+        assert caller["allow_named_identity"] is True, key
+        assert group["caller_profile_id"] != group["service_profile_id"], key
+
+
 def test_session_delegation_network_caller_requires_the_group() -> None:
     without_actions = replace(
-        staging.ENV.actions, exposed_services=frozenset(), exposed_service_profile_id=None, history_wait=None
+        staging.ENV.actions,
+        exposed_services=frozenset(),
+        exposed_service_profile_id=None,
+        exposed_caller_profile_id=None,
+        history_wait=None,
     )
     env_without_actions = replace(staging.ENV, actions=without_actions)
     assert actions.history_service_callers(env_without_actions) == {}
@@ -401,6 +415,7 @@ def test_service_action_groups_scope_endpoints_and_egress(
             staging.ENV.actions,
             exposed_services=frozenset() if history_wait else frozenset({ExposedServiceKey(group_key)}),
             exposed_service_profile_id=None if history_wait else staging.ENV.actions.exposed_service_profile_id,
+            exposed_caller_profile_id=None if history_wait else staging.ENV.actions.exposed_caller_profile_id,
             history_wait=staging.ENV.actions.history_wait if history_wait else None,
         ),
     )

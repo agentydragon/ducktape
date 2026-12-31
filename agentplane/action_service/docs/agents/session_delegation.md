@@ -76,13 +76,18 @@ its dispatch receipt. Inbox access alone does not grant Session control.
 
 Request `environments/CreateEnvironment`. An operator reviews it. Supply:
 
-- `acting_identity_uid`: an Identity that already exists. Creating a new Identity through Actions is
-  not available yet; ask the operator for one.
+- `acting_identity_uid`: the existing workload Identity the new Environment will run as. Ask the
+  operator for a workload Identity if you do not have one.
 - `spec`: `workspace.volume_uid` and `harness_store_uid`, plus `kubernetes_pod.resources` with
   `requests` and `limits` such as `{"cpu": "2", "memory": "8Gi"}`. Create both Volumes with
   `environments/CreateVolume`, layout `VOLUME_LAYOUT_DIRECTORY_TREE` and `identity_uid` set to the
   `acting_identity_uid`: a Volume attaches only to an Environment of its Identity. Choose the pool with
   `environments__ListStoragePools`.
+
+If you request a named operator's approval, set `run_as_identity_uid` in the Action envelope to
+that operator's Identity UID. The operator's grants authorize the creation. Keep the workload UID
+in the `acting_identity_uid` argument: an operator Identity cannot run an Environment. See
+[choosing an execution profile](/actions/action_lifecycle.md#submit-once) for the operator lookup.
 
 For a VM, use `"kubernetes_vm": {}` instead of `kubernetes_pod`, and create the workspace Volume with layout
 `VOLUME_LAYOUT_BLOCK_FILESYSTEM`. A VM's size is fixed.
@@ -111,12 +116,12 @@ or fields.
 
 Use `get_action` to check the Action's `allowed_profiles` in this deployment. Omit the profile
 for an unprofiled Action. Call reflected RPCs directly as yourself using Code Mode, MCP Edge or
-`agentplane rpc`. Their Actions run only under the `action_service` profile, and you must select
-it explicitly, even though it is the only one listed. `history_wait/wait_for_turn` allows two
-profiles: inspect them with `get_execution_profile` and pass one as `request.execution_profile_id` to
-`request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). Under its caller
-profile, History checks your Identity even after the Action is approved. Check the corresponding
-rule in `get_action_policy` or `agentplane rpc actions GetActionPolicy '{}'`.
+`agentplane rpc`. For their Actions, select an offered profile explicitly. Inspect the options
+with `get_execution_profile`, then pass the chosen ID as `request.execution_profile_id` to
+`request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). For named approval,
+use the [Action submission RPC](/actions/action_lifecycle.md#submit-once). Under the caller profile
+without a named operator, History checks your Identity even after the Action is approved. Check the
+corresponding rule in `get_action_policy` or `agentplane rpc actions GetActionPolicy '{}'`.
 
 An MCP tool backed by an Action, such as `history_wait__wait_for_turn`, names its pinned profile in
 its description. To select another allowed profile, use generic `request_action` with the profile ID.

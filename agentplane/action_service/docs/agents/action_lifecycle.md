@@ -38,7 +38,18 @@ required by the task, select an offered service profile explicitly and describe 
 
 ## Submit once
 
-For an Action with multiple profiles, pass `--profile ID`; a sole allowed profile is selected implicitly.
+Select an allowed profile explicitly for a reflected RPC or any Action with multiple profiles.
+For the CLI, use `--profile ID`. Other Actions with a sole allowed profile can use it implicitly.
+
+If the Action offers a caller Identity profile with `allow_named_identity` enabled, you can ask
+one named operator to approve and run it. Look up the operator's Identity by name with
+`agentplane rpc policy GetIdentity '{"name":"OPERATOR_IDENTITY_NAME"}'` and copy `identity.identity.uid`
+from the response. Submit with `agentplane rpc actions SubmitActionRequest @request.json`, setting
+`execution_profile_id` to the caller profile and `run_as_identity_uid` to that UID in the request
+envelope. Keep the Action's own `arguments` separate. The named operator must approve; leave
+`decided_only` unset. For a reflected RPC, name an operator under the caller profile or call the
+RPC directly as yourself. For a non-reflected Action such as `history_wait/wait_for_turn`, omit
+`run_as_identity_uid` to use your own Identity under the caller profile.
 
 `agentplane actions submit GROUP/ACTION --title TEXT --arguments JSON` takes `arguments` matching
 the discovered schema (`@FILE` or `-` read them from a file or stdin). Agentplane validates it when the
