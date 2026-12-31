@@ -157,7 +157,7 @@ func TestOutputBackpressureAndFinish(t *testing.T) {
 		t.Fatalf("claim = %+v, %v", cell, err)
 	}
 	output := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{
-		MediaType: "text/plain", Data: []byte("hi"),
+		Kind: codemodepb.Output_KIND_TEXT, Data: []byte("hi"),
 	}}}
 	const maxEventBytes = 1024
 	if _, err := store.Append(t.Context(), cell, []*codemodepb.CellEvent{output, output, output}, maxEventBytes); !errors.Is(err, ErrOutputBackpressure) {

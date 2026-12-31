@@ -343,7 +343,7 @@ stops the isolate and writes the last row:
 
 | `seq` | `CellEvent`                                                                                       |
 | ----- | ------------------------------------------------------------------------------------------------- |
-| 8     | `output { media_type: "text/plain" data: "Build 42 started" }`                                    |
+| 8     | `output { kind: KIND_TEXT data: "Build 42 started" }`                                             |
 | 9     | `call { invoke_tool { name: "poll_build" arguments_json: "{}" } }`                                |
 | 10    | `finished { status: STATUS_INTERRUPTED interruption_reason: INTERRUPTION_REASON_DRAIN_DEADLINE }` |
 
