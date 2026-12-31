@@ -247,20 +247,22 @@ func (s *Store) SubscribePolicies() (<-chan struct{}, func(), error) {
 // PolicyTransaction serializes policy changes with Identity creation and deletion. Taking the
 // Identity revision row first keeps the lock order shared with Store.Delete.
 func (s *Store) PolicyTransaction(ctx context.Context, f func(*PolicyTx) error) error {
-	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		p := newPolicyTx(ctx, tx)
-		if err := p.q.LockIdentityRevision(ctx); err != nil {
-			return err
-		}
-		if err := f(p); err != nil {
-			return err
-		}
-		if p.revision == 0 {
-			return nil
-		}
-		return postgres.Notify(ctx, tx, PoliciesChannel, "")
-	})
-	return err
+	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error { return policyTransaction(ctx, tx, f) })
+}
+
+// policyTransaction runs f in tx under the policy lock, and announces a change to the watches once tx commits.
+func policyTransaction(ctx context.Context, tx *sql.Tx, f func(*PolicyTx) error) error {
+	p := newPolicyTx(ctx, tx)
+	if err := p.q.LockIdentityRevision(ctx); err != nil {
+		return err
+	}
+	if err := f(p); err != nil {
+		return err
+	}
+	if p.revision == 0 {
+		return nil
+	}
+	return postgres.Notify(ctx, tx, PoliciesChannel, "")
 }
 
 func newPolicyTx(ctx context.Context, tx *sql.Tx) *PolicyTx {

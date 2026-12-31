@@ -3050,7 +3050,7 @@ beside `policy_object`. Each remaining step is its own release:
 
 1. A startup migration copies `policy_object` over under the policy lock, then adds `UNIQUE (name)` and foreign keys to
    `identity` and `policy_set`; reads switch to the tables. Waits for `DeletePolicySet`'s refusal of granted sets
-   to be live, and for staging's bindings that name deleted PolicySets to be repaired (a data PR the operator merges).
+   to be live.
 2. Writers stop writing `policy_object`.
 3. Data PR the operator merges: drop `policy_object`.
 
