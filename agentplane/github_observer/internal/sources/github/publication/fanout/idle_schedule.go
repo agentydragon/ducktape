@@ -11,15 +11,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 )
 
-// ScheduleIdleBranches repairs old idle subscriptions, including those an older replica left unscheduled
-// during a rolling upgrade. It does not shorten an explicit retry or schedule an expired subscription.
+// ScheduleIdleBranches schedules active branches that have no next attempt and no recent success.
+// It leaves explicit retries and expired subscriptions alone.
 func (c *Coordinator) ScheduleIdleBranches(ctx context.Context, cutoff time.Time) error {
 	return c.scheduleIdle(ctx, func(q *sqlcdb.Queries) (int64, error) { return q.ScheduleBranches(ctx, cutoff) })
 }
 
-// ScheduleIdlePullRequests seeds a bounded page of active subscriptions left idle by older
-// replicas. Persisting the spread before notifying lets every replica use the worker's existing
-// deadline and prevents a restart from making the whole page due at once.
+// ScheduleIdlePullRequests seeds deadlines for a bounded page of active pull request subscriptions
+// without a pending attempt. Persisting the spread before notifying gives all replicas the same
+// deadlines after a restart.
 func (c *Coordinator) ScheduleIdlePullRequests(ctx context.Context, appID int64, interval time.Duration) error {
 	return c.scheduleIdle(ctx, func(q *sqlcdb.Queries) (int64, error) {
 		return q.SchedulePullRequests(ctx, appID, interval.Seconds())

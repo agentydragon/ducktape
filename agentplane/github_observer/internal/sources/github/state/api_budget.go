@@ -78,10 +78,8 @@ type apiWaits struct {
 // ReleaseDeferred starts the wait on the same write that releases the claim, and returns the deferral to report.
 // For a budget denial that is the budget's next slot plus retry's delay for the wait so far: every denial in one
 // instant gets the same next slot, so without that spread the turned-away refreshes wake together, one is admitted
-// and the rest are turned away again. The wait lives on the shared row (api_wait_since), so the delay is a function
-// of it rather than of a retry loop. Repeated denials keep
-// the first timestamp, even across replicas. During a rolling upgrade an older writer can complete a refresh
-// without clearing it.
+// and the rest are turned away again. Repeated denials across replicas preserve the first wait timestamp
+// on the shared row (api_wait_since), so the delay does not depend on any replica's retry loop.
 func (g *State) ReleaseDeferred(ctx context.Context, held RefreshLease, deferred *RefreshDeferredError, retry backoff.Backoff) (*RefreshDeferredError, error) {
 	if deferred.budgetInstallation == nil {
 		table, _ := held.Key.refresh()
