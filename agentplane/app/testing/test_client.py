@@ -371,19 +371,14 @@ async def test_create_session_preserves_override_presence(
 
 async def test_app_config_client_decodes_generated_protobuf() -> None:
     async def models(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(
-            writer,
-            "200 OK",
-            ParseDict(
-                {
-                    "grouping": {"groups": [{"id": "local", "displayName": "Local", "models": ["model-a"]}]},
-                    "models": [{"model": "model-a", "displayName": "Model A", "reasoningEfforts": ["low"]}],
-                    "harnesses": [{"harness": "HARNESS_CODEX", "models": ["model-a"]}],
-                },
-                app_service_pb2.ListModelsResponse(),
-            ).SerializeToString(),
-            "application/proto",
+        response = app_service_pb2.ListModelsResponse()
+        response.grouping.groups.add(id="local", display_name="Local", models=["model-a"])
+        response.models.add(
+            model="model-a", display_name="Model A", reasoning_efforts=["low"], default_reasoning_effort="low"
         )
+        response.models.add(model="model-b", display_name="Model B")
+        response.harnesses.add(harness=session_pb2.HARNESS_CODEX, models=["model-a", "model-b"])
+        await _respond(writer, "200 OK", response.SerializeToString(), "application/proto")
 
     async def presets(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
@@ -415,8 +410,18 @@ async def test_app_config_client_decodes_generated_protobuf() -> None:
 
     (group,) = catalog.route_groups
     assert (group.id, group.display_name, group.models) == ("local", "Local", ["model-a"])
-    assert catalog.models[0].display_name == "Model A"
-    assert catalog.harnesses == {session_pb2.HARNESS_CODEX: ["model-a"]}
+    configured, no_effort = catalog.models
+    assert (configured.display_name, configured.reasoning_efforts, configured.default_reasoning_effort) == (
+        "Model A",
+        ["low"],
+        "low",
+    )
+    assert (no_effort.display_name, no_effort.reasoning_efforts, no_effort.default_reasoning_effort) == (
+        "Model B",
+        [],
+        None,
+    )
+    assert catalog.harnesses == {session_pb2.HARNESS_CODEX: ["model-a", "model-b"]}
     (preset,) = presets_response.presets
     session_preset = presets_response.session_presets[preset.session_preset]
     assert session_preset.harness == session_pb2.HARNESS_CODEX
