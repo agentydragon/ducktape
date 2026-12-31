@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package agentplane.code_mode.supervisor;
+
+import "agentplane/code_mode/supervisor_limits.proto";
+import "agentplane/proto/database_pool.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+// Settings for a shared-pool or sidecar Code Mode supervisor. The database URL
+// comes from the supervisor's own Secret, not this file.
+message Settings {
+  string worker_path = 1 [(buf.validate.field).string.prefix = "/"];
+  agentplane.proto.DatabasePool database_pool = 2 [(buf.validate.field).required = true];
+  agentplane.code_mode.SupervisorLimits limits = 3 [(buf.validate.field).required = true];
+  google.protobuf.Duration startup_timeout = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {gt: {}, lte: {seconds: 31536000}}
+  ];
+}
