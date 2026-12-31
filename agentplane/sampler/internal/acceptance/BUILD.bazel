@@ -92,7 +92,7 @@ go_test(
             "live_test.go",
             src,
         ],
-        args = ["-test.run=^" + tests + "$"],
+        args = ["-test.run=^" + prefix],
         data = _DATA,
         env_inherit = env_inherit,
         exec_properties = {"test.env-secrets": secret},
@@ -106,11 +106,11 @@ go_test(
         x_defs = _X_DEFS,
         deps = _ACCEPTANCE_DEPS + ["//agentplane/sampler/protocol"],
     )
-    for name, src, tests, secret, env_inherit in [
+    for name, src, prefix, secret, env_inherit in [
         (
             "live_responses_test",
             "live_responses_test.go",
-            "TestLiveResponses.*",
+            "TestLiveResponses",
             "OPENAI_API_KEY",
             [
                 "OPENAI_API_MODEL",
@@ -121,7 +121,7 @@ go_test(
         (
             "live_anthropic_test",
             "live_anthropic_test.go",
-            "TestLiveAnthropic.*",
+            "TestLiveAnthropic",
             "ANTHROPIC_API_KEY",
             ["ANTHROPIC_MODEL"],
         ),
