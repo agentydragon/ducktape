@@ -1,0 +1,24 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "codemodepool",
+    srcs = ["wait.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool",
+    visibility = ["//agentplane/sampler:__subpackages__"],
+    deps = [
+        "//agentplane/code_mode:code_mode_go_proto",
+        "//agentplane/postgres/wakeups",
+        "//agentplane/sampler/internal/sessionstore",
+        "//agentplane/sampler/protocol",
+    ],
+)
+
+go_test(
+    name = "codemodepool_test",
+    srcs = ["wait_test.go"],
+    embed = [":codemodepool"],
+    deps = [
+        "//agentplane/code_mode:code_mode_go_proto",
+        "//agentplane/sampler/internal/sessionstore",
+    ],
+)
