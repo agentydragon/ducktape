@@ -24,7 +24,7 @@ authorized.
 
 ## Tool access and recovery
 
-[Host choice](task_dag.md#code_mode_host_design--keep-codexs-code-mode-host-or-own-one)
+[Code Mode host](../sampler/plans/code_mode_isolates.md)
 · [attachment policy](session_environment_model.md#explicit-optional-attachments)
 · [current recovery contract](../sampler/SPEC.md#runtime-and-effects).
 

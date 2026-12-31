@@ -65,11 +65,13 @@ flowchart TD
 - **`MCP_POD_MANUAL` · capstone after launch and process Actions.** With manual approval, launch
   from MCP, distinguish stdout and stderr, verify exit 7, interact with a long command, interrupt
   it and delete the Pod. Verify capacity returns even after timeout.
-- **`MCP_POD_ADMISSION` · in progress.** Create and delete grant support is implemented.
+- **`MCP_POD_ADMISSION` · operator decisions.** Create and delete grants are enforced
+  ([#29728](https://github.com/agentydragon/ducktape/pull/29728), [#29733](https://github.com/agentydragon/ducktape/pull/29733),
+  [#29734](https://github.com/agentydragon/ducktape/pull/29734)).
   The create grant matches the caller and the Environment's bound Identity by UID. A peer with
   the same role must not launch as the owner, read the owner's Pod readiness, execute there or delete it.
-  Staging grants still await an operator decision. Per-Identity launch budgets and lifetime
-  limits are open decisions. CPU and memory pools are separate; see `COMPUTE_POOLS`.
+  Staging grants and a lifetime limit await operator decisions; the operator thinks lifetimes
+  "might need design" (2026-12-31). CPU and memory capacity is `COMPUTE_POOLS`.
 - **`COMPUTE_POOLS` · unscheduled.** Running Environments would draw CPU and memory from a
   pool with finite capacity. A grant would name the pools an Identity may launch into.
   Decide what happens when a suspended Environment tries to resume into a full pool.
@@ -163,7 +165,6 @@ flowchart LR
         SESSION_IDENTITY_CONTRACT[Decision: identity details]
     end
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT[Blocked: central Session with zero Environments]
-    CODE_MODE_HOST_DESIGN[Open: keep Codex's JS host or own V8]
     CENTRAL_SESSION_CREATION_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     SESSION_ATTACHMENT_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     SESSION_AND_INBOX_LIFETIME --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
@@ -460,7 +461,6 @@ flowchart TD
     PLATFORM_GUIDANCE_SINGLE_OWNER[Later refactor: one platform-guidance owner]
     PLATFORM_GUIDANCE_OWNERSHIP_DESIGN --> PLATFORM_GUIDANCE_SINGLE_OWNER
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN[Decision recorded; remaining interface review open]
-    ACTION_SERVICE_RPC_SCOPING[Maybe later: limit direct Actions service authority by RPC]
     ENVIRONMENT_SHARED_IDENTITY[Blocked: environments sharing an Identity]
     ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN[Later decision: can agents read named launch configurations?]
     ENVIRONMENT_MANAGEMENT[Deferred: environment catalogue and creation]
@@ -577,14 +577,6 @@ explicit caller versus service authority, including tools pinned to a single pro
   provisions with operator approval in staging. [Caller-authorized creation](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
   and a published, pinned catalogue remain.
 
-### `ACTION_SERVICE_RPC_SCOPING` — optional per-RPC limits on direct Actions service authority
-
-Environment, Dispatcher and History receivers authorize the Actions workload through their existing
-service roles. Revisit per-RPC grants if a deployment needs to narrow that workload's authority
-within a service. One exposure declaration could describe an RPC-backed Action and generate its
-receiver grant; composite workflows would declare their backend calls. This is optional hardening
-for direct service calls. Caller Identity delegation and profile-aware Action approval are separate.
-
 ### `PUBLIC_CODER_WORKER_CREATE` — check self-service worker creation
 
 **Open; no prerequisites.** Staging now lets every Identity
@@ -671,9 +663,10 @@ does not grant history read, messaging, credentials or execution of another prin
 **Later; operator, 2026-12-28.** Deleting `launch_sandbox` leaves agents no way to give a worker its
 own Identity. Until this lands, a worker runs as an existing Identity and holds all its permissions.
 
-- **TODO: create an Identity.** [#28702](https://github.com/agentydragon/ducktape/pull/28702), in review,
-  exposes PolicyService create and delete as Actions. It adds no staging grant; enable it there with
-  manual approval.
+- **Create an Identity.** PolicyService `CreateIdentity` and `DeleteIdentity` are Actions
+  ([#29292](https://github.com/agentydragon/ducktape/pull/29292)). An agent's own Identity can't make the write,
+  so the agent asks Rai to approve it; it then runs as his Identity, which holds `admin {policy}`
+  ([`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)).
 - **TODO: bind permissions.** Use the existing
   [grant Action](../policy/SPEC.md#granting-and-revoking-permissions).
 - **TODO: give the requester access to the worker.** Use ordinary [Session access](../policy/client/sessionaccess/README.md)
@@ -886,8 +879,8 @@ flowchart LR
     ACTION_GRPC_BRIDGE_THIN -. related method annotations .-> ACTION_PRESENTATION_ANNOTATIONS
     SERVICE_CALLER_METHOD_MAP -. related receiver grants .-> ACTION_GRPC_BRIDGE_THIN
     AGENT_RPC_WATCH_HEALTH[Verify: inspect provider health for one watch in staging]
-    OPERATOR_AUTHORITY_ACTIONS_DESIGN[Decision, unscheduled: Actions under operator authority]
-    ACTION_GRPC_BRIDGE_THIN -. refused routes .-> OPERATOR_AUTHORITY_ACTIONS_DESIGN
+    NAMED_IDENTITY_ACTIONS[In flight: Actions run as the named Identity, then retire the Action Service profile]
+    ACTION_GRPC_BRIDGE_THIN -. refused writes .-> NAMED_IDENTITY_ACTIONS
     AGENT_THREAD_LIFECYCLE[Unscheduled: agents create, close and leave Threads]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
@@ -940,7 +933,7 @@ flowchart LR
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
     AGENT_JSON_PERSISTENCE[Unscheduled: preserve remaining opaque JSON inputs]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
-    CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
+    CODE_MODE_POOL_ACTIVATION[In flight: run Code Mode cells in the owned pool]
     AGENT_GENERIC_RPC_TOOLS[Unscheduled: consider generic gRPC tools for agents]
     AGENTPLANE_RPC_TO_GRPCURL[Unscheduled: consider switching agentplane rpc to grpcurl]
     CLAUDE_REMOTE_EXECUTION_SPIKE[Stale PR: gated native Claude remote tools]
@@ -965,6 +958,13 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   and browser startup, per-case time and teardown separately. Reproduce the case where all
   pass markers precede the target timeout. Compare repeated runs before and after reducing
   the dominant cost, preserving isolated logins, storage and databases across cases.
+- **`RELEASE_SEQUENCING_GATE` — machine-checked merge prerequisites. Research only (operator,
+  2026-12-31).** Agentplane rollouts are sequenced by hand: reader before writer, image before
+  config, removals after callers' images are pinned. [#4339](https://github.com/agentydragon/ducktape/issues/4339)
+  proposes declared prerequisites (another PR merged, an exact commit live and ready in staging)
+  that block merging until met. The operator prefers not to tie the mechanism to GitHub. The
+  Observer worker is researching it (dispatcher thread, 2026-12-31 20:12 UTC). **Exit:** a proposal
+  for Rai that names where prerequisites are declared, what proves "live" and how a PR is held.
 
 ### Session navigation and operator recovery
 
@@ -1031,7 +1031,8 @@ as the reference. Wake and explicit resume authority remain separate.
 Keep direct service authority separate from delegation: each receiver's `service_delegation` covers
 its Action methods and still checks the effective Identity's grants. Refuse unknown method names at
 startup. For each remaining service, add the reader, switch its settings writers, then remove the
-lists after the rollout gate.
+lists after the rollout gate. Step 4 of [`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)
+removes the Action Service's rows from these lists; a map written before then carries those rows over.
 
 **Exit:** granting a service caller an existing RPC changes one settings entry. Denied callers,
 unknown methods and direct use of a delegated-only method are tested.
@@ -1076,21 +1077,21 @@ and the consequence for queued work recorded.
 
 **Candidate; operator, 2026-12-28; shape agreed 2026-12-29.** Publishing an RPC should need only its annotation.
 Agents call annotated unary methods directly as themselves ([agent RPC authority](../docs/agent_rpc_authority.md));
-their Actions run only under the Action Service profile. One entry per service in
+their Actions run as the Identity the request names ([`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)),
+and under the Action Service profile until its step 4. One entry per service in
 [`exposed_services.py`](../../cluster/cdk8s/agentplane/exposed_services.py) feeds the Action Service's `grpc` groups,
 both tool hosts' peers, the receivers' `tool_hosts` flags and the CLI's service list.
 
 Left:
 
-1. **Per-RPC code in a host.** MCP Edge rewrites CreateSession's schema to advertise UID-only references
-   ([`toolInputSchema`](../mcp_edge/internal/mcpserver/tools.go)).
-2. **Discovery cost.** Check the tool count agents see through the MCP edge and the
-   [sampler catalog](../sampler/SPEC.md#action-tools) as more RPCs are annotated.
-3. **Routes the receiver refuses.** The five `threads` Actions and `egress_rules/GetRules` fail under the Action
-   Service profile: [`OPERATOR_AUTHORITY_ACTIONS_DESIGN`](#operator_authority_actions_design--actions-under-the-operators-authority).
-   Receivers refuse some writes for a delegated Identity: PolicyService writes, Environment create and delete, Volume
-   and storage pool writes, `SetEnvironmentIdentity`. Operator, 2026-12-31: "For now hold off on adding the grants
-   that don't yet exist."
+1. **Discovery cost.** Dropped as a check (Rai, 2026-12-31 12:45 UTC): "I expect that we will actually at some
+   point start reducing the number of tools we actually directly give to agents, rather give them progressive
+   discovery." See [`AGENT_GENERIC_RPC_TOOLS`](#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
+2. **Writes a delegated Identity can't make.** Threads, Egress, History, Environments and PolicyService honor
+   `admin {S}` on delegated Actions, so an operator-approved call runs as the operator's Identity
+   (`NAMED_IDENTITY_ACTIONS`). Environment create and delete take Identity grants (`MCP_POD_ADMISSION`).
+   Without admin, receivers still refuse PolicyService writes, Volume and storage pool writes and
+   `SetEnvironmentIdentity`. Operator, 2026-12-31: "For now hold off on adding the grants that don't yet exist."
 
 The one hand-written Action, `history_wait/wait_for_turn`, keeps both profiles. Operator, 2026-12-31: "I don't like
 history wait as a thing hence why I don't want to fossilize it into a rpc at least yet".
@@ -1140,15 +1141,28 @@ proceed independently of the bridge refactor.
   [single-watch Action](../subscriptions/docs/agents/subscriptions.md) to read an active watch's
   `provider_status` after the provider reports. Verify that a different Identity cannot read it.
 
-#### `OPERATOR_AUTHORITY_ACTIONS_DESIGN` — Actions under the operator's authority
+#### `NAMED_IDENTITY_ACTIONS` — Actions run as the Identity the request names
 
-**Decision, unscheduled; operator, 2026-12-31.** Actions an agent cannot run by its own Identity should become
-"possible for admin user to approve to execute under admins permissions". The first cases are the Actions whose
-receiver refuses the Action Service profile. [Proposal and open questions](operator_approved_actions.md).
+**In flight; the Identity worker, reported by the dispatcher thread 2026-12-31 20:12 UTC.** Rai, 14:08 UTC:
+"The whole "run as service" thing will go away. Actions service will stop offering sending rpcs as its own
+identity and will only allow acting as admin identity." His card at 14:12 UTC: the request names the Identity
+it runs as, the caller's own by default, and only a person signed in with that Identity's login approves it
+([execution profiles](../action_service/README.md#execution-profiles)).
 
-**Question for review:** whether an approved call runs as the admin's Identity or as the requester with a verified
-single-use operator grant. **Recommendation:** settle it with the admin Identities in the
-[permissions model](permissions.md).
+1. **Step 3, finishing.** Each receiver honors `admin {S}` on delegated Actions, and staging offers named
+   approval ([#29742](https://github.com/agentydragon/ducktape/pull/29742)). Left: one canary named write
+   that Rai approves on its card.
+2. **Step 4: retire the Action Service profile.** Update the guides, stop offering the `action_service`
+   profile, then remove each receiver's by-name `ACTIONS_URI` admissions in one settings PR per service,
+   each after the previous one is live. Then delete the code paths and `EXECUTION_PROFILE_MODE_ACTION_SERVICE`.
+   Every receiver keeps its `service_delegation` actor, through which approved Actions run.
+
+Step 4 ends the Action Service's own service authority on these receivers, so per-RPC limits on it are moot.
+Agents asking Rai for what they can't do themselves name the operator's Identity.
+
+**Exit:** no Action calls a receiver with the Action Service's own authority. A staging settings test shows
+`ACTIONS_URI` is a direct caller of no method an Action group exposes, and a named Action succeeds on each
+service after its removal.
 
 #### `AGENT_THREAD_LIFECYCLE` — agents create, close and leave Threads
 
@@ -1504,43 +1518,22 @@ Exit when selected: tool additions/removals reach model input and runtime consis
 cached prefix where supported, survive restart, and preserve execution authorization plus
 thinking/compaction validity. No worker or priority is assigned.
 
-### `CODE_MODE_HOST_DESIGN` — keep Codex's code-mode host or own one
+### `CODE_MODE_POOL_ACTIVATION` — run Code Mode cells in the owned PostgreSQL pool
 
-**Decision, unscheduled; operator, 2026-11-14 07:44 UTC, on [Environment-free central
-Sessions](#environment-free-central-sessions):** "which might or might not mean replacing codex's v8
-isolate; not sure". Each sampler replica runs every code-mode cell in a fresh V8 isolate inside one
-shared, pinned upstream Codex JavaScript host process
-([SPEC](../sampler/SPEC.md#runtime-and-effects)). That host runs in the sampler Pod, not in a
-Environment. A Session with no Environment can use the existing host for
-[code-mode Actions](../sampler/SPEC.md#action-tools). Agent-authored JavaScript from every Identity's Sessions already shares that one
-process per replica, so an Environment-free Session adds no new tenant to it.
+**In flight; the Actions worker, reported by the dispatcher thread 2026-12-31 20:12 UTC.** Rai chose to own
+the host rather than patch Codex's, a shared pool first, a process per cell, Rust with prebuilt `rusty_v8`,
+each `store` committing at once, and kept results under a time limit and a per-Session byte cap
+(2026-12-31; [plan](../sampler/plans/code_mode_isolates.md)). Per-Session placement stays an unscheduled
+option. The storage protocol, supervisor, sandboxed worker, durable tool calls and output landed on
+2026-12-31. Staging still runs every cell in the pinned upstream host.
 
-Reasons to own the host, from the [tool recovery proposal](sampling_outside_environments.md#tool-access-and-recovery) and
-[delegation](session_delegation_workflows.md) plans: typed `delegate/response` errors (the pinned
-host passes primitive strings), serializable environment handles, and explicit cancellation and
-waits. The pinned host already exposes the generated Action catalog. What the pinned host provides today and an
-owned one would have to keep: `notify`, `store`/`load`, yield and the host-loss recovery contract. The
-Go plan keeps the sampler's `codemode` package as one owner until this decides.
+Meet the [pool activation gates](../sampler/plans/code_mode_isolates.md#pool-activation-gates), switch new
+cells with the [staging cutover](../sampler/plans/code_mode_isolates.md#staging-cutover), then remove the
+pinned host once no cell it issued is live. To-do: a matching policy for saved values, and deleting Code Mode
+state when a Session closes, with a note to the Session if it reopens.
 
-**Keep state across rolls; operator, 2026-12-31 06:16–06:18 UTC:** "Is there a plan somewhere for maybe
-rolling out own, one that can lose less state across rolls and such?" It "was supposed to involve things
-like storing data in postgres for store/load and orderly drains for peaceful rolls". Open, as the operator recalls
-them: "how much sandboxing we would do around the node isolates and such" and "to what degree it should
-or shouldn't be separated from sampler". Today every change of lease owner loses the Session's live cells
-and `store`/`load` values; rollouts caused 66% of the
-[observed losses](../sampler/debug/code_mode_host_loss/README.md). The [plan](../sampler/plans/code_mode_isolates.md) is a draft, not reviewed
-or built: `store`/`load` values, cells and their calls in PostgreSQL rows, signalled with `NOTIFY` as
-Sampler commands are (the operator chose this over dialing supervisor replicas), bounded drains,
-placement as configuration (Sampler sidecar, shared pool or one supervisor per Session) and required
-memory and store limits. Isolates are per cell in Codex and in the plan. The operator chose the shared
-pool as the first placement, a process per cell, each `store` committing at once, and to own the host
-rather than patch Codex's (decision board and cards, 2026-12-31). Per-Session placement stays an
-unscheduled option. Results no `wait` collected are kept for a set time under a per-Session byte cap.
-To-do: consider a matching policy for saved values, and deleting Code Mode state when a Session closes,
-with a note to the Session if it reopens.
-
-**Exit:** keep or replace, decided against a concrete need: an Environment-free workflow that needs
-the difference, or keeping Code Mode state across Sampler rolls.
+**Exit:** staging runs new cells in the pool, survives a Sampler rollout without losing a cell or saved value,
+and no longer ships the upstream host.
 
 ### `AGENT_GENERIC_RPC_TOOLS` — consider generic gRPC tools instead of one tool per RPC
 
