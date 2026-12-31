@@ -30,6 +30,7 @@ load the ID. Neither needs the old process.
 - Which placement to build first, on the decision board: "Pool", the shared pool Deployment.
 - Own the host or patch Codex's, on the decision board: "Own".
 - On worker units, after comparing them: "let's measure then and see what we get and put it into plan".
+  After the measurement, on a decision card: "Process per cell".
 
 ## Goals
 
@@ -114,8 +115,8 @@ one tool per Action are a separate question,
 
 - **Supervisor:** the process that claims cells from PostgreSQL, runs them on its workers and writes
   their events.
-- **Worker:** the OS process that runs isolates, always apart from its supervisor. A supervisor runs one
-  or more.
+- **Worker:** the OS process that runs one cell's isolate, apart from its supervisor. A supervisor runs
+  one per live cell.
 - **Cell:** one `exec`, in a fresh isolate on its own OS thread inside a worker.
 
 ## Placement is configuration
@@ -166,7 +167,7 @@ The boundary that matters is between Sessions, since they can belong to differen
 one Session deliberately share saved values and reach the same workspace through authorized tools, so
 walling them off from each other buys little.
 
-Like placement, the worker unit is a supervisor setting, and the protocol does not change with it:
+A process per cell is built (decision 1). The protocol would not change with another worker unit:
 
 | Worker unit        | Separates                         | Costs ([measured](#worker-cost-measured-2026-12-31))                                       |
 | ------------------ | --------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -174,24 +175,19 @@ Like placement, the worker unit is a supervisor setting, and the protocol does n
 | Worker per Session | Sessions, so Identities           | About 3 MiB per idle Session until reaped; reaping and claim preference                    |
 | Process per cell   | Every cell, even within a Session | About 5 ms more per `exec` and 3 MiB more per live cell than a shared worker; nothing idle |
 
-A worker per Session runs with no network and no credentials, under its own memory limit. A process per
-cell additionally gets only its inputs and a private channel to the supervisor: no sibling processes, no
-shared writable files, with the supervisor's database connection kept outside.
+Each cell's worker runs with no network and no credentials, under its own cgroup memory limit. It gets
+only its inputs and a private channel to the supervisor: no sibling processes, no shared writable files,
+with the supervisor's database connection kept outside. Any supervisor can claim any cell, since no
+worker outlives its cell.
 
-With a worker per Session, the supervisor already hosting the Session's worker should run its next cell.
-The Sampler copies the supervisor incarnation that ran the Session's previous cell into the new cell's
-row. That supervisor may claim the cell at once; any other claims it only after the claim delay. If the
-preferred supervisor is draining or gone, the cell starts a new worker elsewhere; saved values are in
-PostgreSQL, so nothing moves.
-
-In any worker:
+In each worker:
 
 - Bind callbacks to the Session, cell and cell lease before running JavaScript. A cell can ask for
   `load("build")` but cannot choose which Session answers.
 - Keep a termination handle outside the cell's OS thread. On cancellation or the drain deadline, settle
   the cell's pending calls and call V8's `terminate_execution()`. A yield only wakes the observer.
-- If a cell does not stop within the cancellation budget, retire the worker and record each unfinished
-  cell on it as `INTERRUPTION_REASON_WORKER_LOST`.
+- If a cell does not stop within the cancellation budget, kill the worker and record the cell as
+  `INTERRUPTION_REASON_WORKER_LOST`.
 
 ## Limits
 
@@ -203,8 +199,7 @@ Every limit is a required setting with a validated range, passed to the componen
 | Supervisor    | V8 heap per isolate (ceiling)                                    | V8 heap limit, with a near-limit callback that terminates the cell |
 | Supervisor    | External memory per isolate (`ArrayBuffer`s)                     | The isolate's array buffer allocator                               |
 | Supervisor    | Memory per worker process                                        | A cgroup limit; the Pod limit in Kubernetes modes                  |
-| Supervisor    | Live cells per worker and per Session                            | Claiming: a full supervisor claims nothing                         |
-| Supervisor    | Claim delay for a cell another supervisor is preferred for       | Claiming                                                           |
+| Supervisor    | Live cells per supervisor and per Session                        | Claiming: a full supervisor claims nothing                         |
 | Supervisor    | Cell lease duration and renewal interval                         | How long a lost supervisor's cells wait before they are settled    |
 | Supervisor    | Output flush interval; bytes per event row                       | The supervisor's event writes                                      |
 | Supervisor    | Cancellation budget; drain grace                                 | Worker retirement; drain                                           |
@@ -242,13 +237,13 @@ Only a running isolate lives in one process, so only its supervisor can deliver 
 stop it. Every other operation reads or writes rows any replica can reach: starting a cell, saved values,
 output, `wait` on a finished cell, and recovery after a handoff.
 
-| Table                   | Key                                    | Written by                                                  | Holds                                                                                                                                             |
-| ----------------------- | -------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `code_mode_cell`        | Session, cell                          | Sampler inserts and cancels; supervisor claims and finishes | [`CellStart`](../../code_mode/cell.proto), the cell lease, the supervisor incarnation, the preferred one, the Sampler's read cursor, cancellation |
-| `code_mode_cell_event`  | Session, cell, `seq` from 1            | Supervisor holding the cell's lease                         | `CellEvent`: output, yield, a call or the final `Finished`                                                                                        |
-| `code_mode_call_result` | Session, cell, `seq` of the call event | The Session's Sampler owner, once                           | [`CallResult`](../../code_mode/calls.proto)                                                                                                       |
-| `code_mode_catalog`     | Session, revision                      | Sampler                                                     | The enabled tools, in a `json` column                                                                                                             |
-| `code_mode_value`       | Session, key                           | Decision 4                                                  | A saved value, in a `json` column                                                                                                                 |
+| Table                   | Key                                    | Written by                                                  | Holds                                                                                                                          |
+| ----------------------- | -------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `code_mode_cell`        | Session, cell                          | Sampler inserts and cancels; supervisor claims and finishes | [`CellStart`](../../code_mode/cell.proto), the cell lease, the supervisor incarnation, the Sampler's read cursor, cancellation |
+| `code_mode_cell_event`  | Session, cell, `seq` from 1            | Supervisor holding the cell's lease                         | `CellEvent`: output, yield, a call or the final `Finished`                                                                     |
+| `code_mode_call_result` | Session, cell, `seq` of the call event | The Session's Sampler owner, once                           | [`CallResult`](../../code_mode/calls.proto)                                                                                    |
+| `code_mode_catalog`     | Session, revision                      | Sampler                                                     | The enabled tools, in a `json` column                                                                                          |
+| `code_mode_value`       | Session, key                           | Decision 4                                                  | A saved value, in a `json` column                                                                                              |
 
 | Channel                   | Sent with                        | Payload       | Wakes                                                                                  |
 | ------------------------- | -------------------------------- | ------------- | -------------------------------------------------------------------------------------- |
@@ -345,14 +340,10 @@ claim per cell, so load spreads again as cells finish.
 
 Each open one has a recommendation.
 
-1. **Which worker units to build.** The operator expected to implement a worker per Session
-   ("probably"), then asked to measure the three units. Since every cell already starts from a fresh
-   isolate and PostgreSQL holds all state, a worker per Session only saves process starts, at the cost
-   of idle memory, reaping and claim preference. Reaping would happen after an idle timeout, at
-   eviction when the supervisor is full, at drain, and on a fault. **Recommended:** a process per cell,
-   which costs about 5 ms per `exec` and has no idle workers. Confirm first that its cgroup and sandbox
-   setup stays in that range. Keep the shared worker only if a cheap mode is wanted for the sidecar and
-   tests.
+1. **Which worker units to build.** **Decided:** a process per cell, with no shared worker mode. Every
+   cell already starts from a fresh isolate and PostgreSQL holds all state, so a worker per Session would
+   only save about 5 ms per `exec`, at the cost of idle memory, reaping and claim preference. Still to
+   confirm: that cgroup and sandbox setup per process stays in that range (experiment 2).
 2. **Which placements to build.** **Decided:** the shared pool first; it alone keeps live cells through
    Sampler rollouts with no new Kubernetes coupling. Still open: whether the sidecar and per-Session
    placements follow. **Recommended:** keep the sidecar for installs without a pool; add per-Session

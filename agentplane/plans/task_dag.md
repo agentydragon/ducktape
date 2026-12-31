@@ -1471,8 +1471,8 @@ or built: `store`/`load` values, cells and their calls in PostgreSQL rows, signa
 Sampler commands are (the operator chose this over dialing supervisor replicas), bounded drains,
 placement as configuration (Sampler sidecar, shared pool or one supervisor per Session) and required
 memory and store limits. Isolates are per cell in Codex and in the plan. The operator chose the shared
-pool as the first placement and to own the host rather than patch Codex's (decision board,
-2026-12-31). Its open decisions: which worker units to build, whether the sidecar and per-Session
+pool as the first placement, a process per cell, and to own the host rather than patch Codex's
+(decision board and cards, 2026-12-31). Its open decisions: whether the sidecar and per-Session
 placements follow, who calls services in per-Session placement, and when `store` writes become visible.
 
 **Exit:** keep or replace, decided against a concrete need: an Environment-free workflow that needs
