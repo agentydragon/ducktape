@@ -184,16 +184,6 @@ confirm the V8 sandbox is enabled before executing JavaScript. Keep the unprivil
 V8 memory limits, and Pod memory backstop described below. Building and publishing the worker does
 not activate it on staging; activation is a separate configuration change.
 
-Before activating the pool, verify that a Sampler owner handoff keeps an unresolved worker tool
-intent available to the successor under the same ID without redispatching it or reporting
-loss of the live cell or its saved values. Legacy host recovery must continue to report actual
-loss of in-memory state.
-With the pinned images, also verify that a cancelled cell's active owner can still commit a known
-tool result, while a fenced owner's unresolved result is reported as unknown. Pin the supervisor
-with its bundled worker and the matching Sampler reader for typed media output before activation.
-The serving path must run the lost-cell sweep under the Session owner. Kill the supervisor mid-wait
-and verify a terminal worker-loss event reaches the observer before activating.
-
 The boundary that matters is between Sessions, since they can belong to different Identities. Cells in
 one Session deliberately share saved values and reach the same workspace through authorized tools, so
 walling them off from each other buys little.
@@ -376,16 +366,62 @@ with tested limits and the supervisor's restricted database role, and switch new
 `postgres_pool` by changing the setting. Revert that setting to roll back; keep the pool and its
 database grants until PostgreSQL cells have settled, so their handles and results remain usable.
 
-Before activating the pool, verify that its staging nodes run Linux 6.12 or later with Landlock enabled
-and that the supervisor container can use Landlock ABI 6 or later under its runtime seccomp policy.
-Run a real cell with the worker sandbox enabled on every eligible node class. A worker that refuses to
-start on an unsupported host confirms fail-closed behavior but does not satisfy this gate.
+### Pool activation gates
 
-Allow legacy cells the existing Sampler drain opportunity before terminating a replica. Any still
-live when their legacy host is lost receive the existing host-loss result. Legacy in-memory saved
-values cannot move into PostgreSQL. Announce that one-time reset before switching. Keep the pinned
-Codex host and its image layer through the rollback window. Remove both in the last PR, after staging
-has run the pool successfully and no rollback config or running image still needs the old host.
+Keep staging on `codex_stdio` until every item below is checked against the activation candidates.
+The activation PR should link the evidence for each check.
+
+- [ ] **Compatible images and database grants.** Pin the Sampler reader and the supervisor with its
+      bundled worker on the same Code Mode output protocol. Apply the restricted supervisor database
+      grants before deploying it, and set the tested cell, output, and drain limits.
+- [ ] **Readiness and drain.** The staging **supervisor deployment PR** wires Kubernetes'
+      `readinessProbe.grpc` to the numeric port in the supervisor's `health_listen` setting, using the
+      default gRPC health service. [The server stays reachable during drain](https://github.com/agentydragon/ducktape/pull/29686)
+      and reports `NOT_SERVING`. Do not use that service for liveness. Verify this inequality against
+      the rendered staging manifest, with all durations in seconds:
+      `terminationGracePeriodSeconds > drain_grace + cancel_budget + worker_reap_timeout`.
+      Verify a draining Pod becomes unready without being restarted.
+- [ ] **Supervisor container memory.** Size the container's memory limit for the idle supervisor
+      plus max live cells per supervisor × (V8 heap limit + external memory limit + measured
+      per-worker overhead). Use a retaining workload for sizing: [the staging measurements](https://github.com/agentydragon/ducktape/pull/29697)
+      found about 255 MiB of worker PSS for 20 cells retaining heap and external memory and about
+      81 MiB for 20 timer cells. At the configured concurrency, verify that a cell exceeding its
+      V8 limits fails on its own, the other cells keep running, and the container is not OOM-killed.
+- [ ] **Landlock on every eligible node class.** Require Linux 6.12 or later and Landlock ABI 6 or
+      later inside the actual supervisor container under its staging seccomp policy. Run a real sandboxed
+      cell on every eligible class. A worker that refuses to start on an unsupported host verifies
+      fail-closed behavior but does not satisfy this gate. Run these tests in a dedicated Kubernetes
+      test Pod with the deployment image, user, and seccomp profile, disposable PostgreSQL, and a hard
+      Landlock ABI preflight.
+- [ ] **Owner handoff and terminal call settlement.** Handoff with an unresolved worker call preserves
+      the live cell, its saved values, and the same intent ID. It neither replays the call nor reports a
+      lost legacy host. A cancelled cell's active owner can still commit a known tool result. A terminal
+      cell's unresolved call from a fenced owner is recorded as unknown without replay. Verify actual
+      legacy host loss still receives the legacy notice.
+- [ ] **Supervisor loss while waiting.** The serving path must run `RecoverLostCodeModeCells` under
+      the current Session owner on an observer timeout or a periodic sweep. A dead supervisor cannot
+      write `Finished`; without the sweep a wait can keep reporting `Script running`. Kill a supervisor
+      after a worker starts and while the observer is waiting. Verify the sweep records a terminal
+      worker-loss event after the lease expires and the observer returns it with any committed partial
+      output.
+- [ ] **Serving result retention.** The deployed Sampler runs the cleanup of uncollected results
+      ([decision 6](#open-decisions)). With the rendered staging settings, verify that an
+      uncollected result expires after the configured retention time. Separately, exceed the
+      per-Session byte cap and verify eviction starts with the oldest finished cell, without
+      evicting another Session's results. For both cases, `wait` on the removed result must
+      report that it expired.
+- [ ] **Output and rollback.** Check a typed media round trip and verify that committing the tool
+      reply advances the cursor and releases unread output credit. Verify existing handles keep routing
+      to their original backend when the default changes in either direction. Rehearse reverting to
+      `codex_stdio` with a live pool cell, keeping the supervisor and its grants so the handle and
+      results stay usable.
+- [ ] **Legacy drain and reset notice.** Allow legacy cells the existing Sampler drain opportunity
+      before terminating a replica. Announce before switching that legacy in-memory saved values
+      cannot move into PostgreSQL and will reset once.
+
+Keep the pinned Codex host and its image layer through the rollback window. Remove both in the last
+PR, after staging has run the pool successfully and no rollback config or running image still needs
+the old host.
 
 ## Open decisions
 
