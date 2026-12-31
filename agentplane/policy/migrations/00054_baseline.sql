@@ -8,7 +8,7 @@ BEGIN
             AND relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
             AND relname NOT IN ('policy_controller_goose_version', 'policy_controller_goose_version_id_seq')
     ) THEN
-        RAISE EXCEPTION 'policy_controller v47 baseline found unrecognized objects or migration history; finish migration with the previous image';
+        RAISE EXCEPTION 'policy_controller v54 baseline found unrecognized objects or migration history; finish migration with the previous image';
     END IF;
 END
 $baseline$;
@@ -46,14 +46,9 @@ CREATE TABLE identity_claim (
     PRIMARY KEY (identity_uid, owner_kind, claim_key)
 );
 
--- +goose StatementBegin
-CREATE FUNCTION stored_claim_kind(kind text) RETURNS text
-    LANGUAGE sql STABLE STRICT
-    RETURN CASE WHEN kind = 'sandbox' THEN 'environment' ELSE kind END;
--- +goose StatementEnd
-
 -- Policy records
 
+-- The former shape of every policy record, no longer read or written. A later migration drops it.
 CREATE TABLE policy_object (
     kind text CHECK (kind IN (
         'PolicyBinding', 'PolicySet', 'ManagedServiceAccount', 'ServiceAccountGrant', 'KubernetesRoleSet',
@@ -80,6 +75,68 @@ CREATE TABLE policy_revision (
 );
 
 INSERT INTO policy_revision (revision) VALUES (0);
+
+CREATE TABLE policy_set (
+    uid uuid PRIMARY KEY,
+    name text NOT NULL UNIQUE CHECK (char_length(name) BETWEEN 1 AND 253),
+    revision bigint NOT NULL CHECK (revision >= 1),
+    generation bigint NOT NULL CHECK (generation >= 1),
+    -- An agentplane.policy.resource.v1.PolicySetSpec.
+    spec bytea NOT NULL
+);
+
+CREATE TABLE egress_credential (
+    uid uuid PRIMARY KEY,
+    name text NOT NULL UNIQUE CHECK (char_length(name) BETWEEN 1 AND 253),
+    revision bigint NOT NULL CHECK (revision >= 1),
+    generation bigint NOT NULL CHECK (generation >= 1),
+    -- An agentplane.policy.v1.EgressCredentialSpec.
+    spec bytea NOT NULL
+);
+
+CREATE TABLE policy_binding (
+    uid uuid PRIMARY KEY,
+    name text NOT NULL UNIQUE CHECK (char_length(name) BETWEEN 1 AND 253),
+    revision bigint NOT NULL CHECK (revision >= 1),
+    generation bigint NOT NULL CHECK (generation >= 1),
+    -- The subject: one Identity, or every Identity. The flag keeps a missing subject from reading as every Identity.
+    identity_uid uuid REFERENCES identity,
+    all_identities boolean NOT NULL,
+    -- DeleteIdentity removes the binding with its subject.
+    identity_owned boolean NOT NULL,
+    expires_at timestamptz,
+    -- The keyed GrantIdentityPolicyBinding request that created the binding.
+    grant_idempotency_key text CHECK (char_length(grant_idempotency_key) BETWEEN 1 AND 200),
+    grant_request_digest text CHECK (grant_request_digest <> ''),
+    CHECK (all_identities = (identity_uid IS NULL)),
+    CHECK (NOT identity_owned OR identity_uid IS NOT NULL),
+    CHECK ((grant_idempotency_key IS NULL) = (grant_request_digest IS NULL))
+);
+
+CREATE INDEX policy_binding_identity ON policy_binding (identity_uid) WHERE identity_uid IS NOT NULL;
+
+-- A binding's PolicySets in the order it names them, duplicates included.
+CREATE TABLE policy_binding_set (
+    binding_uid uuid REFERENCES policy_binding ON DELETE CASCADE,
+    position integer CHECK (position >= 0),
+    set_uid uuid NOT NULL REFERENCES policy_set,
+    PRIMARY KEY (binding_uid, position)
+);
+
+CREATE INDEX policy_binding_set_set ON policy_binding_set (set_uid);
+
+-- What each reader reported about a binding, one row per condition type. Reason and message are a reader's UTF-8
+-- text, which may hold NUL, so they are bytea.
+CREATE TABLE policy_binding_condition (
+    binding_uid uuid REFERENCES policy_binding ON DELETE CASCADE,
+    type text CHECK (type <> ''),
+    status text NOT NULL CHECK (status IN ('True', 'False', 'Unknown')),
+    reason bytea NOT NULL CHECK (reason <> ''),
+    message bytea NOT NULL,
+    observed_generation bigint NOT NULL,
+    last_transition_time timestamptz NOT NULL,
+    PRIMARY KEY (binding_uid, type)
+);
 
 -- Idempotency keys of policy record creations.
 CREATE TABLE policy_create_key (

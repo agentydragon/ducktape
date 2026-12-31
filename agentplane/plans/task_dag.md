@@ -3135,16 +3135,10 @@ Implement and test the reviewed choice. [Name resolution review](service_and_sto
 ### `POLICY_TYPED_TABLES` — a table per policy record kind
 
 **In progress, reported 2026-12-31 by the project thread "Split PolicyService records into typed tables".** Operator
-approved 2026-12-31 (row 2 of the binary-protobuf storage review). [Migration 49](../policy/migrations/00049_policy_tables.sql)
-adds `policy_set`, `egress_credential`, `policy_binding` and `policy_binding_{set,condition}`; writes check them and
-still fill `policy_object`, which the previous release checks. Migrations 51 and 53 rebuild them from `policy_object`,
-[52](../policy/migrations/00052_policy_table_keys.sql) adds its unique names and Identity key,
-[54](../policy/migrations/00054_policy_binding_set_key.sql) its PolicySet key, and reads use the tables. Each
-remaining step is its own release:
-
-1. Writers stop writing `policy_object`. Migrations 50, 51 and 53 read it, so first squash them into a baseline past the
-   [compatibility cut](../README.md#compatibility); `objectRecord`, `objectPolicies` and the `PolicyObjects` query go.
-2. Data PR the operator merges: drop `policy_object`.
+approved 2026-12-31 (row 2 of the binary-protobuf storage review). PolicyService reads and writes only
+`policy_set`, `egress_credential`, `policy_binding` and `policy_binding_{set,condition}`
+([baseline 54](../policy/migrations/00054_baseline.sql)). Remaining step: a data PR the operator merges drops
+`policy_object`.
 
 Exit: PolicyService reads and writes only the per-kind tables; upgrade, expiry and deletion are tested on them.
 

@@ -69,13 +69,6 @@ func TestOpenMigratesAndServesConnections(t *testing.T) {
 	}
 }
 
-func TestRetiredAccountCannotBeCreatedByAnOlderWriter(t *testing.T) {
-	store := openMigrated(t)
-	err := exec(t, store.db, `INSERT INTO policy_object (kind, name, uid, revision, record)
-		VALUES ('ManagedServiceAccount', 'temporary', $1, 1, '')`, firstUID)
-	constraintViolation(t, err, "23514")
-}
-
 func TestOpenAgainKeepsMigratedData(t *testing.T) {
 	url := integrationDatabase.Clone(t)
 	first, err := Open(t.Context(), url, 2)
@@ -161,8 +154,8 @@ func TestBindingWritesProjectExpiry(t *testing.T) {
 			t.Fatalf("read binding = %v, %v; want %v", got.Proto, err, record.Proto)
 		}
 		var matches bool
-		if err := store.db.QueryRowContext(ctx, `SELECT binding_expires_at IS NOT DISTINCT FROM
-			CASE WHEN $2::boolean THEN '2026-12-12T00:00:00Z'::timestamptz END FROM policy_object WHERE uid=$1`,
+		if err := store.db.QueryRowContext(ctx, `SELECT expires_at IS NOT DISTINCT FROM
+			CASE WHEN $2::boolean THEN '2026-12-12T00:00:00Z'::timestamptz END FROM policy_binding WHERE uid=$1`,
 			record.UID, wantExpiry).Scan(&matches); err != nil || !matches {
 			t.Fatalf("projected expiry matches = %t, %v; want present=%t", matches, err, wantExpiry)
 		}
@@ -175,43 +168,34 @@ func TestBindingWritesProjectExpiry(t *testing.T) {
 	check(false)
 }
 
-func TestRetireClaimTranslationPreservesOwner(t *testing.T) {
-	db := postgres.Open(t, integrationDatabase.Clone(t))
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 47); err != nil {
-		t.Fatal(err)
-	}
-	if err := insertIdentity(t, db, firstUID, "agent", nil); err != nil {
-		t.Fatal(err)
-	}
-	postgres.Exec(t, db, "INSERT INTO identity_claim (identity_uid, owner_kind, claim_key, registered_at) VALUES ($1, stored_claim_kind('sandbox'), 'key', now())", firstUID)
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	if postgres.Count(t, db, "SELECT count(*) FROM identity_claim WHERE identity_uid=$1 AND owner_kind='environment' AND claim_key='key'", firstUID) != 1 {
-		t.Fatal("lost Environment claim")
-	}
-	if postgres.Count(t, db, "SELECT count(*) WHERE to_regprocedure('public.stored_claim_kind(text)') IS NOT NULL") != 0 {
-		t.Fatal("retained claim translation")
-	}
+func httpSet(name string) *PolicyRecord {
+	return &PolicyRecord{Kind: Set, Name: name, UID: uuid.New(), Proto: &recordspb.PolicySet{Generation: 1, Spec: &resourcepb.PolicySetSpec{
+		Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"test.example.org"}}}}},
+	}}}
 }
 
-// The next release stops writing policy_object, so the tables alone must decide which writes conflict.
-func TestWritesCheckTheTablesNotPolicyObject(t *testing.T) {
+func everyoneBinding(name string, sets ...uuid.UUID) *PolicyRecord {
+	binding := &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
+		Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
+	}}
+	for _, set := range sets {
+		binding.Spec.PolicySetRefs = append(binding.Spec.PolicySetRefs, &resourcepb.SetReference{Uid: set.String()})
+	}
+	return &PolicyRecord{Kind: Binding, Name: name, UID: uuid.New(), Proto: binding}
+}
+
+func TestPolicyTablesRefuseConflictingWrites(t *testing.T) {
 	store := openMigrated(t)
-	ctx := t.Context()
-	write := func(f func(*PolicyTx) error) error { return store.PolicyTransaction(ctx, f) }
+	write := func(f func(*PolicyTx) error) error { return store.PolicyTransaction(t.Context(), f) }
 	set := httpSet("test-set")
-	if err := write(func(tx *PolicyTx) error { return tx.Insert(set) }); err != nil {
+	if err := write(func(tx *PolicyTx) error {
+		if err := tx.Insert(set); err != nil {
+			return err
+		}
+		return tx.Insert(everyoneBinding("test-binding", set.UID))
+	}); err != nil {
 		t.Fatal(err)
 	}
-	// What the next release leaves: no row for a record it created, and the row of one it deleted.
-	postgres.Exec(t, store.db, "DELETE FROM policy_object")
-	postgres.Exec(t, store.db, "INSERT INTO policy_object (kind, name, uid, revision, record) VALUES ('PolicySet', 'test-deleted', $1, 1, '')", uuid.New())
-
 	if err := write(func(tx *PolicyTx) error { return tx.Insert(httpSet("test-set")) }); !errors.Is(err, ErrPolicyExists) {
 		t.Fatalf("insert over a live name: %v, want ErrPolicyExists", err)
 	}
@@ -223,17 +207,12 @@ func TestWritesCheckTheTablesNotPolicyObject(t *testing.T) {
 	if err := write(func(tx *PolicyTx) error { return tx.Delete(replaced) }); !errors.Is(err, ErrPolicyChanged) {
 		t.Fatalf("delete under another UID: %v, want ErrPolicyChanged", err)
 	}
-	set.Proto.(*recordspb.PolicySet).Generation = 2
-	for _, step := range []struct {
-		name  string
-		write func(*PolicyTx) error
-	}{
-		{"update a record without a policy_object row", func(tx *PolicyTx) error { return tx.Update(set) }},
-		{"reuse a name whose policy_object row is stale", func(tx *PolicyTx) error { return tx.Insert(httpSet("test-deleted")) }},
-		{"delete a record without a policy_object row", func(tx *PolicyTx) error { return tx.Delete(*set) }},
+	for _, query := range []string{
+		"INSERT INTO policy_set (uid, name, revision, generation, spec) VALUES (gen_random_uuid(), 'test-set', 1, 1, '')",
+		"UPDATE policy_binding SET identity_uid = gen_random_uuid(), all_identities = false",
+		"UPDATE policy_binding_set SET set_uid = gen_random_uuid()",
+		"DELETE FROM policy_set",
 	} {
-		if err := write(step.write); err != nil {
-			t.Fatalf("%s: %v", step.name, err)
-		}
+		postgres.RejectWrite(t, store.db, query)
 	}
 }

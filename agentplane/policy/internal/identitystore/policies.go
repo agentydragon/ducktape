@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
@@ -53,15 +52,6 @@ type PolicySetReference struct {
 	UID  uuid.UUID
 }
 
-// checkKnownFields refuses a record with a field this binary does not know, on both read and write. A
-// record that still carries a retired owner must not read as an unowned grant.
-func (p PolicyRecord) checkKnownFields() error {
-	if len(p.Proto.ProtoReflect().GetUnknown()) != 0 {
-		return fmt.Errorf("%s %q carries a retired or unknown field", p.Kind, p.Name)
-	}
-	return nil
-}
-
 // recordMessage is an empty `records.proto` message of kind.
 func recordMessage(kind PolicyKind) (proto.Message, error) {
 	switch kind {
@@ -76,19 +66,20 @@ func recordMessage(kind PolicyKind) (proto.Message, error) {
 	}
 }
 
-// storedProto encodes the record's message of its kind.
-func (p PolicyRecord) storedProto() ([]byte, error) {
+// checkMessage refuses a record whose proto is not its kind's message, or that carries a field this binary does
+// not know: a record that still carries a retired owner must not be stored as an unowned grant.
+func (p PolicyRecord) checkMessage() error {
 	want, err := recordMessage(p.Kind)
 	if err != nil {
-		return nil, fmt.Errorf("store %s %q: %w", p.Kind, p.Name, err)
+		return fmt.Errorf("store %s %q: %w", p.Kind, p.Name, err)
 	}
 	if p.Proto == nil || p.Proto.ProtoReflect().Descriptor() != want.ProtoReflect().Descriptor() {
-		return nil, fmt.Errorf("store %s %q: record proto is %T", p.Kind, p.Name, p.Proto)
+		return fmt.Errorf("store %s %q: record proto is %T", p.Kind, p.Name, p.Proto)
 	}
-	if err := p.checkKnownFields(); err != nil {
-		return nil, err
+	if len(p.Proto.ProtoReflect().GetUnknown()) != 0 {
+		return fmt.Errorf("store %s %q: carries a retired or unknown field", p.Kind, p.Name)
 	}
-	return proto.Marshal(p.Proto)
+	return nil
 }
 
 func ownerID(id uuid.NullUUID) *uuid.UUID {
@@ -96,79 +87,6 @@ func ownerID(id uuid.NullUUID) *uuid.UUID {
 		return nil
 	}
 	return &id.UUID
-}
-
-// objectRecord reads a policy_object row. Only migrations 50, 51 and 53 read policy_object.
-func objectRecord(row sqlcdb.PolicyObjectsRow) (PolicyRecord, error) {
-	p := PolicyRecord{Kind: PolicyKind(row.Kind), Name: row.Name, UID: row.UID, Revision: row.Revision, IdentityOwned: row.IdentityOwned}
-	if row.IdentityUID != nil {
-		p.IdentityUID = uuid.NullUUID{UUID: *row.IdentityUID, Valid: true}
-	}
-	var err error
-	if p.Proto, err = recordMessage(p.Kind); err != nil {
-		return PolicyRecord{}, fmt.Errorf("read %s %q: %w", p.Kind, p.Name, err)
-	}
-	if row.Record == nil {
-		return PolicyRecord{}, fmt.Errorf("read %s %q: no stored record", p.Kind, p.Name)
-	}
-	if err := proto.Unmarshal(row.Record, p.Proto); err != nil {
-		return PolicyRecord{}, fmt.Errorf("read %s %q: %w", p.Kind, p.Name, err)
-	}
-	if binding, ok := p.Proto.(*recordspb.PolicyBinding); ok {
-		if err := grants.CheckBinding(binding.GetSpec()); err != nil {
-			return PolicyRecord{}, fmt.Errorf("read PolicyBinding %q: %w", p.Name, err)
-		}
-	}
-	if err := p.checkBindingIdentityUID(); err != nil {
-		return PolicyRecord{}, err
-	}
-	if set, ok := p.Proto.(*recordspb.PolicySet); ok {
-		if err := checkSetSpec(p.Name, set.GetSpec()); err != nil {
-			return PolicyRecord{}, err
-		}
-	}
-	if err := p.checkKnownFields(); err != nil {
-		return PolicyRecord{}, err
-	}
-	return p, nil
-}
-
-// objectPolicies reads policy_object's records of kind.
-func objectPolicies(ctx context.Context, db sqlcdb.DBTX, kind PolicyKind) ([]PolicyRecord, error) {
-	rows, err := sqlcdb.New(db).PolicyObjects(ctx, string(kind))
-	if err != nil {
-		return nil, err
-	}
-	var out []PolicyRecord
-	for _, row := range rows {
-		p, err := objectRecord(row)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, nil
-}
-
-// checkBindingIdentityUID keeps the indexed SQL subject UID in step with the typed binding spec.
-// The column is null for an allIdentities subject; a direct Identity subject must carry the same
-// UID in both places.
-func (p PolicyRecord) checkBindingIdentityUID() error {
-	binding, ok := p.Proto.(*recordspb.PolicyBinding)
-	if p.Kind != Binding || !ok {
-		return nil
-	}
-	identity := binding.GetSpec().GetSubject().GetIdentity()
-	if identity != nil {
-		if !p.IdentityUID.Valid || identity.GetUid() != p.IdentityUID.UUID.String() {
-			return fmt.Errorf("read PolicyBinding %q: typed subject Identity UID does not match identity_uid", p.Name)
-		}
-		return nil
-	}
-	if p.IdentityUID.Valid {
-		return fmt.Errorf("read PolicyBinding %q: identity_uid is set for a non-Identity subject", p.Name)
-	}
-	return nil
 }
 
 func (s *Store) Policy(ctx context.Context, kind PolicyKind, name string) (record PolicyRecord, err error) {
@@ -323,45 +241,41 @@ func (p *PolicyTx) LockIdentityUID(uid uuid.UUID) error {
 	return err
 }
 
-// checkBinding refuses a binding that is not pinned by UID or that carries a retired reader's
-// condition, and returns its expiry for the binding_expires_at column.
-func (p PolicyRecord) checkBinding() (*time.Time, error) {
+// checkBinding refuses a binding that is not pinned by UID or that carries a retired reader's condition.
+func (p PolicyRecord) checkBinding() error {
 	binding, ok := p.Proto.(*recordspb.PolicyBinding)
 	if p.Kind != Binding || !ok {
-		return nil, nil
+		return nil
 	}
 	spec := binding.GetSpec()
 	if err := grants.CheckBinding(spec); err != nil {
-		return nil, fmt.Errorf("binding %q: %w", p.Name, err)
+		return fmt.Errorf("binding %q: %w", p.Name, err)
 	}
 	if len(spec.GetPolicySetRefs()) == 0 {
-		return nil, fmt.Errorf("binding %q pins no policy set", p.Name)
+		return fmt.Errorf("binding %q pins no policy set", p.Name)
 	}
 	for i, ref := range spec.GetPolicySetRefs() {
 		if !uidPin(ref.GetName(), ref.GetUid()) {
-			return nil, fmt.Errorf("binding %q set reference %d is not a canonical UID-only pin", p.Name, i)
+			return fmt.Errorf("binding %q set reference %d is not a canonical UID-only pin", p.Name, i)
 		}
 	}
 	subject := spec.GetSubject()
 	if subject.GetAllIdentities() {
 		if !resolution.AllIdentities(subject) || p.IdentityUID.Valid || p.IdentityOwned || binding.GetLabels()[resolution.IdentityUIDLabel] != "" {
-			return nil, fmt.Errorf("binding %q must have only the allIdentities subject and no owner", p.Name)
+			return fmt.Errorf("binding %q must have only the allIdentities subject and no owner", p.Name)
 		}
 	} else if identity := subject.GetIdentity(); !p.IdentityUID.Valid {
-		return nil, fmt.Errorf("binding %q needs an Identity or allIdentities subject", p.Name)
+		return fmt.Errorf("binding %q needs an Identity or allIdentities subject", p.Name)
 	} else if !uidPin(identity.GetName(), identity.GetUid()) || identity.GetUid() != p.IdentityUID.UUID.String() {
-		return nil, fmt.Errorf("binding %q subject is not pinned to Identity %s", p.Name, p.IdentityUID.UUID)
+		return fmt.Errorf("binding %q subject is not pinned to Identity %s", p.Name, p.IdentityUID.UUID)
 	}
 	for _, condition := range binding.GetStatus().GetConditions() {
 		switch condition.GetType() {
 		case "EgressReady", "ActionsReady":
-			return nil, fmt.Errorf("binding %q has retired condition %q", p.Name, condition.GetType())
+			return fmt.Errorf("binding %q has retired condition %q", p.Name, condition.GetType())
 		}
 	}
-	if expires := spec.GetExpiresAt(); expires != nil {
-		return new(expires.AsTime()), nil
-	}
-	return nil, nil
+	return nil
 }
 
 func uidPin(name, uid string) bool {
@@ -378,15 +292,13 @@ func (p *PolicyTx) Update(record *PolicyRecord) error {
 }
 
 func (p *PolicyTx) write(record *PolicyRecord, insert bool) error {
-	expires, err := record.checkBinding()
-	if err != nil {
+	if err := record.checkBinding(); err != nil {
+		return err
+	}
+	if err := record.checkMessage(); err != nil {
 		return err
 	}
 	truncateToMicroseconds(*record)
-	stored, err := record.storedProto()
-	if err != nil {
-		return err
-	}
 	revision, err := p.nextRevision()
 	if err != nil {
 		return err
@@ -394,22 +306,6 @@ func (p *PolicyTx) write(record *PolicyRecord, insert bool) error {
 	written := *record
 	written.Revision = revision
 	if err := p.writeTable(written, insert); err != nil {
-		return err
-	}
-	// CLEANUP(added 2026-12-31): stop writing policy_object once no replica of the release before this one serves
-	//   (its compatibility cut): those check policy_object's rows on every write. Nothing reads it, and a replica
-	//   of the release after this one leaves it stale, so these writes check nothing.
-	params := sqlcdb.InsertPolicyParams{
-		Kind: string(record.Kind), Name: record.Name, UID: record.UID, Revision: revision,
-		IdentityUID:   ownerID(record.IdentityUID),
-		IdentityOwned: record.IdentityOwned, BindingExpiresAt: expires, Record: stored,
-	}
-	if insert {
-		err = p.q.InsertPolicy(p.ctx, params)
-	} else {
-		err = p.q.UpdatePolicy(p.ctx, sqlcdb.UpdatePolicyParams(params))
-	}
-	if err != nil {
 		return err
 	}
 	record.Revision = revision
@@ -420,10 +316,7 @@ func (p *PolicyTx) Delete(record PolicyRecord) error {
 	if _, err := p.nextRevision(); err != nil {
 		return err
 	}
-	if err := expectPolicyWrite(p.deleteTable(record)); err != nil {
-		return err
-	}
-	return p.q.DeletePolicy(p.ctx, string(record.Kind), record.Name, record.UID)
+	return expectPolicyWrite(p.deleteTable(record))
 }
 
 func expectPolicyWrite(result int64, err error) error {
@@ -522,9 +415,6 @@ func (p *PolicyTx) deleteIdentityBindings(uid uuid.UUID, validateOnly bool) erro
 	}
 	if validateOnly {
 		return nil
-	}
-	if err := p.q.DeleteOwned(p.ctx, &uid); err != nil {
-		return err
 	}
 	deleted, err := p.q.DeleteOwnedPolicyBindings(p.ctx, &uid)
 	if err != nil || deleted == 0 {

@@ -7,9 +7,9 @@ import "agentplane/policy/api/policy_service.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records;recordspb";
 
-// The stored form of a `policy_object` row's `record` column. Kind, name, UID, revision and the
-// subject Identity UID are the row's own columns, so these messages leave them out.
-// The retired owner fields are reserved: a stored record that still carries one fails to read.
+// A policy record as PolicyService reads it from its kind's table. Kind, name, UID, revision and the
+// subject Identity UID are PolicyRecord's own fields, so these messages leave them out.
+// The retired owner fields are reserved: a write that still carries one is refused.
 
 message PolicyBinding {
   int64 generation = 1;
