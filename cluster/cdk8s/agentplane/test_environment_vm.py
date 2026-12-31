@@ -64,7 +64,16 @@ def test_default_runtime_settings(runtime: dict[str, Any]) -> None:
     config = json_format.ParseDict(runtime, config_pb2.Configuration())
     assert config.harness_environment.values["HOME"] == "/state/home"
     assert not config.HasField("session_reconcile_concurrency")
-    assert not config.HasField("codex_readiness")
+    assert config.codex_readiness.executor_dependency_timeout.seconds == 30
+    assert config.codex_readiness.app_server_start_timeout.seconds == 90
+    assert config.codex_readiness.app_server_initialize_timeout.seconds == 60
+    assert runtime["environment"]["executor"]["readiness"] == {
+        "ready_timeout": "20s",
+        "probe_timeout": "2s",
+        "probe_interval": "0.100s",
+    }
+    assert runtime["environment"]["executor"]["health"] == {"failure_window": "10s", "probe_timeout": "3s"}
+    assert runtime["environment"]["executor"]["shutdown"] == {"fence_timeout": "90s", "stop_grace": "5s"}
     assert config.environment.supervision == "systemd"
     assert config.environment.HasField("console_autologin")
     assert config.environment.console_autologin is False
@@ -84,9 +93,9 @@ def test_runtime_overrides_reach_the_vm_guest() -> None:
         session_watch_write_timeout=duration_pb2.Duration(seconds=7),
     )
     readiness = config_pb2.CodexReadiness(
-        exec_server_ready_timeout=duration_pb2.Duration(seconds=60),
-        exec_server_probe_timeout=duration_pb2.Duration(seconds=5),
-        exec_server_dependency_timeout=duration_pb2.Duration(seconds=120),
+        app_server_start_timeout=duration_pb2.Duration(seconds=70),
+        app_server_initialize_timeout=duration_pb2.Duration(seconds=40),
+        executor_dependency_timeout=duration_pb2.Duration(seconds=120),
     )
     data = environment_guest.guest_config_data(
         replace(staging.ENV, vm_console_autologin=True, runtime_deadlines=deadlines, vm_executor=executor),

@@ -50,6 +50,9 @@ from agentplane.env.execution_limits import (
     STANDARD_MAX_OPEN_CONNECTIONS,
     STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION,
     standard_execution_limits,
+    standard_executor_health,
+    standard_executor_readiness,
+    standard_executor_shutdown,
 )
 from agentplane.history_service import config_pb2 as history_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
@@ -1103,6 +1106,9 @@ def environment() -> Environment:
         vm_resources=STAGING_VM_RESOURCES,
         vm_executor=env_config.Executor(
             limits=standard_execution_limits(),
+            readiness=standard_executor_readiness(),
+            health=standard_executor_health(),
+            shutdown=standard_executor_shutdown(),
             max_open_connections=STANDARD_MAX_OPEN_CONNECTIONS,
             max_outstanding_calls_per_connection=STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION,
             transport=_EXECUTOR_TRANSPORT,

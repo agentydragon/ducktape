@@ -216,9 +216,9 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
         image="example.invalid/runner",
         session_reconcile_concurrency=2048,
         codex_readiness=config_pb2.CodexReadiness(
-            exec_server_ready_timeout=duration_pb2.Duration(seconds=60),
-            exec_server_probe_timeout=duration_pb2.Duration(seconds=5),
-            exec_server_dependency_timeout=duration_pb2.Duration(seconds=120),
+            app_server_start_timeout=duration_pb2.Duration(seconds=70),
+            app_server_initialize_timeout=duration_pb2.Duration(seconds=40),
+            executor_dependency_timeout=duration_pb2.Duration(seconds=120),
         ),
         codex_config_values=PRODUCTION_CONFIG,
     )
@@ -229,7 +229,11 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
     ).data
     config = json.loads(runtime_config["environment-runtime.json"])
 
-    assert config["environment"]["executor"]["transport"] == {"native_send_timeout": "3s"}
+    executor = config["environment"]["executor"]
+    assert executor["transport"] == {"native_send_timeout": "3s"}
+    assert executor["readiness"] == {"ready_timeout": "20s", "probe_timeout": "2s", "probe_interval": "0.100s"}
+    assert executor["health"] == {"failure_window": "10s", "probe_timeout": "3s"}
+    assert executor["shutdown"] == {"fence_timeout": "90s", "stop_grace": "5s"}
     assert config["deadlines"] == {
         "session_startup": "110s",
         "command_startup": "40s",
@@ -239,9 +243,9 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
     }
     assert config["session_reconcile_concurrency"] == 2048
     assert config["codex_readiness"] == {
-        "exec_server_ready_timeout": "60s",
-        "exec_server_probe_timeout": "5s",
-        "exec_server_dependency_timeout": "120s",
+        "app_server_start_timeout": "70s",
+        "app_server_initialize_timeout": "40s",
+        "executor_dependency_timeout": "120s",
     }
 
 

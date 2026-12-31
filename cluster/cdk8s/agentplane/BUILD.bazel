@@ -1993,6 +1993,7 @@ py_library(
         "//agentplane/egress:platform_routes",
         "//agentplane/env:config",
         "//agentplane/env:config_pb2",
+        "//agentplane/env:execution_limits",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/session_instructions:platform_instructions",

@@ -1,4 +1,4 @@
-"""Execution limits selected by the standard Environment deployment preset."""
+"""Execution policy selected by the standard Environment deployment preset."""
 
 from google.protobuf.duration_pb2 import Duration
 
@@ -44,4 +44,28 @@ def standard_execution_limits() -> config_pb2.ExecutionLimits:
             max_read_file_bytes=536_870_912,
             max_read_directory_entries=50_000,
         ),
+    )
+
+
+def standard_executor_readiness() -> config_pb2.ExecutorReadiness:
+    return config_pb2.ExecutorReadiness(
+        ready_timeout=Duration(seconds=20),
+        probe_timeout=Duration(seconds=2),
+        probe_interval=Duration(nanos=100_000_000),
+    )
+
+
+def standard_executor_health() -> config_pb2.ExecutorHealth:
+    return config_pb2.ExecutorHealth(failure_window=Duration(seconds=10), probe_timeout=Duration(seconds=3))
+
+
+def standard_executor_shutdown() -> config_pb2.ExecutorShutdown:
+    return config_pb2.ExecutorShutdown(fence_timeout=Duration(seconds=90), stop_grace=Duration(seconds=5))
+
+
+def standard_codex_readiness() -> config_pb2.CodexReadiness:
+    return config_pb2.CodexReadiness(
+        executor_dependency_timeout=Duration(seconds=30),
+        app_server_start_timeout=Duration(seconds=90),
+        app_server_initialize_timeout=Duration(seconds=60),
     )
