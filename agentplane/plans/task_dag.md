@@ -905,6 +905,8 @@ flowchart LR
     AGENT_AUTHORED_CONVERSATIONS_DESIGN[Decision, unscheduled: conversations agents act on through tools]
     AUTHORED_THREAD_SEARCH[Low priority: search all accessible Threads]
     AUTHORED_THREAD_WINDOWED_STREAM[Unscheduled: stream an authored Thread's window like History]
+    WORKER_TO_WORKER_THREADS[Unscheduled: consider Threads for worker-to-worker messages]
+    WORKER_TO_WORKER_THREADS -. related .-> AGENT_AUTHORED_CONVERSATIONS_DESIGN
     STRUCTURED_TOOL_OUTPUT[Unscheduled: tool results as ordered text and image parts]
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
     SAMPLER_READ_LOCKS[Conditional: shorten transcript loads under lock]
@@ -1205,6 +1207,15 @@ respect Thread access, revocation and operator-private titles.
 with one stream for the requested window and its changes. Follow the [stream conventions](../docs/grpc_services.md#watch-and-follow-rpcs)
 and compare [History sync](../docs/session_view_sync.md). Verify opening a large Thread reads only
 that window, out-of-window edits stay off the stream and reconnect resumes without rereading it.
+
+### `WORKER_TO_WORKER_THREADS` — consider Threads for worker-to-worker messages
+
+**Unscheduled; operator, 2026-12-31 11:18 UTC:** "consider maybe having worker-to-worker
+communication be Threads". Today one Session messages another through the recipient's
+[Dispatcher mailbox](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes),
+and nothing of it is a [Thread](../thread_service/README.md). Compare posting to a Thread the
+workers subscribe to, with delivery per `THREAD_DIRECT_INBOX_DELIVERY`. Review alongside
+`AGENT_AUTHORED_CONVERSATIONS_DESIGN`.
 
 ### `AGENT_AUTHORED_CONVERSATIONS_DESIGN` — conversations agents act on through tools
 
@@ -2632,7 +2643,9 @@ Session or attachment setup, [workspace setup or instructions alone](session_env
 Include removing initialization scripts. Preserve authorized delegation
 when a caller cannot execute the child's clone directly. Central Sampler
 Sessions lose their setup scripts when their attachment goes (operator,
-2026-12-31 11:06 UTC; `SESSION_ATTACHMENT_CONTRACT`).
+2026-12-31 11:06 UTC; `SESSION_ATTACHMENT_CONTRACT`). Option under
+consideration (11:18 UTC): keep setup scripts only for Sessions whose
+harness runs in an Environment.
 
 Review owner, API, caller, cwd, frequency and visible readiness/failure
 for zero, later, multiple and shared targets. Never pick an implicit target,
@@ -2672,6 +2685,11 @@ Today `central_sampler_v1` fixes one `executor_environment_uid` per Session
 when the Identity has several Environments, waking the Environment at creation, and the Session's
 Environment in the App and History. Session setup scripts go rather than move (operator, 11:06 UTC:
 "we would also need to get rid of session setup scripts"; `SESSION_ENVIRONMENT_SETUP_DESIGN`).
+An option the operator is considering instead (11:18 UTC): "move session init scripts to be an option
+only for sessions attached to an environment-ran harness". Either way, central Sampler Sessions that
+need a checkout need another way to get one: the ducktape presets' setup script
+([`ducktape_session_setup.sh`](../../cluster/cdk8s/agentplane/ducktape_session_setup.sh)) clones the
+repository and sets the fork remote.
 
 Open until then (operator, 11:06 UTC: "Tbd"): a central Session created before its Environment is
 Ready fails setup, which blocks the Session and is never retried. The operator leans towards not

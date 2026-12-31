@@ -20,6 +20,8 @@ and [`MCP_PROCESS_ACTIONS`](task_dag.md#mcp-pod-milestone).
   need to get rid of session setup scripts."
 - 11:07: "note the plans for attachment removal from sampler placement once we have executor
   reachable for sessions via grpc / actions working"
+- 11:18, an option: "move session init scripts to be an option only for sessions attached to an
+  environment-ran harness. If I didn't want to fully commit to dropping it yet."
 
 ## Two paths
 
@@ -54,7 +56,9 @@ which checks that the caller is the Environment's bound Identity.
    Executors over gRPC or Actions: step 2 or 4). The Sampler names the Environment on each call and
    executes in any Environment bound to the Session's Identity. `central_sampler_v1` stops fixing
    `executor_environment_uid`, and Session setup scripts go with it: today one runs on the attached
-   executor before the first turn ([Sampler SPEC](../sampler/SPEC.md)). What replaces the attachment's other jobs is
+   executor before the first turn ([Sampler SPEC](../sampler/SPEC.md)). The option above keeps them
+   for Sessions whose harness runs in an Environment. Either way, central Sessions that need a
+   checkout need another way to get one; the ducktape presets' setup script clones it today. What replaces the attachment's other jobs is
    [`SESSION_ATTACHMENT_CONTRACT`](task_dag.md#session_attachment_contract--session-to-environment-relationships);
    setup is [`SESSION_ENVIRONMENT_SETUP_DESIGN`](task_dag.md#session_environment_setup_design--choose-where-setup-belongs).
    - Open until then (operator: "Tbd"): a central Session created before its Environment is Ready
