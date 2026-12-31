@@ -218,9 +218,11 @@ bbr test //agentplane/llm_ingress/...
 
 `central_sampler_services` grants exact service SPIFFE IDs typed Identity-and-Session delegation on
 inference; an empty list grants none. The sampler proves its actor with
-its service certificate. The `agentplane-delegation-bin` envelope names the effective Identity's
-name and UID and the Session it serves. A fresh Identity lookup refuses stale or missing
-incarnations. The actor contributes no effective-caller grant and no fabricated Pod claims.
+its service certificate. The `agentplane-delegation-bin` envelope supplies the effective Identity's
+UID and the Session it serves. Ingress resolves the UID and gets the canonical name from the
+PolicyService Identity watch, reading through to `GetIdentity` only on a miss in a current view.
+It refuses a stale view or an unknown UID. A separate route-grant check uses that effective UID and
+the requested route. The actor contributes no effective-caller grant and no Pod claims.
 
 Attribution carries that Identity and, through the `VERIFIED_CLAIM_SESSION_ID` claim, the Session from the envelope. The ingress strips
 the envelope and all caller-provided attribution before forwarding. Duplicate, malformed, stale or
