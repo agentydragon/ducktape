@@ -338,9 +338,12 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 Annotated methods form two Action groups: `GetRules` is `egress_rules`, and `ListDecisions` and `GetHealth` are
 `egress_admin`, offered only where the admin API is mounted. On them, the actors that `service_delegation` names may
 send a [delegation envelope](../docs/delegated_authorization.md) for a live Identity; the settings refuse other
-methods. Such a caller reads its own rules, its own `identity_uid` decisions and the health. Any other decision scope
-is `PERMISSION_DENIED`, as are the watches. The Action Service reads both APIs' reflection as itself. As itself it
-gets no admin method unless `admin_grpc_service_callers` lists it.
+methods. Such a caller reads its own rules, its own `identity_uid` decisions and the health. An Action Service
+call with Action provenance and a current [Egress admin grant](../policy/SPEC.md#admin-grants) can use
+`ListDecisions` for any supported decision scope. Otherwise a foreign decision scope is
+`PERMISSION_DENIED`. The grant does not change the subject of `GetRules` or admit the watches.
+The Action Service reads both APIs' reflection as itself. As itself it gets no admin method unless
+`admin_grpc_service_callers` lists it.
 
 ## Replica scope
 

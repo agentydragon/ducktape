@@ -16,6 +16,8 @@ go_library(
         "//agentplane/egress/internal/presentation",
         "//agentplane/egress/resources",
         "//agentplane/policy/api:policy_types_go_proto",
+        "//agentplane/policy/client/adminaccess",
+        "//agentplane/policy/client/adminaccess/adminrule",
         "//agentplane/policy/client/reader",
         "//agentplane/policy/client/resolution",
         "//agentplane/watchhealth",

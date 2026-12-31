@@ -49,6 +49,7 @@ func New(base *rest.Config, config Config) (*Informer, error) {
 		return nil, err
 	}
 	reader.WatchRules(policyWatches, config.Index.Rules)
+	reader.WatchRules(policyWatches, config.Index.Admins)
 	reader.WatchEgressCredentials(watches, config.PolicyService, config.RulesNamespace, policy.Credentials, i.putCredential, i.index.DeleteCredential)
 	if err := reader.Watch(watches, policy.Secrets, coreinformers.NewTypedFilteredSecretInformer(core, config.CredentialsNamespace, 0, nil, nil), i.putSecret, i.index.DeleteSecret); err != nil {
 		return nil, err

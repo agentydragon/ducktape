@@ -11,6 +11,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess/adminrule"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -36,6 +38,8 @@ type APIServer struct {
 type Index struct {
 	// Rules is the egress rules of the namespace's PolicySets and the bindings that grant them.
 	Rules *reader.Index[resources.Rule]
+	// Admins is the service-wide grants from the same policy feed.
+	Admins *reader.Index[adminrule.Rule]
 	// Health covers the rules, credentials and Secrets alike.
 	Health *watchhealth.Health
 	// LocalAPIServer is the proxy's own API server, set before serving; nil leaves every
@@ -55,6 +59,7 @@ type Index struct {
 func NewIndex() *Index {
 	return &Index{
 		Rules:             reader.NewIndex(resources.IsEgress, resources.ParseRule),
+		Admins:            adminaccess.NewIndex(),
 		Health:            watchhealth.New(),
 		credentials:       map[string]resources.Credential{},
 		credentialUIDs:    map[string]string{},
@@ -62,6 +67,11 @@ func NewIndex() *Index {
 		secretsChanged:    make(chan struct{}),
 		secrets:           map[string]resources.Secret{},
 	}
+}
+
+// IsEgressAdmin requires the current grant for this Identity incarnation.
+func (i *Index) IsEgressAdmin(uid string) bool {
+	return i != nil && i.Health.Available() && adminaccess.Granted(i.Admins, reader.Identity{UID: uid}, resourcepb.AdminAccess_SERVICE_EGRESS)
 }
 
 // credentialFor requires the caller to hold mu. A reference without a resolved UID never follows
