@@ -96,7 +96,7 @@ recover a JSON object wrapped in prose. The separate [asynchronous template][asy
 
 ## Claude Code: two permission gates
 
-**Public docs, not source.** The live [permission modes][claude-mode] and [auto mode configuration][claude-config]
+**Public docs and binary inspection.** The [client binary report](claude_code_permission_classifier.md) traces the prompt, transcript construction, model selection and verdict handling in Claude Code 2.1.337. The live [permission modes][claude-mode] and [auto mode configuration][claude-config]
 describe the following. The hosted package comes from the locked [Nix Claude Code manifest][claude-pin]; these
 docs cover multiple versions, connection types and feature settings.
 
@@ -117,8 +117,7 @@ docs cover multiple versions, connection types and feature settings.
   `CLAUDE_CODE_AUTO_MODE_MODEL` overrides client-side selection where supported. [Server-side review][claude-server]
   can replace those requests; docs do not identify its model. Each client-side request sends “a portion of the
   transcript plus the pending action.” The docs name user messages, `CLAUDE.md` and tool calls other than some
-  read-only lookups as examples of included evidence. Exact retention, the system prompt and verdict schema
-  are not public. The classifier reads launch-loaded `CLAUDE.md`, plus built-in defaults (`claude auto-mode defaults`)
+  read-only lookups as examples of included evidence. The binary report describes the client-side construction and output formats; actual retained evidence and server configuration vary by session. The classifier reads launch-loaded `CLAUDE.md`, plus built-in defaults (`claude auto-mode defaults`)
   and `autoMode` policy from user or managed settings, or `--settings`/SDK, not project settings. Conversational
   boundaries are “re-read from the transcript on each check”; compaction can lose them.
 - **Refusal and charges.** “If the classifier blocks, Claude receives the reason.” Eligible actions appear under
@@ -128,8 +127,7 @@ docs cover multiple versions, connection types and feature settings.
   blocked calls need a `PermissionRequest` hook approval to run. [Server-side checks][claude-billing] generally
   come with the model request and no separate classifier charge. Billed client-side checks add a model round trip.
 
-Neither harness guarantees a whole conversation in each judge request. Codex exposes its selection code;
-Claude Code documents a transcript portion but does not expose the selection algorithm.
+Neither harness guarantees a whole conversation in each judge request. Claude Code builds a filtered transcript, whose contents and authority markings depend on session and tool type; see the binary report for the recovered path and limits.
 
 ## What other systems measured
 
