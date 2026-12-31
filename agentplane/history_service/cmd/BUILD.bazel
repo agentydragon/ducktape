@@ -35,6 +35,8 @@ go_library(
         "//agentplane/observability/grpctracing",
         "//agentplane/observability/otelsetup",
         "//agentplane/policy/api:policy_service_go_proto",
+        "//agentplane/policy/api:policy_types_go_proto",
+        "//agentplane/policy/client/adminaccess",
         "//agentplane/policy/client/identitycache",
         "//agentplane/policy/client/reader",
         "//agentplane/policy/client/sessionaccess",

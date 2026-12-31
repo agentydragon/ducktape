@@ -110,14 +110,20 @@ func newServiceAccessServer(
 	directCallers []string,
 	serviceDelegators []auth.ServiceDelegator,
 	identities auth.IdentityUIDReader,
+	admin ...func(reader.Identity) bool,
 ) (testServer, func(*testing.T, string) historypb.HistoryServiceClient) {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.URL)
 	hub := testwakeups.NewHub(t, integrationDatabase.URL, storage.ChannelHistory, projection.ChannelSummaries, storage.ChannelSessions)
 	history := storage.NewStore(db, storage.Options{FollowLimits: testFollowLimits, SettleDeltas: true})
+	var actionAdmin func(reader.Identity) bool
+	if len(admin) != 0 {
+		actionAdmin = admin[0]
+	}
 	service := NewService(Options{
-		Reader:  &reads.Reader{DB: db, History: history, NativeFrameReadBatchSize: 200},
-		Wakeups: hub, RequestTimeout: requestTimeout, WatchLease: lease,
+		ActionAdmin: actionAdmin,
+		Reader:      &reads.Reader{DB: db, History: history, NativeFrameReadBatchSize: 200},
+		Wakeups:     hub, RequestTimeout: requestTimeout, WatchLease: lease,
 	})
 	methods, err := Methods(newSVIDResolver(t, newTestPolicy(t))).WithServiceCallers(ReadMethods(), directCallers)
 	if err != nil {
@@ -176,10 +182,15 @@ func (s testServer) recordAs(t *testing.T, identity *identitypb.Identity) uuid.U
 
 func serviceDelegatedIdentity(t *testing.T, identity *identitypb.Identity) context.Context {
 	t.Helper()
-	encoded, err := auth.MarshalDelegation(&delegationpb.Delegation{
+	return delegatedContext(t, &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: identity},
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: uuid.NewString()}},
 	})
+}
+
+func delegatedContext(t *testing.T, delegation *delegationpb.Delegation) context.Context {
+	t.Helper()
+	encoded, err := auth.MarshalDelegation(delegation)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,6 +429,44 @@ func TestServiceReaderAndDelegatedServiceUseSeparateReadScopes(t *testing.T) {
 		if _, err := delegator.ReadSessionEvents(delegated, request(sessionID)); status.Code(err) != codes.NotFound {
 			t.Errorf("delegated read of other Identity or unowned Session %s = %v, want NotFound", sessionID, err)
 		}
+	}
+}
+
+func TestOnlyAnActionDelegatingAHistoryAdminGetsTheServiceReadScope(t *testing.T) {
+	owner := &identitypb.Identity{Name: "test-history-owner", Uid: uuid.NewString()}
+	admin := &identitypb.Identity{Name: "test-history-admin", Uid: uuid.NewString()}
+	ordinary := &identitypb.Identity{Name: "test-history-caller", Uid: uuid.NewString()}
+	var grant atomic.Bool
+	grant.Store(true)
+	server, connect := newServiceAccessServer(t, time.Minute, callDeadline, []string{peertls.ActionsURI},
+		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}, {SPIFFEID: peertls.GitHubObserverURI}},
+		newLiveIdentities(owner, admin, ordinary), func(caller reader.Identity) bool { return caller.UID == admin.Uid && grant.Load() })
+	foreign := server.recordAs(t, owner)
+	if _, err := server.history.Append(t.Context(), foreign, []*eventlogpb.EventEntry{testEntry(1)}); err != nil {
+		t.Fatal(err)
+	}
+	req := &historypb.ReadSessionEventsRequest{SessionId: foreign.String(), Limit: 10}
+	actions := connect(t, peertls.ActionsURI)
+	action := &delegationpb.Delegation_Action{Action: &delegationpb.ActionProvenance{RequestId: uuid.NewString(), ExecutionId: uuid.NewString()}}
+	ctx := delegatedContext(t, &delegationpb.Delegation{EffectiveCaller: &delegationpb.Delegation_Identity{Identity: admin}, Provenance: action})
+	if page, err := actions.ReadSessionEvents(ctx, req); err != nil || len(page.GetEntries()) != 1 {
+		t.Fatalf("History admin read = %v, %v", page, err)
+	}
+	if _, err := actions.ReadSessionEvents(delegatedContext(t, &delegationpb.Delegation{EffectiveCaller: &delegationpb.Delegation_Identity{Identity: ordinary}, Provenance: action}), req); status.Code(err) != codes.NotFound {
+		t.Fatalf("ordinary delegated read = %v, want NotFound", err)
+	}
+	if _, err := connect(t, peertls.GitHubObserverURI).ReadSessionEvents(ctx, req); status.Code(err) != codes.NotFound {
+		t.Fatalf("another actor using the same Identity gets History admin scope: %v", err)
+	}
+	if _, err := actions.ReadSessionEvents(serviceDelegatedIdentity(t, admin), req); status.Code(err) != codes.NotFound {
+		t.Fatalf("Session provenance got History admin scope: %v", err)
+	}
+	grant.Store(false)
+	if _, err := actions.ReadSessionEvents(ctx, req); status.Code(err) != codes.NotFound {
+		t.Fatalf("revoked History admin read = %v, want NotFound", err)
+	}
+	if _, err := actions.ReadSessionEvents(callContext(t), req); err != nil {
+		t.Fatalf("existing direct read: %v", err)
 	}
 }
 

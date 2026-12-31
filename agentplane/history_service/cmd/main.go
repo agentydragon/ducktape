@@ -23,6 +23,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -105,7 +107,7 @@ func run(ctx context.Context, c config) error {
 	}
 	defer stopIdentities()
 	if c.settings.GetPolicyNamespace() == "" {
-		return serve(ctx, c, rpcListener, policyClient, identities, nil)
+		return serve(ctx, c, rpcListener, policyClient, identities, nil, nil)
 	}
 	health := watchhealth.New()
 	watches := reader.NewWatches(health)
@@ -114,7 +116,9 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 	rules := sessionaccess.NewIndex()
+	admins := adminaccess.NewIndex()
 	reader.WatchRules(policy, rules)
+	reader.WatchRules(policy, admins)
 	go watches.Run(ctx)
 	defer health.MarkDraining()
 	return serve(ctx, c, rpcListener, policyClient, identities, func(caller reader.Identity) sessionaccess.Scope {
@@ -122,6 +126,8 @@ func run(ctx context.Context, c config) error {
 			return sessionaccess.Resolve(nil, caller)
 		}
 		return sessionaccess.Resolve(rules, caller)
+	}, func(caller reader.Identity) bool {
+		return health.Available() && adminaccess.Granted(admins, caller, resourcepb.AdminAccess_SERVICE_HISTORY)
 	})
 }
 
@@ -133,7 +139,7 @@ type identityView interface {
 
 // serve answers the read API and journal ingress on one native gRPC listener until ctx ends. It reports SERVING only
 // once identities can answer: a workload that connected earlier would be refused as UNAVAILABLE.
-func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient policypb.PolicyServiceClient, identities identityView, resolve func(reader.Identity) sessionaccess.Scope) error {
+func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient policypb.PolicyServiceClient, identities identityView, resolve func(reader.Identity) sessionaccess.Scope, admin func(reader.Identity) bool) error {
 	ingressSettings := c.settings.GetIngress()
 	svids, err := policyservice.SVIDResolver(policyClient, ingressSettings.GetWriterNamespaces(), identities)
 	if err != nil {
@@ -201,6 +207,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	})
 	service := rpc.NewService(rpc.Options{
 		Access:         resolve,
+		ActionAdmin:    admin,
 		Reader:         &reads.Reader{DB: readDB, History: history, NativeFrameReadBatchSize: int(c.settings.GetNativeFrameReadBatchSize())},
 		Wakeups:        hub,
 		RequestTimeout: c.requestTimeout(), WatchLease: c.watchLease(),
