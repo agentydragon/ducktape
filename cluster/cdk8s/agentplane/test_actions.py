@@ -375,14 +375,15 @@ def test_direct_tools_do_not_require_service_profile(scratch_app_factory: Callab
     assert not set(mounted_settings.actions(docs)["action_groups"]) & set(direct.exposed_services)
 
 
-def test_named_reflected_groups_can_be_selected_without_service_profile() -> None:
+def test_named_reflected_groups_can_be_selected_without_service_profile(scratch_app: App) -> None:
     named = replace(staging.ENV.actions, exposed_service_profile_id=None)
     env = replace(staging.ENV, actions=named)
-    groups = exposed_services.service_action_groups(env)
+    docs = staging.chart(scratch_app, env).to_json()
+    groups = mounted_settings.actions(docs)["action_groups"]
     assert set(named.exposed_services) <= groups.keys()
     for key in named.exposed_services:
-        assert groups[key].caller_profile_id == named.exposed_caller_profile_id
-        assert not groups[key].service_profile_id
+        assert groups[key]["caller_profile_id"] == named.exposed_caller_profile_id
+        assert "service_profile_id" not in groups[key]
 
 
 def test_session_delegation_network_caller_requires_the_group() -> None:

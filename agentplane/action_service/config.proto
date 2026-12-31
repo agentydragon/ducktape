@@ -273,8 +273,8 @@ message ServicePeer {
 message ActionGroup {
   option (buf.validate.message).cel = {
     id: "action_group.grpc"
-    message: "a grpc group requires service_profile_id and may not specify direct_tools"
-    expression: "this.executor.executor_kind != 10 || has(this.service_profile_id) && size(this.direct_tools) == 0"
+    message: "a grpc group requires caller_profile_id or service_profile_id and may not specify direct_tools"
+    expression: "this.executor.executor_kind != 10 || (has(this.caller_profile_id) || has(this.service_profile_id)) && size(this.direct_tools) == 0"
   };
   option (buf.validate.message).cel = {
     id: "action_group.hidden_direct_tool"
@@ -301,8 +301,8 @@ message ActionGroup {
   bool available = 4 [default = true];
   reserved 5;
   reserved actions;
-  // history_wait offers both profiles. A grpc group offers only its service profile: agents call its RPCs
-  // directly.
+  // History waits can use caller authority. A grpc group can offer this profile for named approval;
+  // agents call its RPCs directly to act as themselves.
   string caller_profile_id = 8 [(buf.validate.field).string.min_len = 1];
   string service_profile_id = 9 [(buf.validate.field).string.min_len = 1];
 

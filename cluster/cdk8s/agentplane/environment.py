@@ -257,7 +257,9 @@ class ActionsProps:
     history_wait: ServiceActionGroupProps | None = None
 
     def __post_init__(self) -> None:
-        if not self.exposed_services and (self.exposed_caller_profile_id or self.exposed_service_profile_id):
+        if not self.exposed_services and (
+            self.exposed_caller_profile_id is not None or self.exposed_service_profile_id is not None
+        ):
             raise ValueError("exposed profiles require exposed_services")
 
 

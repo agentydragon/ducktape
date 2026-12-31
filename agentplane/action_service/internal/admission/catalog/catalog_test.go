@@ -175,6 +175,23 @@ grpc_endpoints:
 	if err != nil || !slices.Equal(offered["Read"].AllowedProfiles, []string{"test-caller", "test-service"}) {
 		t.Fatalf("named caller and legacy service profiles: %v, %v", offered, err)
 	}
+	callerOnly := strings.Replace(named, "    service_profile_id: test-service\n", "", 1)
+	configured, err = settingstest.Settings(callerOnly, profiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callerCatalog, err := New(configured.GetActionGroups(), configured.GetExecutionProfiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	callerGroup, _ := callerCatalog.Group("test-sessions")
+	offered, err = ApplyGroupProfiles(callerGroup, map[string]ActionDefinition{"Read": {}})
+	if err != nil || !slices.Equal(offered["Read"].AllowedProfiles, []string{"test-caller"}) {
+		t.Fatalf("caller-only reflected Action profiles: %v, %v", offered, err)
+	}
+	if _, err := settingstest.Settings(strings.Replace(callerOnly, "    caller_profile_id: test-caller\n", "", 1), profiles); err == nil {
+		t.Fatal("accepted reflected group without either profile")
+	}
 	if _, err := settingstest.Settings(strings.Replace(document, "endpoint: test-endpoint,", "endpoint: test-endpoint, namespace: unexpected,", 1), profiles); err == nil {
 		t.Fatal("accepted an unsupported service executor field")
 	}
