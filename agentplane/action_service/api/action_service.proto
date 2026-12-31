@@ -640,10 +640,8 @@ enum PolicyKind {
   POLICY_KIND_GITHUB_REPOSITORY = 3;
   POLICY_KIND_GITHUB_PUBLIC_REPOSITORY = 4;
   POLICY_KIND_HOME_ASSISTANT_ENTITY_CONTROL = 5;
-  // Only on stored votes: no policy of this kind remains to cast it.
-  // CLEANUP(added 2026-12-31): Reserve, with store.PolicyCallerIdentity, in the release whose Goose migration requires
-  //   background migration caller_identity_votes finished.
-  POLICY_KIND_CALLER_IDENTITY = 6;
+  reserved 6;
+  reserved "POLICY_KIND_CALLER_IDENTITY";
 }
 
 // One attempt to run an allowed request. There is at most one: it is never replayed.

@@ -64,10 +64,10 @@ func TestCallerIdentityVotesDeleteOnlyTheRequestsTheyApproved(t *testing.T) {
 		operator     = "00000000-0000-4000-8000-000000000003"
 		secondCaller = "00000000-0000-4000-8000-000000000004"
 	)
-	decidedRequest(t, db, callerVote, "action_policy_set", matched(action_servicepb.PolicyKind_POLICY_KIND_CALLER_IDENTITY))
+	decidedRequest(t, db, callerVote, "action_policy_set", matched(retiredCallerIdentity))
 	decidedRequest(t, db, listedVote, "action_policy_set", matched(action_servicepb.PolicyKind_POLICY_KIND_EXACT_ACTIONS))
 	decidedRequest(t, db, operator, "human_operator", nil)
-	decidedRequest(t, db, secondCaller, "action_policy_set", matched(action_servicepb.PolicyKind_POLICY_KIND_CALLER_IDENTITY))
+	decidedRequest(t, db, secondCaller, "action_policy_set", matched(retiredCallerIdentity))
 
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)

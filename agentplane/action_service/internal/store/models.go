@@ -141,8 +141,6 @@ const (
 type PolicyKind string
 
 const (
-	// Only on stored votes: no policy of this kind remains to cast it.
-	PolicyCallerIdentity             PolicyKind = "caller_identity"
 	PolicyExactActions               PolicyKind = "exact_actions"
 	PolicyArgumentSchema             PolicyKind = "argument_schema"
 	PolicyGitHubRepository           PolicyKind = "github_repository"
@@ -151,7 +149,7 @@ const (
 )
 
 var policyKinds = []PolicyKind{
-	PolicyCallerIdentity, PolicyExactActions, PolicyArgumentSchema, PolicyGitHubRepository, PolicyGitHubPublicRepository,
+	PolicyExactActions, PolicyArgumentSchema, PolicyGitHubRepository, PolicyGitHubPublicRepository,
 	PolicyHomeAssistantEntityControl,
 }
 

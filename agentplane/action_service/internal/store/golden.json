@@ -163,7 +163,6 @@
    "execution_unknown"
   ],
   "policy_kind": [
-   "caller_identity",
    "exact_actions",
    "argument_schema",
    "github_repository",

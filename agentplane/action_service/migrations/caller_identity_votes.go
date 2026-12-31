@@ -14,8 +14,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 )
 
+// retiredCallerIdentity is the reserved PolicyKind number that POLICY_KIND_CALLER_IDENTITY had.
+const retiredCallerIdentity action_servicepb.PolicyKind = 6
+
 // callerIdentityVotes deletes each Action request that a retired caller-identity policy approved: its Decision's
-// policy evidence names POLICY_KIND_CALLER_IDENTITY, which no evaluator casts any more. The request's Decision,
+// policy evidence names retiredCallerIdentity, which no evaluator casts any more. The request's Decision,
 // Execution, events, provider progress and push deliveries go with it. A batch reads at most page Decisions.
 func callerIdentityVotes(page int) background.Batch[uuid.UUID] {
 	return func(ctx context.Context, tx *sql.Tx, after *uuid.UUID) (background.Step[uuid.UUID], error) {
@@ -45,7 +48,7 @@ func callerIdentityVotes(page int) background.Batch[uuid.UUID] {
 				rows.Close()
 				return step, fmt.Errorf("decode the policy evidence of Decision %s: %w", decision, err)
 			}
-			if message.GetMatched().GetType() == action_servicepb.PolicyKind_POLICY_KIND_CALLER_IDENTITY {
+			if message.GetMatched().GetType() == retiredCallerIdentity {
 				retired = append(retired, request.String())
 			}
 		}
