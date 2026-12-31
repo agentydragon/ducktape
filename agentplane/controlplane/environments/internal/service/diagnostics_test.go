@@ -20,7 +20,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 type diagnosticRuntime struct {
@@ -50,10 +49,19 @@ func TestRuntimeDiagnosticsReadersAndIncarnation(t *testing.T) {
 	snapshot := &sessionpb.GetStatusResponse{EnvironmentRuntimeBootId: "boot-id", Processes: []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-a"}}}}
 	runtime := &diagnosticRuntime{t: t, target: target, read: func() (*sessionpb.GetStatusResponse, error) { return snapshot, nil }}
 	rpc := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
-		Claims: environmentclaims.Disabled(), RuntimeDiagnostics: runtime, ServiceReaders: sets.New(peertls.AppURI),
+		Claims: environmentclaims.Disabled(), RuntimeDiagnostics: runtime,
 	})
 	// A manager that is not a reader gets no diagnostics.
-	methods, err := Callers{Readers: []string{peertls.AppURI}, Managers: []string{peertls.GitHubObserverURI}}.Methods(nil)
+	methods, err := DirectServiceMethods{
+		peertls.AppURI: {
+			environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName,
+			environmentpb.EnvironmentService_WatchRuntimeDiagnostics_FullMethodName,
+			environmentpb.EnvironmentService_WatchEnvironmentResources_FullMethodName,
+			environmentpb.EnvironmentService_WatchEnvironmentResourceSummaries_FullMethodName,
+			environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName,
+		},
+		peertls.RuntimeProxyURI: {environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName},
+	}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,8 +154,17 @@ func TestRuntimeDiagnosticsUnavailableDoesNotResume(t *testing.T) {
 	environment.Spec.Running = false
 	environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
 	objects := readerWithEnvironments(t, environment)
-	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: environmentclaims.Disabled(), ServiceReaders: sets.New(peertls.AppURI)})
-	methods, err := Callers{Readers: []string{peertls.AppURI}}.Methods(nil)
+	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: environmentclaims.Disabled()})
+	methods, err := DirectServiceMethods{
+		peertls.AppURI: {
+			environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName,
+			environmentpb.EnvironmentService_WatchRuntimeDiagnostics_FullMethodName,
+			environmentpb.EnvironmentService_WatchEnvironmentResources_FullMethodName,
+			environmentpb.EnvironmentService_WatchEnvironmentResourceSummaries_FullMethodName,
+			environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName,
+		},
+		peertls.RuntimeProxyURI: {environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName},
+	}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

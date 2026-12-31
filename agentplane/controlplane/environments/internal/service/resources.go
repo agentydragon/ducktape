@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/hostresources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -29,8 +28,8 @@ func (s *Service) checkResourceCaller(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if peer, ok := admission.(auth.ServiceAdmission); !ok || (!s.useMethodGrants && peer.Caller.SPIFFEID != peertls.AppURI) {
-		return status.Error(codes.PermissionDenied, "resource diagnostics require the App service peer")
+	if _, ok := admission.(auth.ServiceAdmission); !ok {
+		return status.Error(codes.PermissionDenied, "resource diagnostics require a direct service caller")
 	}
 	return nil
 }

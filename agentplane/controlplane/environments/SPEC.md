@@ -27,10 +27,9 @@ Explicit resume and the public `WakeEnvironment` RPC have no budget dependency. 
 
 The [shared listener](../README.md) authenticates workload and service SVIDs without TokenReview.
 `service_caller_methods.callers` maps exact service SPIFFE IDs to fully qualified EnvironmentService RPC names.
-Unknown method names fail startup. An empty map grants no direct service calls. When omitted, the legacy RPC caller
-lists still apply; the two formats cannot be combined. `service_delegation` independently preserves the effective
-Identity and its grants. `wake_service_callers` controls who can request automatic wake, and `service_operators`
-controls special explicit resume authority. Neither is an RPC grant in map mode. API access grants no additional
+Unknown method names fail startup. An empty or absent map grants no direct service calls. `service_delegation`
+independently preserves the effective Identity and its grants. `wake_service_callers` controls who can request automatic
+wake, and `service_operators` controls special explicit resume authority. Neither grants RPC admission. API access grants no additional
 Runtime control authority.
 
 Readiness depends on the bound listener, synchronized policy watches and a LISTEN round trip. It is independent of Environment ownership, reconciliation and Runtime readiness. Liveness stays independent of those watches. Listener failure stops the process. Shutdown withdraws health and allows [five seconds for RPCs to drain](../../grpc/graceful/stop.go). Reconnect interrupted watches and reconcile uncertain mutations before retrying.
@@ -97,6 +96,8 @@ only the latest authenticated guest RAM and writable mount sample for root, stat
 uses current-incarnation samples no older than 30 seconds. A raw image's backing PVC is shown
 separately from its guest filesystem; block workspaces only have an in-guest reading.
 Follow-ups are tracked in [TODO.md](../../TODO.md).
+
+<!-- markdownlint-disable-next-line MD033 -->
 
 <a id="optional-runtime-proxy-and-executor-receiver"></a>
 

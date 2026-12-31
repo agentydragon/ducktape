@@ -38,7 +38,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -249,7 +248,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 		t.Fatal(err)
 	}
 	service, err := New(namespace, objects, observed, runtimeconfig.Catalog{}, manager, Options{
-		Claims: environmentclaims.Disabled(), ServiceReaders: sets.New(peertls.CentralSamplerURI),
+		Claims:  environmentclaims.Disabled(),
 		Records: rows, MinimumIdleSuspendAfter: time.Minute,
 	})
 	if err != nil {
@@ -257,7 +256,9 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	}
 	service.collectionAuthInterval = setup.authInterval
 	revalidation := &switchableIdentities{inner: identities}
-	methods, err := Callers{Readers: []string{peertls.CentralSamplerURI}}.Methods(nil)
+	methods, err := DirectServiceMethods{
+		peertls.CentralSamplerURI: {environmentpb.EnvironmentService_WatchEnvironments_FullMethodName},
+	}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

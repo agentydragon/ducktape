@@ -23,7 +23,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -34,7 +33,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -53,23 +51,10 @@ type Service struct {
 	watchWriteTimeout  time.Duration
 	assignmentInterval time.Duration
 	// writes reads and writes the Environments management changes.
-	writes       recordstore.Records
-	environments *environmentreader.Reader
-	runtime      runtimeconfig.Catalog
-	lifecycle    *resume.Manager
-	// CLEANUP(added 2026-12-31): Remove this switch and the handler role checks after staging uses service_caller_methods.
-	useMethodGrants        bool
-	serviceReaders         sets.Set[string]
-	serviceManagers        sets.Set[string]
-	settingsWriters        sets.Set[string]
-	poolListers            sets.Set[string]
-	suspenders             sets.Set[string]
-	volumeManagers         sets.Set[string]
-	directCreators         sets.Set[string]
-	deleters               sets.Set[string]
-	wakeExecutors          sets.Set[string]
-	storagePoolWriters     sets.Set[string]
-	identityBinders        sets.Set[string]
+	writes                 recordstore.Records
+	environments           *environmentreader.Reader
+	runtime                runtimeconfig.Catalog
+	lifecycle              *resume.Manager
 	collectionAuthInterval time.Duration
 	runtimeDiagnostics     RuntimeDiagnostics
 	hostResources          hostresources.Reader
@@ -95,7 +80,6 @@ func New(
 	if err != nil {
 		return nil, err
 	}
-	managersAndActions := options.ServiceManagers.Union(sets.New(peertls.ActionsURI))
 	return &Service{
 		assignmentInterval: options.assignmentInterval,
 		watchWriteTimeout:  options.WatchWriteTimeout,
@@ -109,18 +93,6 @@ func New(
 		workloadInspector:      options.WorkloadInspector,
 		registrationWatch:      options.RegistrationWatch,
 		minimumIdleSuspend:     options.MinimumIdleSuspendAfter,
-		useMethodGrants:        options.UseMethodGrants,
-		serviceReaders:         options.ServiceReaders,
-		serviceManagers:        options.ServiceManagers,
-		settingsWriters:        managersAndActions,
-		poolListers:            managersAndActions,
-		suspenders:             options.ServiceManagers.Union(options.Operators),
-		volumeManagers:         options.VolumeManagers,
-		directCreators:         options.DirectCreators,
-		deleters:               options.Deleters,
-		wakeExecutors:          options.WakeExecutors,
-		storagePoolWriters:     options.StoragePoolWriters,
-		identityBinders:        options.IdentityBinders,
 		collectionAuthInterval: auth.DefaultRevalidationInterval,
 	}, nil
 }
@@ -140,20 +112,6 @@ type Options struct {
 	// with Unavailable.
 	WorkloadInspector requester.Inspector
 	RegistrationWatch policypb.PolicyServiceClient
-	// UseMethodGrants means the interceptor and embedded Sessions enforce per-RPC direct service grants.
-	UseMethodGrants bool
-	ServiceReaders  sets.Set[string]
-	ServiceManagers sets.Set[string]
-	VolumeManagers  sets.Set[string]
-	DirectCreators  sets.Set[string]
-	Deleters        sets.Set[string]
-	// Operators may suspend any Environment. Resume authority is the lifecycle manager's OperatorServiceCallers.
-	Operators sets.Set[string]
-	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
-	WakeExecutors      sets.Set[string]
-	StoragePoolWriters sets.Set[string]
-	// IdentityBinders may set or clear any Environment's acting Identity.
-	IdentityBinders sets.Set[string]
 	// MinimumIdleSuspendAfter is the shortest idle suspend duration a caller may set; required.
 	MinimumIdleSuspendAfter time.Duration
 }
@@ -178,17 +136,14 @@ func (s *Service) WakeEnvironment(ctx context.Context, request *environmentpb.Wa
 	if err != nil {
 		return nil, err
 	}
-	executor, direct := admission.(auth.ServiceAdmission)
+	_, direct := admission.(auth.ServiceAdmission)
 	if !direct {
 		return nil, status.Error(codes.PermissionDenied, "caller is not a wake executor")
 	}
-	return s.wake(ctx, request, executor.Caller.SPIFFEID)
+	return s.wake(ctx, request)
 }
 
-func (s *Service) wake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, executor string) (*environmentpb.WakeEnvironmentResponse, error) {
-	if !s.useMethodGrants && !s.wakeExecutors.Has(executor) {
-		return nil, status.Error(codes.PermissionDenied, "caller is not a wake executor")
-	}
+func (s *Service) wake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentpb.WakeEnvironmentResponse, error) {
 	target, err := s.requestTarget(ctx, request)
 	if err != nil {
 		return nil, err
@@ -265,7 +220,7 @@ func (s *Service) canReadEnvironment(ctx context.Context, identity *auth.Identit
 // broadReader applies only to direct credentials; delegated actors never lend their grants to a caller.
 func (s *Service) broadReader(ctx context.Context, caller environmentCaller) bool {
 	if caller.localSessions {
-		return caller.service != nil && (s.useMethodGrants || s.serviceReaders.Has(caller.service.SPIFFEID))
+		return caller.service != nil
 	}
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
@@ -273,8 +228,7 @@ func (s *Service) broadReader(ctx context.Context, caller environmentCaller) boo
 	}
 	switch admitted := admission.(type) {
 	case auth.ServiceAdmission:
-		return caller.service != nil && admitted.Caller == *caller.service &&
-			(s.useMethodGrants || s.serviceReaders.Has(admitted.Caller.SPIFFEID))
+		return caller.service != nil && admitted.Caller == *caller.service
 	default:
 		return false
 	}

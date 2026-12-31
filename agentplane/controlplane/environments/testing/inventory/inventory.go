@@ -27,7 +27,6 @@ import (
 	"google.golang.org/grpc/credentials"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -60,12 +59,12 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 		t.Fatal(err)
 	}
 	handler, err := service.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, service.Options{
-		Records: records, Claims: environmentclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI), MinimumIdleSuspendAfter: time.Minute,
+		Records: records, Claims: environmentclaims.Disabled(), MinimumIdleSuspendAfter: time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := service.Callers{Readers: []string{peertls.ActionsURI}}.Methods(nil)
+	methods, err := service.DirectServiceMethods{peertls.ActionsURI: {environmentpb.EnvironmentService_ListEnvironments_FullMethodName, environmentpb.EnvironmentService_GetEnvironment_FullMethodName, environmentpb.EnvironmentService_WatchEnvironment_FullMethodName}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

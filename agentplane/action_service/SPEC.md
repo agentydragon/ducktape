@@ -525,13 +525,13 @@ Create names an existing acting Identity and a
 access. The app's preset label is not an Action argument.
 Review the exact Identity, spec and Volume UIDs before authorizing a service profile.
 Delete requires the exact Environment UID and requests teardown after suspension.
-With the Environment Service's `service_deleters` grant, an approved request can target
+With the Environment Service's `DeleteEnvironment` grant, an approved request can target
 an Environment created by any service.
 It does not suspend the Environment or delete its Identity or Volumes.
 
 `environments/SetEnvironmentIdentity` and the pool writes `CreateStoragePool`, `UpdateStoragePool` and
 `DeleteStoragePool` refuse every caller Identity. They run only under a service profile whose SVID the
-Environment Service lists in `identity_binders` or `storage_pool_writers`.
+Environment Service grants that RPC in `service_caller_methods`.
 
 Storage Actions use the same profile selection as other `environments` Actions. Without
 a configured allowlist, they delegate to the recorded caller Identity.

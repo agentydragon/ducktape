@@ -406,11 +406,11 @@ uses no History bearer credential or projected audience token and adds no `reade
 Sessions admits exact service SVIDs for Dispatcher component calls. Runtime Gateway grants native
 HarnessHost to Sessions and Executor to Central Sampler.
 Dispatcher also admits live workload Identity SVIDs and configured service delegation.
-EnvironmentService has its own receiver and separate reader, manager, creator and operator grants.
+EnvironmentService has its own receiver with per-RPC service grants and separate lifecycle policy.
 App and GitHub Observer have exact service-SVID automatic wake-broker grants, separately from
 explicit operator resume. Actions is also a service wake broker for rows carrying its Action proof.
 Environments holds these grants in `wake_service_callers` and admits Sessions to `WakeEnvironment`
-through `wake_executors`. Notification wake remains conditional on the target's wake-on-send policy.
+through `service_caller_methods`. Notification wake remains conditional on the target's wake-on-send policy.
 The exact `spiffe://agentplane/actions` SVID has Dispatcher component authority, to deliver subscribed Action
 events. It receives the EnvironmentService reader grant and a place on History's exact reader SVID list when
 an `action_service` profile calls them; session delegation alone enables neither. The Dispatcher role remains

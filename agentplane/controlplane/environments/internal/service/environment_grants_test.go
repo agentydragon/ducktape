@@ -39,7 +39,7 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	rpc := serveIdentityDiscoveryWithLifecycle(t, policy, objects, runtimeconfig.Catalog{}, nil, manager)
+	rpc := serveIdentityDiscoveryWithLifecycle(t, policy, objects, runtimeconfig.Catalog{}, manager)
 	ctx := delegatedServiceContext(t, peertls.ActionsURI, identity)
 	target := &identitypb.EnvironmentTarget{Namespace: environment.Namespace, Name: environment.Name, Uid: string(environment.UID)}
 	get := &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}
@@ -103,7 +103,7 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rpc := serveIdentityDiscoveryWithLifecycle(t, policy, objects, runtimeconfig.Catalog{}, nil, manager)
+	rpc := serveIdentityDiscoveryWithLifecycle(t, policy, objects, runtimeconfig.Catalog{}, manager)
 	ctx := delegatedServiceContext(t, peertls.ActionsURI, identity)
 	target := &identitypb.EnvironmentTarget{Namespace: environment.Namespace, Name: environment.Name, Uid: string(environment.UID)}
 	get := &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}
@@ -175,7 +175,7 @@ func TestDelegatedEnvironmentControlFollowsGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rpc := serveIdentityDiscoveryWithLifecycle(t, policy, objects, runtimeconfig.Catalog{}, nil, manager)
+	rpc := serveIdentityDiscoveryWithLifecycle(t, policy, objects, runtimeconfig.Catalog{}, manager)
 	ctx := delegatedServiceContext(t, peertls.ActionsURI, identity)
 	suspend := &environmentpb.SuspendEnvironmentRequest{EnvironmentUid: environmentUID}
 	wake := &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: environmentUID, WakeOnSend: true}

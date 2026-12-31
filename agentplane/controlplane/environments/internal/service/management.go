@@ -16,7 +16,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 // managementCaller requires a direct service, including on methods that admit delegation.
@@ -36,19 +35,9 @@ func (s *Service) managementAccess() (*management.Access, error) {
 	return management.New(s.namespace, s.writes, s.identities, s.claims, s.minimumIdleSuspend)
 }
 
-func (s *Service) authorizeCreate(caller string) error {
-	if !s.useMethodGrants && !s.serviceManagers.Has(caller) && !s.directCreators.Has(caller) {
-		return status.Error(codes.PermissionDenied, "service caller cannot create environments directly")
-	}
-	return nil
-}
-
 func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
 	caller, err := managementCaller(ctx)
 	if err != nil {
-		return nil, err
-	}
-	if err := s.authorizeCreate(caller); err != nil {
 		return nil, err
 	}
 	access, err := s.managementAccess()
@@ -68,7 +57,7 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 // controlEnvironment accepts an admitted service or checks the effective Identity's target grant.
 func (s *Service) controlEnvironment(
 	ctx context.Context, request environmentRequest, operation resourcepb.EnvironmentAccess_Operation,
-	services sets.Set[string], apply func(*management.Access, string, string) error,
+	apply func(*management.Access, string, string) error,
 ) error {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
@@ -77,9 +66,6 @@ func (s *Service) controlEnvironment(
 	var identity *identitypb.Identity
 	switch admitted := admission.(type) {
 	case auth.ServiceAdmission:
-		if !s.useMethodGrants && !services.Has(admitted.Caller.SPIFFEID) {
-			return status.Error(codes.PermissionDenied, "service caller cannot manage environments")
-		}
 	case auth.IdentityAdmission:
 		identity = &identitypb.Identity{Uid: admitted.Caller.Identity.UID}
 	case auth.DelegatedServiceIdentityAdmission:
@@ -119,18 +105,14 @@ func mutated[T any](response *T, err error) (*T, error) {
 }
 
 func (s *Service) SuspendEnvironment(ctx context.Context, request *environmentpb.SuspendEnvironmentRequest) (*environmentpb.SuspendEnvironmentResponse, error) {
-	return mutated(&environmentpb.SuspendEnvironmentResponse{}, s.controlEnvironment(ctx, request, resourcepb.EnvironmentAccess_OPERATION_SUSPEND, s.suspenders, func(access *management.Access, name, uid string) error {
+	return mutated(&environmentpb.SuspendEnvironmentResponse{}, s.controlEnvironment(ctx, request, resourcepb.EnvironmentAccess_OPERATION_SUSPEND, func(access *management.Access, name, uid string) error {
 		return access.Suspend(ctx, name, uid)
 	}))
 }
 
 func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*environmentpb.DeleteEnvironmentResponse, error) {
-	caller, err := managementCaller(ctx)
-	if err != nil {
+	if _, err := managementCaller(ctx); err != nil {
 		return nil, err
-	}
-	if !s.useMethodGrants && !s.serviceManagers.Has(caller) && !s.deleters.Has(caller) {
-		return nil, status.Error(codes.PermissionDenied, "service caller cannot delete environments")
 	}
 	target, err := s.requestTarget(ctx, request)
 	if err != nil {
@@ -142,24 +124,20 @@ func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.
 }
 
 func (s *Service) SetEnvironmentWakeOnSend(ctx context.Context, request *environmentpb.SetEnvironmentWakeOnSendRequest) (*environmentpb.SetEnvironmentWakeOnSendResponse, error) {
-	return mutated(&environmentpb.SetEnvironmentWakeOnSendResponse{}, s.controlEnvironment(ctx, request, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE, s.settingsWriters, func(access *management.Access, name, uid string) error {
+	return mutated(&environmentpb.SetEnvironmentWakeOnSendResponse{}, s.controlEnvironment(ctx, request, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE, func(access *management.Access, name, uid string) error {
 		return access.SetWakeOnSend(ctx, name, uid, request.GetWakeOnSend())
 	}))
 }
 
 func (s *Service) SetEnvironmentIdleSuspend(ctx context.Context, request *environmentpb.SetEnvironmentIdleSuspendRequest) (*environmentpb.SetEnvironmentIdleSuspendResponse, error) {
-	return mutated(&environmentpb.SetEnvironmentIdleSuspendResponse{}, s.controlEnvironment(ctx, request, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE, s.settingsWriters, func(access *management.Access, name, uid string) error {
+	return mutated(&environmentpb.SetEnvironmentIdleSuspendResponse{}, s.controlEnvironment(ctx, request, resourcepb.EnvironmentAccess_OPERATION_CONFIGURE, func(access *management.Access, name, uid string) error {
 		return access.SetIdleSuspendAfter(ctx, name, uid, request.GetIdleSuspendAfter())
 	}))
 }
 
 func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environmentpb.SetEnvironmentIdentityRequest) (*environmentpb.SetEnvironmentIdentityResponse, error) {
-	caller, err := managementCaller(ctx)
-	if err != nil {
+	if _, err := managementCaller(ctx); err != nil {
 		return nil, err
-	}
-	if !s.useMethodGrants && !s.serviceManagers.Has(caller) && !s.identityBinders.Has(caller) {
-		return nil, status.Error(codes.PermissionDenied, "service caller cannot change Environment Identities")
 	}
 	target, err := s.requestTarget(ctx, request)
 	if err != nil {

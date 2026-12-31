@@ -14,7 +14,6 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"google.golang.org/grpc"
-	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -38,14 +37,17 @@ func NewControlPlane(t *testing.T, namespace string, objects client.WithWatch, p
 	service, err := environmentservice.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
 		Claims:                  environmentclaims.Disabled(),
 		Records:                 records.store,
-		ServiceReaders:          sets.New(peertls.SessionsURI),
-		WakeExecutors:           sets.New(peertls.SessionsURI),
 		MinimumIdleSuspendAfter: time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := environmentservice.Callers{Readers: []string{peertls.SessionsURI}, WakeExecutors: []string{peertls.SessionsURI}}.Methods(nil)
+	methods, err := environmentservice.DirectServiceMethods{peertls.SessionsURI: {
+		environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_ListEnvironments_FullMethodName,
+		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName,
+	}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

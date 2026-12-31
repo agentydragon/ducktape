@@ -18,7 +18,6 @@ import (
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -58,9 +57,17 @@ func TestVolumeManagerOnlyHasUnaryVolumeAccess(t *testing.T) {
 	policy := newPolicy(t)
 	owner := policy.CreateIdentityAndWait(t, "test-volume-owner").UID
 	s := newService(t, policy, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{}, Options{
-		Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(manager), VolumeManagers: sets.New(peertls.GitHubObserverURI),
+		Claims: environmentclaims.Disabled(),
 	})
-	methods, err := (Callers{Managers: []string{manager}, VolumeManagers: []string{peertls.GitHubObserverURI}}).Methods(nil)
+	methods, err := (DirectServiceMethods{
+		manager: {pb.EnvironmentService_CreateStoragePool_FullMethodName, pb.EnvironmentService_WatchVolumes_FullMethodName},
+		peertls.GitHubObserverURI: {
+			pb.EnvironmentService_CreateVolume_FullMethodName,
+			pb.EnvironmentService_GetVolume_FullMethodName,
+			pb.EnvironmentService_ListVolumes_FullMethodName,
+			pb.EnvironmentService_DeleteVolume_FullMethodName,
+		},
+	}).Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

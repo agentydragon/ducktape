@@ -65,7 +65,7 @@ remain automatic-only broker grants for its own assessments and `WakeEnvironment
 requesters. Dispatcher preserves the Actions service as requester for Action-attributed rows
 and keys service wake budgets by exact SPIFFE ID.
 
-`WakeEnvironment` admits only exact service SVIDs in `wake_executors`. The request names the target,
+`WakeEnvironment` admits only exact service SVIDs with that RPC in `service_caller_methods`. The request names the target,
 the requester whose delivery waits (a live Identity or a service SPIFFE ID) and the wake generation
 the executor reserved budget to advance. The requester's automatic-wake policy applies, never the
 executor's own grants, and the write happens only at that generation. It has no HTTP facade.
@@ -87,14 +87,14 @@ workflow organization, not isolation.
 by per-environment upserts and UID-fenced removals. List, get, and both watches
 use `EnvironmentDescriptor`, with configuration, observed state, caller-specific actions, and
 Kubernetes diagnostics grouped into separate submessages. Reconnection opens a new set;
-intermediate changes may be coalesced. Exact service SVIDs in `service_readers` can read all Environments;
+intermediate changes may be coalesced. Direct service callers with the relevant RPC grant can read all Environments;
 the grant authorizes no writes and is not inherited by delegated callers. Identity callers see their own Environments and those covered by an explicit read grant. Their descriptors
 omit automatic-wake eligibility. They expose resume eligibility,
 wake generation and a token only while an explicit rule authorizes resume. A delegated Action's component reader grant is never inherited by the
 effective Identity.
 An idle stream stays open while its credential remains valid and closes when revalidation fails.
 
-Service SVID role grants and delegation: [SPEC.md](SPEC.md#resume-and-ownership).
+Service RPC grants and delegation: [SPEC.md](SPEC.md#resume-and-ownership).
 
 The implementation is internal to Environments. Consumer tests use the wire interface through
 `environments/testing/servicetest`; production consumers use gRPC. Explicit resume and `WakeEnvironment` are internal at

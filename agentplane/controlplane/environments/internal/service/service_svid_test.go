@@ -22,14 +22,13 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 func TestEnvironmentMethodMapGrantsExactSettingsMutation(t *testing.T) {
 	objects := readerWithEnvironments(t, environmentObject(environmentUID))
 	policy := newPolicy(t)
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
-		Claims: environmentclaims.Disabled(), UseMethodGrants: true,
+		Claims: environmentclaims.Disabled(),
 	})
 	methods, err := (DirectServiceMethods{
 		testMethodCaller: {environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName},
@@ -53,7 +52,7 @@ func TestEnvironmentMethodMapGrantsExactSettingsMutation(t *testing.T) {
 	}
 	actions := environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(server, peertls.ActionsURI))
 	if _, err := actions.SetEnvironmentWakeOnSend(t.Context(), request); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("the legacy built-in Actions grant must not leak into map mode: %v", err)
+		t.Fatalf("the unlisted Action Service must not receive a direct grant: %v", err)
 	}
 }
 
@@ -82,17 +81,16 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, lifecycleManager, objects.options(Options{
-		Claims:         environmentclaims.Disabled(),
-		ServiceReaders: sets.New(readerID), ServiceManagers: sets.New(managerID), DirectCreators: sets.New(creatorID),
+		Claims: environmentclaims.Disabled(),
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := Callers{
-		Readers:        []string{readerID},
-		Managers:       []string{managerID},
-		DirectCreators: []string{creatorID},
-		Operators:      []string{operatorID},
+	methods, err := DirectServiceMethods{
+		readerID:   {environmentpb.EnvironmentService_ListEnvironments_FullMethodName},
+		managerID:  {environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName},
+		creatorID:  {environmentpb.EnvironmentService_CreateEnvironment_FullMethodName},
+		operatorID: {environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName},
 	}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -179,13 +177,14 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 		t.Fatal(err)
 	}
 	service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, lifecycleManager, objects.options(Options{
-		Claims:         environmentclaims.Disabled(),
-		ServiceReaders: sets.New(actionsID),
+		Claims: environmentclaims.Disabled(),
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := Callers{Readers: []string{actionsID}}.Methods(nil)
+	methods, err := DirectServiceMethods{
+		actionsID: {environmentpb.EnvironmentService_ListEnvironments_FullMethodName, environmentpb.EnvironmentService_GetEnvironment_FullMethodName},
+	}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +238,7 @@ func TestEmbeddedSessionsRequiresMethodAndRole(t *testing.T) {
 	}
 	for _, c := range []Sessions{
 		NewSessions(&Service{}, auth.Methods{read: rule, wake: rule}, time.Second),
-		NewSessions(&Service{serviceReaders: sets.New(peertls.SessionsURI), wakeExecutors: sets.New(peertls.SessionsURI)}, auth.Methods{environmentpb.EnvironmentService_ListEnvironments_FullMethodName: rule}, time.Second),
+		NewSessions(&Service{}, auth.Methods{environmentpb.EnvironmentService_ListEnvironments_FullMethodName: rule}, time.Second),
 	} {
 		if _, err := c.GetEnvironment(t.Context(), &environmentpb.GetEnvironmentRequest{}); status.Code(err) != codes.PermissionDenied {
 			t.Errorf("get: %v", err)

@@ -20,17 +20,11 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 // wakeExecutorClient serves EnvironmentService with Sessions as its only wake executor and
 // Notifications as its only wake service caller; App and Sessions may connect.
 func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, objects lifecycleObjects) environmentpb.EnvironmentServiceClient {
-	t.Helper()
-	return wakeExecutorClientWithMethodGrants(t, policy, objects, false)
-}
-
-func wakeExecutorClientWithMethodGrants(t *testing.T, policy *policyservicetesting.Fixture, objects lifecycleObjects, useMethodGrants bool) environmentpb.EnvironmentServiceClient {
 	t.Helper()
 	identities := policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{
@@ -40,19 +34,12 @@ func wakeExecutorClientWithMethodGrants(t *testing.T, policy *policyservicetesti
 	if err != nil {
 		t.Fatal(err)
 	}
-	var methods auth.Methods
 	options := environmentservice.Options{
 		Claims: environmentclaims.Disabled(), Records: objects.rows, MinimumIdleSuspendAfter: time.Minute,
-		UseMethodGrants: useMethodGrants,
 	}
-	if useMethodGrants {
-		methods, err = (environmentservice.DirectServiceMethods{
-			peertls.SessionsURI: {environmentpb.EnvironmentService_WakeEnvironment_FullMethodName},
-		}).Methods(nil)
-	} else {
-		methods, err = (environmentservice.Callers{WakeExecutors: []string{peertls.SessionsURI}}).Methods(nil)
-		options.WakeExecutors = sets.New(peertls.SessionsURI)
-	}
+	methods, err := (environmentservice.DirectServiceMethods{
+		peertls.SessionsURI: {environmentpb.EnvironmentService_WakeEnvironment_FullMethodName},
+	}).Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +55,7 @@ func wakeExecutorClientWithMethodGrants(t *testing.T, policy *policyservicetesti
 func TestWakeMethodGrantDoesNotGrantRequesterEligibility(t *testing.T) {
 	objects := testIdentityObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 4), executionUID)
 	policy, _ := newExecutionIdentity(t, objects)
-	client := wakeExecutorClientWithMethodGrants(t, policy, objects, true)
+	client := wakeExecutorClient(t, policy, objects)
 	request := wakeRequest(4, serviceRequester(peertls.GitHubObserverURI))
 	if _, err := client.WakeEnvironment(directContext(t, peertls.GitHubObserverURI), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("an eligible requester must not acquire the WakeEnvironment RPC: %v", err)

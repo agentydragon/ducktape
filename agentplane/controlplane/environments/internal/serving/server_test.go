@@ -144,8 +144,14 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		EnvironmentWriterTimeout:     &durationpb.Duration{Seconds: 45},
 		MinimumIdleSuspendAfter:      &durationpb.Duration{Seconds: 60},
 		PolicyNamespace:              proto.String(servingTestNamespace),
-		ServiceReaders:               []string{peertls.CentralSamplerURI},
-		ServiceOperators:             []string{peertls.ActionsURI},
+		ServiceCallerMethods: &environmentsconfig.ServiceCallerMethods{Callers: map[string]*environmentsconfig.ServiceCallerMethods_Grant{
+			peertls.CentralSamplerURI: {Methods: []string{
+				environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
+				environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
+				environmentpb.EnvironmentService_WatchEnvironments_FullMethodName,
+			}},
+		}},
+		ServiceOperators: []string{peertls.ActionsURI},
 		ServiceDelegation: &delegationconfig.ServiceDelegation{
 			Actors:  []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
 			Methods: []string{environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName},

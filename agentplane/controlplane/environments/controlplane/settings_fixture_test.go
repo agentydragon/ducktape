@@ -55,7 +55,10 @@ const catalogSettings = `environment_service:
   environment_writer_timeout: 45s
   minimum_idle_suspend_after: 60s
   policy_namespace: agentplane
-  service_readers: [spiffe://agentplane/app]
+  service_caller_methods:
+    callers:
+      spiffe://agentplane/app:
+        methods: [/agentplane.environments.v1.EnvironmentService/ListEnvironments]
   runtime_catalog:
     models:
       models:
