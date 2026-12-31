@@ -3,8 +3,8 @@
 The standalone `mcp-edge` binary is the external MCP endpoint and Connection/OAuth authority. It
 owns its PostgreSQL schema, serves the operator [`ConnectionService`](api/connection_service.proto)
 over gRPC, and, when OAuth is configured, serves `/mcp` and the OAuth protocol routes.
-It calls the Action Service over gRPC with its own service SVID and a method-scoped, Connection-backed
-Identity delegation.
+It calls the Action Service, and the [services it offers as tools](#service-tools), over gRPC with its own
+service SVID and a method-scoped, Connection-backed Identity delegation.
 The Action Service keeps upstream MCP linkage and CIMD, but does not serve external `/mcp`, OAuth,
 or ConnectionService endpoints.
 
@@ -81,6 +81,16 @@ stream write to clear transport backpressure at five seconds; an exceeded bound 
 `DEADLINE_EXCEEDED`. An idle drain sends `reconnect_required`; a drain during a write ends that
 stream without another frame. This bound does not guarantee when a queued frame reaches the peer.
 Tool arguments never name the caller Identity.
+
+## Service tools
+
+`tool_peers` lists the services the edge calls as the agent, with no Action
+([agent RPC authority](../docs/agent_rpc_authority.md)). Each peer names its group, title, target, server SPIFFE ID
+and full service name; cdk8s writes them from
+[`exposed_services.py`](../../cluster/cdk8s/agentplane/exposed_services.py). The edge reads each peer's reflection
+with its own SVID and lists every annotated unary method as `<group>__<Method>`. A call carries the same Connection
+delegation as an Action RPC, resolved again at dispatch, and the receiver checks the Identity. A peer whose reflection
+fails drops out of `tools/list`; the others stay.
 
 ## Deployment contract
 
