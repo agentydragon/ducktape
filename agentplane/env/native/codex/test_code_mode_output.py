@@ -34,11 +34,6 @@ async def test_remote_output_remains_pollable_after_foreground_exit(
     codex: CodexHarness, openai_responses: OpenAIResponses
 ) -> None:
     openai_responses.serve_catalog([model_catalog.bundled("gpt-6-luna", slug=MODEL)])
-    (codex.codex_home / "config.toml").write_text(
-        "[model_providers.agentplane]\nmodel_catalog_url = "
-        + json.dumps(f"{openai_responses.origin}/agentplane/codex/models")
-        + "\n"
-    )
     gate = codex.workspace / "output-gate"
     os.mkfifo(gate)
     # Keep a writer available for cleanup even when the assertion fails before release.
@@ -57,7 +52,10 @@ async def test_remote_output_remains_pollable_after_foreground_exit(
             assert executor.stdout is not None
             executor_url = (await executor.stdout.readline()).decode().strip()
             remote = replace(codex, base_environment={**codex.base_environment, "CODEX_EXEC_SERVER_URL": executor_url})
-            async with asyncio.timeout(30), remote.start(openai_responses) as run:
+            async with (
+                asyncio.timeout(30),
+                remote.start(openai_responses, model_catalog_url=openai_responses.catalog_url) as run,
+            ):
                 turn = await run.start_turn("Observe the remote command and collect its output.")
                 # The foreground exits while a descendant holds stdout open. The test releases
                 # that descendant only after observing the first result, without a scheduling sleep.

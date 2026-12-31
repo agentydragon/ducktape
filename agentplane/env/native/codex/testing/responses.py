@@ -15,6 +15,8 @@ from aiohttp import WSMsgType, web
 from agentplane.env.native.codex.testing.requests import ResponseCreate, ResponsesRequest
 from agentplane.env.native.testing.model_endpoint import EventStream, ModelEndpoint, ModelExchange
 
+CATALOG_PATH = "/agentplane/codex/models"
+
 
 @dataclass(frozen=True)
 class _Catalog:
@@ -38,7 +40,7 @@ class SocketCall:
 class OpenAIResponses(ModelEndpoint[ResponsesRequest]):
     """Scripted OpenAI Responses endpoint; no HTTP request objects escape it.
 
-    Like LLM ingress, it answers `/agentplane/codex/models` with the catalog given to `serve_catalog` (404 until
+    Like LLM ingress, it answers `CATALOG_PATH` with the catalog given to `serve_catalog` (404 until
     then) and stamps that catalog's `ETag` on every Responses reply as `X-Models-Etag`. It also accepts
     OpenAI's Responses WebSocket mode on `GET /v1/responses`: `socket_handshakes` records each handshake's
     headers and `await_next_socket_call` yields each frame, numbered by the socket it arrived on.
@@ -60,8 +62,12 @@ class OpenAIResponses(ModelEndpoint[ResponsesRequest]):
 
     def _add_routes(self, app: web.Application) -> None:
         super()._add_routes(app)
-        app.router.add_get("/agentplane/codex/models", self._catalog_response)
+        app.router.add_get(CATALOG_PATH, self._catalog_response)
         app.router.add_get("/v1/responses", self.serve_socket)
+
+    @property
+    def catalog_url(self) -> str:
+        return f"{self.origin}{CATALOG_PATH}"
 
     def _response_headers(self) -> Mapping[str, str]:
         return {} if self._catalog is None else {"X-Models-Etag": self._catalog.etag}

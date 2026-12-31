@@ -34,6 +34,7 @@ class CodexHarness:
         resume_instructions: str = "",
         dynamic_tools: DynamicToolServer | None = None,
         websockets: bool = False,
+        model_catalog_url: str | None = None,
     ) -> AbstractAsyncContextManager[async_run.CodexRun]:
         endpoint = f"{openai_responses.origin}/v1"
         environment = {
@@ -41,7 +42,11 @@ class CodexHarness:
             **scenarios.environment(endpoint=endpoint, token="test-key", codex_home=str(self.codex_home)),
         }
         command = scenarios.command(
-            self.binary, endpoint=endpoint, max_retries=scenarios.MAX_RETRIES, websockets=websockets
+            self.binary,
+            endpoint=endpoint,
+            max_retries=scenarios.MAX_RETRIES,
+            model_catalog_url=model_catalog_url,
+            websockets=websockets,
         )
         return async_run.CodexRun.start(
             self.logs,

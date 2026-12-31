@@ -387,3 +387,23 @@ py_test(
         "@pypi//pytest_bazel",
     ],
 )
+
+py_test(
+    name = "test_model_catalog",
+    size = "medium",
+    srcs = ["test_model_catalog.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:async_run",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:model_catalog",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "@pypi//pytest_bazel",
+    ],
+)

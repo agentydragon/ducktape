@@ -35,6 +35,7 @@ def config(
     *,
     endpoint: str,
     max_retries: int,
+    model_catalog_url: str | None = None,
     model_context_window: int | None = None,
     multi_agent: bool = False,
     websockets: bool = False,
@@ -78,6 +79,9 @@ def config(
             "unbounded_connection_retries": False,
         },
     }
+    if model_catalog_url is not None:
+        # Without it, Codex uses the catalog bundled in the binary.
+        result["model_providers"]["agentplane"]["model_catalog_url"] = model_catalog_url
     if model_context_window is not None:
         if model_context_window <= 0:
             raise ValueError("model_context_window must be positive")
@@ -104,6 +108,7 @@ def command(
     *,
     endpoint: str,
     max_retries: int,
+    model_catalog_url: str | None = None,
     model_context_window: int | None = None,
     multi_agent: bool = False,
     websockets: bool = False,
@@ -114,6 +119,7 @@ def command(
             config(
                 endpoint=endpoint,
                 max_retries=max_retries,
+                model_catalog_url=model_catalog_url,
                 model_context_window=model_context_window,
                 multi_agent=multi_agent,
                 websockets=websockets,
