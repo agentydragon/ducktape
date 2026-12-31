@@ -6,6 +6,7 @@ package agentplane.env.runtime.control;
 
 import "agentplane/proto/session.proto";
 import "agentplane/proto/environment_runtime_state.proto";
+import "agentplane/proto/routing.proto";
 import "google/protobuf/timestamp.proto";
 
 // Served beside HarnessHost over the Runtime control transport. Process startup, native readiness
@@ -19,13 +20,17 @@ service EnvironmentRuntime {
   // No Gateway watch can change incarnation.
   rpc WatchState(WatchStateRequest) returns (stream WatchStateResponse);
   // Informational live snapshot; never starts a process or wakes an Environment.
-  rpc GetStatus(agentplane.proto.GetStatusRequest) returns (agentplane.proto.GetStatusResponse);
+  rpc GetStatus(agentplane.proto.GetStatusRequest) returns (agentplane.proto.GetStatusResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
   // Environment teardown: durably refuse new Sessions and execution, let setup finish, stop harnesses,
   // and seal every journal at its final cursor. Unary: it returns once teardown is requested, without waiting
   // for it, with the current `QuiesceStage` (at least `DRAINING`); WatchState facts carry the same stage.
   // Idempotent: a repeat reports the current stage and restarts a failed attempt, so teardown repeats it
   // until `QUIESCED`.
-  rpc Quiesce(agentplane.proto.QuiesceRequest) returns (agentplane.proto.QuiesceResponse);
+  rpc Quiesce(agentplane.proto.QuiesceRequest) returns (agentplane.proto.QuiesceResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
 }
 
 // Served only by the Runtime Gateway. The controller names the exact draining

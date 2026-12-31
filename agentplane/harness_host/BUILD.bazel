@@ -12,6 +12,7 @@ proto_library(
     deps = [
         "//agentplane/proto:event_log_proto",
         "//agentplane/proto:identity_proto",
+        "//agentplane/proto:routing_proto",
         "//agentplane/proto:session_proto",
     ],
 )
@@ -39,6 +40,7 @@ go_proto_library(
     deps = [
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:identity_go_proto",
+        "//agentplane/proto:routing_go_proto",
         "//agentplane/proto:session_go_proto",
     ],
 )
@@ -51,6 +53,7 @@ ts_proto_library(
     deps = [
         "//agentplane/proto:event_log_pb",
         "//agentplane/proto:identity_pb",
+        "//agentplane/proto:routing_pb",
         "//agentplane/proto:session_pb",
     ],
 )

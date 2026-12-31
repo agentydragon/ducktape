@@ -65,8 +65,22 @@ func testRuntimeHealthAndFencing(t *testing.T, mode environmentruntimetransport.
 	}
 	statusClient := environmentruntimepb.NewEnvironmentRuntimeClient(conn)
 	hostClient := harnesshostpb.NewHarnessHostClient(conn)
-	if _, err := statusClient.GetStatus(callContext("pod-uid-1", first.GetEnvironmentRuntimeBootId()), &sessionpb.GetStatusRequest{}); err != nil {
+	current := callContext("pod-uid-1", first.GetEnvironmentRuntimeBootId())
+	if _, err := statusClient.GetStatus(current, &sessionpb.GetStatusRequest{}); err != nil {
 		t.Fatalf("current GetStatus = %v", err)
+	}
+	if _, err := statusClient.GetStatus(current, &sessionpb.GetStatusRequest{EnvironmentUid: "environment-uid"}); err != nil {
+		t.Fatalf("GetStatus routed to this Environment = %v", err)
+	}
+	if _, err := statusClient.GetStatus(current, &sessionpb.GetStatusRequest{EnvironmentUid: "other-environment"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("GetStatus routed to another Environment = %v, want PermissionDenied", err)
+	}
+	routedWatch, err := hostClient.WatchSessions(current, &harnesshostpb.WatchSessionsRequest{EnvironmentUid: "other-environment"})
+	if err == nil {
+		_, err = routedWatch.Recv()
+	}
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("WatchSessions routed to another Environment = %v, want PermissionDenied", err)
 	}
 	for _, stale := range []context.Context{callContext("old-pod", first.GetEnvironmentRuntimeBootId()), callContext("pod-uid-1", "old-boot")} {
 		if _, err := statusClient.GetStatus(stale, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Unavailable {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/environmentroute"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -107,7 +108,7 @@ func (s *Server) Listen(executor executorpb.ExecutorServer) (net.Listener, *grpc
 	server := grpc.NewServer(
 		grpc.Creds(transportCredentials),
 		grpctracing.ServerOption(),
-		grpc.UnaryInterceptor(func(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		grpc.ChainUnaryInterceptor(func(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 			if strings.HasPrefix(info.FullMethod, "/grpc.health.v1.Health/") {
 				return handler(ctx, request)
 			}
@@ -118,7 +119,8 @@ func (s *Server) Listen(executor executorpb.ExecutorServer) (net.Listener, *grpc
 				return s.config.Interceptor(ctx, request, info, handler)
 			}
 			return handler(ctx, request)
-		}),
+		}, environmentroute.UnaryServerInterceptor(s.config.EnvironmentUID)),
+		grpc.ChainStreamInterceptor(environmentroute.StreamServerInterceptor(s.config.EnvironmentUID)),
 	)
 	healthServer := health.NewServer()
 	healthServer.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)

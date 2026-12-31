@@ -17,6 +17,7 @@ import (
 	statspb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
 	migrationspb "github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/environmentroute"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -171,7 +172,12 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		settings.RPCTimeout(), settings.CodeModeMaxYieldTime(), settings.Buffers().JournalQueueEvents)
 	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(manager, store, actionClient, settings.GetJournalCodeModeFrames(), settings.Tools()))
 	// The health-only listener stays untraced: probes would each start a root span.
-	serverOptions := []grpc.ServerOption{grpc.MaxRecvMsgSize(64 * 1024 * 1024), grpc.MaxSendMsgSize(64 * 1024 * 1024), grpctracing.ServerOption()}
+	// The sampler serves no Environment, so it refuses HarnessHost calls routed to one.
+	serverOptions := []grpc.ServerOption{
+		grpc.MaxRecvMsgSize(64 * 1024 * 1024), grpc.MaxSendMsgSize(64 * 1024 * 1024), grpctracing.ServerOption(),
+		grpc.ChainUnaryInterceptor(environmentroute.UnaryServerInterceptor("")),
+		grpc.ChainStreamInterceptor(environmentroute.StreamServerInterceptor("")),
+	}
 	watchStop := make(chan struct{})
 	register := func(server *grpc.Server) {
 		sampler := samplerrpc.Sampler{Store: store, Runtime: runtime, Settings: settings, Wakeups: hub}

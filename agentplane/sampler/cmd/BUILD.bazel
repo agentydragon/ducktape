@@ -19,6 +19,7 @@ go_library(
     visibility = ["//visibility:private"],
     deps = [
         "//agentplane/canonicaluuid",
+        "//agentplane/grpc/environmentroute",
         "//agentplane/grpc/graceful",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/history_service/api:session_ingress_go_proto",

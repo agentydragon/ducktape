@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package agentplane.proto;
+
+import "google/protobuf/descriptor.proto";
+
+// Names the request field that holds the UID of the Environment a call is for. Proxies route by it
+// and the Runtime checks that it names its own Environment. Routed methods take one request message.
+message EnvironmentRoute {
+  // Dot-separated path from the request message to a singular string field, e.g. "guard.environment_uid".
+  string field = 1;
+}
+
+extend google.protobuf.MethodOptions {
+  EnvironmentRoute environment_route = 51006;
+}

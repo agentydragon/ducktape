@@ -3,6 +3,7 @@ syntax = "proto3";
 package agentplane.executor;
 
 import "agentplane/proto/identity.proto";
+import "agentplane/proto/routing.proto";
 
 // The Gateway authorizes and resolves this scope; the execution owner checks its current incarnation.
 message ExecutionScope {
@@ -76,6 +77,7 @@ message OpenSessionRequest {
   ExecutionScope scope = 1;
   string request_id = 2;
   optional string resume_session_id = 3;
+  string environment_uid = 30;
 }
 message OpenSessionResponse {
   // The first response has an outcome and session identity. Later responses carry
@@ -106,6 +108,7 @@ message StartProcessRequest {
   bool tty = 9;
   bool pipe_stdin = 10;
   optional string arg0 = 11;
+  string environment_uid = 30;
 }
 message StartProcessResponse {
   ExecutionStatus status = 1;
@@ -121,6 +124,7 @@ message ReadProcessRequest {
   optional uint64 after_seq = 5;
   uint32 max_bytes = 6;
   uint32 wait_ms = 7;
+  string environment_uid = 30;
 }
 message ExecutionOutputChunk {
   uint64 seq = 1;
@@ -146,6 +150,7 @@ message WriteProcessRequest {
   string process_id = 4;
   bytes data = 5;
   string write_id = 6;
+  string environment_uid = 30;
 }
 message WriteProcessResponse {
   ExecutionStatus status = 1;
@@ -158,6 +163,7 @@ message SignalProcessRequest {
   string request_id = 3;
   string process_id = 4;
   string signal = 5;
+  string environment_uid = 30;
 }
 message SignalProcessResponse {
   ExecutionStatus status = 1;
@@ -168,6 +174,7 @@ message TerminateProcessRequest {
   string execution_session_id = 2;
   string request_id = 3;
   string process_id = 4;
+  string environment_uid = 30;
 }
 message TerminateProcessResponse {
   ExecutionStatus status = 1;
@@ -180,6 +187,7 @@ message GetFileMetadataRequest {
   string request_id = 3;
   // Absolute file URI.
   string path = 4;
+  string environment_uid = 30;
 }
 message GetFileMetadataResponse {
   ExecutionStatus status = 1;
@@ -196,6 +204,7 @@ message OpenFileRequest {
   string handle_id = 4;
   // Absolute file URI.
   string path = 5;
+  string environment_uid = 30;
 }
 message OpenFileResponse {
   ExecutionStatus status = 1;
@@ -209,6 +218,7 @@ message ReadFileRequest {
   string handle_id = 4;
   uint64 offset = 5;
   uint32 length = 6;
+  string environment_uid = 30;
 }
 message ReadFileResponse {
   ExecutionStatus status = 1;
@@ -221,6 +231,7 @@ message CloseFileRequest {
   string execution_session_id = 2;
   string request_id = 3;
   string handle_id = 4;
+  string environment_uid = 30;
 }
 message CloseFileResponse {
   ExecutionStatus status = 1;
@@ -238,14 +249,34 @@ message ExecutionNativeFrame {
 // Runtimes in running Environments serve this name; renaming it would break them.
 // buf:lint:ignore SERVICE_SUFFIX
 service Executor {
-  rpc OpenSession(OpenSessionRequest) returns (stream OpenSessionResponse);
-  rpc StartProcess(StartProcessRequest) returns (StartProcessResponse);
-  rpc ReadProcess(ReadProcessRequest) returns (ReadProcessResponse);
-  rpc WriteProcess(WriteProcessRequest) returns (WriteProcessResponse);
-  rpc SignalProcess(SignalProcessRequest) returns (SignalProcessResponse);
-  rpc TerminateProcess(TerminateProcessRequest) returns (TerminateProcessResponse);
-  rpc GetFileMetadata(GetFileMetadataRequest) returns (GetFileMetadataResponse);
-  rpc OpenFile(OpenFileRequest) returns (OpenFileResponse);
-  rpc ReadFile(ReadFileRequest) returns (ReadFileResponse);
-  rpc CloseFile(CloseFileRequest) returns (CloseFileResponse);
+  rpc OpenSession(OpenSessionRequest) returns (stream OpenSessionResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
+  rpc StartProcess(StartProcessRequest) returns (StartProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
+  rpc ReadProcess(ReadProcessRequest) returns (ReadProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
+  rpc WriteProcess(WriteProcessRequest) returns (WriteProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
+  rpc SignalProcess(SignalProcessRequest) returns (SignalProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
+  rpc TerminateProcess(TerminateProcessRequest) returns (TerminateProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
+  rpc GetFileMetadata(GetFileMetadataRequest) returns (GetFileMetadataResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
+  rpc OpenFile(OpenFileRequest) returns (OpenFileResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
+  rpc ReadFile(ReadFileRequest) returns (ReadFileResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
+  rpc CloseFile(CloseFileRequest) returns (CloseFileResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
 }

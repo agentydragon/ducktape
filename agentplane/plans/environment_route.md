@@ -18,11 +18,13 @@ Next, agents call the Executor in their own Environment by that same field:
 | EnvironmentRuntime `GetStatus`, `Quiesce` | same header                           | [`runtimeproxy/proxy.go`](../controlplane/environments/runtimeproxy/proxy.go)                                                                                                     |
 | Executor                                  | `ExecutionScope.destination`          | [`forwarding/executor.go`](../controlplane/environments/runtimeproxy/forwarding/executor.go), [`runtimeproxy/executor.go`](../controlplane/environments/runtimeproxy/executor.go) |
 
-Eight of ten HarnessHost requests already carry the UID, and the Runtime checks it
-([`session_admission.go`](../env/runtime/internal/coordinator/session_admission.go)):
-`guard.environment_uid` on `CreateSession`, `FenceSession`, `SubmitInput`, `ChangeModel`,
-`ChangeReasoningEffort` and `InterruptTurn`; `destination_environment_uid` on `InspectHandoff`;
-`handoff.destination_environment_uid` on `RestoreHandoff`. The header duplicates it.
+Every routed method already names its field with the option below. The Runtime and the Central
+Sampler refuse a set field that names another Environment
+([`environmentroute`](../grpc/environmentroute/environmentroute.go)); proxies don't read it yet.
+HarnessHost requests carry `guard.environment_uid` on `CreateSession`, `FenceSession`, `SubmitInput`,
+`ChangeModel`, `ChangeReasoningEffort` and `InterruptTurn`; `destination_environment_uid` on
+`InspectHandoff`; `handoff.destination_environment_uid` on `RestoreHandoff`; and `environment_uid` on
+`ListSessions` and `WatchSessions`, which callers don't set yet.
 
 ## Contract
 
@@ -42,9 +44,9 @@ Eight of ten HarnessHost requests already carry the UID, and the Runtime checks 
   `WatchSessionsRequest`, `GetStatusRequest`, `QuiesceRequest` and each Executor request (`= 30`).
   `ExecutionScope.destination` becomes reserved.
 - Every routed method takes a single request message. Proxies decode it, so they read the field
-  through the method descriptor. One helper in
-  [`forwarding`](../controlplane/environments/runtimeproxy/forwarding/) serves the
-  [Runtime Gateway](../runtime_gateway/SPEC.md) and Environments.
+  through the method descriptor. One helper, [`environmentroute`](../grpc/environmentroute/), reads
+  it for the Runtime, the Central Sampler, the [Runtime Gateway](../runtime_gateway/SPEC.md) and
+  Environments.
 - **Runtime:** a set field must name its own Environment. **Central Sampler:** the field must be
   empty. The Dispatcher still picks the Runtime Gateway or the Central Sampler from the Session's
   placement record.
@@ -60,8 +62,6 @@ Eight of ten HarnessHost requests already carry the UID, and the Runtime checks 
 
 Expand, migrate, contract. One PR per step.
 
-1. **Protos and Runtime.** Add the option, fields and annotations, and the Runtime and Central
-   Sampler checks. Both still accept an empty field.
 2. **Proxies.** Route by the field when set. Otherwise fall back to the header or
    `scope.destination`. Refuse a field that disagrees with either.
 3. **Callers.** The Dispatcher ([`runtime_client.go`](../controlplane/session_dispatcher/dispatcher/runtime_client.go))
