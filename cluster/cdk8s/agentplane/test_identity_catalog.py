@@ -77,6 +77,22 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
         }
 
 
+def test_retained_environment_launch_grant_is_bound_to_claude_ai(staging_manifests: list[dict[str, Any]]) -> None:
+    name = "claude-ai-retained-environment-launch"
+    holders = [
+        doc["spec"]["forProvider"]["subject"]
+        for doc in _of(staging_manifests, "PolicyBinding")
+        if {"name": name} in doc["spec"]["forProvider"]["policySetRefs"]
+    ]
+    assert holders == [{"identity": {"name": "claude-ai"}}]
+    policy = one(doc for doc in _of(staging_manifests, "PolicySet") if doc["metadata"]["name"] == name)
+    grant = one(policy["spec"]["forProvider"]["grants"])["environment"]
+    assert grant["environments"] == [{"boundIdentity": {"self": True}}]
+    assert {"OPERATION_CREATE", "OPERATION_READ", "OPERATION_RESUME", "OPERATION_SUSPEND", "OPERATION_DELETE"} <= set(
+        grant["operations"]
+    )
+
+
 def test_every_standing_registration_names_a_rendered_identity(staging_manifests: list[dict[str, Any]]) -> None:
     """Every standing registration staging declares acts as an Identity the policy namespace renders."""
     policy_namespace = mounted_settings.actions(staging_manifests)["policy_namespace"]

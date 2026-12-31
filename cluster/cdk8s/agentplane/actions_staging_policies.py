@@ -889,6 +889,20 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         kubernetes_account="claude-ai",
     )
 
+    claude_retained_launch = "claude-ai-retained-environment-launch"
+    _policy_set(
+        scope,
+        claude_retained_launch,
+        description="Lets claude-ai launch Environments from its retained Volume pair and operate its own Environments.",
+        rules=[Rule.retained_environment_launch_as_self()],
+    )
+    PolicyBinding(
+        scope,
+        f"policybinding-{claude_retained_launch}",
+        metadata=ApiObjectMetadata(name=claude_retained_launch, namespace=_NAMESPACE),
+        spec=git_owned_policy_binding_spec(subject=CLAUDE_AI.identity_subject(), policy_sets=[claude_retained_launch]),
+    )
+
     # haku-ui, Haku's operator UI, shares the Home Assistant and Grocy SF read sets with haku-anki.
     # Its legacy direct Action route is removed; its sidecar presents its standing SVID to the proxy.
     # haku-anki runs as this account too, for AnkiWeb sync: the one external host it needs (`sync.ankiweb.net`

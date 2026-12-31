@@ -117,6 +117,27 @@ class Rule:
             )
         )
 
+    @staticmethod
+    def retained_environment_launch_as_self() -> PolicySetSpecForProviderGrants:
+        """Launch and operate Environments bound to the caller's Identity."""
+        operation = PolicySetSpecForProviderGrantsEnvironmentOperations
+        return PolicySetSpecForProviderGrants(
+            environment=PolicySetSpecForProviderGrantsEnvironment(
+                operations=[
+                    operation.OPERATION_UNDERSCORE_CREATE,
+                    operation.OPERATION_UNDERSCORE_READ,
+                    operation.OPERATION_UNDERSCORE_RESUME,
+                    operation.OPERATION_UNDERSCORE_SUSPEND,
+                    operation.OPERATION_UNDERSCORE_DELETE,
+                ],
+                environments=[
+                    PolicySetSpecForProviderGrantsEnvironmentEnvironments(
+                        bound_identity=PolicySetSpecForProviderGrantsEnvironmentEnvironmentsBoundIdentity(self=True)
+                    )
+                ],
+            )
+        )
+
 
 def _typed_actions(actions: Mapping[str, Sequence[str]]) -> dict[str, PolicySetSpecForProviderGrantsAutoApproveActions]:
     return {group: PolicySetSpecForProviderGrantsAutoApproveActions(names=names) for group, names in actions.items()}
