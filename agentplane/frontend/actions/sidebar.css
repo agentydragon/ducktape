@@ -65,7 +65,6 @@
 .agentplane-actions-sidebar-content {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   max-height: calc(min(42dvh, 28rem) - 38px);
   overflow-y: auto;
   overscroll-behavior: contain;

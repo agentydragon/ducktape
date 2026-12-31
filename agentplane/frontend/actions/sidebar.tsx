@@ -14,6 +14,7 @@ import { Placeholder, SkeletonText, SuspensePlaceholder } from "../ui/placeholde
 import "./sidebar.css";
 
 const MANUAL_CLOSE_KEY = "agentplane-actions-sidebar-manually-closed";
+const COMPACT_CARD_GAP = 6;
 
 function readManuallyClosedRequests(): Set<string> {
   try {
@@ -60,8 +61,7 @@ export function PendingActionList(props: PendingActionListProps): JSX.Element {
           waitingFor={ACTION_RENDERERS}
           shape="items"
           count={props.pending.length}
-          // The cards' container sets them 6px apart (sidebar.css); this column holds them in its place.
-          gap={6}
+          gap={COMPACT_CARD_GAP}
           item={(width) => (
             <div className="agentplane-actions-sidebar-request">
               <div className="agentplane-actions-sidebar-request-heading">
@@ -379,12 +379,14 @@ export function ActionsSidebarSection({ onNavigate }: { onNavigate?: () => void 
               />
             ) : (
               <LastSeen status={actions.stream}>
-                {pending.length === 0 && (
-                  <Text size="xs" c="dimmed">
-                    No pending actions.
-                  </Text>
-                )}
-                <PendingActionList pending={pending} onNavigate={onNavigate} />
+                <Stack gap={COMPACT_CARD_GAP}>
+                  {pending.length === 0 && (
+                    <Text size="xs" c="dimmed">
+                      No pending actions.
+                    </Text>
+                  )}
+                  <PendingActionList pending={pending} onNavigate={onNavigate} />
+                </Stack>
               </LastSeen>
             ))}
         </div>
