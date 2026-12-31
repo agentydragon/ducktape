@@ -431,9 +431,9 @@ def test_service_action_groups_scope_endpoints_and_egress(
     threads.Threads(threads_chart, "threads", env, callers=[])
     # A receiver lets the Action Service run its Actions as their caller only while their group is on.
     assert ("service_delegation" in settings) == (group_key == ExposedServiceKey.ACTIONS)
-    assert ("service_delegation" in mounted_settings.threads(threads_chart.to_json())) == (
-        group_key == ExposedServiceKey.THREADS
-    )
+    threads_settings = mounted_settings.threads(threads_chart.to_json())
+    assert threads_settings["policy_namespace"] == env.namespace
+    assert ("service_delegation" in threads_settings) == (group_key == ExposedServiceKey.THREADS)
     policy_chart = Chart(scratch_app, "policy-test", disable_resource_name_hashes=True)
     policy_controller.PolicyController(
         policy_chart,

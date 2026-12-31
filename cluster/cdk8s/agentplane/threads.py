@@ -68,6 +68,7 @@ class Threads(Construct):
             ),
             rpc=tls.spiffe_listener(endpoint.pod_port),
             namespaces=[namespace],
+            policy_namespace=namespace,
             connections=12,
             request_timeout=Duration(seconds=15),
             watch_lease=Duration(seconds=300),
