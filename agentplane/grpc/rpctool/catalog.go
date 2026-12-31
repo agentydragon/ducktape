@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
-	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
@@ -112,9 +111,6 @@ func (p *peer) install(files *descriptorpb.FileDescriptorSet) error {
 	svc, err := discovery.Resolve(files, p.Service)
 	if err != nil {
 		return err
-	}
-	if group := proto.GetExtension(svc.Options(), actionpb.E_ActionGroup).(string); group != p.Group {
-		return fmt.Errorf("reflected group %q, configured %q", group, p.Group)
 	}
 	methods, err := Methods(svc)
 	if err != nil {
