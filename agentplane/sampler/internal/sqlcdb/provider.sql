@@ -9,12 +9,12 @@ SELECT a.intent_id, a.step_id, COALESCE(a.predecessor_id::text, '')::text AS pre
     COALESCE(COALESCE(a.failure_class, '') = 'transient' AND a.retry_not_before <= clock_timestamp() AND a.attempt_no < step.budget,
         FALSE)::bool AS ready,
     GREATEST(COALESCE(EXTRACT(EPOCH FROM (a.retry_not_before - clock_timestamp())), 0), 0)::double precision AS retry_in_seconds,
-    i.request_json AS request, COALESCE(a.recipe_id::text, '')::text AS recipe_id, i.result_json, i.result_proto
+    COALESCE(a.recipe_id::text, '')::text AS recipe_id, i.result_proto
 FROM sampler_provider_attempt a
 JOIN sampler_intent i ON i.id = a.intent_id
 JOIN sampler_model_step step ON step.step_id = a.step_id
-WHERE i.id = sqlc.arg(intent_id) AND step.conversation_id = sqlc.arg(conversation_id) AND i.result_json IS NULL
-    AND i.result_proto IS NULL AND step.kind = sqlc.arg(kind);
+WHERE i.id = sqlc.arg(intent_id) AND step.conversation_id = sqlc.arg(conversation_id) AND i.result_proto IS NULL
+    AND step.kind = sqlc.arg(kind);
 
 -- name: ProviderRecoveryFrontier :one
 SELECT a.intent_id, a.step_id, COALESCE(a.predecessor_id::text, '')::text AS predecessor_id,
@@ -25,7 +25,7 @@ SELECT a.intent_id, a.step_id, COALESCE(a.predecessor_id::text, '')::text AS pre
     COALESCE(COALESCE(a.failure_class, '') = 'transient' AND a.retry_not_before <= clock_timestamp() AND a.attempt_no < step.budget,
         FALSE)::bool AS ready,
     GREATEST(COALESCE(EXTRACT(EPOCH FROM (a.retry_not_before - clock_timestamp())), 0), 0)::double precision AS retry_in_seconds,
-    i.request_json AS request, COALESCE(a.recipe_id::text, '')::text AS recipe_id, i.result_json, i.result_proto
+    COALESCE(a.recipe_id::text, '')::text AS recipe_id, i.result_proto
 FROM sampler_provider_attempt a
 JOIN sampler_intent i ON i.id = a.intent_id
 JOIN sampler_model_step step ON step.step_id = a.step_id
@@ -34,8 +34,7 @@ WHERE step.conversation_id = sqlc.arg(conversation_id) AND step.command_id = sql
     AND (a.failure_class IS NOT NULL OR a.retry_suppression = 'host_loss')
     AND NOT EXISTS (SELECT 1 FROM sampler_provider_attempt n WHERE n.predecessor_id = a.intent_id)
     AND NOT EXISTS (SELECT 1 FROM sampler_interrupt pi
-        WHERE pi.conversation_id = sqlc.arg(conversation_id) AND pi.generation = sqlc.arg(generation) AND pi.result_json IS NULL
-            AND pi.result_proto IS NULL)
+        WHERE pi.conversation_id = sqlc.arg(conversation_id) AND pi.generation = sqlc.arg(generation) AND pi.result_proto IS NULL)
     AND EXISTS (SELECT 1 FROM sampler_command cmd
         WHERE cmd.session_id = sqlc.arg(session_id) AND cmd.id = sqlc.arg(command_id)::text AND cmd.outcome = sqlc.arg(accepted_outcome))
 ORDER BY i.id LIMIT 1;
@@ -50,7 +49,7 @@ SELECT a.intent_id, a.step_id, COALESCE(a.predecessor_id::text, '')::text AS pre
     COALESCE(COALESCE(a.failure_class, '') = 'transient' AND a.retry_not_before <= clock_timestamp() AND a.attempt_no < step.budget,
         FALSE)::bool AS ready,
     GREATEST(COALESCE(EXTRACT(EPOCH FROM (a.retry_not_before - clock_timestamp())), 0), 0)::double precision AS retry_in_seconds,
-    i.request_json AS request, COALESCE(a.recipe_id::text, '')::text AS recipe_id, i.result_json, i.result_proto
+    COALESCE(a.recipe_id::text, '')::text AS recipe_id, i.result_proto
 FROM sampler_provider_attempt a
 JOIN sampler_intent i ON i.id = a.intent_id
 JOIN sampler_model_step step ON step.step_id = a.step_id
@@ -83,11 +82,13 @@ SELECT sampler_begin_provider_attempt(
 );
 
 -- name: ProviderRecipe :one
-SELECT * FROM sampler_request_recipe WHERE step_id = sqlc.arg(step_id) AND recipe_id = sqlc.arg(recipe_id);
+SELECT request_proto, context_id, profile_id, source_context_id, projection_key, prefix_ids, suffix_ids, api, connection,
+    provider_model, url, retry_context_id, retry_pending_effort
+FROM sampler_request_recipe WHERE step_id = sqlc.arg(step_id) AND recipe_id = sqlc.arg(recipe_id);
 
 -- name: LockProviderAttemptLease :one
 SELECT a.lease_until FROM sampler_provider_attempt a JOIN sampler_intent i ON i.id = a.intent_id
-WHERE i.id = sqlc.arg(intent_id) AND i.result_json IS NULL AND i.result_proto IS NULL FOR UPDATE OF i;
+WHERE i.id = sqlc.arg(intent_id) AND i.result_proto IS NULL FOR UPDATE OF i;
 
 -- The lease is compared after its lock is held.
 -- name: LeaseLive :one
@@ -95,8 +96,8 @@ SELECT (sqlc.arg(lease_until)::timestamptz > clock_timestamp())::bool;
 
 -- name: SettleProviderIntent :execrows
 WITH settled AS (
-    UPDATE sampler_intent SET result_json = NULL, result_proto = sqlc.arg(result)::bytea
-    WHERE id = sqlc.arg(intent_id) AND (sqlc.arg(overwrite)::boolean OR (result_json IS NULL AND result_proto IS NULL)) RETURNING id
+    UPDATE sampler_intent SET result_proto = sqlc.arg(result)::bytea
+    WHERE id = sqlc.arg(intent_id) AND (sqlc.arg(overwrite)::boolean OR result_proto IS NULL) RETURNING id
 )
 UPDATE sampler_provider_attempt a
 SET result_status = sqlc.narg(result_status), has_result_status = sqlc.arg(has_result_status)::bool,
@@ -122,11 +123,11 @@ SELECT
 SELECT step_id, attempt_no FROM sampler_provider_attempt WHERE intent_id = sqlc.arg(intent_id);
 
 -- name: LockAbandonableProviderAttempt :one
-SELECT a.step_id, a.attempt_no, step.budget, step.command_id, step.kind, i.request_json AS request, COALESCE(a.recipe_id::text, '')::text AS recipe_id
+SELECT a.step_id, a.attempt_no, step.budget, step.command_id, step.kind, COALESCE(a.recipe_id::text, '')::text AS recipe_id
 FROM sampler_provider_attempt a
 JOIN sampler_intent i ON i.id = a.intent_id
 JOIN sampler_model_step step ON step.step_id = a.step_id
-WHERE i.id = sqlc.arg(intent_id) AND i.result_json IS NULL AND i.result_proto IS NULL FOR UPDATE OF i;
+WHERE i.id = sqlc.arg(intent_id) AND i.result_proto IS NULL FOR UPDATE OF i;
 
 -- Pin one deadline for all transient failures of a step across replica changes.
 -- name: CapacityRetryDeadline :one
@@ -147,7 +148,7 @@ WHERE intent_id = sqlc.arg(intent_id);
 UPDATE sampler_provider_attempt SET retry_not_before = NULL WHERE intent_id = sqlc.arg(intent_id);
 
 -- name: ProviderFinishState :one
-SELECT step.kind, i.generation, (i.result_json IS NULL AND i.result_proto IS NULL)::bool AS unresolved, COALESCE(a.result_status, '')::text AS result_status,
+SELECT step.kind, i.generation, (i.result_proto IS NULL)::bool AS unresolved, COALESCE(a.result_status, '')::text AS result_status,
     COALESCE(a.has_result_status, FALSE)::bool AS has_result_status
 FROM sampler_provider_attempt a
 JOIN sampler_intent i ON i.id = a.intent_id
@@ -177,12 +178,12 @@ SELECT EXISTS (
     WHERE c.id = sqlc.arg(conversation_id) AND c.owner = sqlc.arg(holder)::uuid AND c.generation = sqlc.arg(generation)
         AND c.lease_until > clock_timestamp()
         AND c.pending_intent_id = i.id AND c.pending_intent_kind = i.effect_kind
-        AND i.id = sqlc.arg(intent_id) AND i.result_json IS NULL AND i.result_proto IS NULL AND a.lease_until > clock_timestamp()
+        AND i.id = sqlc.arg(intent_id) AND i.result_proto IS NULL AND a.lease_until > clock_timestamp()
 );
 
 -- Authorization is rooted in Session ownership; content hashes are never public read handles.
 -- name: OwnedProviderRequest :one
-SELECT step.kind, i.request_json AS request, r.step_id, r.recipe_id
+SELECT step.kind, r.step_id, r.recipe_id
 FROM sampler_provider_attempt a
 JOIN sampler_intent i ON i.id = a.intent_id
 JOIN sampler_request_recipe r ON (r.step_id, r.recipe_id) = (a.step_id, a.recipe_id)
@@ -225,7 +226,7 @@ WITH live AS MATERIALIZED (
         ) ELSE a.lease_until END AS deadline
     FROM sampler_provider_attempt a JOIN sampler_intent i ON i.id = a.intent_id
     WHERE i.id = sqlc.arg(intent_id) AND i.conversation_id = sqlc.arg(conversation_id) AND i.generation = sqlc.arg(generation)
-        AND i.result_json IS NULL AND i.result_proto IS NULL AND i.effect_kind = sqlc.arg(effect_kind)::text
+        AND i.result_proto IS NULL AND i.effect_kind = sqlc.arg(effect_kind)::text
         AND a.lease_until > clock_timestamp()
 ), renewed AS (
     UPDATE sampler_provider_attempt a SET lease_until = live.deadline

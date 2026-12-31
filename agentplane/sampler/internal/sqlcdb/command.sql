@@ -23,7 +23,7 @@ SELECT payload FROM sampler_command WHERE session_id = sqlc.arg(session_id) AND 
 SELECT EXISTS (
     SELECT 1 FROM sampler_interrupt
     WHERE conversation_id = sqlc.arg(conversation_id) AND generation = sqlc.arg(generation) AND target_turn = sqlc.arg(turn_id)::text
-        AND result_json IS NULL AND result_proto IS NULL
+        AND result_proto IS NULL
 );
 
 -- name: InsertTurnInterrupt :exec
@@ -32,8 +32,7 @@ VALUES (sqlc.arg(interrupt_id), sqlc.arg(conversation_id), sqlc.arg(generation),
 
 -- name: SettleTurnInterrupts :exec
 UPDATE sampler_interrupt SET result_proto = sqlc.arg(result)::bytea
-WHERE conversation_id = sqlc.arg(conversation_id) AND target_turn = sqlc.arg(turn_id)::text AND result_json IS NULL
-    AND result_proto IS NULL;
+WHERE conversation_id = sqlc.arg(conversation_id) AND target_turn = sqlc.arg(turn_id)::text AND result_proto IS NULL;
 
 -- name: CountSuccessfulRecoveryTurn :exec
 UPDATE sampler_native_recovery_totals SET successful_turns = successful_turns + 1;
@@ -55,14 +54,13 @@ LEFT JOIN LATERAL (
         AND NOT EXISTS (
             SELECT 1 FROM sampler_interrupt pending_interrupt
             WHERE pending_interrupt.conversation_id = c.id AND pending_interrupt.generation = c.generation
-                AND pending_interrupt.target_turn = s.active_turn AND pending_interrupt.result_json IS NULL
-                AND pending_interrupt.result_proto IS NULL
+                AND pending_interrupt.target_turn = s.active_turn AND pending_interrupt.result_proto IS NULL
         )
 ) head ON TRUE
 WHERE c.id = sqlc.arg(conversation_id);
 
 -- name: FirstUnresolvedIntent :one
-SELECT id, effect_kind FROM sampler_intent WHERE conversation_id = sqlc.arg(conversation_id) AND result_json IS NULL AND result_proto IS NULL ORDER BY id LIMIT 1;
+SELECT id, effect_kind FROM sampler_intent WHERE conversation_id = sqlc.arg(conversation_id) AND result_proto IS NULL ORDER BY id LIMIT 1;
 
 -- name: FirstLiveCell :one
 SELECT id FROM sampler_cell WHERE conversation_id = sqlc.arg(conversation_id) AND status = 'live' ORDER BY id LIMIT 1;

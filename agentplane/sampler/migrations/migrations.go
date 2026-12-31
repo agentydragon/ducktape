@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
@@ -24,24 +25,40 @@ var Background = background.Set{
 //go:embed *.sql
 var migrationFiles embed.FS
 
-var schema = migrate.Schema{
-	GoMigrations: []*goose.Migration{
-		// The executor UID passes rewrote Session configurations and their History pins.
-		goose.NewGoMigration(86, &goose.GoFunc{RunTx: Background.Retire(
-			[]string{"sampler_session", "sampler_journal_protection"},
-			"session_executor_uids", "session_executor_uids_historical",
-		)}, nil),
-		goose.NewGoMigration(90, &goose.GoFunc{RunTx: convertConversationState}, nil),
-		goose.NewGoMigration(95, &goose.GoFunc{RunTx: Background.Enqueue("recipe_protos")}, nil),
-		goose.NewGoMigration(96, &goose.GoFunc{RunTx: Background.Enqueue("intent_protos")}, nil),
-		goose.NewGoMigration(97, &goose.GoFunc{RunTx: Background.Enqueue("interrupt_protos")}, nil),
-		goose.NewGoMigration(98, &goose.GoFunc{RunTx: Background.Enqueue("session_identity_uids")}, nil),
-	},
-	Files: migrationFiles, Table: "central_sampler_goose_version", LockID: 7241821,
+// Standalone --migrate-only and fixtures run without serving settings.
+var schema = withOptions(background.Options{
+	Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30,
+})
+
+// withOptions is the schema whose RequireFinished steps finish a backfill under options.
+func withOptions(options background.Options) migrate.Schema {
+	return migrate.Schema{
+		GoMigrations: []*goose.Migration{
+			// The executor UID passes rewrote Session configurations and their History pins.
+			goose.NewGoMigration(86, &goose.GoFunc{RunTx: Background.Retire(
+				[]string{"sampler_session", "sampler_journal_protection"},
+				"session_executor_uids", "session_executor_uids_historical",
+			)}, nil),
+			goose.NewGoMigration(90, &goose.GoFunc{RunTx: convertConversationState}, nil),
+			goose.NewGoMigration(95, &goose.GoFunc{RunTx: Background.Enqueue("recipe_protos")}, nil),
+			goose.NewGoMigration(96, &goose.GoFunc{RunTx: Background.Enqueue("intent_protos")}, nil),
+			goose.NewGoMigration(97, &goose.GoFunc{RunTx: Background.Enqueue("interrupt_protos")}, nil),
+			goose.NewGoMigration(98, &goose.GoFunc{RunTx: Background.Enqueue("session_identity_uids")}, nil),
+			goose.NewGoMigration(99, &goose.GoFunc{RunDB: Background.RequireFinished("recipe_protos", options)}, nil),
+			goose.NewGoMigration(100, &goose.GoFunc{RunDB: Background.RequireFinished("intent_protos", options)}, nil),
+			goose.NewGoMigration(101, &goose.GoFunc{RunDB: Background.RequireFinished("interrupt_protos", options)}, nil),
+		},
+		Files: migrationFiles, Table: "central_sampler_goose_version", LockID: 7241821,
+	}
 }
 
 // Up applies the sampler-owned Goose migrations; serving replicas then run the Background ones.
 func Up(ctx context.Context, db *sql.DB) error { return schema.Up(ctx, db) }
+
+// UpWithOptions is Up with the serving Runner's limits for finishing a backfill.
+func UpWithOptions(options background.Options) func(context.Context, *sql.DB) error {
+	return withOptions(options).Up
+}
 
 // Provider reads the Goose versions the database has applied and this binary knows.
 func Provider(db *sql.DB) (*goose.Provider, error) { return schema.Provider(db) }

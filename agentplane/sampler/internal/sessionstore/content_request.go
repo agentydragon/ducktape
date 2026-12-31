@@ -123,7 +123,7 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 			}
 			return err
 		}
-		intent, err := loadProviderIntentRequest(ctx, q, PendingIntentKind(row.Kind), row.Request, row.StepID, &row.RecipeID)
+		intent, err := loadProviderIntentRequest(ctx, q, PendingIntentKind(row.Kind), row.StepID, &row.RecipeID)
 		if err != nil {
 			return err
 		}

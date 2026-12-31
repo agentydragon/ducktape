@@ -2309,7 +2309,7 @@ func TestLateInterruptIsSettledWithItsTurn(t *testing.T) {
 					t.Fatalf("turn settlement left current-generation interrupts pending: %v err=%v", pending, err)
 				}
 				var unresolved int
-				if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_interrupt WHERE conversation_id=$1 AND result_json IS NULL AND result_proto IS NULL`, session.ConversationID).Scan(&unresolved); err != nil || unresolved != 0 {
+				if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_interrupt WHERE conversation_id=$1 AND result_proto IS NULL`, session.ConversationID).Scan(&unresolved); err != nil || unresolved != 0 {
 					t.Fatalf("turn settlement left interrupt rows unresolved: count=%d err=%v", unresolved, err)
 				}
 				for _, commandID := range []string{"interrupt-one", "interrupt-two"} {

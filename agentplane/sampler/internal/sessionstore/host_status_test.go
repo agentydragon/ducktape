@@ -141,14 +141,14 @@ func TestHostSessionsUsesRecoveryCausePrecedence(t *testing.T) {
 			}
 			intentID := "00000000-0000-4000-8000-000000000001"
 			if scenario == "intent" || scenario == "pending" {
-				if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json) VALUES($1,$2,$3,'tool','{"kind":"tool"}')`, intentID, session.ConversationID, owner.Generation); err != nil {
+				if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_proto) VALUES($1,$2,$3,'tool','')`, intentID, session.ConversationID, owner.Generation); err != nil {
 					t.Fatal(err)
 				}
 			}
 			pendingID := "00000000-0000-4000-8000-000000000002"
 			if scenario == "pending" {
 				// Settled, so only the conversation's pending pointer can name it ahead of the unresolved tool intent.
-				if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json,result_json) VALUES($1,$2,$3,'interrupt','{"kind":"interrupt"}','{}')`, pendingID, session.ConversationID, owner.Generation); err != nil {
+				if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_proto,result_proto) VALUES($1,$2,$3,'interrupt','','')`, pendingID, session.ConversationID, owner.Generation); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET pending_intent_id=$2, pending_intent_kind='interrupt' WHERE id=$1`, session.ConversationID, pendingID); err != nil {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -219,27 +218,16 @@ func providerAttemptResult(ctx context.Context, q *sqlcdb.Queries, row sqlcdb.Cu
 		RetryIn: time.Duration(row.RetryInSeconds * float64(time.Second)), Retryable: row.Retryable, Ready: row.Ready,
 		RetrySuppressed: ProviderRetrySuppression(row.RetrySuppression),
 	}
-	request, err := loadProviderIntentRequest(ctx, q, attempt.Kind, row.Request, row.StepID, optionalID(row.RecipeID))
+	request, err := loadProviderIntentRequest(ctx, q, attempt.Kind, row.StepID, optionalID(row.RecipeID))
 	if err != nil {
 		return nil, IntentPayload{}, err
 	}
-	if attempt.FailureClass != "" || attempt.RetrySuppressed != "" {
-		switch {
-		case row.ResultProto != nil:
-			result := &intentrecord.ProviderResult{}
-			if err := proto.Unmarshal(row.ResultProto, result); err != nil {
-				return nil, IntentPayload{}, fmt.Errorf("decode stored provider result: %w", err)
-			}
-			attempt.FailureReason = result.GetAbandoned().GetFailureReason()
-		case len(row.ResultJson) != 0:
-			var result struct {
-				FailureReason string `json:"failure_reason"`
-			}
-			if err := json.Unmarshal(row.ResultJson, &result); err != nil {
-				return nil, IntentPayload{}, err
-			}
-			attempt.FailureReason = result.FailureReason
+	if (attempt.FailureClass != "" || attempt.RetrySuppressed != "") && row.ResultProto != nil {
+		result := &intentrecord.ProviderResult{}
+		if err := proto.Unmarshal(row.ResultProto, result); err != nil {
+			return nil, IntentPayload{}, fmt.Errorf("decode stored provider result: %w", err)
 		}
+		attempt.FailureReason = result.GetAbandoned().GetFailureReason()
 	}
 	attempt.ProviderRequest = request.ProviderRequest
 	return &attempt, request, nil
@@ -516,7 +504,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			return err
 		}
 		stepID, attemptNo, budget, commandID := locked.StepID, int(locked.AttemptNo), int(locked.Budget), locked.CommandID
-		request, err := loadProviderIntentRequest(ctx, q, PendingIntentKind(locked.Kind), locked.Request, stepID, optionalID(locked.RecipeID))
+		request, err := loadProviderIntentRequest(ctx, q, PendingIntentKind(locked.Kind), stepID, optionalID(locked.RecipeID))
 		if err != nil {
 			return err
 		}

@@ -25,7 +25,7 @@ SELECT 1;
 -- An empty turn matches the boundary parent outside a turn. NULL means evidence is missing.
 -- name: RecordSamplingDispatch :execrows
 UPDATE sampler_intent SET dispatch_turn_id = sqlc.arg(turn_id)::text, dispatch_sequence = sqlc.arg(dispatch_sequence)::integer
-WHERE id = sqlc.arg(intent_id) AND effect_kind = 'sampling' AND result_json IS NULL AND result_proto IS NULL;
+WHERE id = sqlc.arg(intent_id) AND effect_kind = 'sampling' AND result_proto IS NULL;
 
 -- name: DeleteSamplingSources :exec
 DELETE FROM sampler_intent_source WHERE intent_id = sqlc.arg(intent_id);

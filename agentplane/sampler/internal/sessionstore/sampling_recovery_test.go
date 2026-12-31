@@ -267,25 +267,15 @@ func TestRecoveryRequiresExplicitEvidenceForUndispatchedCell(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		kind IntentKind
-		// result is the stored result: a message, a JSON result written before results were protos, or nil.
-		result any
+		// result is the stored result; nil while unresolved.
+		result proto.Message
 		want   recoveryDecision
 	}{
 		{"lost reply", IntentCell, nil, recoveryDecision{eligible: true}},
-		{"partial reply", IntentCell, `{"status":`, recoveryDecision{}},
-		{"unknown dispatch", IntentCell, `{"status":"rejected"}`, recoveryDecision{}},
-		{"already dispatched", IntentCell, `{"status":"rejected","dispatched":true}`, recoveryDecision{}},
+		{"unknown dispatch", IntentCell, rejectedCell(&intentrecord.Failure{Reason: "invalid"}), recoveryDecision{}},
+		{"already dispatched", IntentCell, rejectedCell(&intentrecord.Failure{Reason: "invalid", Dispatched: new(true)}), recoveryDecision{}},
 		{
-			"rejected locally", IntentCell, `{"status":"rejected","dispatched":false,"reason":"invalid"}`,
-			recoveryDecision{eligible: true, rejectedCall: "cell", rejectionReason: "invalid"},
-		},
-		{"provider rejection", IntentSampling, `{"status":"rejected"}`, recoveryDecision{eligible: true}},
-		{"interrupt pending", IntentInterrupt, `{"cleanup_complete":false}`, recoveryDecision{eligible: true, interrupted: true}},
-		{"interrupt finished", IntentInterrupt, `{"cleanup_complete":true}`, recoveryDecision{}},
-		{"unknown dispatch proto", IntentCell, rejectedCell(&intentrecord.Failure{Reason: "invalid"}), recoveryDecision{}},
-		{"already dispatched proto", IntentCell, rejectedCell(&intentrecord.Failure{Reason: "invalid", Dispatched: new(true)}), recoveryDecision{}},
-		{
-			"rejected locally proto", IntentCell, rejectedCell(&intentrecord.Failure{Reason: "invalid", Dispatched: new(false)}),
+			"rejected locally", IntentCell, rejectedCell(&intentrecord.Failure{Reason: "invalid", Dispatched: new(false)}),
 			recoveryDecision{eligible: true, rejectedCall: "cell", rejectionReason: "invalid"},
 		},
 		{
@@ -294,22 +284,19 @@ func TestRecoveryRequiresExplicitEvidenceForUndispatchedCell(t *testing.T) {
 			recoveryDecision{},
 		},
 		{
-			"provider rejection proto", IntentSampling,
+			"provider rejection", IntentSampling,
 			&intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_Rejected{Rejected: &intentrecord.Rejection{}}},
 			recoveryDecision{eligible: true},
 		},
 		{"interrupted cell pending", IntentCell, interruptedCell(false), recoveryDecision{eligible: true, interrupted: true}},
 		{"interrupted cell finished", IntentCell, interruptedCell(true), recoveryDecision{}},
-		{"interrupt pending proto", IntentInterrupt, &intentrecord.InterruptResult{}, recoveryDecision{eligible: true, interrupted: true}},
-		{"interrupt finished proto", IntentInterrupt, &intentrecord.InterruptResult{CleanupComplete: true}, recoveryDecision{}},
+		{"interrupt pending", IntentInterrupt, &intentrecord.InterruptResult{}, recoveryDecision{eligible: true, interrupted: true}},
+		{"interrupt finished", IntentInterrupt, &intentrecord.InterruptResult{CleanupComplete: true}, recoveryDecision{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			intent := &Intent{Kind: tc.kind, CallID: "cell"}
-			switch result := tc.result.(type) {
-			case string:
-				intent.resultJSON = []byte(result)
-			case proto.Message:
-				wire, err := proto.Marshal(result)
+			if tc.result != nil {
+				wire, err := proto.Marshal(tc.result)
 				if err != nil {
 					t.Fatal(err)
 				}

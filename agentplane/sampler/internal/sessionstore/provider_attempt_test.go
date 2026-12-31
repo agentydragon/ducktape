@@ -127,12 +127,11 @@ func admitProviderCommand(t *testing.T, store *Store, owner Owner, sessionID, co
 func storedProviderRequest(t *testing.T, store *Store, kind PendingIntentKind, intentID string) IntentPayload {
 	t.Helper()
 	var stepID, recipeID string
-	var intentJSON []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT a.step_id, a.recipe_id, i.request_json FROM sampler_provider_attempt a
-		JOIN sampler_intent i ON i.id = a.intent_id WHERE a.intent_id = $1`, intentID).Scan(&stepID, &recipeID, &intentJSON); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT step_id, recipe_id FROM sampler_provider_attempt WHERE intent_id = $1`,
+		intentID).Scan(&stepID, &recipeID); err != nil {
 		t.Fatal(err)
 	}
-	request, err := loadProviderIntentRequest(t.Context(), sqlcdb.New(store.DB()), kind, intentJSON, stepID, &recipeID)
+	request, err := loadProviderIntentRequest(t.Context(), sqlcdb.New(store.DB()), kind, stepID, &recipeID)
 	if err != nil || request.ProviderRequest == nil {
 		t.Fatalf("stored request=%+v err=%v", request, err)
 	}
@@ -790,61 +789,6 @@ func TestFailedCompactionPreservesInFlightCellEffect(t *testing.T) {
 	state, err := store.ExecutionState(ctx, owner)
 	if err != nil || len(state.Cells) != 1 || state.Cells[0].ID != "live-cell" {
 		t.Fatalf("failed compaction lost a live cell: state=%+v err=%v", state, err)
-	}
-}
-
-// A step recorded by the previous release, whose recipe is JSON, retries after the roll.
-func TestProviderRetryReplaysRequestRecordedAsJSON(t *testing.T) {
-	store, session, owner := claimedSession(t)
-	admitProviderCommand(t, store, owner, session.ID, "json-recipe-command", false)
-	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
-	intentID, originalWire, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
-	if err != nil {
-		t.Fatal(err)
-	}
-	stored := storedProviderRequest(t, store, PendingIntentSampling, intentID)
-	if stored.RetryCondition == nil {
-		t.Fatalf("stored request %+v has no retry condition", stored)
-	}
-	// The previous release wrote the request's own fields with its retry condition as JSON.
-	legacy, err := json.Marshal(stored)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(legacy, &fields); err != nil {
-		t.Fatal(err)
-	}
-	pin := legacySourceControl{PendingEffort: stored.RetryCondition.PendingEffort}
-	if snapshot := stored.RetryCondition.ExecutionSnapshot; snapshot != nil {
-		pin.ExecutionSnapshot = modelSnapshot(snapshot)
-	}
-	if fields["source_control"], err = json.Marshal(pin); err != nil {
-		t.Fatal(err)
-	}
-	if fields["source_native_context_id"], err = json.Marshal(stored.RetryCondition.ContextID); err != nil {
-		t.Fatal(err)
-	}
-	legacy, err = json.Marshal(fields)
-	if err != nil {
-		t.Fatal(err)
-	}
-	postgres.Exec(t, store.DB(), `UPDATE sampler_request_recipe SET request_json=$2, request_proto=NULL WHERE recipe_id=$1`, intentID, string(legacy))
-	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "provider stream stalled",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	setProviderRetryDueNow(t, store, intentID)
-	_, retryWire, err := store.BeginSamplingRetry(t.Context(), owner, intentID, providerAttemptTestPolicy())
-	if err != nil {
-		t.Fatalf("retry of a JSON recipe: %v", err)
-	}
-	if !bytes.Equal(originalWire, retryWire) {
-		t.Fatal("retry of a JSON recipe changed the provider body")
-	}
-	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_provider_attempt WHERE recipe_id=$1`, intentID); got != 2 {
-		t.Fatalf("the retry did not reuse the JSON recipe: %d attempts link it", got)
 	}
 }
 

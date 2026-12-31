@@ -60,14 +60,14 @@ WITH history AS (
                CASE WHEN EXISTS (
                    SELECT FROM sampler_command x WHERE x.session_id = ss.id AND x.outcome = 1) THEN 'queued_command' END,
                CASE WHEN EXISTS (
-                   SELECT FROM sampler_intent x WHERE x.conversation_id = c.id AND x.result_json IS NULL AND x.result_proto IS NULL) THEN 'unresolved_intent' END,
+                   SELECT FROM sampler_intent x WHERE x.conversation_id = c.id AND x.result_proto IS NULL) THEN 'unresolved_intent' END,
                CASE WHEN EXISTS (
                    SELECT FROM sampler_cell x WHERE x.conversation_id = c.id AND x.status = 'live') THEN 'live_cell' END,
                CASE WHEN EXISTS (
                    SELECT FROM sampler_process x WHERE x.conversation_id = c.id
                    AND x.status NOT IN ('exited', 'exited_unread', 'abandoned')) THEN 'live_process' END,
                CASE WHEN EXISTS (
-                   SELECT FROM sampler_interrupt x WHERE x.conversation_id = c.id AND x.result_json IS NULL AND x.result_proto IS NULL) THEN 'pending_interrupt' END
+                   SELECT FROM sampler_interrupt x WHERE x.conversation_id = c.id AND x.result_proto IS NULL) THEN 'pending_interrupt' END
            ], NULL) AS quiescence_reasons
     FROM sampler_session ss
     JOIN sampler_conversation c ON c.id = ss.conversation_id
