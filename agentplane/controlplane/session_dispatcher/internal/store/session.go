@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -241,15 +240,7 @@ func (o *Session) MatchRequest(placement placement.SessionPlacement, identity *i
 	if sessionplacement.TargetUID(spec.Placement) == "" {
 		return ErrSessionConflict
 	}
-	oldBytes, err := Wire(original)
-	if err != nil {
-		return err
-	}
-	data, err := Wire(spec)
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(oldBytes, data) {
+	if !proto.Equal(original, spec) {
 		return ErrSessionConflict
 	}
 	return nil

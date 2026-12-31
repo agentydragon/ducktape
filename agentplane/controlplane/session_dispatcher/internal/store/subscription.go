@@ -1,11 +1,11 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -114,7 +114,11 @@ func (s *Store) CreateSubscription(ctx context.Context, sessionID string, spec S
 		}
 		sub, err = subscriptionResult(q.SubscriptionByKey(ctx, sessionID, spec.Key))
 		if err == nil {
-			if sub.Days != spec.Days || !bytes.Equal(sub.Source, spec.Source) {
+			same, err := sameSource(sub.Source, spec.Source)
+			if err != nil {
+				return err
+			}
+			if sub.Days != spec.Days || !same {
 				return ErrSubscriptionConflict
 			}
 			return nil
@@ -297,6 +301,18 @@ func recordSubscriptionDecision(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queri
 		return nil, err
 	}
 	return entry, q.RecordSubscriptionDecision(ctx, decision.Accepted, entry.Cursor, id)
+}
+
+// sameSource reports whether two stored notification sources are the same message.
+func sameSource(stored, requested []byte) (bool, error) {
+	left, right := new(notificationspb.Source), new(notificationspb.Source)
+	if err := proto.Unmarshal(stored, left); err != nil {
+		return false, fmt.Errorf("decode stored subscription source: %w", err)
+	}
+	if err := proto.Unmarshal(requested, right); err != nil {
+		return false, err
+	}
+	return proto.Equal(left, right), nil
 }
 
 // cancelWatches runs under the admission lock. Only the closing transition

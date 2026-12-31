@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -164,11 +163,7 @@ func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries
 	}
 	existing, err := getDispatch(ctx, q, command.GetCommandId())
 	if err == nil {
-		oldBytes, err := Wire(existing.Command)
-		if err != nil {
-			return nil, err
-		}
-		if existing.SessionID != sessionID || !bytes.Equal(oldBytes, data) {
+		if existing.SessionID != sessionID || !proto.Equal(existing.Command, command) {
 			return nil, ErrCommandConflict
 		}
 		return existing, nil
