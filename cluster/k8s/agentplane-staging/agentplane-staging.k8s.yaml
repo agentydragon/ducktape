@@ -4708,6 +4708,43 @@ data:
         }
       },
       "models": {
+        "anthropic-api/ant-messages/claude-haiku-5-5": {
+          "connection": "llm-ingress",
+          "provider_model": "anthropic-api/ant-messages/claude-haiku-5-5",
+          "auto_compact_tokens": 900000,
+          "api": "anthropic_messages",
+          "anthropic_messages": {
+            "max_tokens": 32768,
+            "thinking": {
+              "adaptive": {
+                "block_binding": {
+                  "prefix_mismatch_behavior": "error"
+                }
+              }
+            },
+            "prompt_cache": {
+              "ttl": "5m"
+            },
+            "cache_diagnostics": true,
+            "per_message_effort": true,
+            "strict_tool_input": true,
+            "eager_input_streaming": true,
+            "compaction": {
+              "max_tokens": 8192,
+              "keep_recent_turns": 0
+            },
+            "message_threads": true,
+            "per_turn_control_beta": true
+          },
+          "reasoning_efforts": [
+            "high",
+            "low",
+            "max",
+            "medium",
+            "xhigh"
+          ],
+          "exec_tool_encoding": "EXEC_ENCODING_JSON"
+        },
         "antigravity/ant-messages/claude-opus-4-6-thinking": {
           "connection": "llm-ingress",
           "provider_model": "antigravity/ant-messages/claude-opus-4-6-thinking",
@@ -5530,6 +5567,14 @@ data:
             - high
             - xhigh
             - max
+        - model: anthropic-api/ant-messages/claude-haiku-5-5
+          display_name: Haiku 5.5
+          reasoning_efforts:
+            - low
+            - medium
+            - high
+            - xhigh
+            - max
         - model: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
           display_name: Muse Glimmer 1.5 30B NVFP4 (1M) Chat Completions
           reasoning_efforts:
@@ -5561,6 +5606,7 @@ data:
           - antigravity/ant-messages/gemini-3-flash
           - antigravity/ant-messages/gemini-3.5-flash-lite
           - antigravity/ant-messages/gemini-3.8-flash-high
+          - anthropic-api/ant-messages/claude-haiku-5-5
           - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
           - basalt/oai-chat/mistral-5-nano-mxfp4-1m
           - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
@@ -5607,6 +5653,10 @@ data:
             - openai/oai-responses/gpt-6.2-sol
             - openai/oai-responses/gpt-6.1-terra
             - openai/oai-responses/gpt-6-luna
+        - id: anthropic-api
+          display_name: Anthropic API
+          models:
+            - anthropic-api/ant-messages/claude-haiku-5-5
         - id: basalt
           display_name: Basalt
           models:
