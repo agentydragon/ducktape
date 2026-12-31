@@ -989,21 +989,33 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   process starts has no effect to replay: wait for readiness or retry it. Exit: a test where the
   executor refuses until the Environment is Ready; setup runs once and the first input is
   delivered; a failure after the process starts still blocks.
-- **`ACTION_CLOSE_SESSION_PROFILE` — decision: `sessions/CloseSession` under `action_service`.**
-  Staging, 2026-12-31: approved twice, both executions ended `EXECUTION_OUTCOME_UNKNOWN` in
-  ~50 ms, and the Session stayed `ADMISSION_OPEN`. Read from code, not logs: the Dispatcher's
-  `controlRule` ([`server.go`](../controlplane/session_dispatcher/component/server.go)) admits
-  Identity SVIDs and only the App among services, so the auth interceptor refuses the Action
-  Service's own principal. [`actionstatus.Mark`](../grpc/actionstatus/status.go) runs inside
-  authentication, so the refusal has no reply trailer, and
-  [`serviceexec`](../action_service/internal/serviceexec/binding.go) turns any unmarked write
-  error into an unknown outcome without its code. Questions: should Close/ReopenSession admit
-  the Action Service principal, like the Dispatcher methods its `dispatcherRule` covers, or
-  should the catalog stop offering the profile there? Recommend admitting it: `SubmitInput`
-  already runs under that profile, and closing does less. Should a refusal from the target's
-  own interceptors, which never reached a handler, reach the caller as its code? Recommend
-  yes: no effect can have happened. Checks for the other reflected write Actions belong with
-  [`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs).
+- **`ACTION_PROFILE_ADMISSION_REFUSALS` — decision: write Actions whose receiver refuses
+  `action_service`.** Staging, 2026-12-31, each approved by the operator: `sessions/CloseSession`
+  twice (the Session stayed `ADMISSION_OPEN`) and `environments/SuspendEnvironment` twice on a
+  settled Pod (09:22 and 09:30 UTC). All four ended `EXECUTION_OUTCOME_UNKNOWN` within ~25-50 ms.
+  Read from code, not logs. The Dispatcher's `controlRule`
+  ([`server.go`](../controlplane/session_dispatcher/component/server.go)) admits Identity SVIDs
+  and only the App among services. Environments' `suspend` rule
+  ([`methods.go`](../controlplane/environments/internal/service/methods.go)) admits
+  `service_managers`, which staging sets to the App alone
+  ([`environment_controller.py`](../../cluster/cdk8s/agentplane/environment_controller.py)).
+  `SetEnvironmentWakeOnSend` and `SetEnvironmentIdleSuspend` share that rule. Both rules
+  refuse the Action Service's own principal in the admission interceptor, while create,
+  delete, Volume, Identity-binding, pool and resume writes admit it through their own caller
+  lists. [`actionstatus.Mark`](../grpc/actionstatus/status.go) runs inside admission, so the
+  refusal has no reply trailer. [`serviceexec`](../action_service/internal/serviceexec/binding.go)
+  then reports any unmarked write error as an unknown outcome and drops its code.
+  - **Misleading outcome.** "Outcome unknown, never retried" tells the operator a write may
+    have run. This one never reached a handler, so the operator reconciles and re-approves for
+    nothing. Recommend that the receiver's own admission refusals reach the caller as their
+    code, by marking them or running `Mark` outside admission: no effect can have happened.
+    Keep the unknown outcome for transport failures after forwarding.
+  - **Grants.** Should these receivers admit the Action Service principal, or should the
+    catalog stop offering `action_service` there? Recommend admitting it for
+    Close/ReopenSession and the `suspend` rule. `SubmitInput`, `ResumeEnvironment` and
+    `DeleteEnvironment` already admit it, and these writes do less.
+  - Finding the other offered-but-refused writes belongs with
+    [`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs).
 
 ### `SERVICE_CALLER_METHOD_MAP` — one map of callers to RPCs
 
