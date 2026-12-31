@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/sqlcdb"
-
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )
@@ -21,6 +21,8 @@ var (
 	ErrChanged = errors.New("Identity changed")
 	// ErrNameTaken: a live Identity of the name exists, and it is not the one this request keyed.
 	ErrNameTaken = errors.New("an Identity of that name exists")
+	// ErrLoginTaken: another live Identity already has the login.
+	ErrLoginTaken = errors.New("an Identity with that operator login exists")
 	// ErrKeyConflict: the idempotency key was used by a different request.
 	ErrKeyConflict = errors.New("idempotency key was used by another request")
 	// ErrKeyDeleted: the idempotency key created an Identity that has since been deleted.
@@ -37,6 +39,9 @@ type Record struct {
 	Description string
 	// Revision is the record-set revision of this record's last change.
 	Revision int64
+	// Both login columns are set for an operator Identity, both nil otherwise.
+	OidcIssuer  *string
+	OidcSubject *string
 }
 
 // Keyed is an idempotent request: its key and the digest of the rest of the request.
@@ -64,7 +69,7 @@ func (s *Store) change(ctx context.Context, f func(tx *sql.Tx, revision int64) e
 
 // Create inserts a live Identity named name. With keyed set, a retry of the same request returns the Identity the
 // first call created.
-func (s *Store) Create(ctx context.Context, name, description string, keyed *Keyed) (Record, error) {
+func (s *Store) Create(ctx context.Context, name, description string, login *resourcev1.OidcLogin, keyed *Keyed) (Record, error) {
 	var created Record
 	err := s.change(ctx, func(tx *sql.Tx, revision int64) error {
 		if keyed != nil {
@@ -75,7 +80,10 @@ func (s *Store) Create(ctx context.Context, name, description string, keyed *Key
 			case err == nil && row.Deleted:
 				return ErrKeyDeleted
 			case err == nil:
-				created = Record{UID: row.UID, Name: row.Name, Description: row.Description, Revision: row.Revision}
+				created = Record{
+					UID: row.UID, Name: row.Name, Description: row.Description, Revision: row.Revision,
+					OidcIssuer: row.OidcIssuer, OidcSubject: row.OidcSubject,
+				}
 				return errUnchanged
 			case !errors.Is(err, sql.ErrNoRows):
 				return fmt.Errorf("read Identity of idempotency key: %w", err)
@@ -93,15 +101,25 @@ func (s *Store) Create(ctx context.Context, name, description string, keyed *Key
 			key, digest = &keyed.Key, &keyed.Digest
 		}
 		created = Record{UID: uuid.New(), Name: name, Description: description, Revision: revision}
-		if err := sqlcdb.New(tx).InsertIdentity(ctx, sqlcdb.InsertIdentityParams{
+		if login != nil {
+			created.OidcIssuer = new(login.GetIssuer())
+			created.OidcSubject = new(login.GetSubject())
+		}
+		inserted, err := sqlcdb.New(tx).InsertIdentity(ctx, sqlcdb.InsertIdentityParams{
 			UID:            created.UID,
 			Name:           name,
 			Description:    description,
 			IdempotencyKey: key,
 			RequestDigest:  digest,
 			Revision:       revision,
-		}); err != nil {
+			OidcIssuer:     created.OidcIssuer,
+			OidcSubject:    created.OidcSubject,
+		})
+		if err != nil {
 			return fmt.Errorf("insert Identity: %w", err)
+		}
+		if inserted == 0 {
+			return ErrLoginTaken
 		}
 		return nil
 	})

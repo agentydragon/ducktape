@@ -318,7 +318,7 @@ func (p *PolicyTx) Identity(name string, expected uuid.UUID) (uuid.UUID, error) 
 
 // LockIdentityUID checks the exact live Identity in the policy write transaction.
 func (p *PolicyTx) LockIdentityUID(uid uuid.UUID) error {
-	row, err := p.q.LockIdentityUID(p.ctx, uid)
+	row, err := p.q.LockIdentityByUID(p.ctx, uid)
 	_, err = liveRecord(Record(row), err)
 	return err
 }

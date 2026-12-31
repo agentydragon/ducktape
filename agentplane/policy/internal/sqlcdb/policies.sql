@@ -19,9 +19,6 @@ SELECT revision FROM identity_revision FOR UPDATE;
 -- name: AdvancePolicy :one
 UPDATE policy_revision SET revision = revision + 1 RETURNING revision;
 
--- name: LockIdentityUID :one
-SELECT uid, name, description, revision FROM identity WHERE uid = $1 AND deleted_at IS NULL FOR UPDATE;
-
 -- name: InsertPolicy :exec
 INSERT INTO policy_object (kind, name, uid, revision, identity_uid,
     identity_owned,binding_expires_at,record)

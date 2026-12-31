@@ -20,7 +20,7 @@ type followed struct {
 
 func (f *followed) create(name string) string {
 	f.t.Helper()
-	record, err := f.store.Create(f.t.Context(), name, "test", nil)
+	record, err := f.store.Create(f.t.Context(), name, "test", nil, nil)
 	if err != nil {
 		f.t.Fatal(err)
 	}

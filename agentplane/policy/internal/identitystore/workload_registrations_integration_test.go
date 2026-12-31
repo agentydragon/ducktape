@@ -38,7 +38,7 @@ func issuedStatus(record registration.Registration) registration.Status {
 func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
-	subject, err := store.Create(ctx, "agent", "test", nil)
+	subject, err := store.Create(ctx, "agent", "test", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
 func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
-	subject, err := store.Create(ctx, "agent", "test", nil)
+	subject, err := store.Create(ctx, "agent", "test", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 	if _, err := store.CreateWorkloadRegistration(ctx, record); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("registered a deleted subject: %v", err)
 	}
-	next, err := store.Create(ctx, subject.Name, "successor", nil)
+	next, err := store.Create(ctx, subject.Name, "successor", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 func TestRevokedRegistrationHistoryMayKeepANullIdentityUID(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
-	subject, err := store.Create(ctx, "agent", "test", nil)
+	subject, err := store.Create(ctx, "agent", "test", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestARegistrationWakesTheProvisioner(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unsubscribe()
-	subject, err := store.Create(ctx, "agent", "test", nil)
+	subject, err := store.Create(ctx, "agent", "test", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestARegistrationWakesTheProvisioner(t *testing.T) {
 func TestIssuerStatusReadsBackAndPinsTheSubject(t *testing.T) {
 	ctx := t.Context()
 	store := openMigrated(t)
-	subject, err := store.Create(ctx, "agent", "live Identity", nil)
+	subject, err := store.Create(ctx, "agent", "live Identity", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

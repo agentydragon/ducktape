@@ -24,16 +24,17 @@ type Refusal string
 func (r Refusal) Error() string { return string(r) }
 
 const (
-	refusedReused      Refusal = "authorization correlation was already used; restart with fresh PKCE"
-	refusedUnknown     Refusal = "enrollment not found"
-	refusedExpired     Refusal = "enrollment expired; restart authorization"
-	refusedNotApproved Refusal = "enrollment was not approved"
-	refusedOperator    Refusal = "issuing operator does not match consent"
-	refusedClaimed     Refusal = "token exchange already claimed; restart authorization"
-	refusedChanged     Refusal = "Connection changed; restart authorization and review it again"
-	refusedCaller      Refusal = "Identity is missing or no longer current"
-	refusedGrant       Refusal = "grant is not authorized"
-	refusedUnbound     Refusal = "Connection requires an Identity binding"
+	refusedReused           Refusal = "authorization correlation was already used; restart with fresh PKCE"
+	refusedUnknown          Refusal = "enrollment not found"
+	refusedExpired          Refusal = "enrollment expired; restart authorization"
+	refusedNotApproved      Refusal = "enrollment was not approved"
+	refusedOperator         Refusal = "issuing operator does not match consent"
+	refusedClaimed          Refusal = "token exchange already claimed; restart authorization"
+	refusedChanged          Refusal = "Connection changed; restart authorization and review it again"
+	refusedCaller           Refusal = "Identity is missing or no longer current"
+	refusedOperatorIdentity Refusal = "operator Identities cannot be claimed for a Connection"
+	refusedGrant            Refusal = "grant is not authorized"
+	refusedUnbound          Refusal = "Connection requires an Identity binding"
 )
 
 // enrollmentWindow is how long an authorization has for consent, the upstream sign-in and the code exchange.
