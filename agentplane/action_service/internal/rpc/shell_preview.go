@@ -33,7 +33,11 @@ func (s *OperatorService) GetShellCommandPreview(ctx context.Context, request *o
 		return &operator_action_servicepb.GetShellCommandPreviewResponse{}, nil
 	}
 	program := command.Program
-	preview := &operator_action_servicepb.ShellCommandPreview{ShellText: command.Text, Changed: command.Changed}
+	preview := &operator_action_servicepb.ShellCommandPreview{
+		ShellText:           command.Text,
+		Changed:             command.Changed,
+		PositionalArguments: command.PositionalArguments,
+	}
 	if program != "" {
 		preview.Program = &program
 	}

@@ -18,5 +18,10 @@ export function useShellCommandRedraw(requestId?: string): ShellCommandRedraw | 
   });
   const preview = query.data?.preview;
   if (preview === undefined || preview.shellText === "") return undefined;
-  return { text: preview.shellText, program: preview.program, changed: preview.changed };
+  return {
+    text: preview.shellText,
+    program: preview.program,
+    changed: preview.changed,
+    positionalArguments: preview.positionalArguments,
+  };
 }

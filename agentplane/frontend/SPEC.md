@@ -158,6 +158,10 @@ callable under its usual Action policy, but its arguments are not checked agains
 
 ## Action previews
 
+A formatted shell preview shows the interpreter and its options above the script. Arguments after
+the script are counted on the compact card and can be opened separately, with their shell names
+starting at `$0`. Raw retains the complete recorded call.
+
 The expanded Actions pane and receipt details show live Gmail subjects beside recorded thread IDs
 for label changes, and live Tana names beside recorded node IDs for node moves. Lookup is optional.
 The view can render the saved arguments immediately and keep showing them if the lookup fails.
