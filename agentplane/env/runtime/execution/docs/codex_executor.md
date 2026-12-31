@@ -37,7 +37,7 @@ writable by the Sandbox UID in a shared mount remain writable in either containe
 separates their process and resource domains.
 
 The embedded Execution Service claims the companion over gRPC on its ownership Unix socket. The claim
-supplies the executor environment and any configured execution limits.
+carries the executor environment, typed execution limits, and a shutdown budget derived from Runtime's.
 PID 1 reaps the executor and its orphans. An escaped descendant can keep stdout or stderr open,
 so PID 1 exits without joining those readers.
 
@@ -96,13 +96,14 @@ See [native supervision](../../supervision/docs/supervision.md) for the backend 
    fresh idle companion generation before admitting an incarnation. In VMs it fences old owned
    systemd services in the expected slices.
 2. When adopting an incarnation with an executor configured, Runtime starts the embedded Execution
-   Service and waits for gRPC health to report the backend ready without opening an execution session. Runtime starts the app-server when requested,
-   with the configured executor URL.
-3. Execution Service repeats the health check every five seconds with a three-second deadline.
-   Three consecutive failures end its lifetime. The service gives backend stop and fencing up to
-   90 seconds. Runtime requires the old service to prove its fence before attempting one replacement
-   while the same incarnation remains RUNNING. A failed fence or replacement fails Runtime. Runtime
-   never replays commands.
+   Service and probes gRPC health within the configured readiness window, without opening an execution
+   session. Runtime starts the app-server when requested, with the configured executor URL.
+3. Execution Service probes health every five seconds and declares the backend lost when consecutive
+   failed probes span the configured failure window. The configured shutdown policy bounds backend
+   stop and fencing. See [Executor lifecycle settings](../../docs/config.md#file-fields) for
+   the exact budgets. Runtime requires the old service to prove its fence before attempting one
+   replacement while the same incarnation remains RUNNING. A failed fence or replacement fails
+   Runtime. Runtime never replays commands.
 4. Quiesce drains Host Sessions and native work, fences Execution, and only then seals journals.
    Ordinary Runtime shutdown uses the same order before releasing environment ownership. Failure to
    prove executor cleanup prevents sealing and starting a successor.
