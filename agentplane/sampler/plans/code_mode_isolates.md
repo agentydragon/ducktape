@@ -1,7 +1,7 @@
 # Keeping Code Mode state across Sampler rollouts
 
-**Implementation plan.** Decision node:
-[`CODE_MODE_HOST_DESIGN`](../../plans/task_dag.md#code_mode_host_design--keep-codexs-code-mode-host-or-own-one).
+**Implementation plan.** Task DAG node:
+[`CODE_MODE_POOL_ACTIVATION`](../../plans/task_dag.md#code_mode_pool_activation--run-code-mode-cells-in-the-owned-postgresql-pool).
 Let a Session move between Sampler replicas with its saved values and unread results intact, and give
 running JavaScript a bounded chance to finish. When a rollout does interrupt a cell, the next owner must
 be able to say what happened.

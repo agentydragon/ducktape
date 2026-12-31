@@ -18,31 +18,73 @@ intra-Environment hardening reminder here.
 
 ## Current state and scheduling
 
-### Next goal, 2026-12-28
+### Priorities, 2026-12-31
 
-**An agent connected through MCP starts a Pod and runs commands in it under automatic approval**
-([milestone](#mcp-pod-milestone)).
-Keep `sandbox/*` working for `claude-ai` until it has moved.
-Also wanted in the short to medium term, unranked:
+Rai, 2026-12-31 20:10 UTC: "I guess right now things I'd prioritize primarily would be closing out migrations,
+getting the executor env wiring and rpc from agents into a consistent state. For practical use the auto approvals
+or less likely the information labeling or perhaps some combo of them is probably on of the bigger things I feel
+would be important to design for agentplane to be actually usable." The first two groups come first, neither
+ranked above the other. Order within a group is sequencing, not rank. Work these words don't place stays unranked.
 
-- [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
-- [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs).
-- [Agent-facing RPCs](#agent-facing-rpcs) · [prioritized inventory](agent_rpc_actions.md).
-- [Requests for temporary permissions](#agent_permission_requests--request-and-manage-permissions-on-an-identity).
+**Close out migrations.**
+
+- [Actions run as the named Identity](#named_identity_actions--actions-run-as-the-identity-the-request-names):
+  step 3's canary, then step 4 retires the Action Service profile and the receivers' by-name admissions. In flight.
+- [Code Mode pool activation](#code_mode_pool_activation--run-code-mode-cells-in-the-owned-postgresql-pool),
+  then removing the pinned upstream host. In flight.
+- `CLEANUP` tombstones in code: Web Push JSON, `action_request.acting_identity_uid` and the Volume
+  `storage_class` column. Workers hold Web Push and `storage_class` (dispatcher thread, 20:12 UTC).
+- [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs) for Policy, History,
+  Sampler and Dispatcher.
+- [UIDs as canonical references](#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup).
+- [Connect facades](#app_api_grpc_facade--uniform-app-grpc-apis-with-connect-facades) and the
+  [watch RPC shape](../docs/grpc_services.md#watch-and-follow-rpcs) where older RPCs differ.
+- [Stored data cutovers](#stored-data-cutovers), checked against the [migration census](migration_census.md).
+  The candidate [release gate](#release_sequencing_gate--hold-a-rollout-step-until-live-predicates-hold)
+  would hold each step until its live predicates pass; it has no go.
+- [Anthropic routes through LLM ingress](#anthropic_routes_via_llm_ingress--central-samplers-anthropic-api-routes-through-llm-ingress):
+  finish the Haiku canary checks. Catalog expansion and removing the disabled direct plumbing are separate,
+  unscheduled decisions.
+
+**Executor and Environment wiring and agent RPCs in one consistent state.**
+
+- [Sampler Sessions without an Environment attachment](#environment-free-central-sessions): the Identity route
+  and per-call targets, then readers, writers and the contract.
+- [Unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs), then process
+  Actions and the [MCP Pod milestone](#mcp-pod-milestone), then moving `claude-ai` off `sandbox/*`. The milestone
+  is still the next concrete goal (2026-12-28; reaffirmed 20:40 UTC): **an agent connected through MCP starts a
+  Pod and runs commands in it under automatic approval.** Keep `sandbox/*` working for `claude-ai` until it has
+  moved. The milestone section lists the gaps in order.
+- [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs),
+  [agent-facing RPCs](#agent-facing-rpcs) with their [prioritized inventory](agent_rpc_actions.md), and
+  [generic gRPC tools](#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
+- Wiring decisions: [address HarnessHost and Executor apart from their Environment](#runtime_service_addresses_design--address-harnesshost-and-executor-apart-from-their-environment)
+  and [keep the Runtime incarnation fence at all](#runtime_incarnation_fence_design--keep-the-runtime-incarnation-fence-at-all).
+
+**Design for usability:** [`AUTO_APPROVAL_DESIGN`](#auto_approval_design--approve-more-actions-without-the-operator),
+a judge or, less likely, information labels, or both.
 
 ### MCP Pod milestone
 
-Follow the [staging workflow](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
+Rai, 2026-12-31 20:40 UTC: "the things where you should be able to start an environment and use it as an
+in-agentplane execution things via mcp without that alone needing many if any of my approvals that should still
+be a thing we prioritize if there are still gaps in it, I assume at least execution will need to be exposed over
+mcp". Follow the [staging workflow](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
 The caller runs as itself. Neither a native Session nor a new Identity is required.
+
+Gaps on devel, in order: a launch from an operator-created Volume pair; the unary Executor decision
+and process Actions, since no Executor RPC is callable over MCP yet; the manual proof; a staging grant with budget
+and lifetime limits; MCP calls running as the caller's own Identity; then automatic approval.
 
 ```mermaid
 flowchart TD
-    MCP_POD_WORKSPACE[Decision: scratch or retained workspace first] --> MCP_POD_LAUNCH[Start a workspace-only Pod]
+    MCP_POD_LAUNCH[Launch from an operator-created Volume pair]
     MCP_POD_LAUNCH --> MCP_POD_MANUAL[Verify launch, command and deletion with approval]
     MCP_PROCESS_ACTIONS[Process Actions on an existing Environment] --> MCP_POD_MANUAL
-    UNARY_EXECUTOR_API_DESIGN[Decision: unary Executor RPCs, section 13] --> MCP_PROCESS_ACTIONS
+    UNARY_EXECUTOR_API_DESIGN[Caller-owned processes decided; details open, section 13] --> MCP_PROCESS_ACTIONS
     MCP_POD_MANUAL --> MCP_POD_AUTO[Enable bounded automatic approval in staging]
     MCP_POD_ADMISSION[Enforce ownership, budgets and expiry] --> MCP_POD_AUTO
+    NAMED_IDENTITY_ACTIONS[Actions run as the named Identity] -. caller's own grant .-> MCP_POD_AUTO
     COMPUTE_POOLS[Unscheduled: pool CPU and memory capacity]
     MCP_POD_AUTO --> MCP_POD_MIGRATION[Move claude-ai]
     ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
@@ -50,13 +92,13 @@ flowchart TD
     MCP_POD_MIGRATION --> MCP_SANDBOX_RETIRE[Remove legacy Actions and Pod access]
 ```
 
-- **`MCP_POD_WORKSPACE` · operator decision.** Start with disposable scratch or retain a checkout
-  across Pods? Recommend scratch first to avoid Volume grants. Decide how to prevent suspension
-  from silently losing files. Retained workspaces require ownership checks and storage caps.
-- **`MCP_POD_LAUNCH` · blocked on workspace choice.** Boot without a HarnessStore.
-  [#28579](https://github.com/agentydragon/ducktape/pull/28579) still needs a workspace Volume.
-  For scratch, boot without either and check node accounting for scratch, logs and writable layers.
-- **`MCP_PROCESS_ACTIONS` · blocked on [unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs).**
+- **`MCP_POD_LAUNCH` · unblocked.** Retained Volumes first (decision card, 2026-12-31 20:44 UTC:
+  "Retained Volumes"). An operator creates a workspace and HarnessStore Volume pair once per Identity, and a
+  grant-backed create ([#29733](https://github.com/agentydragon/ducktape/pull/29733)) launches from it and
+  keeps it on delete. Verify that such a Pod boots and its Executor becomes ready. Booting without a
+  HarnessStore ([#28579](https://github.com/agentydragon/ducktape/pull/28579), stale draft) is off the
+  milestone path.
+- **`MCP_PROCESS_ACTIONS` · blocked on the open details of [unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs)** (caller-owned processes decided).
   Start on an existing authorized Environment, named by the request's `environment_uid`.
   Follow the [process Actions plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
   Reach the process from another replica, fence calls by incarnation and
@@ -65,18 +107,24 @@ flowchart TD
 - **`MCP_POD_MANUAL` · capstone after launch and process Actions.** With manual approval, launch
   from MCP, distinguish stdout and stderr, verify exit 7, interact with a long command, interrupt
   it and delete the Pod. Verify capacity returns even after timeout.
-- **`MCP_POD_ADMISSION` · in progress.** Create and delete grant support is implemented.
+- **`MCP_POD_ADMISSION` · operator decisions.** Create and delete grants are enforced
+  ([#29728](https://github.com/agentydragon/ducktape/pull/29728), [#29733](https://github.com/agentydragon/ducktape/pull/29733),
+  [#29734](https://github.com/agentydragon/ducktape/pull/29734)).
   The create grant matches the caller and the Environment's bound Identity by UID. A peer with
   the same role must not launch as the owner, read the owner's Pod readiness, execute there or delete it.
-  Staging grants still await an operator decision. Per-Identity launch budgets and lifetime
-  limits are open decisions. CPU and memory pools are separate; see `COMPUTE_POOLS`.
+  PolicyService accepts both operations since #29733; no staging PolicySet grants them yet.
+  Staging grants and a lifetime limit await operator decisions; the operator thinks lifetimes
+  "might need design" (2026-12-31). CPU and memory capacity is `COMPUTE_POOLS`.
 - **`COMPUTE_POOLS` · unscheduled.** Running Environments would draw CPU and memory from a
   pool with finite capacity. A grant would name the pools an Identity may launch into.
   Decide what happens when a suspended Environment tries to resume into a full pool.
   Disk remains governed by storage pools.
 - **`MCP_POD_AUTO` · blocked on manual proof and admission, including budgets and expiry.**
-  With operator approval for the staging grant, repeat the workflow, inspect automatic approval
-  receipts and verify peer denial.
+  An MCP call reaches Environments as an Action, and #29733 notes that named reflected Actions don't
+  run as the requesting agent. So the caller's own create grant applies once its Actions run as its
+  own Identity ([`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)).
+  With operator approval for the staging grant and an `auto_approve` grant for these Actions, repeat
+  the workflow, inspect automatic approval receipts and verify peer denial.
 - **`MCP_POD_MIGRATION` · blocked on automatic approval, recovery and storage.** Observe
   `claude-ai` create, execute, inspect, list and dispose on the new path.
 - **`MCP_SANDBOX_RETIRE` · blocked on migration.** Remove the `sandbox` group, its executor
@@ -91,7 +139,7 @@ Unranked. Aim for reliable long-running agents with independently addressable ch
   [staging failures](../debug/2026_12_12_staging_wedges.md#one-off-cleanup).
   [Archive semantics](#session_archive_contract--what-archiving-a-session-means) can wait.
 - [Central Sessions with zero to many Environments](#environment-free-central-sessions).
-  Review creation, attachments and lifetimes against current Identity, setup and delivery.
+  Since 2026-12-31 they carry no attachment; each call names an Environment of the Session's Identity.
 - [Kubernetes decoupling](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
   Start from [PolicyService registration](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin)
   and the [Environment schema](../controlplane/session_dispatcher/README.md#schema-changes).
@@ -142,36 +190,24 @@ The stable provider prefix design [awaits operator review](#awaiting-operator-re
 
 ### Environment-free central Sessions
 
-**Optional refactor** (operator, 2026-11-14 and 2026-11-17). First let a central Session continue
-with zero attachments. Multiple runtime attachments also require shared-Environment Identity enforcement.
-Review [creation, attachment and lifetimes](https://github.com/agentydragon/ducktape/pull/15436)
-against the [Session model](session_environment_model.md#central-session-environment-independence).
-Retain rows and inboxes. Revisit per-Session setup before supporting zero or multiple attachments.
-The principal is an Identity. Resolve naming, incarnation and sharing rules.
-
-`central_sampler_v1` still needs the exact executor at Dispatcher admission, sampler binding and
-History ingress. [Code-mode Actions](../sampler/SPEC.md#action-tools) already use the Session
-Identity independently. History can retain rows without an Environment UID.
+**Direction; Rai, 2026-12-31 20:04 UTC:** "I think the plan is we make env executors reachable by workers from
+sampler via their identity and then sessions from sampler can just no longer have their attachment to envs in
+spec and just talk to whatever env has the right identity". Sampler Sessions carry no Environment and no
+attach or detach; each command names an Environment bound to the Session's Identity. Hosted harness Sessions
+keep their Environment. Earlier attachment proposals ([#15436](https://github.com/agentydragon/ducktape/pull/15436))
+are superseded. The chain lives in [section 13](#13-delivery-boundaries-apis-and-harness-identity).
 
 ```mermaid
 flowchart LR
-    subgraph DECIDE[Decisions]
-        CENTRAL_SESSION_CREATION_CONTRACT[Review: creation without an Environment, #15436]
-        SESSION_ATTACHMENT_CONTRACT[Review: Environment attachments, #15436]
-        SESSION_AND_INBOX_LIFETIME[Review: Session and inbox lifetimes, #15436]
-        SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: where setup belongs]
-        SESSION_IDENTITY_CONTRACT[Decision: identity details]
-    end
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT[Blocked: central Session with zero Environments]
-    CODE_MODE_HOST_DESIGN[Open: keep Codex's JS host or own V8]
-    CENTRAL_SESSION_CREATION_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    SESSION_ATTACHMENT_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    SESSION_AND_INBOX_LIFETIME --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    SESSION_IDENTITY_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    SESSION_ENVIRONMENT_SETUP_DESIGN -- setup ownership --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
+    SAMPLER_IDENTITY_EXECUTOR[Sampler reaches Executors through the Identity route] --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
+    SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open] --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Sessions use any Environment of their Identity]
+    SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT[Readers: no Environment in the spec]
+    CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form] --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
+    SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction] -- setup ownership --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS[Writers stop sending it]
+    CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Retire the fixed executor]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_NOTIFICATIONS[Blocked: inboxes without an Environment]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> SESSION_HISTORY_PRESENTATION[Blocked: app views without an Environment]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> SESSION_ENV_ATTACHMENTS[Blocked: attach and detach Environments]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. central lifecycle .-> SESSION_LIFETIME_IMPLEMENTATION[Blocked: reviewed lifetimes]
 ```
 
@@ -460,7 +496,6 @@ flowchart TD
     PLATFORM_GUIDANCE_SINGLE_OWNER[Later refactor: one platform-guidance owner]
     PLATFORM_GUIDANCE_OWNERSHIP_DESIGN --> PLATFORM_GUIDANCE_SINGLE_OWNER
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN[Decision recorded; remaining interface review open]
-    ACTION_SERVICE_RPC_SCOPING[Maybe later: limit direct Actions service authority by RPC]
     ENVIRONMENT_SHARED_IDENTITY[Blocked: environments sharing an Identity]
     ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN[Later decision: can agents read named launch configurations?]
     ENVIRONMENT_MANAGEMENT[Deferred: environment catalogue and creation]
@@ -577,14 +612,6 @@ explicit caller versus service authority, including tools pinned to a single pro
   provisions with operator approval in staging. [Caller-authorized creation](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
   and a published, pinned catalogue remain.
 
-### `ACTION_SERVICE_RPC_SCOPING` — optional per-RPC limits on direct Actions service authority
-
-Environment, Dispatcher and History receivers authorize the Actions workload through their existing
-service roles. Revisit per-RPC grants if a deployment needs to narrow that workload's authority
-within a service. One exposure declaration could describe an RPC-backed Action and generate its
-receiver grant; composite workflows would declare their backend calls. This is optional hardening
-for direct service calls. Caller Identity delegation and profile-aware Action approval are separate.
-
 ### `PUBLIC_CODER_WORKER_CREATE` — check self-service worker creation
 
 **Open; no prerequisites.** Staging now lets every Identity
@@ -671,9 +698,10 @@ does not grant history read, messaging, credentials or execution of another prin
 **Later; operator, 2026-12-28.** Deleting `launch_sandbox` leaves agents no way to give a worker its
 own Identity. Until this lands, a worker runs as an existing Identity and holds all its permissions.
 
-- **TODO: create an Identity.** [#28702](https://github.com/agentydragon/ducktape/pull/28702), in review,
-  exposes PolicyService create and delete as Actions. It adds no staging grant; enable it there with
-  manual approval.
+- **Create an Identity.** PolicyService `CreateIdentity` and `DeleteIdentity` are Actions
+  ([#29292](https://github.com/agentydragon/ducktape/pull/29292)). An agent's own Identity can't make the write,
+  so the agent asks Rai to approve it; it then runs as the operator's Identity, which holds `admin {policy}`
+  ([`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)).
 - **TODO: bind permissions.** Use the existing
   [grant Action](../policy/SPEC.md#granting-and-revoking-permissions).
 - **TODO: give the requester access to the worker.** Use ordinary [Session access](../policy/client/sessionaccess/README.md)
@@ -886,8 +914,8 @@ flowchart LR
     ACTION_GRPC_BRIDGE_THIN -. related method annotations .-> ACTION_PRESENTATION_ANNOTATIONS
     SERVICE_CALLER_METHOD_MAP -. related receiver grants .-> ACTION_GRPC_BRIDGE_THIN
     AGENT_RPC_WATCH_HEALTH[Verify: inspect provider health for one watch in staging]
-    OPERATOR_AUTHORITY_ACTIONS_DESIGN[Decision, unscheduled: Actions under operator authority]
-    ACTION_GRPC_BRIDGE_THIN -. refused routes .-> OPERATOR_AUTHORITY_ACTIONS_DESIGN
+    NAMED_IDENTITY_ACTIONS[In flight: Actions run as the named Identity, then retire the Action Service profile]
+    ACTION_GRPC_BRIDGE_THIN -. refused writes .-> NAMED_IDENTITY_ACTIONS
     AGENT_THREAD_LIFECYCLE[Unscheduled: agents create, close and leave Threads]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
@@ -940,7 +968,7 @@ flowchart LR
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
     AGENT_JSON_PERSISTENCE[Unscheduled: preserve remaining opaque JSON inputs]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
-    CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
+    CODE_MODE_POOL_ACTIVATION[In flight: run Code Mode cells in the owned pool]
     AGENT_GENERIC_RPC_TOOLS[Unscheduled: consider generic gRPC tools for agents]
     AGENTPLANE_RPC_TO_GRPCURL[Unscheduled: consider switching agentplane rpc to grpcurl]
     CLAUDE_REMOTE_EXECUTION_SPIKE[Stale PR: gated native Claude remote tools]
@@ -1031,7 +1059,8 @@ as the reference. Wake and explicit resume authority remain separate.
 Keep direct service authority separate from delegation: each receiver's `service_delegation` covers
 its Action methods and still checks the effective Identity's grants. Refuse unknown method names at
 startup. For each remaining service, add the reader, switch its settings writers, then remove the
-lists after the rollout gate.
+lists after the rollout gate. Step 4 of [`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)
+removes the Action Service's rows from these lists; a map written before then carries those rows over.
 
 **Exit:** granting a service caller an existing RPC changes one settings entry. Denied callers,
 unknown methods and direct use of a delegated-only method are tested.
@@ -1076,21 +1105,21 @@ and the consequence for queued work recorded.
 
 **Candidate; operator, 2026-12-28; shape agreed 2026-12-29.** Publishing an RPC should need only its annotation.
 Agents call annotated unary methods directly as themselves ([agent RPC authority](../docs/agent_rpc_authority.md));
-their Actions run only under the Action Service profile. One entry per service in
+their Actions run as the Identity the request names ([`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)),
+and under the Action Service profile until its step 4. One entry per service in
 [`exposed_services.py`](../../cluster/cdk8s/agentplane/exposed_services.py) feeds the Action Service's `grpc` groups,
 both tool hosts' peers, the receivers' `tool_hosts` flags and the CLI's service list.
 
 Left:
 
-1. **Per-RPC code in a host.** MCP Edge rewrites CreateSession's schema to advertise UID-only references
-   ([`toolInputSchema`](../mcp_edge/internal/mcpserver/tools.go)).
-2. **Discovery cost.** Check the tool count agents see through the MCP edge and the
-   [sampler catalog](../sampler/SPEC.md#action-tools) as more RPCs are annotated.
-3. **Routes the receiver refuses.** The five `threads` Actions and `egress_rules/GetRules` fail under the Action
-   Service profile: [`OPERATOR_AUTHORITY_ACTIONS_DESIGN`](#operator_authority_actions_design--actions-under-the-operators-authority).
-   Receivers refuse some writes for a delegated Identity: PolicyService writes, Environment create and delete, Volume
-   and storage pool writes, `SetEnvironmentIdentity`. Operator, 2026-12-31: "For now hold off on adding the grants
-   that don't yet exist."
+1. **Discovery cost.** Dropped as a check (Rai, 2026-12-31 12:45 UTC): "I expect that we will actually at some
+   point start reducing the number of tools we actually directly give to agents, rather give them progressive
+   discovery." See [`AGENT_GENERIC_RPC_TOOLS`](#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
+2. **Writes a delegated Identity can't make.** Threads, Egress, History, Environments and PolicyService honor
+   `admin {S}` on delegated Actions, so an operator-approved call runs as the operator's Identity
+   (`NAMED_IDENTITY_ACTIONS`). Environment create and delete take Identity grants (`MCP_POD_ADMISSION`).
+   Without admin, receivers still refuse PolicyService writes, Volume and storage pool writes and
+   `SetEnvironmentIdentity`. Operator, 2026-12-31: "For now hold off on adding the grants that don't yet exist."
 
 The one hand-written Action, `history_wait/wait_for_turn`, keeps both profiles. Operator, 2026-12-31: "I don't like
 history wait as a thing hence why I don't want to fossilize it into a rpc at least yet".
@@ -1140,15 +1169,28 @@ proceed independently of the bridge refactor.
   [single-watch Action](../subscriptions/docs/agents/subscriptions.md) to read an active watch's
   `provider_status` after the provider reports. Verify that a different Identity cannot read it.
 
-#### `OPERATOR_AUTHORITY_ACTIONS_DESIGN` — Actions under the operator's authority
+#### `NAMED_IDENTITY_ACTIONS` — Actions run as the Identity the request names
 
-**Decision, unscheduled; operator, 2026-12-31.** Actions an agent cannot run by its own Identity should become
-"possible for admin user to approve to execute under admins permissions". The first cases are the Actions whose
-receiver refuses the Action Service profile. [Proposal and open questions](operator_approved_actions.md).
+**In flight; the Identity worker, reported by the dispatcher thread 2026-12-31 20:12 UTC.** Rai, 14:08 UTC:
+"The whole "run as service" thing will go away. Actions service will stop offering sending rpcs as its own
+identity and will only allow acting as admin identity." The operator's card at 14:12 UTC: the request names the Identity
+it runs as, the caller's own by default, and only a person signed in with that Identity's login approves it
+([execution profiles](../action_service/README.md#execution-profiles)).
 
-**Question for review:** whether an approved call runs as the admin's Identity or as the requester with a verified
-single-use operator grant. **Recommendation:** settle it with the admin Identities in the
-[permissions model](permissions.md).
+1. **Step 3, finishing.** Each receiver honors `admin {S}` on delegated Actions, and staging offers named
+   approval ([#29742](https://github.com/agentydragon/ducktape/pull/29742)). Left: one canary named write
+   that Rai approves on its card.
+2. **Step 4: retire the Action Service profile.** Update the guides, stop offering the `action_service`
+   profile, then remove each receiver's by-name `ACTIONS_URI` admissions in one settings PR per service,
+   each after the previous one is live. Then delete the code paths and `EXECUTION_PROFILE_MODE_ACTION_SERVICE`.
+   Every receiver keeps its `service_delegation` actor, through which approved Actions run.
+
+Step 4 ends the Action Service's own service authority on these receivers, so per-RPC limits on it are moot.
+Agents asking Rai for what they can't do themselves name the operator's Identity.
+
+**Exit:** no Action calls a receiver with the Action Service's own authority. A staging settings test shows
+`ACTIONS_URI` is a direct caller of no method an Action group exposes, and a named Action succeeds on each
+service after its removal.
 
 #### `AGENT_THREAD_LIFECYCLE` — agents create, close and leave Threads
 
@@ -1504,43 +1546,22 @@ Exit when selected: tool additions/removals reach model input and runtime consis
 cached prefix where supported, survive restart, and preserve execution authorization plus
 thinking/compaction validity. No worker or priority is assigned.
 
-### `CODE_MODE_HOST_DESIGN` — keep Codex's code-mode host or own one
+### `CODE_MODE_POOL_ACTIVATION` — run Code Mode cells in the owned PostgreSQL pool
 
-**Decision, unscheduled; operator, 2026-11-14 07:44 UTC, on [Environment-free central
-Sessions](#environment-free-central-sessions):** "which might or might not mean replacing codex's v8
-isolate; not sure". Each sampler replica runs every code-mode cell in a fresh V8 isolate inside one
-shared, pinned upstream Codex JavaScript host process
-([SPEC](../sampler/SPEC.md#runtime-and-effects)). That host runs in the sampler Pod, not in a
-Environment. A Session with no Environment can use the existing host for
-[code-mode Actions](../sampler/SPEC.md#action-tools). Agent-authored JavaScript from every Identity's Sessions already shares that one
-process per replica, so an Environment-free Session adds no new tenant to it.
+**In flight; the Actions worker, reported by the dispatcher thread 2026-12-31 20:12 UTC.** Rai chose to own
+the host rather than patch Codex's, a shared pool first, a process per cell, Rust with prebuilt `rusty_v8`,
+each `store` committing at once, and kept results under a time limit and a per-Session byte cap
+(2026-12-31; [plan](../sampler/plans/code_mode_isolates.md)). Per-Session placement stays an unscheduled
+option. The storage protocol, supervisor, sandboxed worker, durable tool calls and output landed on
+2026-12-31. Staging still runs every cell in the pinned upstream host.
 
-Reasons to own the host, from the [tool recovery proposal](sampling_outside_environments.md#tool-access-and-recovery) and
-[delegation](session_delegation_workflows.md) plans: typed `delegate/response` errors (the pinned
-host passes primitive strings), serializable environment handles, and explicit cancellation and
-waits. The pinned host already exposes the generated Action catalog. What the pinned host provides today and an
-owned one would have to keep: `notify`, `store`/`load`, yield and the host-loss recovery contract. The
-Go plan keeps the sampler's `codemode` package as one owner until this decides.
+Meet the [pool activation gates](../sampler/plans/code_mode_isolates.md#pool-activation-gates), switch new
+cells with the [staging cutover](../sampler/plans/code_mode_isolates.md#staging-cutover), then remove the
+pinned host once no cell it issued is live. To-do: a matching policy for saved values, and deleting Code Mode
+state when a Session closes, with a note to the Session if it reopens.
 
-**Keep state across rolls; operator, 2026-12-31 06:16–06:18 UTC:** "Is there a plan somewhere for maybe
-rolling out own, one that can lose less state across rolls and such?" It "was supposed to involve things
-like storing data in postgres for store/load and orderly drains for peaceful rolls". Open, as the operator recalls
-them: "how much sandboxing we would do around the node isolates and such" and "to what degree it should
-or shouldn't be separated from sampler". Today every change of lease owner loses the Session's live cells
-and `store`/`load` values; rollouts caused 66% of the
-[observed losses](../sampler/debug/code_mode_host_loss/README.md). The [plan](../sampler/plans/code_mode_isolates.md) is a draft, not reviewed
-or built: `store`/`load` values, cells and their calls in PostgreSQL rows, signalled with `NOTIFY` as
-Sampler commands are (the operator chose this over dialing supervisor replicas), bounded drains,
-placement as configuration (Sampler sidecar, shared pool or one supervisor per Session) and required
-memory and store limits. Isolates are per cell in Codex and in the plan. The operator chose the shared
-pool as the first placement, a process per cell, each `store` committing at once, and to own the host
-rather than patch Codex's (decision board and cards, 2026-12-31). Per-Session placement stays an
-unscheduled option. Results no `wait` collected are kept for a set time under a per-Session byte cap.
-To-do: consider a matching policy for saved values, and deleting Code Mode state when a Session closes,
-with a note to the Session if it reopens.
-
-**Exit:** keep or replace, decided against a concrete need: an Environment-free workflow that needs
-the difference, or keeping Code Mode state across Sampler rolls.
+**Exit:** staging runs new cells in the pool, survives a Sampler rollout without losing a cell or saved value,
+and no longer ships the upstream host.
 
 ### `AGENT_GENERIC_RPC_TOOLS` — consider generic gRPC tools instead of one tool per RPC
 
@@ -1841,7 +1862,30 @@ flowchart LR
     ACTION_REQUEST_CHAINS[Unscheduled: approve a chain or group of Actions together]
     ACTION_SURFACES_DESIGN -. where group cards render .-> ACTION_REQUEST_CHAINS
     ANTHROPIC_ROUTES_VIA_LLM_INGRESS[Haiku canary in staging: finish verification before deciding expansion]
+    AUTO_APPROVAL_DESIGN[Decision: approve more Actions without the operator]
 ```
+
+### `AUTO_APPROVAL_DESIGN` — approve more Actions without the operator
+
+**Decision; Rai's main design topic for usability ([priorities](#priorities-2026-12-31)).** An Action is approved
+automatically only when the caller's typed `auto_approve` grant matches at admission
+([Action policy](../action_service/docs/action_policies.md)); everything else waits for Rai. Candidate plans,
+nothing decided:
+
+- **(A) A judge** between deterministic grants and Rai, for a reviewed set of Actions, measured in shadow first
+  ([auto-approval judges](auto_approval_judge.md#where-the-three-tiers-would-sit)).
+- **(B) Information labels** on data and Identities decide what may flow where ([plan](information_labels.md)).
+  Rai, 20:10 UTC: "less likely".
+- **(C) Both,** sharing a decision interface with separate grants and evidence.
+
+Rai's open question on consent given in messages is in the [judge plan](auto_approval_judge.md#open-questions).
+
+**Question for review:** which to design first, and for which narrow class of Actions. **Recommendation:** (A)
+in shadow on the Central Sampler → Action Service path, as the judge plan proposes, keeping (B) possible
+through a shared decision interface. Nothing here has a build go: the priorities are input (20:11 UTC).
+
+**Exit:** Rai picks the approach and the first Action class; a shadow run then measures false approvals,
+unnecessary holds, abstentions, latency and tokens before any enforcement.
 
 ### `CLAUDE_AI_SA` — review the external caller's actual authority
 
@@ -2119,7 +2163,8 @@ Coordinate lost-state notices with `AGENT_RESUME_NOTICE`.
 
 **Decision, unscheduled.** For [#18311](https://github.com/agentydragon/ducktape/issues/18311),
 compare automatic wake and activity holds, explicit model controls and a combination.
-Map wake, busy and authorization owners. Cover suspended requests, long jobs, disconnects,
+Map wake, busy and authorization owners. Without a fixed Environment, the question is per call
+(`SAMPLER_EXECUTOR_TARGET_DESIGN`). Cover suspended requests, long jobs, disconnects,
 recovery and eventual idleness. Preserve wake policy, Environment UID and incarnation fences
 and unknown outcomes without replay.
 
@@ -2437,14 +2482,16 @@ flowchart LR
     SESSION_NATIVE_IDENTITY_WORKFLOW[Blocked: native Sessions in a new Environment with an existing Identity]
     ENVIRONMENT_SHARED_IDENTITY[Environments sharing an Identity, section 3]
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
-    CENTRAL_SESSION_CREATION_CONTRACT[Decision: central Session creation without an Environment]
-    SESSION_ATTACHMENT_CONTRACT[Decision: Environment attachments and targeting]
-    SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup ownership and scope]
+    CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form for opening without an Environment]
+    SAMPLER_IDENTITY_EXECUTOR[Candidate: Sampler reaches Executors through the Identity route]
+    SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open]
+    SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Blocked: Sampler Sessions use any Environment of their Identity]
+    CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending the Environment]
+    CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Blocked: retire the fixed executor]
+    CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central execution and Environment lifecycle, section 7]
+    SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction]
     SESSION_IDENTITY_ENFORCEMENT[Blocked: enforce identity in shared Environments]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT[Blocked: central Session without an Environment]
-    SESSION_ENV_ATTACHMENTS[Blocked: attach and detach Environments]
-    SESSION_ATTACHMENT_SURFACES[Blocked: attachment tools and presentation]
-    SESSION_ATTACHMENT_HISTORY[Blocked: retain attachment transition history]
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT[Blocked: services accept a Sampler Session without an Environment]
     SESSION_LIFETIME_IMPLEMENTATION[Blocked: implement reviewed Session and inbox lifetimes]
     CENTRAL_SESSION_NOTIFICATIONS[Blocked: environment-independent Session inbox delivery]
     DELIVERY_DESTINATION_AUTHORITY_DESIGN[Decision: send authority and internal fencing]
@@ -2456,10 +2503,13 @@ flowchart LR
     ENVIRONMENT_DELETE_OPEN_SESSIONS[Decision, not released: Environment deletion with open Sessions]
     SESSION_HISTORY_PRESENTATION[Blocked: Session history and environment presentation]
     TURN_STATE_PLACEMENT_DESIGN[Unscheduled: decide where turn states live]
-    SESSION_IDENTITY_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     CENTRAL_SESSION_CREATION_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    SESSION_ATTACHMENT_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    SESSION_AND_INBOX_LIFETIME --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
+    SAMPLER_IDENTITY_EXECUTOR --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
+    SAMPLER_EXECUTOR_TARGET_DESIGN --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
+    CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. if calls wake .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
+    SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS
+    CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT
     SESSION_IDENTITY_CONTRACT --> SESSION_IDENTITY_ENFORCEMENT
     SESSION_IDENTITY_CONTRACT --> SESSION_MANAGED_IDENTITY
     SESSION_IDENTITY_PROVISIONING_DESIGN --> SESSION_MANAGED_IDENTITY
@@ -2468,16 +2518,8 @@ flowchart LR
     SESSION_MANAGED_IDENTITY -. optional Session-scoped Identity .-> SESSION_NATIVE_IDENTITY_WORKFLOW
     ENVIRONMENT_SHARED_IDENTITY --> SESSION_NATIVE_IDENTITY_WORKFLOW
     SESSION_IDENTITY_ENFORCEMENT --> SESSION_NATIVE_IDENTITY_WORKFLOW
-    SESSION_IDENTITY_CONTRACT --> SESSION_ATTACHMENT_CONTRACT
-    SESSION_ATTACHMENT_CONTRACT --> SESSION_ENV_ATTACHMENTS
-    SESSION_ENVIRONMENT_SETUP_DESIGN -- setup ownership --> SESSION_ENV_ATTACHMENTS
     SESSION_ENVIRONMENT_SETUP_DESIGN -- setup ownership --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    SESSION_IDENTITY_ENFORCEMENT --> SESSION_ENV_ATTACHMENTS
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> SESSION_ENV_ATTACHMENTS
-    SESSION_ENV_ATTACHMENTS --> SESSION_ATTACHMENT_SURFACES
-    SESSION_ENV_ATTACHMENTS --> SESSION_ATTACHMENT_HISTORY
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> SESSION_HISTORY_PRESENTATION
-    SESSION_ENV_ATTACHMENTS -. multiple attachments .-> SESSION_HISTORY_PRESENTATION
     SESSION_AND_INBOX_LIFETIME --> SESSION_LIFETIME_IMPLEMENTATION
     SESSION_IDENTITY_CONTRACT -. independent identity .-> SESSION_LIFETIME_IMPLEMENTATION
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. central lifecycle .-> SESSION_LIFETIME_IMPLEMENTATION
@@ -2487,7 +2529,6 @@ flowchart LR
     RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service] -. same block or cascade question .-> ENVIRONMENT_DELETE_OPEN_SESSIONS
     LINKED_DELETE_RULES[Decision: one deletion rule per kind of link] -. rule for live use .-> ENVIRONMENT_DELETE_OPEN_SESSIONS
     SESSION_IDENTITY_CONTRACT -. identity review .-> SESSION_ACCESS_GROUPING_DESIGN
-    SESSION_ATTACHMENT_CONTRACT -. attachment review .-> SESSION_ACCESS_GROUPING_DESIGN
     SESSION_AND_INBOX_LIFETIME -. lifetime review .-> SESSION_ACCESS_GROUPING_DESIGN
     SESSION_ACCESS_GROUPING_DESIGN -. cross-principal access .-> CENTRAL_SESSION_NOTIFICATIONS
     SESSION_IDENTITY_CONTRACT --> CENTRAL_SESSION_NOTIFICATIONS
@@ -2503,7 +2544,7 @@ flowchart LR
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
     RUNTIME_SERVICE_ADDRESSES_DESIGN[Decision, unscheduled: address HarnessHost and Executor apart from their Environment]
     RUNTIME_INCARNATION_FENCE_DESIGN[Decision, unscheduled: keep the Runtime incarnation fence at all]
-    UNARY_EXECUTOR_API_DESIGN[Decision: unary forms of the streaming Executor RPCs]
+    UNARY_EXECUTOR_API_DESIGN[Caller-owned processes decided; token, placement and visibility open]
 ```
 
 ### `DISPATCHER_PERSISTENCE_MODEL_DESIGN` — decide on an immediate-or-fail send
@@ -2644,71 +2685,92 @@ History. Preserve accepted mail and prevent grant expansion. Align cross-princip
 policy with Identity, attachment and lifetime reviews. Keep History read policy
 on operator hold. Same-principal work can proceed.
 
+### `SAMPLER_IDENTITY_EXECUTOR` — the Sampler reaches Executors through the Identity route
+
+**Candidate. Rai, 2026-12-31 20:04 UTC:** "I think the plan is we make env executors reachable by workers from
+sampler via their identity and then sessions from sampler can just no longer have their attachment to envs in
+spec and just talk to whatever env has the right identity". Today the Sampler calls Executor through the Runtime
+Gateway, which admits its service certificate and takes the Session as attribution
+([Executor routing](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing)). Move it to the
+Environments [Identity route](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+as a delegate of the Session's Identity. That route refuses an Environment bound to another Identity.
+Each Session still uses its one fixed Environment in this step.
+
+- Grant the Sampler `service_delegation` on Executor methods under `identity_executor`. Staging admits only
+  direct workload Identities there ([`environment_controller.py`](../../cluster/cdk8s/agentplane/environment_controller.py)),
+  so the grant widens who may act for an Identity: Rai reviews it.
+- Attribution becomes the Identity, not the Session. Keep the Session in the delegation provenance, so
+  Executor and History evidence still name it.
+- Grant and an image that can dial either route first, then the settings switch.
+
+**Exit:** on staging, Sampler commands go through Environments, a Session whose Identity differs from the
+Environment's binding gets `PERMISSION_DENIED`, and the Gateway serves the Central Sampler no Executor calls.
+
+### `SAMPLER_EXECUTOR_TARGET_DESIGN` — how a Sampler call names its Environment
+
+**Decision, partly made.** Without a fixed Environment, each command names one.
+
+- **Naming, decided.** Every command tool takes a required `environment_uid`, and process handles keep
+  theirs. Rai, 2026-12-31 20:35 UTC: "Environment uid on each command: yes I believe so". There is no
+  Session-level current Environment and no default, and a target is never picked by name.
+- **Discovery.** `ListEnvironments` already returns the caller's own Environments and those it may read.
+  Agents call it directly; the tool description says so.
+- **Working directory.** Today the spec's `cwd` is the default and the workspace is created on first use.
+  (A) A directory per Session and Environment, created on first use. (B) The Environment's workspace root.
+  Both keep a per-call `workdir`. **Recommendation:** A, so Sessions sharing an Environment don't share a
+  checkout by accident.
+- **Resume notice.** The [incarnation-change notice](../sampler/SPEC.md#harnesshost) names the Environment,
+  with one fence per Session and Environment. Coordinate the wording with `AGENT_RESUME_NOTICE`.
+- **Wake.** A call to a suspended Environment returns `STATE_SUSPENDED` and never wakes it. With no Environment
+  at creation, opening waits for none. `CENTRAL_EXECUTOR_LIFECYCLE_DESIGN` decides whether a call wakes its
+  target; agents can call `ResumeEnvironment` meanwhile.
+
+**Exit:** Rai confirms discovery and picks the default working directory.
+
+### `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` — Sampler Sessions use any Environment of their Identity
+
+**Blocked on `SAMPLER_IDENTITY_EXECUTOR` and `SAMPLER_EXECUTOR_TARGET_DESIGN`.** Key the Sampler's executor
+binding by Session and Environment: native execution session, incarnation fence, working directory and
+process handles. Record each call's Environment UID in its executor intent, so History shows which
+Environments a Session used. A failure on one Environment leaves the others usable. Sessions created with
+`executor_environment_uid` keep their [frozen tool definitions](#awaiting-operator-review), so their calls
+keep going to that Environment.
+
+Test two Environments of one Identity, a suspended one beside a live one, denial for another Identity's
+Environment, an incarnation change on one, and recovery of handles in both after a Sampler restart.
+
+**Exit:** on staging, one Sampler Session runs commands in two Environments of its Identity.
+
 ### `SESSION_ENVIRONMENT_SETUP_DESIGN` — choose where setup belongs
 
-**Keep per Session for now (operator, 2026-11-17 06:28 UTC).** Revisit before
-`CENTRAL_SESSION_WITHOUT_ENVIRONMENT` and `SESSION_ENV_ATTACHMENTS`. Compare
-Session or attachment setup, [workspace setup or instructions alone](session_environment_model.md#owner-unavailability).
-Include removing initialization scripts. Preserve authorized delegation
-when a caller cannot execute the child's clone directly. Central Sampler
-Sessions lose their setup scripts when their attachment goes (operator,
-2026-12-31 11:06 UTC; `SESSION_ATTACHMENT_CONTRACT`). Option under
-consideration (11:18 UTC): keep setup scripts only for Sessions whose
-harness runs in an Environment.
+**Decision, partly made.** A Sampler Session with no Environment can't run a [setup script](../sampler/SPEC.md#harnesshost)
+before its first model request. Rai, 2026-12-31 11:06 UTC: "we would also need to get rid of session setup
+scripts"; 11:18 UTC, as an option: "move session init scripts to be an option only for sessions attached to an
+environment-ran harness". Both drop setup for Sampler Sessions. They differ for hosted harness Sessions, which
+stays the operator's call and blocks nothing in the Sampler chain. Dropping it also ends the case where a Sampler Session
+opened before its Environment is Ready fails setup and stays blocked (11:06 UTC: "Tbd").
 
-Review owner, API, caller, cwd, frequency and visible readiness/failure
-for zero, later, multiple and shared targets. Never pick an implicit target,
-drop a stored or pending script or repeat an uncertain effect. Cover migration
-of presets, app, Actions, CLI, Dispatcher, Runtime and sampler. Keep unrelated
-native work and provider-only work without setup independent.
+The ducktape presets' setup script ([`ducktape_session_setup.sh`](../../cluster/cdk8s/agentplane/ducktape_session_setup.sh))
+clones the repository and sets the fork remote. **Decided:** a short instruction replaces it, with no clone helper
+in the image. Rai, 2026-12-31 20:36 UTC: "I would not even have a clone helper in the image I would just give a
+short instruction to agents on where they should work / possibly by default", "Like how public coder by default
+assumes ducktape".
+
+Keep the stored and pending scripts of existing Sessions, and never repeat an uncertain setup.
+
+**Exit:** Rai picks the rule for hosted harness Sessions.
 
 ### `CENTRAL_SESSION_CREATION_CONTRACT` — opening a central Session without an Environment
 
-**Awaiting operator review of [#15436](https://github.com/agentydragon/ducktape/pull/15436).**
-Adopt the [central placement proposal](https://github.com/agentydragon/ducktape/blob/448cd6eafce4427af1eb3baa801bc318578d4daa/agentplane/plans/central_session_contract.md#1-central_session_creation_contract-opening-with-zero-environments)?
-Replace V1 with `central_sampler`, migrate fixed executors to first attachments,
-name the Identity and reject setup and cwd at opening. Reconcile this draft
-with `SESSION_ENVIRONMENT_SETUP_DESIGN` and `SESSION_IDENTITY_CONTRACT`.
+**Decision, narrowed by Rai's 20:04 UTC direction.** [#15436](https://github.com/agentydragon/ducktape/pull/15436)
+proposed a `central_sampler` placement whose fixed executors become first attachments. With no attachments,
+opening a Sampler Session names its Identity (required since [#29687](https://github.com/agentydragon/ducktape/pull/29687)), route and instructions, and no
+Environment, setup script or `cwd`. Left is the wire form: (A) make `CentralSamplerV1Placement.executor_environment_uid`
+optional, stop writing it, then reserve it; (B) add a placement kind and migrate the V1 rows.
+**Recommendation:** A. It needs no row migration and lets readers land first. #15436's attachment proposal
+is superseded; the PR stays open for Rai to close.
 
-Specify authority, instructions, immutable retry, Dispatcher reservation,
-owner rejection or unavailability and History ingress. Demonstrate create,
-send and observation with no executor, including unknown outcomes.
-Draft independently of multi-attachment support.
-
-### `SESSION_ATTACHMENT_CONTRACT` — Session-to-Environment relationships
-
-**Awaiting operator review of [#15436](https://github.com/agentydragon/ducktape/pull/15436).**
-Adopt [Dispatcher-owned desired attachments](https://github.com/agentydragon/ducktape/blob/448cd6eafce4427af1eb3baa801bc318578d4daa/agentplane/plans/central_session_contract.md#2-session_attachment_contract-environments-a-session-may-use),
-`bind_session` to attach and Session write to detach? Compare explicit
-[targets and defaults](session_environment_model.md#explicit-optional-attachments).
-Define inspect, execute and wake permissions separately. Require independent grants for attached targets and subscribed sources. Keep native placement distinct.
-
-**Planned for central Sampler placement (operator, 2026-12-31 11:07 UTC):** "note the plans for
-attachment removal from sampler placement once we have executor reachable for sessions via grpc /
-actions working". The [native gRPC route](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing)
-meets that prerequisite. A central Session's Identity
-then grants execution in every Environment bound to it, and each call names its Environment
-([process Actions](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)).
-Today `central_sampler_v1` fixes one `executor_environment_uid` per Session
-([Sampler SPEC](../sampler/SPEC.md)). Without it, something else must supply a default target
-when the Identity has several Environments, waking the Environment at creation, and the Session's
-Environment in the App and History. Session setup scripts go rather than move (operator, 11:06 UTC:
-"we would also need to get rid of session setup scripts"; `SESSION_ENVIRONMENT_SETUP_DESIGN`).
-An option the operator is considering instead (11:18 UTC): "move session init scripts to be an option
-only for sessions attached to an environment-ran harness". Either way, central Sampler Sessions that
-need a checkout need another way to get one: the ducktape presets' setup script
-([`ducktape_session_setup.sh`](../../cluster/cdk8s/agentplane/ducktape_session_setup.sh)) clones the
-repository and sets the fork remote.
-
-Open until then (operator, 11:06 UTC: "Tbd"): a central Session created before its Environment is
-Ready fails setup, which blocks the Session and is never retried. The operator leans towards not
-admitting that placement rather than retrying setup.
-
-Draft alongside `SESSION_IDENTITY_CONTRACT`. Require agreement before
-implementation. Review zero, one and several targets, setup, desired versus
-observed revisions, denial, concurrent detach, retry, replacement, unavailable
-targets and in-flight effects. Specify durable transition evidence for History.
-No automatic reattachment or service relocation.
+**Exit:** Rai picks the wire form.
 
 ### `SESSION_IDENTITY_ENFORCEMENT` — enforce one identity per shared Environment
 
@@ -2719,52 +2781,46 @@ Environment incarnation atomically with admission or fence changes.
 
 Test shared access, mismatches, concurrent rebind and wake, replacement,
 revocation and accepted work for direct, delegated and privileged callers.
-`SESSION_ENV_ATTACHMENTS` must integrate this gate before shipping.
+Sampler calls get this check from the Identity route (`SAMPLER_IDENTITY_EXECUTOR`).
 
 <a id="central-session-environment-independence"></a>
 
 ### `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` — central Session without an Environment
 
-**Blocked on `SESSION_IDENTITY_CONTRACT`, `CENTRAL_SESSION_CREATION_CONTRACT`,
-`SESSION_ATTACHMENT_CONTRACT`, `SESSION_ENVIRONMENT_SETUP_DESIGN` and
-`SESSION_AND_INBOX_LIFETIME`.** Agree on creation, read, send and wake authority,
-pending inbox behavior and whether attachments ship separately. Fresh Identities
-are a separate decision. Implement [zero-Environment admission](session_environment_model.md#central-session-without-a-required-executor-environment)
-across Dispatcher, sampler, callers and History ingress. Distinguish logical
-commit from owner materialization and effects.
+**Blocked on `SAMPLER_MULTI_ENVIRONMENT_EXECUTION`, `CENTRAL_SESSION_CREATION_CONTRACT` and
+`SESSION_ENVIRONMENT_SETUP_DESIGN`.** Readers first: every service accepts a Sampler Session with no
+`executor_environment_uid` while writers still send it.
 
-Migrate retained data in place. Preserve native behavior, stable IDs, frozen
-prompts, attribution, History order and uncertain outcomes. Test create, resolve,
-retry, send, provider-only continuation and History reads across restart,
-owner loss and denial. Report missing targets explicitly without selecting a
-replacement or replaying effects. No service relocation or full attachment UI required.
+- **Dispatcher:** admission, placement, delivery and claims stop joining a Sampler Session to an Environment
+  ([`sessionplacement.TargetUID`](../proto/sessionplacement/target.go) callers).
+- **Sampler:** opening needs no ready Environment.
+- **History:** ingress and summaries take a Session's Environments from its executor intents.
+- **App and CLI:** show those Environments instead of a spec Environment.
 
-### `SESSION_ENV_ATTACHMENTS` — attach and detach Environments
+Hosted harness Sessions keep their Environment and native placement. Keep logical commit distinct from owner
+materialization and effects. Preserve stable IDs, frozen prompts, attribution, History order and uncertain
+outcomes. Report a missing target explicitly; never pick a replacement or replay an effect.
 
-**Blocked on `SESSION_ATTACHMENT_CONTRACT`, `SESSION_IDENTITY_ENFORCEMENT`,
-`SESSION_ENVIRONMENT_SETUP_DESIGN` and `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.**
-Implement [central targeting](session_environment_model.md#explicit-optional-attachments)
-and durable transition evidence for `SESSION_ATTACHMENT_HISTORY`. Preserve
-native placement. Verify Identity, exact incarnation and authorized wake.
+**Exit:** on staging, a Sampler Session opened with no Environment chats, runs commands in an Environment it
+names and reads back in History, across a Sampler restart.
 
-Test zero to multiple targets, last detach, retries, concurrent changes,
-mismatch and deletion/recreation. Isolate target failures. Retain unconfirmed
-effects on disconnect or detach without silently retargeting work.
+### `CENTRAL_SESSION_ENVIRONMENT_WRITERS` — stop sending a Sampler Session's Environment
 
-### `SESSION_ATTACHMENT_SURFACES` — use attachments from agents, CLI and app
+**Blocked on `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` running on staging.** The App launch form, CLI, presets,
+MCP Edge and Action callers of `CreateSession`, and gaffer-private stop setting `executor_environment_uid`.
+Check each caller's pinned image first.
 
-**Blocked on `SESSION_ENV_ATTACHMENTS`.** Expose authenticated discovery,
-attach/detach, selection and status through generated service contracts,
-tools, CLI and app. Exercise zero and two central targets, per-target
-failure and native placement with unsupported operations. Never infer a
-target by name or require attachment for reads.
+**Exit:** no new Sampler Session row names an Environment.
 
-### `SESSION_ATTACHMENT_HISTORY` — record attachment transitions in History
+### `CENTRAL_SESSION_ENVIRONMENT_CONTRACT` — retire the fixed executor
 
-**Blocked on `SESSION_ENV_ATTACHMENTS`.** Deliver [time-qualified transitions](session_environment_model.md#session-keyed-data-and-storage-boundaries)
-to History with exact UIDs, actors and read authority. Test delayed delivery,
-retry and replay after Session or Environment loss without a cross-store
-transaction. Zero-Environment support and initial UI can ship first.
+**Blocked on `CENTRAL_SESSION_ENVIRONMENT_WRITERS` running on staging.** Reserve `executor_environment_uid`,
+drop the Dispatcher's Environment column for Sampler rows in its own data PR, and remove the Gateway's
+Executor path for the Central Sampler. Decide then whether Sessions opened with a fixed executor keep it as a
+Sampler-side default or lose their command tools, whose frozen definitions name no Environment. Rai accepted
+older Threads breaking after prompt changes (2026-11-14); ask before a PR that breaks live Sessions.
+
+**Exit:** nothing reads `executor_environment_uid`, and the Gateway serves only HarnessHost.
 
 ### `SESSION_LIFETIME_IMPLEMENTATION` — implement reviewed Session and inbox lifetimes
 
@@ -2784,11 +2840,11 @@ needs `SESSION_ACCESS_GROUPING_DESIGN`. Keep `CENTRAL_SESSION_INPUT_METADATA`
 independent.
 
 **Operator, 2026-11-15.** Prove a provider-only Session can subscribe,
-collect, read, acknowledge and receive notices across restart and after
-last detach. Update backend and app together. Preserve pending messages,
+collect, read, acknowledge and receive notices across restart with no
+Environment. Update backend and app together. Preserve pending messages,
 idempotency, source authorization and wrong/stale Identity denial. Require
 Environment fencing and unattended wake authority only for operations on
-actual targets. Never fabricate or pick an attachment.
+actual targets. Never fabricate or pick a target.
 
 ### `CNPG_FREE_K3S_INTEGRATION_TIER` — add a narrow database-independent integration tier
 
@@ -2907,11 +2963,11 @@ the live-use rule in `LINKED_DELETE_RULES`.
 
 ### `SESSION_HISTORY_PRESENTATION` — represent Sessions without a required Environment
 
-**After `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`, then `SESSION_ENV_ATTACHMENTS`
-for multiple targets.** Adapt History summaries, Session views, grouping,
+**After `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.** Show the Environments a Session used.
+Adapt History summaries, Session views, grouping,
 readiness and [filtered listings](../app/TODO.md#session-and-environment-listings).
 Test visibility and historical reads without a live directory. Retain exact UID
-provenance and access evidence. `SESSION_ATTACHMENT_HISTORY` can follow the UI.
+provenance and access evidence.
 
 ### Service API transport tracks
 
@@ -2980,17 +3036,18 @@ old paths.
 
 ### `UNARY_EXECUTOR_API_DESIGN` — unary forms of the streaming Executor RPCs
 
-**Decision; operator, 2026-12-31 UTC: "we will need to migrate some stuff to unary rpcs too".** Tools
-can't hold the [`OpenSession` stream](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing)
-that supplies the incarnation for later calls. For the [native executor](../env/runtime/execution/README.md),
-choose between a unary detached session and processes owned by the caller's attribution.
-The latter proposal replaces `OpenSession`, `OpenFile` and `CloseFile` with `GetExecutor`,
-`ListProcesses` and `ReleaseProcess`. It requires an idle timeout on `StartProcess` and reads files by path.
+**Decision, partly made; operator, 2026-12-31 UTC: "we will need to migrate some stuff to unary rpcs too";
+20:45 UTC: "The plan was that we would make the interface be unary-rpc-ish".** Tools can't hold the
+[`OpenSession` stream](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing) that supplies the
+incarnation for later calls. **Decided** (decision card, 20:50 UTC: "Caller-owned processes"): on the
+[native executor](../env/runtime/execution/README.md), processes belong to the caller's attribution, and a tool
+carries only the Environment UID and a process ID. `GetExecutor`, `ListProcesses` and `ReleaseProcess` replace
+`OpenSession`, `OpenFile` and `CloseFile`; `StartProcess` takes an idle timeout, and files are read by path.
 
-Decide whether to use one opaque executor token or two fences, where VM placement gets the
-executor generation, and whether an Identity sees processes started by its Sessions.
+Still open: one opaque executor token or two fences, where VM placement gets the executor generation, and
+whether an Identity sees processes started by its Sessions.
 
-**Exit:** a chosen surface and answers to the open questions.
+**Exit:** answers to the open questions.
 
 ### `RUNTIME_SERVICE_ADDRESSES_DESIGN` — address HarnessHost and Executor apart from their Environment
 
@@ -3480,13 +3537,6 @@ than coupling them to package-directory moves.
 
 #### Decisions and tracks
 
-- **`CENTRAL_SESSION_CREATION_CONTRACT` ([#15436](https://github.com/agentydragon/ducktape/pull/15436),
-  recommendation A):** `central_sampler_v1` is retired in the cutover that adds the `central_sampler`
-  placement: `CentralSamplerV1Placement` in `proto/session.proto`,
-  `controlplane/session_dispatcher/internal/placement/placement.go`'s `CentralSampler`,
-  the `central_sampler_v1` cases in `app/testing/client.py`, `sampler/testing.py` and
-  `system_tests/{driver,scenarios}/`; each V1 row becomes a `central_sampler` Session with
-  one `executor` attachment. The plan file `central_session_contract.md` burns down with its three decisions.
 - **The observation naming layer** (`Event.observation`, Runtime's observation handling, History's
   `ReadSessionObservations` and `ReadNativeFrames`, the debug UI): squash to "Event" if the operator
   agrees it is not a deliberate distinction. Source: [frontend TODO](../frontend/TODO.md#session-view-ux).
@@ -3526,6 +3576,26 @@ state and routing metadata remain in scope.
 
 **SAMPLER_RECEIPT_ENCODING** is a separate decision about Action receipts in BoundaryRecord
 evidence. Preserve correlation and fragment ordering during reconstruction.
+
+#### `RELEASE_SEQUENCING_GATE` — hold a rollout step until live predicates hold
+
+**Candidate, research only.** Rai, 2026-12-31 20:29 UTC: "checking predicates like "agentplane sampler
+must be reporting healthy from a image cut from at least this image and this migration must report
+complete" would be nice, the existing issue should cover that as a thing". Rollout steps are sequenced
+by hand today: reader before writer, image before config, removals after callers' images are pinned.
+[#4339](https://github.com/agentydragon/ducktape/issues/4339) proposes declared prerequisites that block
+a merge until met; [#9599](https://github.com/agentydragon/ducktape/issues/9599) covers gating on migration
+and replacement-rollout health. The operator prefers not to tie the mechanism to GitHub.
+
+A pinned image is not enough. The GitHub Observer's JSON column drop
+([#29711](https://github.com/agentydragon/ducktape/pull/29711)) merged seven minutes after its binary-only
+callers ([#29709](https://github.com/agentydragon/ducktape/pull/29709)), with the callers' image pinned.
+Research the same day found that the drop ran while replicas on the older image still served, and those
+lost webhook ingest. So a gate checks what is live: the image every serving replica runs, and whether a
+migration reports complete.
+
+**Exit:** a proposal for Rai naming where predicates are declared, how each is proved live, and how a step
+is held until they pass.
 
 ### Existing Go layout work
 

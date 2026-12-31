@@ -186,6 +186,16 @@ Before considering enforcement, compare the judge against reviewed examples in a
 false approvals, unnecessary holds, abstentions, latency and billable tokens. Test misleading evidence
 as well as ordinary requests. Operator agreement alone does not measure false approvals.
 
+## Open questions
+
+- **Consent in messages versus messages between agents.** Rai, 2026-12-31 20:14 UTC: "there is tension
+  between: it's nice to be able to verbally for me give written consent/permission in a message and for an
+  agent and its permission classifiers to pick it up accordingly, rather than me having to go delete or edit
+  some policy somewhere manually. Against: I'll want to have agents doing a lot of cross agent communication
+  and whatever message role that arrives on it should not count as the same as my ability to grant consent for
+  neither the classifier. I expect that llms probably have some standardized documented instruction hierarchy
+  behavior that might be possible to lean onto but it would need us to think about the mapping a bit."
+
 [recorded]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server/README.md#recorded-guardian-reviews-experimental
 [register]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/tools/spec_plan.rs#L1056-L1066
 [registry-default]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/tools/registry.rs#L496-L511

@@ -878,7 +878,7 @@ Use the [Identity inventory](identity_ownership.md#what-names-an-identity) and
   [PolicySet deletion](../policy/internal/rpc/policy_crud.go) can leave stale pins.
   [EgressCredential deletion](../policy/internal/rpc/egress_credentials.go) also
   checks ownership and refuses managed credentials. Neither checks all referrers.
-  Decide [refusal, cascade or dangling references](task_dag.md#policy_delete_referenced--what-deleting-a-policy-record-that-others-name-does).
+  Decide [refusal, cascade or dangling references](task_dag.md#policy_delete_referenced--what-deleting-an-egress-credential-that-others-name-does).
 - **Git declarations.** Choose per reference (operator, December 11). Default
   `IfNotPresent` pins once. Prefer `Always` where Git owns both ends and intends
   to follow replacement. A reconcile writing a new UID can reactivate access.

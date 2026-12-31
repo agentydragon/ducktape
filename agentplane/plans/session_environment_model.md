@@ -14,8 +14,8 @@ Review three changes independently.
 
 1. [Central Sessions without an executor](#central-session-environment-independence).
    Who can create and use one, and where does setup run?
-2. [Optional execution attachments](#explicit-optional-attachments).
-   What can change, which calls can wake a target and what survives disconnection?
+2. [Optional execution attachments](#explicit-optional-attachments): superseded for central Sampler
+   Sessions, which carry none and name an Environment per call (operator, 2026-12-31 20:04 UTC).
 3. [Moving a shared HarnessStore](#moving-a-shared-harnessstore).
    How does an operator move every conversation without replay or competing writers?
 
@@ -56,8 +56,8 @@ exact Environments.
 
 - Decide creation, setup, Identity, read and send authority without an
   executor. Define Dispatcher and sampler admission.
-- Choose whether to ship optional attachments at the same time. Specify
-  names, attach/detach history, per-operation permission and UID fences.
+- No attachments (operator, 2026-12-31 20:04 UTC): each call names an
+  Environment of the Session's Identity, fenced by UID and incarnation.
 - Set lifetimes for Sessions, inboxes, subscriptions and pending messages.
   Specify unattended notification delivery and authorized wake of an
   exact later target. Keep History readable without a live Environment
@@ -252,23 +252,13 @@ conversation. A protobuf `oneof` cannot enforce those rules.
 
 ### Explicit optional attachments
 
-Review the [central attachment contract](task_dag.md#session_attachment_contract--session-to-environment-relationships).
-
-- Prefer durable desired attachments in Dispatcher, reconciled with the
-  sampler. Decide whether one-call access needs its own capability.
-  Keep reachability and connections ephemeral.
-- Give each attachment a Session-local ID, name, revision and exact target
-  UID. Reusing a name after detach creates a new ID. Require explicit
-  selection unless the caller configured a Session default. Never pick an
-  available replacement.
-- Bind operations to the attachment ID and revision, target UID and execution
-  incarnation. Reject new calls after detach. Surface the outcome of prior
-  calls independently of cancellation.
-- Start with one target if needed. Add multiple targets only when each
-  tool can address them. Explain purpose, cwd, paths, limits, available skills
-  and credentials. Notify the agent of changes without rewriting frozen prompts.
-  Distinguish instructions usable offline from files and executables.
-  [Code Mode and recovery](sampling_outside_environments.md#tool-access-and-recovery).
+**Superseded for central Sampler Sessions** (operator, 2026-12-31 20:04 UTC): "sessions from sampler can just
+no longer have their attachment to envs in spec and just talk to whatever env has the right identity". Each
+command names an Environment bound to the Session's Identity, and the Identity route checks the binding
+([how a call names its Environment](task_dag.md#sampler_executor_target_design--how-a-sampler-call-names-its-environment)).
+Never pick a target by name or an available replacement. Bind operations to the target UID and execution
+incarnation, and surface the outcome of prior calls independently of later failures.
+[Code Mode and recovery](sampling_outside_environments.md#tool-access-and-recovery).
 
 <a id="lifecycle"></a>
 
@@ -452,12 +442,9 @@ no cross-service transaction.
   exported snapshot and delayed or missing projections. Managed deletion
   must preserve the applicable seal and export barriers. Surface unexported
   data after forced teardown.
-- Plan [attachment History](task_dag.md#session_attachment_history--record-attachment-transitions-in-history)
-  with time-qualified target UIDs, names, configuration, actors and read
-  authority. Capture transition evidence at mutation time if later reconstruction
-  would lose changes. A projected `Attached` spec can reflect later model and
-  effort updates. One Environment reference cannot describe multiple attachments.
-  The first attachment UI may precede this work. Disclose coverage gaps.
+- Record each command's Environment UID in its executor intent
+  ([Sampler Sessions use any Environment](task_dag.md#sampler_multi_environment_execution--sampler-sessions-use-any-environment-of-their-identity)),
+  so History shows which Environments a Session used. Disclose coverage gaps.
 
 ### Decision: Session and inbox lifetimes after environment deletion
 
