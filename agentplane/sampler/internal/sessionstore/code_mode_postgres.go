@@ -331,43 +331,138 @@ func (s *Store) PrepareCodeModeToolCall(ctx context.Context, owner Owner, cellID
 	return prepared, nil
 }
 
-// AnswerCodeModeCall records a result exactly once, preserving the first
-// committed answer across owner changes. Tool dispatch remains in the caller,
-// which must reconcile uncertain intents before attempting any external effect.
-func (s *Store) AnswerCodeModeCall(ctx context.Context, owner Owner, id string, seq int64, result *codemodepb.CallResult, maxResultBytes uint64) error {
-	if id == "" || seq <= 0 || result.GetResult() == nil || maxResultBytes == 0 {
+// CodeModeToolSettlement holds the tool intent's evidence and the answer
+// sent to the worker. The two may differ, for example for image results.
+type CodeModeToolSettlement struct {
+	CellID   string
+	Seq      int64
+	IntentID string
+	Evidence *intentrecord.ToolResult
+	Reply    *codemodepb.CallResult
+}
+
+// FinishCodeModeToolCall settles a linked intent and writes the worker's
+// answer in one transaction. A successor can settle the prior owner's intent
+// after reconciling it; the prior owner cannot write after losing its lease.
+func (s *Store) FinishCodeModeToolCall(ctx context.Context, owner Owner, settled CodeModeToolSettlement, maxResultBytes uint64) error {
+	if settled.IntentID == "" || settled.Evidence.GetOutcome() == nil {
 		return protocol.ErrInvalid
 	}
-	data, err := proto.Marshal(result)
+	switch settled.Reply.GetResult().(type) {
+	case *codemodepb.CallResult_ToolResultJson, *codemodepb.CallResult_Error, *codemodepb.CallResult_OutcomeUnknown:
+	default:
+		return protocol.ErrInvalid
+	}
+	wire, err := codeModeAnswerWire(settled.CellID, settled.Seq, settled.Reply, maxResultBytes)
 	if err != nil {
 		return err
 	}
-	if uint64(len(data)) > maxResultBytes {
-		return errors.New("Code Mode call result exceeds configured byte limit")
-	}
-	return s.withCodeModeSession(ctx, "sampler.code_mode_answer", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
-		n, err := q.InsertCodeModeCallAnswer(ctx, sqlcdb.InsertCodeModeCallAnswerParams{
-			SessionID: session, CellID: id, Seq: seq, ResultProto: data,
-		})
-		if err != nil || n == 1 {
+	return s.transaction(ctx, "sampler.code_mode_finish_tool_call", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwnerHeader(ctx, tx, owner)
+		if err != nil {
 			return err
 		}
-		old, err := q.ReadCodeModeCallAnswer(ctx, session, id, seq)
+		session, err := sessionForConversation(ctx, tx, conversation.ID)
+		if err != nil {
+			return err
+		}
+		q := sqlcdb.New(tx)
+		call, err := q.LockCodeModeToolCall(ctx, session.ID, settled.CellID, settled.Seq)
+		if errors.Is(err, sql.ErrNoRows) {
+			return protocol.ErrMissing
+		}
+		if err != nil {
+			return err
+		}
+		if call.IntentID != settled.IntentID {
+			return protocol.ErrPrecondition
+		}
+		intent, err := intentFor(ctx, tx, settled.IntentID)
+		if err != nil {
+			return err
+		}
+		if intent.Kind != IntentTool || intent.ConversationID != conversation.ID {
+			return protocol.ErrPrecondition
+		}
+		if err := putCodeModeCallAnswer(ctx, q, session.ID, settled.CellID, settled.Seq, settled.Reply, wire); err != nil {
+			return err
+		}
+		if intent.resultProto != nil {
+			var previous intentrecord.ToolResult
+			if err := proto.Unmarshal(intent.resultProto, &previous); err != nil {
+				return fmt.Errorf("decode Code Mode tool evidence: %w", err)
+			}
+			if !proto.Equal(settled.Evidence, &previous) {
+				return protocol.ErrPrecondition
+			}
+			return nil
+		}
+		if err := settleProtoIntent(ctx, tx, settled.IntentID, IntentTool, settled.Evidence); err != nil {
+			return err
+		}
+		return s.recordEvidence(ctx, tx, conversation, session, settled.IntentID, IntentTool.progressKind(),
+			eventpb.ExecutionProgress_PHASE_RESULT, settled.Evidence)
+	})
+}
+
+// AnswerCodeModeCall replies to a call that has no dispatch intent. Linked
+// tool calls must commit the reply together with their intent evidence.
+func (s *Store) AnswerCodeModeCall(ctx context.Context, owner Owner, id string, seq int64, result *codemodepb.CallResult, maxResultBytes uint64) error {
+	wire, err := codeModeAnswerWire(id, seq, result, maxResultBytes)
+	if err != nil {
+		return err
+	}
+	return s.withCodeModeSession(ctx, "sampler.code_mode_answer", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
+		call, err := q.LockCodeModeToolCall(ctx, session, id, seq)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errCodeModeAnswerConflict
 		}
 		if err != nil {
 			return err
 		}
-		var decoded codemodepb.CallResult
-		if err := proto.Unmarshal(old, &decoded); err != nil {
-			return err
+		if call.IntentID != "" {
+			return protocol.ErrPrecondition
 		}
-		if !proto.Equal(result, &decoded) {
-			return errCodeModeAnswerConflict
-		}
-		return nil
+		return putCodeModeCallAnswer(ctx, q, session, id, seq, result, wire)
 	})
+}
+
+func codeModeAnswerWire(id string, seq int64, result *codemodepb.CallResult, maxResultBytes uint64) ([]byte, error) {
+	if id == "" || seq <= 0 || result.GetResult() == nil || maxResultBytes == 0 {
+		return nil, protocol.ErrInvalid
+	}
+	wire, err := proto.Marshal(result)
+	if err != nil {
+		return nil, err
+	}
+	if uint64(len(wire)) > maxResultBytes {
+		return nil, errors.New("Code Mode call result exceeds configured byte limit")
+	}
+	return wire, nil
+}
+
+func putCodeModeCallAnswer(ctx context.Context, q *sqlcdb.Queries, session, id string, seq int64, result *codemodepb.CallResult, wire []byte) error {
+	n, err := q.InsertCodeModeCallAnswer(ctx, sqlcdb.InsertCodeModeCallAnswerParams{
+		SessionID: session, CellID: id, Seq: seq, ResultProto: wire,
+	})
+	if err != nil || n == 1 {
+		return err
+	}
+	old, err := q.ReadCodeModeCallAnswer(ctx, session, id, seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errCodeModeAnswerConflict
+	}
+	if err != nil {
+		return err
+	}
+	var decoded codemodepb.CallResult
+	if err := proto.Unmarshal(old, &decoded); err != nil {
+		return err
+	}
+	if !proto.Equal(result, &decoded) {
+		return errCodeModeAnswerConflict
+	}
+	return nil
 }
 
 // RecoverLostCodeModeCells marks expired claims interrupted. The row lock
