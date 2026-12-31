@@ -27,7 +27,7 @@ from agentplane.app.testing.connect import rpc_proto
 from agentplane.app.testing.connect_stream import ConnectStreamError, data_frames, rpc_stream
 from agentplane.app.testing.models import SessionView, session_view_from_proto_json
 from agentplane.controlplane.environments.api import environment_service_pb2
-from agentplane.controlplane.environments.runtimeconfig.model_catalog import ModelCatalog
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import ModelCatalog, ModelOption, RouteGroup
 from agentplane.controlplane.environments.testing.environment_inventory import EnvironmentInventory
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
@@ -98,28 +98,26 @@ class Client:
 
     async def models(self) -> ModelCatalog:
         """Which models each harness may be opened with, as this deployment is configured."""
-        response = MessageToDict(
-            app_service_pb2.ListModelsResponse.FromString(
-                await self._rpc("app", "ListModels", app_service_pb2.ListModelsRequest())
-            )
+        response = app_service_pb2.ListModelsResponse.FromString(
+            await self._rpc("app", "ListModels", app_service_pb2.ListModelsRequest())
         )
-        grouping = response.get("grouping") or {}
-        return ModelCatalog.model_validate(
-            {
-                "route_groups": [
-                    {"id": group["id"], "display_name": group["displayName"], "models": group["models"]}
-                    for group in grouping.get("groups", [])
-                ],
-                "models": [
-                    {
-                        "model": model["model"],
-                        "display_name": model["displayName"],
-                        "reasoning_efforts": model["reasoningEfforts"],
-                    }
-                    for model in response.get("models", [])
-                ],
-                "harnesses": {offer["harness"]: offer["models"] for offer in response.get("harnesses", [])},
-            }
+        return ModelCatalog(
+            route_groups=[
+                RouteGroup(id=group.id, display_name=group.display_name, models=list(group.models))
+                for group in response.grouping.groups
+            ],
+            models=[
+                ModelOption(
+                    model=model.model,
+                    display_name=model.display_name,
+                    reasoning_efforts=list(model.reasoning_efforts),
+                    default_reasoning_effort=(
+                        model.default_reasoning_effort if model.HasField("default_reasoning_effort") else None
+                    ),
+                )
+                for model in response.models
+            ],
+            harnesses={offer.harness: list(offer.models) for offer in response.harnesses},
         )
 
     async def presets(self) -> app_service_pb2.ListEnvironmentPresetsResponse:
