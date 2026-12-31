@@ -49,8 +49,20 @@ message CellEvent {
 }
 
 message Output {
-  string media_type = 1;
+  reserved 1;
+  reserved "media_type";
+
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_TEXT = 1;
+    KIND_IMAGE = 2;
+    KIND_AUDIO = 3;
+    KIND_GENERATED_IMAGE = 4;
+  }
+  // Text is UTF-8. Media is a normalized JSON object with a data URL and
+  // optional image detail and generated-image output hint.
   bytes data = 2;
+  Kind kind = 3;
 }
 
 // Wake the current observer without terminating the isolate.

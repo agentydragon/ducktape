@@ -31,7 +31,7 @@ mod tests {
     fn async_module_uses_the_worker_callbacks() {
         use std::sync::mpsc;
         use tokio::sync::{mpsc as async_mpsc, oneshot};
-        use transport::Callback;
+        use transport::{Callback, OutputKind};
 
         let (results, inbound) = mpsc::channel();
         let (outbound, mut requests) = async_mpsc::unbounded_channel();
@@ -87,8 +87,8 @@ mod tests {
                     assert_eq!(name, "fixture_echo");
                     Some(arguments_json)
                 }
-                ("output", Callback::Output { media_type, data }) => {
-                    assert_eq!(media_type, "text/plain");
+                ("output", Callback::Output { kind, data }) => {
+                    assert_eq!(kind, OutputKind::Text as i32);
                     assert_eq!(data, b"fixture");
                     None
                 }
@@ -102,6 +102,83 @@ mod tests {
                 .unwrap();
         }
         worker.take().unwrap().join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn media_helpers_throw_before_dispatch_and_normalize_inline_media() {
+        use std::sync::mpsc;
+        use tokio::sync::{mpsc as async_mpsc, oneshot};
+        use transport::{Callback, OutputKind};
+
+        let (answers, inbound) = mpsc::channel();
+        let (outbound, mut requests) = async_mpsc::unbounded_channel();
+        let (started, handle) = oneshot::channel();
+        let worker = std::thread::spawn(move || {
+            super::run(
+                super::Input {
+                    source: r#"
+                        for (const bad of [
+                            () => image("https://fixture.invalid/image.png"),
+                            () => image({image_url:"data:image/png;base64,!"}),
+                            () => image({image_url:"data:image/png;base64,AQID", detail:"fixture"}),
+                            () => audio({mimeType:"image/png", data:"BAUG"}),
+                            () => generatedImage({image_url:"data:image/png;base64,AQID", output_hint:42}),
+                        ]) {
+                            let rejected = false;
+                            try { bad(); } catch (error) { rejected = error instanceof TypeError; }
+                            if (!rejected) throw Error("expected synchronous media rejection");
+                        }
+                        image({mimeType:"image/png", data:"AQID", _meta:{"codex/imageDetail":"original"}});
+                        audio("data:audio/wav;base64,BAUG");
+                        generatedImage({image_url:"data:image/png;base64,AQID", output_hint:"fixture hint"});
+                    "#
+                    .to_owned(),
+                    tools_json: b"[]".to_vec(),
+                    heap_bytes: 16 * 1024 * 1024,
+                    external_bytes: 4096,
+                    max_pending: 4,
+                },
+                started,
+                outbound,
+                inbound,
+            )
+        });
+        handle.blocking_recv().unwrap();
+        for (expected_kind, expected_data) in [
+            (
+                OutputKind::Image,
+                serde_json::json!({"url":"data:image/png;base64,AQID","detail":"original"}),
+            ),
+            (
+                OutputKind::Audio,
+                serde_json::json!({"url":"data:audio/wav;base64,BAUG"}),
+            ),
+            (
+                OutputKind::GeneratedImage,
+                serde_json::json!({"url":"data:image/png;base64,AQID","output_hint":"fixture hint"}),
+            ),
+        ] {
+            let Some(super::FromIsolate::Request {
+                id,
+                request: super::Request::Callback(Callback::Output { kind, data }),
+            }) = requests.blocking_recv()
+            else {
+                panic!("missing {expected_kind:?} output");
+            };
+            assert_eq!(kind, expected_kind as i32);
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&data).unwrap(),
+                expected_data
+            );
+            answers
+                .send(super::ToIsolate::Result {
+                    id,
+                    answer: Ok(None),
+                })
+                .unwrap();
+        }
+        worker.join().unwrap().unwrap();
+        assert!(requests.blocking_recv().is_none());
     }
 
     #[test]

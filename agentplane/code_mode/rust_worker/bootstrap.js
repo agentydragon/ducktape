@@ -4,10 +4,12 @@
   const abandon = globalThis.__ap_abandon;
   const exit = globalThis.__ap_exit;
   const catalog = JSON.parse(globalThis.__ap_tools);
+  const outputKinds = JSON.parse(globalThis.__ap_output_kinds);
   delete globalThis.__ap_dispatch;
   delete globalThis.__ap_abandon;
   delete globalThis.__ap_exit;
   delete globalThis.__ap_tools;
+  delete globalThis.__ap_output_kinds;
 
   // Fixed ArrayBuffers use the capped embedder allocator. The V8 page
   // allocator used for resizable/growable backing stores has no such hook.
@@ -27,9 +29,39 @@
   Object.defineProperty(globalThis, "WebAssembly", { value: undefined, writable: false, configurable: false });
 
   const encode = JSON.stringify.bind(JSON);
-  const output = (media_type, data) => {
-    const [, acknowledged] = dispatch(encode({ op: "output", media_type, data }));
+  const output = (kind, data) => {
+    const [, acknowledged] = dispatch(encode({ op: "output", kind, data }));
     acknowledged.catch(() => {});
+  };
+  const media = (kind, family, value) => {
+    const item = value !== null && typeof value === "object" ? value : {};
+    let url = typeof value === "string" ? value : item[family + "_url"];
+    if (!url && typeof item.mimeType === "string" && typeof item.data === "string") {
+      url = "data:" + item.mimeType + ";base64," + item.data;
+    }
+    const comma = typeof url === "string" ? url.indexOf(",") : -1;
+    const header = comma >= 0 ? url.slice(0, comma) : "";
+    const data = comma >= 0 ? url.slice(comma + 1) : "";
+    if (
+      !header.startsWith("data:" + family + "/") ||
+      !header.endsWith(";base64") ||
+      header.length <= ("data:" + family + "/;base64").length ||
+      /\s/.test(header) ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(data) ||
+      data.length % 4 === 1 ||
+      (data.includes("=") && data.length % 4 !== 0)
+    ) {
+      throw new TypeError(family + " output requires an inline base64 data URL");
+    }
+    const detail = family === "image" ? (item.detail ?? item._meta?.["codex/imageDetail"]) : undefined;
+    if (detail !== undefined && detail !== "" && !["auto", "low", "high", "original"].includes(detail)) {
+      throw new TypeError("invalid image detail");
+    }
+    const output_hint = kind === outputKinds.generatedImage ? item.output_hint : undefined;
+    if (output_hint !== undefined && typeof output_hint !== "string") {
+      throw new TypeError("generated image output_hint must be a string");
+    }
+    return encode({ url, detail: detail || undefined, output_hint });
   };
   const describe = (value) => (typeof value === "string" ? value : (encode(value) ?? String(value)));
   const callback = (op, args) => dispatch(encode({ op, ...args }))[1];
@@ -48,10 +80,10 @@
     ALL_TOOLS: catalog,
     tools,
     exit,
-    text: (value) => output("text/plain", describe(value)),
-    image: (value) => output("application/vnd.agentplane.image+json", encode(value)),
-    audio: (value) => output("application/vnd.agentplane.audio+json", encode(value)),
-    generatedImage: (value) => output("application/vnd.agentplane.generated-image+json", encode(value)),
+    text: (value) => output(outputKinds.text, describe(value)),
+    image: (value) => output(outputKinds.image, media(outputKinds.image, "image", value)),
+    audio: (value) => output(outputKinds.audio, media(outputKinds.audio, "audio", value)),
+    generatedImage: (value) => output(outputKinds.generatedImage, media(outputKinds.generatedImage, "image", value)),
     notify: async (value) => callback("notify", { text: describe(value) }),
     load: async (key) => callback("load", { key: String(key) }),
     store: async (key, value) => callback("store", { key: String(key), value_json: encode(value) }),
