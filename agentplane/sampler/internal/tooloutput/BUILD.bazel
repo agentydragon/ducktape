@@ -5,12 +5,14 @@ package(default_visibility = ["//agentplane/sampler:__subpackages__"])
 go_library(
     name = "tooloutput",
     srcs = [
+        "durable.go",
         "output.go",
         "protocol.go",
         "truncation.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/tooloutput",
     deps = [
+        "//agentplane/code_mode:code_mode_go_proto",
         "//agentplane/env/jsonrpc",
         "//agentplane/sampler/internal/outputbuffer",
         "//agentplane/sampler/protocol",
@@ -21,12 +23,14 @@ go_test(
     name = "tooloutput_test",
     size = "small",
     srcs = [
+        "durable_test.go",
         "output_test.go",
         "protocol_test.go",
     ],
     embed = [":tooloutput"],
     race = "on",
     deps = [
+        "//agentplane/code_mode:code_mode_go_proto",
         "//agentplane/env/jsonrpc",
         "//agentplane/sampler/protocol",
     ],
