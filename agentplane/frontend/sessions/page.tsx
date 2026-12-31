@@ -386,7 +386,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
           </Text>
         )}
         {(!sessionItem || !showConversation) && showInput && (
-          <Stack mt="auto">
+          <Stack mt="auto" pb="xs">
             <DraftOnlyComposer drafts={drafts} />
           </Stack>
         )}
