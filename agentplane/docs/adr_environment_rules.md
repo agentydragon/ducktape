@@ -40,6 +40,8 @@ selector whose fields all match the current Environment.
 | `bind_session` | Use the selected Environment for Session placement. The Session keeps its execution Identity. |
 | `suspend`      | Suspend the Environment. Sessions running in it stop with it.                                 |
 | `configure`    | Change whether a message resumes the Environment and when it suspends itself while idle.      |
+| `create`       | Create a Pod Environment bound to the caller. Select only `boundIdentity: {self: true}`.      |
+| `delete`       | Delete the selected suspended Environment. The service retains its Volumes.                   |
 
 For a fresh native **or** central Session, [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
 requires an Identity caller to have both `bind_session` on the live Environment
@@ -52,10 +54,15 @@ execution Identity requires a new Session because History keeps attribution.
 
 An Identity may act in its own workloads. Automatic wake on delivery depends
 on recipient settings, caller authority and wake budgets. Keep those separate
-from explicit resume. [Management methods](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization)
-require a configured service manager. [Delegation](delegated_authorization.md)
-never transfers the actor's component role. A future rebind grant must cover
-the destination Identity too, since the workspace survives a rebind.
+from explicit resume. Create and delete grants authorize the effective Identity,
+independently of the existing [service and admin Action paths](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization).
+A grant-backed create reuses two unattached Volumes belonging to that Identity.
+It does not create Volumes or resolve a preset, template, or storage pool.
+Agents call `CreateEnvironment` as themselves, for example through Edge,
+Sampler, or the CLI. The reflected named-Identity Action cannot run as
+the requesting agent. [Delegation](delegated_authorization.md) never transfers
+the actor's component role. A future rebind grant must cover the destination
+Identity too, since the workspace survives a rebind.
 
 ## Evaluation
 
@@ -64,8 +71,8 @@ Environments and Dispatcher use independent indexes fed by
 before granting a new operation. Healthy watches can lag. Failed or
 unsynchronized readers cannot authorize new grant-backed mutations. Explicit resume
 [reauthorizes on write retries](../controlplane/environments/lifecycle/policy.go).
-A missing grant yields `NOT_FOUND` for an unreadable resume target and
-`PERMISSION_DENIED` for a readable one. [Session placement](../controlplane/session_dispatcher/dispatcher/api.go)
+A missing create, delete, or resume grant yields `NOT_FOUND` for an unreadable
+or absent target and `PERMISSION_DENIED` for a readable one. [Session placement](../controlplane/session_dispatcher/dispatcher/api.go)
 hides a missing grant across Identities, even with inventory access.
 
 Before narrowing a schema or reverting a reader, remove the affected operation

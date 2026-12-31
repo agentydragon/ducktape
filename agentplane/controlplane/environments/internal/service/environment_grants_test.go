@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -10,15 +11,26 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *testing.T) {
@@ -211,5 +223,137 @@ func TestDelegatedEnvironmentControlFollowsGrants(t *testing.T) {
 	stored := objects.environment(t, environment.Name)
 	if stored.Spec.Running || !stored.Spec.WakeOnSend || stored.Spec.IdleSuspendAfter == nil || stored.Spec.IdleSuspendAfter.Duration != 2*time.Minute {
 		t.Fatalf("granted changes stored as %+v", stored.Spec)
+	}
+}
+
+func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
+	ctx := t.Context()
+	objects := readerWithEnvironments(t)
+	policy := newPolicy(t)
+	ownerWorkload := workloadauthtesting.NewWorkload(t, watchAPI, policy, discoveryNamespace, "test-launch-owner")
+	owner := ownerWorkload.Identity
+	peer := policy.CreateIdentityAndWait(t, "test-launch-peer")
+	rules := access.NewIndex()
+	const setUID = "00000000-0000-4000-8000-00000000000d"
+	rules.PutPolicySet(&policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-create-delete", Uid: setUID},
+		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{
+			Environment: &resourcepb.EnvironmentAccess{
+				Operations: []resourcepb.EnvironmentAccess_Operation{
+					resourcepb.EnvironmentAccess_OPERATION_CREATE, resourcepb.EnvironmentAccess_OPERATION_DELETE,
+				},
+				Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}},
+			},
+		}}}},
+	})
+	for _, id := range []auth.Identity{owner, peer} {
+		rules.PutIdentity(id.UID)
+		rules.PutBinding(&policypb.PolicyBinding{
+			Identity: &policypb.PolicyResourceIdentity{Name: "test-launch-binding-" + id.Name},
+			Spec: &resourcepb.PolicyBindingSpec{
+				Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: id.UID}}},
+				PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}},
+			},
+		})
+	}
+	manager, err := resume.NewManager(lifecycle.Options{
+		Namespace: discoveryNamespace, Objects: objects.objects, Records: objects.records(), Identities: policy.View(),
+		EnvironmentRules: rules, PolicyReady: func() error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := New(discoveryNamespace, objects.objects, policy.View(), runtimeconfig.Catalog{}, manager,
+		objects.options(Options{Claims: environmentclaims.Disabled()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err := fixtureCallers().Methods(ownerWorkload.SVIDResolver(t, []string{discoveryNamespace}, policy.View()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err = methods.WithServiceDelegation([]string{
+		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
+	}, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, policy.View())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rpc := environmentpb.NewEnvironmentServiceClient(grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	}, peertls.ActionsURI, ownerWorkload.URI))
+	asOwner := grpcmethods.Caller(ctx, ownerWorkload.URI)
+	asPeer := delegatedServiceContext(t, peertls.ActionsURI, peer)
+	spec := recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace, owner.UID)
+	request := &environmentpb.CreateEnvironmentRequest{Name: "test-own-launch", ActingIdentityUid: owner.UID, Spec: spec}
+
+	rejectCreate := func(caller context.Context, req *environmentpb.CreateEnvironmentRequest, want codes.Code) {
+		t.Helper()
+		if _, err := rpc.CreateEnvironment(caller, req); status.Code(err) != want {
+			t.Fatalf("create %s = %v, want %s", req.GetName(), err, want)
+		}
+		if _, err := objects.rows.Get(ctx, types.NamespacedName{Namespace: discoveryNamespace, Name: req.GetName()}); !errors.Is(err, recordstore.ErrNotFound) {
+			t.Fatalf("denied create left an Environment: %v", err)
+		}
+	}
+	asOther := proto.CloneOf(request)
+	asOther.ActingIdentityUid = peer.UID
+	rejectCreate(asOwner, asOther, codes.NotFound)
+	crossVolumes := proto.CloneOf(request)
+	crossVolumes.Spec.Workspace = recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace, peer.UID).GetWorkspace()
+	rejectCreate(asOwner, crossVolumes, codes.PermissionDenied)
+
+	// The valid create reuses the same harness store attempted above, so the refused
+	// foreign workspace must not have reserved it.
+	first, err := rpc.CreateEnvironment(asOwner, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry, err := rpc.CreateEnvironment(asOwner, request)
+	if err != nil || retry.GetUid() != first.GetUid() {
+		t.Fatalf("direct Identity retry = %v, %v; first = %v", retry, err, first)
+	}
+
+	row := objects.environment(t, request.GetName())
+	if first.GetUid() != string(row.UID) || row.Spec.Identity.UID != owner.UID {
+		t.Fatalf("created %v with binding %+v", first, row.Spec.Identity)
+	}
+	busy := proto.CloneOf(request)
+	busy.Name = "test-busy-launch"
+	busy.Spec.HarnessStoreUid = recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace, owner.UID).GetHarnessStoreUid()
+	rejectCreate(asOwner, busy, codes.PermissionDenied)
+	if attachment, deleting, err := objects.rows.VolumeReservation(ctx, uuid.MustParse(busy.Spec.HarnessStoreUid)); err != nil || attachment != "" || deleting {
+		t.Fatalf("denied busy attachment reserved its free harness store: (%q, %v, %v)", attachment, deleting, err)
+	}
+
+	del := &environmentpb.DeleteEnvironmentRequest{EnvironmentUid: first.GetUid()}
+	if _, err := rpc.GetEnvironment(asPeer, &environmentpb.GetEnvironmentRequest{EnvironmentUid: first.GetUid()}); status.Code(err) != codes.NotFound {
+		t.Fatalf("peer fetched the owner's readiness: %v", err)
+	}
+	if _, err := rpc.DeleteEnvironment(asPeer, del); status.Code(err) != codes.NotFound {
+		t.Fatalf("peer delete = %v, want NotFound", err)
+	}
+	// Record the controller's idle-suspend observation without waiting out its timer.
+	row.Status.OperatingMode = environmentapi.OperatingModeSuspended
+	row.Status.SuspendedBy = new(observedstate.SuspendedByIdle)
+	row.Status.SuspendedAtWakeGeneration = new(row.Spec.WakeGeneration)
+	if err := objects.rows.WriteStatus(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rpc.DeleteEnvironment(asOwner, del); err != nil {
+		t.Fatalf("owner delete: %v", err)
+	}
+	row = objects.environment(t, request.GetName())
+	if row.DeletionTimestamp == nil {
+		t.Fatal("delete did not start teardown")
+	}
+	// Complete the controller's teardown step so its transaction releases the Volumes.
+	if err := objects.rows.Remove(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	second, err := rpc.CreateEnvironment(delegatedServiceContext(t, peertls.ActionsURI, owner), request)
+	if err != nil || second.GetUid() == "" || second.GetUid() == first.GetUid() {
+		t.Fatalf("recreate with the same Volumes = %v, %v, first was %s", second, err, first.GetUid())
 	}
 }

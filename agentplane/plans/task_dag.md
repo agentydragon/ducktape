@@ -65,7 +65,7 @@ flowchart TD
 - **`MCP_POD_MANUAL` · capstone after launch and process Actions.** With manual approval, launch
   from MCP, distinguish stdout and stderr, verify exit 7, interact with a long command, interrupt
   it and delete the Pod. Verify capacity returns even after timeout.
-- **`MCP_POD_ADMISSION` · in progress.** Enforce create and delete grants at the receiver.
+- **`MCP_POD_ADMISSION` · in progress.** Create and delete grant support is implemented.
   The create grant matches the caller and the Environment's bound Identity by UID. A peer with
   the same role must not launch as the owner, read the owner's Pod readiness, execute there or delete it.
   Staging grants still await an operator decision. Per-Identity launch budgets and lifetime

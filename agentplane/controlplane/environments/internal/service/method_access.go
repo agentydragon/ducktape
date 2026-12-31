@@ -89,6 +89,8 @@ func admitsWorkload(method string) bool {
 		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName,
 		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName,
 		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName,
 		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName,
 		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName,
 		environmentpb.EnvironmentService_GetStoragePool_FullMethodName,

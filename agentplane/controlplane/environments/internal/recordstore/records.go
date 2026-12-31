@@ -29,7 +29,8 @@ func IsConflict(err error) bool {
 	return errors.Is(err, ErrChanged) || errors.Is(err, ErrVolumeConflict)
 }
 
-// CreateActor distinguishes direct service creates from creates delegated to an Identity.
+// CreateActor records the authenticated creator: a service, an Identity, or a service acting for an Identity.
+// A direct Identity has no service actor.
 type CreateActor struct {
 	ServiceSPIFFEID string
 	IdentityUID     string
