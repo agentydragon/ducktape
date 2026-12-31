@@ -49,7 +49,7 @@ type executionReadyState struct {
 	lifetime context.Context
 }
 
-func newExecutionServiceHandle(config service.Config, run func(context.Context, service.Config, func(executorpb.ExecutorServer, context.Context)) error) *executionServiceHandle {
+func newExecutionServiceHandle(environmentUID string, config service.Config, run func(context.Context, service.Config, func(executorpb.ExecutorServer, context.Context)) error) *executionServiceHandle {
 	lifetime, cancel := context.WithCancel(context.Background())
 	h := &executionServiceHandle{cancel: cancel, done: make(chan struct{}), exited: make(chan childExit, 1), ready: make(chan executionReadyState, 1)}
 	go func() {
@@ -63,7 +63,7 @@ func newExecutionServiceHandle(config service.Config, run func(context.Context, 
 			// process-domain fencing have completed.
 			zap.L().Warn(
 				"embedded Execution backend loss fenced",
-				zap.String("environment_uid", config.EnvironmentUID),
+				zap.String("environment_uid", environmentUID),
 				zap.String("incarnation_uid", config.IncarnationUID),
 				zap.String("backend", string(config.Owner)),
 				zap.String("loss_reason", err.Error()),
@@ -152,7 +152,7 @@ func (r *Runtime) startExecutionService(ctx context.Context, config Config, inca
 	r.mu.Lock()
 	serviceConfig.ProcessGeneration = r.desired.Generation
 	r.mu.Unlock()
-	handle := newExecutionServiceHandle(serviceConfig, service.RunEmbedded)
+	handle := newExecutionServiceHandle(config.Launch.GetEnvironment().GetUid(), serviceConfig, service.RunEmbedded)
 	stopUnready := func(cause error) (executionHandle, error) {
 		fenceCtx, cancel := context.WithTimeout(context.Background(), executionFenceGrace)
 		defer cancel()
@@ -191,9 +191,9 @@ func runtimeExecutionServiceConfig(config Config, incarnationUID string, process
 
 		ProcessHost: processes, Supervisor: supervisor, CommandSupervisor: commandSupervisor,
 		Owner: config.ExecutionBackend.Owner, Placement: config.ExecutionBackend.Placement, Shell: config.ExecutionBackend.Shell,
-		EnvironmentUID: config.Launch.GetEnvironment().GetUid(), IncarnationUID: incarnationUID,
-		StateDir:    filepath.Join(config.StateDir, "execution"),
-		ExecutorURL: config.ExecutionBackend.URL, Limits: config.ExecutionBackend.Limits, Environment: config.HarnessEnvironment,
+		IncarnationUID: incarnationUID,
+		StateDir:       filepath.Join(config.StateDir, "execution"),
+		ExecutorURL:    config.ExecutionBackend.URL, Limits: config.ExecutionBackend.Limits, Environment: config.HarnessEnvironment,
 		Readiness:       config.ExecutionBackend.Readiness,
 		CommandTimeouts: config.ExecutionBackend.CommandTimeouts,
 	}

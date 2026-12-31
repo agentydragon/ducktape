@@ -7,19 +7,16 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
-	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/service"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
-	"google.golang.org/protobuf/proto"
 )
 
 func TestRuntimeExecutionServiceConfigCarriesResolvedReadiness(t *testing.T) {
 	want := backend.Readiness{Timeout: 725 * time.Millisecond, ProbeTimeout: 55 * time.Millisecond, ProbeInterval: 130 * time.Millisecond}
 	config := Config{
 		StateDir: "/state", Supervision: "pid1",
-		Launch:             &envconfig.Launch{Environment: &envconfig.EnvironmentIdentity{ControlUri: proto.String("spiffe://agentplane/test-namespace/test-environment/credential-id"), Name: proto.String("test-environment"), Uid: proto.String("test-environment-uid")}},
 		HarnessEnvironment: map[string]string{"PATH": "/usr/bin"},
 		ExecutionBackend: &backend.Config{
 			Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
@@ -90,7 +87,7 @@ func TestEmbeddedExecutionBackendLossRequiresFencedResult(t *testing.T) {
 		{name: "unrequested clean exit", code: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			handle := newExecutionServiceHandle(service.Config{}, func(context.Context, service.Config, func(executorpb.ExecutorServer, context.Context)) error {
+			handle := newExecutionServiceHandle("test-environment-uid", service.Config{}, func(context.Context, service.Config, func(executorpb.ExecutorServer, context.Context)) error {
 				return test.err
 			})
 			exit := <-handle.ProcessExit()
@@ -115,10 +112,9 @@ func TestFencedExecutionBackendLossLogsCauseAndRemainsRecoverable(t *testing.T) 
 	const lossReason = "execution backend lost\nexecution backend exited: code=137"
 	backendLoss := errors.Join(service.ErrFencedBackendLoss, errors.New(lossReason))
 	config := service.Config{
-		EnvironmentUID: "test-environment-uid",
 		IncarnationUID: "test-incarnation", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect,
 	}
-	handle := newExecutionServiceHandle(config, func(context.Context, service.Config, func(executorpb.ExecutorServer, context.Context)) error {
+	handle := newExecutionServiceHandle("test-environment-uid", config, func(context.Context, service.Config, func(executorpb.ExecutorServer, context.Context)) error {
 		return backendLoss
 	})
 	exit := <-handle.ProcessExit()
@@ -145,7 +141,7 @@ func TestFencedExecutionBackendLossLogsCauseAndRemainsRecoverable(t *testing.T) 
 
 func TestEmbeddedExecutionStopJoinsServiceBeforeFenceProof(t *testing.T) {
 	allowFence := make(chan struct{})
-	handle := newExecutionServiceHandle(service.Config{}, func(ctx context.Context, _ service.Config, _ func(executorpb.ExecutorServer, context.Context)) error {
+	handle := newExecutionServiceHandle("test-environment-uid", service.Config{}, func(ctx context.Context, _ service.Config, _ func(executorpb.ExecutorServer, context.Context)) error {
 		<-ctx.Done()
 		<-allowFence
 		return nil
