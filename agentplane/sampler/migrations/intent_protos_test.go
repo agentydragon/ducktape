@@ -50,16 +50,29 @@ func legacyFixture(t *testing.T) *sql.DB {
 	return db
 }
 
-// convertProtos enqueues and finishes the conversions.
-func convertProtos(t *testing.T, db *sql.DB) {
+// enqueueProtoConversions applies the schema up to the steps that require the conversions finished.
+func enqueueProtoConversions(t *testing.T, db *sql.DB) {
 	t.Helper()
-	if err := Up(t.Context(), db); err != nil {
+	provider, err := schema.Provider(db)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := provider.UpTo(t.Context(), 97); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// convertProtos enqueues the conversions, finishes them in small pages, then applies the rest of the schema.
+func convertProtos(t *testing.T, db *sql.DB) {
+	t.Helper()
+	enqueueProtoConversions(t, db)
 	for _, migration := range pagedProtoConversions.Migrations {
 		if err := pagedProtoConversions.RequireFinished(migration.Name, testBackgroundOptions)(t.Context(), db); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -164,9 +177,7 @@ func TestRecipeProtosRefuseJSONThatDisagreesWithColumns(t *testing.T) {
 	beginJSONAttempt(t, db, "00000000-0000-4000-8000-0000000000a4", "sampling", "responses", `{"kind":"sampling","method":"POST",
 		"api":"responses","connection":"fixture-connection","provider_model":"other-model","url":"https://provider.invalid/v1",
 		"headers":{},"profile_id":"fixture-profile","projection_key":""}`, nil)
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
+	enqueueProtoConversions(t, db)
 	if err := pagedProtoConversions.RequireFinished("recipe_protos", testBackgroundOptions)(t.Context(), db); err == nil {
 		t.Fatal("converted a recipe whose JSON names another model than its column")
 	}
@@ -505,9 +516,7 @@ func TestIntentProtosRefuseUnknownShapes(t *testing.T) {
 			db := legacyFixture(t)
 			postgres.Exec(t, db, `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json)
 				VALUES ($1,$2,0,$3,$4::json)`, intentID(0), testConversation, row[0], row[1])
-			if err := Up(t.Context(), db); err != nil {
-				t.Fatal(err)
-			}
+			enqueueProtoConversions(t, db)
 			if err := pagedProtoConversions.RequireFinished("intent_protos", testBackgroundOptions)(t.Context(), db); err == nil {
 				t.Fatal("converted an unknown shape")
 			}

@@ -3,7 +3,6 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
@@ -96,26 +95,10 @@ type intentOutcome struct {
 
 // outcome decodes the intent's result; nil while unresolved.
 func (intent *Intent) outcome() (*intentOutcome, error) {
-	switch {
-	case intent.resultProto != nil:
-		return protoOutcome(intent.Kind, intent.resultProto)
-	case intent.resultJSON != nil:
-		var result struct {
-			Status          IntentResultStatus `json:"status"`
-			Dispatched      *bool              `json:"dispatched"`
-			Reason          string             `json:"reason"`
-			CleanupComplete *bool              `json:"cleanup_complete"`
-		}
-		if err := json.Unmarshal(intent.resultJSON, &result); err != nil {
-			return nil, err
-		}
-		return &intentOutcome{
-			rejected: result.Status == IntentResultRejected, dispatched: result.Dispatched, reason: result.Reason,
-			cleanupComplete: result.CleanupComplete,
-		}, nil
-	default:
+	if intent.resultProto == nil {
 		return nil, nil
 	}
+	return protoOutcome(intent.Kind, intent.resultProto)
 }
 
 func protoOutcome(kind IntentKind, wire []byte) (*intentOutcome, error) {

@@ -17,21 +17,16 @@ UPDATE sampler_native_recovery_totals SET recoveries = recoveries + 1,
     abandoned_processes = abandoned_processes + sqlc.arg(processes)::bigint,
     repeated_recoveries = repeated_recoveries + sqlc.arg(repeated)::boolean::integer;
 
--- Keep any retained input from an older attempt that differs from its recipe.
 -- name: LockUnresolvedIntents :many
-SELECT i.id, i.generation, i.effect_kind, COALESCE(i.request_json, r.request_json) AS request, i.request_proto,
-    r.request_proto AS recipe_proto
-FROM sampler_intent i
-LEFT JOIN sampler_provider_attempt a ON a.intent_id = i.id
-LEFT JOIN sampler_request_recipe r ON (r.step_id, r.recipe_id) = (a.step_id, a.recipe_id)
-WHERE i.conversation_id = sqlc.arg(conversation_id) AND i.result_json IS NULL AND i.result_proto IS NULL ORDER BY i.id FOR UPDATE OF i;
+SELECT id, generation, effect_kind, request_proto FROM sampler_intent
+WHERE conversation_id = sqlc.arg(conversation_id) AND result_proto IS NULL ORDER BY id FOR UPDATE;
 
 -- An older generation is fenced out, so its unresolved intents and live cells can never settle on their own;
 -- a same-generation host failure likewise orphans them. A provider attempt an older generation abandoned at
 -- its drain deadline waits for this takeover. settleable_block repeats RecoverableSessions' predicate.
 -- name: CodeHostState :one
 SELECT c.code_host_instance,
-    (EXISTS (SELECT 1 FROM sampler_intent i WHERE i.conversation_id = c.id AND i.result_json IS NULL AND i.result_proto IS NULL AND i.generation < sqlc.arg(generation))
+    (EXISTS (SELECT 1 FROM sampler_intent i WHERE i.conversation_id = c.id AND i.result_proto IS NULL AND i.generation < sqlc.arg(generation))
     OR EXISTS (SELECT 1 FROM sampler_cell cell WHERE cell.conversation_id = c.id AND cell.status = 'live' AND cell.generation < sqlc.arg(generation))
     OR EXISTS (SELECT 1 FROM sampler_session s
         JOIN sampler_model_step step ON step.conversation_id = s.conversation_id AND step.command_id = s.active_command
@@ -40,7 +35,7 @@ SELECT c.code_host_instance,
         WHERE s.conversation_id = c.id AND i.generation < sqlc.arg(generation)
             AND a.failure_class = 'draining' AND NOT a.has_retry_suppression))::bool AS stale_work,
     (ss.blocked AND ss.setup_state = ANY(sqlc.arg(settled_setup_states)::integer[])
-        AND NOT EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_json IS NULL AND intent.result_proto IS NULL
+        AND NOT EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_proto IS NULL
             AND intent.effect_kind <> 'sampling')
         AND NOT EXISTS (SELECT 1 FROM sampler_cell cell WHERE cell.conversation_id = c.id AND cell.status = 'live')
         AND NOT EXISTS (SELECT 1 FROM sampler_process proc
@@ -112,7 +107,7 @@ SELECT EXISTS (
 -- name: HasEarlierUnresolvedEffect :one
 SELECT EXISTS (
     SELECT 1 FROM sampler_intent
-    WHERE conversation_id = sqlc.arg(conversation_id) AND generation <> sqlc.arg(generation) AND result_json IS NULL AND result_proto IS NULL
+    WHERE conversation_id = sqlc.arg(conversation_id) AND generation <> sqlc.arg(generation) AND result_proto IS NULL
         AND effect_kind NOT IN ('sampling', 'compaction')
 );
 
@@ -134,9 +129,9 @@ WHERE (c.owner IS NULL OR c.lease_until IS NULL OR c.lease_until <= clock_timest
             OR EXISTS (SELECT 1 FROM sampler_cell cell WHERE cell.conversation_id = c.id AND cell.status = 'live')
             OR EXISTS (SELECT 1 FROM sampler_process proc
                 WHERE proc.conversation_id = c.id AND proc.status NOT IN ('exited', 'exited_unread', 'abandoned'))
-            OR EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_json IS NULL AND intent.result_proto IS NULL))
+            OR EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_proto IS NULL))
         OR (ss.blocked AND ss.setup_state = ANY(sqlc.arg(settled_setup_states)::integer[])
-            AND NOT EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_json IS NULL AND intent.result_proto IS NULL
+            AND NOT EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_proto IS NULL
                 AND intent.effect_kind <> 'sampling')
             AND NOT EXISTS (SELECT 1 FROM sampler_cell cell WHERE cell.conversation_id = c.id AND cell.status = 'live')
             AND NOT EXISTS (SELECT 1 FROM sampler_process proc
@@ -152,5 +147,5 @@ WHERE ss.blocked = FALSE AND c.owner = ANY(sqlc.arg(tokens)::uuid[]) AND c.lease
         OR EXISTS (SELECT 1 FROM sampler_cell cell WHERE cell.conversation_id = c.id AND cell.status = 'live')
         OR EXISTS (SELECT 1 FROM sampler_process proc
             WHERE proc.conversation_id = c.id AND proc.status NOT IN ('exited', 'exited_unread', 'abandoned'))
-        OR EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_json IS NULL AND intent.result_proto IS NULL))
+        OR EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_proto IS NULL))
 ORDER BY ss.id;

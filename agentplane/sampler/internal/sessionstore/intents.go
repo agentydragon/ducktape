@@ -726,13 +726,13 @@ func intentFor(ctx context.Context, tx *sql.Tx, id string) (*Intent, error) {
 	if err != nil {
 		return nil, err
 	}
-	decoded, err := decodeIntentPayload(row.EffectKind, row.Request, row.RequestProto, row.RecipeProto)
+	decoded, err := decodeIntentPayload(row.EffectKind, row.RequestProto)
 	if err != nil {
 		return nil, err
 	}
 	return &Intent{
 		ID: row.ID, ConversationID: row.ConversationID, Generation: int(row.Generation), Kind: decoded.Kind, CallID: decoded.CallID,
-		resultJSON: row.ResultJson, resultProto: row.ResultProto,
+		resultProto: row.ResultProto,
 	}, nil
 }
 
@@ -745,69 +745,33 @@ type storedIntentPayload struct {
 	CallID string
 }
 
-// decodeIntentPayload reads an intent's binary request, its recipe's, or, for one written before its kind stored
-// protos, its JSON request. Unrecognized diagnostic fields in an opaque JSON request cannot prevent abandoning a lost effect.
-func decodeIntentPayload(effectKind *string, requestJSON, requestProto, recipeProto []byte) (storedIntentPayload, error) {
+// decodeIntentPayload reads what an intent's binary request dispatched.
+func decodeIntentPayload(effectKind *string, requestProto []byte) (storedIntentPayload, error) {
 	if effectKind == nil || !IntentKind(*effectKind).valid() {
 		return storedIntentPayload{}, fmt.Errorf("stored intent has unknown kind %v", effectKind)
 	}
 	decoded := storedIntentPayload{Kind: IntentKind(*effectKind)}
-	if decoded.Kind == IntentSampling || decoded.Kind == IntentCompaction {
-		// A ProviderRequest in the recipe or a NoProviderRequest names no operation.
-		if recipeProto != nil || requestJSON == nil {
-			return decoded, nil
+	switch decoded.Kind {
+	case IntentExecutor:
+		request := &executorintent.Request{}
+		if err := proto.Unmarshal(requestProto, request); err != nil {
+			return decoded, fmt.Errorf("decode stored executor request: %w", err)
 		}
-	} else if requestProto != nil {
-		switch decoded.Kind {
-		case IntentExecutor:
-			request := &executorintent.Request{}
-			if err := proto.Unmarshal(requestProto, request); err != nil {
-				return decoded, fmt.Errorf("decode stored executor request: %w", err)
-			}
-			decoded.Operation = executorMethod(request)
-		case IntentTool:
-			request := &intentrecord.ToolRequest{}
-			if err := proto.Unmarshal(requestProto, request); err != nil {
-				return decoded, fmt.Errorf("decode stored tool request: %w", err)
-			}
-			decoded.Operation = request.ToolName
-		case IntentCell:
-			request := &intentrecord.CellRequest{}
-			if err := proto.Unmarshal(requestProto, request); err != nil {
-				return decoded, fmt.Errorf("decode stored cell request: %w", err)
-			}
-			decoded.CallID, decoded.Operation = request.GetCall().GetCallId(), request.GetCall().GetCallId()
-		case IntentInterruptProcess, IntentInterrupt:
-			// An interrupt names no operation.
-		default:
-			return decoded, fmt.Errorf("stored %s intent has a binary request", decoded.Kind)
+		decoded.Operation = executorMethod(request)
+	case IntentTool:
+		request := &intentrecord.ToolRequest{}
+		if err := proto.Unmarshal(requestProto, request); err != nil {
+			return decoded, fmt.Errorf("decode stored tool request: %w", err)
 		}
-		return decoded, nil
-	}
-	var request struct {
-		Method   json.RawMessage `json:"method"`
-		ToolName json.RawMessage `json:"tool_name"`
-		Call     *struct {
-			CallID string `json:"call_id"`
-		} `json:"call"`
-	}
-	if err := json.Unmarshal(requestJSON, &request); err != nil {
-		return decoded, fmt.Errorf("decode stored intent payload: %w", err)
-	}
-	if request.Call != nil {
-		decoded.CallID = request.Call.CallID
-	}
-	var tool struct {
-		Name *string `json:"name"`
-	}
-	var method *string
-	switch {
-	case json.Unmarshal(request.ToolName, &tool) == nil && tool.Name != nil:
-		decoded.Operation = *tool.Name
-	case json.Unmarshal(request.Method, &method) == nil && method != nil:
-		decoded.Operation = *method
-	default:
-		decoded.Operation = decoded.CallID
+		decoded.Operation = request.ToolName
+	case IntentCell:
+		request := &intentrecord.CellRequest{}
+		if err := proto.Unmarshal(requestProto, request); err != nil {
+			return decoded, fmt.Errorf("decode stored cell request: %w", err)
+		}
+		decoded.CallID, decoded.Operation = request.GetCall().GetCallId(), request.GetCall().GetCallId()
+	case IntentSampling, IntentCompaction, IntentInterruptProcess, IntentInterrupt:
+		// A provider request, a NoProviderRequest or an interrupt names no operation.
 	}
 	return decoded, nil
 }

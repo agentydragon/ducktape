@@ -68,7 +68,7 @@ func QueuedNotifications(t *testing.T, store *sessionstore.Store, conversationID
 type Intent struct {
 	Kind     string
 	Resolved bool
-	// Payloads are the request and result as stored, JSON or protobuf.
+	// Payloads are the binary request and result as stored.
 	Payloads [][]byte
 }
 
@@ -78,15 +78,15 @@ func Intents(t *testing.T, store *sessionstore.Store, conversationID string) []I
 	var intents []Intent
 	postgres.Scan(t, store.DB(), func(rows *sql.Rows) error {
 		var intent Intent
-		var requestJSON, resultJSON, requestProto, resultProto []byte
-		if err := rows.Scan(&intent.Kind, &requestJSON, &resultJSON, &requestProto, &resultProto); err != nil {
+		var request, result []byte
+		if err := rows.Scan(&intent.Kind, &request, &result); err != nil {
 			return err
 		}
-		intent.Resolved = resultJSON != nil || resultProto != nil
-		intent.Payloads = [][]byte{requestJSON, resultJSON, requestProto, resultProto}
+		intent.Resolved = result != nil
+		intent.Payloads = [][]byte{request, result}
 		intents = append(intents, intent)
 		return nil
-	}, "SELECT effect_kind, request_json::text, result_json::text, request_proto, result_proto FROM sampler_intent WHERE conversation_id=$1", conversationID)
+	}, "SELECT effect_kind, request_proto, result_proto FROM sampler_intent WHERE conversation_id=$1", conversationID)
 	return intents
 }
 

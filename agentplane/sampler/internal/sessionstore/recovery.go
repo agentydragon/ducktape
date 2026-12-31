@@ -83,7 +83,7 @@ func lostIntents(ctx context.Context, tx *sql.Tx, conversationID string) ([]lost
 	}
 	var intents []lostIntent
 	for _, row := range rows {
-		request, err := decodeIntentPayload(row.EffectKind, row.Request, row.RequestProto, row.RecipeProto)
+		request, err := decodeIntentPayload(row.EffectKind, row.RequestProto)
 		if err != nil {
 			return nil, err
 		}

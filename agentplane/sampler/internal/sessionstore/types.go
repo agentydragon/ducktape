@@ -3,7 +3,6 @@ package sessionstore
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -215,19 +214,6 @@ func (kind IntentKind) valid() bool {
 	}
 }
 
-func (kind *IntentKind) UnmarshalJSON(data []byte) error {
-	var value string
-	if err := json.Unmarshal(data, &value); err != nil {
-		return err
-	}
-	candidate := IntentKind(value)
-	if !candidate.valid() {
-		return fmt.Errorf("unknown intent kind %q", value)
-	}
-	*kind = candidate
-	return nil
-}
-
 // PendingIntentKind is the subset of IntentKind that can be a conversation's pending intent.
 type PendingIntentKind string
 
@@ -245,19 +231,6 @@ func (kind PendingIntentKind) valid() bool {
 	default:
 		return false
 	}
-}
-
-func (kind *PendingIntentKind) UnmarshalJSON(data []byte) error {
-	var value string
-	if err := json.Unmarshal(data, &value); err != nil {
-		return err
-	}
-	candidate := PendingIntentKind(value)
-	if !candidate.valid() {
-		return fmt.Errorf("unknown pending intent kind %q", value)
-	}
-	*kind = candidate
-	return nil
 }
 
 type PendingIntent struct {
@@ -298,39 +271,35 @@ type Session struct {
 }
 
 // IntentPayload is the input of a pending intent: a cell's call, stored as a CellRequest, or a sampling or
-// compaction request, whose recipe stores its ProviderRequest. Nested effects store their own request protos. The
-// JSON tags read requests written before requests were protos.
+// compaction request, whose recipe stores its ProviderRequest. Nested effects store their own request protos.
 type IntentPayload struct {
-	Kind PendingIntentKind `json:"kind"`
+	Kind PendingIntentKind
 	// Call is set for cell intents.
-	Call *protocol.ToolInvocation `json:"-"`
+	Call *protocol.ToolInvocation
 	// Dispatched is false for a cell intent recorded only to answer its call without running it.
-	Dispatched *bool `json:"-"`
-	// ProviderRequest is set for sampling and compaction intents that make a provider call; its JSON fields are
-	// inlined.
+	Dispatched *bool
+	// ProviderRequest is set for sampling and compaction intents that make a provider call.
 	*ProviderRequest
 }
 
 // ProviderRequest records a provider call before dispatch, as intentrecord.ProviderRequest describes. It is
 // committed in the same transaction as the pending intent, before any upstream request.
 type ProviderRequest struct {
-	API             protocol.APIStyle `json:"api"`
-	Connection      string            `json:"connection"`
-	ProviderModel   string            `json:"provider_model"`
-	URL             string            `json:"url"`
-	ProtocolHeaders map[string]string `json:"headers"`
-	RouteHeaders    map[string]string `json:"extra_headers,omitempty"`
-	ContextID       string            `json:"context_id,omitempty"`
-	ProfileID       content.ContentID `json:"profile_id"`
-	SourceContextID string            `json:"source_context_id,omitempty"`
-	// RetryCondition is nil for a request that is never retried. It is read from a JSON request's
-	// source_native_context_id and source_control.
-	RetryCondition *RetryCondition               `json:"-"`
-	ProjectionKey  providerrequest.ProjectionKey `json:"projection_key,omitempty"`
-	PrefixIDs      []content.ContentID           `json:"prefix_ids,omitempty"`
-	SuffixIDs      []content.ContentID           `json:"suffix_ids,omitempty"`
-	// CompactionSettings is read from a JSON request's compaction_control.
-	CompactionSettings *intentrecord.CompactionSettings `json:"-"`
+	API             protocol.APIStyle
+	Connection      string
+	ProviderModel   string
+	URL             string
+	ProtocolHeaders map[string]string
+	RouteHeaders    map[string]string
+	ContextID       string
+	ProfileID       content.ContentID
+	SourceContextID string
+	// RetryCondition is nil for a request that is never retried.
+	RetryCondition     *RetryCondition
+	ProjectionKey      providerrequest.ProjectionKey
+	PrefixIDs          []content.ContentID
+	SuffixIDs          []content.ContentID
+	CompactionSettings *intentrecord.CompactionSettings
 }
 
 // RetryCondition is the conversation state that a provider request was rendered from, which a retry requires; see
@@ -344,8 +313,7 @@ type RetryCondition struct {
 	ExecutionSnapshot *conversationstate.ExecutionSnapshot
 }
 
-// IntentResultStatus is a provider attempt's result_status: how the Sampler itself settled it. It is also the
-// "status" of a JSON intent result written before intents stored protos.
+// IntentResultStatus is a provider attempt's result_status: how the Sampler itself settled it.
 type IntentResultStatus string
 
 const (
@@ -362,8 +330,8 @@ type Intent struct {
 	Kind           IntentKind
 	// CallID is the model call a cell intent serves; empty for other intents.
 	CallID string
-	// resultJSON and resultProto are the stored result, at most one of them; both nil while unresolved.
-	resultJSON, resultProto []byte
+	// resultProto is the stored result; nil while unresolved.
+	resultProto []byte
 }
 
 // ProviderAttemptPolicy bounds one logical sampling or compaction step. Budget is the total
