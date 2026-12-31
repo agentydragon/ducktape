@@ -110,23 +110,22 @@ or fields.
 
 Use `get_action` to check the Action's `allowed_profiles` in this deployment. Omit the profile
 for an unprofiled Action. Call reflected RPCs directly as yourself using Code Mode, MCP Edge or
-`agentplane rpc`. To request Action Service authority you must explicitly select its profile,
-even when it is the only one listed. For a multi-profile Action, inspect
-the allowed IDs with `get_execution_profile` and pass one as `request.execution_profile_id` to
-`request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). Check the
-corresponding rule in `get_action_policy` or `agentplane rpc actions GetActionPolicy '{}'`. With caller Identity
-delegation, the destination checks your Identity even after the Action is approved.
+`agentplane rpc`. Their Actions run only under the `action_service` profile, and you must select
+it explicitly, even though it is the only one listed. `history_wait/wait_for_turn` allows two
+profiles: inspect them with `get_execution_profile` and pass one as `request.execution_profile_id` to
+`request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). Under its caller
+profile, History checks your Identity even after the Action is approved. Check the corresponding
+rule in `get_action_policy` or `agentplane rpc actions GetActionPolicy '{}'`.
 
-A direct MCP tool with a pinned profile names it in its description. Use that tool for the
-caller-scoped operation. To select another allowed authority, use generic `request_action` with
-the profile ID.
+An MCP tool backed by an Action, such as `history_wait__wait_for_turn`, names its pinned profile in
+its description. To select another allowed profile, use generic `request_action` with the profile ID.
 
 For shell clients, run `agentplane --json rpc environments ListEnvironments '{"limit":50}'` or discover a Sandbox by name with
 `agentplane environments get NAME`. Refresh the selected Sandbox with
 `agentplane --json environments get --uid UID`. Inspect the Action with
-`agentplane rpc actions GetAction '{"groupKey":"environments","actionKey":"list"}'`. Use
+`agentplane rpc actions GetAction '{"groupKey":"environments","actionKey":"ListEnvironments"}'`. Use
 `agentplane session-dispatcher --help` for direct Dispatcher commands when its credentials are
-configured. Use Action-backed Session reads as described below.
+configured. Read Sessions with `agentplane rpc sessions` and `agentplane rpc history`, as described below.
 
 Start with `environments__ListEnvironments` (or `agentplane rpc environments ListEnvironments '{"limit":50}'`). Its MCP input is:
 
@@ -382,21 +381,18 @@ when interpreting partial reads.
 
 ## CLI equivalent
 
-The CLI submits these same operations through Actions. Discover each schema with
-`agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`, then supply the same JSON inputs as the MCP recipe:
+From a shell, call the same RPCs as yourself with `agentplane rpc`, using the same JSON inputs as the
+MCP recipe. `agentplane rpc SERVICE METHOD` prints a method's request fields:
 
 ```sh
-agentplane actions submit sessions/CreateSession --title 'Open a task Session' --arguments @create-session.json
-agentplane actions result '<request ID from submit>'
+agentplane --json rpc sessions CreateSession @create-session.json
 ```
 
-Put the substituted `sessions__CreateSession` input in `create-session.json` first. Then use
-`sessions/SubmitInput`, `sessions/GetDispatch`, `sessions/GetSession`,
-`history/GetSessionSummary`, `history/ListSessionTurns`, and `history/ReadSessionEvents` with
-their respective recipe inputs.
-Retain each submission's Action idempotency key and request ID as well as the Session and command IDs.
-These operations require Action access and follow its approval policy. For direct Dispatcher operations,
-see `agentplane session-dispatcher --help`.
+Put the substituted `sessions__CreateSession` input in `create-session.json` first. Then call
+`sessions SubmitInput`, `sessions GetDispatch`, `sessions GetSession`, `history GetSessionSummary`,
+`history ListSessionTurns` and `history ReadSessionEvents` the same way, with their recipe inputs.
+Retain the Session and command IDs. For direct Dispatcher operations, see
+`agentplane session-dispatcher --help`.
 
 ## Stop or reconcile safely
 

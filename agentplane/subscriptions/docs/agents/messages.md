@@ -4,7 +4,7 @@ Use `agentplane notifications send` and `message` for these operations. The App 
 
 ## Send
 
-In Code Mode, call `sessions__AppendMailboxMessage` as `caller_identity` with `session_id` and
+In Code Mode, call `sessions__AppendMailboxMessage` without an execution profile, with `session_id` and
 `message: {body, idempotency_key, from_session}`. Omit sender fields. The Dispatcher verifies the
 Identity without attributing an Environment. Keep `entry.message.message_id` for
 `sessions__GetMailboxMessage` with `message_id`. Acknowledgement does not prove completion.
@@ -25,9 +25,9 @@ for a reply when you need to know the worker picked up the task.
 
 It appends an
 inbox entry under the sender's inbox grant. `rpc sessions SubmitInput`
-and the `sessions/SubmitInput` Action queue a Session command and require
-access to the target Session under the caller's Identity. A cross-Identity
-inbox grant does not authorize those commands.
+and `sessions__SubmitInput` queue a Session command and require access
+to the target Session as your Identity. A cross-Identity inbox grant does
+not authorize those commands.
 
 `--body-file FILE` takes longer text, `-` from stdin. The command names your own Session from
 `AGENTPLANE_SESSION_ID` as `fromSession`; `--from-session` replaces it. Use the Session ID you were given; nothing lists other agents' Sessions. The Dispatcher resolves the

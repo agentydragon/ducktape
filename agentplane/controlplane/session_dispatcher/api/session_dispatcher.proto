@@ -29,7 +29,7 @@ service SessionDispatcherService {
   rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (CreateSubscriptionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Use caller_identity to watch exactly one source (session, threads, actions or github). The caller must own the receiving Session's inbox. Choose a fresh idempotency_key and reuse the identical request on retry. An absent accepted field means pending."
+      description: "Watch exactly one source (session, threads, actions or github) for a Session inbox. Call it as the Identity that owns the inbox; the Action Service profile is refused. Choose a fresh idempotency_key and reuse the identical request on retry. An absent accepted field means pending."
     };
   }
   // Operator-only launch helper for the authored Thread trial.
@@ -40,26 +40,26 @@ service SessionDispatcherService {
   rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "List up to 128 subscriptions for a Session inbox in increasing version order. The caller Identity must own the inbox. The Action Service profile can list other inboxes but receives no idempotency keys. Start at zero and pass the last version as after_version for the next page."
+      description: "List up to 128 subscriptions for a Session inbox in increasing version order. Called as yourself, you must own the inbox. The Action Service profile can list any inbox but receives no idempotency keys. Start at zero and pass the last version as after_version for the next page."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetSubscription(GetSubscriptionRequest) returns (GetSubscriptionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Inspect one subscription using the inbox owner's caller Identity. The Action Service profile cannot fetch individual subscriptions. An absent accepted field means the decision is pending. Check provider_status for the last successful check and current error. Missing diagnostics mean health is unknown."
+      description: "Inspect one subscription, called as the Identity that owns the inbox. The Action Service profile cannot fetch individual subscriptions. An absent accepted field means the decision is pending. Check provider_status for the last successful check and current error. Missing diagnostics mean health is unknown."
     };
   }
   rpc RenewSubscription(RenewSubscriptionRequest) returns (RenewSubscriptionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Use caller_identity as the inbox owner to reset a watch's lifetime, counted from now. Supply the current version from GetSubscription. On ABORTED, recheck the watch before deciding whether to renew."
+      description: "Reset a watch's lifetime, counted from now. Call it as the Identity that owns the inbox; the Action Service profile is refused. Supply the current version from GetSubscription. On ABORTED, recheck the watch before deciding whether to renew."
     };
   }
   rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Use caller_identity as the inbox owner to stop one watch. This preserves inbox entries and does not cancel the watched work. Use a fresh idempotency key to watch again."
+      description: "Stop one watch. Call it as the Identity that owns the inbox; the Action Service profile is refused. This preserves inbox entries and does not cancel the watched work. Use a fresh idempotency key to watch again."
     };
   }
   // Start at zero for current state. Apply upserts by ID through caught_up,
@@ -72,7 +72,7 @@ service SessionDispatcherService {
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Durably submit one message to a Session by ID. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires control of the Session’s execution Identity. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__GetDispatch`, then use `history__ReadSessionEvents` with commands.command_ids to find the confirmed input and check its turn with `history__ListSessionTurns`; this Action never replays the submission."
+      description: "Durably submit one message to a Session by ID. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; called as yourself, you need control of the Session’s execution Identity. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__GetDispatch`, then use `history__ReadSessionEvents` with commands.command_ids to find the confirmed input and check its turn with `history__ListSessionTurns`; this Action never replays the submission."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -144,7 +144,7 @@ service SessionDispatcherService {
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Read the Session Dispatcher's status record by Session ID under the selected authority. For the retained History summary of the same Session, call `history__GetSessionSummary`. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope."
+      description: "Read the Session Dispatcher's status record by Session ID. For the retained History summary of the same Session, call `history__GetSessionSummary`. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the caller's scope."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -152,7 +152,7 @@ service SessionDispatcherService {
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "List one page of Session Dispatcher records visible to the selected authority. Records include waiting and failed Sessions. Continue with next_page_token as page_token under the same authority. History has a separate retained inventory."
+      description: "List one page of Session Dispatcher records visible to the caller. Records include waiting and failed Sessions. Continue with next_page_token as page_token, as the same caller. History has a separate retained inventory."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -175,14 +175,14 @@ service SessionDispatcherService {
   rpc GetDispatch(GetDispatchRequest) returns (GetDispatchResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Recover the Session Dispatcher's receipt for a command ID, including its current delivery state. Use the original command ID after an uncertain submission. Not found can mean absent or outside the selected Identity's scope."
+      description: "Recover the Session Dispatcher's receipt for a command ID, including its current delivery state. Use the original command ID after an uncertain submission. Not found can mean absent or outside the caller's scope."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc BatchGetDispatches(BatchGetDispatchesRequest) returns (BatchGetDispatchesResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Get the Session Dispatcher's full receipts for command IDs of one Session, one result per ID in request order, each with its original command. not_found means the Session has no current row for that ID, which does not show the command was never accepted. NOT_FOUND can mean the Session is absent or outside the selected Identity's scope."
+      description: "Get the Session Dispatcher's full receipts for command IDs of one Session, one result per ID in request order, each with its original command. not_found means the Session has no current row for that ID, which does not show the command was never accepted. NOT_FOUND can mean the Session is absent or outside the caller's scope."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }

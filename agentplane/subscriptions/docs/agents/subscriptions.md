@@ -2,7 +2,7 @@
 
 ## Manage a watch without a shell
 
-Use the `caller_identity` profile for these Code Mode calls. To follow another Session,
+Make these Code Mode calls without an execution profile: they run as your Identity. To follow another Session,
 call `sessions__CreateSubscription` with these arguments:
 
 ```json
