@@ -75,8 +75,8 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 			}
 		})
 	session, _, _ := connectExternal(t, ca, policy, actions.address, upstream, caller,
-		testToolPeer("environments", environments, peertls.EnvironmentControllerURI, environmentpb.EnvironmentService_ServiceDesc.ServiceName, callerProfile),
-		testToolPeer("sessions", dispatcherAddress, peertls.SessionDispatcherURI, dispatcherpb.SessionDispatcherService_ServiceDesc.ServiceName, callerProfile),
+		testToolPeer("environments", environments, peertls.EnvironmentControllerURI, environmentpb.EnvironmentService_ServiceDesc.ServiceName),
+		testToolPeer("sessions", dispatcherAddress, peertls.SessionDispatcherURI, dispatcherpb.SessionDispatcherService_ServiceDesc.ServiceName),
 	)
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
 	defer cancel()

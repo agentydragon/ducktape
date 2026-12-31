@@ -41,7 +41,7 @@ from cluster.cdk8s.agentplane import (
     staging,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.environment import ActionsProps, ExposedServiceKey, ServiceActionGroupProps
+from cluster.cdk8s.agentplane.environment import ActionsProps, ExposedServiceKey
 from cluster.cdk8s.testing.manifests import find_resource, mounted_config_yaml
 
 
@@ -230,18 +230,18 @@ def test_actions_environment_peer_shares_dispatcher_listener(
         assert dispatcher.tls.server_uri == SESSION_DISPATCHER_URI
 
 
-_TEST_GROUP = ServiceActionGroupProps(caller_profile_id="test-caller", service_profile_id="test-service")
-
-
 def _offering(key: ExposedServiceKey) -> ActionsProps:
     return replace(
-        staging.ENV.actions, exposed_services=frozenset({key}), exposed_service_profiles=_TEST_GROUP, history_wait=None
+        staging.ENV.actions,
+        exposed_services=frozenset({key}),
+        exposed_service_profile_id="test-service",
+        history_wait=None,
     )
 
 
 def test_environments_group_grants_no_storage_or_lifecycle_authority() -> None:
-    """The group offers every Action under both profiles; the Environment Service refuses the Action Service's pool
-    reads, and Volume, create and delete calls under either profile."""
+    """The group offers every Action under the service profile; the Environment Service refuses the Action Service's
+    pool reads, and its Volume, create and delete calls."""
     env = replace(
         staging.ENV,
         actions=_offering(ExposedServiceKey.ENVIRONMENTS),

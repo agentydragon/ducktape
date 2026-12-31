@@ -130,7 +130,8 @@ async def workload_actions(
                 group: config_pb2.ActionGroup(
                     title=group.title(),
                     description=f"Test {group} Actions.",
-                    caller_profile_id=CALLER_PROFILE,
+                    # Only History waits run as the caller; agents call reflected groups' RPCs themselves.
+                    caller_profile_id=CALLER_PROFILE if group == "history_wait" else None,
                     service_profile_id=_SERVICE_PROFILE,
                     executor=(
                         config_pb2.Executor(

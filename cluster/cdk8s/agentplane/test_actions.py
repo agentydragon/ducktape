@@ -346,12 +346,9 @@ def test_staging_peers_and_endpoints_use_the_mounted_workload_credentials(
         assert trust_mount["configMap"]["name"] == "agentplane-workload-ca-bundle"
 
 
-_TEST_GROUP = ServiceActionGroupProps(caller_profile_id="test-caller", service_profile_id="test-service")
-
-
 def test_session_delegation_network_caller_requires_the_group() -> None:
     without_actions = replace(
-        staging.ENV.actions, exposed_services=frozenset(), exposed_service_profiles=None, history_wait=None
+        staging.ENV.actions, exposed_services=frozenset(), exposed_service_profile_id=None, history_wait=None
     )
     env_without_actions = replace(staging.ENV, actions=without_actions)
     assert actions.history_service_callers(env_without_actions) == {}
@@ -359,13 +356,16 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
     def offering(key: ExposedServiceKey) -> Environment:
         return replace(
             staging.ENV,
-            actions=replace(without_actions, exposed_services=frozenset({key}), exposed_service_profiles=_TEST_GROUP),
+            actions=replace(
+                without_actions, exposed_services=frozenset({key}), exposed_service_profile_id="test-service"
+            ),
         )
 
+    history_wait = ServiceActionGroupProps(caller_profile_id="test-caller", service_profile_id="test-service")
     assert actions.history_service_callers(offering(ExposedServiceKey.SESSIONS)) == {}
     for env_with_history in (
         offering(ExposedServiceKey.HISTORY),
-        replace(staging.ENV, actions=replace(without_actions, history_wait=_TEST_GROUP)),
+        replace(staging.ENV, actions=replace(without_actions, history_wait=history_wait)),
     ):
         caller = one(actions.history_service_callers(env_with_history))
         assert caller.namespace == env_with_history.namespace
@@ -391,8 +391,6 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
 def test_service_action_groups_scope_endpoints_and_egress(
     scratch_app: App, group_key: str, expected_group_services: set[str]
 ) -> None:
-    profiles = staging.ENV.actions.exposed_service_profiles
-    assert profiles is not None
     history_wait = group_key == actions.HISTORY_WAIT_GROUP
     env = replace(
         staging.ENV,
@@ -400,8 +398,8 @@ def test_service_action_groups_scope_endpoints_and_egress(
         actions=replace(
             staging.ENV.actions,
             exposed_services=frozenset() if history_wait else frozenset({ExposedServiceKey(group_key)}),
-            exposed_service_profiles=None if history_wait else profiles,
-            history_wait=profiles if history_wait else None,
+            exposed_service_profile_id=None if history_wait else staging.ENV.actions.exposed_service_profile_id,
+            history_wait=staging.ENV.actions.history_wait if history_wait else None,
         ),
     )
     docs = _render_actions(scratch_app, env)
