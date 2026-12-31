@@ -1,7 +1,6 @@
 package server
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -10,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
@@ -112,51 +112,53 @@ func forward(t *testing.T, grants *routeGrants, request *http.Request, caller st
 	if refusal := grants.admitBody(request, caller, nil); refusal != nil {
 		return refusal, ""
 	}
+	defer request.Body.Close()
 	forwarded, err := io.ReadAll(request.Body)
-	var refusal *routeRefusal
-	if errors.As(err, &refusal) {
-		return refusal, ""
-	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	return nil, string(forwarded)
 }
 
-// A refused body never reaches LiteLLM whole: every byte but the last passes as it arrives, and the last waits
-// for the decision.
-func TestBodyStreamsUntilItsLastByte(t *testing.T) {
-	for _, tc := range []struct {
-		route string
-		// rest is what the body yields once it ends; refused is whether it then fails with not_granted.
-		rest    string
-		refused bool
-	}{
-		{route: "$granted", rest: `"hi"}`},
-		{route: "$other", rest: `"hi"`, refused: true},
+// Exercise a chunked request: an early valid route cannot authorize the prefix
+// when a later field makes the whole request invalid.
+func TestRefusedBodyNeverReachesTransport(t *testing.T) {
+	for _, body := range []string{
+		`{"input":"private","model":"$other"}`,
+		`{"model":"$granted","input":"private","model":"$other"}`,
 	} {
-		t.Run(tc.route, func(t *testing.T) {
-			grants, _ := newTestRouteGrants(t, grantingView(true), llmingressconfig.RouteGrantMode_ROUTE_GRANT_MODE_ENFORCE)
-			head := withRoutes(`{"model":"` + tc.route + `","input":"`)
-			sender, sent := io.Pipe()
-			request := httptest.NewRequest(http.MethodPost, "/v1/responses", sender)
-			if refusal := grants.admitBody(request, testCallerUID, nil); refusal != nil {
-				t.Fatal(refusal)
-			}
-			go func() { _, _ = sent.Write([]byte(head)) }()
-			if received, err := io.ReadAtLeast(request.Body, make([]byte, len(head)), len(head)-1); err != nil || received != len(head)-1 {
-				t.Fatalf("read %d bytes of the open body, %v; want %d", received, err, len(head)-1)
-			}
-			go func() {
-				_, _ = sent.Write([]byte(`hi"}`))
-				_ = sent.Close()
-			}()
-			rest, err := io.ReadAll(request.Body)
-			var refusal *routeRefusal
-			if refused := errors.As(err, &refusal); string(rest) != tc.rest || refused != tc.refused || refused && refusal.reason != "not_granted" || !refused && err != nil {
-				t.Fatalf("rest of the body = %q, %v; want %q, refused %t", rest, err, tc.rest, tc.refused)
-			}
-		})
+		grants, _ := newTestRouteGrants(t, grantingView(true), llmingressconfig.RouteGrantMode_ROUTE_GRANT_MODE_ENFORCE)
+		request := httptest.NewRequest(http.MethodPost, "/v1/responses", iotest.OneByteReader(strings.NewReader(withRoutes(body))))
+		if refusal := grants.admitBody(request, testCallerUID, nil); refusal == nil {
+			prefix, err := io.ReadAll(request.Body)
+			t.Fatalf("transport received a refused request (%d body bytes, read error %v)", len(prefix), err)
+		}
+	}
+}
+
+func TestBodyCapacityReturnsAfterRefusalAndForwarding(t *testing.T) {
+	grants, _ := newTestRouteGrants(t, grantingView(true), llmingressconfig.RouteGrantMode_ROUTE_GRANT_MODE_ENFORCE)
+	// Leave room for just one test upload.
+	grants.buffered.Store(bodyBudget - testMaxRouteBody - 1)
+	body := withRoutes(`{"model":"$granted"}`)
+	interrupted := io.MultiReader(strings.NewReader(body), iotest.ErrReader(io.ErrUnexpectedEOF))
+	request := httptest.NewRequest(http.MethodPost, "/v1/responses", interrupted)
+	if refused := grants.admitBody(request, testCallerUID, nil); refused == nil || refused.status != http.StatusBadRequest {
+		t.Fatalf("interrupted upload: %v", refused)
+	}
+	held := bodyCall(body, "")
+	if refused := grants.admitBody(held, testCallerUID, nil); refused != nil {
+		t.Fatal(refused)
+	}
+	if refused := grants.admitBody(bodyCall(body, ""), testCallerUID, nil); refused == nil || refused.status != http.StatusServiceUnavailable {
+		t.Fatalf("while first upload is pending: %v", refused)
+	}
+	if err := held.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	exact := body + strings.Repeat(" ", testMaxRouteBody-len(body))
+	if refused, got := forward(t, grants, bodyCall(exact, ""), testCallerUID); refused != nil || got != exact {
+		t.Fatalf("upload at limit: %v, forwarded %d bytes", refused, len(got))
 	}
 }
 
