@@ -1,4 +1,4 @@
-// Draft: agentplane/sampler/plans/code_mode_isolates.md.
+// See agentplane/sampler/docs/code_mode_storage.md.
 // Payloads of the Code Mode tables in the Sampler's database. Keys, leases,
 // cursors and cancellation are columns.
 syntax = "proto3";
@@ -12,8 +12,8 @@ import "google/protobuf/duration.proto";
 // Written by the Sampler with the pending cell row.
 message CellStart {
   string source = 1;
-  // Names a code_mode_catalog row of the cell's Session.
-  string catalog_revision = 2;
+  // SHA-256 hex digest of the exact UTF-8 bytes of the cell's tool catalog.
+  string catalog_digest = 2;
   CellLimits limits = 3 [(buf.validate.field).required = true];
 }
 

@@ -1,4 +1,4 @@
-// Draft: agentplane/sampler/plans/code_mode_isolates.md.
+// See agentplane/sampler/docs/code_mode_storage.md.
 syntax = "proto3";
 
 package agentplane.code_mode;
