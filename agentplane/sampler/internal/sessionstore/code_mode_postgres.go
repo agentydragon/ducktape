@@ -1,0 +1,323 @@
+package sessionstore
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"buf.build/go/protovalidate"
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"google.golang.org/protobuf/proto"
+)
+
+var (
+	errCodeModeCellConflict   = errors.New("Code Mode cell handle is already in use")
+	errCodeModeAnswerConflict = errors.New("Code Mode call is missing or already has a different result")
+)
+
+// withCodeModeSession checks the current owner, and derives the Session from
+// that lease rather than accepting a Session ID alongside a cell handle.
+func (s *Store) withCodeModeSession(ctx context.Context, op string, owner Owner, f func(context.Context, *sqlcdb.Queries, string) error) error {
+	return s.transaction(ctx, op, func(ctx context.Context, tx *sql.Tx) error {
+		if err := fenceOwner(ctx, tx, owner); err != nil {
+			return err
+		}
+		session, err := sessionForConversation(ctx, tx, owner.ConversationID)
+		if err != nil {
+			return err
+		}
+		return f(ctx, sqlcdb.New(tx), session.ID)
+	})
+}
+
+// ScheduleCodeModeCell persists the inputs under a caller-supplied handle.
+// Retry the same start if the commit outcome is unknown. A different start
+// cannot replace a previously created cell.
+func (s *Store) ScheduleCodeModeCell(ctx context.Context, owner Owner, id string, start *codemodepb.CellStart, catalog json.RawMessage) error {
+	if id == "" || start == nil || !json.Valid(catalog) {
+		return protocol.ErrInvalid
+	}
+	copy := proto.CloneOf(start)
+	sum := sha256.Sum256(catalog)
+	copy.CatalogDigest = hex.EncodeToString(sum[:])
+	if err := protovalidate.Validate(copy); err != nil {
+		return err
+	}
+	payload, err := proto.Marshal(copy)
+	if err != nil {
+		return err
+	}
+	return s.withCodeModeSession(ctx, "sampler.code_mode_start", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
+		row, err := q.ReadCodeModeCell(ctx, session, id)
+		if err == nil {
+			if row.Collected || row.Expired {
+				return errCodeModeCellConflict
+			}
+			var existing codemodepb.CellStart
+			if err := proto.Unmarshal(row.StartProto, &existing); err != nil {
+				return err
+			}
+			if !proto.Equal(copy, &existing) {
+				return errCodeModeCellConflict
+			}
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		// If a concurrent collector removed the catalog after the insert
+		// observed a duplicate, insert it again before referencing it.
+		for {
+			if err := q.InsertCodeModeCatalog(ctx, copy.CatalogDigest, catalog); err != nil {
+				return err
+			}
+			if _, err := q.LockCodeModeCatalog(ctx, copy.CatalogDigest); errors.Is(err, sql.ErrNoRows) {
+				continue
+			} else if err != nil {
+				return err
+			}
+			break
+		}
+		rows, err := q.InsertCodeModeStart(ctx, sqlcdb.InsertCodeModeStartParams{
+			SessionID: session, CellID: id, CatalogDigest: copy.CatalogDigest, StartProto: payload,
+		})
+		if err != nil {
+			return err
+		}
+		if rows != 1 {
+			return errCodeModeCellConflict
+		}
+		return nil
+	})
+}
+
+func (s *Store) CancelCodeModeCell(ctx context.Context, owner Owner, id string) error {
+	if id == "" {
+		return protocol.ErrInvalid
+	}
+	return s.withCodeModeSession(ctx, "sampler.code_mode_cancel", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
+		return q.RequestCodeModeCellCancellation(ctx, session, id)
+	})
+}
+
+type CodeModeEvent struct {
+	Seq   int64
+	Event *codemodepb.CellEvent
+}
+
+type CodeModeObservation struct {
+	ReadSeq   int64
+	Finished  bool
+	Collected bool
+	Expired   bool
+	Events    []CodeModeEvent
+}
+
+// CodeModeCursor names the part of an observation sent to the model. The
+// cursor moves only when the matching tool output commits to the conversation.
+type CodeModeCursor struct {
+	CellID     string
+	AfterSeq   int64
+	ThroughSeq int64
+	MaxEvents  int32
+}
+
+func commitCodeModeCursor(ctx context.Context, tx *sql.Tx, session string, cursor CodeModeCursor) error {
+	if cursor.CellID == "" || cursor.AfterSeq < 0 || cursor.ThroughSeq <= cursor.AfterSeq ||
+		cursor.ThroughSeq-cursor.AfterSeq > int64(cursor.MaxEvents) {
+		return protocol.ErrInvalid
+	}
+	q := sqlcdb.New(tx)
+	cell, err := q.LockCodeModeCursor(ctx, session, cursor.CellID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.ErrMissing
+	}
+	if err != nil {
+		return err
+	}
+	if cell.Retired || cell.ReadEventSeq != cursor.AfterSeq || cell.LastEventSeq < cursor.ThroughSeq {
+		return protocol.ErrPrecondition
+	}
+	rows, err := q.ReadCodeModeObservedEvents(ctx, sqlcdb.ReadCodeModeObservedEventsParams{
+		SessionID: session, CellID: cursor.CellID, AfterSeq: cursor.AfterSeq, ThroughSeq: cursor.ThroughSeq,
+	})
+	if err != nil {
+		return err
+	}
+	if int64(len(rows)) != cursor.ThroughSeq-cursor.AfterSeq {
+		return protocol.ErrPrecondition
+	}
+	unread := cell.UnreadOutputBytes
+	for _, row := range rows {
+		var event codemodepb.CellEvent
+		if err := proto.Unmarshal(row.EventProto, &event); err != nil {
+			return fmt.Errorf("decode observed Code Mode event: %w", err)
+		}
+		unread -= int64(len(event.GetOutput().GetData()))
+	}
+	if unread < 0 {
+		return protocol.ErrPrecondition
+	}
+	return q.AdvanceCodeModeCursor(ctx, sqlcdb.AdvanceCodeModeCursorParams{
+		SessionID: session, CellID: cursor.CellID, ReadEventSeq: cursor.ThroughSeq, UnreadOutputBytes: unread,
+	})
+}
+
+// ReadCodeModeCell reads the committed cursor and subsequent events. Reading
+// does not move the cursor: only committing the observation to History does.
+func (s *Store) ReadCodeModeCell(ctx context.Context, owner Owner, id string, maxEvents int32) (CodeModeObservation, error) {
+	var observation CodeModeObservation
+	if id == "" || maxEvents <= 0 {
+		return observation, protocol.ErrInvalid
+	}
+	err := s.withCodeModeSession(ctx, "sampler.code_mode_observe", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
+		row, err := q.ReadCodeModeCell(ctx, session, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return protocol.ErrMissing
+		}
+		if err != nil {
+			return err
+		}
+		observation = CodeModeObservation{
+			ReadSeq: row.ReadEventSeq, Finished: row.Finished, Collected: row.Collected, Expired: row.Expired,
+		}
+		if row.Collected || row.Expired {
+			return nil
+		}
+		rows, err := q.ReadCodeModeCellEvents(ctx, sqlcdb.ReadCodeModeCellEventsParams{
+			SessionID: session, CellID: id, AfterSeq: row.ReadEventSeq, ThroughSeq: row.LastEventSeq, MaxEvents: maxEvents,
+		})
+		if err != nil {
+			return err
+		}
+		for _, event := range rows {
+			decoded := new(codemodepb.CellEvent)
+			if err := proto.Unmarshal(event.EventProto, decoded); err != nil {
+				return fmt.Errorf("decode Code Mode event: %w", err)
+			}
+			observation.Events = append(observation.Events, CodeModeEvent{Seq: event.Seq, Event: decoded})
+		}
+		return nil
+	})
+	return observation, err
+}
+
+type PendingCodeModeCall struct {
+	CellID string
+	Seq    int64
+	Call   *codemodepb.Call
+}
+
+// UnansweredCodeModeCalls also returns calls from interrupted cells until the
+// Session owner settles them as known or uncertain before final collection.
+func (s *Store) UnansweredCodeModeCalls(ctx context.Context, owner Owner, limit int32) ([]PendingCodeModeCall, error) {
+	if limit <= 0 {
+		return nil, protocol.ErrInvalid
+	}
+	var pending []PendingCodeModeCall
+	err := s.withCodeModeSession(ctx, "sampler.code_mode_pending_calls", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
+		rows, err := q.ListUnansweredCodeModeCalls(ctx, session, limit)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			var event codemodepb.CellEvent
+			if err := proto.Unmarshal(row.EventProto, &event); err != nil {
+				return fmt.Errorf("decode Code Mode call: %w", err)
+			}
+			if event.GetCall().GetRequest() == nil {
+				return errors.New("stored Code Mode call has no request")
+			}
+			pending = append(pending, PendingCodeModeCall{CellID: row.CellID, Seq: row.Seq, Call: event.GetCall()})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return pending, nil
+}
+
+// AnswerCodeModeCall records a result exactly once, preserving the first
+// committed answer across owner changes. Tool dispatch remains in the caller,
+// which must reconcile uncertain intents before attempting any external effect.
+func (s *Store) AnswerCodeModeCall(ctx context.Context, owner Owner, id string, seq int64, result *codemodepb.CallResult, maxResultBytes uint64) error {
+	if id == "" || seq <= 0 || result.GetResult() == nil || maxResultBytes == 0 {
+		return protocol.ErrInvalid
+	}
+	data, err := proto.Marshal(result)
+	if err != nil {
+		return err
+	}
+	if uint64(len(data)) > maxResultBytes {
+		return errors.New("Code Mode call result exceeds configured byte limit")
+	}
+	return s.withCodeModeSession(ctx, "sampler.code_mode_answer", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
+		n, err := q.InsertCodeModeCallAnswer(ctx, sqlcdb.InsertCodeModeCallAnswerParams{
+			SessionID: session, CellID: id, Seq: seq, ResultProto: data,
+		})
+		if err != nil || n == 1 {
+			return err
+		}
+		old, err := q.ReadCodeModeCallAnswer(ctx, session, id, seq)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errCodeModeAnswerConflict
+		}
+		if err != nil {
+			return err
+		}
+		var decoded codemodepb.CallResult
+		if err := proto.Unmarshal(old, &decoded); err != nil {
+			return err
+		}
+		if !proto.Equal(result, &decoded) {
+			return errCodeModeAnswerConflict
+		}
+		return nil
+	})
+}
+
+// RecoverLostCodeModeCells marks expired claims interrupted. The row lock
+// and final event prevent any later worker write or second execution.
+func (s *Store) RecoverLostCodeModeCells(ctx context.Context, owner Owner, limit int32) (int, error) {
+	if limit <= 0 {
+		return 0, protocol.ErrInvalid
+	}
+	finished := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Finished{Finished: &codemodepb.Finished{
+		Status: codemodepb.Finished_STATUS_INTERRUPTED, InterruptionReason: codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST,
+	}}}
+	data, err := proto.Marshal(finished)
+	if err != nil {
+		return 0, err
+	}
+	var recovered int
+	err = s.withCodeModeSession(ctx, "sampler.code_mode_recover", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
+		rows, err := q.LockLostCodeModeCells(ctx, session, limit)
+		if err != nil {
+			return err
+		}
+		for _, cell := range rows {
+			seq := cell.LastEventSeq + 1
+			if err := q.AppendLostCodeModeCellEvent(ctx, sqlcdb.AppendLostCodeModeCellEventParams{
+				SessionID: session, CellID: cell.CellID, Seq: seq, EventProto: data,
+			}); err != nil {
+				return err
+			}
+			if err := q.FinishLostCodeModeCell(ctx, session, cell.CellID, seq); err != nil {
+				return err
+			}
+		}
+		recovered = len(rows)
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return recovered, nil
+}

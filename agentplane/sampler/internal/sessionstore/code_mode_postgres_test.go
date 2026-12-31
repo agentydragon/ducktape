@@ -1,0 +1,201 @@
+package sessionstore
+
+import (
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
+)
+
+func codeModeFixtureStart() *codemodepb.CellStart {
+	return &codemodepb.CellStart{
+		Source: `text("fixture")`,
+		Limits: &codemodepb.CellLimits{
+			HeapBytes: 1024, ExternalBytes: 1024, UnreadOutputBytes: 1024, RunTime: durationpb.New(time.Minute),
+			StoreValueBytes: 16, StoreSessionKeys: 4, StoreSessionBytes: 64,
+		},
+	}
+}
+
+func TestCodeModeCursorCommitsWithTheToolAnswer(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	ctx := t.Context()
+	admitInput(t, store, session.ID, "fixture-turn", "fixture input")
+	if _, err := store.NextCommand(ctx, owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := json.RawMessage(`{"type":"function_call","call_id":"fixture-observe","name":"exec","arguments":"{}"}`)
+	if err := store.Finish(ctx, owner, sampling, testsupport.ResponsesResult(), []json.RawMessage{record}, nil); err != nil {
+		t.Fatal(err)
+	}
+	conversation, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call, err := conversation.Transcript.FindCall("fixture-observe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentCell, Call: &call}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "fixture-observed-cell"
+	if err := store.ScheduleCodeModeCell(ctx, owner, id, codeModeFixtureStart(), []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+	output := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{Data: []byte("hi")}}}
+	payload, err := proto.Marshal(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
+		VALUES ($1,$2,1,'output',$3)`, session.ID, id, payload)
+	postgres.Exec(t, store.DB(), `UPDATE code_mode_cell SET unread_output_bytes=2,last_event_seq=1
+		WHERE session_id=$1 AND cell_id=$2`, session.ID, id)
+	result := ToolResult{
+		Output:         []protocol.ContentPart{{Type: "input_text", Text: "hi"}},
+		CodeModeCursor: &CodeModeCursor{CellID: id, ThroughSeq: 2, MaxEvents: 2},
+	}
+	if err := store.FinishTool(ctx, owner, intent, call, result); !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("missing cursor event accepted: %v", err)
+	}
+	unread, err := store.ReadCodeModeCell(ctx, owner, id, 2)
+	if err != nil || unread.ReadSeq != 0 || len(unread.Events) != 1 {
+		t.Fatalf("rejected settlement consumed unread output: %+v, %v", unread, err)
+	}
+	result.CodeModeCursor.ThroughSeq = 1
+	if err := store.FinishTool(ctx, owner, intent, call, result); err != nil {
+		t.Fatalf("failed settlement should leave the pending intent intact: %v", err)
+	}
+	delivered, err := store.ReadCodeModeCell(ctx, owner, id, 2)
+	if err != nil || delivered.ReadSeq != 1 || len(delivered.Events) != 0 {
+		t.Fatalf("successful settlement did not consume output: %+v, %v", delivered, err)
+	}
+	if n := postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_cell
+		WHERE session_id=$1 AND cell_id=$2 AND unread_output_bytes=0`, session.ID, id); n != 1 {
+		t.Fatal("committed output did not free its byte budget")
+	}
+}
+
+func TestCodeModeScheduleSharesCatalogAndPreservesFirstStart(t *testing.T) {
+	store := newTestStore(t)
+	first, second := openSessionForStore(t, store, ""), openSessionForStore(t, store, "")
+	firstOwner, err := store.Claim(t.Context(), first.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondOwner, err := store.Claim(t.Context(), second.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "fixture-cell"
+	catalog := []byte(`[{"name":"fixture_tool"}]`)
+	start := codeModeFixtureStart()
+	for _, owner := range []Owner{firstOwner, firstOwner, secondOwner} {
+		if err := store.ScheduleCodeModeCell(t.Context(), owner, id, start, catalog); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_catalog`); got != 1 {
+		t.Fatalf("started two Sessions with %d catalog rows; want one", got)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_cell`); got != 2 {
+		t.Fatalf("repeated start inserted another cell: %d", got)
+	}
+	start.Source = "changed"
+	if err := store.ScheduleCodeModeCell(t.Context(), firstOwner, id, start, catalog); !errors.Is(err, errCodeModeCellConflict) {
+		t.Fatalf("different start reused the handle: %v", err)
+	}
+	if err := store.CancelCodeModeCell(t.Context(), firstOwner, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_cell WHERE cancel_requested AND session_id=$1`, first.ID); got != 1 {
+		t.Fatal("owner's cell was not cancelled")
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_cell WHERE cancel_requested AND session_id=$1`, second.ID); got != 0 {
+		t.Fatal("other Session's matching cell handle was cancelled")
+	}
+	if _, err := store.ReadCodeModeCell(t.Context(), secondOwner, "fixture-unknown", 4); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("unknown handle = %v", err)
+	}
+}
+
+func TestCodeModeRecoveryPreservesEventsAndFencesTheOldOwner(t *testing.T) {
+	store := newTestStore(t)
+	session := openSessionForStore(t, store, "")
+	oldOwner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "fixture-lost-cell"
+	if err := store.ScheduleCodeModeCell(t.Context(), oldOwner, id, codeModeFixtureStart(), []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+	call := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
+		Request: &codemodepb.Call_Notify{Notify: &codemodepb.Notify{Text: "fixture-notice"}},
+	}}}
+	payload, err := proto.Marshal(call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
+		VALUES ($1,$2,1,'call',$3)`, session.ID, id, payload)
+	postgres.Exec(t, store.DB(), `UPDATE code_mode_cell SET claimed_at=clock_timestamp(),
+		supervisor_incarnation=gen_random_uuid(), lease_holder=gen_random_uuid(),
+		lease_until=clock_timestamp()-interval '1 second', last_event_seq=1 WHERE session_id=$1 AND cell_id=$2`, session.ID, id)
+	committed := &codemodepb.CallResult{Result: &codemodepb.CallResult_Committed{Committed: &codemodepb.Committed{}}}
+	if pending, err := store.UnansweredCodeModeCalls(t.Context(), oldOwner, 4); err != nil ||
+		len(pending) != 1 || pending[0].CellID != id || pending[0].Seq != 1 || !proto.Equal(pending[0].Call, call.GetCall()) {
+		t.Fatalf("pending call = %+v, %v", pending, err)
+	}
+	if err := store.AnswerCodeModeCall(t.Context(), oldOwner, id, 1, committed, 1024); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Release(t.Context(), oldOwner); err != nil {
+		t.Fatal(err)
+	}
+	newOwner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lost *LostOwnershipError
+	if err := store.AnswerCodeModeCall(t.Context(), oldOwner, id, 1, committed, 1024); !errors.As(err, &lost) {
+		t.Fatalf("stale owner answered the cell: %v", err)
+	}
+	if err := store.AnswerCodeModeCall(t.Context(), newOwner, id, 1, committed, 1024); err != nil {
+		t.Fatalf("new owner could not recognize the prior answer: %v", err)
+	}
+	if pending, err := store.UnansweredCodeModeCalls(t.Context(), newOwner, 4); err != nil || len(pending) != 0 {
+		t.Fatalf("already answered call becomes pending after handoff: %+v, %v", pending, err)
+	}
+	different := &codemodepb.CallResult{Result: &codemodepb.CallResult_Error{Error: "fixture error"}}
+	if err := store.AnswerCodeModeCall(t.Context(), newOwner, id, 1, different, 1024); !errors.Is(err, errCodeModeAnswerConflict) {
+		t.Fatalf("different answer overwrote first commit: %v", err)
+	}
+	if n, err := store.RecoverLostCodeModeCells(t.Context(), newOwner, 4); err != nil || n != 1 {
+		t.Fatalf("lost cell recovery = %d, %v", n, err)
+	}
+	if n, err := store.RecoverLostCodeModeCells(t.Context(), newOwner, 4); err != nil || n != 0 {
+		t.Fatalf("repeated recovery = %d, %v", n, err)
+	}
+	got, err := store.ReadCodeModeCell(t.Context(), newOwner, id, 4)
+	if err != nil || !got.Finished || len(got.Events) != 2 {
+		t.Fatalf("read after recovery = %+v, %v", got, err)
+	}
+	if !proto.Equal(got.Events[0].Event, call) ||
+		got.Events[1].Event.GetFinished().GetInterruptionReason() != codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST {
+		t.Fatalf("recovery changed prior events or lost interruption: %+v", got.Events)
+	}
+}

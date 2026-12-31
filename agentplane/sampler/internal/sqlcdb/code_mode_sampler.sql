@@ -1,0 +1,77 @@
+-- name: InsertCodeModeCatalog :exec
+INSERT INTO code_mode_catalog (digest, tools) VALUES ($1, $2)
+ON CONFLICT (digest) DO NOTHING;
+
+-- name: LockCodeModeCatalog :one
+-- A concurrent collection can delete an unreferenced catalog. A key-share
+-- lock holds it from the time we find it until our cell references it.
+SELECT digest FROM code_mode_catalog WHERE digest = $1 FOR KEY SHARE;
+
+-- name: InsertCodeModeStart :execrows
+INSERT INTO code_mode_cell (session_id, cell_id, catalog_digest, start_proto)
+VALUES (sqlc.arg(session_id), sqlc.arg(cell_id), sqlc.arg(catalog_digest)::text, sqlc.arg(start_proto)::bytea)
+ON CONFLICT (session_id, cell_id) DO NOTHING;
+
+-- name: ReadCodeModeCell :one
+SELECT start_proto, read_event_seq, last_event_seq, (finished_at IS NOT NULL)::bool AS finished,
+    (result_collected_at IS NOT NULL)::bool AS collected, (result_expired_at IS NOT NULL)::bool AS expired
+FROM code_mode_cell WHERE session_id = $1 AND cell_id = $2;
+
+-- name: RequestCodeModeCellCancellation :exec
+UPDATE code_mode_cell SET cancel_requested = true
+WHERE session_id = $1 AND cell_id = $2 AND finished_at IS NULL AND NOT cancel_requested;
+
+-- name: ReadCodeModeCellEvents :many
+SELECT seq, event_proto FROM code_mode_cell_event
+WHERE session_id = sqlc.arg(session_id) AND cell_id = sqlc.arg(cell_id) AND seq > sqlc.arg(after_seq)::bigint
+    AND seq <= sqlc.arg(through_seq)::bigint
+ORDER BY seq
+LIMIT sqlc.arg(max_events)::integer;
+
+-- name: LockCodeModeCursor :one
+SELECT read_event_seq, unread_output_bytes, last_event_seq,
+    (result_collected_at IS NOT NULL OR result_expired_at IS NOT NULL)::bool AS retired
+FROM code_mode_cell WHERE session_id = $1 AND cell_id = $2 FOR UPDATE;
+
+-- name: ReadCodeModeObservedEvents :many
+SELECT seq, event_proto FROM code_mode_cell_event
+WHERE session_id = sqlc.arg(session_id) AND cell_id = sqlc.arg(cell_id)
+    AND seq > sqlc.arg(after_seq)::bigint AND seq <= sqlc.arg(through_seq)::bigint
+ORDER BY seq;
+
+-- name: AdvanceCodeModeCursor :exec
+UPDATE code_mode_cell SET read_event_seq = sqlc.arg(read_event_seq), unread_output_bytes = sqlc.arg(unread_output_bytes)
+WHERE session_id = sqlc.arg(session_id) AND cell_id = sqlc.arg(cell_id);
+
+-- name: InsertCodeModeCallAnswer :execrows
+INSERT INTO code_mode_call_result (session_id, cell_id, seq, result_proto)
+SELECT e.session_id, e.cell_id, e.seq, sqlc.arg(result_proto)::bytea
+FROM code_mode_cell_event e
+WHERE e.session_id = sqlc.arg(session_id) AND e.cell_id = sqlc.arg(cell_id)
+    AND e.seq = sqlc.arg(seq) AND e.kind = 'call'
+ON CONFLICT (session_id, cell_id, seq) DO NOTHING;
+
+-- name: ReadCodeModeCallAnswer :one
+SELECT result_proto FROM code_mode_call_result WHERE session_id = $1 AND cell_id = $2 AND seq = $3;
+
+-- name: ListUnansweredCodeModeCalls :many
+SELECT e.cell_id, e.seq, e.event_proto
+FROM code_mode_cell_event e
+LEFT JOIN code_mode_call_result r ON (r.session_id, r.cell_id, r.seq) = (e.session_id, e.cell_id, e.seq)
+WHERE e.session_id = $1 AND e.kind = 'call' AND r.seq IS NULL
+ORDER BY e.cell_id, e.seq
+LIMIT $2;
+
+-- name: LockLostCodeModeCells :many
+SELECT cell_id, last_event_seq FROM code_mode_cell
+WHERE session_id = $1 AND claimed_at IS NOT NULL AND lease_until <= clock_timestamp() AND finished_at IS NULL
+ORDER BY lease_until, cell_id
+LIMIT $2 FOR UPDATE SKIP LOCKED;
+
+-- name: AppendLostCodeModeCellEvent :exec
+INSERT INTO code_mode_cell_event (session_id, cell_id, seq, kind, event_proto)
+VALUES (sqlc.arg(session_id), sqlc.arg(cell_id), sqlc.arg(seq), 'finished', sqlc.arg(event_proto));
+
+-- name: FinishLostCodeModeCell :exec
+UPDATE code_mode_cell SET lease_holder = NULL, finished_at = clock_timestamp(), last_event_seq = $3
+WHERE session_id = $1 AND cell_id = $2;

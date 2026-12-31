@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "admission.go",
         "bulk_reclaim_journal.go",
+        "code_mode_postgres.go",
         "commands.go",
         "content_request.go",
         "contentdb.go",
@@ -50,6 +51,7 @@ go_library(
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
         "//agentplane/canonicaluuid",
+        "//agentplane/code_mode:code_mode_go_proto",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/history_service/api:history_service_go_proto",
         "//agentplane/history_service/api:session_ingress_go_proto",
@@ -94,6 +96,7 @@ go_library(
         "//agentplane/sampler/providers/chatcompletions",
         "//agentplane/sampler/providers/responses",
         "//agentplane/session_instructions",
+        "@build_buf_go_protovalidate//:protovalidate",
         "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
         "@org_golang_google_protobuf//proto",
@@ -109,6 +112,7 @@ go_test(
         "archived_calls_test.go",
         "baseline_migration_test.go",
         "bulk_reclaim_journal_test.go",
+        "code_mode_postgres_test.go",
         "content_store_integration_test.go",
         "environment_context_test.go",
         "event_journal_test.go",
@@ -137,6 +141,7 @@ go_test(
     race = "on",
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/code_mode:code_mode_go_proto",
         "//agentplane/env/api:executor_go_proto",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/history_service/api:session_ingress_go_proto",

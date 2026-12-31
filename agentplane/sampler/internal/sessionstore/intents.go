@@ -165,10 +165,11 @@ func (s *Store) Finish(ctx context.Context, owner Owner, intentID string, result
 // ToolResult retains the cell boundary's optional flags. An absent success
 // means success, while dispatched is only recorded when the caller knows it.
 type ToolResult struct {
-	HostError  *intentrecord.CodeModeHostError
-	Dispatched *bool
-	Output     []protocol.ContentPart
-	Success    *bool
+	CodeModeCursor *CodeModeCursor
+	HostError      *intentrecord.CodeModeHostError
+	Dispatched     *bool
+	Output         []protocol.ContentPart
+	Success        *bool
 }
 
 // cellCompletion is the model tool call a cell answered and the answer.
@@ -253,6 +254,11 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 			succeeded := completion.result.Success == nil || *completion.result.Success
 			if err := s.appendToolCompletion(ctx, tx, session, completion.call.CallID, completion.result.Output, succeeded, sources); err != nil {
 				return err
+			}
+			if cursor := completion.result.CodeModeCursor; cursor != nil {
+				if err := commitCodeModeCursor(ctx, tx, session.ID, *cursor); err != nil {
+					return err
+				}
 			}
 		}
 		firstNew := conversation.boundary.Count + conversation.Transcript.RecordCount()
