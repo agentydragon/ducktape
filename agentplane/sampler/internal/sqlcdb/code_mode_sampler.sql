@@ -78,6 +78,16 @@ FOR UPDATE OF c;
 -- name: LinkCodeModeToolIntent :exec
 INSERT INTO code_mode_call_intent (session_id, cell_id, seq, intent_id) VALUES ($1, $2, $3, $4);
 
+-- name: ListUnsettledCodeModeCallsInFinishedCells :many
+SELECT l.cell_id, l.seq, i.id AS intent_id
+FROM code_mode_call_intent l
+JOIN sampler_intent i ON i.id = l.intent_id
+JOIN code_mode_cell c ON (c.session_id, c.cell_id) = (l.session_id, l.cell_id)
+WHERE l.session_id = sqlc.arg(session_id) AND i.conversation_id = sqlc.arg(conversation_id)
+    AND i.effect_kind = 'tool' AND i.result_proto IS NULL AND c.finished_at IS NOT NULL
+ORDER BY l.cell_id, l.seq
+LIMIT sqlc.arg(batch_limit);
+
 -- name: LockLostCodeModeCells :many
 SELECT cell_id, last_event_seq FROM code_mode_cell
 WHERE session_id = $1 AND claimed_at IS NOT NULL AND lease_until <= clock_timestamp() AND finished_at IS NULL
