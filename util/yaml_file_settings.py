@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, YamlConfigSettingsSource
 
@@ -19,11 +19,6 @@ class YamlFileSettings(BaseSettings):
     skip it, and a bound deployment would run on defaults."""
 
     config_file_env: ClassVar[str]
-
-    def __init__(self, **values: Any) -> None:
-        # Keep BaseSettings' source-loading initializer as the runtime constructor; without this
-        # override, mypy derives a required-field signature from the BaseModel parents.
-        super().__init__(**values)
 
     @classmethod
     def settings_customise_sources(

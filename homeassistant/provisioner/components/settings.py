@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import SettingsConfigDict
@@ -35,3 +35,8 @@ class Config(BaseModel):
 class Settings(YamlFileSettings, Config):
     model_config = SettingsConfigDict(env_prefix="HOME_ASSISTANT_COMPONENT_INSTALLER_", env_nested_delimiter="__")
     config_file_env: ClassVar[str] = "HOME_ASSISTANT_COMPONENT_INSTALLER_CONFIG_FILE"
+
+    # Keep YamlFileSettings' source-loading initializer as the runtime constructor; without this
+    # override, mypy derives a required-field signature from Config.
+    def __init__(self, **values: Any) -> None:
+        super().__init__(**values)
