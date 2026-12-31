@@ -34,8 +34,8 @@ message ClaimRequest {
   reserved "implementation";
   reserved 3;
   reserved "limits_json";
-  string shell_name = 4;
-  string shell_path = 5;
+  string shell_name = 4 [(buf.validate.field).required = true];
+  string shell_path = 5 [(buf.validate.field).required = true];
   agentplane.env.ExecutionLimits limits = 6 [(buf.validate.field).required = true];
 }
 

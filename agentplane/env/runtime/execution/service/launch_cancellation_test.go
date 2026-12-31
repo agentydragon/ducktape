@@ -29,7 +29,7 @@ func TestCancellationDuringStartOwnedRequiresJoinedFenceProof(t *testing.T) {
 				defer cancel()
 				entered, canceled, releaseFence := make(chan struct{}), make(chan struct{}), make(chan struct{})
 				start := backend.StartOwned(backend.StartConfig{
-					Binary: "test-execution-service", Config: backend.Config{URL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect, Limits: limitstest.Execution()},
+					Binary: "test-execution-service", Config: backend.Config{URL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect, Limits: limitstest.Execution(), Shell: &backend.Shell{Name: "sh", Path: "/bin/sh"}},
 					LaunchProcess: func(ctx context.Context, _ supervision.ProcessConfig) (*supervision.ManagedProcess, error) {
 						close(entered)
 						<-ctx.Done()
