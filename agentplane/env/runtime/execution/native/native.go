@@ -120,6 +120,7 @@ type process struct {
 	cmd                *exec.Cmd
 	managed            ManagedCommand
 	chunks             []Chunk
+	outputOffset       uint64 // Byte position of the retained beginning, across all streams.
 	bytes              int
 	next               uint64
 	changed            chan struct{}
@@ -875,6 +876,7 @@ func (p *process) readPipe(stream string, r io.Reader, wg *sync.WaitGroup) {
 				size := len(p.chunks[0].Data)
 				p.chunks[0] = Chunk{}
 				p.chunks = p.chunks[1:]
+				p.outputOffset += uint64(size)
 				p.bytes -= size
 				p.server.outputBytes.Add(-int64(size))
 				return true

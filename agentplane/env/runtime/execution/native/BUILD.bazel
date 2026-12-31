@@ -4,7 +4,10 @@ package(default_visibility = ["//agentplane:__subpackages__"])
 
 go_library(
     name = "native",
-    srcs = ["native.go"],
+    srcs = [
+        "native.go",
+        "output.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native",
     deps = [
         "//agentplane/env:config_go_proto",
@@ -20,6 +23,7 @@ go_test(
         "native_managed_test.go",
         "native_stdin_test.go",
         "native_test.go",
+        "output_test.go",
     ],
     embed = [":native"],
     race = "on",
