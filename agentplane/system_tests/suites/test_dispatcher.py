@@ -63,7 +63,7 @@ async def test_approved_service_actions_close_and_reopen_session(cluster: Cluste
             dispatcher.stub.CreateSession,
             session_dispatcher_pb2.CreateSessionRequest(
                 session_id=session_id,
-                identity=identity,
+                identity_uid=identity.uid,
                 spec=environment_session_spec(
                     view.uid, harness=session_pb2.HARNESS_CODEX, model="test-model", cwd="/state/workspaces/work"
                 ),

@@ -217,7 +217,7 @@ async def create_browser_session(
     await dispatcher.unary(
         dispatcher.stub.CreateSession,
         session_dispatcher_pb2.CreateSessionRequest(
-            session_id=str(session_id), spec=source.attached.spec, identity=environment.execution_identity
+            session_id=str(session_id), spec=source.attached.spec, identity_uid=environment.execution_identity.uid
         ),
     )
 

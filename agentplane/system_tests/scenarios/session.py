@@ -105,7 +105,7 @@ async def create_exact_codex_session(
     )
     created: session_dispatcher_pb2.CreateSessionResponse = await deployed.dispatcher.CreateSession(
         session_dispatcher_pb2.CreateSessionRequest(
-            session_id=session_id, spec=spec, identity=deployed.identity, setup_script=setup_script
+            session_id=session_id, spec=spec, identity_uid=deployed.identity.uid, setup_script=setup_script
         ),
         timeout=15,
     )

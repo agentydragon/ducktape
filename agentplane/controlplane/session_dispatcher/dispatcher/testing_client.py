@@ -73,7 +73,7 @@ async def create_and_wait(
     if session_id is None:
         session_id = str(uuid4())
     request = session_dispatcher_pb2.CreateSessionRequest(
-        session_id=session_id, spec=spec, identity=identity, setup_script=setup_script
+        session_id=session_id, spec=spec, identity_uid=identity.uid, setup_script=setup_script
     )
     await dispatcher.unary(dispatcher.stub.CreateSession, request)
     await accepted_session(dispatcher, session_id)

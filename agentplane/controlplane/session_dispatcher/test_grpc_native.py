@@ -73,7 +73,7 @@ async def rejected_opening(
     session_id = str(uuid4())
     await dispatcher.unary(
         dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(session_id=session_id, identity=identity, spec=spec),
+        session_dispatcher_pb2.CreateSessionRequest(session_id=session_id, identity_uid=identity.uid, spec=spec),
     )
     # Native validation is a delivery outcome after durable Dispatcher admission.
     async for attempt in assertion_attempts(timeout=30, interval=0.1, reraise=True):

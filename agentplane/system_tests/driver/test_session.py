@@ -87,7 +87,7 @@ async def test_create_session_does_not_retry_an_uncertain_mutation(failure_kind:
     create_call, request = dispatcher.unary.call_args.args
     assert create_call is dispatcher.stub.CreateSession
     assert request == session_dispatcher_pb2.CreateSessionRequest(
-        session_id=str(session_id), spec=spec, identity=_IDENTITY, setup_script="printf setup"
+        session_id=str(session_id), spec=spec, identity_uid=_IDENTITY.uid, setup_script="printf setup"
     )
     history.read_session_events.assert_not_awaited()
     dispatcher.submit_input.assert_not_awaited()
@@ -128,7 +128,7 @@ async def test_created_session_keeps_the_original_environment_identity() -> None
     create_call, create_request = dispatcher.unary.call_args.args
     assert create_call is dispatcher.stub.CreateSession
     assert create_request == session_dispatcher_pb2.CreateSessionRequest(
-        session_id=str(session_id), spec=spec, identity=_IDENTITY
+        session_id=str(session_id), spec=spec, identity_uid=_IDENTITY.uid
     )
     assert dispatcher.get_session.await_count == 2
     assert all(attempt.args == (str(session_id),) for attempt in dispatcher.get_session.await_args_list)
