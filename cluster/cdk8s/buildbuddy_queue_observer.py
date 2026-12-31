@@ -10,7 +10,7 @@ from cluster.cdk8s import cilium
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy, isolate_ingress
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Port, ServiceRef
@@ -18,7 +18,7 @@ from cluster.cdk8s.service_ref import Port, ServiceRef
 NAME = "buildbuddy-queue-observer"
 NAMESPACE = "buildbuddy-executor"
 OUTPUT_DIR = f"{GENERATED_ROOT}/agents/{NAME}"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/agents/{NAME}-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/agents/{NAME}-image-pins"
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/{NAME}:unset"
 _LABELS = {"app.kubernetes.io/name": NAME}
 _METRICS = Port(name="metrics", number=8080)

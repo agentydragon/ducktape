@@ -30,7 +30,7 @@ from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import copy_source_file, write_charts
 from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.gateway_api.http_route import RouteFilter
 from cluster.cdk8s.providers.prometheus_operator.pod_monitor import Endpoint
@@ -38,7 +38,7 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 NAME = "authentik"
 HOSTNAME = "auth.allegedly.works"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/authentik/app"
+OUTPUT_DIR = f"{LEGACY_ROOT}/authentik/app"
 _HOST_CONFIG_MAP = "host"
 _BLUEPRINTS_CONFIG_MAP = "sso-blueprints"
 _SOPS_SECRETS = (

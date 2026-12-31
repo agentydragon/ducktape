@@ -23,11 +23,11 @@ from cluster.cdk8s.external_secrets.single_secret_store import single_secret_sto
 from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.generation import copy_source_file, write_charts
 from cluster.cdk8s.litellm.endpoint import NAMESPACE
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.secret_ref import SecretRef
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/litellm/secrets"
+OUTPUT_DIR = f"{LEGACY_ROOT}/litellm/secrets"
 _NAME = "litellm-secrets"
 ANTHROPIC_API_KEY = SecretRef(namespace=NAMESPACE, name="litellm-anthropic-key").key("api-key")
 _SOPS_FILES = ("cluster/cdk8s/litellm/litellm-master-key.sops.yaml", "cluster/cdk8s/litellm/litellm-salt-key.sops.yaml")

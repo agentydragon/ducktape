@@ -92,11 +92,11 @@ from seaweed_seaweed_crds.com.seaweedfs.seaweed import (
 from cluster.cdk8s import node_scheduling, piraeus_storage, stateful_infra
 from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.generation import copy_source_file, write_charts
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.seaweedfs import filer_db, namespace, s3_config
 from cluster.cdk8s.seaweedfs.endpoints import CLUSTER_NAME, FILER_LOG_PURGE, MASTER_METRICS_PORT, VOLUME_METRICS_PORT
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/seaweedfs/cluster"
+OUTPUT_DIR = f"{LEGACY_ROOT}/seaweedfs/cluster"
 # The operator's API group, which a ResourceReferenceGrant names on both sides.
 GROUP = "seaweed.seaweedfs.com"
 # Namespaces whose Buckets, S3Identities and S3Credentials may reference this cluster from

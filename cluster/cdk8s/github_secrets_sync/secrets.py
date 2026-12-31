@@ -18,11 +18,11 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthCh
 
 from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
 
 NAME = "github-secrets-sync-secrets"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}"
+OUTPUT_DIR = f"{LEGACY_ROOT}/{NAME}"
 CI_AGE_KEY_FILE = "cluster/cdk8s/github_secrets_sync/ci-age-key.sops.yaml"
 _NAMESPACE = "flux-system"
 

@@ -24,13 +24,13 @@ from cluster.cdk8s import namespaces
 from cluster.cdk8s.clickhouse.client import NAMESPACE
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
 from cluster.cdk8s.helm import ChartPin, helm_release, oci_helm_repository
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.vpa_policy import ContainerPolicy
 
 NAME = "clickhouse-operator"
 _CHART_NAME = "altinity-clickhouse-operator"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/clickhouse/operator"
+OUTPUT_DIR = f"{LEGACY_ROOT}/clickhouse/operator"
 VALUES_SECRET_FILE = "cluster/cdk8s/clickhouse/operator-values.sops.yaml"
 _RESTRICTED_CONTAINER = {
     "allowPrivilegeEscalation": False,

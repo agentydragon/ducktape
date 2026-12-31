@@ -14,12 +14,12 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthCh
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.matrix.matrix import NAMESPACE, SYNAPSE
 from cluster.cdk8s.secret_ref import SecretRef
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/matrix/user-provisioner"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/matrix/user-provisioner-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/matrix/user-provisioner-image-pins"
 _NAME = "matrix-user-provisioner"
 # Script baked in via Bazel (//cluster/provisioners/matrix_user_provisioner:image).
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/matrix-user-provisioner:unset"

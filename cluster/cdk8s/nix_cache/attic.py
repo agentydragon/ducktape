@@ -32,7 +32,7 @@ from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import copy_source_file
 from cluster.cdk8s.github_secrets_sync import workspace
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.nix_cache import ci_token
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
@@ -52,7 +52,7 @@ from cluster.rotators.attic_jwt_rotation.config import (
 NAME = "attic"
 NAMESPACE = "nix-cache"
 HOSTNAME = "cache.allegedly.works"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/nix-cache"
+OUTPUT_DIR = f"{LEGACY_ROOT}/nix-cache"
 SOPS_FILES = ("cluster/cdk8s/nix_cache/jwt-token.sops.yaml", "cluster/cdk8s/nix_cache/cache-keys.sops.yaml")
 SERVICE = ServiceRef(
     name=NAME, port=Port(name="http", number=8080), pods=Pods.for_app(namespace=NAMESPACE, name="attic-next")

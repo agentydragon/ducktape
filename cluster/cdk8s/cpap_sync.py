@@ -39,7 +39,7 @@ from cluster.cdk8s.api_resource import custom_resource, named_resource
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.kubevirt.virtual_machine import container_disk_vm, domain_labels
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
@@ -50,7 +50,7 @@ from cluster.cdk8s.vm_image_restart import OPT_IN_ANNOTATION, VmImageRestartCont
 
 NAME = "cpap-sync"
 NAMESPACE = "cpap-sync"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/cpap-sync"
+OUTPUT_DIR = f"{LEGACY_ROOT}/cpap-sync"
 # The tags come from image-pins/kustomization.yaml.
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/cpap-sync:unset"
 _GATEWAY_IMAGE = f"{image_automation.GITLAB_REGISTRY}/cpap-gateway:unset"

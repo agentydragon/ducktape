@@ -43,7 +43,7 @@ from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.home_assistant import app as home_assistant  # a bare `app.SERVICE` would not say whose
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
@@ -57,7 +57,7 @@ _CPU_REQUEST_MILLIS = 50
 _BACKEND_MEMORY_LIMIT_MIB = 1024
 _NAMESPACE = "ha-mcp"
 OUTPUT_DIR = f"{GENERATED_ROOT}/agents/ha-mcp/app"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/agents/ha-mcp/app-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/agents/ha-mcp/app-image-pins"
 # The ESO copy of the token Crossplane keeps valid.
 _HOME_ASSISTANT_TOKEN = SecretRef(namespace=_NAMESPACE, name="ha-mcp-home-assistant-token").key("token")
 # The facade's static client bearer; agentplane-staging copies it.

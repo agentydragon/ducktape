@@ -20,12 +20,12 @@ from cluster.cdk8s import goldilocks, node_scheduling, piraeus_storage
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
 from cluster.cdk8s.ntfy import app as ntfy
 
 NAME = "monitoring-stack"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/monitoring"
+OUTPUT_DIR = f"{LEGACY_ROOT}/monitoring"
 GRAFANA_ADMIN_PASSWORD_FILE = "cluster/cdk8s/monitoring/grafana-admin-password.sops.yaml"
 _HELM_REPOSITORY = "prometheus-community"
 

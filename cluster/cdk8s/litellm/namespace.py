@@ -10,10 +10,10 @@ from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.generation import manifest_file, namespace_chart, write_charts
 from cluster.cdk8s.litellm import database
 from cluster.cdk8s.litellm.endpoint import NAMESPACE
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/litellm"
+OUTPUT_DIR = f"{LEGACY_ROOT}/litellm"
 
 
 def write_manifests(root: Path) -> None:

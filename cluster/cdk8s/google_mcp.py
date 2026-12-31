@@ -47,7 +47,7 @@ from cluster.cdk8s.agentplane import actions
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
@@ -59,7 +59,7 @@ NAME = "google-mcp"
 _CPU_REQUEST_MILLIS = 50
 _MEMORY_LIMIT_MIB = 512
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/google-mcp-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/google-mcp-image-pins"
 _IMAGE_NAME = f"{image_automation.GITLAB_REGISTRY}/google-mcp"
 _PLACEHOLDER_TAG = "unset"
 SERVICE = ServiceRef.for_app(namespace=NAME, name=NAME, port=Port(name="http", number=8080))

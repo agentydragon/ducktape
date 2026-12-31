@@ -8,7 +8,7 @@ from cdk8s import App, Chart
 
 from cluster.cdk8s import ducktape_flux
 from cluster.cdk8s.image_automation import ImageUpdatePush
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/flux-image-automation-ghcr"
 AUTOMATION_NAME = "all-images"
@@ -26,7 +26,7 @@ def automation_chart(app: App) -> Chart:
         "SOPS-managed GitHub App Secret exists.",
         url=ducktape_flux.REPOSITORY_URL,
         branch=ducktape_flux.RENDERED_BRANCH,
-        path=f"./{HAND_WRITTEN_ROOT}",
+        path=f"./{IMAGE_PINS_ROOT}",
         # The automation reads only this source's URL, branch and credentials and clones on its own;
         # nothing reads the fetched artifact, so frequent polling just re-downloads the repo.
         source_interval="24h",

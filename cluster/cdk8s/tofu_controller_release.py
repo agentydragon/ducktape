@@ -25,7 +25,7 @@ from python.runfiles import Runfiles
 from cluster.cdk8s import flux, image_pins, terraform
 from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.image_automation import newest_ci_tag_policy
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.providers.vpa.policy import requests_only_vpa
 
 NAME = "tofu-controller"
@@ -35,7 +35,7 @@ VPA_NAME = f"{NAME}-vpa"
 VPA_OUTPUT_DIR = f"{GENERATED_ROOT}/{VPA_NAME}"
 RUNNER_NAME = "tf-runner"
 RUNNER_IMAGE = "ghcr.io/agentydragon/tf-runner"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/tofu-controller-runner-tag"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/tofu-controller-runner-tag"
 _INTERVAL = "15m"
 _RUNNER_TAG_PATCH = "runner-tag.yaml"
 _CRD = "tofu_controller_crd/file/crds.yaml"

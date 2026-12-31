@@ -31,7 +31,7 @@ service EnvironmentService {
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "List one page of Environments to choose a Session target. Caller Identity sees bound Environments and those covered by read grants. The Action Service profile can see the inventory with an inventory grant. Pass next_page_token as page_token under the same authority to continue. Empty pages are valid."
+      description: "List one page of Environments to choose a Session target. Called as yourself, you see the Environments bound to your Identity and those your read grants cover. The Action Service profile can see the inventory with an inventory grant. Pass next_page_token as page_token, as the same caller, to continue. Empty pages are valid."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }

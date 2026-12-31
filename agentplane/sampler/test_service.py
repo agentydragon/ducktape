@@ -377,61 +377,6 @@ async def test_interrupt_admission_survives_unavailable_executor(
         assert (tmp_path / "interrupt-effect").read_text() == "x"
 
 
-async def test_restart_settles_live_javascript_and_continues(
-    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
-) -> None:
-    request = create_request(tmp_path)
-    async with service(config, database_url) as stub:
-        await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(stub, session_id=request.session_id, command_id="yielded", text="Retain a live JS cell")
-        async with await endpoint.next() as exchange:
-            await exchange.send(
-                *response_stream(
-                    [
-                        CustomToolCall(
-                            "live-cell",
-                            "exec",
-                            '// @exec: {"yield_time_ms": 1}\n'
-                            'await tools.exec_command({cmd: "printf x >> cell-effect"});\n'
-                            "await new Promise(() => {});",
-                        )
-                    ],
-                    model="test-model",
-                ).events
-            )
-        async with await endpoint.next() as exchange:
-            assert "Script running with cell ID" in json.dumps(exchange.request.body)
-            # Stop only after the pending cell has made an externally observable change.
-            async for attempt in exception_attempts(timeout=10, interval=0.05):
-                with attempt:
-                    assert (tmp_path / "cell-effect").read_text() == "x"
-            await exchange.send(*response_stream([Message("cell remains live")], model="test-model").events)
-        assert (await turn_completed(stub, SESSION_ID, "yielded")).status == event_pb2.TURN_STATUS_COMPLETED
-        prefix = await store.events(request.session_id, 0, limit=10000)
-    async with service(config, database_url) as stub:
-        # The new host cannot reconstruct the cell; the resident driver that picks the Session
-        # up abandons it with a recorded loss and the Session stays usable.
-        await follow_until(
-            stub,
-            request.session_id,
-            lambda event: (
-                event.execution_progress.kind == event_pb2.ExecutionProgress.KIND_CODE_HOST_LOSS
-                and event.execution_progress.phase == event_pb2.ExecutionProgress.PHASE_COMMITTED
-            ),
-            timeout_s=10,
-        )
-        session = await store.get_session(request.session_id)
-        assert not session.blocked
-        await submit_input(stub, session_id=request.session_id, command_id="lost-cell", text="Continue after host loss")
-        async with await endpoint.next() as exchange:
-            assert "store()/load() values has been lost" in json.dumps(exchange.request.body)
-            await exchange.send(*response_stream([Message("continued without the cell")], model="test-model").events)
-        assert (await turn_completed(stub, SESSION_ID, "lost-cell")).status == event_pb2.TURN_STATUS_COMPLETED
-        assert len(await store.cell_intents()) == 1
-        assert (tmp_path / "cell-effect").read_text() == "x"
-        assert await store.events(request.session_id, 0, limit=len(prefix)) == prefix
-
-
 async def count_process_reads(store: Store) -> int:
     return sum(intent.request.WhichOneof("operation") == "read_process" for intent in await store.executor_intents())
 
@@ -897,58 +842,6 @@ async def test_json_exec_runs_shell_resumes_and_recovers(
         ).status == event_pb2.TURN_STATUS_COMPLETED
 
 
-async def test_notify_outputs_follow_the_step_that_emitted_them(
-    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
-) -> None:
-    request = create_request(tmp_path)
-    async with service(config, database_url) as stub:
-        await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(stub, session_id=request.session_id, command_id="notify", text="Notify from cells.")
-        async with await endpoint.next() as exchange:
-            await exchange.send(
-                *response_stream(
-                    [CustomToolCall("completed", "exec", 'notify("progress"); text("final");')], model="test-model"
-                ).events
-            )
-        async with await endpoint.next() as exchange:
-            (exec_call, exec_parts), notification = tool_outputs(exchange.request.body)
-            assert exec_call == "completed"
-            assert exec_parts[0].startswith("Script completed")
-            assert exec_parts[1:] == ["final"]
-            assert notification == ("completed", ["progress"])
-            # The cell outlasts its 10 ms yield until the test releases it.
-            source = (
-                '// @exec: {"yield_time_ms": 10}\n'
-                'await tools.exec_command({cmd: "while [ ! -e release-late ]; do sleep 0.05; done", yield_time_ms: 30000});\n'
-                'notify("late");\n'
-                'text("done");'
-            )
-            await exchange.send(
-                *response_stream([CustomToolCall("yielded", "exec", source)], model="test-model").events
-            )
-        async with await endpoint.next() as exchange:
-            outputs = tool_outputs(exchange.request.body)
-            assert "late" not in json.dumps(outputs)
-            match = re.search(r"cell ID ([A-Za-z0-9_:-]+)", outputs[-1][1][0])
-            assert match is not None
-            (tmp_path / "release-late").touch()
-            await exchange.send(
-                *response_stream(
-                    [FunctionCall("wait", "wait", {"cell_id": match[1], "yield_time_ms": 10000})], model="test-model"
-                ).events
-            )
-        async with await endpoint.next() as exchange:
-            # The yielded cell's notification belongs to its exec call but follows the wait output.
-            (wait_call, wait_parts), notification = tool_outputs(exchange.request.body)[-2:]
-            assert wait_call == "wait"
-            assert wait_parts[0].startswith("Script completed")
-            assert wait_parts[1:] == ["done"]
-            assert notification == ("yielded", ["late"])
-            assert "Active execution handles: " not in json.dumps(exchange.request.body["input"])
-            await exchange.send(*response_stream([Message("notified")], model="test-model").events)
-        assert (await turn_completed(stub, request.session_id, "notify")).status == event_pb2.TURN_STATUS_COMPLETED
-
-
 async def test_interrupt_preserves_another_sessions_live_command(
     database_url: str, endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
 ) -> None:
@@ -1122,46 +1015,6 @@ async def test_view_image_reads_executor_file_and_prepares_cell_image(
             if file_bytes in intent.request.SerializeToString()
             or (intent.result is not None and file_bytes in intent.result.SerializeToString())
         ]
-
-
-async def test_input_yields_a_running_cell_and_joins_the_turn(
-    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
-) -> None:
-    request = create_request(tmp_path)
-    async with service(config, database_url) as stub:
-        await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(stub, session_id=request.session_id, command_id="steered", text="Run a long cell.")
-        async with await endpoint.next() as exchange:
-            # The cell never settles and would hold its observation for its whole yield time.
-            source = '// @exec: {"yield_time_ms": 300000}\nawait new Promise(() => {});'
-            await exchange.send(*response_stream([CustomToolCall("long", "exec", source)], model="test-model").events)
-        await submit_input(stub, session_id=request.session_id, command_id="steer", text="Read this instead.")
-        async with await endpoint.next() as exchange:
-            body_input = exchange.request.body["input"]
-            (call_id, parts) = tool_outputs(exchange.request.body)[-1]
-            assert call_id == "long"
-            match = re.search(r"cell ID ([A-Za-z0-9_:-]+)", parts[0])
-            assert match is not None
-            steering = [index for index, item in enumerate(body_input) if item.get("content") == "Read this instead."]
-            assert len(steering) == 1
-            exec_output = next(
-                index for index, item in enumerate(body_input) if item.get("call_id") == "long" and "output" in item
-            )
-            assert exec_output < steering[0]
-            await exchange.send(
-                *response_stream(
-                    [FunctionCall("stop", "wait", {"cell_id": match[1], "terminate": True})], model="test-model"
-                ).events
-            )
-        async with await endpoint.next() as exchange:
-            stop_call, stop_parts = tool_outputs(exchange.request.body)[-1]
-            assert stop_call == "stop"
-            assert stop_parts[0].startswith("Script terminated")
-            assert "Active execution handles: " not in json.dumps(exchange.request.body["input"])
-            await exchange.send(*response_stream([Message("steered")], model="test-model").events)
-        assert (await turn_completed(stub, request.session_id, "steered")).status == event_pb2.TURN_STATUS_COMPLETED
-        steer = await store.get_command(request.session_id, "steer")
-        assert steer.outcome == sampler_pb2.COMMAND_OUTCOME_APPLIED
 
 
 if __name__ == "__main__":

@@ -18,13 +18,13 @@ from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs, GeneratorOptions, write_kustomization
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import copy_source_file, write_charts
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.volume_claim import volume_claim
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/oci-cache"
+OUTPUT_DIR = f"{LEGACY_ROOT}/oci-cache"
 _NAMESPACE = "oci-cache"
 _NAME = "zot"
 _ZOT_CONFIG_MAP = "oci-cache-zot-config"
