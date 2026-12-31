@@ -1044,15 +1044,11 @@ both tool hosts' peers, the receivers' `tool_hosts` flags and the CLI's service 
 
 Left:
 
-1. **Drop the `action_group` service option.** In flight, reported by the exposure review 2026-12-31 07:00 UTC:
-   [#29536](https://github.com/agentydragon/ducktape/pull/29536) stops the tool hosts checking it;
-   [#29537](https://github.com/agentydragon/ducktape/pull/29537) deletes it once the mcp-edge and central-sampler
-   images carrying #29536 are pinned.
-2. **Per-RPC code in a host.** MCP Edge rewrites CreateSession's schema to advertise UID-only references
+1. **Per-RPC code in a host.** MCP Edge rewrites CreateSession's schema to advertise UID-only references
    ([`toolInputSchema`](../mcp_edge/internal/mcpserver/tools.go)).
-3. **Discovery cost.** Check the tool count agents see through the MCP edge and the
+2. **Discovery cost.** Check the tool count agents see through the MCP edge and the
    [sampler catalog](../sampler/SPEC.md#action-tools) as more RPCs are annotated.
-4. **Routes the receiver refuses.** The five `threads` Actions and `egress_rules/GetRules` fail under the Action
+3. **Routes the receiver refuses.** The five `threads` Actions and `egress_rules/GetRules` fail under the Action
    Service profile: [`OPERATOR_AUTHORITY_ACTIONS_DESIGN`](#operator_authority_actions_design--actions-under-the-operators-authority).
    Receivers refuse some writes for a delegated Identity: PolicyService writes, Environment create and delete, Volume
    and storage pool writes, `SetEnvironmentIdentity`. Operator, 2026-12-31: "For now hold off on adding the grants
