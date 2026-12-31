@@ -5,6 +5,7 @@ from __future__ import annotations
 from cluster.cdk8s.litellm.upstreams import UPSTREAM_BINDINGS
 from model_catalog.catalog import (
     BASALT_CHAT,
+    HAIKU_5_5_API,
     HIDDEN_ALIASES,
     SERVED_ROUTES,
     EmbeddingLimits,
@@ -27,6 +28,10 @@ def model_entry(route: Route) -> dict:
         params["timeout"] = route.timeout
     if route.stream_timeout is not None:
         params["stream_timeout"] = route.stream_timeout
+    if route == HAIKU_5_5_API:
+        # The central Sampler journals and retries attempts. Do not replay a call inside
+        # the router, including on an overload event before the first content block.
+        params["num_retries"] = 0
     if upstream == BASALT_CHAT:
         # Route these local model IDs through Chat Completions and keep reasoning_effort.
         params.update(
