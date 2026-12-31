@@ -1442,9 +1442,10 @@ and `store`/`load` values; rollouts caused 66% of the
 or built: `store`/`load` values, cells and their calls in PostgreSQL rows, signalled with `NOTIFY` as
 Sampler commands are (the operator chose this over dialing supervisor replicas), bounded drains,
 placement as configuration (Sampler sidecar, shared pool or one supervisor per Session) and required
-memory and store limits. Isolates are per cell in Codex and in the plan. Its open decisions:
-which worker units and placements to build, who calls services in per-Session placement, when
-`store` writes become visible, and extending Codex's host or owning one.
+memory and store limits. Isolates are per cell in Codex and in the plan. The operator chose the shared
+pool as the first placement (decision board, 2026-12-31). Its open decisions: which worker units to
+build, whether the sidecar and per-Session placements follow, who calls services in per-Session
+placement, when `store` writes become visible, and extending Codex's host or owning one.
 
 **Exit:** keep or replace, decided against a concrete need: an Environment-free workflow that needs
 the difference, or keeping Code Mode state across Sampler rolls.
