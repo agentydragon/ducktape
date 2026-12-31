@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 // IdentitiesChannel is notified, in the committing transaction, after every change to the record set.
@@ -22,7 +23,7 @@ var (
 	// ErrNameTaken: a live Identity of the name exists, and it is not the one this request keyed.
 	ErrNameTaken = errors.New("an Identity of that name exists")
 	// ErrLoginTaken: another live Identity already has the login.
-	ErrLoginTaken = errors.New("an Identity with that operator login exists")
+	ErrLoginTaken = errors.New("an Identity with that OIDC login exists")
 	// ErrKeyConflict: the idempotency key was used by a different request.
 	ErrKeyConflict = errors.New("idempotency key was used by another request")
 	// ErrKeyDeleted: the idempotency key created an Identity that has since been deleted.
@@ -38,10 +39,19 @@ type Record struct {
 	Name        string
 	Description string
 	// Revision is the record-set revision of this record's last change.
-	Revision int64
-	// Both login columns are set for an operator Identity, both nil otherwise.
-	OidcIssuer  *string
-	OidcSubject *string
+	Revision  int64
+	OidcLogin *resourcev1.OidcLogin
+}
+
+type identityRow sqlcdb.IdentityByUIDRow
+
+func (row identityRow) record() Record {
+	record := Record{UID: row.UID, Name: row.Name, Description: row.Description, Revision: row.Revision}
+	// identity_oidc_login_pair ensures both columns have the same nullability.
+	if row.OidcIssuer != nil {
+		record.OidcLogin = &resourcev1.OidcLogin{Issuer: *row.OidcIssuer, Subject: *row.OidcSubject}
+	}
+	return record
 }
 
 // Keyed is an idempotent request: its key and the digest of the rest of the request.
@@ -80,10 +90,10 @@ func (s *Store) Create(ctx context.Context, name, description string, login *res
 			case err == nil && row.Deleted:
 				return ErrKeyDeleted
 			case err == nil:
-				created = Record{
+				created = (identityRow{
 					UID: row.UID, Name: row.Name, Description: row.Description, Revision: row.Revision,
 					OidcIssuer: row.OidcIssuer, OidcSubject: row.OidcSubject,
-				}
+				}).record()
 				return errUnchanged
 			case !errors.Is(err, sql.ErrNoRows):
 				return fmt.Errorf("read Identity of idempotency key: %w", err)
@@ -100,10 +110,11 @@ func (s *Store) Create(ctx context.Context, name, description string, login *res
 		if keyed != nil {
 			key, digest = &keyed.Key, &keyed.Digest
 		}
-		created = Record{UID: uuid.New(), Name: name, Description: description, Revision: revision}
+		created = Record{UID: uuid.New(), Name: name, Description: description, Revision: revision, OidcLogin: proto.CloneOf(login)}
+		var issuer, subject *string
 		if login != nil {
-			created.OidcIssuer = new(login.GetIssuer())
-			created.OidcSubject = new(login.GetSubject())
+			issuer = new(login.GetIssuer())
+			subject = new(login.GetSubject())
 		}
 		inserted, err := sqlcdb.New(tx).InsertIdentity(ctx, sqlcdb.InsertIdentityParams{
 			UID:            created.UID,
@@ -112,8 +123,8 @@ func (s *Store) Create(ctx context.Context, name, description string, login *res
 			IdempotencyKey: key,
 			RequestDigest:  digest,
 			Revision:       revision,
-			OidcIssuer:     created.OidcIssuer,
-			OidcSubject:    created.OidcSubject,
+			OidcIssuer:     issuer,
+			OidcSubject:    subject,
 		})
 		if err != nil {
 			return fmt.Errorf("insert Identity: %w", err)
@@ -129,35 +140,28 @@ func (s *Store) Create(ctx context.Context, name, description string, login *res
 // Get returns the live Identity named name, or ErrNotFound.
 func (s *Store) Get(ctx context.Context, name string) (Record, error) {
 	row, err := sqlcdb.New(s.db).IdentityByName(ctx, name)
-	return liveRecord(Record(row), err)
+	return liveRecord(identityRow(row), err)
 }
 
 func (s *Store) GetByUID(ctx context.Context, uid uuid.UUID) (Record, error) {
 	row, err := sqlcdb.New(s.db).IdentityByUID(ctx, uid)
-	return liveRecord(Record(row), err)
+	return liveRecord(identityRow(row), err)
 }
 
-func liveRecord(record Record, err error) (Record, error) {
+func liveRecord(row identityRow, err error) (Record, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return Record{}, ErrNotFound
 	}
 	if err != nil {
 		return Record{}, fmt.Errorf("read Identity: %w", err)
 	}
-	return record, nil
+	return row.record(), nil
 }
 
 // lock reads the live Identity named name for update, or ErrNotFound.
 func lock(ctx context.Context, tx *sql.Tx, name string) (Record, error) {
 	row, err := sqlcdb.New(tx).LockIdentity(ctx, name)
-	record := Record(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Record{}, ErrNotFound
-	}
-	if err != nil {
-		return Record{}, fmt.Errorf("read Identity: %w", err)
-	}
-	return record, nil
+	return liveRecord(identityRow(row), err)
 }
 
 // tombstone marks the Identity uid deleted at revision; the row stays so that revisions survive a restart.
@@ -230,7 +234,7 @@ func (s *Store) Snapshot(ctx context.Context, held []uuid.UUID) (Snapshot, error
 			return fmt.Errorf("read Identities: %w", err)
 		}
 		for _, row := range live {
-			snapshot.Live = append(snapshot.Live, Record(row))
+			snapshot.Live = append(snapshot.Live, identityRow(row).record())
 		}
 		if len(held) == 0 {
 			snapshot.Deleted = map[uuid.UUID]int64{}

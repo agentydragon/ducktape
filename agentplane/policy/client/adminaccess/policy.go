@@ -1,4 +1,4 @@
-// Package adminaccess resolves service-wide operator grants from shared policy watches.
+// Package adminaccess resolves service-wide admin grants from shared policy watches.
 package adminaccess
 
 import (

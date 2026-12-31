@@ -52,7 +52,7 @@ func authIdentity(identity *identitypb.Identity) auth.Identity {
 
 // Bind registers sessionID's claim on identity, then runs commit, which stores the Session. A failed register
 // refuses the bind and commits nothing: UNAVAILABLE when PolicyService cannot answer (fail closed), FAILED_PRECONDITION
-// when the incarnation is gone or is an operator Identity. A failed commit releases the claim unless the Session exists after all (an exact retry
+// when the incarnation is gone or has an OIDC login. A failed commit releases the claim unless the Session exists after all (an exact retry
 // that raced this one, or a commit that succeeded but lost its answer); a release that fails is left to Sync.
 // Register is idempotent, so a retry of the same session_id neither double-registers nor leaks a claim.
 func (c *SessionClaims) Bind(ctx context.Context, identity *identitypb.Identity, sessionID string, commit func(context.Context) (*store.Session, error)) (*store.Session, error) {
@@ -64,8 +64,8 @@ func (c *SessionClaims) Bind(ctx context.Context, identity *identitypb.Identity,
 		switch {
 		case errors.Is(err, identityclaims.ErrIdentityGone):
 			return nil, status.Error(codes.FailedPrecondition, "the Identity the Environment runs as no longer exists")
-		case status.Code(err) == codes.FailedPrecondition:
-			return nil, err
+		case errors.Is(err, identityclaims.ErrLoginIdentity):
+			return nil, status.Error(codes.FailedPrecondition, identityclaims.ErrLoginIdentity.Error())
 		case errors.Is(err, identityclaims.ErrUnavailable):
 			return nil, status.Error(codes.Unavailable, "Identity claims are unavailable")
 		}

@@ -146,14 +146,15 @@ a same-named successor. Policy mutations require the separate `policy_manager_se
 
 ### Admin grants
 
-An `admin` grant lists one or more distinct services. Only an operator Identity may hold it.
-PolicyService refuses a binding of an admin set to any other Identity or to `allIdentities`, and
-refuses adding admin to a PolicySet with such a binding. This applies to `GrantIdentityPolicyBinding`
-as well as direct policy writes.
+An `admin` grant lists one or more distinct services. For now, only Identities with an OIDC login
+may hold it. PolicyService refuses an admin binding to an Identity without a login or to
+`allIdentities`, and refuses adding admin to a PolicySet with such a binding. This applies to
+`GrantIdentityPolicyBinding` and direct policy writes.
 
 A service that enforces the grant uses it only for methods it already admits from the Action
-Service's SVID. The service still identifies the caller as the delegated operator Identity. Egress
-covers both the rules and admin services; GetRules already returns the caller Identity's own rules.
+Service's SVID. The service still identifies the caller as the delegated Identity. `SERVICE_EGRESS`
+covers `agentplane.egress.EgressAdminService` and `agentplane.egress.EgressRulesService`.
+`EgressRulesService.GetRules` already returns the caller Identity's own rules.
 
 ## Identity records
 
@@ -161,11 +162,13 @@ The [Identity store](internal/identitystore/identities.go) assigns each Identity
 leaves a tombstone. Reusing the name creates a new incarnation. The settings parser logs and
 ignores the retired `identity_store` key.
 
-An operator Identity carries an `oidc_login`: the exact issuer and subject from its OIDC login.
-The pair is unique among live Identities. Like the description, it is immutable and is part of the
-create idempotency digest. Get and Watch return the login. The CreateIdentity Action does not
-accept it; a direct PolicyService writer must declare it. Operator Identities do not back
-Environments, Sessions, Connections, or workload credentials.
+An Identity can carry an `oidc_login`: the exact issuer and subject of a sign-in. The pair is unique
+among live Identities. Like the description, it is immutable and part of the create idempotency
+digest. Get and Watch return the login. The CreateIdentity Action does not accept it; a direct
+PolicyService writer must declare it.
+
+For now, an Identity with an OIDC login cannot back Environments, Sessions, Connections, or
+workload credentials. Having a login grants no authority on its own.
 
 The catalog revision advances in commit order and survives restart. Creates and reads return
 the Identity's last change revision. [WatchIdentities](api/policy_service.proto)
@@ -198,7 +201,7 @@ register, release nor sync another kind's claims. It defaults to empty,
 which denies the methods.
 
 - `RegisterIdentityClaim` takes `identity_uid` and `claim_key`. An unknown or deleted UID or a mismatched
-  optional name returns `NOT_FOUND`. An operator Identity returns `FAILED_PRECONDITION`.
+  optional name returns `NOT_FOUND`. An Identity with an OIDC login returns `FAILED_PRECONDITION`.
   A retry returns the record-set revision without advancing it.
   The transaction holds a shared lock on the Identity. `DeleteIdentity` takes the same row for
   update before reading claims, so only one of two concurrent operations can succeed.
@@ -208,7 +211,7 @@ which denies the methods.
   a stream that ends without `last` is `INVALID_ARGUMENT` and changes nothing. The caller kind's claims
   registered before the stream was opened (the fence, on the database clock) become exactly the eligible claims
   sent; claims registered after the fence stay, so an owner opens the stream before it lists its objects.
-  The service returns claims with a dead UID, mismatched optional name, or operator Identity in `gone`
+  The service returns claims with a dead UID, mismatched optional name, or OIDC login in `gone`
   without storing them.
 
 ### Deleting an Identity

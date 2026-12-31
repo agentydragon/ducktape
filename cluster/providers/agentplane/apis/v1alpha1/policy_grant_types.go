@@ -29,7 +29,7 @@ type LLMRouteAccess struct {
 	Names []string `json:"names"`
 }
 
-// AdminAccess gives operator Identities the Action Service permissions of the named services.
+// AdminAccess gives its holder the Action Service permissions of the named services.
 type AdminAccess struct {
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=7

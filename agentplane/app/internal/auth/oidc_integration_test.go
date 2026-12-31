@@ -245,7 +245,7 @@ func TestSignedOIDCLoginUsesPKCEAndRotatesCookie(t *testing.T) {
 		t.Fatal(err)
 	}
 	if issuer.String != f.provider.Issuer() || subject.String != "oidc-subject" || username.String != "test-operator" || accessToken.Valid || refreshToken.Valid {
-		t.Fatalf("stored operator identity/tokens = (%+v, %+v, %+v, %+v, %+v)", issuer, subject, username, accessToken, refreshToken)
+		t.Fatalf("stored operator sign-in and tokens = (%+v, %+v, %+v, %+v, %+v)", issuer, subject, username, accessToken, refreshToken)
 	}
 	if verifier := f.provider.Verifier(); verifier == "" || !authtest.ValidPKCE(verifier, query.Get("code_challenge")) {
 		t.Fatalf("provider received code verifier %q that does not match the authorization challenge", verifier)

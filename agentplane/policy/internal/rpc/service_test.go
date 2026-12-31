@@ -1127,7 +1127,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	standingRequest.IdentityName = ""
 	standingRequest.IdentityUid = operator.UID.String()
 	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
-	wantCode(t, "operator Identity cannot hold a standing credential", err, codes.FailedPrecondition)
+	wantCode(t, "Identity with an OIDC login cannot hold a standing credential", err, codes.FailedPrecondition)
 	standingRequest.IdentityUid = subject.UID
 	if _, err := standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest); err != nil {
 		t.Fatal(err)

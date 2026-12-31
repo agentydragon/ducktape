@@ -287,8 +287,10 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   the next sync removes any unused claim. A competing request may have committed the same claim.
   The controller repairs claims for the stored incarnation, releases
   when the binding is absent or unavailable, and releases after the Environment is gone, i.e. after its
-  teardown. A claim that cannot be made (`IdentityClaimUnavailable`) starts nothing and never stops a
-  running workload. Replicas serialize a namespace-wide sync of all claims at startup and every `enabled.sync_interval`. With `disabled`
+  teardown. A claim that cannot be made starts nothing and never stops a running workload.
+  An unavailable claim service reports `IdentityClaimUnavailable`. An Identity with an OIDC login
+  reports `IdentityHasOIDCLogin` and does not schedule a retry. Replicas serialize a namespace-wide
+  sync of all claims at startup and every `enabled.sync_interval`. With `disabled`
   no claim call is made. `identity_claims` is required; deployment configuration controls whether claims
   are enabled.
 
@@ -342,7 +344,7 @@ runs (`PodRunning`) or the VMI runs (`VMRunning`). Otherwise it is False, with r
 (`Requested`, `RecordConflict`, `PredecessorDeleting`, or the Policy Controller's `Ready`
 reason such as `CertificatePending`),
 `VMIStopping`, `IncarnationUnpublished`,
-`IdentityMissing`, `IdentityChanged`, `IdentityClaimUnavailable`,
+`IdentityMissing`, `IdentityChanged`, `IdentityClaimUnavailable`, `IdentityHasOIDCLogin`,
 `PodConflict` or `VMConflict`
 (a Pod or VM of the Environment's name that it does not control). Reasons are display only; readers
 dispatch on typed status fields.

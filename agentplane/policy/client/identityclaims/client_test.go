@@ -144,9 +144,10 @@ func TestRegisterMapsStatuses(t *testing.T) {
 		code codes.Code
 		want error
 	}{
-		"NotFound is a dead incarnation": {codes.NotFound, ErrIdentityGone},
-		"Unavailable fails closed":       {codes.Unavailable, ErrUnavailable},
-		"DeadlineExceeded fails closed":  {codes.DeadlineExceeded, ErrUnavailable},
+		"NotFound is a dead incarnation":      {codes.NotFound, ErrIdentityGone},
+		"FailedPrecondition is an OIDC login": {codes.FailedPrecondition, ErrLoginIdentity},
+		"Unavailable fails closed":            {codes.Unavailable, ErrUnavailable},
+		"DeadlineExceeded fails closed":       {codes.DeadlineExceeded, ErrUnavailable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client := clientOf(t, &stub{registerErr: status.Error(tc.code, "refused")})

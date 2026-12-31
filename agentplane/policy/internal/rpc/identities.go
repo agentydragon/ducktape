@@ -23,13 +23,9 @@ import (
 )
 
 func identityMessage(record identitystore.Record, namespace string) *policypb.Identity {
-	spec := &resourcepb.IdentitySpec{Description: record.Description}
-	if record.OidcIssuer != nil {
-		spec.OidcLogin = &resourcepb.OidcLogin{Issuer: *record.OidcIssuer, Subject: *record.OidcSubject}
-	}
 	return &policypb.Identity{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: namespace, Name: record.Name, Uid: record.UID.String()},
-		Spec:     spec,
+		Spec:     &resourcepb.IdentitySpec{Description: record.Description, OidcLogin: record.OidcLogin},
 		Revision: &record.Revision,
 	}
 }

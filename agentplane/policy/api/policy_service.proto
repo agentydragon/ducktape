@@ -163,8 +163,8 @@ service PolicyService {
   // session or connection) is derived from the caller's SPIFFE ID and is never a request field, so one
   // owner can neither spoof nor release another's claims.
   //
-  // Returns `NOT_FOUND` for a missing or deleted Identity UID or a mismatched optional name,
-  // and `FAILED_PRECONDITION` for an operator Identity.
+  // Returns `NOT_FOUND` for a missing or deleted Identity UID or a mismatched optional name.
+  // For now, claiming an Identity with an OIDC login returns `FAILED_PRECONDITION`.
   // A claim is keyed by (identity_uid, owner kind, claim_key) and a repeat answers OK.
   // Owners register before they commit
   // the object naming the Identity, and release if that commit fails.
@@ -174,8 +174,8 @@ service PolicyService {
   rpc ReleaseIdentityClaim(ReleaseIdentityClaimRequest) returns (ReleaseIdentityClaimResponse);
   // The owner-driven drift repair: replaces the caller kind's claims older than the start of the sync with
   // the claims sent. Chunks stream in; the one with `last` set ends the sync, and a stream that ends
-  // without it changes nothing. A claim naming a dead incarnation or an operator Identity is not
-  // stored but returned. The owner can then treat its object as naming a missing Identity.
+  // without it changes nothing. Claims for dead incarnations or Identities with OIDC logins are
+  // returned without storing them. The owner treats those claims as naming a missing Identity.
   // The start fence keeps a concurrent
   // RegisterIdentityClaim safe.
   rpc SyncIdentityClaims(stream SyncIdentityClaimsRequest) returns (SyncIdentityClaimsResponse);
@@ -226,7 +226,7 @@ message SyncIdentityClaimsRequest {
   bool last = 2;
 }
 message SyncIdentityClaimsResponse {
-  // Claims that could not be stored because the Identity is gone or is an operator Identity.
+  // Claims that could not be stored because the Identity is gone or has an OIDC login.
   repeated IdentityClaim gone = 1;
 }
 

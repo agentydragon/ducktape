@@ -290,7 +290,7 @@ func updatePolicy[M storedPolicy](ctx context.Context, s *Service, kind identity
 				return err
 			}
 			if ineligible {
-				return status.Error(codes.FailedPrecondition, "a PolicySet with admin grants may be bound only to operator Identities")
+				return status.Error(codes.FailedPrecondition, "a PolicySet with admin grants may be bound only to Identities with an OIDC login")
 			}
 		}
 		changed, err := apply(current)
@@ -388,7 +388,7 @@ func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec *resourcepb.Polic
 // Resolve authoring names only on creation. Edits must supply explicit
 // pins; never infer the target of an old permission from a current name.
 func pinBinding(tx *identitystore.PolicyTx, spec *resourcepb.PolicyBindingSpec, editing bool) error {
-	operator := false
+	hasLogin := false
 	if subject := spec.GetSubject().GetIdentity(); subject != nil {
 		if editing && subject.GetUid() == "" {
 			return status.Error(codes.FailedPrecondition, "supply the subject Identity UID explicitly")
@@ -408,16 +408,16 @@ func pinBinding(tx *identitystore.PolicyTx, spec *resourcepb.PolicyBindingSpec, 
 				return err
 			}
 		}
-		operator, err = tx.IsOperatorIdentity(uid)
+		hasLogin, err = tx.HasOIDCLogin(uid)
 		if err != nil {
 			return err
 		}
 		subject.Uid = uid.String()
 	}
-	return pinBindingSets(tx, spec.GetPolicySetRefs(), editing, operator)
+	return pinBindingSets(tx, spec.GetPolicySetRefs(), editing, hasLogin)
 }
 
-func pinBindingSets(tx *identitystore.PolicyTx, refs []*resourcepb.SetReference, editing, operator bool) error {
+func pinBindingSets(tx *identitystore.PolicyTx, refs []*resourcepb.SetReference, editing, hasLogin bool) error {
 	requested := make(map[string]string, len(refs))
 	for _, ref := range refs {
 		name, want := ref.GetName(), ref.GetUid()
@@ -452,8 +452,8 @@ func pinBindingSets(tx *identitystore.PolicyTx, refs []*resourcepb.SetReference,
 		if err != nil {
 			return err
 		}
-		if !operator && hasAdminGrant(policySet.GetSpec()) {
-			return status.Error(codes.FailedPrecondition, "admin grants require an operator Identity subject")
+		if !hasLogin && hasAdminGrant(policySet.GetSpec()) {
+			return status.Error(codes.FailedPrecondition, "admin grants require an Identity subject with an OIDC login")
 		}
 		ref.Name, ref.Uid = "", set.UID.String()
 	}

@@ -3033,7 +3033,7 @@ already checks both grants for native and central placement by Identity callers.
 ```mermaid
 flowchart LR
     ADMIN_GRANT_NARROWING[Unscheduled: consider admin grants per operation or object]
-    ADMIN_GRANT_HOLDERS[Unscheduled: consider which other Identities may hold admin grants]
+    UNIFY_ADMIN_AND_AGENT_IDENTITIES[Unscheduled design: separate authentication from admin privileges]
     POLICY_WATCH_FRESHNESS[Decide how long services may use policy after losing their watch]
     APP_IDENTITIES_UI[Paused: remaining identity slices in the app]
     IDENTITY_OWNERSHIP_DESIGN[Decision: Identity binding and agent teardown]
@@ -3066,10 +3066,26 @@ flowchart LR
 ### `ADMIN_GRANT_NARROWING` — narrow admin grants
 
 **Unscheduled.** Consider grants per operation or per object instead of grants for whole services.
+Rai, 2026-12-31 08:53 UTC:
 
-### `ADMIN_GRANT_HOLDERS` — widen eligibility for admin grants
+> yeah we do it first with those broad kinds, and leave a todo for later to consider making it narrower
 
-**Unscheduled.** Consider allowing Identities other than operator Identities to hold admin grants.
+### `UNIFY_ADMIN_AND_AGENT_IDENTITIES` — separate authentication from admin privileges
+
+**Unscheduled design.** Decide when to remove the temporary link between OIDC logins and admin grant
+eligibility, and when an Identity with a login can also back workloads. Rai, 2026-12-31 08:56 UTC:
+
+> we can start with operator identities only, with a todo to consider widening at some point later
+
+Rai, 2026-12-31 09:34–09:35 UTC:
+
+> To be clear I think whether you auth by oidc or whether you auth by SPIFFE or whatever is orthogonal to whether you are admin or agent
+>
+> Or at least should be eventually
+>
+> I think something like "we only allow admin level bindings if you have Authentik login" would be okay to adopt as a shortcut if it makes things easier
+>
+> But probably the "Correct Thing" to do eventually would be to actually unify modeling of admins and agents
 
 ### `POLICY_WATCH_FRESHNESS` — decide how long services may use policy after losing their watch
 

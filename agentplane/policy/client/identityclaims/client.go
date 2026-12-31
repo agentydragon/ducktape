@@ -25,6 +25,8 @@ var (
 	// ErrIdentityGone means no live Identity has the name and UID: the incarnation was deleted or never existed. The
 	// owner must not commit an object that names it.
 	ErrIdentityGone = errors.New("identity incarnation is gone")
+	// ErrLoginIdentity means the Identity has an OIDC login and cannot currently be claimed.
+	ErrLoginIdentity = errors.New("an Identity with an OIDC login cannot be claimed")
 	// ErrUnavailable means PolicyService could not be reached or did not answer before the caller's deadline. The
 	// claim state is unknown: a bind must fail closed (be refused) rather than proceed without its claim.
 	ErrUnavailable = errors.New("policy service unavailable")
@@ -33,16 +35,16 @@ var (
 // Claims is what an owner calls. Client is the implementation against PolicyService; testing.Fake is for tests.
 type Claims interface {
 	// Register claims identity for the object claimKey, idempotently. Owners register before they commit the
-	// object naming the Identity, and Release if that commit fails. Errors wrap ErrIdentityGone when the
-	// incarnation is dead and ErrUnavailable when the answer is unknown. An operator Identity returns
-	// FAILED_PRECONDITION. A bind fails closed on any error.
+	// object naming the Identity, and Release if that commit fails. Errors wrap ErrIdentityGone for
+	// dead incarnations, ErrLoginIdentity for OIDC logins, or ErrUnavailable for an unknown outcome.
+	// A bind fails closed on any error.
 	Register(ctx context.Context, identity auth.Identity, claimKey string) error
 	// Release removes the claim, idempotently: an unknown claim and the claim of a deleted Identity succeed.
 	// Owners release after the object naming the Identity is gone.
 	Release(ctx context.Context, identityUID, claimKey string) error
 	// Sync replaces the claims of this owner kind that are older than the sync with the ones list returns, and
-	// returns claims naming dead incarnations or operator Identities: the owner treats those objects as
-	// naming a missing Identity.
+	// returns claims naming dead incarnations or Identities with OIDC logins: the owner treats
+	// those objects as naming a missing Identity.
 	// The sync is opened before list runs, so a claim registered while list runs is never dropped; list is the
 	// owner's current objects and must not be read before Sync is called.
 	Sync(ctx context.Context, list func(ctx context.Context) ([]Claim, error)) ([]Claim, error)
@@ -70,13 +72,17 @@ func (c *Client) Register(ctx context.Context, identity auth.Identity, claimKey 
 	_, err := c.policy.RegisterIdentityClaim(ctx, &policypb.RegisterIdentityClaimRequest{
 		IdentityUid: identity.UID, ClaimKey: claimKey,
 	})
-	if status.Code(err) == codes.NotFound {
-		return fmt.Errorf("register claim %q on Identity %+v: %w: %w", claimKey, identity, ErrIdentityGone, err)
+	switch status.Code(err) {
+	case codes.OK:
+		return nil
+	case codes.NotFound:
+		err = fmt.Errorf("%w: %w", ErrIdentityGone, err)
+	case codes.FailedPrecondition:
+		err = fmt.Errorf("%w: %w", ErrLoginIdentity, err)
+	default:
+		err = classify(err)
 	}
-	if err != nil {
-		return fmt.Errorf("register claim %q on Identity %+v: %w", claimKey, identity, classify(err))
-	}
-	return nil
+	return fmt.Errorf("register claim %q on Identity %+v: %w", claimKey, identity, err)
 }
 
 func (c *Client) Release(ctx context.Context, identityUID, claimKey string) error {

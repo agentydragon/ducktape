@@ -121,6 +121,36 @@ func TestAUnavailablePolicyServiceStartsNothingNewButStopsNothingRunning(t *test
 	}
 }
 
+type refusingLoginClaims struct{ identityclaims.Claims }
+
+func (refusingLoginClaims) Register(context.Context, auth.Identity, string) error {
+	return identityclaims.ErrLoginIdentity
+}
+
+func TestAnIdentityWithAnOIDCLoginBlocksStartWithoutRetry(t *testing.T) {
+	t.Parallel()
+	r, c, fake, _ := newClaimingReconciler(t, false)
+	owner, err := environmentclaims.New(refusingLoginClaims{fake}, time.Second, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Claims = owner
+	result, err := r.Reconcile(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The controller still renews ownership. The refused claim must not schedule an earlier retry.
+	if renew := r.Ownership.Duration / 3; result.RequeueAfter != renew {
+		t.Fatalf("reconcile requeued after %s, want only the ownership renewal after %s", result.RequeueAfter, renew)
+	}
+	if reason := runningReason(t, r); reason != reasonIdentityHasOIDCLogin {
+		t.Fatalf("Running reason = %q, want %q", reason, reasonIdentityHasOIDCLogin)
+	}
+	if getPod(t, c) != nil {
+		t.Fatal("an Environment without its claim started")
+	}
+}
+
 func TestAnEnvironmentNamingAnIdentityWithoutALiveIncarnationMakesNoClaim(t *testing.T) {
 	t.Parallel()
 	// PolicyService does not know the incarnation the view shows: the claim is refused as gone.
