@@ -132,9 +132,9 @@ func (r *streamingRoutes) operatorLifetime(request *http.Request) (context.Conte
 		return nil, nil, errors.New("operator session is unavailable")
 	}
 	go func() {
-		if err := r.deps.Auth.UntilEnded(ctx, session.Row.ID()); err == nil {
-			cancel()
-		} else if ctx.Err() == nil {
+		// A failed watch can no longer enforce logout or expiry.
+		defer cancel()
+		if err := r.deps.Auth.UntilEnded(ctx, session.Row.ID()); err != nil && ctx.Err() == nil {
 			r.logger().WarnContext(ctx, "operator session watch failed", "error", err)
 		}
 	}()

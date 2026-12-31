@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -97,6 +98,11 @@ type loginFixture struct {
 
 func newLoginFixture(t *testing.T) *loginFixture {
 	t.Helper()
+	return newLoginFixtureWithChanges(t, nil)
+}
+
+func newLoginFixtureWithChanges(t *testing.T, changes auth.ChangeSource) *loginFixture {
+	t.Helper()
 	dsn := integrationDatabase.Clone(t)
 	db := postgres.Open(t, dsn)
 	f := &loginFixture{
@@ -113,6 +119,10 @@ func newLoginFixture(t *testing.T) *loginFixture {
 	t.Cleanup(front.Close)
 	f.url = front.URL
 	for name, noticePageSize := range map[string]uint32{"a": 100, "b": 1} {
+		source := changes
+		if source == nil {
+			source = testwakeups.NewHub(t, dsn, session.SessionUpdatesChannel)
+		}
 		authentication, err := auth.New(auth.Config{
 			OIDC: &auth.OIDCConfig{
 				Issuer: f.provider.Issuer(), ClientID: authtest.ClientID, ClientSecret: authtest.ClientSecret,
@@ -120,7 +130,7 @@ func newLoginFixture(t *testing.T) *loginFixture {
 				SessionMaxSeconds: 3600, SessionIdleSeconds: 3600, SessionActivityStepSeconds: 60,
 			},
 			Database: db, HTTPClient: f.provider.Client(),
-			SessionChanges: testwakeups.NewHub(t, dsn, session.SessionUpdatesChannel),
+			SessionChanges: source,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -223,6 +233,27 @@ func expectCanceled(t *testing.T, name string, stream *connect.ServerStreamForCl
 	if stream.Receive() || connect.CodeOf(stream.Err()) != connect.CodeCanceled {
 		t.Fatalf("%s watch: %v, %v; want it canceled", name, stream.Msg(), stream.Err())
 	}
+}
+
+// Delay the subscription failure until the browser has received its first frame.
+type failingSessionChanges chan struct{}
+
+func (fail failingSessionChanges) Subscribe(...string) (<-chan struct{}, func(), error) {
+	<-fail
+	return nil, nil, errors.New("test session notifications unavailable")
+}
+
+func TestDispatcherStreamEndsWhenLoginWatchFails(t *testing.T) {
+	fail := make(failingSessionChanges)
+	f := newLoginFixtureWithChanges(t, fail)
+	release := sync.OnceFunc(func() { close(fail) })
+	t.Cleanup(release)
+	browser := f.browser(t)
+	browser.logIn(t, "a", authtest.Identity{Subject: "test-subject", Username: "test-operator"})
+	stream := browser.watchDispatches(t, "a", "watch-failure")
+	release()
+	channeltest.ClosedWithin(t, 5*time.Second, f.dispatcher.streamEnded("watch-failure"), "upstream cancellation after login watch failure")
+	expectCanceled(t, "watch-failure", stream)
 }
 
 func TestDispatcherStreamsEndWithTheirOwnBrowserLogin(t *testing.T) {
