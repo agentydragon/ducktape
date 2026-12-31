@@ -34,6 +34,7 @@ load the ID. Neither needs the old process.
 - When `store()` writes become durable, on a decision card: "Each store commits at once". Then:
   "store/load should be done by the code mode supervisor".
 - Whether per-Session placement follows the pool, on a decision card: "Keep it as an unscheduled option".
+- On keeping results no `wait` collected: "how about a policy like time + max bytes, configurable?"
 
 ## Goals
 
@@ -211,7 +212,7 @@ Every limit is a required setting with a validated range, passed to the componen
 | Sampler       | Heap, unread output bytes and run time per cell, in `CellStart`  | The supervisor; it fails a cell above its own ceilings             |
 | Sampler       | Bytes per call result                                            | The Sampler's result writes                                        |
 | Sampler       | Bytes per saved value, keys per Session, total bytes per Session | The supervisor's store transaction, from `CellStart`'s limits      |
-| Sampler       | Retention of results nobody collected                            | A cleanup of finished cells' rows                                  |
+| Sampler       | Retention time and bytes per Session of results nobody collected | A cleanup of finished cells' rows, oldest first                    |
 
 `RLIMIT_AS` cannot bound a worker: V8's sandbox reserves address space, and the pinned host's virtual size
 is about 1.4 TB after one cell, with 21 MiB resident.
@@ -354,7 +355,7 @@ claim per cell, so load spreads again as cells finish.
 
 ## Open decisions
 
-Each open one has a recommendation.
+Only decision 3 is open, and it waits until per-Session placement is scheduled.
 
 1. **Which worker units to build.** **Decided:** a process per cell, with no shared worker mode. Every
    cell already starts from a fresh isolate and PostgreSQL holds all state, so a worker per Session would
@@ -364,9 +365,9 @@ Each open one has a recommendation.
    Sampler rollouts with no new Kubernetes coupling. The sidecar needs no code of its own: it is a pool
    supervisor run in the Sampler Pod. Per-Session placement stays an unscheduled option for the Identity
    boundary.
-3. **Who calls services in per-Session placement.** Waits until that placement is scheduled. Through the
-   Sampler, as today, or directly with the Session's own SVID. **Recommended:** through the Sampler first.
-   Direct calls remove the delegating authority from the code-mode path but need intent recording
+3. **Who calls services in per-Session placement.** Waits until that placement is scheduled. Through
+   the Sampler, as today, or directly with the Session's own SVID. **Recommended:** through the Sampler
+   first. Direct calls remove the delegating authority from the code-mode path but need intent recording
    redesigned and a registration holder for the worker.
 4. **When writes become visible.** **Decided:** each `store` commits at once, rather than with the cell's
    end as in Codex; see [Session store](#session-store).
@@ -375,8 +376,11 @@ Each open one has a recommendation.
    stdio or gRPC, has no store delegation and clears heap limits. Patching it would mean carrying the
    patch across every Codex bump, and its runtime crate's entry points are crate-private, so reusing it
    as a library is a fork in practice.
-6. **Uncollected results.** How long to keep a finished cell's rows that no `wait` collected, and what
-   `wait` reports after they expire.
+6. **Uncollected results.** **Decided:** a finished cell's result that no `wait` collected is kept for a
+   set time, and each Session's uncollected results are capped in bytes. Over the cap, the result of the
+   cell that finished first goes first. Both are required settings. A per-Session cap keeps one Session's
+   output from evicting another's. A `wait` on a deleted result reports that it expired, not that the
+   cell is unknown.
 
 ## Experiments before deciding
 
