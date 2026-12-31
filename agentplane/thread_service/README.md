@@ -18,9 +18,10 @@ MCP Edge and Central Sampler call Threads directly under the agent Identity.
 which Session authored the message.
 
 With `policy_namespace` configured, a current [Threads admin grant](../policy/SPEC.md#admin-grants)
-lets delegated Actions list and read across Threads. The call must come from the Action Service
-with Action provenance. Writes still require Thread membership, edits still require authorship, and
-the App keeps its existing lifecycle permissions. Reads of Identity bindings do not require
+gives a delegated Action the operator's read scope: it can list and read across Threads, including
+operator-only Threads. The call must come from the Action Service with Action provenance. Writes
+still require Thread membership, edits still require authorship, and the App keeps its existing
+lifecycle permissions. Reads of Identity bindings do not require
 permission to watch workload-only bindings.
 
 For an agent Thread, send `agent.uid` to `CreateThread` and `RevokeParticipant`. A supplied
