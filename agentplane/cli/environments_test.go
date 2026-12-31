@@ -325,17 +325,35 @@ func TestEnvironmentsNeedAUsableEndpointOfTheirOwn(t *testing.T) {
 	}
 }
 
+const (
+	testHarnessStoreUID = "00000000-0000-4000-8000-00000000000a"
+	testWorkspaceUID    = "00000000-0000-4000-8000-00000000000b"
+)
+
 func (f *environmentFixture) CreateEnvironment(_ context.Context, r *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
-	if r.ActingIdentityUid != "owner" || r.GetSpec().GetHarnessStoreUid() != "state" || r.GetSpec().GetWorkspace().GetVolumeUid() != "tree" || r.GetSpec().GetKubernetesVm() == nil {
+	if r.ActingIdentityUid != "owner" || r.GetSpec().GetHarnessStoreUid() != testHarnessStoreUID || r.GetSpec().GetWorkspace().GetVolumeUid() != testWorkspaceUID || r.GetSpec().GetKubernetesVm() == nil {
 		return nil, status.Error(codes.InvalidArgument, "wrong attachment request")
 	}
 	return &environmentpb.CreateEnvironmentResponse{Name: r.Name, Uid: "new"}, nil
 }
 
+func createRequest(workspaceUID string) string {
+	return `{"name":"box","actingIdentityUid":"owner","spec":{"harnessStoreUid":"` + testHarnessStoreUID +
+		`","workspace":{"volumeUid":"` + workspaceUID + `"},"kubernetesVm":{}}}`
+}
+
 func TestCreateFromSpec(t *testing.T) {
-	code, out, stderr := invoke(environmentVars(environmentEndpoint(t, &environmentFixture{})), "rpc", "environments", "CreateEnvironment", `{"name":"box","actingIdentityUid":"owner","spec":{"harnessStoreUid":"state","workspace":{"volumeUid":"tree"},"kubernetesVm":{}}}`)
+	code, out, stderr := invoke(environmentVars(environmentEndpoint(t, &environmentFixture{})), "rpc", "environments", "CreateEnvironment", createRequest(testWorkspaceUID))
 	if code != 0 || !strings.Contains(out, `"new"`) {
 		t.Fatalf("%d: %s %s", code, out, stderr)
+	}
+}
+
+func TestRPCChecksProtovalidateRulesBeforeCalling(t *testing.T) {
+	fixture := &environmentFixture{}
+	code, _, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "rpc", "environments", "CreateEnvironment", createRequest("not-a-uuid"))
+	if code != invocation.ExitUsage || len(fixture.requests) != 0 {
+		t.Fatalf("%d, %d calls: %s", code, len(fixture.requests), stderr)
 	}
 }
 

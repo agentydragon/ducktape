@@ -14,13 +14,18 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
+const (
+	ownedSessionID   = "00000000-0000-4000-8000-0000000000c1"
+	foreignSessionID = "00000000-0000-4000-8000-0000000000c2"
+)
+
 type historyFixture struct {
 	historypb.UnimplementedHistoryServiceServer
 	unaryLog
 }
 
 func (f *historyFixture) GetSessionSummary(_ context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.GetSessionSummaryResponse, error) {
-	if request.GetSessionId() == "foreign" {
+	if request.GetSessionId() == foreignSessionID {
 		return nil, status.Error(codes.NotFound, "not found")
 	}
 	return &historypb.GetSessionSummaryResponse{Summary: &historypb.SessionSummary{SessionId: request.GetSessionId()}}, nil
@@ -39,24 +44,24 @@ func TestHistoryCommandsCallNativeRPCs(t *testing.T) {
 	}
 	address := grpcserver.Serve(t, server)
 	env := listService(map[string]string{}, "history", "http://"+address)
-	code, stdout, stderr := invoke(env, "--json", "rpc", "history", "GetSessionSummary", `{"sessionId":"owned"}`)
+	code, stdout, stderr := invoke(env, "--json", "rpc", "history", "GetSessionSummary", `{"sessionId":"`+ownedSessionID+`"}`)
 	summary := &historypb.GetSessionSummaryResponse{}
-	if code != 0 || stderr != "" || protojson.Unmarshal([]byte(stdout), summary) != nil || summary.GetSummary().GetSessionId() != "owned" {
+	if code != 0 || stderr != "" || protojson.Unmarshal([]byte(stdout), summary) != nil || summary.GetSummary().GetSessionId() != ownedSessionID {
 		t.Fatalf("summary: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	code, stdout, stderr = invoke(env, "--json", "rpc", "history", "ReadSessionEvents", `{"sessionId":"owned","afterCursor":"5","limit":10}`)
+	code, stdout, stderr = invoke(env, "--json", "rpc", "history", "ReadSessionEvents", `{"sessionId":"`+ownedSessionID+`","afterCursor":"5","limit":10}`)
 	response := &historypb.ReadSessionEventsResponse{}
 	if code != 0 || stderr != "" || protojson.Unmarshal([]byte(stdout), response) != nil || response.GetLastCursor() != 17 || len(response.GetRemoved()) != 1 {
 		t.Fatalf("events: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	request := onlyRequest[*historypb.ReadSessionEventsRequest](t, &fixture.unaryLog)
-	if request.GetSessionId() != "owned" || request.GetAfterCursor() != 5 || request.GetLimit() != 10 {
+	if request.GetSessionId() != ownedSessionID || request.GetAfterCursor() != 5 || request.GetLimit() != 10 {
 		t.Fatalf("request = %v", request)
 	}
 	if authorization := fixture.authorization(); len(authorization) != 0 {
 		t.Fatalf("unexpected bearer %v", authorization)
 	}
-	code, stdout, stderr = invoke(env, "--json", "rpc", "history", "GetSessionSummary", `{"sessionId":"foreign"}`)
+	code, stdout, stderr = invoke(env, "--json", "rpc", "history", "GetSessionSummary", `{"sessionId":"`+foreignSessionID+`"}`)
 	if code != 5 || stdout != "" || !strings.Contains(stderr, "NOT_FOUND") {
 		t.Fatalf("foreign summary: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}

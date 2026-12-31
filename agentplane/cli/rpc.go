@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	_ "github.com/agentydragon/ducktape/agentplane/proto/actionpb" // Register Action options for descriptor JSON.
@@ -26,7 +27,8 @@ SERVICE alone prints a ServiceDescriptorProto in ProtoJSON. Add METHOD for its m
 To inspect a referenced message or enum, use the typeName from a field:
   agentplane rpc sessions --type .agentplane.proto.SessionSpec
 See google/protobuf/descriptor.proto. Supply a ProtoJSON request ({} for empty)
-to invoke a unary method and print its full response.`,
+to invoke a unary method and print its full response. A request that breaks the
+method's protovalidate rules fails with exit 2 before any call.`,
 		Args: cobra.RangeArgs(1, 3),
 		RunE: func(_ *cobra.Command, args []string) error {
 			if typeName != "" && len(args) != 1 {
@@ -105,6 +107,10 @@ func (a *app) runRPC(args []string, typeName string) error {
 	}
 	in, out := dynamicpb.NewMessage(m.Input()), dynamicpb.NewMessage(m.Output())
 	if err := protojson.Unmarshal(raw, in); err != nil {
+		return invocation.UsageFailure("invalid %s: %v", m.Input().FullName(), err)
+	}
+	// Most services do not check their own protovalidate rules, so check them here, as MCP tools do.
+	if err := protovalidate.Validate(in); err != nil {
 		return invocation.UsageFailure("invalid %s: %v", m.Input().FullName(), err)
 	}
 	if err := cc.Invoke(ctx, "/"+string(name)+"/"+string(m.Name()), in, out); err != nil {
