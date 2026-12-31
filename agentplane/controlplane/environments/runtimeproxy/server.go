@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
@@ -29,6 +30,7 @@ type Config struct {
 	// ExecutorWorkloads opts in to Identity-scoped execution. No service gets direct access.
 	ExecutorWorkloads  *auth.SVIDResolver
 	ExecutorDelegation *auth.ServiceDelegationConfig
+	ProcessDelegation  *delegationconfig.ServiceDelegation
 }
 
 // ControlTiming bounds Runtime observation liveness.
@@ -104,6 +106,15 @@ func New(
 		executorMethods, err = executorMethods.WithServiceDelegation(grant.Methods, grant.Actors, identities)
 		if err != nil {
 			return nil, fmt.Errorf("Executor delegation: %w", err)
+		}
+	}
+	if grant := config.ProcessDelegation; grant != nil {
+		if len(grant.GetMethods()) != 0 {
+			return nil, fmt.Errorf("ProcessService delegation grants annotated methods only")
+		}
+		executorMethods, err = executorMethods.WithConfiguredDelegation(grant, identities, &processpb.ProcessService_ServiceDesc)
+		if err != nil {
+			return nil, fmt.Errorf("ProcessService delegation: %w", err)
 		}
 	}
 	server := &Server{

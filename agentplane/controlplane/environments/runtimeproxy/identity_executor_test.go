@@ -20,14 +20,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -346,9 +350,10 @@ func TestProcessServiceAcrossReplicas(t *testing.T) {
 	if _, err := New(config, f.objects, f.rows, health, identities); err == nil {
 		t.Fatal("accepted start delegation without write")
 	}
-	grant.Methods = nil
-	for _, method := range grpcmethods.Of(process.ProcessService_ServiceDesc) {
-		grant.Methods = append(grant.Methods, method.Name)
+	config.ExecutorDelegation = nil
+	config.ProcessDelegation = &delegationconfig.ServiceDelegation{
+		ToolHosts: proto.Bool(true),
+		Actors:    []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
 	}
 	replica := func() (*Server, process.ProcessServiceClient) {
 		t.Helper()
@@ -360,7 +365,7 @@ func TestProcessServiceAcrossReplicas(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return g, process.NewProcessServiceClient(grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, rules, g.RegisterProxy, bound.URI, other.URI, peertls.ActionsURI))
+		return g, process.NewProcessServiceClient(grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, rules, g.RegisterProxy, bound.URI, other.URI, peertls.ActionsURI, peertls.CentralSamplerURI, peertls.MCPEdgeURI))
 	}
 	first, a := replica()
 	second, b := replica()
@@ -393,7 +398,32 @@ func TestProcessServiceAcrossReplicas(t *testing.T) {
 	write := &process.WriteProcessRequest{EnvironmentUid: uid, ProcessId: id, Text: "marker-out", CloseStdin: true}
 	release := &process.ReleaseProcessRequest{EnvironmentUid: uid, ProcessId: id}
 	list := &process.ListProcessesRequest{EnvironmentUid: uid}
-	for _, foreign := range []context.Context{grpcmethods.Caller(ctx, other.URI), grpcmethods.WithActionDelegation(t, actor, other.Identity)} {
+	foreignCallers := []context.Context{grpcmethods.Caller(ctx, other.URI), grpcmethods.WithActionDelegation(t, actor, other.Identity)}
+	for _, host := range []string{peertls.CentralSamplerURI, peertls.MCPEdgeURI} {
+		caller := grpcmethods.Caller(ctx, host)
+		if _, err := b.ListProcesses(grpcmethods.WithActionDelegation(t, caller, bound.Identity), list); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("%s as Action Service: %v", host, err)
+		}
+		tool := func(id auth.Identity) context.Context {
+			t.Helper()
+			envelope := &delegationpb.Delegation{EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: id.Name, Uid: id.UID}}}
+			if host == peertls.CentralSamplerURI {
+				envelope.Provenance = &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: "aba2529c-da0c-45d9-aa65-681a99a52b61"}}
+			} else {
+				envelope.Provenance = &delegationpb.Delegation_Connection{Connection: &delegationpb.ConnectionProvenance{ConnectionId: "04e34f49-b1ef-4c03-8118-276ff466bd19", GrantId: "b4c07008-101e-46a1-92c0-30b92598cbae"}}
+			}
+			data, err := auth.MarshalDelegation(envelope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return metadata.AppendToOutgoingContext(caller, auth.DelegationMetadataKey, string(data))
+		}
+		if got, err := b.ListProcesses(tool(bound.Identity), list); err != nil || len(got.GetProcesses()) != 1 || got.Processes[0].ProcessId != id {
+			t.Fatalf("%s as bound Identity: %v, %v", host, got, err)
+		}
+		foreignCallers = append(foreignCallers, tool(other.Identity))
+	}
+	for _, foreign := range foreignCallers {
 		_, s := b.StartProcess(foreign, start)
 		_, r := b.ReadProcess(foreign, read)
 		_, w := b.WriteProcess(foreign, write)

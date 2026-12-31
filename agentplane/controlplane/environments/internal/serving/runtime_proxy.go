@@ -62,6 +62,7 @@ func newRuntimeProxy(settings *environmentsconfig.RuntimeProxy, namespace string
 	}
 	if executor := settings.GetIdentityExecutor(); executor != nil {
 		config.ExecutorWorkloads = svids
+		config.ProcessDelegation = executor.GetProcessDelegation()
 		if grant := executor.GetServiceDelegation(); grant != nil {
 			delegation := auth.ServiceDelegationFromConfig(grant)
 			config.ExecutorDelegation = &delegation
