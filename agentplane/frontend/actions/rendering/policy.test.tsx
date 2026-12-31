@@ -4,7 +4,7 @@ import { act } from "react";
 import { expect, it, vi } from "vitest";
 
 import { PolicyService } from "../../../policy/api/policy_service_pb";
-import { AdminAccess_Service } from "../../../policy/api/policy_types_pb";
+import { AdminAccess_Service, EnvironmentAccess_Operation } from "../../../policy/api/policy_types_pb";
 import { rpcWatchRoute } from "../../testing/rpc_watch";
 import { ActionState } from "../../../action_service/api/action_service_pb";
 import { formatActionNotification } from "../notifications/index";
@@ -103,6 +103,47 @@ it("shows live set rules and warns about auto-approval and names every service w
     "Service-wide administrator access: PolicyService, Action Service, Environments, Session Dispatcher."
   );
   expect(card.textContent).toContain("can change between review and execution");
+});
+
+it.each([
+  { operation: EnvironmentAccess_Operation.CREATE, warns: true },
+  { operation: EnvironmentAccess_Operation.DELETE, warns: false },
+])("shows the unbounded launch warning when the grant allows create: $warns", async ({ operation, warns }) => {
+  vi.useFakeTimers();
+  const setWatch = rpcWatchRoute(PolicyService.method.watchPolicySets, (watch) => {
+    watch.send({
+      frame: {
+        case: "upsert",
+        value: {
+          identity: set,
+          spec: {
+            grants: [
+              {
+                permission: {
+                  case: "environment",
+                  value: { operations: [operation], environments: [{ boundIdentity: { self: true } }] },
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
+  });
+  const bindingWatch = rpcWatchRoute(PolicyService.method.watchPolicyBindings, (watch) =>
+    watch.send({ frame: { case: "caughtUp", value: {} } })
+  );
+  installActionRpc([setWatch.route, bindingWatch.route]);
+  const action = rpcInvocation(grant, grantArgs);
+  const card = await mount(
+    rendering.renderDetailsArguments(actionIdentity(pendingAction(action)), action.args, "test-review", true)
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(card.querySelector("[data-policy-rule-preview]")).not.toBeNull();
+  expect(card.textContent?.includes("without a launch budget or a maximum lifetime")).toBe(warns);
 });
 
 it("does not substitute a recreated set for the UID on a binding being revoked", async () => {
