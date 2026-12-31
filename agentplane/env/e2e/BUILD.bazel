@@ -280,6 +280,7 @@ runtime_integration_test(
         ":conftest",
         "//:conftest",
         "//agentplane/env:config_pb2",
+        "//agentplane/env:execution_limits",
         "//agentplane/env/e2e/testing:gateway",
         "//agentplane/env/e2e/testing:launches",
         "//agentplane/env/e2e/testing:pid1_diagnostics",

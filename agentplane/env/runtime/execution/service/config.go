@@ -40,16 +40,14 @@ type Config struct {
 	ProcessGeneration uint64
 }
 
-// Resolve supplies the executor's compatible default readiness windows and validates the
-// complete configuration before it is handed to the service runtime.
+// Resolve validates the service configuration before startup.
 func (c Config) Resolve() (Config, error) {
-	readiness, err := c.Readiness.Resolve()
-	if err != nil {
+	if err := c.Readiness.Validate(); err != nil {
 		return Config{}, err
 	}
-	c.Readiness = readiness
-	c.Health = c.Health.Resolve()
-	c.Shutdown = c.Shutdown.Resolve()
+	if err := c.Health.Validate(); err != nil {
+		return Config{}, err
+	}
 	if err := c.Shutdown.Validate(); err != nil {
 		return Config{}, err
 	}

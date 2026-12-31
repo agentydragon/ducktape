@@ -257,19 +257,11 @@ func (s *companionControl) Claim(request *controlpb.ClaimRequest, stream grpc.Se
 		s.cancel()
 		return status.Error(codes.Aborted, "executor companion already owned or fencing")
 	}
-	shutdown := backend.ShutdownPolicyFromProto(request.GetShutdown())
-	if request.GetShutdown() == nil {
-		// CLEANUP(added 2026-12-31): Require the claim policy when Runtime requires executor.shutdown.
-		shutdown = (backend.ShutdownPolicy{}).Resolve().Companion()
-	}
-	if shutdown.StopGrace <= 0 || shutdown.StopGrace >= shutdown.FenceTimeout {
-		s.state.mu.Unlock()
-		return status.Error(codes.InvalidArgument, "executor stop grace must be positive and shorter than its fence timeout")
-	}
+	shutdown := request.GetShutdown()
 	process, err := s.supervisor.NewProcess(supervision.ProcessConfig{
 		Command:    command,
 		Env:        request.GetEnvironment(),
-		StopGrace:  shutdown.StopGrace,
+		StopGrace:  shutdown.GetStopGrace().AsDuration(),
 		ExtraFiles: files,
 	})
 	if err != nil {
@@ -286,7 +278,7 @@ func (s *companionControl) Claim(request *controlpb.ClaimRequest, stream grpc.Se
 	leaseDone := make(chan struct{})
 	s.state.status.Owned = true
 	s.state.process = process
-	s.state.fenceTimeout = shutdown.FenceTimeout
+	s.state.fenceTimeout = shutdown.GetFenceTimeout().AsDuration()
 	s.state.lease = leaseDone
 	s.state.expectedExit = expectedExit
 	generation := s.state.status.Generation

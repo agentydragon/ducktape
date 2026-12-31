@@ -70,13 +70,6 @@ func runOwned(ctx context.Context, config Config, ready func(executorpb.Executor
 }
 
 func runWithReady(ctx context.Context, config Config, start backend.Start, ready func(executorpb.ExecutorServer, context.Context)) (result error) {
-	readinessConfig, err := config.Readiness.Resolve()
-	if err != nil {
-		return err
-	}
-	config.Readiness = readinessConfig
-	config.Health = config.Health.Resolve()
-	config.Shutdown = config.Shutdown.Resolve()
 	lifetime, cancel := context.WithCancel(ctx)
 	defer cancel()
 	instance, err := start(lifetime)

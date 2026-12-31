@@ -34,41 +34,6 @@ const (
 
 const DefaultSessionReconcileConcurrency = 16
 
-// Zero (an omitted window) keeps the component's default.
-func resolveReadiness(executor *envconfig.ExecutorReadiness, c *envconfig.CodexReadiness) (backend.Readiness, codexappserver.Readiness, error) {
-	// CLEANUP(added 2026-12-31): Remove legacy reads when both Runtime ConfigMaps
-	// and the test launch writers have switched to the new readiness fields.
-	native := backend.Readiness{
-		Timeout:       c.GetExecServerReadyTimeout().AsDuration(),
-		ProbeTimeout:  c.GetExecServerProbeTimeout().AsDuration(),
-		ProbeInterval: c.GetExecServerProbeInterval().AsDuration(),
-	}
-	if executor != nil {
-		native = backend.Readiness{
-			Timeout:       executor.GetReadyTimeout().AsDuration(),
-			ProbeTimeout:  executor.GetProbeTimeout().AsDuration(),
-			ProbeInterval: executor.GetProbeInterval().AsDuration(),
-		}
-	}
-	execReadiness, err := native.Resolve()
-	if err != nil {
-		return backend.Readiness{}, codexappserver.Readiness{}, err
-	}
-	dependency := c.GetExecutorDependencyTimeout()
-	if dependency == nil {
-		dependency = c.GetExecServerDependencyTimeout()
-	}
-	appReadiness, err := codexappserver.Readiness{
-		ExecServerDependencyTimeout: dependency.AsDuration(),
-		StartupTimeout:              c.GetAppServerStartTimeout().AsDuration(),
-		InitializeTimeout:           c.GetAppServerInitializeTimeout().AsDuration(),
-	}.Resolve()
-	if err != nil {
-		return backend.Readiness{}, codexappserver.Readiness{}, err
-	}
-	return execReadiness, appReadiness, nil
-}
-
 func resolveVariables(e *envconfig.EnvironmentVariables, environ map[string]string) map[string]string {
 	child := map[string]string{}
 	for _, name := range e.GetInherit() {
@@ -145,6 +110,12 @@ func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) *bac
 		Health:   backend.HealthPolicyFromProto(config.GetHealth()),
 		Shutdown: backend.ShutdownPolicyFromProto(config.GetShutdown()),
 	}
+	r := config.GetReadiness()
+	out.Readiness = backend.Readiness{
+		Timeout:       r.GetReadyTimeout().AsDuration(),
+		ProbeTimeout:  r.GetProbeTimeout().AsDuration(),
+		ProbeInterval: r.GetProbeInterval().AsDuration(),
+	}
 	if shell := config.GetShell(); shell != nil {
 		out.Shell = &backend.Shell{Name: shell.GetName(), Path: shell.GetPath()}
 	}
@@ -181,6 +152,8 @@ func resolveEnvironment(f *envconfig.Configuration) (*supervision.SystemdLaunche
 
 func readConfiguration(path string) (*envconfig.Configuration, error) {
 	file := &envconfig.Configuration{}
+	// Refuse retired or misspelled Codex readiness keys, including files that
+	// supply both an old key and its replacement.
 	if err := protosettings.Load(path, file); err != nil {
 		return nil, fmt.Errorf("invalid Environment Runtime configuration: %w", err)
 	}
@@ -288,13 +261,14 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 	if err != nil {
 		return Resolved{}, nil, err
 	}
-	execReadiness, appReadiness, err := resolveReadiness(f.GetEnvironment().GetExecutor().GetReadiness(), f.GetCodexReadiness())
-	if err != nil {
-		return Resolved{}, nil, err
+	r := f.GetCodexReadiness()
+	appReadiness := codexappserver.Readiness{
+		ExecutorDependencyTimeout: r.GetExecutorDependencyTimeout().AsDuration(),
+		StartupTimeout:            r.GetAppServerStartTimeout().AsDuration(),
+		InitializeTimeout:         r.GetAppServerInitializeTimeout().AsDuration(),
 	}
 	if executor != nil {
 		executor.CommandTimeouts = commands
-		executor.Readiness = execReadiness
 	}
 	launch := &envconfig.Launch{}
 	if err := loadLaunch(launchPath, launch); err != nil {

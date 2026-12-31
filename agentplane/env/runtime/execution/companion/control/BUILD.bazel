@@ -16,6 +16,7 @@ proto_library(
     srcs = ["control.proto"],
     deps = [
         "//agentplane/env:config_proto",
+        "@protobuf//:duration_proto",
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )

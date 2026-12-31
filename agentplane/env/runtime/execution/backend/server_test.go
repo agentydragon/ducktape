@@ -130,7 +130,7 @@ func TestStartOwnedIsOwnedAndFencedByProcessController(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := StartOwned(StartConfig{
-		Config: Config{Owner: OwnerSystemd, Placement: PlacementDirect, URL: "ws://127.0.0.1:4501", Limits: limitstest.Execution(), Shell: &Shell{Name: "sh", Path: "/bin/sh"}}, Binary: binary, StateDir: t.TempDir(),
+		Config: Config{Owner: OwnerSystemd, Placement: PlacementDirect, URL: "ws://127.0.0.1:4501", Limits: limitstest.Execution(), Shutdown: testShutdown, Shell: &Shell{Name: "sh", Path: "/bin/sh"}}, Binary: binary, StateDir: t.TempDir(),
 		LaunchProcess: func(ctx context.Context, config supervision.ProcessConfig) (*supervision.ManagedProcess, error) {
 			return host.Launch(ctx, "execution-service", 42, supervisor, config)
 		},
@@ -146,7 +146,7 @@ func TestStartOwnedIsOwnedAndFencedByProcessController(t *testing.T) {
 	}
 	id := items.Items[0].Metadata().ID()
 	desired, found, err := supervision.ReadDesiredState(ctx, store, namespace, id)
-	if err != nil || !found || desired.Owner != "execution-service" || desired.Generation != 42 || desired.StopTimeout != 90*time.Second {
+	if err != nil || !found || desired.Owner != "execution-service" || desired.Generation != 42 || desired.StopTimeout != testShutdown.FenceTimeout {
 		t.Fatalf("executor desired state = %+v, found=%t, error=%v", desired, found, err)
 	}
 	status, found, err := supervision.ReadStatus(ctx, store, namespace, id)
@@ -211,7 +211,7 @@ func TestFenceContainerBindsDelayedInspectToObservedGeneration(t *testing.T) {
 type claimTestCompanion struct {
 	controlpb.UnimplementedCompanionControlServiceServer
 	released chan struct{}
-	shutdown chan *envconfig.ExecutorShutdown
+	shutdown chan *controlpb.CompanionShutdown
 }
 
 func (s *claimTestCompanion) Claim(request *controlpb.ClaimRequest, stream grpc.ServerStreamingServer[controlpb.ClaimResponse]) error {
@@ -244,7 +244,7 @@ func TestClaimHandshakeContextDoesNotEndEstablishedLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := grpc.NewServer()
-	fake := &claimTestCompanion{released: make(chan struct{}), shutdown: make(chan *envconfig.ExecutorShutdown, 1)}
+	fake := &claimTestCompanion{released: make(chan struct{}), shutdown: make(chan *controlpb.CompanionShutdown, 1)}
 	controlpb.RegisterCompanionControlServiceServer(server, fake)
 	go func() { _ = server.Serve(listener) }()
 	defer server.Stop()
@@ -254,8 +254,8 @@ func TestClaimHandshakeContextDoesNotEndEstablishedLease(t *testing.T) {
 		cancel()
 		t.Fatal(err)
 	}
-	policy := ShutdownPolicyFromProto(<-fake.shutdown)
-	if policy.FenceTimeout != 21*time.Second || policy.StopGrace != 2*time.Second {
+	policy := <-fake.shutdown
+	if policy.GetFenceTimeout().AsDuration() != 21*time.Second || policy.GetStopGrace().AsDuration() != 2*time.Second {
 		t.Fatalf("claim sent shutdown %+v, want a 21s companion fence and 2s stop grace", policy)
 	}
 	cancel()
@@ -276,21 +276,30 @@ func TestClaimHandshakeContextDoesNotEndEstablishedLease(t *testing.T) {
 	}
 }
 
+var testShutdown = ShutdownPolicy{FenceTimeout: 42 * time.Second, StopGrace: time.Second}
+
+func configuredBackend(config Config) Config {
+	config.Readiness = Readiness{Timeout: time.Second, ProbeTimeout: 200 * time.Millisecond, ProbeInterval: 100 * time.Millisecond}
+	config.Health = HealthPolicy{FailureWindow: 8 * time.Second, ProbeTimeout: 600 * time.Millisecond}
+	config.Shutdown = testShutdown
+	return config
+}
+
 func TestConfigurationRejectsPartialOrOverlappingLaunchers(t *testing.T) {
 	for _, endpoint := range []string{"", "ws://0.0.0.0:4501", "ws://127.0.0.1:0", "wss://127.0.0.1:4501", "ws://127.0.0.1:4501/path", "ws://user@127.0.0.1:4501"} {
-		if err := (Config{URL: endpoint, Owner: OwnerCompanion, Placement: PlacementDirect, ContainerSocket: "/run/test-executor.sock"}).Validate(nil); err == nil {
+		if err := configuredBackend(Config{URL: endpoint, Owner: OwnerCompanion, Placement: PlacementDirect, ContainerSocket: "/run/test-executor.sock"}).Validate(nil); err == nil {
 			t.Fatalf("accepted %q", endpoint)
 		}
 	}
 	const endpoint = "ws://127.0.0.1:4501"
-	if err := (Config{URL: endpoint, Owner: OwnerCompanion, Placement: PlacementDirect, ContainerSocket: "/run/test-executor.sock"}).Validate(nil); err != nil {
+	if err := configuredBackend(Config{URL: endpoint, Owner: OwnerCompanion, Placement: PlacementDirect, ContainerSocket: "/run/test-executor.sock"}).Validate(nil); err != nil {
 		t.Fatal(err)
 	}
 	limits := supervision.ResourceLimits{CPUQuotaMicros: 100000, MemoryMaxBytes: 64 * 1024 * 1024, PidsMax: 32, ReadBPS: 1, WriteBPS: 1, ReadIOPS: 1, WriteIOPS: 1}
 	harnessLauncher := &supervision.SystemdLauncher{Slice: supervision.WorkloadSlice, AggregateLimits: limits, ProcessLimits: limits}
 	executorLauncher := *harnessLauncher
 	executorLauncher.Slice = supervision.ExecutorSlice
-	if err := (Config{URL: endpoint, Owner: OwnerSystemd, Placement: PlacementDirect, Launcher: &executorLauncher}).Validate(harnessLauncher); err != nil {
+	if err := configuredBackend(Config{URL: endpoint, Owner: OwnerSystemd, Placement: PlacementDirect, Launcher: &executorLauncher}).Validate(harnessLauncher); err != nil {
 		t.Fatal(err)
 	}
 	invalidLauncher := executorLauncher
@@ -303,7 +312,7 @@ func TestConfigurationRejectsPartialOrOverlappingLaunchers(t *testing.T) {
 		{URL: endpoint, Owner: OwnerSystemd, Placement: PlacementDirect, Launcher: &supervision.SystemdLauncher{Slice: "invalid.slice"}},
 		{URL: endpoint, Owner: OwnerSystemd, Placement: PlacementDirect, Launcher: &invalidLauncher},
 	} {
-		if err := config.Validate(harnessLauncher); err == nil {
+		if err := configuredBackend(config).Validate(harnessLauncher); err == nil {
 			t.Fatalf("accepted %+v", config)
 		}
 	}

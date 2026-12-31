@@ -32,6 +32,10 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+func testClaimShutdown() *controlpb.CompanionShutdown {
+	return &controlpb.CompanionShutdown{FenceTimeout: durationpb.New(20 * time.Second), StopGrace: durationpb.New(time.Second)}
+}
+
 func startCompanion(t *testing.T, config Config) (context.Context, controlpb.CompanionControlServiceClient, *controlpb.InspectResponse) {
 	t.Helper()
 	supervisor, err := supervision.NewPID1Supervisor()
@@ -156,6 +160,7 @@ func TestClaimStreamOwnsExecutorUntilCanceledOrFenced(t *testing.T) {
 				ShellName:   "sh",
 				ShellPath:   "/bin/sh",
 				Limits:      limitstest.Execution(),
+				Shutdown:    testClaimShutdown(),
 				Environment: map[string]string{"PATH": "/usr/bin:/bin", "READY_FILE": ready, "EXIT_FILE": exit},
 			})
 			if err != nil {
@@ -221,6 +226,7 @@ func TestExecutorExitDoesNotWaitForAnEscapedOutputHolder(t *testing.T) {
 		ShellName:   "sh",
 		ShellPath:   "/bin/sh",
 		Limits:      limitstest.Execution(),
+		Shutdown:    testClaimShutdown(),
 		Environment: map[string]string{"PATH": "/usr/bin:/bin", "HOLDER_FILE": holder, "EXIT_FILE": exit},
 	})
 	if err != nil {
@@ -297,6 +303,7 @@ func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend
 		ShellName:   "sh",
 		ShellPath:   "/bin/sh",
 		Limits:      limitstest.Execution(),
+		Shutdown:    testClaimShutdown(),
 		Environment: map[string]string{"PATH": "/usr/bin:/bin", "ARGS_FILE": args, "HELD_FILE": held, "READY_FILE": ready, "EXIT_FILE": exit},
 	})
 	if err != nil {

@@ -21,6 +21,8 @@ func TestRuntimeExecutionServiceConfigCarriesResolvedReadiness(t *testing.T) {
 		ExecutionBackend: &backend.Config{
 			Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
 			URL: "ws://127.0.0.1:4501", ContainerSocket: "/run/executor.sock", Readiness: want,
+			Health:   backend.HealthPolicy{FailureWindow: 8 * time.Second, ProbeTimeout: time.Second},
+			Shutdown: backend.ShutdownPolicy{FenceTimeout: 45 * time.Second, StopGrace: 2 * time.Second},
 		},
 	}
 	config.ExecutionBackend.Transport = backend.Transport{NativeSendTimeout: time.Second}

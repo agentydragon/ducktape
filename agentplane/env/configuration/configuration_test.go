@@ -55,6 +55,7 @@ func configurationFixture(t *testing.T) (map[string]any, string, string) {
 		"codex":                           map[string]any{"binary": "/opt/tools/codex", "base_url": "http://models.test/v1", "token_env": "RUNNER_TEST_PROVIDER_TOKEN"},
 		"deadlines":                       map[string]any{"session_startup": "90s", "command_startup": "30s", "command_message": "5s", "command_fence": "90s", "session_watch_write_timeout": "10s"},
 	}
+	value["codex_readiness"] = map[string]any{"executor_dependency_timeout": "30s", "app_server_start_timeout": "90s", "app_server_initialize_timeout": "60s"}
 	return value, configPath, launchPath
 }
 
@@ -126,6 +127,9 @@ func configurationPodExecutor() map[string]any {
 		"owner":                                map[string]any{"companion": map[string]any{"socket": "/run/test/executor.sock"}},
 		"shell":                                map[string]string{"name": "bash", "path": "/bin/bash"},
 		"transport":                            configurationExecutorTransport(),
+		"readiness":                            map[string]any{"ready_timeout": "20s", "probe_timeout": "2s", "probe_interval": "0.100s"},
+		"health":                               map[string]any{"failure_window": "10s", "probe_timeout": "3s"},
+		"shutdown":                             map[string]any{"fence_timeout": "90s", "stop_grace": "5s"},
 		"limits":                               configuredExecutionLimits(),
 		"max_open_connections":                 17,
 		"max_outstanding_calls_per_connection": 23,
@@ -142,6 +146,9 @@ func configurationVMExecutor(environment map[string]any) {
 		"owner":                                map[string]any{"systemd": map[string]any{}},
 		"shell":                                map[string]string{"name": "bash", "path": "/run/current-system/sw/bin/bash"},
 		"transport":                            configurationExecutorTransport(),
+		"readiness":                            map[string]any{"ready_timeout": "20s", "probe_timeout": "2s", "probe_interval": "0.100s"},
+		"health":                               map[string]any{"failure_window": "10s", "probe_timeout": "3s"},
+		"shutdown":                             map[string]any{"fence_timeout": "90s", "stop_grace": "5s"},
 		"limits":                               configuredExecutionLimits(),
 		"max_open_connections":                 17,
 		"max_outstanding_calls_per_connection": 23,
@@ -676,78 +683,7 @@ func TestConfigurationResolvesCodexConfig(t *testing.T) {
 	}
 }
 
-func TestConfigurationResolvesIndependentCodexReadinessWindows(t *testing.T) {
-	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
-	for _, test := range []struct {
-		name      string
-		readiness map[string]any
-		wantExec  backend.Readiness
-		wantApp   codexappserver.Readiness
-	}{
-		{
-			name: "defaults",
-			wantExec: backend.Readiness{
-				Timeout: 20 * time.Second, ProbeTimeout: 2 * time.Second, ProbeInterval: 100 * time.Millisecond,
-			},
-			wantApp: codexappserver.Readiness{
-				ExecServerDependencyTimeout: 30 * time.Second,
-				StartupTimeout:              90 * time.Second,
-				InitializeTimeout:           60 * time.Second,
-			},
-		},
-		{
-			name:      "partial independent overrides",
-			readiness: map[string]any{"exec_server_ready_timeout": "0.725s", "app_server_initialize_timeout": "1337ms"},
-			wantExec: backend.Readiness{
-				Timeout: 725 * time.Millisecond, ProbeTimeout: 2 * time.Second, ProbeInterval: 100 * time.Millisecond,
-			},
-			wantApp: codexappserver.Readiness{
-				ExecServerDependencyTimeout: 30 * time.Second,
-				StartupTimeout:              90 * time.Second,
-				InitializeTimeout:           1337 * time.Millisecond,
-			},
-		},
-		{
-			name: "every Duration field",
-			readiness: map[string]any{
-				"exec_server_ready_timeout": "1s", "exec_server_probe_timeout": "1.5s", "exec_server_probe_interval": "250ms",
-				"exec_server_dependency_timeout": "3s", "app_server_start_timeout": "4s", "app_server_initialize_timeout": "5s",
-			},
-			wantExec: backend.Readiness{
-				Timeout: time.Second, ProbeTimeout: 1500 * time.Millisecond, ProbeInterval: 250 * time.Millisecond,
-			},
-			wantApp: codexappserver.Readiness{
-				ExecServerDependencyTimeout: 3 * time.Second,
-				StartupTimeout:              4 * time.Second,
-				InitializeTimeout:           5 * time.Second,
-			},
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			value, path, launchPath := configurationFixture(t)
-			value["environment"] = map[string]any{
-				"supervision": "pid1",
-				"executor":    configurationPodExecutor(),
-			}
-			if test.readiness != nil {
-				value["codex_readiness"] = test.readiness
-			}
-			writeJSONFixture(t, path, value)
-			resolved, _, _, err := load(path, launchPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if resolved.ExecutionBackend == nil || resolved.ExecutionBackend.Readiness != test.wantExec {
-				t.Fatalf("exec-server readiness = %+v, want %+v", resolved.ExecutionBackend, test.wantExec)
-			}
-			if resolved.CodexAppServerReadiness != test.wantApp {
-				t.Fatalf("app-server readiness = %+v, want %+v", resolved.CodexAppServerReadiness, test.wantApp)
-			}
-		})
-	}
-}
-
-func TestConfigurationPrefersExplicitExecutorLifecyclePolicy(t *testing.T) {
+func TestConfigurationResolvesExecutorLifecyclePolicy(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launch := configurationFixture(t)
 	executor := configurationPodExecutor()
@@ -756,9 +692,8 @@ func TestConfigurationPrefersExplicitExecutorLifecyclePolicy(t *testing.T) {
 	executor["shutdown"] = map[string]any{"fence_timeout": "72s", "stop_grace": "4s"}
 	value["environment"] = map[string]any{"supervision": "pid1", "executor": executor}
 	value["codex_readiness"] = map[string]any{
-		"exec_server_ready_timeout": "91s", "exec_server_probe_timeout": "92s", "exec_server_probe_interval": "93s",
-		"exec_server_dependency_timeout": "94s", "executor_dependency_timeout": "12s",
-		"app_server_start_timeout": "7s", "app_server_initialize_timeout": "6s",
+		"executor_dependency_timeout": "12s",
+		"app_server_start_timeout":    "7s", "app_server_initialize_timeout": "6s",
 	}
 	writeJSONFixture(t, path, value)
 	resolved, _, _, err := load(path, launch)
@@ -775,35 +710,75 @@ func TestConfigurationPrefersExplicitExecutorLifecyclePolicy(t *testing.T) {
 	if want := (backend.ShutdownPolicy{FenceTimeout: 72 * time.Second, StopGrace: 4 * time.Second}); got.Shutdown != want {
 		t.Errorf("shutdown = %+v, want %+v", got.Shutdown, want)
 	}
-	if want := (codexappserver.Readiness{ExecServerDependencyTimeout: 12 * time.Second, StartupTimeout: 7 * time.Second, InitializeTimeout: 6 * time.Second}); resolved.CodexAppServerReadiness != want {
+	if want := (codexappserver.Readiness{ExecutorDependencyTimeout: 12 * time.Second, StartupTimeout: 7 * time.Second, InitializeTimeout: 6 * time.Second}); resolved.CodexAppServerReadiness != want {
 		t.Errorf("app-server readiness = %+v, want %+v", resolved.CodexAppServerReadiness, want)
 	}
 	executor["shutdown"].(map[string]any)["stop_grace"] = "24s"
 	writeJSONFixture(t, path, value)
-	if _, _, _, err := load(path, launch); err == nil || !strings.Contains(err.Error(), "one third of the fence timeout") {
+	if _, _, _, err := load(path, launch); !slices.Contains(settingstest.RuleIDs(t, err), "executor_shutdown.stop_grace") {
 		t.Fatalf("out-of-budget stop grace error = %v", err)
 	}
 }
 
-func TestConfigurationRejectsInvalidCodexReadinessDurations(t *testing.T) {
+func TestConfigurationValidatesExecutorLifecycleRelationships(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
-	for _, test := range []struct {
-		name      string
-		readiness map[string]any
-		rule      string
-	}{
-		{"zero", map[string]any{"app_server_start_timeout": "0s"}, "duration.gt"},
-		{"negative", map[string]any{"exec_server_ready_timeout": "-1s"}, "duration.gt"},
+	for _, test := range []struct{ block, field, value, rule string }{
+		{"readiness", "probe_timeout", "20.000000001s", "executor_readiness.probe_timeout"},
+		{"readiness", "probe_timeout", "20s", ""},
+		{"shutdown", "stop_grace", "30s", "executor_shutdown.stop_grace"},
+		{"shutdown", "stop_grace", "29.999999999s", ""},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			value, path, launchPath := configurationFixture(t)
-			value["codex_readiness"] = test.readiness
+		t.Run(test.block+"_"+test.value, func(t *testing.T) {
+			value, path, launch := configurationFixture(t)
+			executor := configurationPodExecutor()
+			executor[test.block].(map[string]any)[test.field] = test.value
+			value["environment"] = map[string]any{"supervision": "pid1", "executor": executor}
 			writeJSONFixture(t, path, value)
-			_, _, _, err := load(path, launchPath)
-			if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, test.rule) {
+			_, _, _, err := load(path, launch)
+			if test.rule == "" {
+				if err != nil {
+					t.Fatalf("valid boundary rejected: %v", err)
+				}
+			} else if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, test.rule) {
 				t.Fatalf("rule IDs %v, want %s", rules, test.rule)
 			}
 		})
+	}
+}
+
+func TestConfigurationRequiresExecutorAndCodexLifecycleSettings(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	for _, key := range []string{"readiness", "health", "shutdown", "codex_readiness", "executor_dependency_timeout", "app_server_start_timeout", "app_server_initialize_timeout"} {
+		t.Run(key, func(t *testing.T) {
+			value, path, launch := configurationFixture(t)
+			executor := configurationPodExecutor()
+			value["environment"] = map[string]any{"supervision": "pid1", "executor": executor}
+			switch key {
+			case "readiness", "health", "shutdown":
+				delete(executor, key)
+			case "codex_readiness":
+				delete(value, key)
+			default:
+				delete(value["codex_readiness"].(map[string]any), key)
+			}
+			writeJSONFixture(t, path, value)
+			_, _, _, err := load(path, launch)
+			if err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("omitting %s: got %v, want a validation failure naming the missing setting", key, err)
+			}
+		})
+	}
+}
+
+func TestConfigurationAcceptsClaudeWithoutCodexReadiness(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, launch := configurationFixture(t)
+	delete(value, "codex")
+	delete(value, "codex_readiness")
+	value["claude"] = map[string]any{"binary": "/opt/test/claude", "base_url": "http://models.test/v1", "token_env": "RUNNER_TEST_PROVIDER_TOKEN"}
+	writeJSONFixture(t, path, value)
+	if _, _, _, err := load(path, launch); err != nil {
+		t.Fatalf("Claude-only configuration requires Codex settings: %v", err)
 	}
 }
 

@@ -405,10 +405,10 @@ func (server *Host) executorDependency(ctx context.Context, current *Status, now
 		return true, nil, nil
 	}
 	if current.ExecServerReadyDeadline.IsZero() {
-		current.ExecServerReadyDeadline = now.Add(server.deps.Readiness.ExecServerDependencyTimeout)
+		current.ExecServerReadyDeadline = now.Add(server.deps.Readiness.ExecutorDependencyTimeout)
 	}
 	if !now.Before(current.ExecServerReadyDeadline) {
-		return false, fmt.Errorf("Codex exec-server did not become ready within %s", server.deps.Readiness.ExecServerDependencyTimeout), nil
+		return false, fmt.Errorf("Codex exec-server did not become ready within %s", server.deps.Readiness.ExecutorDependencyTimeout), nil
 	}
 	return false, nil, nil
 }

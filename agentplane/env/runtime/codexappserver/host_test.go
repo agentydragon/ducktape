@@ -184,6 +184,7 @@ func newFixtureWithConfiguration(t *testing.T, onChange func(), configure func(*
 	f.host, err = NewHost(harness.LaunchConfig{Binary: binary, BaseURL: "https://codex.example.invalid/v1", Token: "test"}, Dependencies{
 		Context: ctx, State: f.store, Workers: &f.workers, Processes: processes,
 		Supervisor: supervisor, StateDir: t.TempDir(),
+		Readiness: Readiness{ExecutorDependencyTimeout: 15 * time.Second, StartupTimeout: 15 * time.Second, InitializeTimeout: 10 * time.Second},
 		RequestAdmission: func(ctx context.Context, effect func(context.Context) error) error {
 			current, found, err := lifecycle.ReadEnvironmentDesired(ctx, f.store)
 			if err != nil {
