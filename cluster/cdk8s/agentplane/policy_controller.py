@@ -15,6 +15,7 @@ from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
+    CENTRAL_SAMPLER_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
     ENVIRONMENT_CONTROLLER_URI,
@@ -133,6 +134,7 @@ class PolicyController(Construct):
                     HISTORY_SERVICE_URI,
                     *([THREADS_URI] if THREADS_URI in workload_reader_namespaces else []),
                     LLM_INGRESS_URI,
+                    *([CENTRAL_SAMPLER_URI] if env.central_sampler is not None else []),
                     MCP_EDGE_URI,
                     ENVIRONMENT_CONTROLLER_URI,
                 }
