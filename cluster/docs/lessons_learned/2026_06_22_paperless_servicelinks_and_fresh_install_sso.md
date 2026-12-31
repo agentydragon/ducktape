@@ -1,6 +1,6 @@
 # Paperless-ngx: service-link env collision + fresh-install SSO claim
 
-Two non-obvious gotchas hit while bringing up [Paperless](https://github.com/agentydragon/ducktape/tree/d37d07b64c/cluster/parked/paperless) (single-user
+Two non-obvious gotchas hit while bringing up `cluster/parked/paperless/` (single-user
 Authentik OIDC, passwordless). Both are reusable beyond Paperless.
 
 ## 1. Service named `paperless` crashed the app via legacy service-link env vars
@@ -18,7 +18,7 @@ The Service was named `paperless`, so the pod got `PAPERLESS_PORT=tcp://<cluster
 received a URL instead of an integer and died on every start.
 
 **Fix**: `enableServiceLinks: false` on the pod spec (commit in
-[`app/deployment.yaml`](https://github.com/agentydragon/ducktape/blob/d37d07b64c/cluster/parked/paperless/app/deployment.yaml)). granian falls back to its default 8000.
+`cluster/parked/paperless/app/deployment.yaml`). granian falls back to its default 8000.
 
 **General lesson**: any app whose config env var matches `<UPPERCASE_SERVICE_NAME>_PORT`
 (or `_SERVICE_HOST`/`_SERVICE_PORT`) will be silently overwritten by the service-link

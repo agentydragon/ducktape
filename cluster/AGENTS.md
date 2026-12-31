@@ -172,9 +172,10 @@ precaution based on a suspected, not proven, diskless-primary reattachment issue
   those roots skip it, and image automation doesn't update its `$imagepolicy` pins. Its
   hand-written files are not published to the `rendered` branch, so `test_kubeconform`
   schema-validates only its generated ones. `props/deploy` is not published either.
-- Full unwire only when explicitly asked: remove its Kustomization from the central chart. Once
-  nothing else uses the manifests, delete them and record the last commit that had them in
-  <docs/decisions.md> § "Deleted manifests". Revive by re-adding it without the annotation/suspension and moving
+- Full unwire only when explicitly asked: remove its Kustomization from the central chart,
+  keep the manifests. If the operator drops the app for good, delete the manifests and record the
+  last commit that had them, and why it went, in <docs/decisions.md> § "Deleted manifests".
+  Revive a parked app by re-adding it without the annotation/suspension and moving
   the directory under a manifest root (`cdk8s/manifest_roots.py`).
 - Inventory and reasons: <docs/decisions.md> § "Parked application manifests".
 
