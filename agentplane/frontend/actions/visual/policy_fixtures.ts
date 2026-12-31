@@ -1,6 +1,6 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
 
-import { PolicyService, PolicyBindingSchema, PolicySetSchema } from "../../../policy/api/policy_service_pb";
+import { PolicyService, type PolicyBindingSchema, type PolicySetSchema } from "../../../policy/api/policy_service_pb";
 import { AdminAccess_Service } from "../../../policy/api/policy_types_pb";
 import { rpcRoute, RpcStream, type RpcRoute } from "../../testing/connect_fetch";
 
