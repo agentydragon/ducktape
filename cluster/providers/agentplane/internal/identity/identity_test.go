@@ -288,21 +288,21 @@ func TestChangedDescriptionIsRefusedAndTheRecordIsLeftAlone(t *testing.T) {
 	}
 }
 
-func TestOperatorLoginIsPassedOnCreateAndChangesAreRefused(t *testing.T) {
-	operator := &v1alpha1.OperatorLogin{Issuer: "https://login.test.example", Subject: "test-subject"}
-	want := &resourcepb.OidcLogin{Issuer: operator.Issuer, Subject: operator.Subject}
+func TestOIDCLoginIsPassedOnCreateAndChangesAreRefused(t *testing.T) {
+	login := &v1alpha1.OIDCLogin{Issuer: "https://login.test.example", Subject: "test-subject"}
+	want := &resourcepb.OidcLogin{Issuer: login.Issuer, Subject: login.Subject}
 	for _, tt := range []struct {
 		name  string
-		login *v1alpha1.OperatorLogin
+		login *v1alpha1.OIDCLogin
 	}{
-		{"changed issuer", &v1alpha1.OperatorLogin{Issuer: "https://other.test.example", Subject: operator.Subject}},
-		{"changed subject", &v1alpha1.OperatorLogin{Issuer: operator.Issuer, Subject: "test-other-subject"}},
+		{"changed issuer", &v1alpha1.OIDCLogin{Issuer: "https://other.test.example", Subject: login.Subject}},
+		{"changed subject", &v1alpha1.OIDCLogin{Issuer: login.Issuer, Subject: "test-other-subject"}},
 		{"removed login", nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			policy := newFakePolicyService()
 			cr := newIdentity("Test operator")
-			cr.Spec.ForProvider.OperatorLogin = operator
+			cr.Spec.ForProvider.OIDCLogin = login
 			r, kube := newReconcilerFor(t, policy, cr)
 			settle(t, r, cr)
 			record := policy.records[cr.Name]
@@ -313,7 +313,7 @@ func TestOperatorLoginIsPassedOnCreateAndChangesAreRefused(t *testing.T) {
 			if synced := stored.GetCondition(xpv2.TypeSynced); synced.Status != corev1.ConditionTrue {
 				t.Fatalf("Identity with unchanged login is not synced: %+v", synced)
 			}
-			stored.Spec.ForProvider.OperatorLogin = tt.login
+			stored.Spec.ForProvider.OIDCLogin = tt.login
 			if err := kube.Update(t.Context(), stored); err != nil {
 				t.Fatal(err)
 			}

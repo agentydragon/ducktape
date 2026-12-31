@@ -96,14 +96,14 @@ func TestAdmission(t *testing.T) {
 			a.check(t, "invalid", tc.invalid, nil, false)
 		})
 	}
-	t.Run("IdentityOperatorLogin", func(t *testing.T) {
+	t.Run("IdentityOIDCLogin", func(t *testing.T) {
 		a := admission{c, "Identity"}
 		check := func(name string, login object, valid bool) {
-			a.check(t, name, object{"description": "Test operator", "operatorLogin": login}, nil, valid)
+			a.check(t, name, object{"description": "Test OIDC Identity", "oidcLogin": login}, nil, valid)
 		}
-		check("operator-login", object{"issuer": "https://login.test.example", "subject": "test-subject"}, true)
-		check("operator-login-missing-issuer", object{"subject": "test-subject"}, false)
-		check("operator-login-empty-subject", object{"issuer": "https://login.test.example", "subject": ""}, false)
+		check("oidc-login", object{"issuer": "https://login.test.example", "subject": "test-subject"}, true)
+		check("oidc-login-missing-issuer", object{"subject": "test-subject"}, false)
+		check("oidc-login-empty-subject", object{"issuer": "https://login.test.example", "subject": ""}, false)
 	})
 	t.Run("EgressCredential", func(t *testing.T) { checkCredentials(t, admission{c, "EgressCredential"}) })
 	t.Run("PolicySetGrants", func(t *testing.T) { checkGrants(t, admission{c, "PolicySet"}) })

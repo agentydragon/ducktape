@@ -27,7 +27,7 @@ names for creation and discovery and sends the observed record UID for mutations
   deleted, including when the object is deleted. A record deleted by another caller is reported the same way and not
   recreated (the key's Identity is gone); delete and re-apply the object to create a new one. Nothing protects a
   record from another caller's `DeleteIdentity`.
-- Set `forProvider.operatorLogin: {issuer, subject}` to declare an Identity with that exact OIDC login.
+- Set `forProvider.oidcLogin: {issuer, subject}` to declare an Identity with that exact OIDC login.
   The provider passes it to Create and compares it on Observe. The login and description are immutable:
   a change sets `Synced=False` and leaves the record untouched.
 - Delete (the default policy) is `DeleteIdentity` with the recorded UID, so only that incarnation goes. PolicyService
