@@ -7,6 +7,9 @@ and [AIP-4222](https://google.aip.dev/client-libraries/4222): the request holds 
 routers read it. Design accepted by the operator, 2026-12-31 UTC. Status and order:
 [`ENVIRONMENT_ROUTE_FIELD`](task_dag.md#environment_route_field--route-runtime-calls-by-a-request-field).
 
+Next, agents call the Executor in their own Environment by that same field:
+[Executor by Environment UID](executor_by_environment.md).
+
 ## Today
 
 | Service                                   | Routed by                             | Read in                                                                                                                                                                           |
