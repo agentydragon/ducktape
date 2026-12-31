@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
@@ -470,6 +472,28 @@ func (p *PolicyTx) RecordCreateKey(record PolicyRecord, key PolicyCreateKey, dig
 		Digest:    digest,
 		RecordUID: record.UID,
 	})
+}
+
+// BindingsNamingSet returns the names of the PolicyBindings that reference the PolicySet uid. Under the policy
+// lock no binding can start naming it before the transaction ends.
+func (p *PolicyTx) BindingsNamingSet(uid uuid.UUID) ([]string, error) {
+	bindings, err := policies(p.ctx, p.tx, Binding)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, record := range bindings {
+		binding, ok := record.Proto.(*recordspb.PolicyBinding)
+		if !ok {
+			return nil, fmt.Errorf("PolicyBinding %q holds a %T record", record.Name, record.Proto)
+		}
+		if slices.ContainsFunc(binding.GetSpec().GetPolicySetRefs(), func(ref *resourcepb.SetReference) bool {
+			return ref.GetUid() == uid.String()
+		}) {
+			names = append(names, record.Name)
+		}
+	}
+	return names, nil
 }
 
 // PolicyReferencesError lists active external bindings that prevent an Identity's deletion.

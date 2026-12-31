@@ -71,7 +71,7 @@ func TestTheConditionFollowsTheSetsABindingPins(t *testing.T) {
 	grant := f.policyBinding("test-grant", "test-early", "test-late")
 	grant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: agent.Name}}}
 	f.create(grant)
-	f.policy.DeleteDatabasePolicySet(t, old)
+	f.policy.DeletePolicySetRecord(t, old)
 	// Another reader's condition, which this one must leave alone.
 	f.policy.ReportBindingCondition(t, "test-grant", &resourcepb.Condition{
 		Type: "EnvironmentReady", Status: "True", Reason: "Applied", Message: "another service report",
@@ -120,7 +120,7 @@ func TestTheConditionFollowsTheSetsABindingPins(t *testing.T) {
 		t.Errorf("a set that changed without changing readiness: %+v", recounted)
 	}
 
-	f.policy.DeleteDatabasePolicySet(t, late)
+	f.policy.DeletePolicySetRecord(t, late)
 	f.eventuallyCondition("test-grant", func(c *resourcepb.Condition) bool { return c.Status == conditionFalse })
 }
 

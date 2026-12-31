@@ -161,10 +161,7 @@ async def create_kubernetes_probe(
                     "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": name},
                 },
             )
-            # Delete one target after admission to exercise the surviving grant.
-            async with PolicyObjects(cluster=cluster) as temporary:
-                sibling = await temporary.create_set(f"{policy_set}-missing", [{"http": {"hosts": ["unused.invalid"]}}])
-                await policies.create_binding(f"{policy_set}-use", environment=view, policy_sets=[sibling, policy_set])
+            await policies.create_binding(f"{policy_set}-use", environment=view, policy_sets=[policy_set])
             yield name, cluster.namespace, value, account, policy_set
         finally:
             await cluster.kubectl("delete", "rolebinding,role,configmap", name, "--ignore-not-found", "--wait=true")

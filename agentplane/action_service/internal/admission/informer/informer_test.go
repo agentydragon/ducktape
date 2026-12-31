@@ -142,7 +142,7 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 	f.seed(f.policyBinding(f.policy, "test-a", workload, "test-other-reader"))
 	f.seed(f.policyBinding(f.policy, "test-someone-else", f.identity("test-other"), "test-auto"))
 	// Delete a set after admission pinned it.
-	f.identities.DeleteDatabasePolicySet(t, f.set("test-missing"))
+	f.identities.DeletePolicySetRecord(t, f.set("test-missing"))
 	f.start()
 
 	auto, other := f.set("test-auto"), f.set("test-other-reader")
