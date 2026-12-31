@@ -6,8 +6,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
@@ -78,6 +81,14 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 	if !json.Valid(ingest.Fact) {
 		return false, errors.New("GitHub delivery fact is not valid JSON")
 	}
+	stored, wire, err := storagecodec.EncodeFact(ingest.Fact)
+	if err != nil {
+		return false, err
+	}
+	work, err := ingest.Projection.Encode()
+	if err != nil {
+		return false, err
+	}
 	fence := facts.IsInstallationEvent(ingest.Event)
 	if fence {
 		if err := Lock(ctx, tx); err != nil {
@@ -91,6 +102,9 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 	if ingest.HeadSHA != nil && strings.IndexByte(*ingest.HeadSHA, 0) >= 0 {
 		return false, errors.New("GitHub delivery head SHA contains NUL")
 	}
+	// CLEANUP(added 2026-12-31): drop this write and the JSON read below after
+	// the last JSON-only receipt worker is gone. Its encoding/json reader
+	// matches the native Go field names case-insensitively.
 	projection, err := json.Marshal(ingest.Projection)
 	if err != nil {
 		return false, err
@@ -107,18 +121,26 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 	// Take the statement snapshot after acquiring receiptLock so a waiting
 	// redelivery sees the previous commit. Only a new receipt can produce work.
 	// Keep the signed body opaque, including fields outside the projection.
-	priorDigest, err := tx.Queries.Receive(ctx, sqlcdb.ReceiveParams{
-		AppID:          int64(ingest.AppID),
-		DeliveryID:     ingest.DeliveryID,
-		InstallationID: int64(ingest.InstallationID),
-		RepositoryID:   repositoryID,
-		Event:          ingest.Event,
-		Action:         ingest.Action,
-		Digest:         ingest.Digest,
-		RawPayload:     rawPayload,
-		Fact:           ingest.Fact,
-		Projection:     projection,
-	})
+	params := sqlcdb.ReceiveParams{
+		AppID:           int64(ingest.AppID),
+		DeliveryID:      ingest.DeliveryID,
+		InstallationID:  int64(ingest.InstallationID),
+		RepositoryID:    repositoryID,
+		Event:           ingest.Event,
+		Action:          ingest.Action,
+		Digest:          ingest.Digest,
+		RawPayload:      rawPayload,
+		Fact:            ingest.Fact,
+		Projection:      projection,
+		ProjectionProto: work,
+		FactProto:       wire,
+	}
+	if fact := stored.Fact; fact != nil {
+		params.PushRef = fact.Ref
+		params.PushAfter = fact.After
+		params.ProviderUpdatedAt = storagecodec.UpdatedAt(ingest.Event, fact)
+	}
+	priorDigest, err := tx.Queries.Receive(ctx, params)
 	if err != nil {
 		return false, err
 	}
@@ -127,6 +149,9 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 			return false, ErrDeliveryReused
 		}
 		return false, nil
+	}
+	if stored.Fact == nil {
+		slog.WarnContext(ctx, "Retained replay-only GitHub fact", "event", ingest.Event)
 	}
 	// Revocation must fence cached grants and in-flight refreshes before HTTP 202.
 	if fence {
@@ -166,8 +191,16 @@ func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error)
 	if err != nil {
 		return nil, err
 	}
-	d.Fact = nextDeliveryRow.CommentFact
-	if err := json.Unmarshal(nextDeliveryRow.Projection, &d.Projection); err != nil {
+	d.Fact, err = storagecodec.ReadFact(nextDeliveryRow.CommentProto, nextDeliveryRow.CommentFact)
+	if err != nil {
+		return nil, err
+	}
+	if nextDeliveryRow.ProjectionProto == nil {
+		err = json.Unmarshal(nextDeliveryRow.Projection, &d.Projection)
+	} else {
+		err = d.Projection.decode(nextDeliveryRow.ProjectionProto)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if err := applyDelivery(ctx, tx, nextDeliveryRow.DeliveryPosition, d, nextDeliveryRow.ReceivedAt); err != nil {

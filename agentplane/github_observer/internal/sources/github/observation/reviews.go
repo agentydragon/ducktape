@@ -9,8 +9,8 @@ import (
 
 // Reviewer is the stable identity of a review's author.
 type Reviewer struct {
-	ID    int64  `json:"id"`
-	Login string `json:"login"`
+	ID    int64
+	Login string
 }
 
 // ReviewState is the review state reported by GitHub after submission or dismissal.
@@ -25,24 +25,24 @@ const (
 
 // Review is one submitted or dismissed pull request review, as returned by REST or a webhook.
 type Review struct {
-	ID          int64       `json:"id"`
-	Reviewer    Reviewer    `json:"reviewer"`
-	State       ReviewState `json:"state"`
-	CommitSHA   string      `json:"commitSha"`
-	SubmittedAt *time.Time  `json:"submittedAt,omitempty"`
-	Body        string      `json:"body"`
-	HTMLURL     string      `json:"htmlUrl"`
-	Action      *string     `json:"action,omitempty"`
+	ID          int64
+	Reviewer    Reviewer
+	State       ReviewState
+	CommitSHA   string
+	SubmittedAt *time.Time
+	Body        string
+	HTMLURL     string
+	Action      *string
 }
 
 // PRLifecycle is the lifecycle subset that can be recovered from the current PR snapshot.
 type PRLifecycle struct {
-	PullRequestNumber int64            `json:"pullRequestNumber"`
-	State             PullRequestState `json:"state"`
-	HeadSHA           string           `json:"headSha"`
-	BaseRef           string           `json:"baseRef"`
+	PullRequestNumber int64
+	State             PullRequestState
+	HeadSHA           string
+	BaseRef           string
 	// Action is the actual webhook action or a lifecycle action inferred from a prior observed snapshot.
-	Action *string `json:"action,omitempty"`
+	Action *string
 }
 
 // NormalizeReview validates and normalizes one review observation.

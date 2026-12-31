@@ -3,10 +3,11 @@ package state
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"errors"
 	"strconv"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/storagepb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
@@ -53,16 +54,6 @@ func (k CommitRefreshKey) validate() error {
 	return nil
 }
 
-type githubCheckRunEventPayload struct {
-	observation.CheckRun
-	ObservedAt time.Time `json:"observedAt"`
-}
-
-type githubCommitStatusEventPayload struct {
-	observation.CommitStatus
-	ObservedAt time.Time `json:"observedAt"`
-}
-
 // observeGitHubCheckRun stores one native check-run state. Equal facts keep their first payload immutable;
 // changes append transitions, including a legitimate completed -> in_progress -> completed rerun.
 func observeGitHubCheckRun(ctx context.Context, tx transaction.Tx, appID, installationID int64, run observation.CheckRun, at time.Time, position int64) (bool, error) {
@@ -70,8 +61,21 @@ func observeGitHubCheckRun(ctx context.Context, tx transaction.Tx, appID, instal
 	if err != nil {
 		return false, err
 	}
-	return observeGitHubCommitFact(ctx, tx, appID, installationID, githubmodel.EventCheckRun, run.RepositoryID, run.HeadSHA,
-		strconv.FormatInt(run.ID, 10), githubCheckRunEventPayload{CheckRun: run, ObservedAt: at}, position)
+	check := storagecodec.CheckRun(run)
+	check.ObservedAt = storagecodec.Timestamp(at)
+	wire, payload, err := storagecodec.EncodeObservation(&storagepb.Observation{Value: &storagepb.Observation_CheckRun{CheckRun: check}})
+	if err != nil {
+		return false, err
+	}
+	// A poll may already cover an older queued webhook. Keep the raw
+	// action, but do not regress current state or emit it twice.
+	count, err := tx.Queries.AppendCheckRun(ctx, sqlcdb.AppendCheckRunParams{
+		AppID: appID, InstallationID: installationID, RepositoryID: run.RepositoryID, Sha: run.HeadSHA,
+		Event: string(githubmodel.EventCheckRun), EntityKey: strconv.FormatInt(run.ID, 10), Payload: payload, PayloadProto: wire,
+		Provider: run.ID, ObservedAt: at, CheckAppID: sql.NullInt64{Int64: run.AppID, Valid: run.AppID != 0},
+		CheckName: []byte(run.Name), CheckStatus: string(run.Status), Conclusion: run.Conclusion, Position: position,
+	})
+	return count != 0, err
 }
 
 // observeGitHubCommitStatus stores the newest status row for its context. Older status IDs cannot replace it.
@@ -80,40 +84,17 @@ func observeGitHubCommitStatus(ctx context.Context, tx transaction.Tx, appID, in
 	if err != nil {
 		return false, err
 	}
-	return observeGitHubCommitFact(ctx, tx, appID, installationID, githubmodel.EventStatus, status.RepositoryID, status.SHA,
-		status.Context, githubCommitStatusEventPayload{CommitStatus: status, ObservedAt: at}, 0)
-}
-
-// The GitHub lock serializes both webhook and poll writers. Only an appended event
-// advances the current row, using the exact sequence and payload returned by the insert.
-func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, installationID int64, event githubmodel.EventName,
-	repositoryID int64, sha, entityKey string, fact any, position int64,
-) (bool, error) {
-	payload, err := json.Marshal(fact)
+	fact := storagecodec.CommitStatus(status)
+	fact.ObservedAt = storagecodec.Timestamp(at)
+	wire, payload, err := storagecodec.EncodeObservation(&storagepb.Observation{Value: &storagepb.Observation_CommitStatus{CommitStatus: fact}})
 	if err != nil {
 		return false, err
 	}
-	var count int64
-	switch event {
-	case githubmodel.EventCheckRun:
-		checkRun, ok := fact.(githubCheckRunEventPayload)
-		if !ok {
-			return false, errors.New("check-run fact has an invalid payload type")
-		}
-		checkAppID := sql.NullInt64{Int64: checkRun.AppID, Valid: checkRun.AppID != 0}
-		// A newer poll has already covered an older queued webhook. Keep
-		// the raw action, but do not regress current state or emit it twice.
-		count, err = tx.Queries.AppendCheckRun(ctx, sqlcdb.AppendCheckRunParams{AppID: appID, InstallationID: installationID, RepositoryID: repositoryID, Sha: sha, Event: string(event), EntityKey: entityKey, Payload: payload, Provider: &checkRun.ID, CheckAppID: checkAppID, CheckName: []byte(checkRun.Name), CheckStatus: new(string(checkRun.Status)), Conclusion: checkRun.Conclusion, Position: position})
-	case githubmodel.EventStatus:
-		// Status IDs increase within a context. Even an identical outcome with a newer ID is a transition.
-		status, ok := fact.(githubCommitStatusEventPayload)
-		if !ok {
-			return false, errors.New("commit-status fact has an invalid payload type")
-		}
-		count, err = tx.Queries.AppendCommitStatus(ctx, sqlcdb.AppendCommitStatusParams{AppID: appID, InstallationID: installationID, RepositoryID: repositoryID, Sha: sha, Event: string(event), EntityKey: entityKey, Payload: payload, Provider: &status.ID})
-	default:
-		panic("unexpected GitHub commit fact event: " + string(event))
-	}
+	count, err := tx.Queries.AppendCommitStatus(ctx, sqlcdb.AppendCommitStatusParams{
+		AppID: appID, InstallationID: installationID, RepositoryID: status.RepositoryID, Sha: status.SHA,
+		Event: string(githubmodel.EventStatus), EntityKey: status.Context, Payload: payload, PayloadProto: wire,
+		Provider: status.ID, ObservedAt: at, CommitState: string(status.State),
+	})
 	return count != 0, err
 }
 

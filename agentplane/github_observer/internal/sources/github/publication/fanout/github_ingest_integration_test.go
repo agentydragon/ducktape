@@ -103,6 +103,19 @@ func TestSignedBodyRetainsOpaqueBytesUntilExpiry(t *testing.T) {
 	}
 }
 
+func TestUnmodelledFactSurvivesIngestAndRedelivery(t *testing.T) {
+	g := newGitHubFixture(t)
+	d := g.delivery("pull_request", withAction("opened"), onPullRequest(7))
+	d.Fact = []byte(`{"ref":"test","after":"test","pull_request":{"updated_at":"2026-01-01T00:00:00Z","number":1.5}}`)
+	if !g.ingest(t, d) || g.ingest(t, d) {
+		t.Fatal("expected one receipt across redelivery")
+	}
+	if postgres.Count(t, g.db, `SELECT count(*) FROM github_delivery WHERE delivery_id=$1 AND fact_proto IS NOT NULL
+ AND push_ref IS NULL AND push_after IS NULL AND provider_updated_at IS NULL`, d.DeliveryID) != 1 {
+		t.Fatal("partial fact published derived columns")
+	}
+}
+
 func TestRedeliveryStoresNothingAndReusedIDIsRefused(t *testing.T) {
 	g := newGitHubFixture(t)
 	first := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7))
@@ -220,7 +233,7 @@ func TestLegacyReceiptIsSkippedButRetainedThroughBodyExpiry(t *testing.T) {
 		`{"action":"created","repository":{"id":%d,"full_name":%q,"private":true},"issue":{"number":7,"title":"Question","pull_request":{"url":"https://github.test/pr/7"}},"comment":{"id":99,"body":"original comment text","html_url":"https://github.test/comment/99","user":{"id":3,"login":"alice","email":"omit"}},"private_data":"omit"}`,
 		g.repository, testRepositoryName,
 	))
-	postgres.Exec(t, g.db, `UPDATE github_delivery SET raw_body = convert_to($2::text, 'UTF8'), fact_json = 'null' WHERE app_id = $1 AND delivery_id = $3`,
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET raw_body = convert_to($2::text, 'UTF8'), fact_json = 'null', fact_proto = NULL WHERE app_id = $1 AND delivery_id = $3`,
 		g.app, string(raw), ingest.DeliveryID)
 	var originalPosition int64
 	var originalDigest []byte

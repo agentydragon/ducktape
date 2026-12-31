@@ -1,17 +1,21 @@
 -- name: Publish :one
 WITH direct AS (
-    SELECT (item->>'RepositoryID')::bigint AS "RepositoryID", (item->>'Kind') AS "Kind", (item->>'Key') AS "Key" FROM jsonb_array_elements(nullif(sqlc.arg(changes)::jsonb->'subjects','null'::jsonb)) AS items(item)
+    SELECT unnest(sqlc.arg(subject_repos)::bigint[]) AS "RepositoryID",
+           unnest(sqlc.arg(subject_kinds)::text[]) AS "Kind",
+           unnest(sqlc.arg(subject_keys)::text[]) AS "Key"
 ), revisions AS (
-    SELECT (item->>'RepositoryID')::bigint AS "RepositoryID", (item->>'SHA') AS "SHA" FROM jsonb_array_elements(nullif(sqlc.arg(changes)::jsonb->'revisions','null'::jsonb)) AS items(item)
+    SELECT unnest(sqlc.arg(revision_repos)::bigint[]) AS "RepositoryID",
+           unnest(sqlc.arg(revision_shas)::text[]) AS "SHA"
 ), bases AS (
-    SELECT (item->>'RepositoryID')::bigint AS "RepositoryID", (item->>'Key') AS "Key" FROM jsonb_array_elements(nullif(sqlc.arg(changes)::jsonb->'bases','null'::jsonb)) AS items(item)
+    SELECT unnest(sqlc.arg(base_repos)::bigint[]) AS "RepositoryID",
+           unnest(sqlc.arg(base_keys)::text[]) AS "Key"
 ), candidates AS MATERIALIZED (
     SELECT s.id, link.named FROM subscription s
     CROSS JOIN LATERAL (SELECT EXISTS (
         SELECT 1 FROM direct d WHERE (d."RepositoryID", d."Kind", d."Key") =
             (s.github_repository_id, s.github_subject_kind, s.github_subject_key)) AS named) link
     WHERE s.github_app_id = $1 AND s.expires_at > now()
-        AND (sqlc.arg(wake_all) OR link.named
+        AND (sqlc.arg(wake_all)::boolean OR link.named
         OR EXISTS (
             SELECT 1 FROM revisions h
             JOIN github_subject_revision r ON r.repository_id = h."RepositoryID" AND r.sha = h."SHA"
@@ -27,7 +31,7 @@ WITH direct AS (
 ), locked AS MATERIALIZED (
     SELECT s.id, s.next_attempt, s.error, s.claim IS NOT NULL AS claimed,
         s.github_shadow_candidate,
-        (sqlc.arg(wake_all) OR sqlc.arg(ci_event)::text = '' OR s.github_ci_events IS NULL OR sqlc.arg(ci_event) = ANY(s.github_ci_events)
+        (sqlc.arg(wake_all)::boolean OR sqlc.arg(ci_event)::text = '' OR s.github_ci_events IS NULL OR sqlc.arg(ci_event) = ANY(s.github_ci_events)
             OR (c.named AND cardinality(s.github_ci_events) > 0)) AS candidate
     FROM subscription s JOIN candidates c ON c.id = s.id
     WHERE s.github_app_id = $1 AND s.expires_at > now()

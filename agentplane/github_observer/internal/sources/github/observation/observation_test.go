@@ -1,42 +1,9 @@
 package observation
 
 import (
-	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 )
-
-func TestGitHubCommitObservationsUseNativeCamelCasePayloadFields(t *testing.T) {
-	conclusion := "success"
-	startedAt := time.Date(2026, 10, 27, 10, 0, 0, 0, time.UTC)
-	checkRun := CheckRun{
-		RepositoryID: 22, HeadSHA: strings.Repeat("a", 40), AppID: 1001, ID: 42, Name: "build",
-		Status: CheckRunCompleted, Conclusion: &conclusion,
-		DetailsURL: "https://example.test/checks/42", StartedAt: &startedAt,
-	}
-	encoded, err := json.Marshal(checkRun)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `{"repositoryId":22,"headSha":"` + strings.Repeat("a", 40) + `","id":42,"appId":1001,"name":"build","status":"completed","conclusion":"success","detailsUrl":"https://example.test/checks/42","startedAt":"2026-10-27T10:00:00Z"}`
-	if string(encoded) != want {
-		t.Errorf("got %s, want %s", encoded, want)
-	}
-
-	commitStatus := CommitStatus{
-		RepositoryID: 22, SHA: strings.Repeat("b", 40), ID: 52, Context: "ci/unit",
-		State: CommitStatusSuccess, TargetURL: "https://example.test/status/52", Description: new("unit tests passed"),
-	}
-	encoded, err = json.Marshal(commitStatus)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want = `{"repositoryId":22,"sha":"` + strings.Repeat("b", 40) + `","id":52,"context":"ci/unit","state":"success","targetUrl":"https://example.test/status/52","description":"unit tests passed"}`
-	if string(encoded) != want {
-		t.Errorf("got %s, want %s", encoded, want)
-	}
-}
 
 func TestNormalizeCommentRequiresOrderedTimestampsAndNormalizesUTC(t *testing.T) {
 	location := time.FixedZone("offset", -7*60*60)
@@ -82,21 +49,5 @@ func TestNormalizeCommentRejectsInvalidRequiredFields(t *testing.T) {
 				t.Error("NormalizeComment() succeeded")
 			}
 		})
-	}
-}
-
-func TestCommentObservationUsesLowerCamelJSONFields(t *testing.T) {
-	createdAt := time.Date(2026, 10, 27, 10, 0, 0, 0, time.UTC)
-	comment := Comment{
-		ID: 1, CreatedAt: createdAt, UpdatedAt: createdAt, Body: "inline", HTMLURL: "https://example.test/comment/1",
-		Path: "main.go", CommitSHA: "abc", OriginalCommitSHA: "def", Line: new(3), OriginalLine: new(2),
-	}
-	encoded, err := json.Marshal(comment)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `{"id":1,"createdAt":"2026-10-27T10:00:00Z","updatedAt":"2026-10-27T10:00:00Z","body":"inline","htmlUrl":"https://example.test/comment/1","path":"main.go","line":3,"originalLine":2,"commitSha":"abc","originalCommitSha":"def"}`
-	if string(encoded) != want {
-		t.Errorf("got %s, want %s", encoded, want)
 	}
 }

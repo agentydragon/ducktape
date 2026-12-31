@@ -3,14 +3,15 @@ package fanout
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strconv"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/storagepb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
-	githubstoragecodec "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
@@ -35,17 +36,9 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 	if err != nil {
 		return page{}, err
 	}
-	var snapshot githubstoragecodec.MergeabilityPayload
-	snapshot.PullRequestNumber = number
-	snapshot.PreviousMergeability = observation.MergeabilityUnknown
 	mergeabilityHeadRow, err := tx.Queries.MergeabilityHead(ctx, int64(subject.RepositoryID), int64(number))
 	state := observation.PullRequestState(mergeabilityHeadRow.State)
-	snapshot.Mergeability = observation.MergeableState(mergeabilityHeadRow.Mergeability)
-	snapshot.BaseRef = mergeabilityHeadRow.BaseRef
-	snapshot.HeadSHA = mergeabilityHeadRow.HeadSha
-	snapshot.BaseSHA = mergeabilityHeadRow.BaseSha
-	snapshot.ObservedAt = mergeabilityHeadRow.ObservedAt
-	snapshot.Repository = mergeabilityHeadRow.FullName
+	mergeability := observation.MergeableState(mergeabilityHeadRow.Mergeability)
 	if errors.Is(err, sql.ErrNoRows) {
 		return page{}, nil
 	}
@@ -63,25 +56,23 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 	if err != nil {
 		return page{}, err
 	}
-	type event struct {
-		sequence int64
-		payload  json.RawMessage
+	result := page{more: len(rows) == DeliveryPageSize}
+	for _, row := range rows {
+		payload, err := storagecodec.ReadObservation(row.PayloadProto, row.PayloadJson)
+		if err != nil {
+			return page{}, err
+		}
+		identity := githubmodel.MergeabilityEvent{AppID: access.AppID, RepositoryID: access.RepositoryID, PullRequestNumber: number, Sequence: row.Sequence}
+		result.entries = append(result.entries, entry{key: identity.SourceEventKey(), payload: payload})
+		after = max(after, row.Sequence)
 	}
-	var events []event
-	for _, mergeabilityEventsRow := range rows {
-		var e event
-		e.sequence = mergeabilityEventsRow.Sequence
-		e.payload = mergeabilityEventsRow.PayloadJson
-		events = append(events, e)
-	}
-	result := page{more: len(events) == DeliveryPageSize}
-	for _, e := range events {
-		identity := githubmodel.MergeabilityEvent{AppID: access.AppID, RepositoryID: access.RepositoryID, PullRequestNumber: number, Sequence: e.sequence}
-		result.entries = append(result.entries, entry{key: identity.SourceEventKey(), payload: e.payload})
-		after = max(after, e.sequence)
-	}
-	if !initialized && len(events) == 0 && state == observation.PullRequestOpen && snapshot.Mergeability == observation.Conflicting {
-		payload, err := json.Marshal(snapshot)
+	if !initialized && len(rows) == 0 && state == observation.PullRequestOpen && mergeability == observation.Conflicting {
+		payload, err := storagecodec.Mailbox(&storagepb.Mergeability{
+			PullRequestNumber: &number, PreviousMergeability: new(string(observation.MergeabilityUnknown)),
+			Mergeability: &mergeabilityHeadRow.Mergeability, BaseRef: &mergeabilityHeadRow.BaseRef,
+			HeadSha: &mergeabilityHeadRow.HeadSha, BaseSha: &mergeabilityHeadRow.BaseSha,
+			ObservedAt: storagecodec.Timestamp(mergeabilityHeadRow.ObservedAt), Repository: &mergeabilityHeadRow.FullName,
+		})
 		if err != nil {
 			return page{}, err
 		}
@@ -90,7 +81,7 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 		}
 		result.entries = append(result.entries, entry{key: identity.SourceEventKey(), payload: payload})
 	}
-	initialized = initialized || len(result.entries) > 0 || state != observation.PullRequestOpen || snapshot.Mergeability != observation.MergeabilityUnknown
+	initialized = initialized || len(result.entries) > 0 || state != observation.PullRequestOpen || mergeability != observation.MergeabilityUnknown
 	result.commits = append(result.commits, func(ctx context.Context, tx transaction.Tx) error {
 		return tx.Queries.AdvanceMergeability(ctx, subscriptionID, after, initialized)
 	})

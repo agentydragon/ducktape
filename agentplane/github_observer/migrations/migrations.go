@@ -6,16 +6,37 @@ import (
 	"database/sql"
 	"embed"
 
+	"github.com/pressly/goose/v3"
+
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 )
 
 //go:embed *.sql
 var scripts embed.FS
 
+var Background = background.Set{
+	Table:      "github_observer_background_migration",
+	Migrations: binaryMigrations(),
+}
+
+func binaryMigrations() []background.Migration {
+	var jobs []background.Migration
+	for _, table := range observationTables {
+		jobs = append(jobs, background.New(table.migrationName(), table.batch))
+	}
+	return append(jobs, background.New(deliveryMigration, deliveryBatch))
+}
+
 var schema = migrate.Schema{
 	Files: scripts, Table: "notification_service_goose_version",
 	// Retain the advisory lock key shared with the previous Goose and Alembic migration paths.
 	LockID: 0x4E4F_5446,
+	GoMigrations: []*goose.Migration{
+		goose.NewGoMigration(67, &goose.GoFunc{RunTx: Background.CreateTable}, nil),
+		goose.NewGoMigration(68, &goose.GoFunc{RunTx: enqueueObservations}, nil),
+		goose.NewGoMigration(69, &goose.GoFunc{RunTx: Background.Enqueue(deliveryMigration)}, nil),
+	},
 }
 
 // Up applies schema changes before the service starts. Goose serializes concurrent service starts with a session lock.

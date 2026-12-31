@@ -24,7 +24,7 @@ WITH marker AS (
 
 -- name: CompleteComments :many
 INSERT INTO github_comment_event
-            (app_id, installation_id, repository_id, pull_request_number, event, comment_id, updated_at, body_digest, payload)
-            SELECT $1,$2,$3,$4,$5,c.id,c.updated_at,c.digest,c.payload::json
-            FROM (SELECT unnest(sqlc.arg(comment_ids)::bigint[]) AS id, unnest(sqlc.arg(times)::timestamptz[]) AS updated_at, unnest(sqlc.arg(digests)::bytea[]) AS digest, unnest(sqlc.arg(payloads)::text[]) AS payload) AS c
+            (app_id, installation_id, repository_id, pull_request_number, event, comment_id, updated_at, body_digest, payload, payload_proto)
+            SELECT $1,$2,$3,$4,$5,c.id,c.updated_at,c.digest,c.payload::json,c.payload_proto
+            FROM (SELECT unnest(sqlc.arg(comment_ids)::bigint[]) AS id, unnest(sqlc.arg(times)::timestamptz[]) AS updated_at, unnest(sqlc.arg(digests)::bytea[]) AS digest, unnest(sqlc.arg(payloads)::text[]) AS payload, unnest(sqlc.arg(protos)::bytea[]) AS payload_proto) AS c
             ON CONFLICT DO NOTHING RETURNING updated_at;

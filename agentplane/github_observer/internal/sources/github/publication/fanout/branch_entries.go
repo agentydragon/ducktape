@@ -3,9 +3,11 @@ package fanout
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/storagepb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
@@ -29,15 +31,19 @@ func (r *Recording) readBranchHead(ctx context.Context, tx transaction.Tx) (page
 	if err != nil {
 		return page{}, err
 	}
-	payload, err := json.Marshal(struct {
-		Kind            string    `json:"kind"`
-		Repository      string    `json:"repository"`
-		Branch          string    `json:"branch"`
-		HeadSHA         *string   `json:"headSha"`
-		PreviousHeadSHA *string   `json:"previousHeadSha"`
-		ObservedAt      time.Time `json:"observedAt"`
-		WebhookSeen     *bool     `json:"webhookSeen"`
-	}{"branch_head_observation", row.RepositoryName, row.BranchName, row.HeadSha, row.PreviousHeadSha, row.ObservedAt.UTC(), row.WebhookSeen})
+	snapshot := &storagepb.BranchHead{
+		Kind: new("branch_head_observation"), Repository: &row.RepositoryName, Branch: &row.BranchName, ObservedAt: storagecodec.Timestamp(row.ObservedAt.UTC()),
+	}
+	if row.HeadSha != nil {
+		snapshot.HeadSha = wrapperspb.String(*row.HeadSha)
+	}
+	if row.PreviousHeadSha != nil {
+		snapshot.PreviousHeadSha = wrapperspb.String(*row.PreviousHeadSha)
+	}
+	if row.WebhookSeen != nil {
+		snapshot.WebhookSeen = wrapperspb.Bool(*row.WebhookSeen)
+	}
+	payload, err := storagecodec.Mailbox(snapshot)
 	if err != nil {
 		return page{}, err
 	}

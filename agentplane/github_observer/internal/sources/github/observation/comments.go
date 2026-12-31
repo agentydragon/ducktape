@@ -9,26 +9,26 @@ import (
 // Comment is one issue comment or pull request review comment returned by GitHub.
 // Inline fields are populated for pull request review comments when GitHub supplies them.
 type Comment struct {
-	ID                int64     `json:"id"`
-	User              *Reviewer `json:"user,omitempty"`
-	CreatedAt         time.Time `json:"createdAt"`
-	UpdatedAt         time.Time `json:"updatedAt"`
-	Body              string    `json:"body"`
-	HTMLURL           string    `json:"htmlUrl"`
-	Path              string    `json:"path,omitempty"`
-	Line              *int      `json:"line,omitempty"`
-	OriginalLine      *int      `json:"originalLine,omitempty"`
-	StartLine         *int      `json:"startLine,omitempty"`
-	OriginalStartLine *int      `json:"originalStartLine,omitempty"`
-	Position          *int      `json:"position,omitempty"`
-	OriginalPosition  *int      `json:"originalPosition,omitempty"`
-	CommitSHA         string    `json:"commitSha,omitempty"`
-	OriginalCommitSHA string    `json:"originalCommitSha,omitempty"`
-	DiffHunk          string    `json:"diffHunk,omitempty"`
-	Side              string    `json:"side,omitempty"`
-	StartSide         string    `json:"startSide,omitempty"`
-	SubjectType       string    `json:"subjectType,omitempty"`
-	InReplyToID       *int64    `json:"inReplyToId,omitempty"`
+	ID                int64
+	User              *Reviewer
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	Body              string
+	HTMLURL           string
+	Path              string
+	Line              *int
+	OriginalLine      *int
+	StartLine         *int
+	OriginalStartLine *int
+	Position          *int
+	OriginalPosition  *int
+	CommitSHA         string
+	OriginalCommitSHA string
+	DiffHunk          string
+	Side              string
+	StartSide         string
+	SubjectType       string
+	InReplyToID       *int64
 }
 
 // NormalizeComment validates and normalizes one comment observation.

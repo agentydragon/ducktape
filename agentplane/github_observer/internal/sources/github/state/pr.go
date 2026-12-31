@@ -3,10 +3,12 @@ package state
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strconv"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/storagepb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
@@ -39,17 +41,6 @@ func (k ReviewRefreshKey) validate() error {
 		return model.Invalid("review refresh must name a positive pull request number")
 	}
 	return nil
-}
-
-type githubPRStatePayload struct {
-	PullRequestNumber int64 `json:"pullRequestNumber"`
-	observation.Review
-	ObservedAt time.Time `json:"observedAt"`
-}
-
-type githubPRLifecyclePayload struct {
-	observation.PRLifecycle
-	ObservedAt time.Time `json:"observedAt"`
 }
 
 // Reviews and both comment lists share a PR parent, independent of its head SHA.
@@ -101,21 +92,23 @@ type prObservation struct {
 // state changes. Descriptive URL/login and observed timestamps do not make an otherwise identical webhook and
 // REST observation distinct. Current payload is never rewritten under an existing event identity.
 func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID int64,
-	pullRequestNumber, entityID int64, event githubmodel.EventName, payload any, position int64,
+	pullRequestNumber, entityID int64, event githubmodel.EventName, payload *storagepb.Observation, position int64,
 ) (prObservation, error) {
-	encoded, err := json.Marshal(payload)
+	wire, encoded, err := storagecodec.EncodeObservation(payload)
 	if err != nil {
 		return prObservation{}, err
 	}
 	var sameState bool
 	var pollThrough int64
 	var previousState, previousAction string
+	var current sqlcdb.UpsertPRStateParams
 	switch event {
 	case githubmodel.EventPullRequest:
-		lifecycle, ok := payload.(githubPRLifecyclePayload)
-		if !ok {
-			return prObservation{}, errors.New("pull request lifecycle payload has the wrong type")
-		}
+		lifecycle := payload.GetLifecycle()
+		current.Action = lifecycle.Action
+		current.PrState = lifecycle.State
+		current.HeadSha = lifecycle.HeadSha
+		current.BaseRef = lifecycle.BaseRef
 		var currentPRRow sqlcdb.CurrentPRRow
 		currentPRRow, err = tx.Queries.CurrentPR(ctx, sqlcdb.CurrentPRParams{
 			AppID:             int64(appID),
@@ -124,19 +117,20 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 			PullRequestNumber: int64(pullRequestNumber),
 			Event:             string(event),
 			EntityID:          int64(entityID),
-			PrState:           new(string(lifecycle.State)),
-			HeadSha:           new(lifecycle.HeadSHA),
-			BaseRef:           new(lifecycle.BaseRef),
+			PrState:           current.PrState,
+			HeadSha:           current.HeadSha,
+			BaseRef:           current.BaseRef,
 		})
 		previousState = stringValue(currentPRRow.PrState)
 		pollThrough = currentPRRow.PollThroughPosition
 		sameState = currentPRRow.SameState.Bool
 		previousAction = currentPRRow.Action
 	case githubmodel.EventPullRequestReview:
-		review, ok := payload.(githubPRStatePayload)
-		if !ok {
-			return prObservation{}, errors.New("pull request review payload has the wrong type")
-		}
+		review := payload.GetReview()
+		current.Action = review.Action
+		current.ReviewerID = sql.NullInt64{Int64: review.Reviewer.GetId(), Valid: true}
+		current.ReviewState = review.State
+		current.CommitSha = review.CommitSha
 		var currentReviewRow sqlcdb.CurrentReviewRow
 		currentReviewRow, err = tx.Queries.CurrentReview(ctx, sqlcdb.CurrentReviewParams{
 			AppID:             int64(appID),
@@ -145,9 +139,9 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 			PullRequestNumber: int64(pullRequestNumber),
 			Event:             string(event),
 			EntityID:          int64(entityID),
-			ReviewerID:        sql.NullInt64{Int64: review.Reviewer.ID, Valid: true},
-			ReviewState:       new(string(review.State)),
-			CommitSha:         new(review.CommitSHA),
+			ReviewerID:        current.ReviewerID,
+			ReviewState:       current.ReviewState,
+			CommitSha:         current.CommitSha,
 		})
 		previousState = stringValue(currentReviewRow.ReviewState)
 		pollThrough = currentReviewRow.PollThroughPosition
@@ -166,15 +160,15 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 		return prObservation{}, nil
 	}
 	if found && event == githubmodel.EventPullRequestReview && previousState == string(observation.ReviewDismissed) &&
-		payload.(githubPRStatePayload).State != observation.ReviewDismissed {
+		payload.GetReview().GetState() != string(observation.ReviewDismissed) {
 		return prObservation{}, nil
 	}
 	if found && sameState {
 		return prObservation{action: previousAction}, nil
 	}
 	// Only the first open poll is quiet. An explicit opening action creates a transition.
-	lifecycle, isLifecycle := payload.(githubPRLifecyclePayload)
-	baseline := !found && isLifecycle && lifecycle.State == observation.PullRequestOpen && lifecycle.Action == nil
+	lifecycle := payload.GetLifecycle()
+	baseline := !found && lifecycle != nil && lifecycle.GetState() == string(observation.PullRequestOpen) && lifecycle.Action == nil
 	var sequence int64
 	if !baseline {
 		insertPREventRow, err := tx.Queries.InsertPREvent(ctx, sqlcdb.InsertPREventParams{
@@ -183,7 +177,7 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 			RepositoryID:      int64(repositoryID),
 			PullRequestNumber: int64(pullRequestNumber),
 			Event:             string(event),
-			Payload:           encoded,
+			Payload:           encoded, PayloadProto: wire, Action: current.Action,
 		})
 		sequence = insertPREventRow
 		if err != nil {
@@ -191,17 +185,16 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 		}
 	}
 	result := prObservation{changed: !baseline}
-	upsertPRStateRow, err := tx.Queries.UpsertPRState(ctx, sqlcdb.UpsertPRStateParams{
-		AppID:             int64(appID),
-		InstallationID:    int64(installationID),
-		RepositoryID:      int64(repositoryID),
-		PullRequestNumber: int64(pullRequestNumber),
-		Event:             string(event),
-		EntityID:          int64(entityID),
-		LastSequence:      int64(sequence),
-		Payload:           encoded,
-	})
-	result.action = upsertPRStateRow
+	current.AppID = appID
+	current.InstallationID = installationID
+	current.RepositoryID = repositoryID
+	current.PullRequestNumber = pullRequestNumber
+	current.Event = string(event)
+	current.EntityID = entityID
+	current.LastSequence = sequence
+	current.Payload = encoded
+	current.PayloadProto = wire
+	result.action, err = tx.Queries.UpsertPRState(ctx, current)
 	return result, err
 }
 
@@ -213,9 +206,11 @@ func observeGitHubPRReview(ctx context.Context, tx transaction.Tx, appID, instal
 	if err != nil {
 		return prObservation{}, err
 	}
+	value := storagecodec.Review(pullRequestNumber, review)
+	value.ObservedAt = storagecodec.Timestamp(at)
 	return observeGitHubPRState(ctx, tx, appID, installationID, repositoryID, pullRequestNumber,
 		review.ID, githubmodel.EventPullRequestReview,
-		githubPRStatePayload{PullRequestNumber: pullRequestNumber, Review: review, ObservedAt: at}, position)
+		&storagepb.Observation{Value: &storagepb.Observation_Review{Review: value}}, position)
 }
 
 func observeGitHubPRLifecycle(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID int64,
@@ -226,7 +221,9 @@ func observeGitHubPRLifecycle(ctx context.Context, tx transaction.Tx, appID, ins
 	if err != nil {
 		return prObservation{}, err
 	}
-	payload := githubPRLifecyclePayload{PRLifecycle: snapshot, ObservedAt: at}
+	value := storagecodec.Lifecycle(snapshot)
+	value.ObservedAt = storagecodec.Timestamp(at)
+	payload := &storagepb.Observation{Value: &storagepb.Observation_Lifecycle{Lifecycle: value}}
 	result, err := observeGitHubPRState(ctx, tx, appID, installationID, repositoryID, snapshot.PullRequestNumber,
 		snapshot.PullRequestNumber, githubmodel.EventPullRequest, payload, position)
 	if err != nil || !result.changed {

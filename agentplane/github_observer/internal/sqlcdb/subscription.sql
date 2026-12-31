@@ -10,8 +10,8 @@ INSERT INTO github_subject (repository_id, kind, subject_key, generation) VALUES
 
 -- name: SnapshotCommit :exec
 INSERT INTO github_commit_subscription_snapshot
-        (subscription_id, app_id, installation_id, repository_id, event, sequence, payload_json)
-        SELECT sqlc.arg(subscription_id), c.app_id, c.installation_id, c.repository_id, c.event, c.last_sequence, c.payload_json
+        (subscription_id, app_id, installation_id, repository_id, event, sequence, payload_json, payload_proto)
+        SELECT sqlc.arg(subscription_id), c.app_id, c.installation_id, c.repository_id, c.event, c.last_sequence, c.payload_json, c.payload_proto
         FROM (
             SELECT c.*, row_number() OVER (
                 PARTITION BY c.installation_id, c.repository_id, c.event,
@@ -37,8 +37,8 @@ INSERT INTO github_commit_subscription_snapshot
 
 -- name: SnapshotPR :exec
 INSERT INTO github_pr_state_subscription_snapshot
-        (subscription_id, app_id, installation_id, repository_id, pull_request_number, event, sequence, payload_json)
-        SELECT sqlc.arg(subscription_id), c.app_id, c.installation_id, c.repository_id, c.pull_request_number, c.event, c.last_sequence, c.payload_json
+        (subscription_id, app_id, installation_id, repository_id, pull_request_number, event, sequence, payload_json, payload_proto)
+        SELECT sqlc.arg(subscription_id), c.app_id, c.installation_id, c.repository_id, c.pull_request_number, c.event, c.last_sequence, c.payload_json, c.payload_proto
         FROM github_pr_state_current c
 
         JOIN github_repository_access a ON a.app_id = c.app_id AND a.installation_id = c.installation_id

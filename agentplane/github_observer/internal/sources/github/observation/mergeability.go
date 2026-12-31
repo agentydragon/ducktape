@@ -27,9 +27,9 @@ const (
 
 // MergeCommit is the successful test merge and the exact revisions in its parent pair.
 type MergeCommit struct {
-	SHA     string `json:"sha"`
-	BaseSHA string `json:"baseSha"`
-	HeadSHA string `json:"headSha"`
+	SHA     string
+	BaseSHA string
+	HeadSHA string
 }
 
 // PullRequest records observed refs and GitHub's mergeability result.

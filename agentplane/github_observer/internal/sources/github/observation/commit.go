@@ -40,16 +40,16 @@ func IsCheckConclusion(value string) bool {
 
 // CheckRun is one native check-run fact, whether first found by a webhook or by subscription repair.
 type CheckRun struct {
-	RepositoryID int64          `json:"repositoryId"`
-	HeadSHA      string         `json:"headSha"`
-	ID           int64          `json:"id"`
-	AppID        int64          `json:"appId,omitempty"`
-	Name         string         `json:"name"`
-	Status       CheckRunStatus `json:"status"`
-	Conclusion   *string        `json:"conclusion,omitempty"`
-	DetailsURL   string         `json:"detailsUrl"`
-	StartedAt    *time.Time     `json:"startedAt,omitempty"`
-	CompletedAt  *time.Time     `json:"completedAt,omitempty"`
+	RepositoryID int64
+	HeadSHA      string
+	ID           int64
+	AppID        int64
+	Name         string
+	Status       CheckRunStatus
+	Conclusion   *string
+	DetailsURL   string
+	StartedAt    *time.Time
+	CompletedAt  *time.Time
 }
 
 // CommitStatusState uses GitHub's CommitStatusState vocabulary.
@@ -73,15 +73,15 @@ func (s CommitStatusState) Valid() bool {
 
 // CommitStatus is one native commit-status fact, whether first found by a webhook or by subscription repair.
 type CommitStatus struct {
-	RepositoryID int64             `json:"repositoryId"`
-	SHA          string            `json:"sha"`
-	ID           int64             `json:"id"`
-	Context      string            `json:"context"`
-	State        CommitStatusState `json:"state"`
-	TargetURL    string            `json:"targetUrl"`
+	RepositoryID int64
+	SHA          string
+	ID           int64
+	Context      string
+	State        CommitStatusState
+	TargetURL    string
 	// Description is the poster's short summary of the state; nil when GitHub has none.
-	Description *string    `json:"description,omitempty"`
-	UpdatedAt   *time.Time `json:"updatedAt,omitempty"`
+	Description *string
+	UpdatedAt   *time.Time
 }
 
 // NormalizeCheckRun validates and normalizes one native check-run fact.

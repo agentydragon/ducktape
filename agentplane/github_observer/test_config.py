@@ -10,6 +10,7 @@ from agentplane.github_observer import config_pb2
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import ENVIRONMENT_CONTROLLER_URI, GITHUB_OBSERVER_URI, SESSION_DISPATCHER_URI
+from agentplane.postgres.background import testing
 
 _CA = "/test/ca.pem"
 
@@ -26,6 +27,7 @@ def _svid(server_uri: str, client_uri: str = GITHUB_OBSERVER_URI) -> peertls_con
 
 def _settings(**overrides: object) -> config_pb2.Settings:
     settings = config_pb2.Settings(
+        background_migrations=testing.runner(),
         session_dispatcher=config_pb2.SessionDispatcher(
             target="dispatcher.test:8080", tls=_svid(SESSION_DISPATCHER_URI)
         ),

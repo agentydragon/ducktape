@@ -135,7 +135,8 @@ func restart(t *testing.T, tune func(*config)) running {
 
 	c := config{
 		settings: &observerconfig.Settings{
-			SessionDispatcher: dispatcherPeer(t, peers, dispatcherAddress),
+			BackgroundMigrations: runnerSettings(),
+			SessionDispatcher:    dispatcherPeer(t, peers, dispatcherAddress),
 		},
 		databaseURL: integrationDatabase.URL,
 	}
