@@ -1,11 +1,11 @@
 # Route the central Sampler's Anthropic Messages calls through LiteLLM
 
-**Proposal, unscheduled.** Keep the native Messages adapter in the Sampler. Use
+**Decided, 2026-12-31 12:09 UTC (Rai).** Keep the native Messages adapter in the Sampler. Use
 `Sampler → LLM ingress → LiteLLM /v1/messages → Anthropic organization API`.
-Keep the direct routes off. The routed endpoint preserves the Messages features tested
-below and produces the Langfuse Session grouping we use for other HTTP calls. Before
-offering it in staging, settle the changing beta header and decide whether losing
-provider retry hints and request IDs on HTTP errors is acceptable.
+Keep the direct routes off. Build toward a Haiku canary once a stable beta set is
+proven. Relaying Anthropic's request ID and `Retry-After` on HTTP errors is a follow-up,
+not a canary gate. The bounded paid provider check requires separate approval.
+Expansion to more models and removal of the direct staging plumbing are not approved.
 
 This is the design for [the existing unscheduled DAG node](task_dag.md#anthropic_routes_via_llm_ingress--central-samplers-anthropic-api-routes-through-llm-ingress).
 It covers the Anthropic portion of [the Langfuse coverage decision](task_dag.md#sampler_langfuse_coverage_design--trace-the-sampler-calls-litellm-does-not).
@@ -97,7 +97,7 @@ not evidence of failures in the tested release.
 
 ## Decision and gaps
 
-1. **Prefer routed Messages.** It uses the existing named deployment and route authorizations,
+1. **Use routed Messages.** It uses the existing named deployment and route authorizations,
    retains native Messages data in the fixture, and gives Session grouping and HTTP attempt
    attribution. Keep Anthropic logic, including compaction and continuation, in the Sampler.
 2. **Resolve the beta diff before activation.** Prove a supported constant beta bundle reaches
@@ -105,11 +105,8 @@ not evidence of failures in the tested release.
    If explicitly sending both tokens consistently is accepted, use that stable bundle. Otherwise
    use a narrowly scoped LiteLLM fix to avoid conditional header injection on this native lane.
    Do not silently disable effort controls, cache, compaction, or threads to claim parity.
-3. **Treat lost provider error headers as a decision.** The Sampler can still apply its bounded
-   backoff but loses Anthropic's hint and support correlation. Prefer an upstream or narrow proxy
-   patch to relay selected provider headers on failures if required. If Rai accepts the reduced
-   evidence/backoff, document it; preserve 429/529 classification and a proxy call ID separately
-   if needed. Do not parse an ID from an error message or label a proxy ID as Anthropic's.
+3. **Defer provider error-header relay.** The Sampler still applies its bounded backoff and
+   classifies 429/529, but loses Anthropic's retry hint and support correlation on HTTP errors.
 4. **Raw fallback candidate, not a default.** It preserves the bytes and provider error headers.
    To use it, first design an exact method/path, canonical-route admission and model-slug mapping;
    its prefix is a provider API surface, not a deployment alias. Prove denial for ungranted models
@@ -132,8 +129,16 @@ not evidence of failures in the tested release.
 
 Cluster policy/ESO manifests reach their first real cluster in staging. Check reconciliation,
 negative authorization and the image/config combination there; a successful render alone
-does not exercise any of those. Keep each implementation PR blocked on the operator's route
-and compatibility decision.
+does not exercise any of those.
+
+## Unscheduled follow-up: relay Anthropic error headers
+
+Have routed Messages return Anthropic's own `request-id` and `Retry-After` on upstream
+HTTP errors, with provider and LiteLLM request IDs kept distinct. Prefer an upstream
+change or a narrow proxy patch. Exit evidence: a pinned fake Anthropic 429/529 response
+survives LiteLLM and ingress with both original header values; the Sampler records the
+provider ID and applies the hint within its configured backoff cap. Do not parse the ID
+out of the error message or label the proxy call ID as Anthropic's.
 
 [native-flow]: https://github.com/BerriAI/litellm/blob/v1.114.2/litellm/llms/anthropic/messages/architecture.md
 [raw-flow]: https://github.com/BerriAI/litellm/blob/v1.114.2/litellm/proxy/pass_through_endpoints/architecture.md
