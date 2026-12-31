@@ -72,19 +72,18 @@ be a thing we prioritize if there are still gaps in it, I assume at least execut
 mcp". Follow the [staging workflow](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
 The caller runs as itself. Neither a native Session nor a new Identity is required.
 
-Gaps on devel, in order: a launch from an operator-created Volume pair; the unary Executor decision
-and process Actions, since no Executor RPC is callable over MCP yet; the manual proof; a staging grant with budget
-and lifetime limits; MCP calls running as the caller's own Identity; then automatic approval.
+Gaps on devel, in order: a launch from an operator-created Volume pair; process Actions, since no Executor
+RPC is callable over MCP yet; the manual proof; then a staging grant with budget and lifetime limits that the
+caller uses over MCP as its own Identity.
 
 ```mermaid
 flowchart TD
-    MCP_POD_LAUNCH[Launch from an operator-created Volume pair]
+    MCP_POD_LAUNCH[In flight: launch from an operator-created Volume pair]
     MCP_POD_LAUNCH --> MCP_POD_MANUAL[Verify launch, command and deletion with approval]
-    MCP_PROCESS_ACTIONS[Process Actions on an existing Environment] --> MCP_POD_MANUAL
-    UNARY_EXECUTOR_API_DESIGN[Caller-owned processes decided; details open, section 13] --> MCP_PROCESS_ACTIONS
-    MCP_POD_MANUAL --> MCP_POD_AUTO[Enable bounded automatic approval in staging]
+    MCP_PROCESS_ACTIONS[In flight: process Actions on an existing Environment] --> MCP_POD_MANUAL
+    UNARY_EXECUTOR_API_DESIGN[Process ID and executor lifetime settled; ownership deferred, section 13] --> MCP_PROCESS_ACTIONS
+    MCP_POD_MANUAL --> MCP_POD_AUTO[Grant self-service launch and execution in staging]
     MCP_POD_ADMISSION[Enforce ownership, budgets and expiry] --> MCP_POD_AUTO
-    NAMED_IDENTITY_ACTIONS[Actions run as the named Identity] -. caller's own grant .-> MCP_POD_AUTO
     COMPUTE_POOLS[Unscheduled: pool CPU and memory capacity]
     MCP_POD_AUTO --> MCP_POD_MIGRATION[Move claude-ai]
     ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
@@ -92,18 +91,30 @@ flowchart TD
     MCP_POD_MIGRATION --> MCP_SANDBOX_RETIRE[Remove legacy Actions and Pod access]
 ```
 
-- **`MCP_POD_LAUNCH` · unblocked.** Retained Volumes first (decision card, 2026-12-31 20:44 UTC:
+- **`MCP_POD_LAUNCH` · in flight; the Environments worker, reported by the dispatcher thread 2026-12-31 21:43 UTC.**
+  Retained Volumes first (decision card, 2026-12-31 20:44 UTC:
   "Retained Volumes"). An operator creates a workspace and HarnessStore Volume pair once per Identity, and a
   grant-backed create ([#29733](https://github.com/agentydragon/ducktape/pull/29733)) launches from it and
   keeps it on delete. Verify that such a Pod boots and its Executor becomes ready. Booting without a
   HarnessStore ([#28579](https://github.com/agentydragon/ducktape/pull/28579), stale draft) is off the
   milestone path.
-- **`MCP_PROCESS_ACTIONS` · blocked on the open details of [unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs)** (caller-owned processes decided).
+  1. Crossplane Volume kind ([#29762](https://github.com/agentydragon/ducktape/pull/29762), merged).
+  2. The `claude-ai` pair in staging ([#29772](https://github.com/agentydragon/ducktape/pull/29772)).
+  3. Once both Volumes are Ready, a PolicySet granting `claude-ai` create and delete, plus read, resume and
+     suspend of its own Environments. No configure and no idle suspend (operator, 2026-12-31 21:00 UTC:
+     "I would not require idle suspension").
+- **`MCP_PROCESS_ACTIONS` · in flight; the Executor worker, reported by the dispatcher thread 2026-12-31 21:43 UTC.**
+  Process ownership is deferred in [unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs);
+  handlers keep it behind one seam.
   Start on an existing authorized Environment, named by the request's `environment_uid`.
   Follow the [process Actions plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
-  Reach the process from another replica, fence calls by incarnation and
+  Reach the process from another replica, fence calls by executor lifetime and
   bound output and waits. Require the same authority for start and write. Never replay an
-  uncertain effect.
+  uncertain effect. Landing: bounded native output and waits
+  ([#29763](https://github.com/agentydragon/ducktape/pull/29763)), unary budgets in Runtime settings
+  ([#29764](https://github.com/agentydragon/ducktape/pull/29764)) and the `ProcessService` contract
+  ([#29767](https://github.com/agentydragon/ducktape/pull/29767)). Next: handlers, the process registry and
+  Environments proxy wiring.
 - **`MCP_POD_MANUAL` · capstone after launch and process Actions.** With manual approval, launch
   from MCP, distinguish stdout and stderr, verify exit 7, interact with a long command, interrupt
   it and delete the Pod. Verify capacity returns even after timeout.
@@ -120,11 +131,12 @@ flowchart TD
   Decide what happens when a suspended Environment tries to resume into a full pool.
   Disk remains governed by storage pools.
 - **`MCP_POD_AUTO` · blocked on manual proof and admission, including budgets and expiry.**
-  An MCP call reaches Environments as an Action, and #29733 notes that named reflected Actions don't
-  run as the requesting agent. So the caller's own create grant applies once its Actions run as its
-  own Identity ([`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)).
-  With operator approval for the staging grant and an `auto_approve` grant for these Actions, repeat
-  the workflow, inspect automatic approval receipts and verify peer denial.
+  The MCP Edge calls Environments directly as the Connection Identity, with no Action
+  ([service tools](../mcp_edge/README.md#service-tools)), so the caller's own create and delete grants
+  (#29733) already apply on that route. Named reflected Actions still don't run as the requesting agent
+  until [`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)
+  lands, so the canary uses the direct route. With operator approval for the staging grant, repeat the
+  workflow over MCP and verify peer denial.
 - **`MCP_POD_MIGRATION` · blocked on automatic approval, recovery and storage.** Observe
   `claude-ai` create, execute, inspect, list and dispose on the new path.
 - **`MCP_SANDBOX_RETIRE` · blocked on migration.** Remove the `sandbox` group, its executor
@@ -2544,7 +2556,7 @@ flowchart LR
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
     RUNTIME_SERVICE_ADDRESSES_DESIGN[Decision, unscheduled: address HarnessHost and Executor apart from their Environment]
     RUNTIME_INCARNATION_FENCE_DESIGN[Decision, unscheduled: keep the Runtime incarnation fence at all]
-    UNARY_EXECUTOR_API_DESIGN[Caller-owned processes decided; token, placement and visibility open]
+    UNARY_EXECUTOR_API_DESIGN[Process ID and executor lifetime settled; ownership deferred]
 ```
 
 ### `DISPATCHER_PERSISTENCE_MODEL_DESIGN` — decide on an immediate-or-fail send
@@ -3044,10 +3056,21 @@ incarnation for later calls. **Decided** (decision card, 20:50 UTC: "Caller-owne
 carries only the Environment UID and a process ID. `GetExecutor`, `ListProcesses` and `ReleaseProcess` replace
 `OpenSession`, `OpenFile` and `CloseFile`; `StartProcess` takes an idle timeout, and files are read by path.
 
-Still open: one opaque executor token or two fences, where VM placement gets the executor generation, and
-whether an Identity sees processes started by its Sessions.
+Settled in review (Plan lane, 2026-12-31): the process ID is the one opaque value a tool carries; there is
+no separate executor token. It embeds a random UUID that the native backend mints at each start, for Pod and
+VM placement alike. The Runtime checks it on every call and answers a typed "executor restarted, process lost"
+error on mismatch. Process calls carry no incarnation fence: a Runtime restart that keeps the backend must
+not orphan a live process. Ownership comes from admission, never from the ID.
 
-**Exit:** answers to the open questions.
+Deferred by the operator: who owns a process. 2026-12-31 23:19 UTC: "About process calls, I am not sure, I'd like
+to delay the decision. I think it might be easiest if we just said that processes belong to the environment and we
+don't try to even separate anything like different sessions running on the same executor." The drawback he names:
+"higher risk of different sessions interfering with each other when in the same sandbox and that would be to be
+either thought about or prompted against and tested". The alternative is ownership by the Session or Identity that
+started the process. Handlers keep ownership behind one seam so either rule is a small change.
+
+**Exit:** an ownership rule; if processes belong to the Environment, a plan for keeping Sessions in one
+Environment from interfering, by prompting or tests.
 
 ### `RUNTIME_SERVICE_ADDRESSES_DESIGN` — address HarnessHost and Executor apart from their Environment
 
@@ -3584,7 +3607,8 @@ must be reporting healthy from a image cut from at least this image and this mig
 complete" would be nice, the existing issue should cover that as a thing". Rollout steps are sequenced
 by hand today: reader before writer, image before config, removals after callers' images are pinned.
 [#4339](https://github.com/agentydragon/ducktape/issues/4339) proposes declared prerequisites that block
-a merge until met; [#9599](https://github.com/agentydragon/ducktape/issues/9599) covers gating on migration
+a merge until met ([design comment](https://github.com/agentydragon/ducktape/issues/4339#issuecomment-8264742646):
+incident timeline, two shapes, Prow and Tide as precedent); [#9599](https://github.com/agentydragon/ducktape/issues/9599) covers gating on migration
 and replacement-rollout health. The operator prefers not to tie the mechanism to GitHub.
 
 A pinned image is not enough. The GitHub Observer's JSON column drop
