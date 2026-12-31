@@ -58,11 +58,8 @@ func dispatchFrom(r sqlcdb.DispatchRecord) (*Dispatch, error) {
 			return nil, err
 		}
 	}
+	d.DeliveryBlocker = deliveryBlocker(r.DeliveryBlockerKind)
 	var err error
-	d.DeliveryBlocker, err = unmarshalDeliveryBlocker(r.DeliveryBlocker)
-	if err != nil {
-		return nil, err
-	}
 	d.WakeAssessment, err = unmarshalWakeAssessment(r.WakeAssessment)
 	if err != nil {
 		return nil, err

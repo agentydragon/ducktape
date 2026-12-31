@@ -18,7 +18,7 @@ ORDER BY position;
 UPDATE dispatch_record AS d
 SET delivery_attempted = d.delivery_attempted OR (o.closed_at IS NULL),
     state_value = CASE WHEN o.closed_at IS NOT NULL THEN sqlc.arg(queued_state)::integer ELSE d.state_value END,
-    delivery_blocker = CASE WHEN o.closed_at IS NOT NULL THEN sqlc.arg(closed_blocker)::bytea ELSE d.delivery_blocker END,
+    delivery_blocker_kind = CASE WHEN o.closed_at IS NOT NULL THEN sqlc.arg(closed_kind)::integer ELSE d.delivery_blocker_kind END,
     updated_at = CASE WHEN o.closed_at IS NOT NULL THEN now() ELSE d.updated_at END
 FROM session_record AS o
 WHERE d.command_id = sqlc.arg(command_id) AND d.session_id = sqlc.arg(session_id) AND o.session_id = d.session_id
@@ -30,8 +30,8 @@ UPDATE dispatch_record AS d
 SET state_value = CASE WHEN sqlc.arg(to_state)::integer = sqlc.arg(failed_state)::integer AND d.state_value = sqlc.arg(queued_state)::integer
         AND d.delivery_attempted THEN sqlc.arg(unknown_state)::integer ELSE sqlc.arg(to_state)::integer END,
     reason = sqlc.narg(reason), admission = sqlc.narg(admission), updated_at = now(),
-    delivery_blocker = CASE WHEN sqlc.arg(to_state)::integer = sqlc.arg(queued_state)::integer AND o.closed_at IS NOT NULL
-        THEN sqlc.arg(closed_blocker)::bytea ELSE d.delivery_blocker END
+    delivery_blocker_kind = CASE WHEN sqlc.arg(to_state)::integer = sqlc.arg(queued_state)::integer AND o.closed_at IS NOT NULL
+        THEN sqlc.arg(closed_kind)::integer ELSE d.delivery_blocker_kind END
 FROM session_record AS o
 WHERE d.command_id = sqlc.arg(command_id) AND d.session_id = sqlc.arg(session_id) AND o.session_id = d.session_id
     AND d.state_value = ANY(sqlc.arg(from_states)::integer[])
@@ -56,7 +56,7 @@ WHERE session_id = sqlc.arg(target_id) AND session_id = sqlc.arg(session_id) AND
 -- name: RequeueDeliveringDispatches :execrows
 UPDATE dispatch_record AS d
 SET state_value = sqlc.arg(queued_state), reason = 'dispatcher_restarted', updated_at = now(),
-    delivery_blocker = CASE WHEN o.closed_at IS NOT NULL THEN sqlc.arg(closed_blocker)::bytea ELSE d.delivery_blocker END
+    delivery_blocker_kind = CASE WHEN o.closed_at IS NOT NULL THEN sqlc.arg(closed_kind)::integer ELSE d.delivery_blocker_kind END
 FROM session_record AS o WHERE d.session_id = sqlc.arg(session_id) AND o.session_id = d.session_id AND d.state_value = sqlc.arg(delivering_state);
 
 -- name: RequeueInProgressSession :execrows
@@ -78,15 +78,15 @@ WHERE session_id = sqlc.arg(target_id) AND session_id = sqlc.arg(session_id) AND
 -- retain the closed blocker for held commands.
 -- name: SetDispatchDeliveryAssessment :execrows
 WITH desired AS (
-    SELECT CASE WHEN session_record.closed_at IS NOT NULL THEN sqlc.arg(closed_blocker)::bytea ELSE sqlc.narg(blocker)::bytea END AS blocker
+    SELECT CASE WHEN session_record.closed_at IS NOT NULL THEN sqlc.arg(closed_kind)::integer ELSE sqlc.narg(blocker_kind)::integer END AS blocker_kind
     FROM session_record WHERE session_record.session_id = sqlc.arg(session_id)
 )
-UPDATE dispatch_record SET delivery_blocker = desired.blocker, wake_assessment = sqlc.arg(wake_assessment), updated_at = now()
+UPDATE dispatch_record SET delivery_blocker_kind = desired.blocker_kind, wake_assessment = sqlc.arg(wake_assessment), updated_at = now()
 FROM desired WHERE dispatch_record.command_id = sqlc.arg(command_id) AND dispatch_record.session_id = sqlc.arg(session_id)
     AND dispatch_record.state_value = sqlc.arg(queued_state)
-    AND (dispatch_record.delivery_blocker IS DISTINCT FROM desired.blocker OR dispatch_record.wake_assessment IS DISTINCT FROM sqlc.arg(wake_assessment));
+    AND (dispatch_record.delivery_blocker_kind IS DISTINCT FROM desired.blocker_kind OR dispatch_record.wake_assessment IS DISTINCT FROM sqlc.arg(wake_assessment));
 
 -- name: SetSessionDeliveryAssessment :execrows
-UPDATE session_record SET delivery_blocker = sqlc.narg(blocker)::bytea, wake_assessment = sqlc.arg(wake_assessment), updated_at = now()
+UPDATE session_record SET delivery_blocker_kind = sqlc.narg(blocker_kind)::integer, wake_assessment = sqlc.arg(wake_assessment), updated_at = now()
 WHERE session_id = sqlc.arg(target_id) AND session_id = sqlc.arg(session_id) AND state_value = sqlc.arg(waiting_state)
-    AND (delivery_blocker IS DISTINCT FROM sqlc.narg(blocker)::bytea OR wake_assessment IS DISTINCT FROM sqlc.arg(wake_assessment));
+    AND (delivery_blocker_kind IS DISTINCT FROM sqlc.narg(blocker_kind)::integer OR wake_assessment IS DISTINCT FROM sqlc.arg(wake_assessment));

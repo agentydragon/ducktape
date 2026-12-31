@@ -156,15 +156,18 @@ func wireOptional(message proto.Message) ([]byte, error) {
 	return Wire(message)
 }
 
-func unmarshalDeliveryBlocker(data []byte) (*environmentpb.DeliveryBlocker, error) {
-	if len(data) == 0 {
-		return nil, nil
+// deliveryBlocker reads a stored blocker kind; NULL is no blocker.
+func deliveryBlocker(kind sql.NullInt32) *environmentpb.DeliveryBlocker {
+	if !kind.Valid {
+		return nil
 	}
-	result := &environmentpb.DeliveryBlocker{}
-	if err := proto.Unmarshal(data, result); err != nil {
-		return nil, fmt.Errorf("decode delivery blocker: %w", err)
-	}
-	return result, nil
+	return &environmentpb.DeliveryBlocker{Kind: environmentpb.DeliveryBlockerKind(kind.Int32)}
+}
+
+// deliveryBlockerKind stores a blocker as its kind. A blocker of unset kind blocks nothing and stores NULL.
+func deliveryBlockerKind(blocker *environmentpb.DeliveryBlocker) sql.NullInt32 {
+	kind := blocker.GetKind()
+	return sql.NullInt32{Int32: int32(kind), Valid: kind != environmentpb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_UNSPECIFIED}
 }
 
 func unmarshalWakeAssessment(data []byte) (*environmentpb.WakeAssessment, error) {

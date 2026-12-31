@@ -14,7 +14,7 @@ ORDER BY position DESC LIMIT sqlc.arg(row_limit);
 -- name: BatchGetDispatches :many
 SELECT d.version, d.command_id, d.session_id,
     COALESCE(d.receipt_uid, d.environment_uid)::text AS environment_uid, d.operation_value, d.state_value, d.reason,
-    d.admission, d.delivery_blocker, d.wake_assessment, d.created_at, d.updated_at, d.command
+    d.admission, d.delivery_blocker_kind, d.wake_assessment, d.created_at, d.updated_at, d.command
 FROM dispatch_record d
 WHERE d.session_id = sqlc.arg(session_id) AND d.environment_uid = sqlc.arg(environment_uid)::uuid
     AND d.command_id = ANY(sqlc.arg(command_ids)::varchar[]);

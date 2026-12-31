@@ -223,10 +223,6 @@ func (s *Store) FailExpiredWake(
 	if assessment == nil {
 		return nil, nil, 0, errors.New("wake assessment is required")
 	}
-	blockerBytes, err := wireOptional(blocker)
-	if err != nil {
-		return nil, nil, 0, err
-	}
 	assessmentBytes, err := Wire(assessment)
 	if err != nil {
 		return nil, nil, 0, err
@@ -263,7 +259,7 @@ func (s *Store) FailExpiredWake(
 		if isSession {
 			var row sqlcdb.FailExpiredSessionWakeRow
 			row, err = q.FailExpiredSessionWake(ctx, sqlcdb.FailExpiredSessionWakeParams{
-				FailedState: int32(SessionFailedState), Reason: reason, Now: now, Blocker: blockerBytes,
+				FailedState: int32(SessionFailedState), Reason: reason, Now: now, BlockerKind: deliveryBlockerKind(blocker),
 				WakeAssessment: assessmentBytes, TargetID: id, SessionID: owner.SessionID, WaitingState: int32(SessionWaitingState),
 			})
 			if err == nil {
@@ -273,7 +269,7 @@ func (s *Store) FailExpiredWake(
 			var row sqlcdb.DispatchRecord
 			row, err = q.FailExpiredDispatchWake(ctx, sqlcdb.FailExpiredDispatchWakeParams{
 				UnknownState: int32(UnknownState), FailedState: int32(FailedState), Reason: reason, Now: now,
-				Blocker: blockerBytes, WakeAssessment: assessmentBytes, CommandID: id, SessionID: owner.SessionID,
+				BlockerKind: deliveryBlockerKind(blocker), WakeAssessment: assessmentBytes, CommandID: id, SessionID: owner.SessionID,
 				QueuedState: int32(QueueState),
 			})
 			if err == nil {

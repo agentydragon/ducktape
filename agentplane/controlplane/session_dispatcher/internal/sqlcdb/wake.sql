@@ -77,14 +77,14 @@ FOR UPDATE OF session_record;
 
 -- name: FailExpiredDispatchWake :one
 UPDATE dispatch_record AS d SET state_value = CASE WHEN d.delivery_attempted THEN sqlc.arg(unknown_state)::integer ELSE sqlc.arg(failed_state)::integer END,
-    reason = sqlc.arg(reason)::text, updated_at = sqlc.arg(now), delivery_blocker = COALESCE(sqlc.narg(blocker)::bytea, d.delivery_blocker),
+    reason = sqlc.arg(reason)::text, updated_at = sqlc.arg(now), delivery_blocker_kind = COALESCE(sqlc.narg(blocker_kind)::integer, d.delivery_blocker_kind),
     wake_assessment = sqlc.arg(wake_assessment)
 WHERE d.command_id = sqlc.arg(command_id) AND d.session_id = sqlc.arg(session_id) AND d.state_value = sqlc.arg(queued_state)
 RETURNING d.*;
 
 -- name: FailExpiredSessionWake :one
 UPDATE session_record SET state_value = sqlc.arg(failed_state), reason = sqlc.arg(reason)::text, updated_at = sqlc.arg(now),
-    delivery_blocker = COALESCE(sqlc.narg(blocker)::bytea, session_record.delivery_blocker), wake_assessment = sqlc.arg(wake_assessment)
+    delivery_blocker_kind = COALESCE(sqlc.narg(blocker_kind)::integer, session_record.delivery_blocker_kind), wake_assessment = sqlc.arg(wake_assessment)
 WHERE session_record.session_id = sqlc.arg(target_id) AND session_record.session_id = sqlc.arg(session_id) AND session_record.state_value = sqlc.arg(waiting_state)
 RETURNING sqlc.embed(session_record),
     COALESCE((session_record.environment_uid, session_record.activity_epoch) IN (SELECT w.environment_uid, w.stream_epoch FROM session_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())

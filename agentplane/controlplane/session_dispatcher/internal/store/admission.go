@@ -11,11 +11,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// sessionClosedBlocker is the delivery blocker of a command held by a closed Session. Its exact bytes
-// identify it, so a reopen clears these and no other blocker.
-func sessionClosedBlocker() ([]byte, error) {
-	return Wire(&environmentpb.DeliveryBlocker{Kind: environmentpb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_SESSION_CLOSED})
-}
+// sessionClosedKind is the delivery blocker kind of a command held by a closed Session. A reopen clears
+// this kind and no other.
+const sessionClosedKind = int32(environmentpb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_SESSION_CLOSED)
 
 // CloseSession closes the Session's admission. New commands, mailbox appends and acknowledgements are
 // then refused with ErrSessionClosed; queued commands stay queued, marked with the SESSION_CLOSED
@@ -103,14 +101,10 @@ func (change admissionChange) updateQueue(ctx context.Context, q *sqlcdb.Queries
 	if change == unarchiveSession {
 		return nil
 	}
-	blocker, err := sessionClosedBlocker()
-	if err != nil {
-		return err
-	}
 	if change == reopenSession {
-		return q.ReleaseClosedQueue(ctx, sessionID, int32(QueueState), blocker)
+		return q.ReleaseClosedQueue(ctx, sessionID, int32(QueueState), sessionClosedKind)
 	}
-	return q.HoldQueue(ctx, blocker, sessionID, int32(QueueState))
+	return q.HoldQueue(ctx, sessionClosedKind, sessionID, int32(QueueState))
 }
 
 // setAdmission runs change under the Session lock, so it is ordered with every command enqueue, and wakes

@@ -87,10 +87,7 @@ func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 	if o.Attribution == nil {
 		return nil, errors.New("Session records no creator")
 	}
-	o.DeliveryBlocker, err = unmarshalDeliveryBlocker(r.DeliveryBlocker)
-	if err != nil {
-		return nil, err
-	}
+	o.DeliveryBlocker = deliveryBlocker(r.DeliveryBlockerKind)
 	o.WakeAssessment, err = unmarshalWakeAssessment(r.WakeAssessment)
 	if err != nil {
 		return nil, err
