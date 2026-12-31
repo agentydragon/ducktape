@@ -18,39 +18,32 @@ It replaces the `sandbox/*` Actions ([Action boxes](../action_service/sandbox/RE
 `claude-ai` caller uses to run commands on the cluster. **Keep those working for `claude-ai` until it
 has moved.**
 
-These arrive in order: launch with scratch storage and run commands with manual approval, then
+These arrive in order: launch from retained Volumes and run commands with manual approval, then
 automatic approval within limits for the caller's own Environments. Every PR must do something usable
 once deployed (operator, 2026-12-28).
 
 ```text
 CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {
-  workspace: {scratch: {sizeLimit: 20Gi}},
+  harnessStoreUid: H, workspace: {volumeUid: W},
   kubernetesPod: {resources: {
     requests: {cpu: "1", memory: 4Gi, ephemeralStorage: 24Gi},
     limits: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi}}}}} → {uid: E}
 ```
 
-Field names are illustrative. This adds scratch storage to today's Pod spec.
+Field names are illustrative. H and W are free Volumes of A that an operator created once.
 Image choice and placement come later as new fields.
 
-1. **Choose workspace storage for agents.** Undecided. Proposal: scratch first, then retained Volumes,
-   which operators can already attach. The spec's workspace is a choice between them. Omitting it is
-   an error.
-   - **Scratch:** a disk-backed `emptyDir`. It belongs to one Pod, so attaching it needs no Volume
-     permission. Suspending loses the files: consider allowing only deletion, with idle suspend
-     and wake refused. Require ephemeral storage requests and limits. Test node accounting for
-     logs, writable layers and scratch. Eviction can lag writes.
-   - **Retained Volume:** record the creator's Identity UID and let a caller attach and delete
-     Volumes it created ([Volume grants](#agent-volume-grants)). This also keeps a checkout
-     between Pods. It needs cleanup and a storage cap.
-2. **Start without a HarnessStore.** Draft [#28579](https://github.com/agentydragon/ducktape/pull/28579)
-   removes the native Session store but still requires a workspace Volume. Verify startup without
-   either.
-3. **Authorize the caller.** `CreateEnvironment` [accepts only services](../controlplane/environments/internal/service/management.go)
-   today. Accept the delegated caller, require its UID to match the acting Identity and check the
-   spec against its grant. An Action argument schema cannot check that UID relationship. Cap
-   Environments and their lifetime per Identity, because nobody reviews these launches. Scope
-   readiness, execution and deletion to the authorized target.
+1. **Retained Volumes first** (operator decision card, 2026-12-31 20:44 UTC: "Retained Volumes"). An operator
+   creates a workspace and HarnessStore Volume pair once per Identity. A [grant-backed create](../controlplane/environments/internal/service/management_grants.go)
+   launches from the pair and keeps it on delete, and files survive suspend. Each pair serves one Environment
+   at a time. Agents allocating their own Volumes needs [Volume grants](#agent-volume-grants) and comes later.
+   Scratch is off the milestone path.
+2. **Boot from the pair.** Verify that a grant-backed Pod boots and its Executor becomes ready. Booting
+   without a HarnessStore (draft [#28579](https://github.com/agentydragon/ducktape/pull/28579)) is off this path.
+3. **Authorize the caller.** Create and delete check the caller's own grant
+   ([#29733](https://github.com/agentydragon/ducktape/pull/29733)): its UID must match the acting Identity,
+   and the launch accepts only the granted fields. Left: cap Environments and their lifetime per Identity,
+   because nobody reviews these launches, and grant them on staging. Both await operator decisions.
 4. **Add process Actions and prove them in staging.** Wrap the [executor's process RPCs](../env/api/executor.proto),
    or something close to them (operator, 2026-12-28), rather than one run-a-command call. Proposed: a
    small unary service on Environments, which already forwards Executor calls and checks the

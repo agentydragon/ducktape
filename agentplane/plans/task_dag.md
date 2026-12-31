@@ -72,13 +72,13 @@ be a thing we prioritize if there are still gaps in it, I assume at least execut
 mcp". Follow the [staging workflow](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
 The caller runs as itself. Neither a native Session nor a new Identity is required.
 
-Gaps on devel, in order: the workspace decision and a launch without a HarnessStore; the unary Executor decision
+Gaps on devel, in order: a launch from an operator-created Volume pair; the unary Executor decision
 and process Actions, since no Executor RPC is callable over MCP yet; the manual proof; a staging grant with budget
 and lifetime limits; MCP calls running as the caller's own Identity; then automatic approval.
 
 ```mermaid
 flowchart TD
-    MCP_POD_WORKSPACE[Decision: scratch or retained workspace first] --> MCP_POD_LAUNCH[Start a workspace-only Pod]
+    MCP_POD_LAUNCH[Launch from an operator-created Volume pair]
     MCP_POD_LAUNCH --> MCP_POD_MANUAL[Verify launch, command and deletion with approval]
     MCP_PROCESS_ACTIONS[Process Actions on an existing Environment] --> MCP_POD_MANUAL
     UNARY_EXECUTOR_API_DESIGN[Decision: unary Executor RPCs, section 13] --> MCP_PROCESS_ACTIONS
@@ -92,16 +92,12 @@ flowchart TD
     MCP_POD_MIGRATION --> MCP_SANDBOX_RETIRE[Remove legacy Actions and Pod access]
 ```
 
-- **`MCP_POD_WORKSPACE` · operator decision.** Start with disposable scratch or retain a checkout
-  across Pods? A grant-backed create ([#29733](https://github.com/agentydragon/ducktape/pull/29733))
-  already launches from two existing free Volumes of the caller's Identity and keeps them on delete,
-  but cannot allocate Volumes. **Recommendation:** retained Volumes first, which an operator creates
-  once per Identity; scratch later. Scratch needs a new spec field and loses files on suspend, so it
-  would have to refuse idle suspend and wake.
-- **`MCP_POD_LAUNCH` · blocked on workspace choice.** Boot without a HarnessStore: a grant-backed
-  launch still takes one, and stale draft [#28579](https://github.com/agentydragon/ducktape/pull/28579)
-  drops it but still needs a workspace Volume. For scratch, boot without either and check node
-  accounting for scratch, logs and writable layers.
+- **`MCP_POD_LAUNCH` · unblocked.** Retained Volumes first (decision card, 2026-12-31 20:44 UTC:
+  "Retained Volumes"). An operator creates a workspace and HarnessStore Volume pair once per Identity, and a
+  grant-backed create ([#29733](https://github.com/agentydragon/ducktape/pull/29733)) launches from it and
+  keeps it on delete. Verify that such a Pod boots and its Executor becomes ready. Booting without a
+  HarnessStore ([#28579](https://github.com/agentydragon/ducktape/pull/28579), stale draft) is off the
+  milestone path.
 - **`MCP_PROCESS_ACTIONS` · blocked on [unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs).**
   Start on an existing authorized Environment, named by the request's `environment_uid`.
   Follow the [process Actions plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
