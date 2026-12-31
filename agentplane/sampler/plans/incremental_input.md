@@ -6,7 +6,7 @@
 
 ### Routes
 
-- Run the [stored HTTP case](../test_live_provider.py) on a direct API route
+- Run the [stored HTTP case](../internal/acceptance/live_responses_test.go) on a direct API route
   (`OPENAI_API_MODEL`). Check one call per sampling request, previous response IDs
   and recall after a tool round trip. Confirm acceptable retention before adding stored routes.
 - On subscription WebSockets, verify CLIProxyAPI forwards `client_metadata` and the
@@ -27,7 +27,7 @@ owns delegation and attribution. Record a use with a fake-upstream test or a rea
 
 ## Anthropic message threads
 
-Run [`test_live_anthropic_thread_sends_only_new_messages`](../test_live_anthropic_provider.py).
+Run [`TestLiveAnthropicThreadSendsOnlyNewMessages`](../internal/acceptance/live_anthropic_test.go).
 Check that a continue accepts `diagnostics` and a leading per-message effort system control.
 Inspect retained requests for the first new message and any full resend. The
 [Messages replay probe](../x/context_compatibility/README.md#claude-messages) omits `thread`.

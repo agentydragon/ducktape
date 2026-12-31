@@ -14,8 +14,9 @@ upstream request retains this field; preserving the beta header alone is insuffi
 ## Automated evidence
 
 The [real Haiku run](https://app.buildbuddy.io/invocation/c21dd227-b37f-4f58-88e3-a7d660d91d93)
-passed all three cases of
-[`test_live_anthropic_provider.py`](../test_live_anthropic_provider.py) against
+passed all three cases of the Python predecessor of
+[`live_anthropic_test.go`](../internal/acceptance/live_anthropic_test.go)
+([as run](https://github.com/agentydragon/ducktape/blob/2599fbe93820e57d9c6a523bd7df09a8c7096b64/agentplane/sampler/test_live_anthropic_provider.py)) against
 `claude-haiku-5-5` through the sampler service on BuildBuddy:
 
 - Strict JSON `exec` and nested shell execution; signed thinking retained across manual
@@ -24,7 +25,7 @@ passed all three cases of
   linked to the previous provider message.
 - Automatic compaction followed by resumed sampling and recall.
 
-The tests inspect provider usage and native request/response records persisted in PostgreSQL.
+The tests inspect provider usage and the native requests and responses the sampler retained.
 They do not infer cache hits from latency or merely from sending `cache_control`.
 
 **Cache coverage:** that historical run added a stable instruction prefix of `"copper "`

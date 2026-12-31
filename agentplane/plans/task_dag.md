@@ -1370,10 +1370,10 @@ Langfuse names its step and attempt, or upstream declined and the reason is reco
 
 ### `SAMPLER_CHAINING_LIVE_CHECKS` — live sanity checks of continued API calls
 
-**Operator run pending (requested 2026-12-19).** Run the manual targets in `//agentplane/sampler`:
+**Operator run pending (requested 2026-12-19).** Run the manual targets in `//agentplane/sampler/internal/acceptance`:
 
-- `:test_live_provider.live` — [stored HTTP case](../sampler/plans/incremental_input.md#routes).
-- `:test_live_anthropic_provider.live` — [message thread with effort change](../sampler/plans/incremental_input.md#anthropic-message-threads).
+- `:live_responses_test` — [stored HTTP case](../sampler/plans/incremental_input.md#routes).
+- `:live_anthropic_test` — [message thread with effort change](../sampler/plans/incremental_input.md#anthropic-message-threads).
 
 **Exit.** Both pass against the real APIs. Each sampling request after the first continues
 its predecessor in one provider call and the second turn recalls the tool output.

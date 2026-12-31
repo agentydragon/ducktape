@@ -1,6 +1,5 @@
 load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
-load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 
 package(default_visibility = ["//agentplane/sampler:__subpackages__"])
 
@@ -22,9 +21,4 @@ go_proto_library(
         "//agentplane/sampler/internal/conversationstate",
         "//agentplane/sampler/internal/executorintent",
     ],
-)
-
-py_proto_library_with_mypy_stubs(
-    name = "intent_record_pb2",
-    deps = [":intent_record_proto"],
 )

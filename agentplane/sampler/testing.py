@@ -4,7 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -22,15 +22,13 @@ from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, SESSIONS_URI
 from agentplane.postgres.background import runner_pb2
-from agentplane.proto import backoff_pb2, event_pb2, identity_pb2, session_pb2
+from agentplane.proto import backoff_pb2, identity_pb2, session_pb2
 from agentplane.proto.database_pool_pb2 import DatabasePool
 from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2_grpc
-from agentplane.sampler.testing_store import Store
 from agentplane.testing.go_process import GoProcess, GrpcHealth, WhileStopped, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
-from testing.sqlalchemy_engines import postgres_async_engine
 from util.net import listen_tcp
 
 # The Session `create_request` creates.
@@ -47,7 +45,6 @@ class Request:
 class SamplerTestClient:
     harness_host: harness_host_pb2_grpc.HarnessHostStub
     admin: sampler_admin_pb2_grpc.SamplerAdminServiceAsyncStub
-    store: Store
     target: str
     client_tls: peertls_config_pb2.ClientTLS
     process: GoProcess
@@ -254,7 +251,7 @@ async def go_sampler(
         config_path = directory / "sampler-config.json"
         config_path.write_text(json.dumps(values))
         generations = count()
-        async with postgres_async_engine(database_url) as engine, AsyncExitStack() as processes:
+        async with AsyncExitStack() as processes:
 
             async def start() -> GoProcess:
                 generation = next(generations)
@@ -287,7 +284,6 @@ async def go_sampler(
                 yield SamplerTestClient(
                     harness_host=harness_host_pb2_grpc.HarnessHostStub(channel),
                     admin=sampler_admin_pb2_grpc.SamplerAdminServiceStub(channel),
-                    store=Store(engine),
                     target=target,
                     client_tls=peertls_config_pb2.ClientTLS(
                         ca_file=str(ca_file),
@@ -305,21 +301,6 @@ async def go_sampler(
 async def service(config: config_pb2.Settings, database_url: str) -> AsyncIterator[SamplerTestClient]:
     async with go_sampler(config, Path(config.logs) / ("go-sampler-" + uuid4().hex), database_url) as stub:
         yield stub
-
-
-async def _journal_events(stub: SamplerTestClient, session_id: str) -> AsyncIterator[event_pb2.Event]:
-    """Follow the local journal from its start, polling for entries a live turn has yet to commit."""
-    cursor = 0
-    while True:
-        entries = await stub.store.events(session_id, cursor)
-        if not entries:
-            await asyncio.sleep(0.05)
-            continue
-        for entry in entries:
-            if entry.cursor != cursor + 1:
-                raise AssertionError(f"local journal cursor gap: expected {cursor + 1}, got {entry.cursor}")
-            cursor = entry.cursor
-            yield entry.event
 
 
 async def host_session(stub: SamplerTestClient, session_id: str) -> harness_host_pb2.Session:
@@ -345,54 +326,12 @@ async def host_idle(stub: SamplerTestClient, session_id: str, *, timeout_s: floa
     raise AssertionError("the sampler's Session watch ended")
 
 
-@dataclass
-class Turn:
-    completed: event_pb2.TurnCompleted
-    assistant_text: list[str] = field(default_factory=list)
-
-
-async def follow_turn(stub: SamplerTestClient, session_id: str, turn_id: str, *, timeout_s: float) -> Turn:
-    """The turn's completion and the assistant text it produced, ignoring every other turn's items."""
-    texts: dict[str, str] = {}
-    assistant_items: set[str] = set()
-    active = False
-    async with asyncio.timeout(timeout_s):
-        async for event in _journal_events(stub, session_id):
-            if event.HasField("turn_started"):
-                active = event.turn_started.turn_id == turn_id
-            if not active:
-                continue
-            if event.HasField("item_started") and event.item_started.kind == event_pb2.ITEM_KIND_ASSISTANT_TEXT:
-                assistant_items.add(event.item_started.item_id)
-            elif event.HasField("item_completed") and event.item_completed.HasField("text"):
-                texts[event.item_completed.item_id] = event.item_completed.text
-            elif event.HasField("turn_completed") and event.turn_completed.turn_id == turn_id:
-                return Turn(
-                    completed=event.turn_completed,
-                    assistant_text=[text for item, text in texts.items() if item in assistant_items],
-                )
-    raise AssertionError(f"event stream ended before {turn_id=} completed")
-
-
-async def change_reasoning_effort(
-    stub: SamplerTestClient, session_id: str, *, command_id: str, effort: str
-) -> harness_host_pb2.ChangeReasoningEffortResponse:
-    request = harness_host_pb2.ChangeReasoningEffortRequest(session_id=session_id, command_id=command_id, effort=effort)
-    return await stub.harness_host.ChangeReasoningEffort(request, timeout=10)
-
-
 async def submit_input(
     stub: SamplerTestClient, session_id: str, command_id: str, text: str, *, timeout_s: float | None = 10
 ) -> harness_host_pb2.SubmitInputResponse:
     """Admit one input and return its receipt without following the resulting turn."""
     request = harness_host_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text=text)
     return await stub.harness_host.SubmitInput(request, timeout=timeout_s)
-
-
-async def submit(stub: SamplerTestClient, session_id: str, command_id: str, text: str, *, timeout_s: float) -> Turn:
-    """Submit one input and follow the turn it starts, which takes the command's ID."""
-    await submit_input(stub, session_id, command_id, text)
-    return await follow_turn(stub, session_id, command_id, timeout_s=timeout_s)
 
 
 # gazelle:include_dep @pypi//protobuf
