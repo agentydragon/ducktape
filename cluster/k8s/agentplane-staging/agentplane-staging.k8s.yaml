@@ -11145,13 +11145,6 @@ data:
         description: GitHub's operator-linked MCP tools; every Action remains subject to operator approval.
         executor:
           description: GitHub MCP executed with the linked operator GitHub account.
-          config:
-            auth: oauth
-            headers:
-              X-MCP-Toolsets: default,actions
-            server_id: github
-            transport: streamable-http
-            url: https://api.githubcopilot.com/mcp/
           presentation_binding_id: staging-github
           presentation_contracts:
             actions_get: github.actions_get
@@ -11205,17 +11198,18 @@ data:
             update_pull_request: github.update_pull_request
             update_pull_request_branch: github.update_pull_request_branch
           executor_kind: EXECUTOR_KIND_MCP
+          mcp_config:
+            streamable_http:
+              url: https://api.githubcopilot.com/mcp/
+              headers:
+                X-MCP-Toolsets: default,actions
+              oauth_server_id: github
         available: true
       gmail:
         title: Gmail
         description: Gmail read/write tools; every Action remains subject to operator approval.
         executor:
           description: Gmail MCP backend (google-mcp), on a write-scoped Google credential.
-          config:
-            auth: static_bearer
-            bearer_file: /run/secrets/google-mcp/bearer-token
-            transport: streamable-http
-            url: http://google-mcp.google-mcp.svc.cluster.local:8080/gmail/mcp
           presentation_binding_id: staging-gmail
           presentation_contracts:
             drafts_create: gmail.drafts_create
@@ -11237,17 +11231,16 @@ data:
             threads_list: gmail.threads_list
             threads_modify_labels: gmail.threads_modify_labels
           executor_kind: EXECUTOR_KIND_MCP
+          mcp_config:
+            streamable_http:
+              url: http://google-mcp.google-mcp.svc.cluster.local:8080/gmail/mcp
+              static_bearer_file: /run/secrets/google-mcp/bearer-token
         available: true
       google_calendar:
         title: Google Calendar
         description: Google Calendar read/write tools; every Action remains subject to operator approval.
         executor:
           description: Google Calendar MCP backend (google-mcp), on a write-scoped Google credential.
-          config:
-            auth: static_bearer
-            bearer_file: /run/secrets/google-mcp/bearer-token
-            transport: streamable-http
-            url: http://google-mcp.google-mcp.svc.cluster.local:8080/calendar/mcp
           presentation_binding_id: staging-google-calendar
           presentation_contracts:
             create_event: google_calendar.create_event
@@ -11257,17 +11250,16 @@ data:
             list_events: google_calendar.list_events
             update_event: google_calendar.update_event
           executor_kind: EXECUTOR_KIND_MCP
+          mcp_config:
+            streamable_http:
+              url: http://google-mcp.google-mcp.svc.cluster.local:8080/calendar/mcp
+              static_bearer_file: /run/secrets/google-mcp/bearer-token
         available: true
       grocy_sf:
         title: Grocy SF MCP
         description: Grocy SF household MCP tools; every Action remains subject to operator approval.
         executor:
           description: Grocy SF MCP executed with the linked operator Grocy account.
-          config:
-            auth: oauth
-            server_id: grocy_sf
-            transport: streamable-http
-            url: https://grocy-mcp-sf.allegedly.works/mcp
           presentation_binding_id: staging-grocy-sf
           presentation_contracts:
             entities_create: grocy.entities_create
@@ -11313,6 +11305,10 @@ data:
             stock_transfer: grocy.stock_transfer
             transaction_undo: grocy.transaction_undo
           executor_kind: EXECUTOR_KIND_MCP
+          mcp_config:
+            streamable_http:
+              url: https://grocy-mcp-sf.allegedly.works/mcp
+              oauth_server_id: grocy_sf
         available: true
       history:
         title: History
@@ -11339,27 +11335,25 @@ data:
         description: Home Assistant tools; every Action remains subject to operator approval.
         executor:
           description: Home Assistant MCP backend (ha-mcp).
-          config:
-            auth: static_bearer
-            bearer_file: /run/secrets/ha-mcp/bearer-token
-            transport: streamable-http
-            url: http://ha-mcp.ha-mcp.svc:8765/mcp
           executor_kind: EXECUTOR_KIND_MCP
+          mcp_config:
+            streamable_http:
+              url: http://ha-mcp.ha-mcp.svc:8765/mcp
+              static_bearer_file: /run/secrets/ha-mcp/bearer-token
         available: true
       kubernetes_admin:
         title: Kubernetes admin
         description: The Kubernetes API with the linked operator's own permissions. Use it only for what your own Kubernetes identity cannot do; each call waits for the operator's approval.
         executor:
           description: kubectl-passthrough-mcp, run as the linked operator's Kubernetes identity.
-          config:
-            auth: oauth
-            server_id: kubernetes_admin
-            transport: streamable-http
-            url: http://kubectl-passthrough-mcp.kubectl-passthrough-mcp.svc:8080/mcp
           presentation_binding_id: staging-kubernetes-admin
           presentation_contracts:
             pods_exec: shell.pods_exec
           executor_kind: EXECUTOR_KIND_MCP
+          mcp_config:
+            streamable_http:
+              url: http://kubectl-passthrough-mcp.kubectl-passthrough-mcp.svc:8080/mcp
+              oauth_server_id: kubernetes_admin
         available: true
       policy:
         title: Policy
@@ -11406,26 +11400,20 @@ data:
         description: SSH commands on configured targets; every Action remains subject to operator approval.
         executor:
           description: SSH MCP backend (ssh-mcp); Agentplane retains approval and execution authority.
-          config:
-            auth: static_bearer
-            bearer_file: /run/secrets/ssh-mcp/bearer-token
-            transport: streamable-http
-            url: http://ssh-mcp.ssh-mcp.svc:8080/mcp
           presentation_binding_id: staging-ssh
           presentation_contracts:
             exec: shell.ssh_exec
           executor_kind: EXECUTOR_KIND_MCP
+          mcp_config:
+            streamable_http:
+              url: http://ssh-mcp.ssh-mcp.svc:8080/mcp
+              static_bearer_file: /run/secrets/ssh-mcp/bearer-token
         available: true
       tana:
         title: Tana MCP
         description: Tana read/write tools; every Action remains subject to operator approval.
         executor:
           description: Tana MCP backend (tana-mcp).
-          config:
-            auth: static_bearer
-            bearer_file: /run/secrets/tana-mcp/bearer-token
-            transport: streamable-http
-            url: http://tana-mcp.tana-mcp.svc.cluster.local:8263/mcp
           presentation_binding_id: staging-tana
           presentation_contracts:
             add_field_to_tag: tana.add_field_to_tag
@@ -11448,6 +11436,10 @@ data:
             trash_node: tana.trash_node
             uncheck_node: tana.uncheck_node
           executor_kind: EXECUTOR_KIND_MCP
+          mcp_config:
+            streamable_http:
+              url: http://tana-mcp.tana-mcp.svc.cluster.local:8263/mcp
+              static_bearer_file: /run/secrets/tana-mcp/bearer-token
         available: true
       threads:
         title: Threads
