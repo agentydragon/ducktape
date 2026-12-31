@@ -18,7 +18,7 @@ import {
 import { CodeBlock } from "../../../util/frontend/code_block";
 import { hasVisibleEgressResolution } from "./metadata";
 
-function adminServiceLabel(service: AdminAccess_Service): string {
+export function adminServiceLabel(service: AdminAccess_Service): string {
   switch (service) {
     case AdminAccess_Service.ENVIRONMENTS:
       return "Environments";

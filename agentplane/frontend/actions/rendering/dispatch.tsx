@@ -67,6 +67,10 @@ export class ActionRendering {
     return rendered === undefined ? recordedDataFallback(args) : rendered;
   }
 
+  showPaneRequestDescription(action: PresentedAction): boolean {
+    return this.presentation(action)?.pane?.showRequestDescription ?? false;
+  }
+
   /** Show the caller's own title unless it repeats the operation heading. */
   shouldRenderRequestTitle(action: PresentedAction, args: unknown, title: string, label: ReactNode): boolean {
     const heading = label === undefined ? `${action.group} / ${action.name}` : label;

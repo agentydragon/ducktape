@@ -170,6 +170,18 @@ agentplane_ts_visual_test(
     ],
 )
 
+ts_library(
+    name = "policy_fixtures",
+    srcs = ["policy_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/policy/api:policy_service_pb",
+        "//agentplane/policy/api:policy_types_pb",
+    ],
+)
+
 visual_groups()
 
 # Runs against the Home Assistant group's bundle.

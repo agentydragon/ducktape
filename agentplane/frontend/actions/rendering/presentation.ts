@@ -34,6 +34,7 @@ export interface ActionPresentation {
   pane?: {
     collapsed?: ArgumentsPreview | null;
     opened?: ArgumentsPreview | null;
+    showRequestDescription?: boolean;
   };
   details?: {
     arguments?: ArgumentsPreview | null;

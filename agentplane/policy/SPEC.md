@@ -265,6 +265,21 @@ service-only claim, watch, or workload credential methods. A delegated Action ca
 login to a new Identity. Keyed reads (`create_idempotency_key`) require the same caller proof as
 writes and use the same service receipt namespace for both forms of Action Service execution.
 
+### Granting and revoking permissions
+
+Use [`GrantIdentityPolicyBinding` and `RevokeIdentityPolicyBinding`](api/policy_service.proto) to
+request permission changes. Approving the grant Action and executing it binds existing PolicySets to
+the target Identity UID. The request fixes the absolute `expires_at`: approving access until 14:00
+at 13:45 leaves 15 minutes. Omit it for access lasting until revoked. Retrying the grant with the same
+idempotency key preserves its deadline. To extend access, grant a replacement with a new deadline and
+idempotency key, then revoke the old binding by UID after the replacement succeeds.
+
+Review the target, PolicySet rules, deadline and caller's reason in the Actions queue. The rules
+shown can change between review and execution. **Decided by Rai, 2026-12-31 at 13:05 UTC: “Warn on
+the card only”.** The Action does not record a reviewed revision or refuse to execute because the
+PolicySet changed. Later edits also affect active bindings. The review warns when a set contains
+Action auto-approval or service administration.
+
 ## Workload credentials
 
 `WatchEnvironmentWorkloadIdentity` lets the Environment controller follow the Identity of an exact

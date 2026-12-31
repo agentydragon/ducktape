@@ -669,8 +669,8 @@ own Identity. Until this lands, a worker runs as an existing Identity and holds 
 - **TODO: create an Identity.** [#28702](https://github.com/agentydragon/ducktape/pull/28702), in review,
   exposes PolicyService create and delete as Actions. It adds no staging grant; enable it there with
   manual approval.
-- **TODO: bind permissions.** Use the grant Action from
-  [`AGENT_PERMISSION_REQUESTS`](#agent_permission_requests--request-and-manage-permissions-on-an-identity).
+- **TODO: bind permissions.** Use the existing
+  [grant Action](../policy/SPEC.md#granting-and-revoking-permissions).
 - **TODO: give the requester access to the worker.** Use ordinary [Session access](../policy/client/sessionaccess/README.md)
   and Environment grants, requested explicitly. Do not rebuild launcher grants. Decide when they end.
 - **TODO: clean up.** Decide who removes an Identity whose launch failed or whose worker is gone.
@@ -1782,11 +1782,9 @@ and deployment before dispatch. These checks can proceed independently of the mu
 ```mermaid
 flowchart LR
     CLAUDE_AI_SA[Decision: review caller authority] --> MANAGED_SA_RBAC[Blocked: account-owned grants]
-    AGENT_PERMISSION_REQUESTS[Candidate: request and manage permissions on an Identity]
+    AGENT_PERMISSION_REQUESTS[Decided: permission grant and revoke Actions]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render, section 5]
-    ACTION_SURFACES_DESIGN -. where cards render .-> AGENT_PERMISSION_REQUESTS
     SESSION_GRANT_REQUESTS[Unscheduled: an agent asks for read and control of named Sessions]
-    AGENT_PERMISSION_REQUESTS -. request flow and expiry .-> SESSION_GRANT_REQUESTS
     ENVIRONMENT_RBAC[Deferred: bounded deployed grant checks]
     NOTIFICATION_INGRESS_BOUNDARY[Deferred: public-route security check]
     LLM_ROUTE_GRANT_REVIEW[Unscheduled: revisit the accounts' LLM route sets]
@@ -1856,50 +1854,17 @@ them, so every look and every message costs the operator one approval. Instead t
 naming Session UIDs and an optional expiry. Approving it grants the caller's own Identity read and control of
 exactly those Sessions until the expiry, or until revoked. It needs per-Session targets in `session_access`
 with control as well as read ([`SESSION_READ_SCOPES`](#session_read_scopes--identity-read-grants-on-one-session-one-thread-or-all-sessions)
-adds read only), and the request flow and expiry of `AGENT_PERMISSION_REQUESTS`.
+adds read only), and uses the [permission Actions’ approval and absolute expiry](../policy/SPEC.md#granting-and-revoking-permissions).
 **Exit:** after approval the agent reads and messages exactly the named Sessions, and none of them after the
 expiry or a revocation.
 
 ### `AGENT_PERMISSION_REQUESTS` — request and manage permissions on an Identity
 
-**Candidate; operator, 2026-12-28.** An agent asks "grant Identity X permission Y for the next 2 hours",
-the operator approves it, and the grant ends by itself. Agents and the operator can also list, change
-and revoke grants.
+The [Policy SPEC](../policy/SPEC.md#granting-and-revoking-permissions) covers the grant and revoke
+Actions and their approval cards (Rai, 2026-12-31 at 12:44 and 12:46 UTC).
 
-PolicyService already has [`GrantIdentityPolicyBinding` and `RevokeIdentityPolicyBinding`](../policy/api/policy_service.proto)
-with an expiry and retry key, and the [Identity page](../frontend/identities/identity_page.tsx) calls both.
-Missing:
-
-1. **RPCs.** Keep `expires_at` as the only way to specify a deadline. The initial request fixes
-   the timestamp. Approval and retries preserve it: a request for access until 14:00 approved
-   at 13:45 grants 15 minutes. Add an update that sets a new expiry.
-2. **Actions.** Annotate the update in the [`policy` group](../policy/SPEC.md#actions),
-   whose grant and revoke already run only under the Action Service's profile, so each needs approval.
-3. **Approval card.** Show who asks, the target Identity, what each PolicySet allows, the expiry and
-   the reason. Warn if a set would let the Identity approve Actions or change policy. After approval
-   show the time left, with revoke and extend.
-4. **Identity page.** Show pending requests beside current grants. Offer relative times as
-   shortcuts for choosing an expiry. Convert the choice to a timestamp once at submission.
-   Keep "until revoked" as a separate choice.
-
-Decide:
-
-- **Edited sets.** A PolicySet can change between review and grant. Proposal: send the reviewed revision
-  and refuse the grant if it changed. Later edits still reach existing grants; say so on the card.
-- **Finding a set.** Decided (operator, 2026-12-30): an agent reads every policy record as itself,
-  without approval.
-- **Single permissions.** Start with existing PolicySets. A one-off rule needs its own set or an inline
-  rule that ends with the grant.
-- **Automatic approval.** Later, perhaps for short grants of chosen sets to the caller itself.
-
-The older [PolicyBinding Actions proposal](identity_ownership.md#proposed-policybinding-actions) covers
-changing any binding by UID, whichever RPC created it.
-Draft [#26995](https://github.com/agentydragon/ducktape/pull/26995) works through the agent's side.
-Its expiry starts at submission. Take what is still useful and close it.
-
-**Exit:** from MCP, request a 2-hour grant. Access is refused before approval, works after it and ends on
-time and on early revocation. Denial, a lost reply, an edited set and a replaced Identity grant
-nothing extra.
+- **Draft [#26995](https://github.com/agentydragon/ducktape/pull/26995):** take what is still useful
+  from the earlier agent workflow, then let Rai decide when to close the draft.
 
 ### `MANAGED_SA_RBAC` — grants for accounts without an Environment
 

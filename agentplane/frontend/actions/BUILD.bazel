@@ -461,6 +461,12 @@ ts_library(
 )
 
 ts_library(
+    name = "policy_expiry",
+    srcs = ["schemas/policy_expiry.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
     name = "notifications",
     srcs = [
         "notifications/command.ts",
@@ -485,6 +491,7 @@ ts_library(
         "notifications/kubernetes_admin/resources_delete.ts",
         "notifications/kubernetes_admin/resources_get.ts",
         "notifications/kubernetes_admin/resources_list.ts",
+        "notifications/policy.ts",
         "notifications/sandbox/exec.ts",
         "notifications/sessions.ts",
         "notifications/ssh/exec.ts",
@@ -501,12 +508,14 @@ ts_library(
         ":home_assistant_titles",
         ":integration_preview_schemas",
         ":kubernetes_action_schemas",
+        ":policy_expiry",
         ":presentation",
         ":rpc",
         ":sandbox_action_schemas",
         ":session_reads",
         ":ssh_action_schemas",
         ":tana_action_titles",
+        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/zod",
         "//agentplane/action_service/api:action_service_pb",
         "//agentplane/controlplane/environments/api:environment_service_pb",
@@ -515,6 +524,7 @@ ts_library(
         "//agentplane/frontend/ui:argv_text",
         "//agentplane/frontend/ui:format_bytes",
         "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
