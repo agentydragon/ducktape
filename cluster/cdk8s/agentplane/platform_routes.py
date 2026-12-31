@@ -3,8 +3,8 @@
 - the sidecar's routes and the runner's endpoint flags in the runner templates;
 - the network rules on both ends.
 
-The sidecar presents its SVID to Rules, model configuration, History and Environments through the central
-proxy. Telemetry remains a direct unauthenticated route.
+The sidecar presents its SVID to Rules, egress decisions, model configuration, History, Environments and
+PolicyService through the central proxy. Telemetry remains a direct unauthenticated route.
 """
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ from constructs import Construct
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.egress.sidecar.config_pb2 import PlatformRoute, PlatformRoutes, RouteTransport
-from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI
-from cluster.cdk8s.agentplane import egress, environment_service, history_service, llm_ingress
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, POLICY_CONTROLLER_URI
+from cluster.cdk8s.agentplane import egress, environment_service, history_service, llm_ingress, policy_controller
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, ServiceRef
@@ -37,6 +37,16 @@ def egress_rules(namespace: str) -> Route:
         egress.admin(namespace),
         RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=EGRESS_PROXY_URI)),
         ("/agentplane.egress.EgressRulesService/",),
+    )
+
+
+def egress_admin(namespace: str) -> Route:
+    """The caller's own egress decisions and the proxy's health."""
+    return Route(
+        "egress-admin",
+        egress.admin(namespace),
+        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=EGRESS_PROXY_URI)),
+        ("/agentplane.egress.EgressAdminService/",),
     )
 
 
@@ -67,6 +77,15 @@ def environments_grpc(namespace: str) -> Route:
     )
 
 
+def policy_grpc(namespace: str) -> Route:
+    return Route(
+        "policy",
+        policy_controller.tls_service(namespace),
+        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=POLICY_CONTROLLER_URI)),
+        ("/agentplane.policy.v1.PolicyService/",),
+    )
+
+
 def telemetry_route() -> Route:
     """The runner's local, unauthenticated gRPC hop to Alloy."""
     return Route(
@@ -85,9 +104,11 @@ def runner_routes(namespace: str) -> tuple[Route, ...]:
     return (
         telemetry_route(),
         egress_rules(namespace),
+        egress_admin(namespace),
         model_config(namespace),
         history_grpc(namespace),
         environments_grpc(namespace),
+        policy_grpc(namespace),
     )
 
 

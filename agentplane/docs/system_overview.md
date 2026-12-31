@@ -197,9 +197,9 @@ flowchart LR
     relay -->|mTLS Runtime SVID :8888| egress
     egress -.->|verified TLS and substituted database login| externalPostgres
     egress -.->|staging reader grant, verified TLS and substituted login| apReplica[(Agentplane PostgreSQL replica)]
-    agent -.->|local Rules gRPC :3130| sidecar
+    agent -.->|local Rules, egress decisions and PolicyService gRPC :3130| sidecar
     sidecar -.->|service SVID TLS through CONNECT| egress
-    guest_agent -.->|local Rules gRPC :3130| relay
+    guest_agent -.->|local Rules, egress decisions and PolicyService gRPC :3130| relay
     relay -.->|service SVID TLS through CONNECT| egress
     agent -.->|guide HTTP via sidecar| sidecar
     guest_agent -.->|guide HTTP via relay| relay
@@ -223,7 +223,8 @@ flowchart LR
     guest_agent -.->|Session gRPC through HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| relay
     egress -.->|opaque Environment SVID TLS via controlplane:8080| gw
 
-    egress -.->|opaque TLS; Rules verifies SVID :8081| egressRules
+    egress -.->|opaque TLS; Rules and EgressAdminService verify SVID :8081| egressRules
+    egress -.->|opaque Environment SVID TLS: PolicyService reads as the Identity| policy
     runner -.->|local model configuration gRPC :3130| sidecar
     guest -.->|local model configuration gRPC :3130| relay
     sidecar -.->|model configuration SVID TLS through CONNECT| egress
@@ -797,7 +798,8 @@ flowchart LR
     policy -->|issue workload Certificates and reconcile native grants| k8s
     egress -->|credential Secret watches and impersonated API requests| k8s
     egress -->|policy-approved requests| other
-    egress -.->|opaque TLS; Rules verifies SVID :8081| rules[Rules and EgressAdminService TLS gRPC :8081]
+    egress -.->|opaque TLS; Rules and EgressAdminService verify SVID :8081| rules[Rules and EgressAdminService TLS gRPC :8081]
+    egress -.->|opaque Environment SVID TLS: PolicyService reads as the Identity| policy
     egress -.->|opaque TLS to shared SVID RPC listener :8080| llm
     sampler -->|HTTPS or WebSocket mTLS :8080; sampler SVID + typed Identity/Session delegation| llm
     llm -->|model API or WebSocket relay + server-held key| litellm
@@ -806,9 +808,9 @@ flowchart LR
 ```
 
 The required mTLS hop resolves the SVID's live registration before using its subject
-Identity as the policy subject; no bearer authenticates it. Rules uses that same
-authentication policy
-and terminates TLS through an opaque central tunnel;
+Identity as the policy subject; no bearer authenticates it. Rules, EgressAdminService and PolicyService use
+that same authentication policy
+and terminate TLS through an opaque central tunnel;
 the proxy never asserts the caller. History, Sessions and Actions apply their
 own method authorization. LLM ingress authenticates
 workload and service SVIDs on its primary TLS listener, with no bearer admission. With `service_callers` configured, the central sampler's TLS listener
@@ -818,10 +820,12 @@ The Qwen4 Chat Completions route posts to `/v1/chat/completions` over this hop, 
 it to Basalt.
 The proxy uses its own Kubernetes credential to impersonate the explicitly granted ServiceAccount
 for Kubernetes API requests; runners do not project a destination-scoped token.
-Rules, ModelConfig, History, Environments and telemetry share the local gRPC listener on port 3130; exact
+Rules, EgressAdminService, ModelConfig, History, Environments, PolicyService and telemetry share the local gRPC
+listener on port 3130; exact
 service prefixes select independent upstream connections and authentication.
 
-EgressAdminService admits only the exact configured service identities over mTLS. The App presents
+EgressAdminService admits the exact configured service identities over mTLS, and Environment workloads for their own
+Identity's decisions and the proxy's health. The App presents
 `spiffe://agentplane/app`; bearer credentials cannot authenticate its admin reads. The Action Service presents
 `spiffe://agentplane/actions` for the egress Actions: as itself under its own profile, or with a typed delegation
 envelope on the Action methods.

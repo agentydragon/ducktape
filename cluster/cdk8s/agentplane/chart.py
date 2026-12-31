@@ -34,6 +34,7 @@ from cluster.cdk8s.agentplane import (
     launcher_relay,
     llm_ingress,
     mcp_edge,
+    policy_controller,
     runtime_gateway,
     session_dispatcher,
     telemetry,
@@ -116,6 +117,7 @@ def environment_chart(
             session_dispatcher.sessions_service(env.namespace),
             actions.service(env.namespace),
             docs.tls_service(env.namespace),
+            policy_controller.tls_service(env.namespace),
         ],
     ).add_platform_resources()
     workload_pod.add_tool_config(chart, env)
