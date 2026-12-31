@@ -3132,11 +3132,9 @@ still fill `policy_object`, which the previous release checks. Migrations 51 and
 [54](../policy/migrations/00054_policy_binding_set_key.sql) its PolicySet key, and reads use the tables. Each
 remaining step is its own release:
 
-1. PolicyService can no longer hold a binding whose PolicySet is gone, so `EgressBindingDiagnostics.missing_sets` is
-   always empty. The frontend's `policy/state.ts` stops reading it, then the field is reserved.
-2. Writers stop writing `policy_object`. Migrations 50, 51 and 53 read it, so first squash them into a baseline past the
+1. Writers stop writing `policy_object`. Migrations 50, 51 and 53 read it, so first squash them into a baseline past the
    [compatibility cut](../README.md#compatibility); `objectRecord`, `objectPolicies` and the `PolicyObjects` query go.
-3. Data PR the operator merges: drop `policy_object`.
+2. Data PR the operator merges: drop `policy_object`.
 
 Exit: PolicyService reads and writes only the per-kind tables; upgrade, expiry and deletion are tested on them.
 

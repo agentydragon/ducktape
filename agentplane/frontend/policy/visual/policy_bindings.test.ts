@@ -73,7 +73,7 @@ visual("test_identity_policy_set_details", "both", async (page, capture) => {
 visual("test_identity_bindings_refused_binding_hover", "both", async (page, capture) => {
   await mount(page, "/identities/environment-policy-identity?tab=bindings");
   await page.getByRole("img", { name: "Binding has issues", exact: true }).hover();
-  await expect(page.getByRole("tooltip")).toContainText("harness-release");
+  await expect(page.getByRole("tooltip")).toContainText("KubernetesReady");
   await capture({ target: page.locator("#app") });
 });
 

@@ -33,7 +33,6 @@ const binding = create(PolicyBindingSchema, {
   // PolicyService serves each reference as its UID alone; the table shows the set's own name.
   spec: { policySetRefs: [{ uid: "missing-uid" }, { uid: "bad-uid" }, { uid: "good-uid" }] },
   egressDiagnostics: create(EgressBindingDiagnosticsSchema, {
-    missingSets: ["missing-uid"],
     invalidSets: [{ identity: invalidSet.identity, generation: 2n, reason: "rules[0]: invalid host" }],
     resolvedSets: [{ identity: validSet.identity, generation: 3n, ruleIndices: [0] }],
   }),

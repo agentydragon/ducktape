@@ -22,7 +22,7 @@ func egressDiagnostics(records []identitystore.PolicyRecord, namespace string) (
 	}
 	return func(binding *policypb.PolicyBinding) {
 		resolved := catalog.ResolvePinned(binding.GetSpec().GetPolicySetRefs())
-		diagnostics := &policypb.EgressBindingDiagnostics{MissingSets: resolved.Missing}
+		diagnostics := &policypb.EgressBindingDiagnostics{}
 		for _, set := range resolved.Refused {
 			diagnostics.InvalidSets = append(diagnostics.InvalidSets, &policypb.EgressBindingDiagnostics_InvalidSet{
 				Identity: identities[set.Set], Generation: set.Generation, Reason: set.Reason,

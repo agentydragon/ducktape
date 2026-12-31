@@ -170,7 +170,6 @@ visual("test_session_form_shows_the_selected_environment_identity", "both", asyn
   await expect(reviews).toHaveCount(1);
   await expect(reviews).toHaveText("harness-reviews");
   await expect(sets.getByText("pypi", { exact: true })).toHaveCount(0);
-  await expect(sets.getByText("harness-release", { exact: true })).toHaveCount(0);
   await identity.scrollIntoViewIfNeeded();
   await expect(identity).toBeInViewport({ ratio: 1 });
   await capture({ target: identity });
