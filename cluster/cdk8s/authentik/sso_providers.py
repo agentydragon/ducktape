@@ -1,10 +1,11 @@
 """Inline Crossplane ownership of sso-providers using its existing PostgreSQL state."""
 
-from cdk8s import App, Chart
-from cdk8s_plus_34 import k8s
+from cdk8s import ApiObjectMetadata, App, Chart
+from cdk8s_plus_34 import Role, RoleBinding, RolePolicyRule, ServiceAccount, k8s
 from constructs import Construct
 
 from cluster.cdk8s import opentofu
+from cluster.cdk8s.api_resource import custom_resource, named_resource
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 
 NAME = "sso-providers"
@@ -15,6 +16,45 @@ KUBERNETES_IDENTITY = "opentofu-sso-providers"
 _IDENTITY_GROUP = "agentplane.m.allegedly.works"
 _IDENTITY_RESOURCE = "identities"
 _IDENTITY_WRITER = "sso-provider-identity-writer"
+_IDENTITY_NAMESPACE = "agentplane-staging"
+_IDENTITY_NAME = "operator-agentydragon"
+
+
+def add_identity_access(
+    scope: Construct, *, namespace: str, name: str, workspace_namespace: str, workspace_name: str
+) -> None:
+    role = Role(
+        scope,
+        "sso-provider-identity-role",
+        metadata=ApiObjectMetadata(name=_IDENTITY_WRITER, namespace=namespace),
+        rules=[
+            # Kubernetes cannot scope CREATE by resource name. The installed admission policy does.
+            RolePolicyRule(resources=[custom_resource(_IDENTITY_GROUP, _IDENTITY_RESOURCE)], verbs=["create"]),
+            RolePolicyRule(
+                resources=[named_resource(_IDENTITY_GROUP, _IDENTITY_RESOURCE, name)], verbs=["get", "patch", "delete"]
+            ),
+        ],
+    )
+    workspace = ServiceAccount.from_service_account_name(
+        scope, "sso-provider-identity-account", workspace_name, namespace_name=workspace_namespace
+    )
+    RoleBinding(
+        scope,
+        "sso-provider-identity-role-binding",
+        metadata=ApiObjectMetadata(name=_IDENTITY_WRITER, namespace=namespace),
+        role=role,
+    ).add_subjects(workspace)
+
+
+def add_staging_identity_access(scope: Construct) -> None:
+    """Attach the write grant to the chart that creates the staging namespace."""
+    add_identity_access(
+        scope,
+        namespace=_IDENTITY_NAMESPACE,
+        name=_IDENTITY_NAME,
+        workspace_namespace=opentofu.NAMESPACE,
+        workspace_name=KUBERNETES_IDENTITY,
+    )
 
 
 def add_identity_admission(scope: Construct, *, namespace: str, name: str, workspace_username: str) -> None:
@@ -104,8 +144,8 @@ def chart(app: App) -> Chart:
     )
     add_identity_admission(
         result,
-        namespace="agentplane-staging",
-        name="operator-agentydragon",
+        namespace=_IDENTITY_NAMESPACE,
+        name=_IDENTITY_NAME,
         workspace_username=f"system:serviceaccount:{opentofu.NAMESPACE}:{KUBERNETES_IDENTITY}",
     )
     return result
