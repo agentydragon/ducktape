@@ -129,7 +129,11 @@ from cluster.cdk8s.agentplane.environment import (
 from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import KubernetesAccountRef, shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
-from cluster.cdk8s.agentplane.model_selections import CHATGPT_SUB_ROUTES, STAGING_APP_MODELS
+from cluster.cdk8s.agentplane.model_selections import (
+    CENTRAL_SAMPLER_DIRECT_ANTHROPIC,
+    CHATGPT_SUB_ROUTES,
+    STAGING_APP_MODELS,
+)
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.workload_pod import PULL_SECRETS as WORKLOAD_PULL_SECRETS
@@ -922,7 +926,11 @@ def environment() -> Environment:
             context_compatibility_route_groups={
                 # Anthropic documents cross-model replay of signed thinking and compaction blocks.
                 # The direct account lacked credits for a live check (agentplane/sampler/x/context_compatibility).
-                "anthropic-api-claude5": [route.id for route in ANTHROPIC_API_ROUTES],
+                **(
+                    {"anthropic-api-claude5": [route.id for route in ANTHROPIC_API_ROUTES]}
+                    if CENTRAL_SAMPLER_DIRECT_ANTHROPIC
+                    else {}
+                ),
                 # Flash and Flash Lite recalled the assistant's call sign in both directions on the Responses bridge.
                 "antigravity-gemini-flash": [ANTIGRAVITY_GEMINI_FLASH.id, ANTIGRAVITY_GEMINI_FLASH_LITE.id],
                 # Direct OpenAI routes were individually probed across Lite compaction, but not
@@ -936,20 +944,30 @@ def environment() -> Environment:
                     auth=sampler_config.Auth(agentplane_ingress=sampler_config.AgentplaneIngressAuth()),
                     tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
                 ),
-                "anthropic-api": sampler_config.Connection(
-                    base_url="https://api.anthropic.com",
-                    auth=sampler_config.Auth(
-                        anthropic_api_key=sampler_config.AnthropicApiKeyAuth(
-                            credential_file="/var/run/secrets/central-sampler-anthropic/api-key"
+                **(
+                    {
+                        "anthropic-api": sampler_config.Connection(
+                            base_url="https://api.anthropic.com",
+                            auth=sampler_config.Auth(
+                                anthropic_api_key=sampler_config.AnthropicApiKeyAuth(
+                                    credential_file="/var/run/secrets/central-sampler-anthropic/api-key"
+                                )
+                            ),
                         )
-                    ),
+                    }
+                    if CENTRAL_SAMPLER_DIRECT_ANTHROPIC
+                    else {}
                 ),
             },
-            connection_credentials={
-                "anthropic-api": SecretRef(namespace=STAGING_NAMESPACE, name=_ANTHROPIC_API_KEY_SECRET).key(
-                    ANTHROPIC_API_KEY.key
-                )
-            },
+            connection_credentials=(
+                {
+                    "anthropic-api": SecretRef(namespace=STAGING_NAMESPACE, name=_ANTHROPIC_API_KEY_SECRET).key(
+                        ANTHROPIC_API_KEY.key
+                    )
+                }
+                if CENTRAL_SAMPLER_DIRECT_ANTHROPIC
+                else {}
+            ),
             max_live_sessions=32,
             tool_budgets=sampler_config.ToolBudgets(
                 foreground_yield_ms=30_000,
@@ -1316,29 +1334,30 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         data=[remote_data(_LITELLM_KEY_SECRET, "api-key")],
         creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
     )
-    ExternalSecret(
-        chart,
-        "anthropic-api-key-external-secret",
-        metadata=ApiObjectMetadata(
-            name=_ANTHROPIC_API_KEY_SECRET,
-            namespace=STAGING_NAMESPACE,
-            annotations={
-                "description": "ESO copy of the canonical Anthropic API key from litellm for the central sampler."
-            },
-        ),
-        refresh_interval="1h",
-        secret_store_ref=SecretStoreRef.cluster(
-            single_secret_store(
-                chart,
-                "agentplane-staging-anthropic-api-key",
-                reader=reader,
-                source_namespace=ANTHROPIC_API_KEY.secret.namespace,
-                source_secret=ANTHROPIC_API_KEY.secret.name,
-            )
-        ),
-        data=[remote_data(ANTHROPIC_API_KEY.secret.name, ANTHROPIC_API_KEY.key, secret_key=ANTHROPIC_API_KEY.key)],
-        creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
-    )
+    if CENTRAL_SAMPLER_DIRECT_ANTHROPIC:
+        ExternalSecret(
+            chart,
+            "anthropic-api-key-external-secret",
+            metadata=ApiObjectMetadata(
+                name=_ANTHROPIC_API_KEY_SECRET,
+                namespace=STAGING_NAMESPACE,
+                annotations={
+                    "description": "ESO copy of the canonical Anthropic API key from litellm for the central sampler."
+                },
+            ),
+            refresh_interval="1h",
+            secret_store_ref=SecretStoreRef.cluster(
+                single_secret_store(
+                    chart,
+                    "agentplane-staging-anthropic-api-key",
+                    reader=reader,
+                    source_namespace=ANTHROPIC_API_KEY.secret.namespace,
+                    source_secret=ANTHROPIC_API_KEY.secret.name,
+                )
+            ),
+            data=[remote_data(ANTHROPIC_API_KEY.secret.name, ANTHROPIC_API_KEY.key, secret_key=ANTHROPIC_API_KEY.key)],
+            creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
+        )
     ExternalSecret(
         chart,
         "tana-pat-external-secret",
@@ -1538,7 +1557,7 @@ def agentplane_staging(
                 )
                 for namespace, name in (
                     (STAGING_NAMESPACE, _LITELLM_KEY_SECRET),
-                    (STAGING_NAMESPACE, _ANTHROPIC_API_KEY_SECRET),
+                    *([(STAGING_NAMESPACE, _ANTHROPIC_API_KEY_SECRET)] if CENTRAL_SAMPLER_DIRECT_ANTHROPIC else []),
                     (STAGING_NAMESPACE, _OIDC_SESSION_SECRET),
                 )
             ),

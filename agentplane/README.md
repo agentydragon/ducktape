@@ -42,11 +42,10 @@ The CRD can outlive individual proxy deployments. Check for Pipe resources clust
 The opt-in [Sampler](sampler/README.md) keeps sampling, JavaScript
 and continuation in a separate service and database; the Environment supplies only its executor.
 Wrapped Codex and Claude continue to sample and execute inside their Environment. Staging enables the
-optional cdk8s sampler with shared Responses routes and a separate direct-API selection. Existing
-native Sessions retain their harness. The sampler selects direct Anthropic Messages API routes
-independently; those direct models are not offered by the Codex or Claude harnesses. Responses calls
-use LLM ingress with the sampler service SVID and typed Identity/Session delegation. Anthropic calls
-use a separate mounted API key and a host-pinned Cilium egress rule. The [k3s sampler scenarios](system_tests/README.md#central-sampler)
+optional cdk8s sampler with shared Responses routes. Existing native Sessions retain their harness.
+Responses calls use LLM ingress with the sampler service SVID and typed Identity/Session delegation.
+Staging's direct Anthropic Messages API routes, which skip LLM ingress, are off
+(`CENTRAL_SAMPLER_DIRECT_ANTHROPIC` in [`model_selections.py`](../cluster/cdk8s/agentplane/model_selections.py)). The [k3s sampler scenarios](system_tests/README.md#central-sampler)
 use the same workload construct, including its database migration and service SVIDs.
 
 The Dispatcher watches the sampler's HarnessHost as well as delivering central Session commands.
