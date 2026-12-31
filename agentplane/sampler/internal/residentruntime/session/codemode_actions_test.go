@@ -496,23 +496,31 @@ func TestCodeModeReflectedActionOnlySubmitsExplicitNamedIdentity(t *testing.T) {
 	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, true, false)
 	service.reflected = true
 	service.profileMode = pb.ActionProfileMode_ACTION_PROFILE_MODE_PROFILED
-	service.allowedProfileIDs = []string{"caller"}
-	service.profiles = []*pb.ExecutionProfile{{
-		Id: "caller", Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, AllowNamedIdentity: true,
-	}}
-	turn := service.openTurn(t, client, "named-reflected-action-turn")
-	if err := turn.peer.Send(actionDelegateFrameWithInput(30, turn.code.ID(), json.RawMessage(`{"arguments":{}}`))); err != nil {
-		t.Fatal(err)
+	service.allowedProfileIDs = []string{"caller", "caller-without-named"}
+	service.profiles = []*pb.ExecutionProfile{
+		{Id: "caller", Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, AllowNamedIdentity: true},
+		{Id: "caller-without-named", Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY},
 	}
-	failure := runtimetesting.ReceiveDelegateResponse(t, turn.peer, 30, "error")
-	if !strings.Contains(failure.Message, "Direct RPC is unavailable") {
-		t.Fatalf("stale direct call produced %q", failure.Message)
+	turn := service.openTurn(t, client, "named-reflected-action-turn")
+	for i, tc := range []struct{ input, message string }{
+		{`{"arguments":{}}`, "Direct RPC is unavailable"},
+		{`{"arguments":{},"execution_profile_id":"caller"}`, "Direct RPC is unavailable"},
+		{`{"arguments":{},"execution_profile_id":"caller-without-named","run_as_identity_uid":"` + operatorUID + `"}`, "requires an explicit caller profile that permits named approval"},
+	} {
+		id := int64(30 + i)
+		if err := turn.peer.Send(actionDelegateFrameWithInput(id, turn.code.ID(), json.RawMessage(tc.input))); err != nil {
+			t.Fatal(err)
+		}
+		failure := runtimetesting.ReceiveDelegateResponse(t, turn.peer, id, "error")
+		if !strings.Contains(failure.Message, tc.message) {
+			t.Fatalf("reflected input %s produced %q, want %q", tc.input, failure.Message, tc.message)
+		}
 	}
 	input := json.RawMessage(`{"arguments":{"value":"test payload"},"execution_profile_id":"caller","run_as_identity_uid":"` + operatorUID + `"}`)
-	if err := turn.peer.Send(actionDelegateFrameWithInput(31, turn.code.ID(), input)); err != nil {
+	if err := turn.peer.Send(actionDelegateFrameWithInput(33, turn.code.ID(), input)); err != nil {
 		t.Fatal(err)
 	}
-	assertActionDelegateOutcome(t, turn.peer, 31, pb.ActionState_ACTION_STATE_SUCCEEDED)
+	assertActionDelegateOutcome(t, turn.peer, 33, pb.ActionState_ACTION_STATE_SUCCEEDED)
 	request := service.recoveredSubmission(t)
 	if request.GetRunAsIdentityUid() != operatorUID || request.GetExecutionProfileId() != "caller" || request.GetDecidedOnly() {
 		t.Fatalf("unexpected submission envelope: %v", request)

@@ -91,7 +91,7 @@ func toolDefinition(namespace string, action *pb.Action, profiles map[string]*pb
 	if slices.ContainsFunc(action.GetAllowedProfileIds(), func(id string) bool { return allowsNamedIdentity(profiles[id]) }) {
 		schema["properties"].(map[string]any)["run_as_identity_uid"] = map[string]any{
 			"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-			"description": "Operator Identity UID. Set outside arguments with an allowed caller profile that permits named approval.",
+			"description": "UID of the Identity to run as. A person signed in with that Identity's login must approve. Set outside arguments with a caller profile that permits named approval.",
 		}
 		description += "\nTo ask an operator to approve and run this Action, select a caller profile that permits named approval and supply run_as_identity_uid."
 	}
