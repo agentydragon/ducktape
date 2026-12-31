@@ -496,7 +496,10 @@ describe("GitHub workflow outcomes", () => {
     const action = identity("actions_run_trigger");
     const result = {
       content: [],
-      structuredContent: { message: "Workflow run has been cancelled", run_id: 81, status_code: 202 },
+      structuredContent: {
+        method: "cancel_workflow_run",
+        cancel: { message: "Workflow run has been cancelled", run_id: 81, status: "202 Accepted", status_code: 202 },
+      },
       isError: false,
     };
     expect(githubRendering.renderActionOutcome(action, result)?.label).toBe("Cancellation requested");

@@ -129,8 +129,9 @@ its compact card. A pending queue then says so above its rows and offers a reloa
 keeps its buttons.
 
 For reflected Actions, the recorded full RPC method selects the renderer and notification read
-checks across mounts. Unknown RPCs require full review. Receipts without an RPC still use their
-original group and Action name.
+checks across mounts. Unknown RPCs require full review. Actions without a recorded RPC are looked up by
+group and Action name, where no reflected renderer is registered, so a reflected Action's receipt from
+before the method was recorded shows the generic view.
 
 ## Agent messages
 

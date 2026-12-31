@@ -194,25 +194,29 @@ it.each([
     scope: "uid-1",
   },
   { ...rpcInvocation(EnvironmentService.method.listEnvironments, { limit: 25 }), scope: "All eligible environments" },
-])("shows the principal and decisions on a profiled $group/$name read", async ({ group, name, args, scope }) => {
-  const container = await mount(
-    <ActionsTestApp>
-      <ActionsSidebarSection />
-    </ActionsTestApp>
-  );
-  const read = actionRequest(ActionState.DECISION_PENDING, 22, group, name, {
-    arguments: args,
-    executionProfile: create(ExecutionProfileSchema, {
-      id: "action_service",
-      mode: ExecutionProfileMode.ACTION_SERVICE,
-    }),
-  });
-  await sendActionRequests([read]);
-  expect(container.textContent).toContain(scope);
-  expect(container.textContent).toContain("action_service · Agentplane Action Service workload");
-  for (const label of ["Approve", "Deny"])
-    expect(container.querySelector(`button[aria-label="${label} ${read.title}"]`)).not.toBeNull();
-});
+])(
+  "shows the principal and decisions on a profiled $group/$name read",
+  async ({ group, name, rpcMethod, args, scope }) => {
+    const container = await mount(
+      <ActionsTestApp>
+        <ActionsSidebarSection />
+      </ActionsTestApp>
+    );
+    const read = actionRequest(ActionState.DECISION_PENDING, 22, group, name, {
+      rpcMethod,
+      arguments: args,
+      executionProfile: create(ExecutionProfileSchema, {
+        id: "action_service",
+        mode: ExecutionProfileMode.ACTION_SERVICE,
+      }),
+    });
+    await sendActionRequests([read]);
+    expect(container.textContent).toContain(scope);
+    expect(container.textContent).toContain("action_service · Agentplane Action Service workload");
+    for (const label of ["Approve", "Deny"])
+      expect(container.querySelector(`button[aria-label="${label} ${read.title}"]`)).not.toBeNull();
+  }
+);
 
 it("requires full details before deciding on a profiled Action", async () => {
   const container = await mount(
@@ -226,6 +230,7 @@ it("requires full details before deciding on a profiled Action", async () => {
     model: "test-model",
   });
   const profiled = actionRequest(ActionState.DECISION_PENDING, 22, changeModel.group, changeModel.name, {
+    rpcMethod: changeModel.rpcMethod,
     arguments: changeModel.args,
     executionProfile: create(ExecutionProfileSchema, {
       id: "action_service",

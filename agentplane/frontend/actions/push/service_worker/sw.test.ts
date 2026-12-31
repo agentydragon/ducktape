@@ -294,7 +294,7 @@ describe("service worker notifications", () => {
       rpcInvocation(sessions.readMailbox, { sessionId: "session-1" }),
       "Read the inbox of Session “Fix the export button”",
     ],
-  ])("names the records %o touches by their current names", async ({ group, name, args }, title) => {
+  ])("names the records %o touches by their current names", async ({ group, name, rpcMethod, args }, title) => {
     const records = {
       environments: { "uid-1": "box" },
       volumes: {
@@ -303,13 +303,13 @@ describe("service worker notifications", () => {
       },
       sessions: { "session-1": "Fix the export button" },
     };
-    const pending = actionRequest({ action: { group, name }, title: "", arguments: args });
+    const pending = actionRequest({ action: { group, name }, rpcMethod, title: "", arguments: args });
     expect((await show(loadWorker({ pending: [pending], records }))).title).toBe(title);
   });
 
   it("names a record by the start of its UID when it is gone", async () => {
-    const { group, name, args } = rpcInvocation(environments.deleteVolume, { uid: "deleted-volume" });
-    const pending = actionRequest({ action: { group, name }, title: "", arguments: args });
+    const { group, name, rpcMethod, args } = rpcInvocation(environments.deleteVolume, { uid: "deleted-volume" });
+    const pending = actionRequest({ action: { group, name }, rpcMethod, title: "", arguments: args });
     expect((await show(loadWorker({ pending: [pending] }))).title).toBe("Delete volume deleted-");
   });
 
@@ -446,7 +446,15 @@ describe("service worker notifications", () => {
   });
 
   const pageToken = "opaque-token";
-  it.each<{ group: string; name: string; args: JsonObject; profile: string; change: JsonObject; scope: string }>([
+  it.each<{
+    group: string;
+    name: string;
+    rpcMethod: string;
+    args: JsonObject;
+    profile: string;
+    change: JsonObject;
+    scope: string;
+  }>([
     {
       ...rpcInvocation(environments.getEnvironment, { environmentUid: "uid-1" }),
       profile: "inventory",
@@ -476,36 +484,40 @@ describe("service worker notifications", () => {
       change: { all_sessions: true },
       scope: "All Sessions",
     },
-  ])("rechecks the full scope of $group/$name on approval", async ({ group, name, args, profile, change, scope }) => {
-    const pending = actionRequest({ action: { group, name }, title: "Check progress", arguments: args });
-    pending.executionProfile = create(ExecutionProfileSchema, {
-      id: profile,
-      mode: ExecutionProfileMode.ACTION_SERVICE,
-    });
-    const worker = loadWorker({ pending: [pending] });
-    const notice = await show(worker);
-    expect(notice.body).toBe(`${scope}\nRuns as Agentplane Action Service workload, under profile ${profile}`);
-    expect(notice.actions).toHaveLength(2);
+  ])(
+    "rechecks the full scope of $group/$name on approval",
+    async ({ group, name, rpcMethod, args, profile, change, scope }) => {
+      const pending = actionRequest({ action: { group, name }, rpcMethod, title: "Check progress", arguments: args });
+      pending.executionProfile = create(ExecutionProfileSchema, {
+        id: profile,
+        mode: ExecutionProfileMode.ACTION_SERVICE,
+      });
+      const worker = loadWorker({ pending: [pending] });
+      const notice = await show(worker);
+      expect(notice.body).toBe(`${scope}\nRuns as Agentplane Action Service workload, under profile ${profile}`);
+      expect(notice.actions).toHaveLength(2);
 
-    const decisions = () => worker.requests.filter((request) => request.url === DECIDE_ACTION_REQUEST);
-    await click(worker, notice.data, "approve");
-    expect(decisions()).toHaveLength(1);
-    expect(worker.windows).toEqual([]);
+      const decisions = () => worker.requests.filter((request) => request.url === DECIDE_ACTION_REQUEST);
+      await click(worker, notice.data, "approve");
+      expect(decisions()).toHaveLength(1);
+      expect(worker.windows).toEqual([]);
 
-    pending.arguments = { ...args, ...change };
-    expect((await show(worker)).actions).toBeUndefined();
-    await click(worker, notice.data, "approve");
-    expect(decisions()).toHaveLength(1);
-    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
-  });
+      pending.arguments = { ...args, ...change };
+      expect((await show(worker)).actions).toBeUndefined();
+      await click(worker, notice.data, "approve");
+      expect(decisions()).toHaveLength(1);
+      expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
+    }
+  );
 
   it("requires full review for a resume even without a profile", async () => {
-    const { group, name, args } = rpcInvocation(environments.resumeEnvironment, {
+    const { group, name, rpcMethod, args } = rpcInvocation(environments.resumeEnvironment, {
       environmentUid: "uid-1",
       resumeToken: "wake",
     });
     const pending = actionRequest({
       action: { group, name },
+      rpcMethod,
       title: "Resume",
       description: "Wake the environment",
       arguments: args,
@@ -515,9 +527,13 @@ describe("service worker notifications", () => {
   });
 
   function profiledModelChange(): ActionRequest {
-    const { group, name, args } = rpcInvocation(sessions.changeModel, { sessionId: "session-1", model: "model-1" });
+    const { group, name, rpcMethod, args } = rpcInvocation(sessions.changeModel, {
+      sessionId: "session-1",
+      model: "model-1",
+    });
     const pending = actionRequest({
       action: { group, name },
+      rpcMethod,
       title: "Use the operator model",
       description: "Set the Session model for the next turns.",
       arguments: args,
@@ -551,9 +567,10 @@ describe("service worker notifications", () => {
   it.each([
     rpcInvocation(sessions.changeModel, { ...setting, model: "model-1" }),
     rpcInvocation(sessions.changeReasoningEffort, { ...setting, effort: "high" }),
-  ])("keeps unprofiled $group/$name writes on the full review path", async ({ group, name, args }) => {
+  ])("keeps unprofiled $group/$name writes on the full review path", async ({ group, name, rpcMethod, args }) => {
     const pending = actionRequest({
       action: { group, name },
+      rpcMethod,
       title: "Change a Session setting",
       description: "Apply a setting to future turns.",
       arguments: args,

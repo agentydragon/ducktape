@@ -330,22 +330,11 @@ const triggerResult = byMethod({
 });
 
 const outcomeSchema = z.object({ message: z.string(), status_code: z.int() });
-const legacyTriggerMethods: ReadonlyMap<string, keyof typeof triggerMethods> = new Map([
-  ["Workflow run has been queued", "run_workflow"],
-  ["Workflow run has been queued for re-run", "rerun_workflow_run"],
-  ["Failed jobs have been queued for re-run", "rerun_failed_jobs"],
-  ["Workflow run has been cancelled", "cancel_workflow_run"],
-  ["Workflow run logs have been deleted", "delete_workflow_run_logs"],
-]);
+/** The tool's structured output names its method and nests that method's result under its field. */
 function triggerOutcome(value: unknown): ActionOutcome | undefined {
-  const modern = triggerArgs.pick({ method: true }).loose().safeParse(value);
-  const legacy = outcomeSchema.safeParse(value);
-  const method = modern.success
-    ? modern.data.method
-    : legacy.success
-      ? legacyTriggerMethods.get(legacy.data.message)
-      : undefined;
-  if (!method) return undefined;
+  const named = triggerArgs.pick({ method: true }).loose().safeParse(value);
+  if (!named.success) return undefined;
+  const method = named.data.method;
   const result = wrapped(triggerFields[method], outcomeSchema).safeParse(value);
   if (!result.success) return undefined;
   const status = result.data.status_code;

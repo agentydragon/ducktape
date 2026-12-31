@@ -2,7 +2,6 @@
 // Renderers decode them with the generated descriptors.
 import {
   fromJson,
-  getOption,
   isFieldSet,
   type DescMessage,
   type DescMethod,
@@ -10,8 +9,6 @@ import {
   type JsonValue,
   type MessageShape,
 } from "@bufbuild/protobuf";
-
-import { action_group } from "../../proto/action_pb";
 
 /** A generated unary method, typed with its request and response messages. */
 export type UnaryMethod<I extends DescMessage = DescMessage, O extends DescMessage = DescMessage> = DescMethod & {
@@ -23,19 +20,9 @@ export type UnaryMethod<I extends DescMessage = DescMessage, O extends DescMessa
 export type MethodInput<M extends UnaryMethod> = MessageShape<M["input"]>;
 export type MethodOutput<M extends UnaryMethod> = MessageShape<M["output"]>;
 
-/** Registry key shared by all mounts and by receipts predating method recording. */
-export function actionGroup(service: DescService): string {
-  const group = getOption(service, action_group);
-  if (!group) throw new Error(`${service.typeName} has no action_group option.`);
-  return group;
-}
-
-/** Register the same handlers under the RPC path and, for older receipts, its legacy group. */
-export function rpcEntries<T>(service: DescService, handlers: T): [string, T][] {
-  const entries: [string, T][] = [[`/${service.typeName}`, handlers]];
-  const legacy = getOption(service, action_group);
-  if (legacy) entries.push([legacy, handlers]);
-  return entries;
+/** A service's registry key: its path, which every mount's receipts record in their RPC method. */
+export function rpcEntry<T>(service: DescService, handlers: T): [string, T] {
+  return [`/${service.typeName}`, handlers];
 }
 
 /** A parse in the shape the preview registry consumes; zod schemas have the same `safeParse`. */

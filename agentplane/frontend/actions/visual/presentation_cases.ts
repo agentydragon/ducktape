@@ -12,6 +12,8 @@ const NATIVE_GROUPS = new Set(["environments", "history", "history_wait", "sandb
 
 export interface Example {
   name: string;
+  /** The full method a reflected RPC's receipts record, which keys its renderer. */
+  rpcMethod?: string;
   arguments: JsonObject;
   result: JsonValue;
   resultText: string;
@@ -72,12 +74,21 @@ export async function mountExample(
   args: JsonObject,
   result: JsonValue,
   summaries: JsonObject | null,
-  presentationContract: string = contract(group, name)
+  presentationContract: string = contract(group, name),
+  rpcMethod?: string
 ): Promise<void> {
   const mcp = !NATIVE_GROUPS.has(group);
   const sidebar = (width === mobile.width ? width : 240) - 16;
   const detail = width - (width === mobile.width ? 0 : 240) - 32;
-  const input = { action: { group, name, presentationContract }, args, result, summaries, sidebar, detail, mcp };
+  const input = {
+    action: { group, name, presentationContract, rpcMethod },
+    args,
+    result,
+    summaries,
+    sidebar,
+    detail,
+    mcp,
+  };
   await page.evaluate((serialized) => {
     const { action, args, result, summaries, sidebar, detail, mcp } = JSON.parse(serialized) as typeof input;
     const controls = window.actionGallery;
@@ -99,6 +110,7 @@ export function rpcExample<M extends UnaryMethod>(
   return {
     ...example,
     name: method.name,
+    rpcMethod: `/${method.parent.typeName}/${method.name}`,
     arguments: protoJson<M["input"]>(method.input, example.arguments),
     result: protoJson<M["output"]>(method.output, example.result),
   };
@@ -106,8 +118,12 @@ export function rpcExample<M extends UnaryMethod>(
 
 export function presentations(group: string, examples: Example[]): void {
   vi.setConfig({ testTimeout: 90000 });
-  const keys = examples.map(({ name }) =>
-    contract(group, name) ? "contract:" + contract(group, name) : group + "." + name
+  const keys = examples.map(({ name, rpcMethod }) =>
+    rpcMethod
+      ? rpcMethod.slice(0, rpcMethod.lastIndexOf("/")) + "." + name
+      : contract(group, name)
+        ? "contract:" + contract(group, name)
+        : group + "." + name
   );
   for (const item of examples) {
     const example = { ...item, group, key: group + "." + item.name };
@@ -143,7 +159,8 @@ export function presentations(group: string, examples: Example[]): void {
         item.arguments,
         mcp ? wireResult(item) : item.result,
         summaries,
-        contract(group, item.name) || shellContract
+        contract(group, item.name) || shellContract,
+        item.rpcMethod
       );
       const sidebar = page.locator("[data-action-visual=sidebar]");
       const approve = sidebar.getByRole("button", { name: "Approve ", exact: false });

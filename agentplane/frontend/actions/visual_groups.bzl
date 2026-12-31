@@ -21,7 +21,14 @@ _GROUPS = [
     ("tana", "tana", "tanaPresentationGroup", "tana", 1),
 ]
 _CONTRACT_NAMESPACES = {"gmail": "contract:gmail", "grocy_sf": "contract:grocy", "github": "contract:github", "tana": "contract:tana", "google_calendar": "contract:google_calendar"}
-VISUAL_ACTION_GROUPS = [_CONTRACT_NAMESPACES.get(group, group) for group, _, _, _, _ in _GROUPS]
+
+# Reflected groups register under the service path their receipts record.
+_RPC_SERVICES = {
+    "environments": "/agentplane.environments.v1.EnvironmentService",
+    "history": "/agentplane.history_service.HistoryService",
+    "sessions": "/agentplane.runner_gateway.dispatcher.SessionDispatcherService",
+}
+VISUAL_ACTION_GROUPS = [_CONTRACT_NAMESPACES.get(group, _RPC_SERVICES.get(group, group)) for group, _, _, _, _ in _GROUPS]
 
 # Spec dependencies beyond the shared presentation cases: native groups build their examples from these messages.
 _SPEC_DEPS = {
@@ -41,8 +48,7 @@ def visual_groups():
             content = [
                 'import { installActionVisuals } from "./visual_harness";',
                 'import { %s } from "../rendering/%s";' % (binding, module),
-                "const group = %s;" % binding,
-                "installActionVisuals(new Map(Array.isArray(group[0]) ? group : [group]));",
+                "installActionVisuals(new Map([%s]));" % binding,
             ],
         )
         visual_suite(

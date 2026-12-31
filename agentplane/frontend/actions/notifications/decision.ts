@@ -6,17 +6,17 @@ import {
   presentationGroup,
   supportsSessionReadProfile,
 } from "../presentation";
-import { environmentEntries, environmentReadDecision } from "./environments";
+import { environmentEntry, environmentReadDecision } from "./environments";
 import { historyWaitActionGroup } from "../reads/history_wait";
-import { historyEntries, historyReadDecision } from "./history";
+import { historyEntry, historyReadDecision } from "./history";
 import { historyWaitReadDecision } from "./history_wait";
-import { sessionEntries, sessionReadDecision } from "./sessions";
+import { sessionEntry, sessionReadDecision } from "./sessions";
 import type { ActionReadDecision } from "./types";
 
 const readDecisions: ReadonlyMap<string, (name: string, input: unknown) => ActionReadDecision> = new Map([
-  ...environmentEntries(environmentReadDecision),
-  ...sessionEntries(sessionReadDecision),
-  ...historyEntries(historyReadDecision),
+  environmentEntry(environmentReadDecision),
+  sessionEntry(sessionReadDecision),
+  historyEntry(historyReadDecision),
   [historyWaitActionGroup, historyWaitReadDecision],
 ]);
 

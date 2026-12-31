@@ -452,9 +452,8 @@ allows only the group's `service_profile_id`: agents call the same methods direc
 methods without listing them ([`ServiceDelegationFromConfig`](../identity/auth/service.go)), so a new Action
 needs no delegation setting. The group takes no per-Action settings. The service
 needs no `action_group` to publish Actions. Discovery exposes the full RPC method, and requests retain
-the method recorded at admission. The App uses it to find the same presentation across mounts;
-`action_group` supplies a renderer registry key and a fallback for older receipts. A
-`history_wait` group names its History endpoint the same way.
+the method recorded at admission. The App keys its presentations by that method, so one renderer serves
+every mount. A `history_wait` group names its History endpoint the same way.
 
 ### Authoring built-in inputs
 

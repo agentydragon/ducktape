@@ -1,12 +1,12 @@
 import { HistoryService } from "../../../history_service/api/history_service_pb";
 import { getSessionSummaryRead, listSessionTurnsRead, readSessionEventsRead } from "../reads/history";
-import { rpcEntries } from "../rpc";
+import { rpcEntry } from "../rpc";
 import { readDecision, rpcNotification, sessionReference } from "./common";
 import type { ActionNotificationFormatter, ActionReadDecision } from "./types";
 
 const methods = HistoryService.method;
 
-export const historyEntries = <T>(handlers: T): [string, T][] => rpcEntries(HistoryService, handlers);
+export const historyEntry = <T>(handlers: T): [string, T] => rpcEntry(HistoryService, handlers);
 
 export const historyNotificationFormatters: ReadonlyMap<string, ActionNotificationFormatter> = new Map([
   rpcNotification(
