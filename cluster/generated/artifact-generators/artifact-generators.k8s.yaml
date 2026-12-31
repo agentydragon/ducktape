@@ -11,6 +11,11 @@ spec:
       name: agentplane-staging
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/authentik/tf/crossplane-agentplane-operator-identity/**"
+          to: "@artifact/cluster/generated/authentik/tf/crossplane-agentplane-operator-identity/"
+      name: crossplane-agentplane-operator-identity
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/agentplane-staging/gaffer-private-archive/**"
           to: "@artifact/cluster/generated/agentplane-staging/gaffer-private-archive/"
       name: gaffer-private-archive

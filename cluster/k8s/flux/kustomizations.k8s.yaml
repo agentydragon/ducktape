@@ -4609,6 +4609,34 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  annotations:
+    description: Declare the staging Agentplane operator using the login published by Authentik.
+  name: crossplane-agentplane-operator-identity
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: crossplane-sso-providers
+      namespace: ducktape-flux
+    - name: agentplane-staging
+      namespace: ducktape-flux
+  healthCheckExprs:
+    - apiVersion: opentofu.upbound.io/v1beta1
+      current: has(status.conditions) && status.conditions.exists(c, has(c.type) && c.type == 'Synced' && has(c.status) && c.status == 'True' && has(c.observedGeneration) && c.observedGeneration == metadata.generation) && status.conditions.exists(c, has(c.type) && c.type == 'Ready' && has(c.status) && c.status == 'True')
+      kind: Workspace
+  interval: 10m
+  path: ./cluster/generated/authentik/tf/crossplane-agentplane-operator-identity
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: crossplane-agentplane-operator-identity
+    namespace: ducktape-flux
+  timeout: 20m
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
   name: gaffer-private-archive
   namespace: flux-system
 spec:

@@ -377,21 +377,12 @@ data:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
     environment_service:
       policy_namespace: agentplane-staging
-      service_readers:
-        - spiffe://agentplane/actions
-        - spiffe://agentplane/app
-        - spiffe://agentplane/policy-controller
-        - spiffe://agentplane/sessions
-      service_managers:
-        - spiffe://agentplane/app
       service_operators:
         - spiffe://agentplane/actions
         - spiffe://agentplane/app
       wake_service_callers:
         - spiffe://agentplane/actions
         - spiffe://agentplane/app
-        - spiffe://agentplane/sessions
-      wake_executors:
         - spiffe://agentplane/sessions
       service_delegation:
         actors:
@@ -407,6 +398,7 @@ data:
             ca_file: /run/agentplane/workload-trust/ca-certificates.crt
         controller_callers:
           - spiffe://agentplane/sandbox-controller
+        identity_executor: {}
       resource_metrics:
         url: http://mimir-gateway.monitoring.svc.cluster.local/prometheus
         request_timeout: 3s
@@ -601,18 +593,96 @@ data:
       environment_ownership_duration: 120s
       environment_writer_timeout: 45s
       minimum_idle_suspend_after: 60s
-      storage_pool_writers:
-        - spiffe://agentplane/actions
-        - spiffe://agentplane/crossplane-provider-agentplane
-      volume_managers:
-        - spiffe://agentplane/actions
       watch_write_timeout: 5s
-      direct_creators:
-        - spiffe://agentplane/actions
-      service_deleters:
-        - spiffe://agentplane/actions
-      identity_binders:
-        - spiffe://agentplane/actions
+      service_caller_methods:
+        callers:
+          spiffe://agentplane/actions:
+            methods:
+              - /agentplane.environments.v1.EnvironmentService/CreateEnvironment
+              - /agentplane.environments.v1.EnvironmentService/CreateStoragePool
+              - /agentplane.environments.v1.EnvironmentService/CreateVolume
+              - /agentplane.environments.v1.EnvironmentService/DeleteEnvironment
+              - /agentplane.environments.v1.EnvironmentService/DeleteStoragePool
+              - /agentplane.environments.v1.EnvironmentService/DeleteVolume
+              - /agentplane.environments.v1.EnvironmentService/GetEnvironment
+              - /agentplane.environments.v1.EnvironmentService/GetEnvironmentByName
+              - /agentplane.environments.v1.EnvironmentService/GetEnvironmentIdentityRecord
+              - /agentplane.environments.v1.EnvironmentService/GetRuntimeDiagnostics
+              - /agentplane.environments.v1.EnvironmentService/GetStoragePool
+              - /agentplane.environments.v1.EnvironmentService/GetVolume
+              - /agentplane.environments.v1.EnvironmentService/ListEnvironments
+              - /agentplane.environments.v1.EnvironmentService/ListStoragePools
+              - /agentplane.environments.v1.EnvironmentService/ListVolumes
+              - /agentplane.environments.v1.EnvironmentService/ResumeEnvironment
+              - /agentplane.environments.v1.EnvironmentService/SetEnvironmentIdentity
+              - /agentplane.environments.v1.EnvironmentService/SetEnvironmentIdleSuspend
+              - /agentplane.environments.v1.EnvironmentService/SetEnvironmentWakeOnSend
+              - /agentplane.environments.v1.EnvironmentService/SuspendEnvironment
+              - /agentplane.environments.v1.EnvironmentService/UpdateStoragePool
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironment
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironmentIdentityRecord
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironments
+          spiffe://agentplane/app:
+            methods:
+              - /agentplane.environments.v1.EnvironmentService/CreateEnvironment
+              - /agentplane.environments.v1.EnvironmentService/CreateStoragePool
+              - /agentplane.environments.v1.EnvironmentService/CreateVolume
+              - /agentplane.environments.v1.EnvironmentService/DeleteEnvironment
+              - /agentplane.environments.v1.EnvironmentService/DeleteStoragePool
+              - /agentplane.environments.v1.EnvironmentService/DeleteVolume
+              - /agentplane.environments.v1.EnvironmentService/GetEnvironment
+              - /agentplane.environments.v1.EnvironmentService/GetEnvironmentByName
+              - /agentplane.environments.v1.EnvironmentService/GetEnvironmentIdentityRecord
+              - /agentplane.environments.v1.EnvironmentService/GetRuntimeDiagnostics
+              - /agentplane.environments.v1.EnvironmentService/GetStoragePool
+              - /agentplane.environments.v1.EnvironmentService/GetVolume
+              - /agentplane.environments.v1.EnvironmentService/ListEnvironments
+              - /agentplane.environments.v1.EnvironmentService/ListStoragePools
+              - /agentplane.environments.v1.EnvironmentService/ListVolumes
+              - /agentplane.environments.v1.EnvironmentService/ResumeEnvironment
+              - /agentplane.environments.v1.EnvironmentService/SetEnvironmentIdentity
+              - /agentplane.environments.v1.EnvironmentService/SetEnvironmentIdleSuspend
+              - /agentplane.environments.v1.EnvironmentService/SetEnvironmentWakeOnSend
+              - /agentplane.environments.v1.EnvironmentService/SuspendEnvironment
+              - /agentplane.environments.v1.EnvironmentService/UpdateStoragePool
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironment
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironmentIdentityRecord
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironmentResourceSummaries
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironmentResources
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironments
+              - /agentplane.environments.v1.EnvironmentService/WatchRuntimeAssignments
+              - /agentplane.environments.v1.EnvironmentService/WatchRuntimeDiagnostics
+              - /agentplane.environments.v1.EnvironmentService/WatchVolumes
+          spiffe://agentplane/crossplane-provider-agentplane:
+            methods:
+              - /agentplane.environments.v1.EnvironmentService/CreateStoragePool
+              - /agentplane.environments.v1.EnvironmentService/DeleteStoragePool
+              - /agentplane.environments.v1.EnvironmentService/GetStoragePool
+              - /agentplane.environments.v1.EnvironmentService/UpdateStoragePool
+          spiffe://agentplane/policy-controller:
+            methods:
+              - /agentplane.environments.v1.EnvironmentService/GetEnvironment
+              - /agentplane.environments.v1.EnvironmentService/GetEnvironmentByName
+              - /agentplane.environments.v1.EnvironmentService/GetEnvironmentIdentityRecord
+              - /agentplane.environments.v1.EnvironmentService/GetRuntimeDiagnostics
+              - /agentplane.environments.v1.EnvironmentService/ListEnvironments
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironment
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironmentIdentityRecord
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironments
+          spiffe://agentplane/runtime-proxy:
+            methods:
+              - /agentplane.environments.v1.EnvironmentService/WatchRuntimeAssignments
+          spiffe://agentplane/sessions:
+            methods:
+              - /agentplane.environments.v1.EnvironmentService/GetEnvironment
+              - /agentplane.environments.v1.EnvironmentService/GetEnvironmentByName
+              - /agentplane.environments.v1.EnvironmentService/GetEnvironmentIdentityRecord
+              - /agentplane.environments.v1.EnvironmentService/GetRuntimeDiagnostics
+              - /agentplane.environments.v1.EnvironmentService/ListEnvironments
+              - /agentplane.environments.v1.EnvironmentService/WakeEnvironment
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironment
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironmentIdentityRecord
+              - /agentplane.environments.v1.EnvironmentService/WatchEnvironments
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
