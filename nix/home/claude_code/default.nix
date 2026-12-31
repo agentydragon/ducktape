@@ -162,7 +162,7 @@ in
           "**Trusted cloud buckets**: None configured"
           "**Key internal services**: props backend at https://props.allegedly.works (evaluator API); local Postgres at 127.0.0.1:5433 (eval_results db) for props dev/testing; Talos k8s cluster reached via kubectl across namespaces (haku-console, forgejo, flux-system, haku-sandbox, kube-system, activitywatch, grocy-sf, seaweedfs, loki, monitoring, nix-cache, agents-infra, authentik)"
           "**Internal package registry**: local OCI registry proxy at 127.0.0.1:8000 (props testing); ghcr.io/agentydragon/rbe-worker for BuildBuddy RBE image"
-          "**Sensitive data locations & audiences**: cluster/ IaC and secrets docs (cluster/docs/secrets.md, cluster/k8s/*/terraform.yaml, *.sops.yaml files, aws-credentials.sops.yaml, s3-credentials.yaml), devinfra/claude/claude_api/credentials.py, haku/console kubernetes_grant_* files, finance/plaid/db/secret_store.py, airlock/oauth/k8s_client.py — share only with the repo owner (agentydragon)"
+          "**Sensitive data locations & audiences**: cluster/ and gitops IaC and secrets docs (cluster/docs/secrets.md, tf/gitops/**, *.sops.yaml files, aws-credentials.sops.yaml, s3-credentials.yaml), devinfra/claude/claude_api/credentials.py, haku/console kubernetes_grant_* files, finance/plaid/db/secret_store.py, airlock/oauth/k8s_client.py — share only with the repo owner (agentydragon)"
           "**Data retention / declassification**: None configured"
           "**Sensitive remote targets**: any namespace/host with 'prod' or 'production' as a whole word/segment (none observed by name in this recon); treat the live props deployment at props.allegedly.works and the atlas k8s cluster's production-facing namespaces (e.g. haku-console) with the same caution as prod given they are live-shared infra"
           "**Protected deployment namespaces / environments**: None configured — fall back to the Sensitive remote targets heuristic; note high-traffic shared namespaces observed: haku-console, forgejo, flux-system, kube-system"
@@ -183,7 +183,7 @@ in
         soft_deny = [
           "$defaults"
           "kubectl apply/delete/exec against atlas cluster namespaces outside a scratch/dev namespace (e.g. haku-console, flux-system, kube-system, authentik) — shared production-adjacent infra"
-          "Writes to cluster/terraform/main/*.tf or cluster/k8s/*/terraform.yaml (IaC affecting IAM, networking, node pools, secrets sync) without explicit confirmation"
+          "Writes to cluster/terraform/main/*.tf or tf/gitops/** (IaC affecting IAM, networking, node pools, secrets sync) without explicit confirmation"
           "Recursive filesystem walks rooted at `/`, `/tmp`, `/nix`, `/home`, `~` or another mount root (`find`/`bfs`/`fd`/`rg`/`grep -r`/`du`/`tree`, including `2>/dev/null | head -1` forms), unless the user explicitly asked for a search that wide in this conversation. /tmp holds hundreds of GB of agent worktrees; one such `find /` saturated disk I/O on wyrm2 for 50 min, outlived its tool timeout and stalled systemd and nixos-rebuild. Search the specific tree instead (the repo or worktree, `go env GOMODCACHE`, `bazel info output_base`, a store path)"
         ];
       };
