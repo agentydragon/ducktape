@@ -94,7 +94,8 @@ class PolicyController(Construct):
         endpoint = metrics(namespace)
         grpc_tls_service = tls_service(namespace)
         provider = () if crossplane_provider_agentplane is None else (CROSSPLANE_PROVIDER_AGENTPLANE_URI,)
-        # The policy Action group's Action Service profile writes; PolicyService refuses its delegated callers' writes.
+        # Keep by-name admission for the Action Service profile. Delegated admin Actions write using the
+        # named Identity's Policy admin grant.
         offered = ExposedServiceKey.POLICY in env.actions.exposed_services
         action_writer = (ACTIONS_URI,) if offered else ()
         settings = config_pb2.Settings(
