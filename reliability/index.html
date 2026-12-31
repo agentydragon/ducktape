@@ -60,7 +60,7 @@
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
       const evidenceSha =
-        "85d0051d55727720cda17775d1cc287cb141282775651034c3397959f9ee3bbf";
+        "7509cb16fefd9a3f66522bcc1d2de91a63b487175a5cc82b72b81b7029a9fc6e";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -212,9 +212,7 @@
               >
               <${Text} mb="sm"
                 >One test still downloads during CI.
-                ${" "}<${Code}>//cluster/validation:test_cluster_integration</${Code}>${" failed once on 30 December when it fetched a release from github.com. "}${pr(27434)}
-                would store those files in the repository. It has been open
-                since 23 December and needs an update to current
+                ${" "}<${Code}>//cluster/validation:test_cluster_integration</${Code}>${" failed once on 30 December when it fetched a release from github.com. "}${pr(27434)}${" would store those files in the repository. It has been open since 23 December and needs an update to current"}
                 ${" "}<${Code}>devel</${Code}>.<//
               >
               ${table(
@@ -276,9 +274,8 @@
                 calls in progress had finished. A shell read arriving then was
                 refused, and the Sampler treats a refusal as final. The agent
                 saw a failed command instead of a short pause.
-                ${" "}${pr(29650)} keeps the connections until those calls end.
-                Its new test passes in 20 of 20 runs with the change
-                (${inv(e.gateway.test_with)}) and fails in 20 of 20 without it
+                ${" "}${pr(29650)}${", merged on 31 December, keeps the connections until those calls end. Its new test passes in 20 of 20 runs with the change ("}${inv(e.gateway.test_with)})
+                and fails in 20 of 20 without it
                 (${inv(e.gateway.test_without)}).
                 ${` All ${e.gateway.outage_runs} outage test runs passed with the change (`}${inv(e.gateway.outage_with)}).
                 They also all passed without it on the same day

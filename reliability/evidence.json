@@ -2178,7 +2178,7 @@
     },
     "Runtime proxy outage": {
       "why": "The gateway dropped its connections before calls in progress had finished.",
-      "state": "Candidate fix open",
+      "state": "Candidate fix merged 31 Dec",
       "prs": [29650]
     },
     "K3s API refused": {
@@ -2203,7 +2203,7 @@
     },
     "Environment removal wait": {
       "why": "A test waited 60 s for an Environment to be removed. The controller kept reconciling it and never began the removal. Its log was discarded, so the reason is unknown.",
-      "state": "Open. The PR keeps the log",
+      "state": "Open. The log is kept since 31 Dec",
       "prs": [29651]
     },
     "Quiesce cutoff": {
