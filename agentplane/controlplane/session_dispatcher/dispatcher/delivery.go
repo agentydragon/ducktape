@@ -362,6 +362,7 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 	}
 	// A delayed enqueue may outlive the Environment, even after a same-name replacement.
 	if stored.EnvironmentDeletedAt != nil {
+		w.clearRetry(sessionID)
 		return nil
 	}
 	environment, live, err := w.Catalog.GetEnvironmentSnapshot(ctx, stored.EnvironmentUID)
