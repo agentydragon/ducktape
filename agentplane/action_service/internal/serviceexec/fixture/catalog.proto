@@ -9,8 +9,6 @@ import "google/protobuf/struct.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec/fixture/catalogpb";
 
 service CatalogService {
-  option (agentplane.proto.action_group) = "inventory";
-
   rpc ReadItem(ReadItemRequest) returns (ReadItemResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ

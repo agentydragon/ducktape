@@ -17,10 +17,6 @@ message Action {
   string description = 3;
 }
 
-extend google.protobuf.ServiceOptions {
-  string action_group = 51002;
-}
-
 extend google.protobuf.MethodOptions {
   // Only explicitly annotated unary methods are Actions.
   Action action = 51003;

@@ -23,8 +23,6 @@ import "google/protobuf/empty.proto";
 // idempotency key across all of them: a retry of the same operation and payload answers with the same
 // `Dispatch`, and the same ID under another operation or payload fails `ALREADY_EXISTS`.
 service SessionDispatcherService {
-  option (agentplane.proto.action_group) = "sessions";
-
   // Source authorization happens asynchronously at the provider.
   rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (CreateSubscriptionResponse) {
     option (agentplane.proto.action) = {

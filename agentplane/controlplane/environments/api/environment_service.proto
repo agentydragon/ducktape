@@ -19,8 +19,6 @@ import "google/protobuf/timestamp.proto";
 
 // EnvironmentService discovers existing managed environments and authorizes explicit lifecycle changes.
 service EnvironmentService {
-  option (agentplane.proto.action_group) = "environments";
-
   rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE

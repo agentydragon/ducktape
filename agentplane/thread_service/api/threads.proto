@@ -12,8 +12,6 @@ import "google/protobuf/timestamp.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb";
 
 service ThreadService {
-  option (agentplane.proto.action_group) = "threads";
-
   rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
