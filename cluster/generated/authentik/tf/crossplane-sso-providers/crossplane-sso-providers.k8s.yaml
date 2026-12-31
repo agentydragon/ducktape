@@ -1677,3 +1677,38 @@ spec:
     - Update
   providerConfigRef:
     name: crossplane-sso-providers
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: sso-provider-identity-writer
+spec:
+  failurePolicy: Fail
+  matchConditions:
+    - expression: request.namespace == 'agentplane-staging'
+      name: namespace
+    - expression: request.userInfo.username == 'system:serviceaccount:crossplane-system:opentofu-sso-providers'
+      name: workspace
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - agentplane.m.allegedly.works
+        apiVersions:
+          - "*"
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - identities
+  validations:
+    - expression: object.metadata.name == 'operator-agentydragon' && (!has(object.metadata.annotations) || !('crossplane.io/external-name' in object.metadata.annotations) || object.metadata.annotations['crossplane.io/external-name'] == 'operator-agentydragon')
+      message: The SSO Workspace can declare only Identity operator-agentydragon.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: sso-provider-identity-writer
+spec:
+  policyName: sso-provider-identity-writer
+  validationActions:
+    - Deny
