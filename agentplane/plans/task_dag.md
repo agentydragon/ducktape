@@ -1464,12 +1464,12 @@ like storing data in postgres for store/load and orderly drains for peaceful rol
 them: "how much sandboxing we would do around the node isolates and such" and "to what degree it should
 or shouldn't be separated from sampler". Today every change of lease owner loses the Session's live cells
 and `store`/`load` values; rollouts caused 66% of the
-[observed losses](../sampler/debug/code_mode_host_loss/README.md). That plan is draft
-[#27057](https://github.com/agentydragon/ducktape/pull/27057) (`agentplane/sampler/plans/code_mode_isolates.md`),
-not reviewed or built: `store`/`load` in PostgreSQL through the Sampler, reattachment after a lease
-handoff, and bounded drains. Its last revision runs one isolate per thread in a shared supervisor
-process (an earlier one had a sandboxed process per cell) and leaves its own Deployment versus a Sampler
-sidecar to measurement.
+[observed losses](../sampler/debug/code_mode_host_loss/README.md). The [plan](../sampler/plans/code_mode_isolates.md) is a draft, not reviewed
+or built: `store`/`load` in PostgreSQL through the Sampler, reattachment after a lease handoff, bounded
+drains, placement as configuration (Sampler sidecar, shared pool or one supervisor per Session) and
+required memory and store limits. Isolates are per cell in Codex and in the plan. Its open decisions:
+which worker units and placements to build, who calls services in per-Session placement, when
+`store` writes become visible, and extending Codex's host or owning one.
 
 **Exit:** keep or replace, decided against a concrete need: an Environment-free workflow that needs
 the difference, or keeping Code Mode state across Sampler rolls.
