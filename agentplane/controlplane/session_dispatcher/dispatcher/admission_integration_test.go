@@ -10,25 +10,180 @@ import (
 	"time"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
+	"github.com/agentydragon/ducktape/agentplane/watchhealth"
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
+
+func TestDispatcherAdminDelegationControlsOtherIdentitiesSessions(t *testing.T) {
+	queueStore, databaseURL := testStoreWithURL(t, 5)
+	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel)
+	const sessionID = "test-dispatcher-admin-target"
+	if _, err := createSession(queueStore, admitted(t), sessionID, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	policy := policyservice.New(t, "test-dispatcher-admin-policies", peertls.SessionsURI)
+	minted, err := policy.Policy().CreateIdentity(t.Context(), &policypb.CreateIdentityRequest{
+		Name: "test-dispatcher-admin", Description: "test admin login",
+		OidcLogin: &resourcepb.OidcLogin{Issuer: "https://login.test.example", Subject: "test-admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := policy.View()
+	login, err := view.WaitForUID(t.Context(), minted.GetIdentity().GetIdentity().GetUid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const setName, bindingName = "test-dispatcher-admin", "test-dispatcher-admin-binding"
+	spec := func(kind resourcepb.AdminAccess_Service) *resourcepb.PolicySetSpec {
+		return &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
+			{Permission: &resourcepb.Grant_Admin{Admin: &resourcepb.AdminAccess{Services: []resourcepb.AdminAccess_Service{kind}}}},
+		}}
+	}
+	manager := policy.Manager()
+	created, err := manager.CreatePolicySet(t.Context(), &policypb.CreatePolicySetRequest{
+		Name: setName, Spec: spec(resourcepb.AdminAccess_SERVICE_HISTORY),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setUID := created.GetPolicySet().GetIdentity().GetUid()
+	binding, err := manager.CreatePolicyBinding(t.Context(), &policypb.CreatePolicyBindingRequest{
+		Name: bindingName,
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: login.UID}}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	health := watchhealth.New()
+	watches := reader.NewWatches(health)
+	feeds, err := reader.WatchPolicy(watches, policy.Policy(), policy.Namespace(), view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admins := adminaccess.NewIndex()
+	reader.WatchRules(feeds, admins)
+	watchCtx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); watches.Run(watchCtx) }()
+	t.Cleanup(func() { stop(); <-done })
+	admin := reader.Identity{UID: login.UID}
+	waitForGrant := func(kind resourcepb.AdminAccess_Service, want bool) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		for {
+			changed, healthChanged := admins.Changed(), health.Changed()
+			if health.Available() && adminaccess.Granted(admins, admin, kind) == want {
+				return
+			}
+			select {
+			case <-changed:
+			case <-healthChanged:
+			case <-ctx.Done():
+				t.Fatalf("watch did not converge: admin %s = %v: %v", kind, want, ctx.Err())
+			}
+		}
+	}
+	waitForGrant(resourcepb.AdminAccess_SERVICE_HISTORY, true)
+	service := &Service{
+		Store: queueStore, IdentityNames: identityNames(testExecutionIdentity()),
+		Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.ActionsURI),
+		AdminRules: admins, PolicyReady: func() error {
+			if !health.Available() {
+				return errors.New("test policy watches are unavailable")
+			}
+			return nil
+		},
+		SubscriptionLimits: &dispatcherconfig.SubscriptionLimits{ActivePerSession: new(int32(1)), SessionsPerIdentity: new(int32(1))},
+	}
+	direct, err := auth.Services([]string{peertls.ActionsURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := Methods(direct)
+	maps.Copy(methods, AdmissionMethods(direct, direct))
+	methods, err = methods.WithServiceDelegation(
+		[]string{
+			dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName,
+			dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName,
+			dispatcherpb.SessionDispatcherService_CreateSubscription_FullMethodName,
+		},
+		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, policy.View(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
+	}, peertls.ActionsURI)
+	client := dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(server, peertls.ActionsURI))
+	action := grpcmethods.WithActionDelegation(t, t.Context(), login)
+	close := &dispatcherpb.CloseSessionRequest{SessionId: sessionID}
+	reopen := &dispatcherpb.ReopenSessionRequest{SessionId: sessionID}
+	if _, err := client.CloseSession(action, close); status.Code(err) != codes.NotFound {
+		t.Fatalf("other service's admin grant crosses Session ownership: %v", err)
+	}
+	if _, err := manager.UpdatePolicySet(t.Context(), &policypb.UpdatePolicySetRequest{
+		Name: setName, RecordUid: setUID, Spec: spec(resourcepb.AdminAccess_SERVICE_SESSIONS),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitForGrant(resourcepb.AdminAccess_SERVICE_SESSIONS, true)
+	subscribe := &notificationspb.CreateSubscriptionRequest{
+		SessionId: sessionID, IdempotencyKey: "test-watch",
+		Source: &notificationspb.Source{Provider: &notificationspb.Source_Actions{
+			Actions: &notificationspb.ActionsSource{RequestId: uuid.NewString()},
+		}},
+	}
+	if _, err := client.CreateSubscription(action, subscribe); status.Code(err) != codes.NotFound {
+		t.Fatalf("Dispatcher admin created a subscription in another Identity's mailbox: %v", err)
+	}
+	if _, err := client.CloseSession(action, close); err != nil {
+		t.Fatalf("Dispatcher admin close: %v", err)
+	}
+	if _, err := manager.DeletePolicyBinding(t.Context(), &policypb.DeletePolicyBindingRequest{
+		RecordUid: binding.GetBinding().GetIdentity().GetUid(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitForGrant(resourcepb.AdminAccess_SERVICE_SESSIONS, false)
+	if _, err := client.ReopenSession(action, reopen); status.Code(err) != codes.NotFound {
+		t.Fatalf("revoked Dispatcher admin grant reopens a Session: %v", err)
+	}
+	if _, err := client.ReopenSession(t.Context(), reopen); err != nil {
+		t.Fatalf("existing direct Action Service caller: %v", err)
+	}
+}
 
 func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)

@@ -47,6 +47,8 @@ type IdentityCaller struct {
 	Identity         *identitypb.Identity
 	// Proof is a workload, Action or tool host proof.
 	Proof IdentityProof
+	// ServiceAdmin gives this operation the service row scope while retaining the verified caller.
+	ServiceAdmin bool
 }
 
 // IdentityProof is how a call proved its Identity.
@@ -63,9 +65,14 @@ func (IdentitySVID) isIdentityProof() {}
 func (IdentityCaller) isCaller() {}
 
 func Privileged(caller Caller) bool {
-	// Only exact configured component callers construct ServiceCaller.
-	_, ok := caller.(ServiceCaller)
-	return ok
+	switch c := caller.(type) {
+	case ServiceCaller:
+		return true
+	case IdentityCaller:
+		return c.ServiceAdmin
+	default:
+		return false
+	}
 }
 
 // callerAttribution is the Attribution a row records for caller, nil for an internal write.
@@ -133,6 +140,9 @@ func ScopeOf(caller Caller) OwnerScope {
 	case ServiceCaller:
 		return OwnerScope{Privileged: true}
 	case IdentityCaller:
+		if c.ServiceAdmin {
+			return OwnerScope{Privileged: true}
+		}
 		var scope OwnerScope
 		for _, owner := range append([]*identitypb.Identity{c.Identity}, c.AdditionalOwners...) {
 			if owner.GetUid() == "" {

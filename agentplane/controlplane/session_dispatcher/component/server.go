@@ -36,6 +36,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess/adminrule"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
@@ -68,6 +70,7 @@ type Policy struct {
 	client   policypb.PolicyServiceClient
 	view     env.PolicyView
 	sessions *reader.Index[sessionaccess.Rule]
+	admins   *reader.Index[adminrule.Rule]
 	// routes is nil when `route_grant_check` is disabled.
 	routes *reader.Index[routeaccess.Rule]
 }
@@ -80,6 +83,7 @@ func (c Config) StartPolicy(ctx context.Context) (*Policy, func(), error) {
 	}
 	s := c.settings
 	sessionRules := sessionaccess.NewIndex()
+	adminRules := adminaccess.NewIndex()
 	dispatchEnvironmentRules := access.NewIndex()
 	dispatchPolicyHealth := watchhealth.New()
 	dispatchPolicyWatches := reader.NewWatches(dispatchPolicyHealth)
@@ -89,6 +93,7 @@ func (c Config) StartPolicy(ctx context.Context) (*Policy, func(), error) {
 		return nil, nil, fmt.Errorf("configure Dispatcher policy watches: %w", err)
 	}
 	reader.WatchRules(policyWatches, sessionRules)
+	reader.WatchRules(policyWatches, adminRules)
 	reader.WatchRulesAndReport(policyWatches, dispatchEnvironmentRules, access.Ready)
 	var routeRules *reader.Index[routeaccess.Rule]
 	if s.GetRouteGrantCheck() == routeGrantCheckEnabled {
@@ -97,7 +102,7 @@ func (c Config) StartPolicy(ctx context.Context) (*Policy, func(), error) {
 	}
 
 	state := &Policy{
-		client: policyClient, sessions: sessionRules, routes: routeRules,
+		client: policyClient, sessions: sessionRules, admins: adminRules, routes: routeRules,
 		view: env.PolicyView{Identities: identities, Rules: dispatchEnvironmentRules, Health: dispatchPolicyHealth},
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -196,7 +201,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		Environments:     catalog,
 		IdentityNames:    identities.LookupUID,
 		EnvironmentNames: catalog.LookupEnvironmentName,
-		SessionRules:     sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
+		SessionRules:     sessionRules, AdminRules: state.admins, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
 		RouteRules:    state.routes,
 		CentralTarget: s.GetCentralSampler(), Hub: hub, WatchLease: timing.watchLease,
 		WatchWriteTimeout:  s.GetWatchWriteTimeout().AsDuration(),

@@ -15,6 +15,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess/adminrule"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/routeaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 
@@ -26,6 +28,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -35,6 +38,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/types"
@@ -95,6 +99,7 @@ type Service struct {
 	Environments       EnvironmentSnapshotReader
 	EnvironmentRules   *reader.Index[access.Rule]
 	SessionRules       *reader.Index[sessionaccess.Rule]
+	AdminRules         *reader.Index[adminrule.Rule]
 	// RouteRules holds the LLM route grants CreateSession and ChangeModel check a model against; nil when
 	// `route_grant_check` is disabled.
 	RouteRules        *reader.Index[routeaccess.Rule]
@@ -231,7 +236,7 @@ func (s *Service) checkRoute(identity *identitypb.Identity, model string) error 
 func (s *Service) sessionCaller(ctx context.Context, permission sessionaccess.Permission) (store.Caller, error) {
 	caller, err := s.caller(ctx)
 	c, ok := caller.(store.IdentityCaller)
-	if err != nil || !ok || s.SessionRules == nil || s.PolicyReady == nil || s.PolicyReady() != nil {
+	if err != nil || !ok || c.ServiceAdmin || s.SessionRules == nil || s.PolicyReady == nil || s.PolicyReady() != nil {
 		return caller, err
 	}
 	self := identityKey(c.Identity)
@@ -259,6 +264,36 @@ func (s *Service) controlCaller(ctx context.Context) (store.Caller, error) {
 	return s.sessionCaller(ctx, sessionaccess.Control)
 }
 
+// Caller-only message Actions and subscription mutations do not inherit service authority.
+var adminActionMethods = sets.New(
+	dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName,
+	dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName,
+	dispatcherpb.SessionDispatcherService_SubmitInput_FullMethodName,
+	dispatcherpb.SessionDispatcherService_ChangeModel_FullMethodName,
+	dispatcherpb.SessionDispatcherService_ChangeReasoningEffort_FullMethodName,
+	dispatcherpb.SessionDispatcherService_InterruptTurn_FullMethodName,
+	dispatcherpb.SessionDispatcherService_AttachSession_FullMethodName,
+	dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName,
+	dispatcherpb.SessionDispatcherService_GetSession_FullMethodName,
+	dispatcherpb.SessionDispatcherService_ListSessions_FullMethodName,
+	dispatcherpb.SessionDispatcherService_GetDispatch_FullMethodName,
+	dispatcherpb.SessionDispatcherService_BatchGetDispatches_FullMethodName,
+	dispatcherpb.SessionDispatcherService_ListSessionDispatches_FullMethodName,
+	dispatcherpb.SessionDispatcherService_CancelDispatch_FullMethodName,
+	dispatcherpb.SessionDispatcherService_GetSubscription_FullMethodName,
+	dispatcherpb.SessionDispatcherService_ListSubscriptions_FullMethodName,
+	dispatcherpb.SessionDispatcherService_ReadMailbox_FullMethodName,
+	dispatcherpb.SessionDispatcherService_AcknowledgeMailbox_FullMethodName,
+	dispatcherpb.SessionDispatcherService_GetMailboxStatus_FullMethodName,
+)
+
+func (s *Service) actionAdmin(ctx context.Context, admitted auth.DelegatedServiceIdentityAdmission) bool {
+	method, _ := grpc.Method(ctx)
+	return adminActionMethods.Has(method) && admitted.Actor.SPIFFEID == peertls.ActionsURI &&
+		admitted.Provenance.GetAction() != nil && s.PolicyReady != nil && s.PolicyReady() == nil &&
+		adminaccess.Granted(s.AdminRules, reader.Identity{UID: admitted.EffectiveCaller.UID}, resourcepb.AdminAccess_SERVICE_SESSIONS)
+}
+
 func (s *Service) caller(ctx context.Context) (store.Caller, error) {
 	admitted, err := auth.Admitted(ctx)
 	if err != nil {
@@ -271,7 +306,7 @@ func (s *Service) caller(ctx context.Context) (store.Caller, error) {
 		}
 		return store.ServiceCaller{SPIFFEID: identity.Caller.SPIFFEID}, nil
 	case auth.DelegatedServiceIdentityAdmission:
-		caller := store.IdentityCaller{Identity: &identitypb.Identity{Name: identity.EffectiveCaller.Name, Uid: identity.EffectiveCaller.UID}}
+		caller := store.IdentityCaller{Identity: &identitypb.Identity{Name: identity.EffectiveCaller.Name, Uid: identity.EffectiveCaller.UID}, ServiceAdmin: s.actionAdmin(ctx, identity)}
 		if identity.DirectTool {
 			caller.Proof = store.IdentityHostDelegation{ActorSPIFFEID: identity.Actor.SPIFFEID}
 		} else {
@@ -374,9 +409,10 @@ func (s *Service) requireLiveExecution(ctx context.Context, session *store.Sessi
 	if session == nil || session.EnvironmentUID != environment.UID {
 		return status.Error(codes.PermissionDenied, "Session target does not match")
 	}
-	switch c := caller.(type) {
-	case store.ServiceCaller:
+	if store.Privileged(caller) {
 		return nil
+	}
+	switch c := caller.(type) {
 	case store.IdentityCaller:
 		return s.requireLiveIdentity(ctx, session, environment, c)
 	default:
@@ -615,6 +651,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, err
 	}
 	identityCaller, isIdentityCaller := caller.(store.IdentityCaller)
+	checkCallerPlacement := isIdentityCaller && !identityCaller.ServiceAdmin
 	current, err := s.environment(ctx, targetUID)
 	if err != nil {
 		return nil, err
@@ -626,7 +663,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	// Environment names now, recorded once with its UID. ServiceAccounts authenticate platform actors;
 	// they are never Session execution principals.
 	var execution store.SessionExecution
-	if isIdentityCaller {
+	if checkCallerPlacement {
 		identity, err := s.authorizeIdentityPlacement(ctx, identityCaller, current)
 		if err != nil {
 			return nil, err
@@ -654,7 +691,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	commit := func(ctx context.Context) (*store.Session, error) {
 		return s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), current.UID, sessionPlacement,
 			request.GetSpec(), request.SetupScript, execution, caller, func(ctx context.Context) error {
-				if isIdentityCaller {
+				if checkCallerPlacement {
 					return s.checkIdentityPlacement(ctx, identityCaller, current, execution.Identity)
 				}
 				latest, err := s.environment(ctx, targetUID)
