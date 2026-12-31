@@ -5141,7 +5141,8 @@ data:
         "foreground_yield_ms": 30000,
         "background_yield_ms": 300000,
         "view_image_bytes": 33554432,
-        "prompt_image_input_bytes": 1073741824
+        "prompt_image_input_bytes": 1073741824,
+        "code_mode_default_output_tokens": 10000
       }
     }
 immutable: false
