@@ -56,9 +56,9 @@ func TestCodeModeCursorCommitsWithTheToolAnswer(t *testing.T) {
 	if err := store.ScheduleCodeModeCell(ctx, owner, id, codeModeFixtureStart(), []byte("[]")); err != nil {
 		t.Fatal(err)
 	}
-	media := &codemodepb.Media{DataUrl: "data:image/png;base64,AQID", Detail: codemodepb.Media_DETAIL_LOW}
+	media := &codemodepb.Image{DataUrl: "data:image/png;base64,AQID", Detail: codemodepb.Image_DETAIL_LOW}
 	output := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{
-		Kind: codemodepb.Output_KIND_IMAGE, Content: &codemodepb.Output_Media{Media: media},
+		Content: &codemodepb.Output_Image{Image: media},
 	}}}
 	payload, err := proto.Marshal(output)
 	if err != nil {

@@ -18,7 +18,7 @@ var ErrOutputBackpressure = errors.New("Code Mode unread output is full")
 // UnreadOutputBytes is the payload size charged to the cell's unread budget.
 // Text keeps its original raw byte accounting; media is charged by its serialized size.
 func UnreadOutputBytes(output *codemodepb.Output) uint64 {
-	return uint64(len(output.GetData()) + proto.Size(output.GetMedia()))
+	return uint64(len(output.GetText()) + proto.Size(output.GetImage()) + proto.Size(output.GetAudio()) + proto.Size(output.GetGeneratedImage()))
 }
 
 // Append publishes an ordered batch. A refused batch leaves no events or

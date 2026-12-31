@@ -49,25 +49,19 @@ message CellEvent {
 }
 
 message Output {
-  reserved 1;
-  reserved "media_type";
+  reserved 1, 2, 3, 4;
+  reserved "media_type", "data", "kind", "media";
 
-  enum Kind {
-    KIND_UNSPECIFIED = 0;
-    KIND_TEXT = 1;
-    KIND_IMAGE = 2;
-    KIND_AUDIO = 3;
-    KIND_GENERATED_IMAGE = 4;
-  }
-  Kind kind = 3;
   oneof content {
-    // UTF-8 for KIND_TEXT.
-    bytes data = 2;
-    Media media = 4;
+    option (buf.validate.oneof).required = true;
+    string text = 5;
+    Image image = 6;
+    Audio audio = 7;
+    GeneratedImage generated_image = 8;
   }
 }
 
-message Media {
+message Image {
   enum Detail {
     DETAIL_UNSPECIFIED = 0;
     DETAIL_AUTO = 1;
@@ -75,11 +69,19 @@ message Media {
     DETAIL_HIGH = 3;
     DETAIL_ORIGINAL = 4;
   }
-  // Inline base64 image or audio data URL, normalized by the worker.
+  // Inline base64 image data URL, normalized by the worker.
   string data_url = 1;
   Detail detail = 2;
-  // Used only for generated images.
-  string output_hint = 3;
+}
+
+message Audio {
+  // Inline base64 audio data URL, normalized by the worker.
+  string data_url = 1;
+}
+
+message GeneratedImage {
+  Image image = 1;
+  string output_hint = 2;
 }
 
 // Wake the current observer without terminating the isolate.

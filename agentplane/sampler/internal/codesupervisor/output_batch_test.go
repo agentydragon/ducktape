@@ -16,21 +16,21 @@ func TestOutputBatchBuffersAndOrdersCall(t *testing.T) {
 		if writes == 1 {
 			return nil, codestore.ErrOutputBackpressure
 		}
-		if len(events) != 3 || string(events[0].GetOutput().GetData()) != "hi" ||
-			string(events[1].GetOutput().GetData()) != "ya" || events[2].GetCall().GetNotify().GetText() != "fixture" {
+		if len(events) != 3 || events[0].GetOutput().GetText() != "hi" ||
+			events[1].GetOutput().GetText() != "ya" || events[2].GetCall().GetNotify().GetText() != "fixture" {
 			t.Fatalf("unexpected barrier events: %v", events)
 		}
 		return []int64{7, 8, 9}, nil
 	}
-	first := &codemodepb.Output{Content: &codemodepb.Output_Data{Data: []byte("hi")}}
+	first := &codemodepb.Output{Content: &codemodepb.Output_Text{Text: "hi"}}
 	if err := b.QueueOutput(first); err != nil {
 		t.Fatal(err)
 	}
-	first.GetData()[0] = 'x'
-	if err := b.QueueOutput(&codemodepb.Output{Content: &codemodepb.Output_Data{Data: []byte("ya")}}); err != nil {
+	first.Content.(*codemodepb.Output_Text).Text = "xi"
+	if err := b.QueueOutput(&codemodepb.Output{Content: &codemodepb.Output_Text{Text: "ya"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.QueueOutput(&codemodepb.Output{Content: &codemodepb.Output_Data{Data: []byte("!")}}); !errors.Is(err, ErrBatchFull) {
+	if err := b.QueueOutput(&codemodepb.Output{Content: &codemodepb.Output_Text{Text: "!"}}); !errors.Is(err, ErrBatchFull) {
 		t.Fatalf("full batch accepted a third output: %v", err)
 	}
 	if writes != 0 {
@@ -59,7 +59,7 @@ func TestOutputBatchDoesNotReplayAmbiguousWrites(t *testing.T) {
 		writes++
 		return nil, ambiguous
 	}
-	if err := b.QueueOutput(&codemodepb.Output{Content: &codemodepb.Output_Data{Data: []byte("hi")}}); err != nil {
+	if err := b.QueueOutput(&codemodepb.Output{Content: &codemodepb.Output_Text{Text: "hi"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Flush(); !errors.Is(err, ambiguous) {

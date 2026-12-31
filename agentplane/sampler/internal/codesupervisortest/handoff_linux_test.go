@@ -109,7 +109,7 @@ func TestWorkerSurvivesOwnerHandoffAndNextSupervisorReadsSavedValue(t *testing.T
 	if waiting.Finished {
 		t.Fatalf("worker exited before the call: %v", waiting.Events)
 	}
-	if got := string(waiting.Events[0].Event.GetOutput().GetData()); got != "fixture before handoff" {
+	if got := waiting.Events[0].Event.GetOutput().GetText(); got != "fixture before handoff" {
 		t.Fatalf("output before handoff = %q; events = %v", got, waiting.Events)
 	}
 	if got := waiting.Events[1].Event.GetCall().GetInvokeTool().GetName(); got != "fixture_gate" {
@@ -130,7 +130,7 @@ func TestWorkerSurvivesOwnerHandoffAndNextSupervisorReadsSavedValue(t *testing.T
 	finished := func(got sessionstore.CodeModeObservation) bool { return got.Finished }
 	after := observe(first, finished)
 	if len(after.Events) != 4 ||
-		string(after.Events[2].Event.GetOutput().GetData()) != "fixture after handoff" ||
+		after.Events[2].Event.GetOutput().GetText() != "fixture after handoff" ||
 		after.Events[3].Event.GetFinished().GetStatus() != codemodepb.Finished_STATUS_SUCCEEDED {
 		t.Fatalf("events after handoff = %v", after.Events)
 	}
@@ -144,8 +144,8 @@ func TestWorkerSurvivesOwnerHandoffAndNextSupervisorReadsSavedValue(t *testing.T
 	`)
 	following := observe(second, finished)
 	if len(following.Events) != 3 ||
-		string(following.Events[0].Event.GetOutput().GetData()) != "fixture durable store" ||
-		string(following.Events[1].Event.GetOutput().GetData()) != "fixture finished store" ||
+		following.Events[0].Event.GetOutput().GetText() != "fixture durable store" ||
+		following.Events[1].Event.GetOutput().GetText() != "fixture finished store" ||
 		following.Events[2].Event.GetFinished().GetStatus() != codemodepb.Finished_STATUS_SUCCEEDED {
 		t.Fatalf("events from the second worker = %v", following.Events)
 	}

@@ -58,34 +58,35 @@ func RenderDurableCellOutput(events []*codemodepb.CellEvent, cellHandle string, 
 }
 
 func durableOutput(output *codemodepb.Output) []protocol.ContentPart {
-	kind := output.GetKind()
-	var family string
-	switch kind {
-	case codemodepb.Output_KIND_TEXT:
-		return []protocol.ContentPart{{Type: "input_text", Text: string(output.GetData())}}
-	case codemodepb.Output_KIND_IMAGE, codemodepb.Output_KIND_GENERATED_IMAGE:
-		family = "image"
-	case codemodepb.Output_KIND_AUDIO:
-		family = "audio"
+	var family, url, hint string
+	var detail codemodepb.Image_Detail
+	switch content := output.GetContent().(type) {
+	case *codemodepb.Output_Text:
+		return []protocol.ContentPart{{Type: "input_text", Text: content.Text}}
+	case *codemodepb.Output_Image:
+		family, url, detail = "image", content.Image.GetDataUrl(), content.Image.GetDetail()
+	case *codemodepb.Output_Audio:
+		family, url = "audio", content.Audio.GetDataUrl()
+	case *codemodepb.Output_GeneratedImage:
+		image := content.GeneratedImage.GetImage()
+		family, url, detail, hint = "image", image.GetDataUrl(), image.GetDetail(), content.GeneratedImage.GetOutputHint()
 	default:
-		slog.Warn("omitting unsupported Code Mode output", "kind", kind.String())
+		slog.Warn("omitting unsupported Code Mode output", "content", fmt.Sprintf("%T", content))
 		return []protocol.ContentPart{{Type: "input_text", Text: "[Unsupported Code Mode output omitted.]"}}
 	}
-	media := output.GetMedia()
-	if part, ok := durableMediaPart(media, family); ok {
+	if part, ok := durableMediaPart(url, family, detail); ok {
 		items := []protocol.ContentPart{part}
-		if kind == codemodepb.Output_KIND_GENERATED_IMAGE && media.GetOutputHint() != "" {
-			items = append(items, protocol.ContentPart{Type: "input_text", Text: media.GetOutputHint()})
+		if hint != "" {
+			items = append(items, protocol.ContentPart{Type: "input_text", Text: hint})
 		}
 		return items
 	}
 	// Malformed retained events must not stall the conversation or expose their contents in logs.
-	slog.Warn("omitting invalid Code Mode media output", "kind", kind.String())
+	slog.Warn("omitting invalid Code Mode media output", "family", family)
 	return []protocol.ContentPart{{Type: "input_text", Text: "[Invalid Code Mode " + family + " output omitted.]"}}
 }
 
-func durableMediaPart(media *codemodepb.Media, family string) (protocol.ContentPart, bool) {
-	url := media.GetDataUrl()
+func durableMediaPart(url, family string, detail codemodepb.Image_Detail) (protocol.ContentPart, bool) {
 	head, body, ok := strings.Cut(url, ",")
 	prefix := "data:" + family + "/"
 	if !ok || body == "" || !strings.HasPrefix(head, prefix) || !strings.HasSuffix(head, ";base64") ||
@@ -102,15 +103,15 @@ func durableMediaPart(media *codemodepb.Media, family string) (protocol.ContentP
 	kind := "input_" + family
 	fields := map[string]string{"type": kind, family + "_url": url}
 	if family == "image" {
-		switch media.GetDetail() {
-		case codemodepb.Media_DETAIL_UNSPECIFIED:
-		case codemodepb.Media_DETAIL_AUTO:
+		switch detail {
+		case codemodepb.Image_DETAIL_UNSPECIFIED:
+		case codemodepb.Image_DETAIL_AUTO:
 			fields["detail"] = "auto"
-		case codemodepb.Media_DETAIL_LOW:
+		case codemodepb.Image_DETAIL_LOW:
 			fields["detail"] = "low"
-		case codemodepb.Media_DETAIL_HIGH:
+		case codemodepb.Image_DETAIL_HIGH:
 			fields["detail"] = "high"
-		case codemodepb.Media_DETAIL_ORIGINAL:
+		case codemodepb.Image_DETAIL_ORIGINAL:
 			fields["detail"] = "original"
 		default:
 			return protocol.ContentPart{}, false

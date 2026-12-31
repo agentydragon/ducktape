@@ -31,7 +31,7 @@ mod tests {
     fn async_module_uses_the_worker_callbacks() {
         use std::sync::mpsc;
         use tokio::sync::{mpsc as async_mpsc, oneshot};
-        use transport::{Callback, OutputContent, OutputKind};
+        use transport::{Callback, OutputContent};
 
         let (results, inbound) = mpsc::channel();
         let (outbound, mut requests) = async_mpsc::unbounded_channel();
@@ -88,10 +88,9 @@ mod tests {
                     Some(arguments_json)
                 }
                 ("output", Callback::Output(output)) => {
-                    assert_eq!(output.kind, OutputKind::Text as i32);
                     assert_eq!(
                         output.content,
-                        Some(OutputContent::Data(b"fixture".to_vec()))
+                        Some(OutputContent::Text("fixture".to_owned()))
                     );
                     None
                 }
@@ -111,7 +110,7 @@ mod tests {
     fn media_helpers_throw_before_dispatch_and_normalize_inline_media() {
         use std::sync::mpsc;
         use tokio::sync::{mpsc as async_mpsc, oneshot};
-        use transport::{Callback, Media, MediaDetail, OutputContent, OutputKind};
+        use transport::{Audio, Callback, GeneratedImage, Image, ImageDetail, OutputContent};
 
         let (answers, inbound) = mpsc::channel();
         let (outbound, mut requests) = async_mpsc::unbounded_channel();
@@ -147,42 +146,30 @@ mod tests {
             )
         });
         handle.blocking_recv().unwrap();
-        for (expected_kind, data_url, detail, output_hint) in [
-            (
-                OutputKind::Image,
-                "data:image/png;base64,AQID",
-                MediaDetail::Original,
-                "",
-            ),
-            (
-                OutputKind::Audio,
-                "data:audio/wav;base64,BAUG",
-                MediaDetail::Unspecified,
-                "",
-            ),
-            (
-                OutputKind::GeneratedImage,
-                "data:image/png;base64,AQID",
-                MediaDetail::Unspecified,
-                "fixture hint",
-            ),
+        for expected in [
+            OutputContent::Image(Image {
+                data_url: "data:image/png;base64,AQID".to_owned(),
+                detail: ImageDetail::Original as i32,
+            }),
+            OutputContent::Audio(Audio {
+                data_url: "data:audio/wav;base64,BAUG".to_owned(),
+            }),
+            OutputContent::GeneratedImage(GeneratedImage {
+                image: Some(Image {
+                    data_url: "data:image/png;base64,AQID".to_owned(),
+                    detail: ImageDetail::Unspecified as i32,
+                }),
+                output_hint: "fixture hint".to_owned(),
+            }),
         ] {
             let Some(super::FromIsolate::Request {
                 id,
                 request: super::Request::Callback(Callback::Output(output)),
             }) = requests.blocking_recv()
             else {
-                panic!("missing {expected_kind:?} output");
+                panic!("missing {expected:?} output");
             };
-            assert_eq!(output.kind, expected_kind as i32);
-            assert_eq!(
-                output.content,
-                Some(OutputContent::Media(Media {
-                    data_url: data_url.to_owned(),
-                    detail: detail as i32,
-                    output_hint: output_hint.to_owned(),
-                }))
-            );
+            assert_eq!(output.content, Some(expected));
             answers
                 .send(super::ToIsolate::Result {
                     id,
