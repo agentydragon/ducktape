@@ -43,3 +43,6 @@ DELETE FROM policy_binding_condition WHERE binding_uid = $1;
 INSERT INTO policy_binding_condition (binding_uid, type, status, reason, message, observed_generation,
     last_transition_time)
 VALUES ($1, $2, $3, $4, $5, $6, $7);
+
+-- name: ClearPolicyTables :exec
+TRUNCATE policy_binding_condition, policy_binding_set, policy_binding, policy_set, egress_credential;

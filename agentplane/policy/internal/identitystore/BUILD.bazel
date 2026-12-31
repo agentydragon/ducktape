@@ -9,6 +9,7 @@ go_library(
         "migrations.go",
         "missing_set_references.go",
         "policies.go",
+        "policy_table_copy.go",
         "policy_tables.go",
         "registration_columns.go",
         "singleton.go",
@@ -68,6 +69,7 @@ go_test(
         "identities_integration_test.go",
         "integration_testmain_test.go",
         "missing_set_references_integration_test.go",
+        "policy_table_copy_integration_test.go",
         "singleton_integration_test.go",
         "store_integration_test.go",
         "workload_registrations_integration_test.go",
@@ -76,6 +78,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/identity/credentials/registration",
+        "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/testing/channeltest",

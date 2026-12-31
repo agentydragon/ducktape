@@ -3061,13 +3061,14 @@ Implement and test the reviewed choice. [Name resolution review](service_and_sto
 **In progress, reported 2026-12-31 by the project thread "Split PolicyService records into typed tables".** Operator
 approved 2026-12-31 (row 2 of the binary-protobuf storage review). [Migration 49](../policy/migrations/00049_policy_tables.sql)
 adds `policy_set`, `egress_credential`, `policy_binding` and `policy_binding_{set,condition}`; every write fills them
-beside `policy_object`. Each remaining step is its own release:
+beside `policy_object`. [Migrations 51 and 52](../policy/migrations/00052_policy_table_keys.sql) rebuild them from
+`policy_object` and add its unique names and Identity key. Each remaining step is its own release:
 
-1. A startup migration copies `policy_object` over under the policy lock, then adds `UNIQUE (name)` and foreign keys to
-   `identity` and `policy_set`; reads switch to the tables. Waits for `DeletePolicySet`'s refusal of granted sets
-   to be live.
-2. Writers stop writing `policy_object`.
-3. Data PR the operator merges: drop `policy_object`.
+1. Reads switch to the tables.
+2. `policy_binding_set.set_uid` references `policy_set`. PolicyService then cannot hold a binding whose set is gone, so
+   its handling of one goes; reader tests that delete a granted set's record make the gap with watch skew instead.
+3. Writers stop writing `policy_object`.
+4. Data PR the operator merges: drop `policy_object`.
 
 Exit: PolicyService reads and writes only the per-kind tables; upgrade, expiry and deletion are tested on them.
 

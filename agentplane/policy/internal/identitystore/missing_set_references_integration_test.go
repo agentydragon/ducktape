@@ -11,16 +11,15 @@ import (
 	"github.com/google/uuid"
 )
 
-// seedBeforeReferenceRepair migrates a database to just before migration 50 and writes records there, as a
-// PolicyService without the PolicySet delete refusal could have left them.
-func seedBeforeReferenceRepair(t *testing.T, records ...*PolicyRecord) *sql.DB {
+// seedBefore migrates a database to just before migration version and writes records there.
+func seedBefore(t *testing.T, version int64, records ...*PolicyRecord) *sql.DB {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.Clone(t))
 	provider, err := schema.Provider(db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(t.Context(), 49); err != nil {
+	if _, err := provider.UpTo(t.Context(), version-1); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := db.BeginTx(t.Context(), nil)
@@ -44,6 +43,12 @@ func seedBeforeReferenceRepair(t *testing.T, records ...*PolicyRecord) *sql.DB {
 	return db
 }
 
+func httpSet(name string) *PolicyRecord {
+	return &PolicyRecord{Kind: Set, Name: name, UID: uuid.New(), Proto: &recordspb.PolicySet{Generation: 1, Spec: &resourcepb.PolicySetSpec{
+		Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"test.example.org"}}}}},
+	}}}
+}
+
 func everyoneBinding(name string, sets ...uuid.UUID) *PolicyRecord {
 	binding := &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
 		Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
@@ -55,11 +60,9 @@ func everyoneBinding(name string, sets ...uuid.UUID) *PolicyRecord {
 }
 
 func TestMigrationDropsReferencesToDeletedPolicySets(t *testing.T) {
-	live := &PolicyRecord{Kind: Set, Name: "test-live", UID: uuid.New(), Proto: &recordspb.PolicySet{Generation: 1, Spec: &resourcepb.PolicySetSpec{
-		Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"test.example.org"}}}}},
-	}}}
+	live := httpSet("test-live")
 	deleted := uuid.New()
-	db := seedBeforeReferenceRepair(t, live, everyoneBinding("test-dangling", deleted, live.UID, deleted), everyoneBinding("test-intact", live.UID))
+	db := seedBefore(t, 50, live, everyoneBinding("test-dangling", deleted, live.UID, deleted), everyoneBinding("test-intact", live.UID))
 	seeded := int64(postgres.Count(t, db, "SELECT revision FROM policy_revision"))
 
 	if err := Up(t.Context(), db); err != nil {
@@ -90,7 +93,7 @@ func TestMigrationDropsReferencesToDeletedPolicySets(t *testing.T) {
 }
 
 func TestMigrationRefusesToLeaveABindingWithoutSets(t *testing.T) {
-	db := seedBeforeReferenceRepair(t, everyoneBinding("test-orphaned", uuid.New()))
+	db := seedBefore(t, 50, everyoneBinding("test-orphaned", uuid.New()))
 	if err := Up(t.Context(), db); err == nil {
 		t.Fatal("migrated a binding that names only deleted sets")
 	}

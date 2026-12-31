@@ -16,6 +16,9 @@ var schema = migrate.Schema{
 		goose.NewGoMigration(50, &goose.GoFunc{RunTx: func(ctx context.Context, tx *sql.Tx) error {
 			return policyTransaction(ctx, tx, dropMissingSetReferences)
 		}}, nil),
+		goose.NewGoMigration(51, &goose.GoFunc{RunTx: func(ctx context.Context, tx *sql.Tx) error {
+			return policyTransaction(ctx, tx, copyPolicyTables)
+		}}, nil),
 	},
 	Table: "policy_controller_goose_version", LockID: 0x5043_4944,
 }
