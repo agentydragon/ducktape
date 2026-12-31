@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 func testDatabaseConfig() database.Config {
@@ -582,6 +583,17 @@ func TestBaselinePreservesDecisions(t *testing.T) {
 	}
 	if n := postgres.Count(t, db, `SELECT count(*) FROM egress_decision WHERE subject_identity = 'agent' AND subject_identity_uid = 'test-agent-uid'`); n != 1 {
 		t.Fatalf("preserved decisions = %d, want 1", n)
+	}
+}
+
+func TestIdentityDecisionRequiresUID(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	_, err := db.ExecContext(t.Context(), `INSERT INTO egress_decision
+		(event_id, decided_at, producer_id, connection_id, phase, method, host, port, outcome, substituted, subject_identity)
+		VALUES (gen_random_uuid(), now(), gen_random_uuid(), 'conn', 'request', 'GET', 'example.org', 443, 'allow', false, 'agent')`)
+	var pqErr *pq.Error
+	if !errors.As(err, &pqErr) || pqErr.Code != "23514" {
+		t.Fatalf("Identity decision without a UID: error = %v, want check violation", err)
 	}
 }
 
