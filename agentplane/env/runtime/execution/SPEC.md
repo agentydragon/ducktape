@@ -59,6 +59,32 @@ failed fence is not permission to launch a successor. Runtime retains ownership 
 uncertain; its process lifetime and external backend fences survive independently of COSI's
 in-memory lifecycle state.
 
+## Caller-owned processes
+
+[ProcessService](../../../controlplane/environments/api/process_service.proto) operates on a
+private native process table. These processes consume the shared process, output and stdin
+budgets. They cannot be resumed as an execution session. Callers can change Environments
+replicas between operations. A process ID encodes a random UUID for one native backend
+lifetime and a random process identifier. The ID confers no authority.
+An ID from another lifetime returns `FAILED_PRECONDITION` with an `ExecutorRestarted`
+detail. Reconnecting to the same backend keeps the ID valid.
+
+Process ownership is provisional until Rai decides whether processes should belong to the
+Environment. For now, `native.Processes.owns` matches the admitted attribution kind and
+UID (Identity or Session) for both lookup and listing. Only the in-memory process record
+carries that attribution. The Environment's bound-Identity check applies independently
+on every call.
+
+Start waits for output closure and exit, a full page or the wait deadline. Read can return
+on first output. The byte offset spans both streams. A short page may leave an incomplete
+UTF-8 character for the next read. Binary output is returned as bytes. A request exceeding
+the configured wait, output or idle limit returns `INVALID_ARGUMENT` before dispatch to a
+process. Omit wait for the configured start wait or a nonblocking read. Closing stdin
+drains previously admitted text before EOF. Neither start nor write is replayed on loss.
+
+Using a running process refreshes its idle deadline. Listing does not. Idle expiry terminates
+the process. Closed output remains available until release or the process retention limit.
+
 ## Sessions and effects
 
 `OpenSession` holds a typed backend connection. The typed API and Codex WebSocket share the

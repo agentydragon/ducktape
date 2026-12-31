@@ -18,7 +18,7 @@ import (
 // serveControl serves r's control listener until the test ends and returns its address.
 func serveControl(t *testing.T, r *Runtime) string {
 	t.Helper()
-	listener, server, err := r.control.Listen(r.executorProxy)
+	listener, server, err := r.listenControl()
 	if err != nil {
 		t.Fatal(err)
 	}

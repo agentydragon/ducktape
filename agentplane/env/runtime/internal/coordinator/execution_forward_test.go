@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/env/api/processbackendpb"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -29,6 +30,7 @@ type directExecutionTestClient struct {
 	runtime     environmentruntimepb.EnvironmentRuntimeClient
 	harnessHost harnesshostpb.HarnessHostClient
 	executor    executorpb.ExecutorClient
+	processes   processbackendpb.ProcessBackendClient
 	callCtx     context.Context
 	stopWatch   func() error
 	incarnation string
@@ -56,7 +58,8 @@ func startDirectExecutionTestClient(t *testing.T, r *Runtime, incarnation string
 	}
 	return &directExecutionTestClient{
 		ctx: ctx, runtime: runtimeClient, harnessHost: harnesshostpb.NewHarnessHostClient(conn),
-		executor: executorpb.NewExecutorClient(conn), stopWatch: func() error {
+		processes: processbackendpb.NewProcessBackendClient(conn),
+		executor:  executorpb.NewExecutorClient(conn), stopWatch: func() error {
 			stopWatch()
 			for {
 				if _, err := watch.Recv(); err != nil {

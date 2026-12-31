@@ -77,7 +77,7 @@ flowchart LR
           execution[Execution API]
         end
         runtime -->|direct lifecycle and Session calls| runner
-        runtime -->|lifecycle and execution RPC| execution
+        runtime -->|lifecycle, Executor and ProcessBackend RPCs| execution
         execution -->|companion ownership: gRPC over Unix socket| podexec
         agent[Managed agent process and CLI]
         podexec[Executor companion container]
@@ -91,7 +91,7 @@ flowchart LR
           vmexecution[Execution API]
         end
         vmruntime -->|direct lifecycle and Session calls| guest
-        vmruntime -->|lifecycle and execution RPC| vmexecution
+        vmruntime -->|lifecycle, Executor and ProcessBackend RPCs| vmexecution
         guest_agent[Managed agent process and CLI]
         manager[systemd manager]
         vmexec[Execution backend service]

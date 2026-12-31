@@ -1,0 +1,191 @@
+syntax = "proto3";
+
+package agentplane.environments;
+
+import "agentplane/proto/action.proto";
+import "agentplane/proto/routing.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/processpb";
+
+service ProcessService {
+  rpc StartProcess(StartProcessRequest) returns (StartProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Start a command in your bound Environment. Returns a process ID, initial output and the exit code if available. A lost reply may mean it ran. Never repeat an uncertain start."
+    };
+  }
+  rpc ReadProcess(ReadProcessRequest) returns (ReadProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read your process from the given offset. Continue at next_offset until closed and more is false. A nonzero skipped_bytes reports output lost to eviction."
+    };
+  }
+  rpc WriteProcess(WriteProcessRequest) returns (WriteProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Send text to stdin. Input to a shell can execute commands. A lost reply may mean the input was delivered. Never repeat an uncertain write."
+    };
+  }
+  rpc SignalProcess(SignalProcessRequest) returns (SignalProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Interrupt your process with SIGINT."
+    };
+  }
+  rpc TerminateProcess(TerminateProcessRequest) returns (TerminateProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Kill your process. Read remaining output with ReadProcess."
+    };
+  }
+  rpc ListProcesses(ListProcessesRequest) returns (ListProcessesResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "List your retained processes in this Environment. Continue with next_page_token when present."
+    };
+  }
+  rpc ReleaseProcess(ReleaseProcessRequest) returns (ReleaseProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Discard a closed process and its retained output."
+    };
+  }
+}
+
+message StartProcessRequest {
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
+  repeated string argv = 2 [
+    (buf.validate.field).repeated.min_items = 1,
+    (agentplane.proto.agent_field_description) = "Executable followed by its arguments. Use an explicit shell for shell syntax."
+  ];
+  string cwd = 3 [
+    (buf.validate.field).string.min_bytes = 1,
+    (buf.validate.field).string.prefix = "file:/",
+    (agentplane.proto.agent_field_description) = "Absolute working directory as a file URI, for example file:///tmp."
+  ];
+  bool pipe_stdin = 4 [(agentplane.proto.agent_field_description) = "Open stdin for WriteProcess."];
+  google.protobuf.Duration idle_timeout = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {},
+    (agentplane.proto.agent_field_description) = "How long an unused process can run, for example 60s."
+  ];
+  google.protobuf.Duration wait = 6 [
+    (buf.validate.field).duration.gte = {},
+    (agentplane.proto.agent_field_description) = "Wait for closure or a full page. Omit to wait briefly for a short command, or use 0s to return immediately."
+  ];
+  optional int32 max_bytes = 7 [
+    (buf.validate.field).int32.gte = 1,
+    (agentplane.proto.agent_field_description) = "Output budget shared across both streams. Defaults to the configured maximum."
+  ];
+}
+
+message StartProcessResponse {
+  string process_id = 1;
+  ProcessOutput output = 2;
+}
+
+message ReadProcessRequest {
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
+  string process_id = 2 [(buf.validate.field).string.min_bytes = 1];
+  int64 offset = 3 [
+    (buf.validate.field).int64.gte = 0,
+    (agentplane.proto.agent_field_description) = "Next byte offset from the previous page. Omit to start at zero."
+  ];
+  google.protobuf.Duration wait = 4 [
+    (buf.validate.field).duration.gte = {},
+    (agentplane.proto.agent_field_description) = "Wait for the first available output or closure. Omit to poll."
+  ];
+  optional int32 max_bytes = 5 [
+    (buf.validate.field).int32.gte = 1,
+    (agentplane.proto.agent_field_description) = "Output budget shared across both streams. Defaults to the configured maximum."
+  ];
+}
+
+message ReadProcessResponse {
+  ProcessOutput output = 1;
+}
+
+message ProcessOutput {
+  oneof stdout_data {
+    string stdout = 1;
+    bytes stdout_non_utf8 = 2;
+  }
+  oneof stderr_data {
+    string stderr = 3;
+    bytes stderr_non_utf8 = 4;
+  }
+  int64 next_offset = 5;
+  int64 skipped_bytes = 6;
+  bool more = 7;
+  bool exited = 8;
+  optional int32 exit_code = 9;
+  bool closed = 10;
+  optional string failure = 11;
+}
+
+message ExecutorRestarted {}
+
+message WriteProcessRequest {
+  option (buf.validate.message).cel = {
+    id: "write_process.data_or_eof"
+    message: "send text or close stdin"
+    expression: "size(this.text) > 0 || this.close_stdin"
+  };
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
+  string process_id = 2 [(buf.validate.field).string.min_bytes = 1];
+  string text = 3 [
+    (agentplane.proto.agent_field_description) = "UTF-8 text to send as-is. Include a newline to submit a line."
+  ];
+  bool close_stdin = 4 [(agentplane.proto.agent_field_description) = "Close stdin after this and all preceding input has been written."];
+}
+
+message WriteProcessResponse {}
+
+message SignalProcessRequest {
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
+  string process_id = 2 [(buf.validate.field).string.min_bytes = 1];
+}
+
+message SignalProcessResponse {}
+
+message TerminateProcessRequest {
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
+  string process_id = 2 [(buf.validate.field).string.min_bytes = 1];
+}
+
+message TerminateProcessResponse {
+  bool was_running = 1;
+}
+
+message ListProcessesRequest {
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
+  string page_token = 2;
+}
+
+message ListProcessesResponse {
+  repeated ProcessSummary processes = 1;
+  string next_page_token = 2;
+}
+
+message ProcessSummary {
+  string process_id = 1;
+  bool exited = 2;
+  optional int32 exit_code = 3;
+  bool closed = 4;
+}
+
+message ReleaseProcessRequest {
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
+  string process_id = 2 [(buf.validate.field).string.min_bytes = 1];
+}
+
+message ReleaseProcessResponse {}

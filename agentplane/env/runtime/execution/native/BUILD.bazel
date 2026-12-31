@@ -7,11 +7,13 @@ go_library(
     srcs = [
         "native.go",
         "output.go",
+        "registry.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native",
     deps = [
         "//agentplane/env:config_go_proto",
         "//agentplane/protosettings",
+        "@com_github_google_uuid//:uuid",
         "@org_golang_google_protobuf//proto",
         "@org_golang_x_sys//unix",
     ],
@@ -24,6 +26,7 @@ go_test(
         "native_stdin_test.go",
         "native_test.go",
         "output_test.go",
+        "registry_test.go",
     ],
     embed = [":native"],
     race = "on",

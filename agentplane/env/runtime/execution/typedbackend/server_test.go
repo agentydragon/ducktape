@@ -7,6 +7,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	process "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/processpb"
+	backend "github.com/agentydragon/ducktape/agentplane/env/api/processbackendpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	pb "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
@@ -67,5 +76,70 @@ func TestStartRejectsDefaultExcludes(t *testing.T) {
 	})
 	if err != nil || response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_REJECTED || !strings.Contains(response.GetStatus().GetMessage(), "ignore_default_excludes") {
 		t.Fatalf("start = %v, %v", response, err)
+	}
+}
+
+func TestTextPagesAndBackendReplacement(t *testing.T) {
+	core, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	connect := func(core *native.Server) backend.ProcessBackendClient {
+		s := grpc.NewServer()
+		backend.RegisterProcessBackendServer(s, &ProcessServer{Native: core})
+		return backend.NewProcessBackendClient(grpcserver.ConnectInMemory(t, s))
+	}
+	client := connect(core)
+	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-caller"}}
+	const uid = "fc578ee3-96ad-4e81-8d32-f203052c4a45"
+	start := &process.StartProcessRequest{EnvironmentUid: uid, Cwd: "file:///tmp", IdleTimeout: durationpb.New(time.Minute)}
+	read := &process.ReadProcessRequest{EnvironmentUid: uid, Wait: durationpb.New(time.Second)}
+	start.Argv = []string{"/bin/sh", "-c", "printf 'abc🙂'; printf ok >&2; exit 7"}
+	start.MaxBytes = new(int32(5))
+	start.Wait = durationpb.New(time.Second)
+	short, err := client.StartProcess(t.Context(), &backend.StartProcessRequest{Scope: scope, Request: start})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read.ProcessId = short.ProcessId
+	page := short.Output
+	stdout, stderr := "", ""
+	for {
+		if len(page.GetStdoutNonUtf8()) != 0 || len(page.GetStderrNonUtf8()) != 0 {
+			t.Fatalf("valid text returned as binary: %v", page)
+		}
+		stdout += page.GetStdout()
+		stderr += page.GetStderr()
+		if page.Closed && !page.More {
+			break
+		}
+		read.Offset = page.NextOffset
+		result, err := client.ReadProcess(t.Context(), &backend.ReadProcessRequest{Scope: scope, Request: read})
+		if err != nil {
+			t.Fatal(err)
+		}
+		page = result.Output
+	}
+	if stdout != "abc🙂" || stderr != "ok" || page.GetExitCode() != 7 {
+		t.Fatalf("stdout=%q stderr=%q page=%v", stdout, stderr, page)
+	}
+
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = replacement.Close() })
+	client = connect(replacement)
+	_, err = client.ReadProcess(t.Context(), &backend.ReadProcessRequest{Scope: scope, Request: read})
+	st := status.Convert(err)
+	if st.Code() != codes.FailedPrecondition || len(st.Details()) != 1 {
+		t.Fatalf("read after replacement: %v", err)
+	}
+	if _, ok := st.Details()[0].(*process.ExecutorRestarted); !ok {
+		t.Fatalf("loss detail: %v", st.Details())
 	}
 }

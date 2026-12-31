@@ -83,3 +83,42 @@ py_grpc_service_library(
     proto = ":executor_proto",
     py_proto = ":executor_pb2",
 )
+
+proto_library(
+    name = "process_backend_proto",
+    srcs = ["process_backend.proto"],
+    deps = [
+        ":executor_proto",
+        "//agentplane/controlplane/environments/api:process_service_proto",
+        "//agentplane/proto:routing_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+go_proto_library(
+    name = "process_backend_go_proto",
+    compilers = [
+        "@io_bazel_rules_go//proto:go_proto",
+        "@io_bazel_rules_go//proto:go_grpc_v2",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/env/api/processbackendpb",
+    proto = ":process_backend_proto",
+    deps = [
+        ":executor_go_proto",
+        "//agentplane/controlplane/environments/api:process_service_go_proto",
+        "//agentplane/proto:routing_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+    ],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "process_backend_pb2",
+    deps = [":process_backend_proto"],
+)
+
+py_grpc_service_library(
+    name = "process_backend_pb2_grpc",
+    async_only = True,
+    proto = ":process_backend_proto",
+    py_proto = ":process_backend_pb2",
+)
