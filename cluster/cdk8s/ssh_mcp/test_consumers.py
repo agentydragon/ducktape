@@ -31,11 +31,9 @@ def test_actions_binding_uses_the_bearer_ssh_mcp_mints(
 ) -> None:
     executor = staging.ENV.actions.action_groups["ssh"].executor
     assert executor.executor_kind == executor_kind_pb2.EXECUTOR_KIND_MCP
-    assert executor.config["auth"] == "static_bearer"
-    assert executor.config["url"] == ssh_mcp_config.MCP_URL
-    path = executor.config["bearer_file"]
-    assert isinstance(path, str)
-    bearer_file = Path(path)
+    http = executor.mcp_config.streamable_http
+    assert http.url == ssh_mcp_config.MCP_URL
+    bearer_file = Path(http.static_bearer_file)
     deployment = find_resource(staging_manifests, "Deployment", "actions")
     pod = deployment["spec"]["template"]["spec"]
     actions = one(pod["containers"])
