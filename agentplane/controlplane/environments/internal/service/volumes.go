@@ -36,11 +36,20 @@ func (s *Service) volumeManager(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, ok := a.(auth.ServiceAdmission)
-	if !ok {
-		return status.Error(codes.PermissionDenied, "direct volume caller required")
+	switch caller := a.(type) {
+	case auth.ServiceAdmission:
+		return nil
+	case auth.DelegatedServiceIdentityAdmission:
+		method, _ := grpc.Method(ctx)
+		switch method {
+		case pb.EnvironmentService_CreateVolume_FullMethodName, pb.EnvironmentService_GetVolume_FullMethodName,
+			pb.EnvironmentService_ListVolumes_FullMethodName, pb.EnvironmentService_DeleteVolume_FullMethodName:
+			if s.lifecycle.ActionAdmin(ctx, caller.EffectiveCaller.UID) {
+				return nil
+			}
+		}
 	}
-	return nil
+	return status.Error(codes.PermissionDenied, "volume management requires a service or an Environments admin Action")
 }
 
 func volumeUID(raw string) (uuid.UUID, error) {

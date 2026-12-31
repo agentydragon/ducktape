@@ -41,6 +41,10 @@ func (s *Manager) CanRead(ctx context.Context, target *lifecycle.Target, caller,
 	return s.policy.IdentityCanReadTarget(ctx, target, caller, bound)
 }
 
+func (s *Manager) ActionAdmin(ctx context.Context, uid string) bool {
+	return s.policy.ActionAdmin(ctx, uid)
+}
+
 // CheckGrant requires the caller to hold operation on the target.
 func (s *Manager) CheckGrant(
 	ctx context.Context, target *lifecycle.Target, caller *identitypb.Identity, operation resourcepb.EnvironmentAccess_Operation,

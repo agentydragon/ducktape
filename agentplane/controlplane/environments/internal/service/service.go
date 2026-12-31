@@ -217,7 +217,7 @@ func (s *Service) canReadEnvironment(ctx context.Context, identity *auth.Identit
 	return s.lifecycle.CanRead(ctx, &identitypb.EnvironmentTarget{Namespace: target.Namespace, Name: target.Name, Uid: target.Uid}, &identitypb.Identity{Uid: identity.UID}, bound)
 }
 
-// broadReader applies only to direct credentials; delegated actors never lend their grants to a caller.
+// broadReader checks full inventory scope independently of the effective Identity.
 func (s *Service) broadReader(ctx context.Context, caller environmentCaller) bool {
 	if caller.localSessions {
 		return caller.service != nil
@@ -229,6 +229,17 @@ func (s *Service) broadReader(ctx context.Context, caller environmentCaller) boo
 	switch admitted := admission.(type) {
 	case auth.ServiceAdmission:
 		return caller.service != nil && admitted.Caller == *caller.service
+	case auth.DelegatedServiceIdentityAdmission:
+		method, _ := grpc.Method(ctx)
+		switch method {
+		case environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
+			environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName,
+			environmentpb.EnvironmentService_ListEnvironments_FullMethodName,
+			environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName,
+			environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName:
+			return caller.identity != nil && s.lifecycle.ActionAdmin(ctx, caller.identity.UID)
+		}
+		return false
 	default:
 		return false
 	}

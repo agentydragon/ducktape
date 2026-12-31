@@ -145,6 +145,7 @@ go_test(
     name = "lifecycle_test",
     size = "medium",
     srcs = [
+        "admin_action_test.go",
         "lifecycle_test.go",
         "wake_environment_test.go",
     ],
@@ -173,6 +174,7 @@ go_test(
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/testing/grpcmethods",
+        "//agentplane/watchhealth",
         "@com_github_google_uuid//:uuid",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",

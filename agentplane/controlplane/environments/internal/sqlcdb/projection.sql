@@ -16,10 +16,10 @@ INSERT INTO environment_spec (
 -- name: ProjectCreateReceipt :exec
 INSERT INTO environment_create_receipt (
     environment_uid, creator_spiffe_id, initial_identity_uid,
-    request_proto
+    request_proto, creator_identity_uid
 ) VALUES (
     $1, $2, $3,
-    $4
+    $4, $5
 ) ON CONFLICT (environment_uid) DO NOTHING;
 
 -- name: ProjectLifecycle :exec
@@ -73,5 +73,5 @@ INSERT INTO environment_volume_binding (
 SELECT EXISTS (SELECT FROM environment_lifecycle WHERE environment_uid = $1);
 
 -- name: GetEnvironmentReceipt :one
-SELECT creator_spiffe_id, initial_identity_uid, request_proto
+SELECT creator_spiffe_id, initial_identity_uid, request_proto, creator_identity_uid
 FROM environment_create_receipt WHERE environment_uid = $1;

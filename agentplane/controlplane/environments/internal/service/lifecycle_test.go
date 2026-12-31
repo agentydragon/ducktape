@@ -193,7 +193,7 @@ func serveEnvironmentService(
 	}
 	if identityDelegation {
 		methods, err = methods.WithServiceDelegation(
-			[]string{environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName},
+			[]string{environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName, environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName},
 			[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities,
 		)
 		if err != nil {
