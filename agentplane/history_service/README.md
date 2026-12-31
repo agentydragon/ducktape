@@ -13,10 +13,12 @@ The required `rpc.auth` enables SPIFFE client trust; `policy_service` and
 `ingress.writer_namespaces` are required for live workload credential checks.
 `reader_service_callers` grants named service SPIFFE IDs the backend-wide read scope. The independent
 `service_delegation` setting grants exact service actors History's Action methods and the read methods
-it lists as a live effective Identity;
-those calls use only that Identity incarnation's retained Sessions. Service certificates do not
-produce a Kubernetes account or Pod proof, and a delegated service actor does not get the direct
-service reader scope.
+it lists as a live effective Identity. Those calls read that Identity's retained Sessions and any
+Sessions it can read through `session_access`. An Action Service call with Action provenance and a
+current [History admin grant](../policy/SPEC.md#admin-grants) can read across all retained Sessions,
+including those with no recorded owner. A stream stops before sending more data if that grant is
+withdrawn. This does not change journal or retention authorization. Service certificates do not
+produce a Kubernetes account or Pod proof.
 The receiver never looks up Actions or stores its credentials. Watch and follow leases still require a new
 admission when the client reconnects.
 

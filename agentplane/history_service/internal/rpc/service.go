@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/reads"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -29,6 +30,7 @@ type Service struct {
 	historypb.UnimplementedHistoryServiceServer
 	reader         *reads.Reader
 	access         func(reader.Identity) sessionaccess.Scope
+	actionAdmin    func(reader.Identity) bool
 	wakeups        *wakeups.Hub
 	requestTimeout time.Duration
 	lease          time.Duration
@@ -40,6 +42,8 @@ type Service struct {
 type Options struct {
 	Reader *reads.Reader
 	Access func(reader.Identity) sessionaccess.Scope
+	// ActionAdmin checks a History admin grant for an effective Action caller.
+	ActionAdmin func(reader.Identity) bool
 	// Wakeups listens to raw history, summary changes and Sessions.
 	Wakeups *wakeups.Hub
 	// RequestTimeout bounds a call's backend work and each write to a watch or follow stream.
@@ -81,7 +85,7 @@ func ReadMethods() []string {
 func NewService(options Options) *Service {
 	draining, drain := context.WithCancel(context.Background())
 	return &Service{
-		reader: options.Reader, access: options.Access, wakeups: options.Wakeups,
+		reader: options.Reader, access: options.Access, actionAdmin: options.ActionAdmin, wakeups: options.Wakeups,
 		requestTimeout: options.RequestTimeout, lease: options.WatchLease, draining: draining, drain: drain,
 	}
 }
@@ -102,6 +106,9 @@ func (s *Service) scopedReader(ctx context.Context) (*reads.Reader, func() bool,
 		return s.reader.WithReadScope(storage.AllSessions()), nil, nil
 	case auth.DelegatedServiceIdentityAdmission:
 		caller = reader.Identity{UID: identity.EffectiveCaller.UID}
+		if identity.Actor.SPIFFEID == peertls.ActionsURI && identity.Provenance.GetAction() != nil && s.actionAdmin != nil && s.actionAdmin(caller) {
+			return s.reader.WithReadScope(storage.AllSessions()), func() bool { return s.actionAdmin(caller) }, nil
+		}
 	default:
 		return s.reader.WithReadScope(storage.ReadScope{}), nil, nil
 	}

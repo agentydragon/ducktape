@@ -19,6 +19,7 @@ go_library(
         "//agentplane/history_service/internal/reads",
         "//agentplane/history_service/internal/storage",
         "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
         "//agentplane/policy/client/reader",
         "//agentplane/policy/client/sessionaccess",
         "//agentplane/postgres/wakeups",

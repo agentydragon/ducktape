@@ -107,7 +107,7 @@ func startWithIdentities(t *testing.T, ca *peertlstesting.CA, policy *policyserv
 	policyClient := policypb.NewPolicyServiceClient(connection)
 	rpcListener := listenertest.Loopback(t)
 	server := grpcserver.StartService(t, callDeadline, func(ctx context.Context) error {
-		return serve(ctx, c, rpcListener, policyClient, identities, nil)
+		return serve(ctx, c, rpcListener, policyClient, identities, nil, nil)
 	})
 	address := rpcListener.Addr().String()
 	readerConnection := ca.Connect(t, address, peertls.AppURI, peertls.HistoryIngressURI)
