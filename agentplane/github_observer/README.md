@@ -118,7 +118,7 @@ SELECT count(*) FROM github_delivery_overlap;
 ```
 
 Old replicas still need JSON and the projection functions. They can add receipts
-even after the Runner finishes. Maintenance drains their positions from the overlap
+even after the Runner finishes. Through v70, maintenance drains their positions from the overlap
 queue. A JSON-null receipt is intentionally undeliverable and has no fact proto.
 
 The `GitHub fact backfill batch` log reports `rows`, `replay` (facts retaining
@@ -133,8 +133,13 @@ rollout, including current rows invalidated by an old upsert. Keep both
 representations in service until all 19 jobs finish and the overlap queue drains.
 Do not roll back to a JSON-only writer after this scan.
 
-CLEANUP(added 2026-12-31): require completion and verify coverage, then retire
-JSON reads and writes on every replica before dropping the columns. Keep the
+Goose 71 requires all 19 jobs to finish. Goose 72 refuses a nonempty overlap
+queue. The binary-only workers read and write protos. Existing columns default
+to JSON null for v69 and v70 callers during the roll. Roll back to v70 only
+while those columns exist.
+
+CLEANUP(added 2026-12-31): verify every replica runs v72 or newer before
+dropping the JSON columns, triggers and overlap queue. Keep the
 mailbox byte contract across releases: the Dispatcher rejects changed payloads
 under an existing event key.
 
@@ -215,8 +220,8 @@ its receipt position, digest, identity, compact fact and subject links.
 [New deliveries](internal/sqlcdb/ingest.sql) retain signed bytes in `raw_body` when enabled. Bodies copied from
 legacy JSONB contain normalized text and may no longer match the original digest.
 Each [maintenance pass](internal/sources/github/publication/fanout/retention.go)
-expires up to 1000 bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact_json`
-column contains JSON null. The same body and fact retention settings apply to them.
+expires up to 1000 bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact_proto`
+column is SQL NULL. The same body and fact retention settings apply to them.
 Fact cleanup skips receipts awaiting [publication](docs/transactions.md#github-receipt-and-publication).
 Once published, an expired receipt and its links are eligible for deletion even if a subscription
 has yet to match it. Indefinite `retention.facts` disables that cleanup while the body

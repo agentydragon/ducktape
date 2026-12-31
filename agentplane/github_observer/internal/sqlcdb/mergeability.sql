@@ -33,7 +33,7 @@ UPDATE github_subject SET next_attempt = $4
 
 -- name: InsertMergeabilityEvent :exec
 INSERT INTO github_mergeability_event
-        (app_id, installation_id, repository_id, pull_request_number, payload_json, payload_proto) VALUES ($1, $2, $3, $4, sqlc.arg(payload)::json, sqlc.arg(payload_proto)::bytea);
+        (app_id, installation_id, repository_id, pull_request_number, payload_proto) VALUES ($1, $2, $3, $4, sqlc.arg(payload_proto)::bytea);
 
 -- name: InvalidateSubject :execrows
 UPDATE github_subject

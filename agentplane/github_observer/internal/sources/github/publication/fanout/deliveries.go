@@ -100,7 +100,7 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		}
 		delivery.Event.Event = githubmodel.EventName(r.Event)
 		delivery.Event.Action = r.Action
-		delivery.Fact, err = storagecodec.ReadFact(r.FactProto, r.FactJson)
+		delivery.Fact, err = storagecodec.ReadFact(r.FactProto)
 		if err != nil {
 			return nil, err
 		}

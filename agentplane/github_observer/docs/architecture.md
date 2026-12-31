@@ -90,9 +90,10 @@ subscription or mailbox history. These are current-state records, not temporal v
 [`deliveries.go`](../internal/sources/github/publication/fanout/deliveries.go), and the
 [schema](../migrations/00063_baseline.sql).
 
-PR and commit triggers derive typed fields from `payload_json` through
-`github_legacy_projection`. This lets PostgreSQL extract fields even when the document
-contains escapes its text type cannot represent.
+The Observer stores observations, delivery facts and pending work as binary
+[protos](../storage.proto). Go writes the columns used for matching and ordering
+alongside each message. The mailbox renderer preserves the original JSON bytes
+for migrated documents that cannot be reproduced from typed fields.
 
 ### Mergeability freshness
 

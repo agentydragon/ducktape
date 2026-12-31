@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+
 	githubfilters "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/filters"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
@@ -79,12 +81,12 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 		}
 	}
 	rows, err := c.db.QueryContext(ctx, `
-		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact_json, d.received_at,
-			CASE WHEN `+providerUpdatedAt+` BETWEEN d.received_at - interval '1 day' AND d.received_at
-				THEN `+providerUpdatedAt+` END
+		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact_proto, d.received_at,
+			CASE WHEN d.provider_updated_at BETWEEN d.received_at - interval '1 day' AND d.received_at
+				THEN d.provider_updated_at END
 		FROM github_delivery d
 		WHERE d.app_id = `+args.Add(access.AppID)+`
-			AND json_typeof(d.fact_json) <> 'null'
+			AND d.fact_proto IS NOT NULL
 			AND d.repository_id = `+args.Add(access.RepositoryID)+` AND d.installation_id = `+args.Add(access.InstallationID)+`
 			AND (`+strings.Join(selected, " OR ")+`)
 			AND (`+about+`)
@@ -115,7 +117,10 @@ func deliveryFirstPage(ctx context.Context, c *Coordinator, match Match) ([]Deli
 		if action.Valid {
 			delivery.Event.Action = &action.String
 		}
-		delivery.Fact = fact
+		delivery.Fact, err = storagecodec.ReadFact(fact)
+		if err != nil {
+			return nil, err
+		}
 		deliveries = append(deliveries, delivery)
 	}
 	return deliveries, rows.Err()
@@ -209,7 +214,7 @@ func TestSubjectFirstDeliveryPagesMatchDeliveryFirstQuery(t *testing.T) {
 	postgres.Exec(t, g.db, `UPDATE github_delivery SET pr_normalized = true, pr_normalized_action = 'opened' WHERE app_id = $1 AND delivery_id = $2`,
 		g.app, normalizedOpened.DeliveryID)
 	nullFact := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("legacy null fact"))
-	postgres.Exec(t, g.db, `UPDATE github_delivery SET fact_json = 'null', fact_proto = NULL WHERE app_id = $1 AND delivery_id = $2`, g.app, nullFact.DeliveryID)
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET fact_proto = NULL WHERE app_id = $1 AND delivery_id = $2`, g.app, nullFact.DeliveryID)
 
 	_, overlapPosition := g.storedDelivery(t, g.app, overlap.DeliveryID)
 	_, forkPosition := g.storedDelivery(t, g.app, forkCheck.DeliveryID)
@@ -296,16 +301,3 @@ func TestSubjectFirstDeliveryPagesPreserveCommitObservationSuppression(t *testin
 		}
 	}
 }
-
-// providerUpdatedAt picks the object whose updated_at an event carries. Push and ref events have none: a head
-// commit's timestamp is its author's clock.
-const providerUpdatedAt = `(CASE d.event
-		WHEN 'pull_request' THEN github_legacy_projection(d.fact_json) #>> '{pull_request,updated_at}'
-		WHEN 'issue_comment' THEN github_legacy_projection(d.fact_json) #>> '{comment,updated_at}'
-		WHEN 'pull_request_review_comment' THEN github_legacy_projection(d.fact_json) #>> '{comment,updated_at}'
-		WHEN 'issues' THEN github_legacy_projection(d.fact_json) #>> '{issue,updated_at}'
-		WHEN 'check_run' THEN github_legacy_projection(d.fact_json) #>> '{check_run,updated_at}'
-		WHEN 'check_suite' THEN github_legacy_projection(d.fact_json) #>> '{check_suite,updated_at}'
-		WHEN 'workflow_run' THEN github_legacy_projection(d.fact_json) #>> '{workflow_run,updated_at}'
-		WHEN 'status' THEN github_legacy_projection(d.fact_json) ->> 'updated_at'
-	END)::timestamptz`

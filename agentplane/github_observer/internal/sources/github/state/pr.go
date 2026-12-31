@@ -94,7 +94,7 @@ type prObservation struct {
 func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID int64,
 	pullRequestNumber, entityID int64, event githubmodel.EventName, payload *storagepb.Observation, position int64,
 ) (prObservation, error) {
-	wire, encoded, err := storagecodec.EncodeObservation(payload)
+	wire, err := storagecodec.EncodeObservation(payload)
 	if err != nil {
 		return prObservation{}, err
 	}
@@ -177,7 +177,7 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 			RepositoryID:      int64(repositoryID),
 			PullRequestNumber: int64(pullRequestNumber),
 			Event:             string(event),
-			Payload:           encoded, PayloadProto: wire, Action: current.Action,
+			PayloadProto:      wire, Action: current.Action,
 		})
 		sequence = insertPREventRow
 		if err != nil {
@@ -192,7 +192,6 @@ func observeGitHubPRState(ctx context.Context, tx transaction.Tx, appID, install
 	current.Event = string(event)
 	current.EntityID = entityID
 	current.LastSequence = sequence
-	current.Payload = encoded
 	current.PayloadProto = wire
 	result.action, err = tx.Queries.UpsertPRState(ctx, current)
 	return result, err

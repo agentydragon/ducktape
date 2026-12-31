@@ -47,7 +47,7 @@ func TestBinaryUpgradeAcrossWriters(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT payload_proto FROM github_commit_current").Scan(&wire); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := storagecodec.ReadObservation(wire, nil); err != nil || string(got) != check {
+	if got, err := storagecodec.ReadObservation(wire); err != nil || string(got) != check {
 		t.Fatalf("migrated check = %s, %v", got, err)
 	}
 	if postgres.Count(t, db, "SELECT count(*) FROM github_delivery_work WHERE projection_proto IS NOT NULL") != 1 {
@@ -117,15 +117,29 @@ func TestBinaryUpgradeAcrossWriters(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT payload_proto FROM github_commit_current").Scan(&wire); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := storagecodec.ReadObservation(wire, nil); err != nil || string(got) != `{"id":2,"status":"completed"}` {
+	if got, err := storagecodec.ReadObservation(wire); err != nil || string(got) != `{"id":2,"status":"completed"}` {
 		t.Fatalf("catch-up check = %s, %v", got, err)
+	}
+	postgres.Exec(t, db, receipt, 3, "push", `{"after":"test"}`)
+	if _, err := provider.UpTo(ctx, 72); err == nil {
+		t.Fatal("cutover succeeded before last legacy receipt was converted")
+	}
+	if err := DrainOverlap(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 72); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestObservationBatchSkipsLockedRowsAndResumes(t *testing.T) {
 	db := cloneDatabase(t)
 	ctx := t.Context()
-	if err := Up(ctx, db); err != nil {
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 69); err != nil {
 		t.Fatal(err)
 	}
 	postgres.Exec(t, db, `INSERT INTO github_repository VALUES(1,'test-owner/test-repository')`)
@@ -179,7 +193,7 @@ func TestObservationBatchSkipsLockedRowsAndResumes(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT payload_proto FROM github_comment_event WHERE sequence=1").Scan(&wire); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := storagecodec.ReadObservation(wire, nil); err != nil || string(got) != comment {
+	if got, err := storagecodec.ReadObservation(wire); err != nil || string(got) != comment {
 		t.Fatalf("replayed comment = %s, %v", got, err)
 	}
 }

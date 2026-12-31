@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/observerconfig"
 	retentionpb "github.com/agentydragon/ducktape/agentplane/proto/retention"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -31,9 +33,9 @@ func TestCleanupUsesConfiguredGitHubRetentionWithoutEnablingProvider(t *testing.
 	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: retainFor(3*time.Hour, 3*time.Hour)}
 	repositoryID := seedMergeabilityHistory(t, h)
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
-		(app_id, delivery_id, installation_id, event, digest, raw_body, fact_json, received_at)
-		VALUES (42, '00000000-0000-0000-0000-000000000001', 42, 'issue_comment', 'digest', '{}', '{}', now() - interval '4 hours'),
-		(42, '00000000-0000-0000-0000-000000000002', 42, 'issue_comment', 'digest', '{}', '{}', now() - interval '2 hours')`)
+		(app_id, delivery_id, installation_id, event, digest, raw_body, fact_proto, received_at)
+		VALUES (42, '00000000-0000-0000-0000-000000000001', 42, 'issue_comment', 'digest', '{}', $1, now() - interval '4 hours'),
+		(42, '00000000-0000-0000-0000-000000000002', 42, 'issue_comment', 'digest', '{}', $1, now() - interval '2 hours')`, retentionFact(t))
 	if err := maintenance.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -54,21 +56,29 @@ func TestCleanupUsesConfiguredGitHubRetentionWithoutEnablingProvider(t *testing.
 }
 
 func TestPayloadRetentionExpiresBodiesBeforeFactReceipts(t *testing.T) {
+	_, factWire, err := storagecodec.EncodeFact([]byte(`{"action":"created"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := newHarness(t)
 	repositoryID := seedMergeabilityHistory(t, h)
 	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: retainFor(7*time.Hour, 3*time.Hour)}
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
-		(app_id, delivery_id, installation_id, repository_id, event, digest, raw_body, fact_json, received_at)
+		(app_id, delivery_id, installation_id, repository_id, event, digest, raw_body, fact_proto, received_at)
 		VALUES
-		(44, '00000000-0000-0000-0000-000000000041', 44, $1, 'issue_comment', 'old-digest', '{"comment":"archive"}', '{"action":"created"}', now() - interval '4 hours'),
-		(44, '00000000-0000-0000-0000-000000000042', 44, $1, 'issue_comment', 'new-digest', '{"comment":"recent"}', '{"action":"created"}', now() - interval '2 hours')`, repositoryID)
+		(44, '00000000-0000-0000-0000-000000000041', 44, $1, 'issue_comment', 'old-digest', '{"comment":"archive"}', $2, now() - interval '4 hours'),
+		(44, '00000000-0000-0000-0000-000000000042', 44, $1, 'issue_comment', 'new-digest', '{"comment":"recent"}', $2, now() - interval '2 hours')`, repositoryID, factWire)
 	if err := maintenance.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	var oldBodyExpired bool
 	var oldFact []byte
-	if err := h.db.QueryRowContext(t.Context(), `SELECT raw_body IS NULL, fact_json FROM github_delivery WHERE app_id = 44 AND delivery_id = '00000000-0000-0000-0000-000000000041'`).
+	if err := h.db.QueryRowContext(t.Context(), `SELECT raw_body IS NULL, fact_proto FROM github_delivery WHERE app_id = 44 AND delivery_id = '00000000-0000-0000-0000-000000000041'`).
 		Scan(&oldBodyExpired, &oldFact); err != nil {
+		t.Fatal(err)
+	}
+	oldFact, err = storagecodec.ReadFact(oldFact)
+	if err != nil {
 		t.Fatal(err)
 	}
 	var fact struct {
@@ -103,8 +113,8 @@ func TestInfiniteGitHubRetentionKeepsRawReceiptsAndMergeabilityHistory(t *testin
 	repositoryID := seedMergeabilityHistory(t, h)
 	h.follow(pullRequestSource(7))
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
-		(app_id, delivery_id, installation_id, event, digest, raw_body, fact_json, received_at)
-		VALUES (43, '00000000-0000-0000-0000-000000000003', 43, 'issue_comment', 'digest', '{}', '{}', now() - interval '4000 days')`)
+		(app_id, delivery_id, installation_id, event, digest, raw_body, fact_proto, received_at)
+		VALUES (43, '00000000-0000-0000-0000-000000000003', 43, 'issue_comment', 'digest', '{}', $1, now() - interval '4000 days')`, retentionFact(t))
 	if err := maintenance.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -136,9 +146,22 @@ func seedMergeabilityHistory(t *testing.T, h *harness) int64 {
 		(repository_id, number, base_ref, head_sha, base_sha, state, mergeability,
 		 last_settled_mergeability, snapshot_version, observed_at)
 		VALUES ($1, 7, 'main', repeat('a', 40), repeat('b', 40), 'OPEN', 'CONFLICTING', 'CONFLICTING', 1, now())`, repositoryID)
+	wire, err := storagecodec.MigrateObservation("mergeability", []byte(`{"previousMergeability":"UNKNOWN","mergeability":"CONFLICTING"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	postgres.Exec(h.t, h.db, `INSERT INTO github_mergeability_event
-		(app_id, installation_id, repository_id, pull_request_number, payload_json, created_at)
-		VALUES (42, 42, $1, 7, '{"previousMergeability":"UNKNOWN","mergeability":"CONFLICTING"}',
-			now() - interval '4 hours')`, repositoryID)
+		(app_id, installation_id, repository_id, pull_request_number, payload_proto, created_at)
+		VALUES (42, 42, $1, 7, $2,
+			now() - interval '4 hours')`, repositoryID, wire)
 	return repositoryID
+}
+
+func retentionFact(t *testing.T) []byte {
+	t.Helper()
+	_, wire, err := storagecodec.EncodeFact([]byte("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wire
 }

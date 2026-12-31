@@ -21,6 +21,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox/testing"
@@ -236,7 +238,7 @@ func TestZeroPayloadRetentionStoresOnlyTheFactAndStillDeduplicates(t *testing.T)
 	var bodyIsNull bool
 	var fact []byte
 	if err := r.db.QueryRowContext(t.Context(), `
-		SELECT raw_body IS NULL, fact_json FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
+		SELECT raw_body IS NULL, fact_proto FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
 		testAppID, d.id).Scan(&bodyIsNull, &fact); err != nil {
 		t.Fatal(err)
 	}
@@ -244,6 +246,10 @@ func TestZeroPayloadRetentionStoresOnlyTheFactAndStillDeduplicates(t *testing.T)
 		t.Fatal("zero payload retention stored a raw webhook body")
 	}
 	var payload map[string]any
+	fact, err := storagecodec.ReadFact(fact)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := json.Unmarshal(fact, &payload); err != nil {
 		t.Fatal(err)
 	}

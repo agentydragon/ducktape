@@ -58,7 +58,7 @@ func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, sou
 	}
 	result := page{more: len(rows) == DeliveryPageSize}
 	for _, row := range rows {
-		payload, err := storagecodec.ReadObservation(row.PayloadProto, row.PayloadJson)
+		payload, err := storagecodec.ReadObservation(row.PayloadProto)
 		if err != nil {
 			return page{}, err
 		}

@@ -20,11 +20,11 @@ WITH marker AS (
     )
     SELECT least(created_at, updated_at)::timestamptz FROM github_comment_event WHERE github_comment_event.app_id = $1 AND github_comment_event.installation_id = $2
         AND github_comment_event.repository_id = $3 AND github_comment_event.pull_request_number = $4 AND github_comment_event.event = $5 AND github_comment_event.comment_id = $6
-        AND github_comment_event.updated_at = $7 AND github_comment_event.body_digest = $8 AND payload IS NOT NULL;
+        AND github_comment_event.updated_at = $7 AND github_comment_event.body_digest = $8 AND payload_proto IS NOT NULL;
 
 -- name: CompleteComments :many
 INSERT INTO github_comment_event
-            (app_id, installation_id, repository_id, pull_request_number, event, comment_id, updated_at, body_digest, payload, payload_proto)
-            SELECT $1,$2,$3,$4,$5,c.id,c.updated_at,c.digest,c.payload::json,c.payload_proto
-            FROM (SELECT unnest(sqlc.arg(comment_ids)::bigint[]) AS id, unnest(sqlc.arg(times)::timestamptz[]) AS updated_at, unnest(sqlc.arg(digests)::bytea[]) AS digest, unnest(sqlc.arg(payloads)::text[]) AS payload, unnest(sqlc.arg(protos)::bytea[]) AS payload_proto) AS c
+            (app_id, installation_id, repository_id, pull_request_number, event, comment_id, updated_at, body_digest, payload_proto)
+            SELECT $1,$2,$3,$4,$5,c.id,c.updated_at,c.digest,c.payload_proto
+            FROM (SELECT unnest(sqlc.arg(comment_ids)::bigint[]) AS id, unnest(sqlc.arg(times)::timestamptz[]) AS updated_at, unnest(sqlc.arg(digests)::bytea[]) AS digest, unnest(sqlc.arg(protos)::bytea[]) AS payload_proto) AS c
             ON CONFLICT DO NOTHING RETURNING updated_at;

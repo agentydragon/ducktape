@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
@@ -174,10 +176,10 @@ func TestGitHubCheckRunPollWebhookDedupAndLateSnapshot(t *testing.T) {
 				t.Errorf("fact payload = %+v", got)
 			}
 			var eventPayload, currentPayload []byte
-			if err := g.db.QueryRowContext(t.Context(), `SELECT payload_json FROM github_commit_event WHERE app_id = $1 ORDER BY sequence LIMIT 1`, g.app).Scan(&eventPayload); err != nil {
+			if err := g.db.QueryRowContext(t.Context(), `SELECT payload_proto FROM github_commit_event WHERE app_id = $1 ORDER BY sequence LIMIT 1`, g.app).Scan(&eventPayload); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.db.QueryRowContext(t.Context(), `SELECT payload_json FROM github_commit_current WHERE app_id = $1 AND head_sha = $2 AND event = 'check_run' AND entity_key = '303'`, g.app, commitA).Scan(&currentPayload); err != nil {
+			if err := g.db.QueryRowContext(t.Context(), `SELECT payload_proto FROM github_commit_current WHERE app_id = $1 AND head_sha = $2 AND event = 'check_run' AND entity_key = '303'`, g.app, commitA).Scan(&currentPayload); err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(eventPayload, currentPayload) {
@@ -554,23 +556,23 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 	g.ingest(t, normalizedCommitStatusDelivery(g, status))
 	// Older current rows carry the aggregate field names. A retry must leave
 	// those rows and the original transition identities alone.
-	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload_json = (
-		SELECT json_object_agg(CASE key
-			WHEN 'appId' THEN 'checkAppId'
-			WHEN 'context' THEN 'name'
-			WHEN 'sha' THEN 'headSha'
-			WHEN 'state' THEN 'status'
-			ELSE key END, value)
-		FROM json_each(payload_json)
-	) WHERE app_id = $1`, g.app)
+	legacyCheck, err := storagecodec.MigrateObservation("check_run", []byte(`{"checkAppId":1,"status":"completed"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyStatus, err := storagecodec.MigrateObservation("status", []byte(`{"headSha":"test","status":"success"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload_proto =
+		CASE event WHEN 'check_run' THEN $2::bytea ELSE $3::bytea END WHERE app_id=$1`, g.app, legacyCheck, legacyStatus)
 	run.DetailsURL = "https://checks.example/changed"
 	g.ingest(t, normalizedCheckRunDelivery(g, run))
 	retry := status
 	retry.State = observation.CommitStatusFailure
 	g.ingest(t, normalizedCommitStatusDelivery(g, retry))
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current
-		WHERE app_id = $1 AND (event = 'check_run' AND payload_json->'checkAppId' IS NOT NULL
-			OR event = 'status' AND payload_json->'headSha' IS NOT NULL)`, g.app); got != 2 {
+		WHERE app_id = $1 AND (event = 'check_run' AND payload_proto=$2 OR event='status' AND payload_proto=$3)`, g.app, legacyCheck, legacyStatus); got != 2 {
 		t.Fatalf("unchanged legacy payloads = %d, want two", got)
 	}
 
@@ -584,7 +586,7 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 		t.Errorf("commit events = %d, want two initial facts and two transitions", got)
 	}
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current c
-		JOIN github_commit_event e ON e.sequence = c.last_sequence AND e.payload_json::text = c.payload_json::text
+		JOIN github_commit_event e ON e.sequence = c.last_sequence AND e.payload_proto = c.payload_proto
 		WHERE c.app_id = $1 AND ((c.event = 'check_run' AND c.check_conclusion = 'failure')
 			OR (c.event = 'status' AND c.provider_id = 52 AND c.commit_state = 'success'))`, g.app); got != 2 {
 		t.Errorf("current rows matching their new transitions = %d, want two", got)
