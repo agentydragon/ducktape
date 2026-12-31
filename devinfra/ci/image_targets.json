@@ -205,6 +205,11 @@
       "test": "//agentplane/sampler/...",
       "registries": ["gitlab"]
     },
+    "agentplane-code-mode-supervisor": {
+      "target": "//agentplane/sampler/supervisor_image:image",
+      "test": "//agentplane/sampler/supervisor:supervisor_test",
+      "registries": ["gitlab"]
+    },
     "agentplane-mcp-edge": {
       "target": "//agentplane/mcp_edge:service_image",
       "test": "//agentplane/mcp_edge/...",
