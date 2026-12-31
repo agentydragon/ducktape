@@ -452,6 +452,37 @@ worker. A worker per Session saves those 5 ms on a Session's later cells but hol
 idle. Not measured: cgroup and sandbox setup per process, a glibc build or V8 startup snapshot, a cold
 page cache after a deploy, and staging's nodes.
 
+### Sandboxed worker and supervisor footprint, measured 2026-12-31
+
+The [BuildBuddy-built V8 worker and Go launcher](https://app.buildbuddy.io/invocation/c4c14063-6cd2-4c57-9c20-0961cc799403)
+ran in a staging Pod with a two-CPU quota, Linux 6.18.70, Landlock ABI 7, and the container's
+`RuntimeDefault` seccomp profile. The worker installed its own lockdown before reporting ready.
+Four sets of 50 warm-cache launches ran a single `text(...)` with an in-memory event sink. Start
+ends when the worker handshake is ready; completion includes process exit and reap.
+
+| Measure                                   |       Median |          p90 |
+| ----------------------------------------- | -----------: | -----------: |
+| Fresh worker to handshake                 |   4.6–6.4 ms |  5.3–13.5 ms |
+| Fresh worker to completed and reaped cell | 12.0–18.7 ms | 19.1–46.1 ms |
+
+Worker memory was sampled from `/proc/<pid>/smaps_rollup` after each live cell had emitted output and
+was waiting on a timer. Each worker had a 16 MiB V8 heap limit and a 1 MiB external-buffer limit. In
+the allocation case each cell first retained a two-million-element integer array and a filled 1 MiB
+buffer. The idle supervisor was the packaged Go command with an empty queue and two idle connections
+to disposable PostgreSQL 18. Its PSS excludes the database.
+
+| Resident memory, accounting for shared pages (PSS) |          Result |
+| -------------------------------------------------- | --------------: |
+| Idle supervisor                                    |        60.2 MiB |
+| One timer cell                                     |   19.0–19.7 MiB |
+| Five timer cells                                   |   33.7–34.0 MiB |
+| Twenty timer cells                                 |   80.8–81.4 MiB |
+| Twenty cells retaining the array and buffer        | 254.5–254.7 MiB |
+
+Twenty cells match the earlier Codex comparison. The timer numbers are a baseline; using memory
+limits based on them alone would miss the cost of retained allocations. This run does not establish
+the staging live-cell distribution, total Pod memory at saturation, or final production limits.
+
 ### PostgreSQL baseline, measured 2026-12-31
 
 The [benchmark](../internal/codestore/database_bench_test.go) ran against a disposable PostgreSQL 18
