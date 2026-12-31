@@ -7,6 +7,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 )
 
 type harnessHostProxy struct {
@@ -14,11 +15,11 @@ type harnessHostProxy struct {
 	server *Gateway
 }
 
-func forwardCommand[Request, Response any](
-	p *harnessHostProxy, ctx context.Context, request *Request,
-	call func(harnesshostpb.HarnessHostClient, context.Context, *Request, ...grpc.CallOption) (*Response, error),
+func forwardCommand[Request proto.Message, Response any](
+	p *harnessHostProxy, ctx context.Context, request Request,
+	call func(harnesshostpb.HarnessHostClient, context.Context, Request, ...grpc.CallOption) (*Response, error),
 ) (*Response, error) {
-	connection, err := p.server.connection(ctx)
+	connection, err := p.server.connection(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -58,19 +59,11 @@ func (p *harnessHostProxy) InterruptTurn(ctx context.Context, request *harnessho
 }
 
 func (p *harnessHostProxy) ListSessions(ctx context.Context, request *harnesshostpb.ListSessionsRequest) (*harnesshostpb.ListSessionsResponse, error) {
-	connection, err := p.server.connection(ctx)
-	if err != nil {
-		return nil, err
-	}
-	response, err := connection.harnessHost.ListSessions(ctx, request)
-	if err != nil {
-		return nil, err
-	}
-	return response, nil
+	return forwardCommand(p, ctx, request, harnesshostpb.HarnessHostClient.ListSessions)
 }
 
 func (p *harnessHostProxy) WatchSessions(request *harnesshostpb.WatchSessionsRequest, stream harnesshostpb.HarnessHost_WatchSessionsServer) error {
-	connection, err := p.server.connection(stream.Context())
+	connection, err := p.server.connection(stream.Context(), request)
 	if err != nil {
 		return err
 	}

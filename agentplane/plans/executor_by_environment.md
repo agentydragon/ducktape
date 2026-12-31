@@ -29,7 +29,7 @@ which checks that the caller is the Environment's bound Identity.
 
 ## Steps
 
-1. **Routing by field.** `ENVIRONMENT_ROUTE_FIELD`, in progress.
+1. **Routing by field.** `ENVIRONMENT_ROUTE_FIELD`: proxies route Executor calls by `environment_uid`.
 2. **Native gRPC** (`AGENT_EXECUTOR_GRPC`). Enable `identity_executor` in staging; no deployment
    renders it today. Add Executor to the [exposed services](../../cluster/cdk8s/agentplane/exposed_services.py)
    with a platform route, so a client in the Environment reaches it. Verify that another Identity is

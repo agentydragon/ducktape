@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -183,6 +184,30 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	staleContext := metadata.NewOutgoingContext(caller, headers)
 	if _, err := client.GetStatus(staleContext, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.NotFound {
 		t.Fatalf("proxy accepted a stale Environment UID: %v", err)
+	}
+
+	// A request's environment_route field routes without the header, and must agree with a header.
+	routed := func(service string) context.Context { return grpcmethods.Caller(context.Background(), service) }
+	callsBefore, listsBefore := runtime.calls.Load(), host.listCalls.Load()
+	if _, err := client.GetStatus(routed(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: string(f.environment.UID)}); err != nil {
+		t.Fatalf("GetStatus routed by its field = %v", err)
+	}
+	if _, err := hostClient.ListSessions(routed(peertls.SessionsURI), &harnesshostpb.ListSessionsRequest{EnvironmentUid: string(f.environment.UID)}); err != nil {
+		t.Fatalf("ListSessions routed by its field = %v", err)
+	}
+	if _, err := client.GetStatus(routed(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: "replaced-environment-uid"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("GetStatus whose field names no Environment = %v, want NotFound", err)
+	}
+	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: "replaced-environment-uid"}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("GetStatus whose field and header disagree = %v, want InvalidArgument", err)
+	}
+	if _, err := hostClient.SubmitInput(f.callerContext(peertls.SessionsURI), &harnesshostpb.SubmitInputRequest{
+		Guard: &harnesshostpb.DeliveryGuard{EnvironmentUid: "replaced-environment-uid"},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("SubmitInput whose guard and header disagree = %v, want InvalidArgument", err)
+	}
+	if calls, lists := runtime.calls.Load()-callsBefore, host.listCalls.Load()-listsBefore; calls != 1 || lists != 1 {
+		t.Fatalf("field-routed calls reached Runtime %d GetStatus and %d ListSessions times, want 1 each", calls, lists)
 	}
 
 	commands := []struct {

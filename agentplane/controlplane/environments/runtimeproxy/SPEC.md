@@ -29,18 +29,20 @@ Dispatcher delivery Leases coordinate queue delivery independently of proxy conn
 
 ## Destination and deadline
 
-EnvironmentRuntime and HarnessHost callers name the environment by sending
-`x-agentplane-environment-uid` exactly once, with a non-empty value.
+EnvironmentRuntime and HarnessHost callers name the environment in the request field that the
+method's `environment_route` option names ([`routing.proto`](../../../proto/routing.proto)), or by
+sending `x-agentplane-environment-uid` once with a non-empty value. When both are set they must agree.
 
-The proxy returns `INVALID_ARGUMENT` for a missing, repeated or empty value, and `NOT_FOUND` when no
-environment has that UID. It checks the local inventory or assignment snapshot for a
+The proxy returns `INVALID_ARGUMENT` when neither is set, for a repeated or empty header, or when the
+field and the header disagree, and `NOT_FOUND` when no environment has that UID. It checks the local inventory or assignment snapshot for a
 matching ready workload and callable local connection. Unavailable routing returns `UNAVAILABLE`.
 
 Callers can also supply one non-empty `x-agentplane-incarnation-uid`. An empty or duplicate
 value returns `INVALID_ARGUMENT`. After validating the destination, a changed incarnation
 returns `ABORTED` before forwarding. Executor carries destination and incarnation in its
 [typed request](../../../env/runtime/execution/SPEC.md#ownership-and-admission); the proxy routes on the
-destination's environment UID.
+destination's environment UID. A set `environment_uid` fills an absent destination; one that names
+another environment than the destination returns `INVALID_ARGUMENT`.
 Forwarded calls retain the caller's deadline.
 
 ## Environment Runtime proxy authorization
