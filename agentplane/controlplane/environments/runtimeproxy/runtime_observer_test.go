@@ -137,10 +137,10 @@ func testAnyReplicaObservesAndCallsOneRuntime(t *testing.T, uri string) {
 	connectionB := awaitConnection(t, serverB, string(f.environment.UID), "shared-runtime-boot", doneB)
 	clientA := startProxyClient(t, serverA)
 	clientB := startProxyClient(t, serverB)
-	if _, err := clientA.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); err != nil {
+	if _, err := clientA.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: string(f.environment.UID)}); err != nil {
 		t.Fatalf("Server A did not call the shared Runtime: %v", err)
 	}
-	if _, err := clientB.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); err != nil {
+	if _, err := clientB.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: string(f.environment.UID)}); err != nil {
 		t.Fatalf("Server B did not call the shared Runtime: %v", err)
 	}
 	if got := backend.calls.Load(); got != 2 {
@@ -149,13 +149,13 @@ func testAnyReplicaObservesAndCallsOneRuntime(t *testing.T, uri string) {
 
 	cancelA()
 	waitObserver(t, doneA)
-	if _, err := clientB.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); err != nil {
+	if _, err := clientB.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: string(f.environment.UID)}); err != nil {
 		t.Fatalf("Server B stopped serving after observer A closed: %v", err)
 	}
 	cancelA, doneA, _ = runObserver(t, serverA, destinationA)
 	defer cancelA()
 	awaitConnection(t, serverA, string(f.environment.UID), "shared-runtime-boot", doneA)
-	if _, err := clientB.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); err != nil {
+	if _, err := clientB.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: string(f.environment.UID)}); err != nil {
 		t.Fatalf("Server B stopped serving after observer A restarted: %v", err)
 	}
 	if current, err := serverB.connections.holder(string(f.environment.UID)); err != nil || current != connectionB {

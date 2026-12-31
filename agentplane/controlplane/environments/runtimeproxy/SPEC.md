@@ -30,12 +30,11 @@ Dispatcher delivery Leases coordinate queue delivery independently of proxy conn
 ## Destination and deadline
 
 EnvironmentRuntime and HarnessHost callers name the environment in the request field that the
-method's `environment_route` option names ([`routing.proto`](../../../proto/routing.proto)), or by
-sending `x-agentplane-environment-uid` once with a non-empty value. When both are set they must agree.
+method's `environment_route` option names ([`routing.proto`](../../../proto/routing.proto)).
 
-The proxy returns `INVALID_ARGUMENT` when neither is set, for a repeated or empty header, or when the
-field and the header disagree, and `NOT_FOUND` when no environment has that UID. It checks the local inventory or assignment snapshot for a
-matching ready workload and callable local connection. Unavailable routing returns `UNAVAILABLE`.
+The proxy returns `INVALID_ARGUMENT` when the field is unset and `NOT_FOUND` when no environment has
+that UID. It checks the local inventory or assignment snapshot for a matching ready workload and
+callable local connection. Unavailable routing returns `UNAVAILABLE`.
 
 Callers can also supply one non-empty `x-agentplane-incarnation-uid`. An empty or duplicate
 value returns `INVALID_ARGUMENT`. After validating the destination, a changed incarnation

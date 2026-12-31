@@ -2886,12 +2886,11 @@ old paths.
 
 ### `ENVIRONMENT_ROUTE_FIELD` — route Runtime calls by a request field
 
-**In progress (Plan lane, 2026-12-31 UTC; operator's go the same day).** HarnessHost and
-EnvironmentRuntime calls name their Environment in a header; Executor calls name it in
-`ExecutionScope.destination`. Route all three by a request field that an `environment_route` method
-option names, and drop caller routing headers. Steps 1–3 landed: the protos, the Runtime and Central
-Sampler checks, proxies that route by the field, and callers that set it. The [plan](environment_route.md)
-holds the contract and steps 4–5: headers out, scope destination out. Step 4 waits until caller images are pinned. The last step waits until no
+**In progress (Plan lane, 2026-12-31 UTC; operator's go the same day).** Route HarnessHost,
+EnvironmentRuntime and Executor calls by a request field that an `environment_route` method option
+names, and drop caller routing headers. Landed: the protos, the Runtime and Central Sampler
+checks, proxies that route by the field alone, and callers that set it. The [plan](environment_route.md)
+holds the contract and steps 4–5: the tests' incarnation header out, scope destination out. The last step waits until no
 Environment keeps an older Runtime image. Step 2 unblocked
 [`AGENT_EXECUTOR_GRPC`](#agent_executor_grpc--agents-call-their-environments-executor-over-grpc).
 

@@ -5,10 +5,7 @@ from collections.abc import Awaitable, Callable
 import grpc
 from google.protobuf.message import Message
 
-from agentplane.controlplane.session_dispatcher.runtime_proxy_metadata import (
-    ENVIRONMENT_UID_HEADER,
-    INCARNATION_UID_HEADER,
-)
+from agentplane.controlplane.session_dispatcher.runtime_proxy_metadata import INCARNATION_UID_HEADER
 from agentplane.env.api import environment_runtime_pb2_grpc
 from agentplane.grpc.calls import call_unary, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
@@ -48,10 +45,9 @@ class EnvironmentControlClient:
         target = destination.target
         if not target.uid or target.namespace or target.name or destination.HasField("owner"):
             raise ValueError("an exact Environment UID is required")
-        metadata = ((ENVIRONMENT_UID_HEADER, target.uid),)
-        if expected_incarnation_uid is not None:
-            return (*metadata, (INCARNATION_UID_HEADER, expected_incarnation_uid))
-        return metadata
+        if expected_incarnation_uid is None:
+            return ()
+        return ((INCARNATION_UID_HEADER, expected_incarnation_uid),)
 
     async def runner_unary[T](
         self,

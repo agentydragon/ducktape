@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
-	"slices"
 	"testing"
 	"time"
 
@@ -38,28 +37,13 @@ func (s openingFixture) GetSession(context.Context, string) (*store.Session, err
 	return s.opening, nil
 }
 
-// A host must see only Dispatcher routing; the SVID is the only caller credential. A nil Environment means
-// the central sampler, which must not receive any proxy headers.
-func checkHostMetadata(t *testing.T, ctx context.Context, environment *EnvironmentSnapshot) {
+// A host sees no caller metadata; the SVID is the only caller credential and the request names the Environment.
+func checkHostMetadata(t *testing.T, ctx context.Context) {
 	t.Helper()
 	md, _ := metadata.FromIncomingContext(ctx)
-	if len(md.Get("authorization")) != 0 {
-		t.Error("unexpected HarnessHost authorization metadata")
-	}
-	var route EnvironmentSnapshot
-	if environment != nil {
-		route = *environment
-	}
-	for key, value := range map[string]string{
-		environmentruntimeclient.EnvironmentUIDMetadataKey: route.UID,
-		environmentruntimeclient.IncarnationUIDMetadataKey: "",
-	} {
-		var want []string
-		if value != "" {
-			want = []string{value}
-		}
-		if got := md.Get(key); !slices.Equal(got, want) {
-			t.Errorf("routing %s = %q, want %q", key, got, want)
+	for _, key := range []string{"authorization", environmentruntimeclient.IncarnationUIDMetadataKey} {
+		if got := md.Get(key); len(got) != 0 {
+			t.Errorf("caller metadata %s = %q reached the host", key, got)
 		}
 	}
 }
@@ -67,7 +51,6 @@ func checkHostMetadata(t *testing.T, ctx context.Context, environment *Environme
 func callerContext(t *testing.T) context.Context {
 	return metadata.AppendToOutgoingContext(t.Context(),
 		"authorization", "untrusted-caller",
-		environmentruntimeclient.EnvironmentUIDMetadataKey, "wrong-uid",
 		environmentruntimeclient.IncarnationUIDMetadataKey, "wrong-incarnation")
 }
 
@@ -97,13 +80,12 @@ func centralSampler(target string, tls *peertls.ClientTLS) *dispatcherconfig.Cen
 
 type deliveryHost struct {
 	harnesshostpb.UnimplementedHarnessHostServer
-	t           *testing.T
-	environment *EnvironmentSnapshot
-	requests    chan proto.Message
+	t        *testing.T
+	requests chan proto.Message
 }
 
 func (h *deliveryHost) record(ctx context.Context, request proto.Message) {
-	checkHostMetadata(h.t, ctx, h.environment)
+	checkHostMetadata(h.t, ctx)
 	if _, ok := ctx.Deadline(); !ok {
 		h.t.Errorf("missing RPC deadline on %T", request)
 	}
@@ -159,7 +141,7 @@ func TestSessionDeliveryTargetsAndCommands(t *testing.T) {
 
 func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 	environment := EnvironmentSnapshot{PlacementGeneration: 7, Name: "test-executor", UID: "test-environment-uid", Incarnation: "test-pod-uid", Blocker: "environment_not_ready"}
-	proxy := &deliveryHost{t: t, environment: &environment, requests: make(chan proto.Message, 1)}
+	proxy := &deliveryHost{t: t, requests: make(chan proto.Message, 1)}
 	sampler := &deliveryHost{t: t, requests: make(chan proto.Message, 1)}
 	selected := proxy
 	harness := sessionpb.Harness_HARNESS_CODEX

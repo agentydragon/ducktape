@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
@@ -29,7 +28,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -206,8 +204,7 @@ func (f *environmentFixture) identities(t *testing.T) auth.IdentityUIDReader {
 }
 
 func (f *environmentFixture) callerContext(service string) context.Context {
-	return metadata.NewOutgoingContext(grpcmethods.Caller(context.Background(), service),
-		metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, string(f.environment.UID)))
+	return grpcmethods.Caller(context.Background(), service)
 }
 
 var proxyCallers = []string{

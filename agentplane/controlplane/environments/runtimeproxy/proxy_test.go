@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -73,20 +72,22 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	gateway, observer := assignedGateway(t, f, destination, runtime.bootID)
 	proxy := serveServer(t, server, func(s *grpc.Server) { server.RegisterProxy(s); gateway.RegisterGateway(s) })
 	client := environmentruntimepb.NewEnvironmentRuntimeClient(proxy)
-	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); err != nil {
+	uid := string(f.environment.UID)
+	guard := &harnesshostpb.DeliveryGuard{EnvironmentUid: uid}
+	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: uid}); err != nil {
 		t.Fatalf("authorized app call did not reach Runtime: %v", err)
 	}
 	if runtime.calls.Load() != 1 {
 		t.Fatal("authorized app call did not reach the direct Runtime server")
 	}
 	hostClient := harnesshostpb.NewHarnessHostClient(proxy)
-	if _, err := hostClient.ListSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.ListSessionsRequest{}); err != nil {
+	if _, err := hostClient.ListSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.ListSessionsRequest{EnvironmentUid: uid}); err != nil {
 		t.Fatalf("authorized Sessions HarnessHost call did not reach Runtime: %v", err)
 	}
 	if host.listCalls.Load() != 1 {
 		t.Fatalf("authorized HarnessHost calls reached Runtime %d times, want 1", host.listCalls.Load())
 	}
-	hostWatch, err := hostClient.WatchSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.WatchSessionsRequest{})
+	hostWatch, err := hostClient.WatchSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.WatchSessionsRequest{EnvironmentUid: uid})
 	if err != nil {
 		t.Fatalf("authorized HarnessHost watch did not reach Runtime: %v", err)
 	}
@@ -106,7 +107,7 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	matchingIncarnationContext := metadata.AppendToOutgoingContext(
 		f.callerContext(peertls.AppURI), environmentruntimeclient.IncarnationUIDMetadataKey, string(f.pod.UID),
 	)
-	if _, err := client.GetStatus(matchingIncarnationContext, &sessionpb.GetStatusRequest{}); err != nil {
+	if _, err := client.GetStatus(matchingIncarnationContext, &sessionpb.GetStatusRequest{EnvironmentUid: uid}); err != nil {
 		t.Fatalf("proxy rejected the expected current incarnation: %v", err)
 	}
 	if runtime.calls.Load() != 2 {
@@ -116,7 +117,7 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	wrongHostIncarnationContext := metadata.AppendToOutgoingContext(
 		f.callerContext(peertls.SessionsURI), environmentruntimeclient.IncarnationUIDMetadataKey, "replaced-runner-uid",
 	)
-	if _, err := hostClient.ListSessions(wrongHostIncarnationContext, &harnesshostpb.ListSessionsRequest{}); status.Code(err) != codes.Aborted {
+	if _, err := hostClient.ListSessions(wrongHostIncarnationContext, &harnesshostpb.ListSessionsRequest{EnvironmentUid: uid}); status.Code(err) != codes.Aborted {
 		t.Fatalf("HarnessHost accepted a different expected incarnation: %v", err)
 	}
 	if got := host.listCalls.Load(); got != 1 {
@@ -126,13 +127,13 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	wrongIncarnationContext := metadata.AppendToOutgoingContext(
 		f.callerContext(peertls.AppURI), environmentruntimeclient.IncarnationUIDMetadataKey, "replaced-runner-uid",
 	)
-	if _, err := client.GetStatus(wrongIncarnationContext, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Aborted {
+	if _, err := client.GetStatus(wrongIncarnationContext, &sessionpb.GetStatusRequest{EnvironmentUid: uid}); status.Code(err) != codes.Aborted {
 		t.Fatalf("proxy accepted a different expected incarnation: %v", err)
 	}
 	wrongSealContext := metadata.AppendToOutgoingContext(
 		f.callerContext(peertls.EnvironmentControllerURI), environmentruntimeclient.IncarnationUIDMetadataKey, "replaced-runner-uid",
 	)
-	if _, err := client.Quiesce(wrongSealContext, &sessionpb.QuiesceRequest{}); status.Code(err) != codes.Aborted {
+	if _, err := client.Quiesce(wrongSealContext, &sessionpb.QuiesceRequest{EnvironmentUid: uid}); status.Code(err) != codes.Aborted {
 		t.Fatalf("controller Quiesce accepted a different incarnation: %v", err)
 	}
 	if got := runtime.quiesceCalls.Load(); got != 0 {
@@ -151,7 +152,7 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 				pairs = append(pairs, environmentruntimeclient.IncarnationUIDMetadataKey, value)
 			}
 			ctx := metadata.AppendToOutgoingContext(f.callerContext(peertls.AppURI), pairs...)
-			if _, err := client.GetStatus(ctx, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.InvalidArgument {
+			if _, err := client.GetStatus(ctx, &sessionpb.GetStatusRequest{EnvironmentUid: uid}); status.Code(err) != codes.InvalidArgument {
 				t.Fatalf("proxy accepted malformed incarnation header: %v", err)
 			}
 		})
@@ -159,55 +160,22 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	if runtime.calls.Load() != 2 {
 		t.Fatalf("rejected incarnation headers reached Runtime %d times, want 1", runtime.calls.Load())
 	}
-	if _, err := client.GetStatus(f.callerContext(peertls.CentralSamplerURI), &sessionpb.GetStatusRequest{}); status.Code(err) != codes.PermissionDenied {
+	if _, err := client.GetStatus(f.callerContext(peertls.CentralSamplerURI), &sessionpb.GetStatusRequest{EnvironmentUid: uid}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("caller outside the Runtime proxy allowlist was accepted: %v", err)
 	}
 
-	caller := f.callerContext(peertls.AppURI)
-	headers, _ := metadata.FromOutgoingContext(caller)
-	for key, original := range headers {
-		for _, values := range [][]string{nil, {""}, {original[0], original[0]}} {
-			invalid := headers.Copy()
-			delete(invalid, key)
-			invalid.Set(key, values...)
-			ctx := metadata.NewOutgoingContext(caller, invalid)
-			if _, err := client.GetStatus(ctx, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.InvalidArgument {
-				t.Fatalf("GetStatus with %s = %q: %v, want InvalidArgument", key, values, err)
-			}
-		}
+	// The request's environment_route field is the only route.
+	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("GetStatus that names no Environment = %v, want InvalidArgument", err)
 	}
-	if got := runtime.calls.Load(); got != 2 {
-		t.Fatalf("malformed Environment identity reached Runtime, got %d total calls", got)
+	if _, err := hostClient.SubmitInput(f.callerContext(peertls.SessionsURI), &harnesshostpb.SubmitInputRequest{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("SubmitInput whose guard names no Environment = %v, want InvalidArgument", err)
 	}
-
-	headers.Set(environmentruntimeclient.EnvironmentUIDMetadataKey, "replaced-environment-uid")
-	staleContext := metadata.NewOutgoingContext(caller, headers)
-	if _, err := client.GetStatus(staleContext, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.NotFound {
-		t.Fatalf("proxy accepted a stale Environment UID: %v", err)
-	}
-
-	// A request's environment_route field routes without the header, and must agree with a header.
-	routed := func(service string) context.Context { return grpcmethods.Caller(context.Background(), service) }
-	callsBefore, listsBefore := runtime.calls.Load(), host.listCalls.Load()
-	if _, err := client.GetStatus(routed(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: string(f.environment.UID)}); err != nil {
-		t.Fatalf("GetStatus routed by its field = %v", err)
-	}
-	if _, err := hostClient.ListSessions(routed(peertls.SessionsURI), &harnesshostpb.ListSessionsRequest{EnvironmentUid: string(f.environment.UID)}); err != nil {
-		t.Fatalf("ListSessions routed by its field = %v", err)
-	}
-	if _, err := client.GetStatus(routed(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: "replaced-environment-uid"}); status.Code(err) != codes.NotFound {
+	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: "replaced-environment-uid"}); status.Code(err) != codes.NotFound {
 		t.Fatalf("GetStatus whose field names no Environment = %v, want NotFound", err)
 	}
-	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: "replaced-environment-uid"}); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("GetStatus whose field and header disagree = %v, want InvalidArgument", err)
-	}
-	if _, err := hostClient.SubmitInput(f.callerContext(peertls.SessionsURI), &harnesshostpb.SubmitInputRequest{
-		Guard: &harnesshostpb.DeliveryGuard{EnvironmentUid: "replaced-environment-uid"},
-	}); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("SubmitInput whose guard and header disagree = %v, want InvalidArgument", err)
-	}
-	if calls, lists := runtime.calls.Load()-callsBefore, host.listCalls.Load()-listsBefore; calls != 1 || lists != 1 {
-		t.Fatalf("field-routed calls reached Runtime %d GetStatus and %d ListSessions times, want 1 each", calls, lists)
+	if got := runtime.calls.Load(); got != 2 {
+		t.Fatalf("unroutable GetStatus reached Runtime, got %d total calls", got)
 	}
 
 	commands := []struct {
@@ -215,23 +183,23 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 		call func(context.Context) error
 	}{
 		{"open", func(ctx context.Context) error {
-			_, err := hostClient.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{})
+			_, err := hostClient.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{Guard: guard})
 			return err
 		}},
 		{"input", func(ctx context.Context) error {
-			_, err := hostClient.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{})
+			_, err := hostClient.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{Guard: guard})
 			return err
 		}},
 		{"model", func(ctx context.Context) error {
-			_, err := hostClient.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{})
+			_, err := hostClient.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{Guard: guard})
 			return err
 		}},
 		{"effort", func(ctx context.Context) error {
-			_, err := hostClient.ChangeReasoningEffort(ctx, &harnesshostpb.ChangeReasoningEffortRequest{})
+			_, err := hostClient.ChangeReasoningEffort(ctx, &harnesshostpb.ChangeReasoningEffortRequest{Guard: guard})
 			return err
 		}},
 		{"interrupt", func(ctx context.Context) error {
-			_, err := hostClient.InterruptTurn(ctx, &harnesshostpb.InterruptTurnRequest{})
+			_, err := hostClient.InterruptTurn(ctx, &harnesshostpb.InterruptTurnRequest{Guard: guard})
 			return err
 		}},
 	}
@@ -244,7 +212,7 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 
 	// Start this watch while the assignment is still serving.
 	host.blockWatch.Store(true)
-	fencedWatch, err := hostClient.WatchSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.WatchSessionsRequest{})
+	fencedWatch, err := hostClient.WatchSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.WatchSessionsRequest{EnvironmentUid: uid})
 	if err != nil {
 		t.Fatalf("start HarnessHost watch for connection invalidation: %v", err)
 	}
@@ -262,26 +230,26 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	if err := f.rows.WriteStatus(t.Context(), f.environment); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Unavailable {
+	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: uid}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("GetStatus in held suspend = %v, want Unavailable", err)
 	}
-	if _, err := hostClient.SubmitInput(f.callerContext(peertls.SessionsURI), &harnesshostpb.SubmitInputRequest{}); status.Code(err) != codes.Unavailable {
+	if _, err := hostClient.SubmitInput(f.callerContext(peertls.SessionsURI), &harnesshostpb.SubmitInputRequest{Guard: guard}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("SubmitInput in held suspend = %v, want Unavailable", err)
 	}
-	if _, err := client.Quiesce(f.callerContext(peertls.EnvironmentControllerURI), &sessionpb.QuiesceRequest{}); err != nil {
+	if _, err := client.Quiesce(f.callerContext(peertls.EnvironmentControllerURI), &sessionpb.QuiesceRequest{EnvironmentUid: uid}); err != nil {
 		t.Fatalf("controller Quiesce in held suspend did not reach Runtime: %v", err)
 	}
 	if got := runtime.quiesceCalls.Load(); got != 1 {
 		t.Fatalf("Runtime received %d Quiesce calls, want 1", got)
 	}
-	if _, err := client.Quiesce(f.callerContext(peertls.AppURI), &sessionpb.QuiesceRequest{}); status.Code(err) != codes.PermissionDenied {
+	if _, err := client.Quiesce(f.callerContext(peertls.AppURI), &sessionpb.QuiesceRequest{EnvironmentUid: uid}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("app Quiesce in held suspend = %v, want PermissionDenied", err)
 	}
 	f.environment.Status.Incarnation.UID = "replaced-runner-uid"
 	if err := f.rows.WriteStatus(t.Context(), f.environment); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Quiesce(f.callerContext(peertls.EnvironmentControllerURI), &sessionpb.QuiesceRequest{}); status.Code(err) != codes.Unavailable {
+	if _, err := client.Quiesce(f.callerContext(peertls.EnvironmentControllerURI), &sessionpb.QuiesceRequest{EnvironmentUid: uid}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("Quiesce for a replaced Runtime = %v, want Unavailable", err)
 	}
 	f.environment.Status.Incarnation.UID = string(f.pod.UID)
@@ -292,7 +260,7 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	if err := f.objects.Status().Update(t.Context(), f.pod); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Quiesce(f.callerContext(peertls.EnvironmentControllerURI), &sessionpb.QuiesceRequest{}); status.Code(err) != codes.Unavailable {
+	if _, err := client.Quiesce(f.callerContext(peertls.EnvironmentControllerURI), &sessionpb.QuiesceRequest{EnvironmentUid: uid}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("Quiesce with an unready Pod = %v, want Unavailable", err)
 	}
 	if got := runtime.quiesceCalls.Load(); got != 1 {
@@ -317,10 +285,10 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 			t.Fatalf("%s during deletion = %v, want Unavailable", command.name, err)
 		}
 	}
-	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); err != nil {
+	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: uid}); err != nil {
 		t.Fatalf("deletion diagnostics: %v", err)
 	}
-	if _, err := client.Quiesce(f.callerContext(peertls.EnvironmentControllerURI), &sessionpb.QuiesceRequest{}); err != nil {
+	if _, err := client.Quiesce(f.callerContext(peertls.EnvironmentControllerURI), &sessionpb.QuiesceRequest{EnvironmentUid: uid}); err != nil {
 		t.Fatalf("deletion Quiesce: %v", err)
 	}
 }

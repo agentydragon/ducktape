@@ -16,7 +16,6 @@ from kubernetes_asyncio import client as k8s
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_fixed
 
 from agentplane.controlplane.environments.api import environment_service_pb2
-from agentplane.controlplane.session_dispatcher import runtime_proxy_metadata
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
@@ -50,9 +49,9 @@ def _retry_list_sessions_poll_error(error: BaseException) -> bool:
 
 
 async def _list_hosted_sessions(
-    runner: harness_host_pb2_grpc.HarnessHostStub, metadata: tuple[tuple[str, str], ...]
+    runner: harness_host_pb2_grpc.HarnessHostStub, environment_uid: str
 ) -> harness_host_pb2.ListSessionsResponse:
-    return await runner.ListSessions(harness_host_pb2.ListSessionsRequest(), metadata=metadata, timeout=15)
+    return await runner.ListSessions(harness_host_pb2.ListSessionsRequest(environment_uid=environment_uid), timeout=15)
 
 
 @asynccontextmanager
@@ -219,10 +218,6 @@ async def _read_recovered_history(
         cursor = page.entries[-1].cursor
 
 
-def _metadata(uid: str) -> tuple[tuple[str, str], ...]:
-    return ((runtime_proxy_metadata.ENVIRONMENT_UID_HEADER, uid),)
-
-
 async def deployed_session_command_cannot_cross_deletion(
     crictl_command: tuple[str, ...], cluster: Cluster, scripted: ScriptedUpstream
 ) -> None:
@@ -287,7 +282,6 @@ async def deployed_session_command_cannot_cross_deletion(
             session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(channel)
         )
         runner: harness_host_pb2_grpc.HarnessHostStub = harness_host_pb2_grpc.HarnessHostStub(runtime_channel)
-        metadata = _metadata(uid)
         guard = harness_host_pb2.DeliveryGuard(environment_uid=uid, placement_generation=1)
         await dispatcher.CreateSession(
             session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
@@ -301,7 +295,6 @@ async def deployed_session_command_cannot_cross_deletion(
             harness_host_pb2.SubmitInputRequest(
                 guard=guard, session_id=session, command_id=positive, text="Keep this test turn active until deletion."
             ),
-            metadata=metadata,
             timeout=15,
         )
         assert admitted.admission.event.command_admitted.command.command_id == positive
@@ -327,7 +320,7 @@ async def deployed_session_command_cannot_cross_deletion(
                 retry=retry_if_exception(_retry_list_sessions_poll_error),
             ):
                 with attempt:
-                    snapshot = await _list_hosted_sessions(runner, metadata)
+                    snapshot = await _list_hosted_sessions(runner, uid)
                     active = next((item for item in snapshot.sessions if item.session_id == session), None)
                     assert active is not None
                     assert active.active_turn_id
@@ -368,7 +361,6 @@ async def deployed_session_command_cannot_cross_deletion(
         (gate / "command").write_text(delayed)
         call = runner.InterruptTurn(
             harness_host_pb2.InterruptTurnRequest(guard=guard, session_id=session, command_id=delayed, turn_id=turn_id),
-            metadata=metadata,
             timeout=180,
         )
 
@@ -404,7 +396,6 @@ async def deployed_session_command_cannot_cross_deletion(
                                 harness_host_pb2.ChangeReasoningEffortRequest(
                                     guard=guard, session_id=probe_session, command_id=observed, effort="low"
                                 ),
-                                metadata=metadata,
                                 timeout=15,
                             )
                         assert refused.value.code() == grpc.StatusCode.UNAVAILABLE
@@ -495,12 +486,11 @@ async def deployed_session_command_cannot_cross_deletion(
             ),
             timeout=15,
         )
-        replacement_metadata = _metadata(replacement)
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(120), wait=wait_fixed(0.1), retry=retry_if_exception(_retry_list_sessions_poll_error)
         ):
             with attempt:
-                sessions = await _list_hosted_sessions(runner, replacement_metadata)
+                sessions = await _list_hosted_sessions(runner, replacement)
                 assert replacement_session in {item.session_id for item in sessions.sessions}
         replacement_admitted = await runner.ChangeReasoningEffort(
             harness_host_pb2.ChangeReasoningEffortRequest(
@@ -509,14 +499,13 @@ async def deployed_session_command_cannot_cross_deletion(
                 command_id=str(uuid4()),
                 effort="low",
             ),
-            metadata=replacement_metadata,
             timeout=15,
         )
         assert replacement_admitted.admission.event.HasField("command_admitted")
         # This RPC has no Session ID: UNAVAILABLE proves UID routing refused the request, even if
         # an installation retains old Sessions across a name replacement.
         with pytest.raises(grpc.aio.AioRpcError) as stale_read:
-            await _list_hosted_sessions(runner, metadata)
+            await _list_hosted_sessions(runner, uid)
         assert stale_read.value.code() == grpc.StatusCode.UNAVAILABLE
         # Preserve the delayed call's payload and old UID; it must not reach this healthy replacement.
         with pytest.raises(grpc.aio.AioRpcError) as stale:
@@ -524,7 +513,6 @@ async def deployed_session_command_cannot_cross_deletion(
                 harness_host_pb2.InterruptTurnRequest(
                     guard=guard, session_id=session, command_id=delayed, turn_id=turn_id
                 ),
-                metadata=metadata,
                 timeout=15,
             )
         assert stale.value.code() == grpc.StatusCode.UNAVAILABLE
