@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"log/slog"
 	"strconv"
 	"time"
 
@@ -132,44 +130,6 @@ func ReadObservation(wire []byte) ([]byte, error) {
 		return nil, err
 	}
 	return Mailbox(value)
-}
-
-func MigrateObservation(event string, legacy []byte) ([]byte, error) {
-	var m storagepb.Observation
-	switch event {
-	case "check_run":
-		m.Value = &storagepb.Observation_CheckRun{CheckRun: &storagepb.CheckRun{}}
-	case "status":
-		m.Value = &storagepb.Observation_CommitStatus{CommitStatus: &storagepb.CommitStatus{}}
-	case "pull_request":
-		m.Value = &storagepb.Observation_Lifecycle{Lifecycle: &storagepb.Lifecycle{}}
-	case "pull_request_review":
-		m.Value = &storagepb.Observation_Review{Review: &storagepb.Review{}}
-	case "issue_comment", "pull_request_review_comment":
-		m.Value = &storagepb.Observation_Comment{Comment: &storagepb.Comment{}}
-	case "mergeability":
-		m.Value = &storagepb.Observation_Mergeability{Mergeability: &storagepb.Mergeability{}}
-	default:
-		return nil, fmt.Errorf("unknown GitHub observation event %q", event)
-	}
-	value, err := observationValue(&m)
-	if err != nil {
-		return nil, err
-	}
-	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(legacy, value); err != nil {
-		// A historic json document can contain escapes that a proto string
-		// cannot represent. Never persist partially decoded fields.
-		slog.Warn("Retaining replay-only GitHub observation", "event", event)
-		return proto.Marshal(&storagepb.Observation{Replay: legacy})
-	}
-	rendered, err := Mailbox(value)
-	if err != nil {
-		return nil, err
-	}
-	if !bytes.Equal(rendered, legacy) {
-		m.Replay = legacy
-	}
-	return proto.Marshal(&m)
 }
 
 // UpdatedAt follows the event's own object, never an incidental related PR.

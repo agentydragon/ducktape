@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/storagepb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/observerconfig"
 	retentionpb "github.com/agentydragon/ducktape/agentplane/proto/retention"
@@ -146,7 +147,11 @@ func seedMergeabilityHistory(t *testing.T, h *harness) int64 {
 		(repository_id, number, base_ref, head_sha, base_sha, state, mergeability,
 		 last_settled_mergeability, snapshot_version, observed_at)
 		VALUES ($1, 7, 'main', repeat('a', 40), repeat('b', 40), 'OPEN', 'CONFLICTING', 'CONFLICTING', 1, now())`, repositoryID)
-	wire, err := storagecodec.MigrateObservation("mergeability", []byte(`{"previousMergeability":"UNKNOWN","mergeability":"CONFLICTING"}`))
+	wire, err := storagecodec.EncodeObservation(&storagepb.Observation{
+		Value: &storagepb.Observation_Mergeability{Mergeability: &storagepb.Mergeability{
+			PreviousMergeability: new("UNKNOWN"), Mergeability: new("CONFLICTING"),
+		}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

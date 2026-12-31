@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/storagepb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -556,11 +557,17 @@ func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
 	g.ingest(t, normalizedCommitStatusDelivery(g, status))
 	// Older current rows carry the aggregate field names. A retry must leave
 	// those rows and the original transition identities alone.
-	legacyCheck, err := storagecodec.MigrateObservation("check_run", []byte(`{"checkAppId":1,"status":"completed"}`))
+	legacyCheck, err := storagecodec.EncodeObservation(&storagepb.Observation{
+		Value:  &storagepb.Observation_CheckRun{CheckRun: &storagepb.CheckRun{Status: new("completed")}},
+		Replay: []byte(`{"checkAppId":1,"status":"completed"}`),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacyStatus, err := storagecodec.MigrateObservation("status", []byte(`{"headSha":"test","status":"success"}`))
+	legacyStatus, err := storagecodec.EncodeObservation(&storagepb.Observation{
+		Value:  &storagepb.Observation_CommitStatus{CommitStatus: &storagepb.CommitStatus{}},
+		Replay: []byte(`{"headSha":"test","status":"success"}`),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

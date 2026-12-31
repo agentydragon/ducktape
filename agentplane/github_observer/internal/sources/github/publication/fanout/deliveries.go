@@ -60,7 +60,7 @@ type Delivery struct {
 
 // Deliveries returns the next compact-fact deliveries, by position, that the subscription is owed and has not
 // been given: those after its start position, of its App, from its bound installation and repository, selected by its
-// filters, and about its subject. Legacy receipts marked with JSON null are retained but not matched. A delivery
+// filters, and about its subject. Matching skips receipts with a NULL fact_proto. A delivery
 // is about the subject if it names it, or, for a commit event, if it is for a commit the subject has been seen at.
 // A commit subject is only ever matched the second way.
 func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, error) {
