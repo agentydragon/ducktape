@@ -1599,7 +1599,7 @@ const cardDecisionButtonCases: Array<{
     group: "tana",
     name: "read_node",
     args: { nodeId: "node-1" },
-    visible: ["node-1", "Up to 1 level of descendants"],
+    visible: ["node-1", "Includes descendants"],
   },
   {
     group: "tana",
@@ -1800,7 +1800,17 @@ describe("card decision buttons capability", () => {
     }
   );
 
-  it("keeps Tana tag-schema flags on the card before the decision", () => {
+  it.each([
+    [{ nodeId: "node-1", maxDepth: 0 }, "Only this node"],
+    [{ nodeId: "node-1" }, "Includes descendants"],
+  ])("summarizes which Tana nodes a read covers: %o", async (args, scope) => {
+    const action = identity("tana", "read_node");
+    const compact = await mount(appActionRendering.renderPaneCollapsed(action, args));
+    expect(compact.textContent).toContain(scope);
+    expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(true);
+  });
+
+  it("keeps compact Tana tag-schema decisions when optional flags are set", () => {
     const action = identity("tana", "get_tag_schema");
     for (const flags of [{ includeInheritedFields: true }, { includeEditInstructions: true }]) {
       const args = { tagId: "tag-1", ...flags };
