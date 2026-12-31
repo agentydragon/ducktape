@@ -187,7 +187,7 @@ are superseded. The chain lives in [section 13](#13-delivery-boundaries-apis-and
 ```mermaid
 flowchart LR
     SAMPLER_IDENTITY_EXECUTOR[Sampler reaches Executors through the Identity route] --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
-    SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: how a call names its Environment] --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Sessions use any Environment of their Identity]
+    SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open] --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Sessions use any Environment of their Identity]
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT[Readers: no Environment in the spec]
     CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form] --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup and checkouts] -- setup ownership --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
@@ -2471,7 +2471,7 @@ flowchart LR
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
     CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form for opening without an Environment]
     SAMPLER_IDENTITY_EXECUTOR[Candidate: Sampler reaches Executors through the Identity route]
-    SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: how a Sampler call names its Environment]
+    SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open]
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Blocked: Sampler Sessions use any Environment of their Identity]
     CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending the Environment]
     CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Blocked: retire the fixed executor]
@@ -2695,12 +2695,11 @@ Environment's binding gets `PERMISSION_DENIED`, and the Gateway serves the Centr
 
 ### `SAMPLER_EXECUTOR_TARGET_DESIGN` — how a Sampler call names its Environment
 
-**Decision.** Without a fixed Environment, each command names one.
+**Decision, partly made.** Without a fixed Environment, each command names one.
 
-- **Naming.** (A) Every command tool takes a required `environment_uid`, and process handles keep theirs.
-  (B) A Session-level current Environment the agent switches. (C) A default when the Identity has one
-  Environment. **Recommendation:** A. B hides the target in Session state; C changes meaning when a second
-  Environment appears. Never pick a target by name.
+- **Naming, decided.** Every command tool takes a required `environment_uid`, and process handles keep
+  theirs. Rai, 2026-12-31 20:35 UTC: "Environment uid on each command: yes I believe so". There is no
+  Session-level current Environment and no default, and a target is never picked by name.
 - **Discovery.** `ListEnvironments` already returns the caller's own Environments and those it may read.
   Agents call it directly; the tool description says so.
 - **Working directory.** Today the spec's `cwd` is the default and the workspace is created on first use.
@@ -2713,7 +2712,7 @@ Environment's binding gets `PERMISSION_DENIED`, and the Gateway serves the Centr
   at creation, opening waits for none. `CENTRAL_EXECUTOR_LIFECYCLE_DESIGN` decides whether a call wakes its
   target; agents can call `ResumeEnvironment` meanwhile.
 
-**Exit:** Rai picks the naming, discovery and default directory.
+**Exit:** Rai confirms discovery and picks the default working directory.
 
 ### `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` — Sampler Sessions use any Environment of their Identity
 
