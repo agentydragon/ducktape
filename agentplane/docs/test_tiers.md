@@ -56,7 +56,7 @@ Session. A successful follow-up alone cannot prove what happened to the original
   rolls or kills the Runtime proxy during a dispatched read. Check the read resumes the same
   native session, one marker append and the next input. [TestMutationsAreNeverReplayedAfterLostReply](../sampler/internal/executor/transport/transport_test.go)
   covers the ambiguous mutation reply on the host.
-- **Sampler lost with a pending tool.** [test_restart_settles_live_javascript_and_continues](../sampler/test_service.py)
+- **Sampler lost with a pending tool.** [TestRestartSettlesLiveJavaScriptAndContinues](../sampler/internal/acceptance/code_mode_test.go)
   waits for a yielded cell to append a marker, then restarts the service. Check committed
   loss, unchanged event prefix, one effect and a completed next turn.
   [test_sampler_crash_settles_live_work_once_and_continues_the_turn](../sampler/test_sampler_crash.py)

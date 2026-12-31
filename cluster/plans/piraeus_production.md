@@ -4,8 +4,8 @@ Work for [storage issue #4717](https://github.com/agentydragon/ducktape/issues/4
 [dedicated Talos system volumes #7462](https://github.com/agentydragon/ducktape/issues/7462)
 and [safe OVH node lifecycle #7431](https://github.com/agentydragon/ducktape/issues/7431).
 Remove completed work from this plan as it lands. The deployed design is in
-[Piraeus block storage](../piraeus.md); node maintenance follows the
-[node runbook](../runbooks/piraeus_node_roll.md).
+[Piraeus block storage](../docs/piraeus.md); node maintenance follows the
+[node runbook](../docs/runbooks/piraeus_node_roll.md).
 
 ## Operational gaps
 
@@ -25,8 +25,8 @@ The Haku UI WALs stay on Seaweed until Haku UI is retired. Forgejo's shared Git
 volume also remains on Seaweed.
 
 The remaining replicated-class acceptance gap is expansion. Test it before more
-consumers move (see [the deployed design](../piraeus.md) and
-[failover results](../../debug/drbd_canary/failover/results.md)). Review Matrix
+consumers move (see [the deployed design](../docs/piraeus.md) and
+[failover results](../debug/drbd_canary/failover/results.md)). Review Matrix
 and GitHub API capture's RWX needs before choosing RWO for similar apps, and
 inventory direct S3 consumers as well as PVCs. Keep a moved consumer's old claim
 until the owner releases it.
@@ -51,7 +51,7 @@ resync limits.
 ## Wyrm2 and Atlas follow-ups
 
 The deployed Wyrm2 and Rugged pool layouts, including Atlas's storage risks, are
-in [Piraeus host-specific storage](../piraeus.md#nixos-worker-pools).
+in [Piraeus host-specific storage](../docs/piraeus.md#nixos-worker-pools).
 
 Remaining: **alert** on `tank` and `rpool` free space, which LINSTOR's thin
 accounting cannot see.

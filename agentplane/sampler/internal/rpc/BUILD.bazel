@@ -11,7 +11,10 @@ go_library(
         "service.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/rpc",
-    visibility = ["//agentplane/sampler/cmd:__pkg__"],
+    visibility = [
+        "//agentplane/sampler/cmd:__pkg__",
+        "//agentplane/sampler/internal/acceptance:__pkg__",
+    ],
     deps = [
         "//agentplane/canonicaluuid",
         "//agentplane/grpc/streaming",

@@ -246,7 +246,7 @@ enough storage for full replication. Simplest to deploy, most reliable offline.
 
 ## Next Steps
 
-> Pick a storage target before step 1 (<../../AGENTS.md> § Storage Selection).
+> Pick a storage target before step 1 (<../AGENTS.md> § Storage Selection).
 
 1. Deploy Seafile CE on the cluster (official Helm chart)
 2. Test SeaDrive on Linux (FUSE mount, cache behavior, offline resilience)

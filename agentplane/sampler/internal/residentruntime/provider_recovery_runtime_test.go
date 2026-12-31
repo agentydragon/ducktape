@@ -671,3 +671,74 @@ func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.
 		t.Fatalf("provider requests=%d, want the drained attempt and one successor attempt", got)
 	}
 }
+
+// Configured extra headers reach the provider and persist with the request. A retry replays the stored
+// headers after a deployment changes them; the next new request carries the new ones.
+func TestRuntimeSendsExtraHeadersAndRetriesWithTheStoredOnes(t *testing.T) {
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
+	const commandID, nextCommandID = "extra-headers", "after-header-change"
+	storetest.AdmitInput(t, store, session.ID, commandID, "reply briefly")
+	provider := newMockProviderServer(t, 3, func(w http.ResponseWriter, _ *http.Request, request recordedProviderRequest) {
+		if request.Number == 1 {
+			http.Error(w, "retry with the stored headers", http.StatusServiceUnavailable)
+			return
+		}
+		if err := writeSamplingSuccess(w, fmt.Sprintf("headers-response-%d", request.Number), "done"); err != nil {
+			t.Errorf("write provider success: %v", err)
+		}
+	})
+	withHeaders := func(headers map[string]string) samplersettings.Settings {
+		settings := providerSamplingSettings(provider.URL, 1)
+		settings.Models["fixture-model"].ExtraHeaders = headers
+		return settings
+	}
+	original := map[string]string{"x-fixture-exclude": "tools,usage.attribution", "x-fixture-option": "a b"}
+	runtime, stop := startProviderSamplingRuntime(t, store, withHeaders(original))
+	runtime.Wake(session.ID)
+	first := receiveRecordedProviderRequestWithin(t, provider, 10*time.Second)
+	intentID := waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, commandID, 1, string(sessionstore.IntentResultAbandoned))
+	stop()
+
+	changed := map[string]string{"x-fixture-option": "changed"}
+	setProviderRetryDueNow(t, store, intentID)
+	runtime, _ = startProviderSamplingRuntime(t, store, withHeaders(changed))
+	runtime.Wake(session.ID)
+	retry := receiveRecordedProviderRequestWithin(t, provider, 10*time.Second)
+	waitProviderCommandOutcome(t, store, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+	storetest.AdmitInput(t, store, session.ID, nextCommandID, "reply again")
+	runtime.Wake(session.ID)
+	next := receiveRecordedProviderRequestWithin(t, provider, 10*time.Second)
+	waitProviderCommandOutcome(t, store, session.ID, nextCommandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+
+	const lite = "x-openai-internal-codex-responses-lite"
+	for _, request := range []struct {
+		name    string
+		headers http.Header
+		want    map[string]string
+	}{{"first attempt", first.Header, original}, {"retry", retry.Header, original}, {"next request", next.Header, changed}} {
+		for name, value := range request.want {
+			if got := request.headers.Get(name); got != value {
+				t.Errorf("%s header %s=%q, want %q", request.name, name, got, value)
+			}
+		}
+		if request.headers.Get(lite) != "true" {
+			t.Errorf("%s lost the %s header: %v", request.name, lite, request.headers)
+		}
+	}
+	if next.Header.Get("x-fixture-exclude") != "" {
+		t.Errorf("next request kept a header the new settings dropped: %v", next.Header)
+	}
+	stored, err := store.LoadProviderRequest(t.Context(), session.ID, peertls.SessionsURI, intentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(stored.Body, first.Body) || stored.Headers[lite] != "true" || stored.Headers["authorization"] != "" {
+		t.Fatalf("stored request headers=%v body equal=%t", stored.Headers, bytes.Equal(stored.Body, first.Body))
+	}
+	for name, value := range original {
+		if stored.Headers[name] != value {
+			t.Errorf("stored header %s=%q, want %q", name, stored.Headers[name], value)
+		}
+	}
+}

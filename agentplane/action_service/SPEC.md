@@ -558,7 +558,9 @@ remains unconfirmed.
 MCP Edge names direct tools `<group>__<action>` (for example `sessions__SubmitInput`) while the
 Action catalog retains the reviewed group/action pair. Successful output is structured JSON from
 the owning protobuf or typed Session projection. Source-specific partial and unavailable facts stay
-explicit.
+explicit. A reflected direct tool carries the RPC's own description under its group's configured title.
+A failed call answers with the receiver's gRPC code and message, or with why its arguments were refused
+before any call. A write the receiver did not answer may still have been applied.
 
 ## Optional MCP backends
 

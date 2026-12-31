@@ -91,7 +91,7 @@ authorizes each call separately. `rpc threads` uses `AGENTPLANE_THREADS_URL` and
 
 Dispatcher mutations require caller-supplied IDs; the CLI does not mint or replace them and gRPC retries
 are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is the caller's key for
-`rpc sessions SubmitInput` and `rpc sessions InterruptTurn`. After an unknown create outcome, use the `sessions/GetSession` Action
+`rpc sessions SubmitInput` and `rpc sessions InterruptTurn`. After an unknown create outcome, use `rpc sessions GetSession`
 with the same ID. After an unknown input outcome, use `rpc sessions GetDispatch` with the same
 command ID.
 

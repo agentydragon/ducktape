@@ -52,37 +52,37 @@ covered only part of this contract.
 - Preserve caller metadata when supplied. An allowlist is acceptable. Check Loom's
   `trace_user_id`, `session_id`, tags and evaluation fields, Props' run and parent IDs,
   agent type, API shape and logical/upstream model, and Agentplane's workload, Identity
-  and Session attribution. Check [Props correlation](../../../cdk8s/litellm/docs/langfuse_tracing.md#open-props-correlation-keys)
+  and Session attribution. Check [Props correlation](../../cdk8s/litellm/docs/langfuse_tracing.md#open-props-correlation-keys)
   explicitly. A client sending a field does not establish that the exporter stored it.
-- See [tracing and storage costs](../../../cdk8s/litellm/docs/langfuse_tracing.md) for the
+- See [tracing and storage costs](../../cdk8s/litellm/docs/langfuse_tracing.md) for the
   console exporter hazard, content duplication, [Responses root observations](https://github.com/agentydragon/ducktape/issues/5761)
   and the older z.ai Responses-to-chat gap. Test each bridge separately.
-- Langfuse is optional. If retained, check [v4 ingestion and recovery](../../lessons_learned/2026_10_22_langfuse_v4_migration.md#recovery-material),
-  [configured write mode](../../../cdk8s/langfuse.py) and [ClickHouse replica and Keeper placement](../../../cdk8s/clickhouse/README.md).
+- Langfuse is optional. If retained, check [v4 ingestion and recovery](../../docs/lessons_learned/2026_10_22_langfuse_v4_migration.md#recovery-material),
+  [configured write mode](../../cdk8s/langfuse.py) and [ClickHouse replica and Keeper placement](../../cdk8s/clickhouse/README.md).
   Distinguish continued service during an outage from rebuilding a permanently lost disk.
 
 ## Consumer inventory
 
-Start with the [proxy pin](../../../../tana/litellm_proxy/requirements.in),
-[deployment and probes](../../../cdk8s/litellm/proxy.py), [router](../../../cdk8s/litellm/config.py),
-[model and client policies](../../../../model_catalog/README.md) and [subscription bridge](../../../cdk8s/cli_proxy_api/README.md).
+Start with the [proxy pin](../../../tana/litellm_proxy/requirements.in),
+[deployment and probes](../../cdk8s/litellm/proxy.py), [router](../../cdk8s/litellm/config.py),
+[model and client policies](../../../model_catalog/README.md) and [subscription bridge](../../cdk8s/cli_proxy_api/README.md).
 Compare to the [historical caller list][callers] and check both repositories for new clients.
 
 - Check Agentplane ingress, restricted egress, staging and tests, Props backend and proxy,
   Public Coder's OpenClaw and Haku shells, workspace Codex, the Claude sandbox web profile,
   workstation and agent-box wrappers, BuildBuddy live tests, Gatus and Prometheus.
   Distinguish configured opt-ins from the operator's normal direct logins.
-- Include [Loom Gym](../../../../x/loom/gym/agent_eval.py), its Kubernetes job and skills
+- Include [Loom Gym](../../../x/loom/gym/agent_eval.py), its Kubernetes job and skills
   evaluation tools. Separate probes, benchmarks, statusline display, recovery jobs,
-  [Haku Runtime C](../../../../haku/plans/runtime_options.md#runtime-c--provider-agnostic-self-hosted-loop)
+  [Haku Runtime C](../../../haku/plans/runtime_options.md#runtime-c--provider-agnostic-self-hosted-loop)
   and parked manifests from deployed inference clients. Check direct Basalt access separately.
-- Trace [key ownership](../../../cdk8s/litellm/crossplane_keys.py) through ESO and
-  [BuildBuddy delivery](../../../cdk8s/litellm/buildbuddy_crossplane.py). Review
-  [client key rotation](../../../cdk8s/litellm/README.md#rotating-client-supplied-keys)
+- Trace [key ownership](../../cdk8s/litellm/crossplane_keys.py) through ESO and
+  [BuildBuddy delivery](../../cdk8s/litellm/buildbuddy_crossplane.py). Review
+  [client key rotation](../../cdk8s/litellm/README.md#rotating-client-supplied-keys)
   before changing write-only key inputs. A Secret edit alone can leave the old key active.
-  The [Crossplane handoff](../../../debug/2026_10_22_litellm_crossplane.md) records the
+  The [Crossplane handoff](../../debug/2026_10_22_litellm_crossplane.md) records the
   Team deletion cascade, provider patch and ordering constraints.
-- Include the [provider-prefix liveness regression](../../lessons_learned/2026_10_22_litellm_chatgpt_alias_liveness.md)
+- Include the [provider-prefix liveness regression](../../docs/lessons_learned/2026_10_22_litellm_chatgpt_alias_liveness.md)
   in a cutover review. A stale `chatgpt/` alias triggered synchronous interactive auth
   before routing and stalled health checks. The mitigation used `chatgpt-sub/`.
 
@@ -91,7 +91,7 @@ Compare to the [historical caller list][callers] and check both repositories for
 No owner decision blocks evaluation. Revisit the [open questions](llm_gateway_candidates.md#open-questions-carried-from-the-fixed-plan)
 when choosing a candidate.
 
-- Retain Groq, Mistral, [z.ai/GLM](../../../../openai_utils/zai/README.md), Antigravity, Tana and
+- Retain Groq, Mistral, [z.ai/GLM](../../../openai_utils/zai/README.md), Antigravity, Tana and
   transcription when cost-effective. Verify Antigravity tool behavior before reactivation.
   Tana can stay behind a separate LiteLLM instance.
 - A [workstation Codex profile](https://github.com/agentydragon/ducktape/issues/4996) with

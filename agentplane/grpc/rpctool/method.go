@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
+// ErrInvalidArguments wraps why arguments were refused before any call.
 var ErrInvalidArguments = errors.New("invalid RPC arguments")
 
 // Method holds the schema and codec from a single descriptor snapshot.
@@ -70,12 +71,12 @@ func Methods(svc protoreflect.ServiceDescriptor) ([]*Method, error) {
 func (m *Method) Validate(raw json.RawMessage) error {
 	req := dynamicpb.NewMessage(m.descriptor.Input())
 	if err := protojson.Unmarshal(raw, req); err != nil {
-		return ErrInvalidArguments
+		return fmt.Errorf("%w: %w", ErrInvalidArguments, err)
 	}
 	err := m.validator.Validate(req)
 	var invalid *protovalidate.ValidationError
 	if errors.As(err, &invalid) {
-		return ErrInvalidArguments
+		return fmt.Errorf("%w: %w", ErrInvalidArguments, err)
 	}
 	return err
 }
@@ -85,7 +86,7 @@ func (m *Method) Validate(raw json.RawMessage) error {
 func (m *Method) Invoke(ctx context.Context, c grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
 	req := dynamicpb.NewMessage(m.descriptor.Input())
 	if err := protojson.Unmarshal(raw, req); err != nil {
-		return nil, ErrInvalidArguments
+		return nil, fmt.Errorf("%w: %w", ErrInvalidArguments, err)
 	}
 	var trailers metadata.MD
 	out := dynamicpb.NewMessage(m.descriptor.Output())

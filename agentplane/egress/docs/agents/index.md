@@ -25,7 +25,6 @@ permissions, or auto-approved Actions before requesting an Action that needs man
 ## Reference
 
 - `agentplane egress rules --json`: Your current destinations, request scopes, credential identities, and presentation targets.
-- Action `egress_rules__GetRules`: the same response, for a caller without a shell.
-- Action `egress_admin__ListDecisions` (`egress_admin/ListDecisions`) with your `identity_uid`: the requests the proxy
-  allowed or refused for you. `egress_admin__GetHealth` reads the proxy's readiness. Submit them under your caller
-  profile: they run as your Identity.
+- `egress_rules__GetRules`: the same response, for a caller without a shell.
+- `egress_admin__ListDecisions` with your `identity_uid`: the requests the proxy allowed or refused for you.
+  `egress_admin__GetHealth` reads the proxy's readiness. Call them directly: they run as your Identity.

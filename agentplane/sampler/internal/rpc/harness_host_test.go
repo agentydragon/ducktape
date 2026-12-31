@@ -741,6 +741,53 @@ func TestModelChangeBehindWorkWaitsForIt(t *testing.T) {
 	}
 }
 
+// Each change is checked against the model and effort that the changes queued before it leave.
+func TestModelAndEffortChangesCheckTheQueuedSettings(t *testing.T) {
+	h, _ := newHostFixture(t)
+	ctx := serviceContext(t, peertls.SessionsURI)
+	withEfforts := func(efforts ...string) *samplerconfig.Model {
+		model := cloneModel(h.Settings.Models["test-model"])
+		model.ReasoningEfforts = efforts
+		return model
+	}
+	h.Settings.Models["high-only"] = withEfforts("high")
+	h.Settings.Models["default-only"] = withEfforts("")
+	request := hostCreateRequest()
+	if _, err := h.CreateSession(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "hold-turn", Text: "start"}); err != nil {
+		t.Fatal(err)
+	}
+	changeModel := func(id, model string) error {
+		_, err := h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: id, Model: model})
+		return err
+	}
+	changeEffort := func(id, effort string) error {
+		_, err := h.ChangeReasoningEffort(ctx, &harnesshostpb.ChangeReasoningEffortRequest{SessionId: request.SessionId, CommandId: id, Effort: effort})
+		return err
+	}
+	for _, step := range []struct {
+		id     string
+		change func(string, string) error
+		value  string
+		want   codes.Code
+	}{
+		{"unknown", changeModel, "unknown-model", codes.InvalidArgument},
+		{"high-only-at-default", changeModel, "high-only", codes.InvalidArgument},
+		{"default-only", changeModel, "default-only", codes.OK},
+		{"high-on-default-only", changeEffort, "high", codes.InvalidArgument},
+		{"restore", changeModel, "test-model", codes.OK},
+		{"high", changeEffort, "high", codes.OK},
+		{"high-only", changeModel, "high-only", codes.OK},
+		{"default-only-at-high", changeModel, "default-only", codes.InvalidArgument},
+	} {
+		if err := step.change(step.id, step.value); status.Code(err) != step.want {
+			t.Fatalf("%s: %v, want %s", step.id, err, step.want)
+		}
+	}
+}
+
 // A removed Chat Completions route continues only on a route whose context compatibility group
 // covers every model that produced the retained history; replayed reasoning text is model-specific.
 func TestRemovedChatRouteSwitchFollowsContextCompatibilityGroups(t *testing.T) {

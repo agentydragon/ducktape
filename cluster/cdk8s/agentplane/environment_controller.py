@@ -81,9 +81,8 @@ def environment_service_authority(
     wake_service_callers: frozenset[str],
     delegate_to_actions: bool,
 ) -> EnvironmentServiceAuthority:
-    """Compose only the EnvironmentService slice of the Gateway's existing grants. Environments and Sessions groups
-    offer each Action as the caller and as the Action Service. Environment creation, deletion and Volume calls accept
-    only a direct service caller, so the Environment Service refuses them as the caller."""
+    """Compose only the EnvironmentService slice of the Gateway's existing grants. Environment creation, deletion and
+    Volume calls accept only a direct service caller, so the Environment Service refuses them for an Identity."""
     environments = env.actions.environments is not None
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Environment inventory, bindings and inbox tags here; the Policy Controller reads

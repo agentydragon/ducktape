@@ -592,7 +592,7 @@ class Egress(Construct):
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
             # The egress_admin group's Action Service profile reads every caller's decisions.
             admin_grpc_service_callers=[APP_URI, *([ACTIONS_URI] if env.actions.egress_admin is not None else [])],
-            # The egress groups run their Actions as their caller through the Action Service.
+            # MCP Edge and Sampler call annotated methods as the agent.
             service_delegation=delegation_pb2.ServiceDelegation(direct_tools=True)
             if actions.egress_service_delegation_enabled(env)
             else None,

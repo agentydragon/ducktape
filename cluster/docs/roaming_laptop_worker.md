@@ -21,7 +21,7 @@ explains the double-NAT failure that led to replacing KubeSpan.
 - Prefer disposable workloads. For intentional node-local data, use the
   retaining `piraeus-ssd-local` class. [Piraeus storage classes](piraeus.md#storage-classes).
   Its claim stays bound to the laptop while the laptop is offline.
-- The [roaming node controller](../roaming_node_controller/README.md) owns
+- The [roaming node controller](../controllers/roaming_node_controller/README.md) owns
   tainting, eviction and return behavior.
 
 ## Host compatibility

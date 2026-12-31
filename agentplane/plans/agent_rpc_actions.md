@@ -21,10 +21,9 @@ Remove candidates here as they land.
    visible to the intended caller. Reuse an existing tool if it already answers the question.
    Prefer bounded unary reads and subscriptions to exposing long-lived streams.
 2. For a registered group, annotate the method with the correct read/write effect and describe
-   constraints the [schema generator](../action_service/internal/serviceexec/schema.go) can express.
-   Review [staging profiles](../../cluster/cdk8s/agentplane/staging.py): a group can offer service
-   authority as well as caller authority. Prefer caller-only for these tasks. Check actual approval
-   policy separately. [Code Mode](../sampler/SPEC.md#action-tools) and [direct MCP tools](../action_service/README.md#direct-tools)
+   constraints the [schema generator](../grpc/rpctool/schema.go) can express. Agents call it directly
+   as themselves; its Action runs only under the service profile. Check actual approval policy
+   separately. [Code Mode](../sampler/SPEC.md#action-tools) and [direct MCP tools](../action_service/README.md#direct-tools)
    have different discovery rules.
 3. Exercise a representative workflow through the delegated binding without a shell. Check the
    result, refusal for the wrong Identity, and retry behavior for writes. Update the agent guide

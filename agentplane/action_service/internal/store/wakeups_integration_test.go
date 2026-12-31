@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
@@ -50,7 +51,7 @@ func TestWritesThatChangeWhatReadersFollowWakeThemAndOthersDoNot(t *testing.T) {
 		f.get(t, pending.ID)
 		f.events(t, pending.ID)
 		f.list(t, operator, ListFilter{})
-		f.history(t, HistoryPage{Limit: 10})
+		f.list(t, operator, ListFilter{Order: action_servicepb.QueryActionRequestsRequest_ORDER_LEFT_PENDING})
 	})
 	check("refusing a stale decision", false, false, func() {
 		stale := decision(pending, VerdictAllow, "stale")

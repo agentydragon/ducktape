@@ -372,10 +372,6 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 		t.Fatalf("Central Sampler acquired direct service-reader access: %v", err)
 	}
 	for name, call := range map[string]func() error{
-		"request history": func() error {
-			_, err := sampler.ListActionRequestHistory(sessionCtx, &action_servicepb.ListActionRequestHistoryRequest{})
-			return err
-		},
 		"cancel": func() error {
 			_, err := sampler.CancelActionRequest(sessionCtx, &action_servicepb.CancelActionRequestRequest{RequestId: sessionReceipt.GetId()})
 			return err

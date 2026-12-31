@@ -71,7 +71,7 @@ class Threads(Construct):
             connections=12,
             request_timeout=Duration(seconds=15),
             watch_lease=Duration(seconds=300),
-            # The Threads group runs its Actions as their caller.
+            # MCP Edge and Sampler call annotated methods as the agent.
             service_delegation=delegation_pb2.ServiceDelegation(direct_tools=True)
             if env.actions.threads is not None
             else None,

@@ -79,14 +79,8 @@ service ActionService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Find Action requests, newest first, with their arguments, Decision and Execution. Under a caller-identity profile it finds the requests your Identity submitted; under an Action Service profile, every request. Filter by submitting Identity, state, group, Action name, submission time, idempotency key and whether a policy allowed them, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters and order."
+      description: "Find Action requests, newest first, with their arguments, Decision and Execution. Called as yourself, it finds the requests your Identity submitted; under the Action Service profile, every request. Filter by submitting Identity, state, group, Action name, submission time, idempotency key and whether a policy allowed them, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters and order."
     };
-  }
-
-  // The requests the caller may read that have left `ACTION_STATE_DECISION_PENDING`, newest first by when they did,
-  // in pages. Continue with `cursor` set to the previous page's `next_cursor`; a page without one is the last. The
-  rpc ListActionRequestHistory(ListActionRequestHistoryRequest) returns (ListActionRequestHistoryResponse) {
-    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // The receipt of one request: its current state, Decision and Execution, with the result once there is one. Reads
@@ -107,12 +101,12 @@ service ActionService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
-  // The requests the caller may read that are in `state`, then each one again whenever it changes. A request that
-  // stops matching `state` arrives as an `upsert` of its new state, which a client holding it drops. With no `state`
-  // the opening is every request ever recorded: the operator's browser passes `ACTION_STATE_DECISION_PENDING`, and
-  // `ListActionRequestHistory` pages the rest. No resume cursor: a reconnect reads the filtered set again. The server
-  // bounds waiting for each stream write to clear transport backpressure at five seconds; an idle drain sends
-  // `reconnect_required`, but a drain during an outstanding write ends the stream without another frame.
+  // The requests the caller may read that are in `state`, then each one again whenever it changes. A request that stops
+  // matching `state` arrives as an `upsert` of its new state, which a client holding it drops. With no `state` the
+  // opening is every request ever recorded: the operator's browser passes `ACTION_STATE_DECISION_PENDING`, and
+  // `QueryActionRequests` in `ORDER_LEFT_PENDING` pages the rest. No resume cursor: a reconnect reads the filtered set
+  // again. The server bounds waiting for each stream write to clear transport backpressure at five seconds; an idle
+  // drain sends `reconnect_required`, but a drain during an outstanding write ends the stream without another frame.
   rpc WatchActionRequests(WatchActionRequestsRequest) returns (stream WatchActionRequestsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -258,21 +252,6 @@ message QueryActionRequestsRequest {
 }
 
 message QueryActionRequestsResponse {
-  repeated ActionRequest action_requests = 1;
-  // Absent on the last page.
-  optional string next_cursor = 2;
-}
-
-message ListActionRequestHistoryRequest {
-  // At most this many requests, 1 to 100; 50 when absent.
-  optional int32 limit = 1;
-  // The previous page's `next_cursor`. Opaque; absent for the first page. An invalid cursor fails `INVALID_ARGUMENT`.
-  optional string cursor = 2;
-  // Whether to include requests a policy allowed without an operator; true when absent.
-  optional bool include_auto_allowed = 3;
-}
-
-message ListActionRequestHistoryResponse {
   repeated ActionRequest action_requests = 1;
   // Absent on the last page.
   optional string next_cursor = 2;

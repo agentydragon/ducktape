@@ -2,8 +2,8 @@
 
 **2026-10-10** source audit for [#9574](https://github.com/agentydragon/ducktape/issues/9574),
 following the [routing review](routing_review.md). Use the later
-[gateway requirements](../cluster/docs/plans/x/llm_gateway_replacement.md) and
-[candidate comparison](../cluster/docs/plans/x/llm_gateway_candidates.md)
+[gateway requirements](../cluster/plans/x/llm_gateway_replacement.md) and
+[candidate comparison](../cluster/plans/x/llm_gateway_candidates.md)
 for reevaluation. Shared cluster Ollama routes retired 2026-12-25.
 No inference, migration or reactivation is authorized here.
 

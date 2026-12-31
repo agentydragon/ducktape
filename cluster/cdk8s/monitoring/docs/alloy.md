@@ -20,7 +20,7 @@ pinned chart (`_CHART_VERSION`). All run one image (`_IMAGE_DIGEST`); keep the `
 New nodes need no collector opt-in. Offline nodes start Alloy when they return;
 their logs can only be recovered while the source files/journal still retain them.
 `alloy-nixos` tolerates the roaming laptops' taint but not `out-of-service`, so an offline
-laptop leaves its desired count (`cluster/roaming_node_controller/README.md`).
+laptop leaves its desired count (`cluster/controllers/roaming_node_controller/README.md`).
 
 ## The host network
 
