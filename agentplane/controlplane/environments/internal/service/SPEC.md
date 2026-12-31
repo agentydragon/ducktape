@@ -68,8 +68,8 @@ binding, not proof that a current or prior runtime used that Identity. PolicySer
   grants authority nor excludes other Environments from using the Identity.
 - An Identity needs a `delete` grant on the exact target. The same selectors and missing-grant
   behavior as suspend apply. Create does not grant delete, and delete does not grant suspend.
-  Create also hides the target when a missing grant's caller cannot read it. Delete retains
-  the Volumes for reuse after teardown.
+  A create without a matching grant returns `PERMISSION_DENIED` without looking up the name.
+  Delete retains the Volumes for reuse after teardown.
 - Suspend, delete and policy changes [take an Environment UID](../../api/environment_service.proto)
   and fence writes on the live record UID and resourceVersion. Delete requires reported
   suspension. Reconcile uncertain outcomes against the same intent before retrying.

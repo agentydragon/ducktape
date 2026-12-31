@@ -10,6 +10,9 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protopath"
+	"google.golang.org/protobuf/reflect/protorange"
 )
 
 // environmentMutationCaller returns the creation actor and, for a grant-backed call, the
@@ -38,14 +41,42 @@ func (s *Service) environmentMutationCaller(ctx context.Context) (recordstore.Cr
 }
 
 func checkGrantedCreateSpec(request *environmentpb.CreateEnvironmentRequest) error {
-	if request == nil || len(request.ProtoReflect().GetUnknown()) != 0 || request.Preset != nil {
-		return status.Error(codes.PermissionDenied, "grant-backed create cannot select a preset or unsupported launch fields")
-	}
 	if request.GetSpec().GetKubernetesPod() == nil {
 		return status.Error(codes.PermissionDenied, "an Environment create grant permits the Kubernetes Pod backend")
 	}
-	if request.GetWakeOnSend() || request.GetIdleSuspendAfter() != nil {
-		return status.Error(codes.PermissionDenied, "grant-backed create cannot configure wake or idle suspend at launch")
+	if err := protorange.Range(request.ProtoReflect(), func(path protopath.Values) error {
+		if path.Index(-1).Step.Kind() == protopath.UnknownAccessStep {
+			return status.Error(codes.PermissionDenied, "grant-backed create cannot use unknown launch fields")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	// Remove only fields this grant authorizes. Keep any other fields, including
+	// fields added to these messages in the future.
+	extra := proto.CloneOf(request)
+	extra.Name, extra.ActingIdentityUid = "", ""
+	spec := extra.GetSpec()
+	spec.HarnessStoreUid = ""
+	if workspace := spec.GetWorkspace(); workspace != nil {
+		if _, ok := workspace.GetSource().(*environmentpb.WorkspaceSource_VolumeUid); ok {
+			workspace.Source = nil
+		}
+		if proto.Equal(workspace, &environmentpb.WorkspaceSource{}) {
+			spec.Workspace = nil
+		}
+	}
+	pod := spec.GetKubernetesPod()
+	pod.Resources = nil
+	if proto.Equal(pod, &environmentpb.KubernetesPod{}) {
+		spec.Backend = nil
+	}
+	if proto.Equal(spec, &environmentpb.EnvironmentSpec{}) {
+		extra.Spec = nil
+	}
+	if !proto.Equal(extra, &environmentpb.CreateEnvironmentRequest{}) {
+		return status.Error(codes.PermissionDenied, "grant-backed create permits only the name, Identity UID, Volume UIDs and Pod resources")
 	}
 	return nil
 }

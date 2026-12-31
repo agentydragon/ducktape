@@ -371,9 +371,8 @@ func (s *Policy) ActionAdmin(ctx context.Context, uid string) bool {
 		access.IsAdmin(s.environmentRules, reader.Identity{UID: uid})
 }
 
-// CheckCreateGrant authorizes a proposed binding. A denied caller cannot use create to discover
-// whether another Identity already holds the requested name.
-func (s *Policy) CheckCreateGrant(ctx context.Context, name, boundUID string, caller *identitypb.Identity) error {
+// CheckCreateGrant authorizes a proposed binding without looking up an Environment.
+func (s *Policy) CheckCreateGrant(ctx context.Context, boundUID string, caller *identitypb.Identity) error {
 	if !validIdentity(caller) {
 		return status.Error(codes.Unauthenticated, errInvalidCaller.Error())
 	}
@@ -389,20 +388,6 @@ func (s *Policy) CheckCreateGrant(ctx context.Context, name, boundUID string, ca
 	}
 	if live && access.CanCreate(s.environmentRules, reader.Identity{UID: caller.GetUid()}, boundUID) {
 		return nil
-	}
-	view, err := s.environments.Get(ctx, name)
-	if status.Code(err) == codes.NotFound {
-		return status.Error(codes.NotFound, "Environment target not found")
-	}
-	if err != nil {
-		return rpcerror.Fail(ctx, codes.Unavailable, "Environment state is unavailable", err)
-	}
-	readable, err := s.identityCanReadTarget(ctx, view.Identity, caller)
-	if err != nil {
-		return err
-	}
-	if !readable {
-		return status.Error(codes.NotFound, "Environment target not found")
 	}
 	return status.Error(codes.PermissionDenied, "this call requires an Environment create grant for the caller's Identity")
 }

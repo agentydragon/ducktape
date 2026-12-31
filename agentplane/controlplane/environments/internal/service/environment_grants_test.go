@@ -299,7 +299,16 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	}
 	asOther := proto.CloneOf(request)
 	asOther.ActingIdentityUid = peer.UID
-	rejectCreate(asOwner, asOther, codes.NotFound)
+	rejectCreate(asOwner, asOther, codes.PermissionDenied)
+	vm := proto.CloneOf(request)
+	vm.Spec.Backend = &environmentpb.EnvironmentSpec_KubernetesVm{KubernetesVm: &environmentpb.KubernetesVm{}}
+	rejectCreate(asOwner, vm, codes.PermissionDenied)
+	withPreset := proto.CloneOf(request)
+	withPreset.Preset = new("test-preset")
+	rejectCreate(asOwner, withPreset, codes.PermissionDenied)
+	withUnknownResources := proto.CloneOf(request)
+	withUnknownResources.Spec.GetKubernetesPod().Resources.ProtoReflect().SetUnknown([]byte{0x78, 1})
+	rejectCreate(asOwner, withUnknownResources, codes.PermissionDenied)
 	crossVolumes := proto.CloneOf(request)
 	crossVolumes.Spec.Workspace = recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace, peer.UID).GetWorkspace()
 	rejectCreate(asOwner, crossVolumes, codes.PermissionDenied)
@@ -334,6 +343,14 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	if _, err := rpc.DeleteEnvironment(asPeer, del); status.Code(err) != codes.NotFound {
 		t.Fatalf("peer delete = %v, want NotFound", err)
 	}
+	rules.DeleteBinding("test-launch-binding-" + peer.Name)
+	noGrant := proto.CloneOf(request)
+	noGrant.ActingIdentityUid = peer.UID
+	if _, err := rpc.CreateEnvironment(asPeer, noGrant); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("create without a grant at an occupied name: %v", err)
+	}
+	noGrant.Name = "test-unoccupied-name"
+	rejectCreate(asPeer, noGrant, codes.PermissionDenied)
 	// Record the controller's idle-suspend observation without waiting out its timer.
 	row.Status.OperatingMode = environmentapi.OperatingModeSuspended
 	row.Status.SuspendedBy = new(observedstate.SuspendedByIdle)

@@ -46,8 +46,8 @@ func (s *Manager) ActionAdmin(ctx context.Context, uid string) bool {
 }
 
 // CheckCreateGrant checks the caller's authority over the proposed binding.
-func (s *Manager) CheckCreateGrant(ctx context.Context, name, boundUID string, caller *identitypb.Identity) error {
-	return s.policy.CheckCreateGrant(ctx, name, boundUID, caller)
+func (s *Manager) CheckCreateGrant(ctx context.Context, boundUID string, caller *identitypb.Identity) error {
+	return s.policy.CheckCreateGrant(ctx, boundUID, caller)
 }
 
 // CheckGrant requires the caller to hold operation on the target.

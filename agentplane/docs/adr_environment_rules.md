@@ -71,8 +71,9 @@ Environments and Dispatcher use independent indexes fed by
 before granting a new operation. Healthy watches can lag. Failed or
 unsynchronized readers cannot authorize new grant-backed mutations. Explicit resume
 [reauthorizes on write retries](../controlplane/environments/lifecycle/policy.go).
-A missing create, delete, or resume grant yields `NOT_FOUND` for an unreadable
-or absent target and `PERMISSION_DENIED` for a readable one. [Session placement](../controlplane/session_dispatcher/dispatcher/api.go)
+A missing create grant yields `PERMISSION_DENIED` without looking up the name.
+A missing delete or resume grant yields `NOT_FOUND` for an unreadable or
+absent target and `PERMISSION_DENIED` for a readable one. [Session placement](../controlplane/session_dispatcher/dispatcher/api.go)
 hides a missing grant across Identities, even with inventory access.
 
 Before narrowing a schema or reverting a reader, remove the affected operation

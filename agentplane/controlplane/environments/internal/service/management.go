@@ -45,7 +45,7 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 		return nil, err
 	}
 	if identity != nil {
-		if err := s.lifecycle.CheckCreateGrant(ctx, request.GetName(), request.GetActingIdentityUid(), identity); err != nil {
+		if err := s.lifecycle.CheckCreateGrant(ctx, request.GetActingIdentityUid(), identity); err != nil {
 			return nil, err
 		}
 		if err := checkGrantedCreateSpec(request); err != nil {
