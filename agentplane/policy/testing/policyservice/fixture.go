@@ -75,7 +75,13 @@ func (f *Fixture) ReadEnvironmentsFrom(reader environmentpb.EnvironmentServiceCl
 // Use CreateIdentityAndWait and the policy helpers for policy records.
 func New(t *testing.T, namespace, clientURI string) *Fixture {
 	t.Helper()
-	return startFixture(t, cloneDatabase(t), namespace, []string{clientURI}, nil, peertesting.NewCA(t), workloadResolution{})
+	return startFixture(t, cloneDatabase(t), namespace, []string{clientURI}, nil, peertesting.NewCA(t), workloadResolution{}, false)
+}
+
+// NewForActions admits the Actions SVID to reflected PolicyService Actions with delegation.
+func NewForActions(t *testing.T, namespace string) *Fixture {
+	t.Helper()
+	return startFixture(t, cloneDatabase(t), namespace, []string{peertls.ActionsURI}, nil, peertesting.NewCA(t), workloadResolution{}, true)
 }
 
 // NewWithWorkloadReader also admits workloadReaderURI to the real credential lookup RPC,
@@ -98,7 +104,7 @@ func NewWithActionBoxes(t *testing.T, namespace string, workloadNamespaces, boxN
 	if len(workloadNamespaces) != 0 {
 		lookup.reader = peertls.ActionsURI
 	}
-	return startFixture(t, cloneDatabase(t), namespace, []string{peertls.ActionsURI}, nil, peertesting.NewCA(t), lookup)
+	return startFixture(t, cloneDatabase(t), namespace, []string{peertls.ActionsURI}, nil, peertesting.NewCA(t), lookup, false)
 }
 
 // NewAPIOnly serves the production PolicyService from PostgreSQL with no Kubernetes client. The named service callers
@@ -109,7 +115,7 @@ func NewAPIOnly(
 	claimOwners map[string]string, ca *peertesting.CA,
 ) *Fixture {
 	t.Helper()
-	return startFixture(t, databaseURL, namespace, serviceURIs, claimOwners, ca, workloadResolution{})
+	return startFixture(t, databaseURL, namespace, serviceURIs, claimOwners, ca, workloadResolution{}, false)
 }
 
 // NewAPIOnlyWithWorkloadReader serves the production PolicyService without a Kubernetes API client and grants one
@@ -123,12 +129,12 @@ func NewAPIOnlyWithWorkloadReader(
 		t.Fatal("API-only PolicyService workload reader requires a service caller and namespaces")
 	}
 	return startFixture(t, databaseURL, namespace, serviceURIs, claimOwners, ca,
-		workloadResolution{reader: workloadReaderURI, namespaces: slices.Clone(workloadNamespaces)})
+		workloadResolution{reader: workloadReaderURI, namespaces: slices.Clone(workloadNamespaces)}, false)
 }
 
 func startFixture(
 	t *testing.T, databaseURL, namespace string, serviceURIs []string,
-	claimOwners map[string]string, ca *peertesting.CA, lookup workloadResolution,
+	claimOwners map[string]string, ca *peertesting.CA, lookup workloadResolution, actionDelegation bool,
 ) *Fixture {
 	t.Helper()
 	if databaseURL == "" || namespace == "" || len(serviceURIs) == 0 || ca == nil {
@@ -145,7 +151,7 @@ func startFixture(
 		owners[uri] = policyrpc.ClaimOwnerKind(kind)
 	}
 	envs := &environments{}
-	peers := serve(t, namespace, records, envs, serviceURIs, owners, ca, lookup)
+	peers := serve(t, namespace, records, envs, serviceURIs, owners, ca, lookup, actionDelegation)
 	dial := func(uri string) policypb.PolicyServiceClient {
 		t.Helper()
 		connection, err := peers[uri].Dial()
@@ -328,5 +334,5 @@ func (f *Fixture) waitAll(t *testing.T, observation identitycache.Observation) {
 
 // NewWithEnvironmentWriter allows the controller to inspect registrations in its test namespace.
 func NewWithEnvironmentWriter(t *testing.T, namespace string) *Fixture {
-	return startFixture(t, cloneDatabase(t), namespace, []string{peertls.EnvironmentControllerURI}, nil, peertesting.NewCA(t), workloadResolution{environments: []string{namespace}})
+	return startFixture(t, cloneDatabase(t), namespace, []string{peertls.EnvironmentControllerURI}, nil, peertesting.NewCA(t), workloadResolution{environments: []string{namespace}}, false)
 }

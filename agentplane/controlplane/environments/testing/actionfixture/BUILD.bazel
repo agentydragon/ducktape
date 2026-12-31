@@ -1,0 +1,34 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+package(default_testonly = True)
+
+go_library(
+    name = "actionfixture",
+    srcs = ["fixture.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/actionfixture",
+    visibility = ["//agentplane/action_service/internal/rpc:__pkg__"],
+    deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/controlplane/environments/client/access",
+        "//agentplane/controlplane/environments/environmentapi",
+        "//agentplane/controlplane/environments/internal/environmentclaims",
+        "//agentplane/controlplane/environments/internal/recordstore",
+        "//agentplane/controlplane/environments/internal/recordstore/testing",
+        "//agentplane/controlplane/environments/internal/resume",
+        "//agentplane/controlplane/environments/internal/service",
+        "//agentplane/controlplane/environments/lifecycle",
+        "//agentplane/controlplane/environments/runtimeconfig",
+        "//agentplane/controlplane/environments/testing/testscheme",
+        "//agentplane/identity/auth",
+        "//agentplane/identity/auth/grpc",
+        "//agentplane/net/peertls",
+        "//agentplane/policy/client/reader",
+        "//agentplane/policy/testing/policyservice",
+        "//agentplane/testing/eventually",
+        "//agentplane/testing/grpcmethods",
+        "//agentplane/watchhealth",
+        "@io_k8s_apimachinery//pkg/types",
+        "@io_k8s_sigs_controller_runtime//pkg/client/fake",
+        "@org_golang_google_grpc//:grpc",
+    ],
+)
