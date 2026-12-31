@@ -198,3 +198,42 @@ func TestRetireClaimTranslationPreservesOwner(t *testing.T) {
 		t.Fatal("retained claim translation")
 	}
 }
+
+// The next release stops writing policy_object, so the tables alone must decide which writes conflict.
+func TestWritesCheckTheTablesNotPolicyObject(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	write := func(f func(*PolicyTx) error) error { return store.PolicyTransaction(ctx, f) }
+	set := httpSet("test-set")
+	if err := write(func(tx *PolicyTx) error { return tx.Insert(set) }); err != nil {
+		t.Fatal(err)
+	}
+	// What the next release leaves: no row for a record it created, and the row of one it deleted.
+	postgres.Exec(t, store.db, "DELETE FROM policy_object")
+	postgres.Exec(t, store.db, "INSERT INTO policy_object (kind, name, uid, revision, record) VALUES ('PolicySet', 'test-deleted', $1, 1, '')", uuid.New())
+
+	if err := write(func(tx *PolicyTx) error { return tx.Insert(httpSet("test-set")) }); !errors.Is(err, ErrPolicyExists) {
+		t.Fatalf("insert over a live name: %v, want ErrPolicyExists", err)
+	}
+	replaced := *set
+	replaced.UID = uuid.New()
+	if err := write(func(tx *PolicyTx) error { return tx.Update(&replaced) }); !errors.Is(err, ErrPolicyChanged) {
+		t.Fatalf("update under another UID: %v, want ErrPolicyChanged", err)
+	}
+	if err := write(func(tx *PolicyTx) error { return tx.Delete(replaced) }); !errors.Is(err, ErrPolicyChanged) {
+		t.Fatalf("delete under another UID: %v, want ErrPolicyChanged", err)
+	}
+	set.Proto.(*recordspb.PolicySet).Generation = 2
+	for _, step := range []struct {
+		name  string
+		write func(*PolicyTx) error
+	}{
+		{"update a record without a policy_object row", func(tx *PolicyTx) error { return tx.Update(set) }},
+		{"reuse a name whose policy_object row is stale", func(tx *PolicyTx) error { return tx.Insert(httpSet("test-deleted")) }},
+		{"delete a record without a policy_object row", func(tx *PolicyTx) error { return tx.Delete(*set) }},
+	} {
+		if err := write(step.write); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+	}
+}

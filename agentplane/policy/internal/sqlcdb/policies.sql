@@ -22,16 +22,16 @@ UPDATE policy_revision SET revision = revision + 1 RETURNING revision;
 -- name: LockIdentityUID :one
 SELECT uid, name, description, revision FROM identity WHERE uid = $1 AND deleted_at IS NULL FOR UPDATE;
 
--- name: InsertPolicy :execrows
+-- name: InsertPolicy :exec
 INSERT INTO policy_object (kind, name, uid, revision, identity_uid,
     identity_owned,binding_expires_at,record)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING;
 
--- name: UpdatePolicy :execrows
+-- name: UpdatePolicy :exec
 UPDATE policy_object SET revision=$4, identity_uid=$5,
 identity_owned=$6, binding_expires_at=$7, record=$8 WHERE kind=$1 AND name=$2 AND uid=$3;
 
--- name: DeletePolicy :execrows
+-- name: DeletePolicy :exec
 DELETE FROM policy_object WHERE kind=$1 AND name=$2 AND uid=$3;
 
 -- name: PolicyKey :one
@@ -42,5 +42,5 @@ WHERE kind = $1 AND name = $2 AND caller = $3 AND key = $4;
 INSERT INTO policy_create_key (kind, name, caller, key, digest, record_uid)
 VALUES ($1, $2, $3, $4, $5, $6);
 
--- name: DeleteOwned :execrows
+-- name: DeleteOwned :exec
 DELETE FROM policy_object WHERE identity_uid = $1 AND identity_owned;

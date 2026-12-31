@@ -35,9 +35,9 @@ Names are unique per table, and a binding's Identity and the PolicySets it names
 ([keys](migrations/00052_policy_table_keys.sql), [set key](migrations/00054_policy_binding_set_key.sql)).
 A binding's labels are not stored: an Identity-owned binding reads with its owner's UID label.
 
-Every write also fills the older `policy_object`, whose `record` column holds the
-[record](internal/identitystore/records/records.proto), so that the previous image can still serve. Only migrations
-50, 51 and 53 read it.
+Writes check the per-kind tables. Every write also fills the older `policy_object`, whose `record` column holds the
+[record](internal/identitystore/records/records.proto), because the previous image checks it on every write. Nothing
+checks what this image writes there, so it may go stale. Only migrations 50, 51 and 53 read it.
 [Storage discussion](https://github.com/agentydragon/ducktape/pull/23566#issuecomment-7646948321)
 
 ## Running

@@ -3145,8 +3145,8 @@ Implement and test the reviewed choice. [Name resolution review](service_and_sto
 
 **In progress, reported 2026-12-31 by the project thread "Split PolicyService records into typed tables".** Operator
 approved 2026-12-31 (row 2 of the binary-protobuf storage review). [Migration 49](../policy/migrations/00049_policy_tables.sql)
-adds `policy_set`, `egress_credential`, `policy_binding` and `policy_binding_{set,condition}`; every write fills them
-beside `policy_object`. Migrations 51 and 53 rebuild them from `policy_object`,
+adds `policy_set`, `egress_credential`, `policy_binding` and `policy_binding_{set,condition}`; writes check them and
+still fill `policy_object`, which the previous release checks. Migrations 51 and 53 rebuild them from `policy_object`,
 [52](../policy/migrations/00052_policy_table_keys.sql) adds its unique names and Identity key,
 [54](../policy/migrations/00054_policy_binding_set_key.sql) its PolicySet key, and reads use the tables. Each
 remaining step is its own release:
