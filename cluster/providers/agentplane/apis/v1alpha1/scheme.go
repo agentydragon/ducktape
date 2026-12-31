@@ -5,6 +5,8 @@ package v1alpha1
 import "github.com/crossplane/crossplane-runtime/v2/pkg/resource"
 
 var (
+	_ resource.ModernManaged = &Volume{}
+	_ resource.ManagedList   = &VolumeList{}
 	_ resource.ModernManaged = &StoragePool{}
 	_ resource.ManagedList   = &StoragePoolList{}
 	_ resource.ModernManaged = &Identity{}
@@ -17,7 +19,7 @@ var (
 
 func init() {
 	SchemeBuilder.Register(&StandingWorkloadRegistration{}, &StandingWorkloadRegistrationList{})
-	SchemeBuilder.Register(&StoragePool{}, &StoragePoolList{})
+	SchemeBuilder.Register(&StoragePool{}, &StoragePoolList{}, &Volume{}, &VolumeList{})
 	SchemeBuilder.Register(&EgressCredential{}, &EgressCredentialList{})
 	SchemeBuilder.Register(&Identity{}, &IdentityList{}, &PolicyBinding{}, &PolicyBindingList{}, &PolicySet{}, &PolicySetList{})
 }

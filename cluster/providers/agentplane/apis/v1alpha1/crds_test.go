@@ -105,6 +105,48 @@ func TestAdmission(t *testing.T) {
 		check("oidc-login-missing-issuer", object{"subject": "test-subject"}, false)
 		check("oidc-login-empty-subject", object{"issuer": "https://login.test.example", "subject": ""}, false)
 	})
+	t.Run("Volume", func(t *testing.T) {
+		a := admission{c, "Volume"}
+		params := object{
+			"uid": "f5f27373-290a-4d82-a6a6-b6a6b7940e20", "poolUid": "a70c430b-b085-4670-acbc-80c3b6e96b43",
+			"identityUid": "5bc0ca01-67bd-421c-8359-a8942840715d", "purpose": "Workspace",
+			"layout": "DirectoryTree", "capacityBytes": int64(4096),
+		}
+		a.check(t, "workspace", params, nil, true)
+		for _, bad := range []struct {
+			name, field string
+			value       any
+		}{
+			{"bad-pool-uid", "poolUid", "test-pool"},
+			{"missing-owner", "identityUid", nil},
+			{"zero-uid", "uid", "00000000-0000-0000-0000-000000000000"},
+			{"zero-capacity", "capacityBytes", int64(0)},
+			{"bad-purpose", "purpose", "Scratch"},
+			{"bad-layout", "layout", "Tmpfs"},
+		} {
+			fields := maps.Clone(params)
+			if bad.value == nil {
+				delete(fields, bad.field)
+			} else {
+				fields[bad.field] = bad.value
+			}
+			a.check(t, bad.name, fields, nil, false)
+		}
+		for key, value := range map[string]any{
+			"uid": "84ac406c-2288-4e65-b67b-2cbbae06a787", "poolUid": "5e2487e4-d040-4126-b885-77b6c8e6624d",
+			"identityUid": "914ac13d-db38-4a58-a44d-08fcf68dbf7f", "purpose": "HarnessStore",
+			"layout": "BlockFilesystem", "capacityBytes": int64(8192),
+		} {
+			t.Run("immutable-"+key, func(t *testing.T) {
+				cr := crdtest.Resource("agentplane.m.allegedly.works/v1alpha1", "Volume", "immutable-"+strings.ToLower(key), maps.Clone(params))
+				if err := c.Create(t.Context(), cr); err != nil {
+					t.Fatal(err)
+				}
+				cr.Object["spec"].(object)["forProvider"].(object)[key] = value
+				crdtest.RequireInvalid(t, c.Update(t.Context(), cr))
+			})
+		}
+	})
 	t.Run("EgressCredential", func(t *testing.T) { checkCredentials(t, admission{c, "EgressCredential"}) })
 	t.Run("PolicySetGrants", func(t *testing.T) { checkGrants(t, admission{c, "PolicySet"}) })
 	t.Run("PolicyBinding", func(t *testing.T) { checkBindings(t, admission{c, "PolicyBinding"}) })
