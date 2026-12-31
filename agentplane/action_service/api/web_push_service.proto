@@ -44,7 +44,7 @@ service WebPushService {
   }
 
   // Registers a browser's Web Push subscription for the operator. Registering the same endpoint again replaces its
-  // keys. The service stores the `grpcgateway-user-agent` metadata value, if supplied, cut to 300 characters; it is
+  // keys. The service stores the `x-agentplane-browser-user-agent` metadata value, if supplied, cut to 300 characters; it is
   // not a request field. An `endpoint` that is not an HTTPS URL of a configured push service
   // fails `INVALID_ARGUMENT`; one another operator registered fails `ALREADY_EXISTS`; Web Push that is not configured
   // fails `FAILED_PRECONDITION`.

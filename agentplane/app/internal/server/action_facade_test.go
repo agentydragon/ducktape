@@ -221,7 +221,7 @@ func (s *generatedPushService) capture(ctx context.Context, method string) error
 	}
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.calls = append(s.calls, generatedPushCall{
-		method: method, peer: peer, authorization: md.Get("authorization"), userAgent: md.Get("grpcgateway-user-agent"),
+		method: method, peer: peer, authorization: md.Get("authorization"), userAgent: md.Get("x-agentplane-browser-user-agent"),
 		cookie: md.Get("cookie"), privateHeader: md.Get("x-private-header"),
 	})
 	return nil

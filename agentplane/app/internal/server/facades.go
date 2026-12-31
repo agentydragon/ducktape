@@ -194,7 +194,7 @@ func backendContext(ctx context.Context, headers http.Header, forwardUserAgent b
 	}
 	if forwardUserAgent {
 		if userAgent := headers.Get("User-Agent"); userAgent != "" && validGRPCMetadataValue(userAgent) {
-			pairs = append(pairs, "grpcgateway-user-agent", userAgent)
+			pairs = append(pairs, "x-agentplane-browser-user-agent", userAgent)
 		}
 	}
 	if len(pairs) == 0 {

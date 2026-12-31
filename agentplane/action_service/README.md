@@ -708,8 +708,8 @@ the allowed hosts are FCM and Mozilla's push service. Testing configures no `web
 `CreatePushSubscription` call answers `FAILED_PRECONDITION`. Browser subscriptions are registered,
 listed, watched and removed through the operator-authenticated native gRPC `WebPushService`; the
 integration app forwards its browser management requests through federation, so Authentik controls
-access at registration and on later operator API requests. A registration stores the existing
-`grpcgateway-user-agent` metadata value, if supplied, truncated to 300 characters. Stored
+access at registration and on later operator API requests. A registration stores the
+`x-agentplane-browser-user-agent` metadata value, if supplied, truncated to 300 characters. Stored
 subscriptions are notification-only and do not confer decision authority. Background delivery has no
 operator bearer with which to recheck Authentik policy, so revoking an account does not retroactively
 delete an existing subscription; remove it on the next authenticated management request or through the subscription store. The sender
