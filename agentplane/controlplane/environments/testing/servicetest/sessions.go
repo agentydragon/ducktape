@@ -45,6 +45,7 @@ func NewControlPlane(t *testing.T, namespace string, objects client.WithWatch, p
 	methods, err := environmentservice.DirectServiceMethods{peertls.SessionsURI: {
 		environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
 		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName,
 		environmentpb.EnvironmentService_ListEnvironments_FullMethodName,
 		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName,
 	}}.Methods(nil)
