@@ -81,7 +81,7 @@ flowchart TD
     MCP_POD_LAUNCH[In flight: launch from an operator-created Volume pair]
     MCP_POD_LAUNCH --> MCP_POD_MANUAL[Verify launch, command and deletion with approval]
     MCP_PROCESS_ACTIONS[In flight: process Actions on an existing Environment] --> MCP_POD_MANUAL
-    UNARY_EXECUTOR_API_DESIGN[Process ID and executor lifetime settled; visibility open, section 13] --> MCP_PROCESS_ACTIONS
+    UNARY_EXECUTOR_API_DESIGN[Process ID and executor lifetime settled; ownership deferred, section 13] --> MCP_PROCESS_ACTIONS
     MCP_POD_MANUAL --> MCP_POD_AUTO[Grant self-service launch and execution in staging]
     MCP_POD_ADMISSION[Enforce ownership, budgets and expiry] --> MCP_POD_AUTO
     COMPUTE_POOLS[Unscheduled: pool CPU and memory capacity]
@@ -104,8 +104,8 @@ flowchart TD
      suspend of its own Environments. No configure and no idle suspend (operator, 2026-12-31 21:00 UTC:
      "I would not require idle suspension").
 - **`MCP_PROCESS_ACTIONS` · in flight; the Executor worker, reported by the dispatcher thread 2026-12-31 21:43 UTC.**
-  Process visibility is still open in [unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs);
-  the worker builds on the recommendation behind a seam.
+  Process ownership is deferred in [unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs);
+  handlers keep it behind one seam.
   Start on an existing authorized Environment, named by the request's `environment_uid`.
   Follow the [process Actions plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
   Reach the process from another replica, fence calls by executor lifetime and
@@ -2556,7 +2556,7 @@ flowchart LR
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
     RUNTIME_SERVICE_ADDRESSES_DESIGN[Decision, unscheduled: address HarnessHost and Executor apart from their Environment]
     RUNTIME_INCARNATION_FENCE_DESIGN[Decision, unscheduled: keep the Runtime incarnation fence at all]
-    UNARY_EXECUTOR_API_DESIGN[Process ID and executor lifetime settled; visibility open]
+    UNARY_EXECUTOR_API_DESIGN[Process ID and executor lifetime settled; ownership deferred]
 ```
 
 ### `DISPATCHER_PERSISTENCE_MODEL_DESIGN` — decide on an immediate-or-fail send
@@ -3062,10 +3062,15 @@ VM placement alike. The Runtime checks it on every call and answers a typed "exe
 error on mismatch. Process calls carry no incarnation fence: a Runtime restart that keeps the backend must
 not orphan a live process. Ownership comes from admission, never from the ID.
 
-Still open, asked of the operator: whether an Identity's direct calls see processes started by its Sessions.
-Recommended: no, a process belongs to the Session or Identity that started it.
+Deferred by the operator: who owns a process. 2026-12-31 23:19 UTC: "About process calls, I am not sure, I'd like
+to delay the decision. I think it might be easiest if we just said that processes belong to the environment and we
+don't try to even separate anything like different sessions running on the same executor." The drawback he names:
+"higher risk of different sessions interfering with each other when in the same sandbox and that would be to be
+either thought about or prompted against and tested". The alternative is ownership by the Session or Identity that
+started the process. Handlers keep ownership behind one seam so either rule is a small change.
 
-**Exit:** the operator's answer on visibility.
+**Exit:** an ownership rule; if processes belong to the Environment, a plan for keeping Sessions in one
+Environment from interfering, by prompting or tests.
 
 ### `RUNTIME_SERVICE_ADDRESSES_DESIGN` — address HarnessHost and Executor apart from their Environment
 
