@@ -1,0 +1,29 @@
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+# Build the Rust wrapper only. The checked-in pin supplies both the V8 library
+# and generated bindings, so Cargo's upstream build.rs does not run.
+rust_library(
+    name = "v8",
+    srcs = glob(["src/**/*.rs"]),
+    crate_features = [
+        "use_custom_libcxx",
+        "v8_enable_pointer_compression",
+        "v8_enable_sandbox",
+    ],
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    link_deps = ["@@//agentplane/code_mode/rust_worker:v8_archive"],
+    proc_macro_deps = ["@crates//:paste"],
+    rustc_env = {"RUSTY_V8_SRC_BINDING_PATH": "codex-v8-binding.rs"},
+    rustc_flags = ["-Copt-level=1"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    version = "152.2.0",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@crates//:bitflags",
+        "@crates//:temporal_capi",
+    ],
+)

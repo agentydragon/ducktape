@@ -1,0 +1,22 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
+
+go_test(
+    name = "handoff_test",
+    size = "medium",
+    srcs = ["handoff_linux_test.go"],
+    data = ["//agentplane/code_mode/rust_worker:code_mode_worker"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/code_mode:code_mode_go_proto",
+        "//agentplane/postgres/wakeups",
+        "//agentplane/sampler/internal/codestore",
+        "//agentplane/sampler/internal/codesupervisor",
+        "//agentplane/sampler/internal/sessionstore",
+        "//agentplane/sampler/internal/settings",
+        "//agentplane/sampler/internal/testsupport",
+        "//agentplane/sampler/migrations",
+        "//agentplane/testing/postgres",
+        "@io_bazel_rules_go//go/runfiles",
+        "@org_golang_google_protobuf//types/known/durationpb",
+    ],
+)

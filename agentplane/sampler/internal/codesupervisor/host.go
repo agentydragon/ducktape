@@ -20,6 +20,7 @@ type cells interface {
 // A worker adapter cannot name another Session or cell in a request.
 type Host struct {
 	ctx    context.Context
+	cancel context.CancelFunc
 	store  cells
 	wakeup wakeupSource
 	cell   *codestore.Cell
@@ -28,7 +29,7 @@ type Host struct {
 
 func newHost(ctx context.Context, store cells, wakeup wakeupSource, cell *codestore.Cell, limits *codemodepb.SupervisorLimits) (*Host, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)
-	return &Host{ctx: ctx, store: store, wakeup: wakeup, cell: cell, limits: limits}, cancel
+	return &Host{ctx: ctx, cancel: cancel, store: store, wakeup: wakeup, cell: cell, limits: limits}, cancel
 }
 
 func (h *Host) Start() *codemodepb.CellStart { return h.cell.Start }
