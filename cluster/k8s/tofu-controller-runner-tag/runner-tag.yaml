@@ -1,0 +1,11 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tofu-controller
+  namespace: flux-system
+spec:
+  interval: 15m
+  values:
+    runner:
+      image:
+        tag: devel-20261217181558-76e47e1 # {"$imagepolicy": "flux-system:tf-runner:tag"}

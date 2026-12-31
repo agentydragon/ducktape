@@ -6039,7 +6039,7 @@ spec:
         maxMessageSize: 50
       image:
         repository: ghcr.io/agentydragon/tf-runner
-        tag: devel-20261217181558-76e47e1
+        tag: unset
       serviceAccount:
         annotations:
           eks.amazonaws.com/role-arn: ""
