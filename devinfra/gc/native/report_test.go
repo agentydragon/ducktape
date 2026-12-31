@@ -13,6 +13,46 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func TestCleanupSkipsUnavailableGitRepository(t *testing.T) {
+	for name, hasCheckout := range map[string]bool{"outside a checkout": false, "missing origin HEAD": true} {
+		t.Run(name, func(t *testing.T) {
+			plan := newCacheFixture(t)
+			base := createBase(t, plan.outputRoot, filepath.Join(plan.outputRoot, "gone"))
+			entry := createCacheEntry(t, plan, 1)
+			repo := canonicalTemp(t)
+			var worktree string
+			if hasCheckout {
+				repo = createGitRepository(t)
+				worktree = fixtureWorktree(t, repo, "landed")
+				fixtureGit(t, repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+			}
+
+			got := runWorkspaceGC(t, t.Context(), plan.outputRoot,
+				"--prune", "--delete-foreign-clones", "--no-prs", "--repo", repo,
+				"--bazel-output-user-root", plan.outputRoot)
+			if !strings.Contains(got, "Skipped scans (1)") || !strings.Contains(got, repo) {
+				t.Fatalf("summary did not identify the skipped Git scan:\n%s", got)
+			}
+			for _, path := range []string{base.path, entry} {
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Errorf("eligible Bazel state %q was not removed: %v", path, err)
+				}
+			}
+			if hasCheckout {
+				fixtureGit(t, worktree, "rev-parse", "--verify", "HEAD")
+				fixtureGit(t, repo, "rev-parse", "--verify", "refs/heads/landed")
+			}
+
+			command := newCommand()
+			command.SetOut(&bytes.Buffer{})
+			command.SetArgs([]string{"worktrees", "--no-prs", "--repo", repo})
+			if err := command.ExecuteContext(t.Context()); err == nil {
+				t.Fatal("Git-only command succeeded without an inspectable repository")
+			}
+		})
+	}
+}
+
 type notifyingOutput chan string
 
 func (output notifyingOutput) Write(contents []byte) (int, error) {

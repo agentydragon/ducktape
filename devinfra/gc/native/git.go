@@ -93,7 +93,10 @@ func openGitRepositoryWithRemote(ctx context.Context, path, remote string) (gitR
 	repo := gitRepository{gitSnapshot: gitSnapshot{path: path, remote: remote}}
 	prefix := "refs/remotes/" + remote + "/"
 	ref, err := repo.read(ctx, "symbolic-ref", prefix+"HEAD")
-	if err != nil || !strings.HasPrefix(ref, prefix) {
+	if err != nil {
+		return repo, fmt.Errorf("cannot determine the default branch from %s/HEAD: %w", remote, err)
+	}
+	if !strings.HasPrefix(ref, prefix) {
 		return repo, fmt.Errorf("cannot determine the default branch from %s/HEAD", remote)
 	}
 	repo.defaultRef = strings.TrimSpace(ref)

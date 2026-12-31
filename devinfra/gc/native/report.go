@@ -47,6 +47,7 @@ type baseReport struct {
 	cacheLockSkips      int
 	activeRemovals      int
 	deleteForeignClones bool
+	skippedScans        []error
 	warnings            []string
 	logOpenFailure      string
 	cleanupFallback     []string
@@ -281,6 +282,12 @@ func (r *baseReport) printDetails() {
 	}
 	if r.cacheLockSkips > 0 {
 		fmt.Fprintf(r.out, "Bazel's repo cache was busy. Skipped %d entries.\n", r.cacheLockSkips)
+	}
+	if len(r.skippedScans) > 0 {
+		fmt.Fprintf(r.out, "Skipped scans (%d)\n", len(r.skippedScans))
+		for _, err := range r.skippedScans {
+			fmt.Fprintln(r.out, err)
+		}
 	}
 	for _, warning := range r.warnings {
 		fmt.Fprintln(r.out, warning)
