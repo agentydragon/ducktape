@@ -27,7 +27,7 @@ from cluster.cdk8s.cilium import tcp_listener
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.helm import helm_release, https_helm_repository
+from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa
 from cluster.cdk8s.providers.flux.notification import ReceiverResource
@@ -45,7 +45,8 @@ NAMESPACE = NAME
 OUTPUT_DIR = f"{GENERATED_ROOT}/gitlab/app"
 HOSTNAME = "gitlab.allegedly.works"
 REGISTRY_HOSTNAME = "registry-gitlab.allegedly.works"
-CHART_VERSION = "10.6.3"  # GitLab 19.6.2.
+# GitLab 19.6.2.
+_CHART = ChartPin(repository="https://charts.gitlab.io", chart="gitlab", version="10.6.3")
 _SHELL_CPU_REQUEST = "23m"  # CPU request measured on the GitLab Shell pods.
 
 GITLAB_DB = cluster.PostgresRef.generated(name="gitlab-db", namespace=NAMESPACE)
@@ -316,9 +317,9 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://charts.gitlab.io"),
-        chart="gitlab",
-        version=CHART_VERSION,
+        repository=https_helm_repository(chart, NAME, NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="15m",
         timeout="30m",
         install=HelmReleaseSpecInstall(remediation=HelmReleaseSpecInstallRemediation(retries=-1)),

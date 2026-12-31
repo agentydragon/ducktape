@@ -14,7 +14,7 @@ from external_secrets_crds.io.external_secrets import ExternalSecretSpecTargetCr
 
 from cluster.cdk8s import namespaces, node_scheduling
 from cluster.cdk8s.external_creds import app as external_creds
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
+from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
@@ -30,6 +30,9 @@ _CREDENTIALS_SOURCE = "aws-route53-external-dns-credentials"
 _CREDENTIALS_SECRET = "aws-route53-credentials"
 _CPU_REQUEST = Cpu.millis(25).amount
 _MEMORY_REQUEST = Size.mebibytes(64).as_string()
+
+
+_CHART = ChartPin(repository="https://kubernetes-sigs.github.io/external-dns/", chart="external-dns", version="1.24.0")
 
 
 def chart(app: App) -> Chart:
@@ -67,9 +70,9 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://kubernetes-sigs.github.io/external-dns/"),
-        chart=NAME,
-        version="1.24.0",
+        repository=https_helm_repository(chart, NAME, NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         values={

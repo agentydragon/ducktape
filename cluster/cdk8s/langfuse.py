@@ -24,7 +24,7 @@ from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.helm import helm_release, https_helm_repository
+from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.seaweedfs import s3
@@ -228,14 +228,17 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
     }
 
 
+_CHART = ChartPin(repository="https://langfuse.github.io/langfuse-k8s", chart="langfuse", version="2.3.0")
+
+
 def _helm_release(scope: Construct, *, storage: s3.PrivateBucket) -> None:
     helm_release(
         scope,
         _NAME,
         _NAMESPACE,
-        repository=https_helm_repository(scope, _NAME, _NAMESPACE, url="https://langfuse.github.io/langfuse-k8s"),
-        chart=_NAME,
-        version="2.3.0",
+        repository=https_helm_repository(scope, _NAME, _NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="15m",
         timeout="20m",
         install=HelmReleaseSpecInstall(

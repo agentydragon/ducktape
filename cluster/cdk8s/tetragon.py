@@ -11,7 +11,7 @@ from __future__ import annotations
 from cdk8s import App, Chart
 
 from cluster.cdk8s import namespaces
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
+from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import PARKED_ROOT
 from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
 
@@ -63,6 +63,9 @@ def _values() -> dict[str, object]:
     }
 
 
+_CHART = ChartPin(repository="https://helm.cilium.io", chart="tetragon", version="1.8.0")
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     # The agent runs privileged with hostPID, loads eBPF programs and mounts the host's cgroup2.
@@ -72,9 +75,9 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(chart, "cilium", "flux-system", url="https://helm.cilium.io"),
-        chart=NAME,
-        version="1.8.0",
+        repository=https_helm_repository(chart, "cilium", "flux-system", url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="30m",
         install=RETRY_FAILED_INSTALL,
         values=_values(),

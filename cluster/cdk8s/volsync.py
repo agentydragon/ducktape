@@ -28,7 +28,7 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 
 from cluster.cdk8s import namespaces, node_scheduling
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
-from cluster.cdk8s.helm import helm_release, https_helm_repository
+from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
@@ -47,6 +47,9 @@ _SERVICE_MONITOR_AUTH_PATCH = f"""\
       name: {_METRICS_TOKEN}
       key: token
 """
+
+
+_CHART = ChartPin(repository="https://backube.github.io/helm-charts/", chart="volsync", version="0.17.0")
 
 
 def chart(app: App) -> Chart:
@@ -75,9 +78,9 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(chart, "backube", "flux-system", url="https://backube.github.io/helm-charts/"),
-        chart=NAME,
-        version="0.17.0",
+        repository=https_helm_repository(chart, "backube", "flux-system", url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="30m",
         chart_interval="12h",
         install=HelmReleaseSpecInstall(

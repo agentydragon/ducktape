@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from cdk8s import App, Chart
 from flux_helm.io.fluxcd.toolkit.helm import (
+    HelmReleaseSpecChartSpecSourceRef,
     HelmReleaseSpecPostRenderers,
     HelmReleaseSpecPostRenderersKustomize,
     HelmReleaseSpecPostRenderersKustomizePatches,
@@ -12,7 +13,13 @@ from flux_helm.io.fluxcd.toolkit.helm import (
 )
 
 from cluster.cdk8s import node_scheduling
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, helm_repository_source_ref, https_helm_repository
+from cluster.cdk8s.helm import (
+    RETRY_FAILED_INSTALL,
+    ChartPin,
+    helm_release,
+    helm_repository_source_ref,
+    https_helm_repository,
+)
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 
 NAME = "vpa"
@@ -20,9 +27,17 @@ NAMESPACE = "kube-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/vpa"
 _REPOSITORY_NAME = "fairwinds-stable"
 _REPOSITORY_NAMESPACE = "flux-system"
+_CHART = ChartPin(repository="https://charts.fairwinds.com/stable", chart="vpa", version="5.2.1")
 _ADMISSION_DEPLOYMENT = f"{NAME}-admission-controller"
-# Goldilocks installs from this repository too, from its own chart.
-REPOSITORY_SOURCE_REF = helm_repository_source_ref(_REPOSITORY_NAME, _REPOSITORY_NAMESPACE)
+
+
+def repository_source_ref(pin: ChartPin) -> HelmReleaseSpecChartSpecSourceRef:
+    """The `sourceRef` of this directory's HelmRepository, for a chart another directory installs
+    from it (Goldilocks). Raises when `pin` names a different repository."""
+    if pin.repository != _CHART.repository:
+        raise ValueError(f"{pin.chart=} is not served by {_REPOSITORY_NAME}: {pin.repository=}")
+    return helm_repository_source_ref(_REPOSITORY_NAME, _REPOSITORY_NAMESPACE)
+
 
 # The chart's metrics readiness can succeed before TLS is ready. Wait for the admission listener,
 # which opens after cache sync and certificate loading.
@@ -62,11 +77,9 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(
-            chart, _REPOSITORY_NAME, _REPOSITORY_NAMESPACE, url="https://charts.fairwinds.com/stable"
-        ),
-        chart=NAME,
-        version="5.2.1",
+        repository=https_helm_repository(chart, _REPOSITORY_NAME, _REPOSITORY_NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="30m",
         chart_interval="12h",
         install=RETRY_FAILED_INSTALL,

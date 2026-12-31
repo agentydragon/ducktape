@@ -14,7 +14,7 @@ from cert_manager_issuer_crds.io.cert_manager import Issuer, IssuerSpec, IssuerS
 
 from cluster.cdk8s import namespaces, node_scheduling
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
+from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
 from cluster.cdk8s.vpa_policy import (
@@ -117,6 +117,9 @@ def _values(webhook_issuer: str) -> dict[str, object]:
     }
 
 
+_CHART = ChartPin(repository="https://charts.external-secrets.io", chart="external-secrets", version="2.15.0")
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, "external-secrets-operator", disable_resource_name_hashes=True)
     namespaces.namespace(
@@ -160,9 +163,9 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://charts.external-secrets.io"),
-        chart="external-secrets",
-        version="2.15.0",
+        repository=https_helm_repository(chart, NAME, NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         values=_values(webhook_issuer.name),

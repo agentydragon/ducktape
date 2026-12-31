@@ -19,7 +19,7 @@ from python.runfiles import Runfiles
 from cluster.cdk8s import namespaces, node_scheduling, piraeus_metrics, piraeus_storage
 from cluster.cdk8s.container_resources import quantities
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, oci_helm_repository
+from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, ChartPin, helm_release, oci_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
@@ -36,6 +36,12 @@ _CLUSTER_NODE_AFFINITY = {
 }
 _VOLUME_GROUPS = {"ssd": "piraeus_ssd", "hdd": "piraeus_hdd"}
 _THIN_POOL = "data"
+_OPERATOR_CHART = ChartPin(
+    repository="oci://ghcr.io/piraeusdatastore/piraeus-operator", chart="piraeus", version="2.12.1"
+)
+_CLUSTER_CHART = ChartPin(
+    repository="oci://ghcr.io/piraeusdatastore/helm-charts", chart="linstor-cluster", version="1.3.2"
+)
 _FIRST_NODE_SELECTOR = {_PIRAEUS_READY_LABEL: "true", "kubernetes.io/hostname": "ovh-ns1001419"}
 _FIRST_NODE_DATA_DEVICE = "/dev/disk/by-id/nvme-WDC_CL_SN720_SDAQNTW-512G-2000_1951A3449505"
 _HDD_FIRST_NODE_SELECTOR = {_PIRAEUS_READY_LABEL: "true", "kubernetes.io/hostname": "ovh-ns103656"}
@@ -219,16 +225,14 @@ def operator_chart(app: App) -> Chart:
     """Install the pinned operator and its CRDs before the separate cluster chart."""
     chart = Chart(app, "piraeus-operator", disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.RECOMMEND, labels=PRIVILEGED_POD_SECURITY)
-    repository = oci_helm_repository(
-        chart, "piraeus-operator", "flux-system", url="oci://ghcr.io/piraeusdatastore/piraeus-operator"
-    )
+    repository = oci_helm_repository(chart, "piraeus-operator", "flux-system", url=_OPERATOR_CHART.repository)
     helm_release(
         chart,
         "piraeus-operator",
         NAMESPACE,
         repository=repository,
-        chart="piraeus",
-        version="2.12.1",
+        chart=_OPERATOR_CHART.chart,
+        version=_OPERATOR_CHART.version,
         interval="30m",
         timeout="10m",
         install=RETRY_FAILED_INSTALL,
@@ -408,16 +412,14 @@ def cluster_chart(app: App) -> Chart:
             name=name,
             only_when_node_ready=ready_node,
         )
-    repository = oci_helm_repository(
-        chart, "piraeus-charts", "flux-system", url="oci://ghcr.io/piraeusdatastore/helm-charts"
-    )
+    repository = oci_helm_repository(chart, "piraeus-charts", "flux-system", url=_CLUSTER_CHART.repository)
     helm_release(
         chart,
         "linstor-cluster",
         NAMESPACE,
         repository=repository,
-        chart="linstor-cluster",
-        version="1.3.2",
+        chart=_CLUSTER_CHART.chart,
+        version=_CLUSTER_CHART.version,
         interval="30m",
         timeout="10m",
         install=RETRY_FAILED_INSTALL,

@@ -36,7 +36,7 @@ from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import cluster_gateway_parent_ref, https_route
-from cluster.cdk8s.helm import helm_release, https_helm_repository
+from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.gateway_api.http_route import RouteMatch
@@ -128,14 +128,17 @@ def _media_claim(scope: Construct) -> None:
     )
 
 
+_CHART = ChartPin(repository="https://ananace.gitlab.io/charts", chart="matrix-synapse", version="3.12.43")
+
+
 def _synapse(scope: Construct) -> None:
     helm_release(
         scope,
         SYNAPSE,
         NAMESPACE,
-        repository=https_helm_repository(scope, _HELM_REPOSITORY, NAMESPACE, url="https://ananace.gitlab.io/charts"),
-        chart="matrix-synapse",
-        version="3.12.43",
+        repository=https_helm_repository(scope, _HELM_REPOSITORY, NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="15m",
         install=HelmReleaseSpecInstall(
             strategy=HelmReleaseSpecInstallStrategy(name=HelmReleaseSpecInstallStrategyName.RETRY_ON_FAILURE)
