@@ -414,6 +414,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
                 traceSearch={traceSearch}
                 langfuseSearch={langfuseSearch}
                 environment={environment}
+                environmentUid={recordedUid}
                 environmentLabel={environmentLabel}
                 inventoryFresh={inventoryFresh}
                 delivery={delivery}

@@ -417,9 +417,10 @@ visual("test_composer_more_menu", "both", async (page, capture) => {
   await capture();
 });
 
-visual("test_uid_only_environment_menu_before_inventory", mobile, async (page, capture) => {
+visual("test_session_menu_waits_for_environment_inventory", mobile, async (page, capture) => {
   await page.evaluate(() => window.navigationVisual.modelFlags.set("centralSamplerEnabled"));
   await page.evaluate(() => window.navigationVisual.environmentFlags.set("inventoryWaiting"));
+  await page.evaluate(() => window.navigationVisual.ageOutage(1000));
   await page.evaluate((args) => window.navigationVisual.centralSamplerOnEnvironment(...args), [
     IDLE_SESSION,
     readyEnvironment.name,
@@ -427,7 +428,8 @@ visual("test_uid_only_environment_menu_before_inventory", mobile, async (page, c
   await mount(page, "/sessions/" + IDLE_SESSION);
   await page.getByRole("button", { name: "More", exact: true }).click();
   const menu = page.getByRole("menu");
-  await expect(menu.getByText(`Environment: ${readyEnvironment.uid.slice(0, 8)}`, { exact: true })).toBeVisible();
+  await expect(menu.getByRole("status", { name: "Waiting for Environments", exact: true })).toBeVisible();
+  await expect(menu.getByRole("link", { name: readyEnvironment.name })).toHaveCount(0);
   await capture({ target: menu });
 });
 

@@ -1090,11 +1090,13 @@ it.each([
   expect(submitInput).not.toHaveBeenCalled();
 });
 
-it("shows the Session id in the More menu, not inline once a name is set", async () => {
+it("shows a named Session link in the More menu without exposing the raw ID", async () => {
   const container = await render();
   expect(document.body.textContent).not.toContain(SESSION.metadata.sessionId);
   await act(async () => button(container, "More").click());
-  expect(document.body.textContent).toContain(SESSION.metadata.sessionId);
+  const link = document.querySelector(`[role="menu"] a[href$="/sessions/${SESSION.metadata.sessionId}"]`);
+  expect(link?.textContent).toBe("Test Session");
+  expect(document.body.textContent).not.toContain(SESSION.metadata.sessionId);
 });
 
 it("shows a historical Session as read only and hides live Session controls", async () => {
@@ -1122,11 +1124,11 @@ it("shows a historical Session as read only and hides live Session controls", as
 });
 
 // The topbar drops its Environment label when the name leaves no room, so the menu must carry it.
-it("lists the Session's Environment and harness in the More menu", async () => {
+it("links the Environment and names the harness in the More menu", async () => {
   const container = await render();
   await act(async () => button(container, "More").click());
   const menu = document.querySelector('[role="menu"]');
-  expect(menu?.textContent).toContain(ENVIRONMENT_NAME);
+  expect(menu?.querySelector(`a[href$="/environments/${ENVIRONMENT_NAME}"]`)?.textContent).toBe(ENVIRONMENT_NAME);
   expect(menu?.textContent).toContain("Claude");
 });
 
@@ -1186,6 +1188,7 @@ it("names a gone Environment by its short UID without linking to a same-name rep
   expect(menu?.textContent).toContain(`Environment: ${COMMAND_TARGET.environmentUid.slice(0, 8)}`);
   expect(menu?.textContent).not.toContain(ENVIRONMENT_NAME);
   expect(menu?.querySelector('a[href*="/environments/"]')).toBeNull();
+  expect(menu?.querySelector(`[title="Environment ${COMMAND_TARGET.environmentUid} no longer exists"]`)).not.toBeNull();
   expect(menuItem(items, "Identity LLM traces Langfuse")).toBeUndefined();
   expect(document.body.textContent).not.toContain("Autosuspend off");
 });
