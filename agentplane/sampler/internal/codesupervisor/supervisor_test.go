@@ -24,7 +24,7 @@ func fixtureLimits() *codemodepb.SupervisorLimits {
 		DbOperationTimeout: durationpb.New(time.Second), OutputFlushInterval: durationpb.New(time.Second),
 		CancelBudget: durationpb.New(time.Second), DrainGrace: durationpb.New(time.Minute),
 		WorkerStartTimeout:  durationpb.New(time.Second),
-		MaxOutputBatchBytes: 1024,
+		MaxOutputBatchBytes: 1024, MaxWorkerMessageBytes: 1024, MaxWorkerPendingRequests: 4,
 	}
 }
 
@@ -32,7 +32,7 @@ func fixtureCell() *codestore.Cell {
 	return &codestore.Cell{SessionID: "fixture-session", ID: "fixture-cell", InputKey: "fixture-key", Start: &codemodepb.CellStart{
 		Limits: &codemodepb.CellLimits{
 			HeapBytes: 1024, ExternalBytes: 1024, UnreadOutputBytes: 128, RunTime: durationpb.New(time.Minute),
-			StoreValueBytes: 16, StoreSessionKeys: 4, StoreSessionBytes: 64,
+			StoreValueBytes: 16, StoreSessionKeys: 4, StoreSessionBytes: 64, CallResultBytes: 512,
 		},
 	}}
 }

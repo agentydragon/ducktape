@@ -9,12 +9,12 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// ErrBatchFull means the adapter must stop reading output frames until the
-// next successful flush. The frame was not accepted.
+// ErrBatchFull means the adapter must stop accepting output until the
+// next successful flush. The output was not accepted.
 var ErrBatchFull = errors.New("Code Mode output batch is full")
 
 // OutputBatch buffers one worker's output until a flush tick or a control
-// event. The adapter serializes calls on a batch in frame order. An ambiguous
+// event. The adapter serializes calls on a batch in publication order. An ambiguous
 // write seals the batch so no output can be published twice.
 type OutputBatch struct {
 	append        func([]*codemodepb.CellEvent) ([]int64, error)
@@ -33,14 +33,14 @@ func (h *Host) NewOutputBatch() *OutputBatch {
 	}
 }
 
-// QueueOutput records one output frame without persisting it. The caller
-// retains and retries a refused frame only after flushing the existing batch.
+// QueueOutput records one output item without persisting it. The caller
+// retains and retries a refused item only after flushing the existing batch.
 func (b *OutputBatch) QueueOutput(output *codemodepb.Output) error {
 	if b.failed != nil {
 		return b.failed
 	}
 	if output == nil {
-		return errors.New("Code Mode output frame is absent")
+		return errors.New("Code Mode output is absent")
 	}
 	event := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: output}}
 	wire := uint64(proto.Size(event))

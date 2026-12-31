@@ -1,0 +1,408 @@
+package codesupervisor
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
+)
+
+func workerStart(cell *codestore.Cell) *codemodepb.WorkerCommand {
+	return &codemodepb.WorkerCommand{Command: &codemodepb.WorkerCommand_Start{Start: &codemodepb.WorkerStart{
+		Source: cell.Start.GetSource(), ToolsJson: cell.Tools,
+		HeapBytes: cell.Start.GetLimits().GetHeapBytes(), ExternalBytes: cell.Start.GetLimits().GetExternalBytes(),
+	}}}
+}
+
+func workerStartFits(cell *codestore.Cell, max int32) bool {
+	limits := cell.Start.GetLimits()
+	value := limits.GetStoreValueBytes()
+	// Reject before converting to int. WorkerLoaded uses field 1 and
+	// WorkerStore uses field 2; both tags have the same size. A worker's
+	// choice of key is separately subject to the RPC limit.
+	return value < uint64(max) &&
+		protowire.SizeTag(1)+protowire.SizeBytes(int(value)) <= int(max) &&
+		limits.GetCallResultBytes() <= uint64(max) &&
+		proto.Size(workerStart(cell)) <= int(max)
+}
+
+// One inherited connection is the entire service's addressing and access
+// boundary. Closing its listener never creates another connection.
+type workerListener struct {
+	addr   net.Addr
+	conn   chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func newWorkerListener(conn net.Conn) *workerListener {
+	l := &workerListener{addr: conn.LocalAddr(), conn: make(chan net.Conn, 1), closed: make(chan struct{})}
+	l.conn <- conn
+	return l
+}
+
+func (l *workerListener) Accept() (net.Conn, error) {
+	select {
+	case <-l.closed:
+		return nil, net.ErrClosed
+	case conn := <-l.conn:
+		return conn, nil
+	}
+}
+
+func (l *workerListener) Close() error {
+	l.once.Do(func() {
+		close(l.closed)
+		select {
+		case conn := <-l.conn:
+			_ = conn.Close()
+		default:
+		}
+	})
+	return nil
+}
+
+func (l *workerListener) Addr() net.Addr { return l.addr }
+
+type outputCredit struct {
+	done chan struct{}
+	err  error // published by closing done
+}
+
+type workerRPC struct {
+	codemodepb.UnimplementedWorkerServiceServer
+
+	host      *Host
+	server    *grpc.Server
+	listener  *workerListener
+	ctx       context.Context
+	cancel    context.CancelFunc
+	stop      chan struct{}
+	ready     chan struct{}
+	completed chan struct{}
+	stopOnce  sync.Once
+
+	mu      sync.Mutex
+	started bool
+	active  int
+	outcome *codemodepb.Finished
+	batch   *OutputBatch
+	credit  *outputCredit
+	retry   chan struct{} // a batch flush or flush tick
+}
+
+func serveWorker(host *Host, conn net.Conn) *workerRPC {
+	// Commands must remain open when the supervisor cancels Host callbacks,
+	// so the worker can still receive the stop request.
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &workerRPC{
+		host: host, ctx: ctx, cancel: cancel, listener: newWorkerListener(conn),
+		ready: make(chan struct{}), stop: make(chan struct{}), completed: make(chan struct{}),
+		batch: host.NewOutputBatch(), credit: &outputCredit{done: make(chan struct{})}, retry: make(chan struct{}),
+	}
+	max := int(host.limits.GetMaxWorkerMessageBytes())
+	options := append(requestvalidation.ServerOptions(),
+		grpc.MaxRecvMsgSize(max), grpc.MaxSendMsgSize(max),
+		grpc.MaxConcurrentStreams(uint32(host.limits.GetMaxWorkerPendingRequests())+1),
+	)
+	r.server = grpc.NewServer(options...)
+	codemodepb.RegisterWorkerServiceServer(r.server, r)
+	go func() {
+		defer r.cancel()
+		_ = r.server.Serve(r.listener)
+	}()
+	go r.flushLoop()
+	return r
+}
+
+func (r *workerRPC) close() {
+	r.cancel()
+	_ = r.listener.Close()
+	r.server.Stop()
+}
+
+func (r *workerRPC) requestStop() { r.stopOnce.Do(func() { close(r.stop) }) }
+
+func (r *workerRPC) Commands(_ *codemodepb.WorkerReady, stream grpc.ServerStreamingServer[codemodepb.WorkerCommand]) error {
+	r.mu.Lock()
+	if r.started {
+		r.mu.Unlock()
+		return status.Error(codes.FailedPrecondition, "worker already started")
+	}
+	r.started = true
+	r.mu.Unlock()
+	defer r.cancel()
+	if err := stream.Send(workerStart(r.host.cell)); err != nil {
+		return err
+	}
+	close(r.ready)
+	select {
+	case <-r.stop:
+		return stream.Send(&codemodepb.WorkerCommand{Command: &codemodepb.WorkerCommand_Stop{Stop: &codemodepb.WorkerStop{}}})
+	case <-r.completed:
+		return nil
+	case <-r.ctx.Done():
+		return status.Error(codes.Unavailable, "worker callbacks stopped")
+	case <-stream.Context().Done():
+		return stream.Context().Err()
+	}
+}
+
+func (r *workerRPC) begin() (func(), error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch {
+	case r.ctx.Err() != nil || r.host.ctx.Err() != nil:
+		return nil, status.Error(codes.Canceled, "worker is stopping")
+	case !r.started || r.outcome != nil:
+		return nil, status.Error(codes.FailedPrecondition, "worker is not running")
+	case r.active >= int(r.host.limits.GetMaxWorkerPendingRequests()):
+		return nil, status.Error(codes.ResourceExhausted, "worker callback limit exceeded")
+	}
+	r.active++
+	return func() {
+		r.mu.Lock()
+		r.active--
+		r.mu.Unlock()
+	}, nil
+}
+
+func (r *workerRPC) Load(_ context.Context, request *codemodepb.WorkerLoad) (*codemodepb.WorkerLoaded, error) {
+	end, err := r.begin()
+	if err != nil {
+		return nil, err
+	}
+	defer end()
+	value, err := r.host.Load(request.GetKey())
+	if err != nil {
+		return nil, r.callbackError()
+	}
+	return &codemodepb.WorkerLoaded{ValueJson: value}, nil
+}
+
+func (r *workerRPC) Store(_ context.Context, request *codemodepb.WorkerStore) (*codemodepb.Committed, error) {
+	end, err := r.begin()
+	if err != nil {
+		return nil, err
+	}
+	defer end()
+	value := request.GetValueJson()
+	if !utf8.Valid(value) || !json.Valid(value) {
+		return nil, status.Error(codes.InvalidArgument, "saved value must be UTF-8 JSON")
+	}
+	if err := r.host.Store(request.GetKey(), value); err != nil {
+		if errors.Is(err, codestore.ErrStoreLimit) {
+			return nil, status.Error(codes.ResourceExhausted, "saved value exceeds the configured storage limit")
+		}
+		return nil, r.callbackError()
+	}
+	return &codemodepb.Committed{}, nil
+}
+
+func (r *workerRPC) Output(ctx context.Context, request *codemodepb.Output) (*codemodepb.Committed, error) {
+	end, err := r.begin()
+	if err != nil {
+		return nil, err
+	}
+	defer end()
+	event := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: request}}
+	if uint64(proto.Size(event)) > r.host.limits.GetMaxEventBytes() || uint64(len(request.GetData())) > r.host.cell.Start.GetLimits().GetUnreadOutputBytes() {
+		return nil, status.Error(codes.ResourceExhausted, "output exceeds the event or unread output limit")
+	}
+	for {
+		r.mu.Lock()
+		err := r.batch.QueueOutput(request)
+		if errors.Is(err, ErrBatchFull) {
+			if err = r.flushLocked(); err == nil {
+				err = r.batch.QueueOutput(request)
+			}
+		}
+		credit, retry := r.credit, r.retry
+		r.mu.Unlock()
+		if err == nil {
+			select {
+			case <-credit.done:
+				if credit.err != nil {
+					return nil, r.callbackError()
+				}
+				return &codemodepb.Committed{}, nil
+			case <-ctx.Done():
+				return nil, status.FromContextError(ctx.Err()).Err()
+			case <-r.host.Done():
+				return nil, status.Error(codes.Canceled, "worker is stopping")
+			case <-r.ctx.Done():
+				return nil, status.Error(codes.Unavailable, "worker callbacks stopped")
+			}
+		}
+		if !errors.Is(err, codestore.ErrOutputBackpressure) {
+			return nil, r.callbackError()
+		}
+		if err := r.waitRetry(ctx, retry); err != nil {
+			return nil, err
+		}
+	}
+}
+
+func (r *workerRPC) CallTool(ctx context.Context, request *codemodepb.Call) (*codemodepb.CallResult, error) {
+	end, err := r.begin()
+	if err != nil {
+		return nil, err
+	}
+	defer end()
+	if invoke := request.GetInvokeTool(); invoke != nil {
+		value := invoke.GetArgumentsJson()
+		if !utf8.Valid(value) || !json.Valid(value) {
+			return nil, status.Error(codes.InvalidArgument, "tool arguments must be UTF-8 JSON")
+		}
+	}
+	seq, err := r.control(ctx, &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: request}})
+	if err != nil {
+		return nil, err
+	}
+	result, err := r.host.WaitCall(ctx, seq)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, status.FromContextError(ctx.Err()).Err()
+		}
+		return nil, r.callbackError()
+	}
+	if result.GetResult() == nil {
+		return nil, r.callbackError()
+	}
+	if uint64(proto.Size(result)) > r.host.cell.Start.GetLimits().GetCallResultBytes() {
+		return nil, status.Error(codes.ResourceExhausted, "tool result exceeds the cell's call result limit")
+	}
+	return result, nil
+}
+
+func (r *workerRPC) YieldOutput(ctx context.Context, request *codemodepb.Yield) (*codemodepb.Committed, error) {
+	end, err := r.begin()
+	if err != nil {
+		return nil, err
+	}
+	defer end()
+	_, err = r.control(ctx, &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_YieldSignal{YieldSignal: request}})
+	if err != nil {
+		return nil, err
+	}
+	return &codemodepb.Committed{}, nil
+}
+
+func (r *workerRPC) Complete(_ context.Context, request *codemodepb.WorkerDone) (*codemodepb.Committed, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ctx.Err() != nil || r.host.ctx.Err() != nil {
+		return nil, status.Error(codes.Canceled, "worker is stopping")
+	}
+	if !r.started || r.active != 0 || r.outcome != nil {
+		return nil, status.Error(codes.FailedPrecondition, "worker must finish its callbacks before completing once")
+	}
+	if err := r.flushLocked(); err != nil {
+		if errors.Is(err, codestore.ErrOutputBackpressure) {
+			return nil, status.Error(codes.ResourceExhausted, "worker output is still blocked")
+		}
+		return nil, r.callbackError()
+	}
+	if request.GetSucceeded() != nil {
+		r.outcome = &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}
+	} else {
+		r.outcome = failed(request.GetError())
+	}
+	close(r.completed)
+	return &codemodepb.Committed{}, nil
+}
+
+func (r *workerRPC) control(ctx context.Context, event *codemodepb.CellEvent) (int64, error) {
+	if uint64(proto.Size(event)) > r.host.limits.GetMaxEventBytes() {
+		return 0, status.Error(codes.ResourceExhausted, "control event exceeds the event byte limit")
+	}
+	for {
+		r.mu.Lock()
+		seq, err := r.batch.BeforeControl(event)
+		r.settleCreditLocked(err)
+		retry := r.retry
+		r.mu.Unlock()
+		switch {
+		case err == nil:
+			return seq, nil
+		case errors.Is(err, codestore.ErrOutputBackpressure):
+			if err := r.waitRetry(ctx, retry); err != nil {
+				return 0, err
+			}
+		default:
+			return 0, r.callbackError()
+		}
+	}
+}
+
+func (r *workerRPC) waitRetry(ctx context.Context, retry <-chan struct{}) error {
+	select {
+	case <-retry:
+		return nil
+	case <-ctx.Done():
+		return status.FromContextError(ctx.Err()).Err()
+	case <-r.host.Done():
+		return status.Error(codes.Canceled, "worker is stopping")
+	case <-r.ctx.Done():
+		return status.Error(codes.Unavailable, "worker callbacks stopped")
+	}
+}
+
+func (r *workerRPC) flushLoop() {
+	ticker := time.NewTicker(r.host.FlushInterval())
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			r.mu.Lock()
+			err := r.flushLocked()
+			close(r.retry)
+			r.retry = make(chan struct{})
+			r.mu.Unlock()
+			if err != nil && !errors.Is(err, codestore.ErrOutputBackpressure) {
+				r.cancel()
+				return
+			}
+		case <-r.ctx.Done():
+			return
+		case <-r.host.Done():
+			return
+		}
+	}
+}
+
+func (r *workerRPC) flushLocked() error {
+	err := r.batch.Flush()
+	r.settleCreditLocked(err)
+	return err
+}
+
+func (r *workerRPC) settleCreditLocked(err error) {
+	if errors.Is(err, codestore.ErrOutputBackpressure) {
+		return
+	}
+	r.credit.err = err
+	close(r.credit.done)
+	r.credit = &outputCredit{done: make(chan struct{})}
+}
+
+func (r *workerRPC) callbackError() error {
+	if r.host.ctx.Err() != nil {
+		return status.Error(codes.Canceled, "worker is stopping")
+	}
+	// Do not let the worker retry an operation that may have committed.
+	r.cancel()
+	return status.Error(codes.Unavailable, "worker callback failed")
+}

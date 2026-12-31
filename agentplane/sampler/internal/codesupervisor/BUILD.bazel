@@ -6,17 +6,25 @@ go_library(
         "host.go",
         "output_batch.go",
         "supervisor.go",
+        "worker_grpc.go",
+        "worker_socket_linux.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/codesupervisor",
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
         "//agentplane/code_mode:code_mode_go_proto",
+        "//agentplane/grpc/requestvalidation",
         "//agentplane/postgres/lease",
         "//agentplane/postgres/wakeups",
         "//agentplane/sampler/internal/codestore",
         "@build_buf_go_protovalidate//:protovalidate",
         "@com_github_google_uuid//:uuid",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
+        "@org_golang_x_sys//unix",
     ],
 )
 
@@ -25,6 +33,7 @@ go_test(
     srcs = [
         "output_batch_test.go",
         "supervisor_test.go",
+        "worker_grpc_linux_test.go",
     ],
     embed = [":codesupervisor"],
     deps = [
@@ -33,6 +42,11 @@ go_test(
         "//agentplane/sampler/internal/codestore",
         "@build_buf_go_protovalidate//:protovalidate",
         "@com_github_google_uuid//:uuid",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//credentials/insecure",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
         "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )

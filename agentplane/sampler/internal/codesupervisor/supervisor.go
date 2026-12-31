@@ -257,7 +257,8 @@ func (s *Supervisor) rejectStart(cell *codestore.Cell) bool {
 		limits.GetHeapBytes() > s.limits.GetCellMaxHeapBytes() ||
 		limits.GetExternalBytes() > s.limits.GetCellMaxExternalBytes() ||
 		limits.GetUnreadOutputBytes() > s.limits.GetCellMaxUnreadOutputBytes() ||
-		limits.GetRunTime().AsDuration() > s.limits.GetCellMaxRunTime().AsDuration()
+		limits.GetRunTime().AsDuration() > s.limits.GetCellMaxRunTime().AsDuration() ||
+		!workerStartFits(cell, s.limits.GetMaxWorkerMessageBytes())
 }
 
 func (s *Supervisor) dbContext(ctx context.Context) (context.Context, context.CancelFunc) {

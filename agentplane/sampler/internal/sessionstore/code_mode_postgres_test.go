@@ -19,7 +19,7 @@ func codeModeFixtureStart() *codemodepb.CellStart {
 		Source: `text("fixture")`,
 		Limits: &codemodepb.CellLimits{
 			HeapBytes: 1024, ExternalBytes: 1024, UnreadOutputBytes: 1024, RunTime: durationpb.New(time.Minute),
-			StoreValueBytes: 16, StoreSessionKeys: 4, StoreSessionBytes: 64,
+			StoreValueBytes: 16, StoreSessionKeys: 4, StoreSessionBytes: 64, CallResultBytes: 512,
 		},
 	}
 }
