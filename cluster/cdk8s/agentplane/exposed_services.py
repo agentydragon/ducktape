@@ -150,7 +150,7 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             ExposedServiceKey.EGRESS_RULES,
             "Egress rules",
             "Read the hosts, methods and paths your egress policies let you reach, and your credential placeholders. "
-            "The Action Service has no egress rules: call this RPC as yourself.",
+            "The Action Service profile returns no rules. Call this RPC as yourself to see yours.",
             egress_rules_pb2.DESCRIPTOR.services_by_name["EgressRulesService"].full_name,
             egress_admin,
             EnvironmentReach.PLATFORM_ROUTE,

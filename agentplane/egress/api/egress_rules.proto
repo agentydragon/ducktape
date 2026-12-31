@@ -11,7 +11,7 @@ service EgressRulesService {
   rpc GetRules(GetRulesRequest) returns (GetRulesResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Read your own egress rules: the hosts, methods and paths your egress policies let you reach, your Identity's name and UID, and for each credential the placeholder to send and where the proxy substitutes it. Holds no credential value."
+      description: "Read your own egress rules: the hosts, methods and paths your egress policies let you reach, your Identity's name and UID, and for each credential the placeholder to send and where the proxy substitutes it. Holds no credential value. The Action Service profile returns no Identity or policies because the Action Service has no egress rules."
     };
   }
 }
@@ -23,7 +23,7 @@ message GetRulesResponse {
   reserved 1;
   reserved "subject";
   // Whom this view is of: the Identity incarnation the caller's credential resolves to now, the values
-  // `session-dispatcher create --identity --identity-uid` takes.
+  // `session-dispatcher create --identity --identity-uid` takes. Absent for the Action Service's own principal.
   agentplane.proto.Identity identity = 3;
   // Granted egress policies; empty means no egress.
   repeated Policy policies = 2;

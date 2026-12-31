@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
@@ -28,7 +29,7 @@ type Service struct {
 func NewService(index *policy.Index) *Service { return &Service{index: index} }
 
 // GetRules must be admitted by auth.AnySubject: the Identity caller, direct or delegated, is read from its admission.
-// Bindings name only Identities, so any other caller is refused.
+// The Action Service's own principal has no Identity bindings and sees no rules.
 func (s *Service) GetRules(ctx context.Context, _ *egressrulespb.GetRulesRequest) (*egressrulespb.GetRulesResponse, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
@@ -40,6 +41,11 @@ func (s *Service) GetRules(ctx context.Context, _ *egressrulespb.GetRulesRequest
 		identity = admitted.Caller.Identity
 	case auth.DelegatedServiceIdentityAdmission:
 		identity = admitted.EffectiveCaller
+	case auth.ServiceAdmission:
+		if admitted.Caller.SPIFFEID == peertls.ActionsURI {
+			return &egressrulespb.GetRulesResponse{}, nil
+		}
+		return nil, status.Error(codes.PermissionDenied, "only an Identity caller has egress rules")
 	default:
 		return nil, status.Error(codes.PermissionDenied, "only an Identity caller has egress rules")
 	}

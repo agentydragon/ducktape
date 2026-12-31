@@ -12,6 +12,7 @@ go_library(
         "//agentplane/egress/internal/policy",
         "//agentplane/egress/resources",
         "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
         "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/client/reader",
         "//agentplane/policy/client/resolution",

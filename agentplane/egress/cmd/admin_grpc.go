@@ -45,7 +45,11 @@ func newAdminServer(
 	identities auth.IdentityUIDReader,
 ) (*adminServer, error) {
 	methods := auth.HealthMethods()
-	methods[egressrulespb.EgressRulesService_GetRules_FullMethodName] = auth.AnySubject(authentication)
+	rulesCallers, err := auth.AnySubject(authentication).AllowServiceCallers([]string{peertls.ActionsURI})
+	if err != nil {
+		return nil, err
+	}
+	methods[egressrulespb.EgressRulesService_GetRules_FullMethodName] = rulesCallers
 	// The Action Service reads reflection as itself to offer these APIs' Actions.
 	reflection, err := auth.AnySubject(authentication).AllowServiceCallers(auth.ReflectionCallers(c.settings.GetServiceDelegation(), peertls.ActionsURI))
 	if err != nil {

@@ -42,8 +42,18 @@ async def a_command_box_presents_its_own_svid(
     the workload container, and nothing once its record is revoked."""
     async with create_kubernetes_probe(cluster, view) as (configmap, namespace, expected, account, policy_set):
         caller = (await environment_identity(cluster, view)).name
+        service_profile = "fixture-service"
         set_name, binding_name = await policy_objects.bind(
-            view, "box", [{"exactActions": {}, "actions": {_SANDBOX_GROUP: {"names": ["create"]}}}]
+            view,
+            "box",
+            [
+                {"exactActions": {}, "actions": {_SANDBOX_GROUP: {"names": ["create"]}}},
+                {
+                    "exactActions": {},
+                    "actions": {"egress_rules": {"names": ["GetRules"]}},
+                    "executionProfileId": service_profile,
+                },
+            ],
         )
 
         async def read_action_policy() -> action_service_pb2.CallerActionPolicy:
@@ -64,6 +74,19 @@ async def a_command_box_presents_its_own_svid(
         await policy_objects.wait_for_effective_policy(
             read_action_policy, identity_name=caller, binding_sets={binding_name: {set_name}}
         )
+        printed = await cluster.exec(
+            view.kubernetes_diagnostics.pod.name,
+            CLI,
+            "--json",
+            *submission(
+                "egress_rules", "GetRules", {}, profile=service_profile, title="Read the service's own rules", wait=True
+            ),
+            container=_RUNNER_CONTAINER,
+        )
+        receipt = json_format.Parse(printed, action_service_pb2.ActionRequest())
+        assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, printed
+        assert json_format.MessageToDict(receipt.execution.result) == {}, printed
+
         box = "svid-" + secrets.token_hex(4)
         pod = f"{caller}-{box}"
 
