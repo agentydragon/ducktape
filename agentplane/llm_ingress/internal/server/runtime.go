@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/api/modelconfigpb"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
@@ -67,7 +68,7 @@ func newModelConfigServerWithHealth(
 ) (*grpc.Server, *health.Server) {
 	methods := auth.HealthMethods()
 	methods[modelconfigpb.ModelConfigService_GetModelConfig_FullMethodName] = rule
-	server := grpc.NewServer(append(methods.ServerOptions(10*time.Second), grpctracing.ServerOption())...)
+	server := grpc.NewServer(append(append(methods.ServerOptions(10*time.Second), grpctracing.ServerOption()), requestvalidation.ServerOptions()...)...)
 	modelconfigpb.RegisterModelConfigServiceServer(server, service)
 	healthStatus := health.NewServer()
 	healthpb.RegisterHealthServer(server, healthStatus)

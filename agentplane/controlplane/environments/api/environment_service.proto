@@ -698,7 +698,7 @@ message ResumeEnvironmentRequest {
   // Binds the Environment UID and wake generation observed by Discovery. A trusted direct Pod-bound
   // operator broker may omit it to express a new operator intent; delegated actor authority never
   // enables that path.
-  string resume_token = 2 [(buf.validate.field).string = { min_len: 1 max_len: 2048 }, (agentplane.proto.agent_field_description) = "Copy the opaque token from a fresh environments__GetEnvironment for this UID."];
+  string resume_token = 2 [(buf.validate.field).string = { min_len: 1 max_len: 2048 }, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE, (agentplane.proto.agent_field_description) = "Copy the opaque token from a fresh environments__GetEnvironment for this UID."];
   string environment_uid = 4 [(buf.validate.field).string.min_len = 1];
 }
 

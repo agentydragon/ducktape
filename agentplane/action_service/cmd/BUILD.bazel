@@ -36,6 +36,7 @@ go_library(
         "//agentplane/github_observer/api:reads_go_proto",
         "//agentplane/grpc/discovery",
         "//agentplane/grpc/graceful",
+        "//agentplane/grpc/requestvalidation",
         "//agentplane/grpc/svidclient",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth:delegation_go_proto",

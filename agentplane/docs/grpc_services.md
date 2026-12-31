@@ -31,6 +31,10 @@ follows it; code that differs converges on it.
   `add_<Service>Servicer_to_server`. Go embeds `Unimplemented<Service>Server` and uses
   `Register<Service>Server`. Use a generic handler for an opaque pass-through such as the
   [Environments Runtime proxy](../controlplane/environments/runtimeproxy/proxy.go).
+- Every Go server of an Agentplane API installs [`requestvalidation.ServerOptions`](../grpc/requestvalidation/requestvalidation.go)
+  last, after its admission and `actionstatus.Mark` interceptors. A request, or a streamed message, that breaks its
+  protovalidate rules gets `INVALID_ARGUMENT` before a handler sees it, so handlers don't check those rules again.
+  The egress sidecar's raw-frame relay is the exception: the service behind it checks.
 - Inject concrete clients or components. Group several Python collaborators in a frozen
   `Resources` dataclass.
 - A test fake implements one generated service and overrides only the exercised RPCs. The

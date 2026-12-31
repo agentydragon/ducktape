@@ -21,6 +21,7 @@ go_library(
     ],
     deps = [
         "//agentplane/grpc/graceful",
+        "//agentplane/grpc/requestvalidation",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",
         "//agentplane/llm_ingress:config_go_proto",

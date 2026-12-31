@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/journal/maintenance"
 	"github.com/agentydragon/ducktape/agentplane/journal/stats"
 	statspb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
@@ -201,7 +202,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	if err != nil {
 		return atStartupStage("grpc_tls_credentials", err)
 	}
-	tlsOptions := append(append([]grpc.ServerOption(nil), serverOptions...), grpc.Creds(credentials))
+	tlsOptions := append(append(append([]grpc.ServerOption(nil), serverOptions...), grpc.Creds(credentials)), requestvalidation.ServerOptions()...)
 	tlsServer := grpc.NewServer(tlsOptions...)
 	register(tlsServer)
 	healthpb.RegisterHealthServer(tlsServer, healthServer)

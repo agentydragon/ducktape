@@ -252,7 +252,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     assert not status.processes
     dormant = await inspect(destination, session)
     assert dormant.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
-    entries = await complete_turn(session_dispatcher, runner, environment.destination, model, session, "grpc-notice")
+    entries = await complete_turn(session_dispatcher, runner, environment.destination, model, session, str(uuid4()))
     (started,) = events.of_kind(entries, "harness_started")
     assert not started.event.harness_started.resumed
     active = await destination.status()
@@ -273,7 +273,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     assert stopped_snapshot.spec == attached.spec
     assert stopped_snapshot.last_cursor >= stopped_entries[-1].cursor
     resumed_entries = await complete_turn(
-        session_dispatcher, runner, environment.destination, model, session, "grpc-resumed"
+        session_dispatcher, runner, environment.destination, model, session, str(uuid4())
     )
     destination = remote.runner(environment.destination)
     resumed_starts = events.of_kind(resumed_entries, "harness_started")
@@ -316,11 +316,12 @@ async def test_failed_setup_reports_command_failure(
             opened = await inspect(destination, created.session_id)
             assert opened.environment_hosted.setup != session_pb2.SETUP_STATE_RUNNING
     assert opened.environment_hosted.setup == session_pb2.SETUP_STATE_FAILED
+    command = str(uuid4())
     receipt = await submit_input(
         session_dispatcher,
         environment.destination,
         created.session_id,
-        command_pb2.Command(command_id="after-failed-setup", submit_input=command_pb2.SubmitInput(text="not run")),
+        command_pb2.Command(command_id=command, submit_input=command_pb2.SubmitInput(text="not run")),
     )
     assert receipt.event.HasField("command_admitted")
     failures = await wait_for_entries(
@@ -330,7 +331,7 @@ async def test_failed_setup_reports_command_failure(
         lambda entries: any(events.kind(entry) == "command_failed" for entry in entries),
     )
     (failure,) = [entry for entry in failures if events.kind(entry) == "command_failed"]
-    assert failure.event.command_failed.command_id == "after-failed-setup"
+    assert failure.event.command_failed.command_id == command
     assert "setup" in failure.event.command_failed.reason
 
 

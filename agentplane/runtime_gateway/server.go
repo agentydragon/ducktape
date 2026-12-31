@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -80,7 +81,7 @@ func New(config *environmentsconfig.RuntimeGatewaySettings) (*Server, error) {
 	}
 	options := append(methods.ServerOptions(0), grpc.Creds(listenerCredentials), grpctracing.ServerOption(),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 30 * time.Second}))
-	rpc := grpc.NewServer(options...)
+	rpc := grpc.NewServer(append(options, requestvalidation.ServerOptions()...)...)
 	proxy.RegisterGateway(rpc)
 	healthServer := health.NewServer()
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)

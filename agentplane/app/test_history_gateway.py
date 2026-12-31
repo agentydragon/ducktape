@@ -66,7 +66,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     (dormant,) = [row for row in await runner_client.list_sessions() if row.session_id == str(session_id)]
     assert dormant.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
     assert not dormant.active_turn_id
-    first = command_pb2.Command(command_id="remote-first", submit_input=command_pb2.SubmitInput(text="first"))
+    first = command_pb2.Command(command_id=str(uuid4()), submit_input=command_pb2.SubmitInput(text="first"))
     receipt = await admitted(
         session_dispatcher,
         await session_dispatcher.submit_input(str(session_id), first.command_id, first.submit_input.text),
@@ -96,7 +96,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     (stopped_session,) = [row for row in await runner_client.list_sessions() if row.session_id == str(session_id)]
     assert stopped_session.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
     assert not stopped_session.active_turn_id
-    second = command_pb2.Command(command_id="remote-second", submit_input=command_pb2.SubmitInput(text="second"))
+    second = command_pb2.Command(command_id=str(uuid4()), submit_input=command_pb2.SubmitInput(text="second"))
     next_receipt = await admitted(
         session_dispatcher,
         await session_dispatcher.submit_input(str(session_id), second.command_id, second.submit_input.text),
@@ -161,7 +161,7 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     model: ScriptedModel,
 ) -> None:
     session_id = await create_and_wait(session_dispatcher, spec, environment.execution_identity)
-    await admitted(session_dispatcher, await session_dispatcher.submit_input(session_id, "first", "hi"))
+    await admitted(session_dispatcher, await session_dispatcher.submit_input(session_id, str(uuid4()), "hi"))
     await model.reply(await model.request(), Text("hello"))
     client = environment_control.runner(environment.destination)
     async for attempt in assertion_attempts(timeout=10, interval=0.05):
@@ -187,10 +187,9 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     assert dormant.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
     assert not dormant.active_turn_id
 
-    receipt = await admitted(
-        session_dispatcher, await session_dispatcher.submit_input(session_id, "wake-on-input", "again")
-    )
-    assert receipt.admission.event.command_admitted.command.command_id == "wake-on-input"
+    wake = str(uuid4())
+    receipt = await admitted(session_dispatcher, await session_dispatcher.submit_input(session_id, wake, "again"))
+    assert receipt.admission.event.command_admitted.command.command_id == wake
     await model.reply(await model.request(), Text("resumed"))
     async for attempt in assertion_attempts(timeout=10, interval=0.05):
         with attempt:

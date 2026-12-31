@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from uuid import uuid4
 
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.cluster import Cluster
@@ -70,7 +71,7 @@ async def vm_environment_turn(
         turn, _ = await drive_scripted_turn(
             session,
             model=model,
-            command_id=f"vm-{view.uid}",
+            command_id=str(uuid4()),
             prompt=PING,
             shell_command=VM_SUPERVISION_PROBE,
             shell_call_id="vm-supervision",

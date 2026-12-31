@@ -31,6 +31,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
@@ -152,7 +153,7 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
-	server := grpc.NewServer(append(slices.Clone(serverOptions), grpc.Creds(credentials), grpctracing.ServerOption(), grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
+	server := grpc.NewServer(append(append(slices.Clone(serverOptions), grpc.Creds(credentials), grpctracing.ServerOption(), grpc.ChainUnaryInterceptor(actionstatus.Mark)), requestvalidation.ServerOptions()...)...)
 	policypb.RegisterPolicyServiceServer(server, api)
 	if err := discovery.Register(server, &policypb.PolicyService_ServiceDesc); err != nil {
 		return err

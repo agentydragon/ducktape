@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/settings"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
 	"google.golang.org/grpc"
@@ -110,7 +111,7 @@ func runServer(args []string) int {
 		return 1
 	}
 	defer listener.Close()
-	rpc := grpc.NewServer()
+	rpc := grpc.NewServer(requestvalidation.ServerOptions()...)
 	pb.RegisterExecutorServer(rpc, typedbackend.New(core, &pb.ExecutionShell{Name: *shellName, Path: *shellPath}))
 	healthService := health.NewServer()
 	healthService.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)

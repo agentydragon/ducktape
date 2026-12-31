@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 
 	journalpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/journalauthorizationpb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
@@ -259,7 +260,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		return err
 	}
 	options = append(options, grpc.Creds(security))
-	server := grpc.NewServer(append(options, grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
+	server := grpc.NewServer(append(append(options, grpc.ChainUnaryInterceptor(actionstatus.Mark)), requestvalidation.ServerOptions()...)...)
 	statspb.RegisterJournalStatsServiceServer(server, stats.History(readDB))
 	schemaVersions, err := migrations.Schema(c.backgroundMigrations()).Provider(readDB)
 	if err != nil {

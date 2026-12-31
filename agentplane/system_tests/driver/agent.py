@@ -120,7 +120,7 @@ class Agent:
         """Send `prompt` and collect the turn it starts. Nothing else drives this session, so reading
         the cursor before submitting cannot miss an event."""
         after = self._cursor
-        command_id = f"input-{uuid4().hex[:8]}"
+        command_id = str(uuid4())
         await self.submit_input(command_id, prompt)
         return await self._collect(after=after, awaiting_command_id=command_id)
 

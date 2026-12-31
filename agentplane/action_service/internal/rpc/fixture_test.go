@@ -27,6 +27,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	operatoroidc "github.com/agentydragon/ducktape/agentplane/identity/operator" // The API package has an operator projection helper.
 	"github.com/agentydragon/ducktape/agentplane/identity/operator/testissuer"
@@ -283,7 +284,10 @@ func serveWithPolicyOptions(t *testing.T, groups *catalog.Catalog, namespace pol
 		configure(&options, namespace)
 	}
 	s.gate = grpcgate.New(options)
-	grpcServer := grpc.NewServer(grpc.Creds(serverCredentials), grpc.ChainUnaryInterceptor(s.gate.UnaryInterceptor), grpc.ChainStreamInterceptor(s.gate.StreamInterceptor))
+	serverOptions := append([]grpc.ServerOption{
+		grpc.Creds(serverCredentials), grpc.ChainUnaryInterceptor(s.gate.UnaryInterceptor), grpc.ChainStreamInterceptor(s.gate.StreamInterceptor),
+	}, requestvalidation.ServerOptions()...)
+	grpcServer := grpc.NewServer(serverOptions...)
 	action_servicepb.RegisterActionServiceServer(grpcServer, NewService(s.store, updates, groups, s.gate, index, s.submissions(t)))
 	if err := discovery.Register(grpcServer, &action_servicepb.ActionService_ServiceDesc); err != nil {
 		t.Fatal(err)

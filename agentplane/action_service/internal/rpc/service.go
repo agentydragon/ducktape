@@ -11,10 +11,8 @@ package rpc
 
 import (
 	"context"
-	"errors"
 	"time"
 
-	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
@@ -89,12 +87,6 @@ func instant(field string, value *timestamppb.Timestamp) (*time.Time, error) {
 }
 
 func (s *Service) QueryActionRequests(ctx context.Context, request *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
-	var violations *protovalidate.ValidationError
-	if err := protovalidate.Validate(request); errors.As(err, &violations) {
-		return nil, invalidRequest("%v", violations)
-	} else if err != nil {
-		return nil, err
-	}
 	mask, err := fieldMask(request.GetFieldMask(), &action_servicepb.ActionRequest{}, "id")
 	if err != nil {
 		return nil, err

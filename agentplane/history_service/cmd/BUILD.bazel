@@ -14,6 +14,7 @@ go_library(
         "//agentplane/grpc/actionstatus",
         "//agentplane/grpc/discovery",
         "//agentplane/grpc/graceful",
+        "//agentplane/grpc/requestvalidation",
         "//agentplane/grpc/svidclient",
         "//agentplane/history_service:config_go_proto",
         "//agentplane/history_service/api:history_service_go_proto",
