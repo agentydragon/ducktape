@@ -4606,56 +4606,80 @@ data:
             "server_uri": "spiffe://agentplane/session-dispatcher",
             "service": "agentplane.environments.v1.EnvironmentService",
             "group": "environments",
-            "title": "Environments"
+            "title": "Environments",
+            "refresh_interval": "30s",
+            "refresh_timeout": "5s",
+            "request_timeout": "30s"
           },
           {
             "target": "controlplane.agentplane-staging.svc.cluster.local:8080",
             "server_uri": "spiffe://agentplane/session-dispatcher",
             "service": "agentplane.runner_gateway.dispatcher.SessionDispatcherService",
             "group": "sessions",
-            "title": "Sessions"
+            "title": "Sessions",
+            "refresh_interval": "30s",
+            "refresh_timeout": "5s",
+            "request_timeout": "30s"
           },
           {
             "target": "history-service.agentplane-staging.svc.cluster.local:8080",
             "server_uri": "spiffe://agentplane/history-ingress",
             "service": "agentplane.history_service.HistoryService",
             "group": "history",
-            "title": "History"
+            "title": "History",
+            "refresh_interval": "30s",
+            "refresh_timeout": "5s",
+            "request_timeout": "30s"
           },
           {
             "target": "threads.agentplane-staging.svc.cluster.local:8080",
             "server_uri": "spiffe://agentplane/threads",
             "service": "agentplane.thread_service.api.threads.ThreadService",
             "group": "threads",
-            "title": "Threads"
+            "title": "Threads",
+            "refresh_interval": "30s",
+            "refresh_timeout": "5s",
+            "request_timeout": "30s"
           },
           {
             "target": "actions.agentplane-staging.svc.cluster.local:8080",
             "server_uri": "spiffe://agentplane/actions",
             "service": "agentplane.action_service.ActionService",
             "group": "actions",
-            "title": "Actions"
+            "title": "Actions",
+            "refresh_interval": "30s",
+            "refresh_timeout": "5s",
+            "request_timeout": "30s"
           },
           {
             "target": "policy-controller.agentplane-staging.svc.cluster.local:8083",
             "server_uri": "spiffe://agentplane/policy-controller",
             "service": "agentplane.policy.v1.PolicyService",
             "group": "policy",
-            "title": "Policy"
+            "title": "Policy",
+            "refresh_interval": "30s",
+            "refresh_timeout": "5s",
+            "request_timeout": "30s"
           },
           {
             "target": "egress-admin.agentplane-staging.svc.cluster.local:8081",
             "server_uri": "spiffe://agentplane/egress-proxy",
             "service": "agentplane.egress.EgressRulesService",
             "group": "egress_rules",
-            "title": "Egress rules"
+            "title": "Egress rules",
+            "refresh_interval": "30s",
+            "refresh_timeout": "5s",
+            "request_timeout": "30s"
           },
           {
             "target": "egress-admin.agentplane-staging.svc.cluster.local:8081",
             "server_uri": "spiffe://agentplane/egress-proxy",
             "service": "agentplane.egress.EgressAdminService",
             "group": "egress_admin",
-            "title": "Egress decisions and health"
+            "title": "Egress decisions and health",
+            "refresh_interval": "30s",
+            "refresh_timeout": "5s",
+            "request_timeout": "30s"
           }
         ]
       },
@@ -7764,7 +7788,8 @@ data:
       not available yet; ask the operator for one.
     - `spec`: `workspace.volume_uid` and `harness_store_uid`, plus `kubernetes_pod.resources` with
       `requests` and `limits` such as `{"cpu": "2", "memory": "8Gi"}`. Create both Volumes with
-      `environments/CreateVolume` and layout `VOLUME_LAYOUT_DIRECTORY_TREE`. Choose the pool with
+      `environments/CreateVolume`, layout `VOLUME_LAYOUT_DIRECTORY_TREE` and `identity_uid` set to the
+      `acting_identity_uid`: a Volume attaches only to an Environment of its Identity. Choose the pool with
       `environments__ListStoragePools`.
 
     For a VM, use `"kubernetes_vm": {}` instead of `kubernetes_pod`, and create the workspace Volume with layout
@@ -12344,41 +12369,66 @@ data:
         service: agentplane.environments.v1.EnvironmentService
         group: environments
         title: Environments
+        refresh_interval: 30s
+        refresh_timeout: 5s
+        request_timeout: 30s
       - target: controlplane.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/session-dispatcher
         service: agentplane.runner_gateway.dispatcher.SessionDispatcherService
         group: sessions
         title: Sessions
+        refresh_interval: 30s
+        refresh_timeout: 5s
+        request_timeout: 30s
       - target: history-service.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/history-ingress
         service: agentplane.history_service.HistoryService
         group: history
         title: History
+        refresh_interval: 30s
+        refresh_timeout: 5s
+        request_timeout: 30s
       - target: threads.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/threads
         service: agentplane.thread_service.api.threads.ThreadService
         group: threads
         title: Threads
+        refresh_interval: 30s
+        refresh_timeout: 5s
+        request_timeout: 30s
       - target: actions.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/actions
         service: agentplane.action_service.ActionService
         group: actions
         title: Actions
+        refresh_interval: 30s
+        refresh_timeout: 5s
+        request_timeout: 30s
       - target: policy-controller.agentplane-staging.svc.cluster.local:8083
         server_uri: spiffe://agentplane/policy-controller
         service: agentplane.policy.v1.PolicyService
         group: policy
         title: Policy
+        refresh_interval: 30s
+        refresh_timeout: 5s
+        request_timeout: 30s
       - target: egress-admin.agentplane-staging.svc.cluster.local:8081
         server_uri: spiffe://agentplane/egress-proxy
         service: agentplane.egress.EgressRulesService
         group: egress_rules
         title: Egress rules
+        refresh_interval: 30s
+        refresh_timeout: 5s
+        request_timeout: 30s
       - target: egress-admin.agentplane-staging.svc.cluster.local:8081
         server_uri: spiffe://agentplane/egress-proxy
         service: agentplane.egress.EgressAdminService
         group: egress_admin
         title: Egress decisions and health
+        refresh_interval: 30s
+        refresh_timeout: 5s
+        request_timeout: 30s
+    tool_list_timeout: 3s
 immutable: false
 ---
 apiVersion: gateway.networking.k8s.io/v1
