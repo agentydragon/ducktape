@@ -12826,6 +12826,7 @@ data:
       poll: 30s
       max_retained_wal_bytes: "1073741824"
       status_interval: 5s
+    redelivery_window: 259200s
 immutable: false
 ---
 apiVersion: cilium.io/v2
