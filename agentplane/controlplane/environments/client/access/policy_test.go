@@ -248,6 +248,47 @@ func TestOperationsGrantOnlyTheirNamedCapability(t *testing.T) {
 	}
 }
 
+func TestCreateAndDeleteGrantsFollowSelfWithoutGrantingPlacement(t *testing.T) {
+	self := &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}
+	index := indexFor(t, self)
+	index.PutPolicySet(&policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-set", Uid: testSetUID},
+		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{
+			resourcepb.EnvironmentAccess_OPERATION_CREATE, resourcepb.EnvironmentAccess_OPERATION_DELETE,
+		}, self)}},
+	})
+	if !CanCreate(index, caller(), testUID) || CanCreate(index, caller(), otherUID) {
+		t.Fatal("create must cover only the caller's Identity")
+	}
+	target := environment("test-target", testTarget, testCaller)
+	if Evaluate(index, caller(), resourcepb.EnvironmentAccess_OPERATION_DELETE, target) != GrantedViaBoundIdentity {
+		t.Fatal("delete did not match the caller's Environment")
+	}
+	if Evaluate(index, caller(), resourcepb.EnvironmentAccess_OPERATION_DELETE, environment("test-other", testTarget, "test-peer")) != Denied {
+		t.Fatal("delete matched a peer's Environment")
+	}
+	for _, op := range []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_READ, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION} {
+		if Evaluate(index, caller(), op, target) != Denied {
+			t.Fatalf("create/delete rule also granted %s", op)
+		}
+	}
+}
+
+func TestCreateRuleRejectsSelectorsOtherThanSelf(t *testing.T) {
+	for name, target := range map[string]*resourcepb.EnvironmentSelector{
+		"pinned Identity":    {BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: otherUID}},
+		"named Identity":     {BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-peer"}},
+		"pinned Environment": {BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}, Environment: &resourcepb.EnvironmentTarget{Uid: testTarget}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			grant := ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_CREATE}, target)
+			if _, err := ParseRule(grant); err == nil {
+				t.Fatal("create accepted a selector other than self")
+			}
+		})
+	}
+}
+
 func TestBindSessionNamedEnvironmentAlsoPinsBoundIdentity(t *testing.T) {
 	for _, uid := range []string{"", testTarget} {
 		named := &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Name: "test-target", Uid: uid}}

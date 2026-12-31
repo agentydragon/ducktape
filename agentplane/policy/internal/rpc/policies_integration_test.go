@@ -140,6 +140,29 @@ func TestEnvironmentPolicyAcceptsEveryOperation(t *testing.T) {
 	wantCode(t, "repeated operation", err, codes.InvalidArgument)
 }
 
+func TestEnvironmentPolicyWaitsForCreateAndDeleteReaders(t *testing.T) {
+	f := openPolicyFixture(t)
+	for name, operation := range map[string]resourcepb.EnvironmentAccess_Operation{
+		"create": resourcepb.EnvironmentAccess_OPERATION_CREATE,
+		"delete": resourcepb.EnvironmentAccess_OPERATION_DELETE,
+	} {
+		t.Run(name, func(t *testing.T) {
+			request := &policypb.CreatePolicySetRequest{
+				Name:           "test-environment-" + name,
+				IdempotencyKey: name,
+				Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{
+					Environment: &resourcepb.EnvironmentAccess{
+						Operations:   []resourcepb.EnvironmentAccess_Operation{operation},
+						Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}},
+					},
+				}}}},
+			}
+			_, err := f.provider.CreatePolicySet(t.Context(), request)
+			wantCode(t, name, err, codes.InvalidArgument)
+		})
+	}
+}
+
 func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)

@@ -92,11 +92,12 @@ type SessionAccess struct {
 }
 
 // +kubebuilder:validation:XValidation:rule="!self.operations.exists(o, o == 'OPERATION_BIND_SESSION') || self.environments.all(e, !has(e.environment) || has(e.boundIdentity))",message="Binding a named Environment requires its bound Identity."
+// +kubebuilder:validation:XValidation:rule="!self.operations.exists(o, o == 'OPERATION_CREATE') || self.environments.all(e, !has(e.environment) && has(e.boundIdentity) && has(e.boundIdentity.self) && e.boundIdentity.self)",message="Creating an Environment requires only boundIdentity.self."
 type EnvironmentAccess struct {
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:MaxItems=5
-	// +kubebuilder:validation:items:Enum=OPERATION_READ;OPERATION_RESUME;OPERATION_BIND_SESSION;OPERATION_SUSPEND;OPERATION_CONFIGURE
+	// +kubebuilder:validation:MaxItems=7
+	// +kubebuilder:validation:items:Enum=OPERATION_READ;OPERATION_RESUME;OPERATION_BIND_SESSION;OPERATION_SUSPEND;OPERATION_CONFIGURE;OPERATION_CREATE;OPERATION_DELETE
 	Operations []string `json:"operations"`
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=256

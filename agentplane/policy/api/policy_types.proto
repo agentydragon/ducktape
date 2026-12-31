@@ -289,7 +289,9 @@ message EnvironmentAccess {
     OPERATION_SUSPEND = 4;
     // Change the Environment's wake-on-send and idle suspend settings.
     OPERATION_CONFIGURE = 5;
+    OPERATION_CREATE = 6;
+    OPERATION_DELETE = 7;
   }
   repeated Operation operations = 1;
-  repeated EnvironmentSelector environments = 2 [(agentplane.proto.agent_field_description) = "Every operation applies to every listed selector. Constraints within a selector are conjunctive. OPERATION_BIND_SESSION requires a bound_identity."];
+  repeated EnvironmentSelector environments = 2 [(agentplane.proto.agent_field_description) = "Every operation applies to every listed selector. Constraints within a selector are conjunctive. OPERATION_BIND_SESSION requires a bound_identity. OPERATION_CREATE requires bound_identity.self and no environment selector."];
 }
