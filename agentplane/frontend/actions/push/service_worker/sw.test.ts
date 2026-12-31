@@ -391,6 +391,42 @@ describe("service worker notifications", () => {
         "title": "Check disk space · Run command on deploy@build-01",
       }
     `);
+    expect(notice.actions).toHaveLength(2);
+  });
+
+  it.each([
+    actionRequest({
+      action: { group: "ssh", name: "exec" },
+      title: "Check disk space over SSH",
+      arguments: { user: "deploy", host: "build-01", command: "df -h", unrecognized: true },
+    }),
+    actionRequest({
+      action: { group: "cluster-tools", name: "run" },
+      presentationContract: "shell.pods_exec",
+      title: "Check disk space in a Pod",
+      arguments: { name: "review-pod", namespace: "apps", command: ["df", "-h"], unrecognized: true },
+    }),
+    actionRequest({
+      action: { group: "sandbox", name: "exec" },
+      title: "Check disk space in a sandbox",
+      arguments: {
+        name: "review-sandbox",
+        script: "df -h",
+        timeout_seconds: 30,
+        max_output_bytes: 512,
+        unrecognized: true,
+      },
+    }),
+  ])("opens full review when a command preview cannot show every argument: $title", async (pending) => {
+    const worker = loadWorker({ pending: [pending] });
+
+    const notice = await show(worker);
+    expect(notice.body).toBe("Open Agentplane to review the full request");
+    expect(notice.actions).toBeUndefined();
+
+    await click(worker, oldDecision(pending), "approve");
+    expect(worker.requests.some((request) => request.url === DECIDE_ACTION_REQUEST)).toBe(false);
+    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
 
   it("opens the Actions list without deciding when the notification body is clicked", async () => {

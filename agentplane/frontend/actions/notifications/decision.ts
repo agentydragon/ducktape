@@ -2,6 +2,7 @@ import type { ActionRequest } from "../../../action_service/api/action_service_p
 import {
   actionArguments,
   actionIdentity,
+  actionPresentation,
   executionPrincipal,
   presentationGroup,
   supportsSessionReadProfile,
@@ -10,6 +11,7 @@ import { environmentEntry, environmentReadDecision } from "./environments";
 import { historyWaitActionGroup } from "../reads/history_wait";
 import { historyEntry, historyReadDecision } from "./history";
 import { historyWaitReadDecision } from "./history_wait";
+import { ACTION_NOTIFICATION_FORMATTERS } from "./index";
 import { sessionEntry, sessionReadDecision } from "./sessions";
 import type { ActionReadDecision } from "./types";
 
@@ -26,6 +28,8 @@ export function notificationDecision(request: ActionRequest): { body?: string } 
   if (request.runAsIdentityUid) return undefined;
 
   const action = actionIdentity(request);
+  const formatter = actionPresentation(ACTION_NOTIFICATION_FORMATTERS, action);
+  if (formatter?.hasCompletePreview?.(request) === false) return undefined;
   if (action.presentationContract) return request.executionProfile ? undefined : {};
 
   const group = presentationGroup(action);

@@ -50,6 +50,16 @@ function fixedNotifications(
   return new Map(Object.entries(titles).map(([name, title]) => [name, fixedActionNotification(title)]));
 }
 
+function commandFormatter(
+  format: (request: ActionRequest) => ActionNotificationParts | null
+): ActionNotificationFormatter {
+  return Object.assign(format, { hasCompletePreview: (request: ActionRequest) => format(request) !== null });
+}
+
+const podsExec = commandFormatter(podsExecNotification);
+const sshExec = commandFormatter(sshExecNotification);
+const sandboxExec = commandFormatter(sandboxExecNotification);
+
 // This registry intentionally stays parallel to the React presentation registry. The service
 // worker imports this module, so notification formatters must remain React-free.
 export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
@@ -64,7 +74,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
       ["resources_delete", resourcesDeleteNotification],
       ["pods_delete", podsDeleteNotification],
       ["pods_list_in_namespace", podsInNamespaceNotification],
-      ["pods_exec", podsExecNotification],
+      ["pods_exec", podsExec],
       ["pods_get", podsGetNotification],
       ["pods_log", podsLogNotification],
       ["resources_list", resourcesListNotification],
@@ -122,7 +132,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
   [
     "sandbox",
     new Map([
-      ["exec", sandboxExecNotification],
+      ["exec", sandboxExec],
       ["create", fixedActionNotification("Create Sandbox")],
       ["dispose", fixedActionNotification("Dispose Sandbox")],
       ["get", fixedActionNotification("Inspect Sandbox")],
@@ -133,15 +143,15 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
   [
     "ssh",
     new Map([
-      ["exec", sshExecNotification],
+      ["exec", sshExec],
       ["list_targets", fixedActionNotification("List SSH targets")],
     ]),
   ],
   [
     "contract:shell",
     new Map([
-      ["ssh_exec", sshExecNotification],
-      ["pods_exec", podsExecNotification],
+      ["ssh_exec", sshExec],
+      ["pods_exec", podsExec],
     ]),
   ],
   [

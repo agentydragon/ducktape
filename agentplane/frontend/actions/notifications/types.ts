@@ -21,10 +21,14 @@ export interface RecordNames {
 }
 
 /** `previews` holds the Gmail subjects or Tana node names the operator opted into, by ID. */
-export type ActionNotificationFormatter = (
-  request: ActionRequest,
-  previews: ReadonlyMap<string, string> | undefined,
-  records: RecordNames
-) => ActionNotificationParts | null | Promise<ActionNotificationParts | null>;
+export type ActionNotificationFormatter = {
+  (
+    request: ActionRequest,
+    previews: ReadonlyMap<string, string> | undefined,
+    records: RecordNames
+  ): ActionNotificationParts | null | Promise<ActionNotificationParts | null>;
+  /** Some Actions permit notification decisions only when their formatter can show the actual call. */
+  hasCompletePreview?: (request: ActionRequest) => boolean;
+};
 
 export type ActionReadDecision = { kind: "not-read" } | { kind: "invalid" } | { kind: "scoped"; scope: string };
