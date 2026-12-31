@@ -220,10 +220,11 @@ function readView<S extends z.ZodType>(
   schema: S,
   view: (args: z.infer<S>, names: ReadonlyMap<string, string> | undefined) => ReactNode,
   result: ResultPreview,
-  summary: (args: z.infer<S>, names: ReadonlyMap<string, string> | undefined) => ReactNode
+  summary?: (args: z.infer<S>, names: ReadonlyMap<string, string> | undefined) => ReactNode
 ): ActionPresentation {
   return {
     ...requestView(name, schema, view, result, summary),
+    ...(!summary && { compactCardExpands: expandsForRejectedArguments(schema) }),
     offersCardDecisionButtons: (args) => schema.safeParse(args).success,
   };
 }
@@ -664,30 +665,19 @@ const tanaRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   ["move_node", moveNodePresentation],
   [
     "read_node",
-    {
-      ...readView(
-        "read_node",
-        readArguments,
-        (args, names) => (
-          <Line>
-            {readNodeLink(args.nodeId, names)} ·{" "}
-            {args.maxDepth === 0
-              ? "Only this node"
-              : `Up to ${args.maxDepth} ${args.maxDepth === 1 ? "level" : "levels"} of descendants`}
-          </Line>
-        ),
-        readReceipt,
-        (args, names) => (
-          <Line>
-            {readNodeLink(args.nodeId, names)} · {args.maxDepth === 0 ? "Only this node" : "Include descendants"}
-          </Line>
-        )
+    readView(
+      "read_node",
+      readArguments,
+      (args, names) => (
+        <Line>
+          {readNodeLink(args.nodeId, names)} ·{" "}
+          {args.maxDepth === 0
+            ? "Only this node"
+            : `Up to ${args.maxDepth} ${args.maxDepth === 1 ? "level" : "levels"} of descendants`}
+        </Line>
       ),
-      compactCardExpands: (args) => {
-        const parsed = readArguments.safeParse(args);
-        return !parsed.success || parsed.data.maxDepth > 0;
-      },
-    },
+      readReceipt
+    ),
   ],
   [
     "get_children",
@@ -742,25 +732,18 @@ const tanaRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   ],
   [
     "get_tag_schema",
-    {
-      ...readView(
-        "get_tag_schema",
-        tagSchemaArguments,
-        (args, names) => (
-          <Stack gap={4}>
-            <Line>{readNodeLink(args.tagId, names)}</Line>
-            {args.includeInheritedFields && <Line>Include inherited fields</Line>}
-            {args.includeEditInstructions && <Line>Include edit instructions</Line>}
-          </Stack>
-        ),
-        tagSchemaReceipt,
-        (args, names) => <Line>{readNodeLink(args.tagId, names)}</Line>
+    readView(
+      "get_tag_schema",
+      tagSchemaArguments,
+      (args, names) => (
+        <Stack gap={4}>
+          <Line>{readNodeLink(args.tagId, names)}</Line>
+          {args.includeInheritedFields && <Line>Include inherited fields</Line>}
+          {args.includeEditInstructions && <Line>Include edit instructions</Line>}
+        </Stack>
       ),
-      compactCardExpands: (args) => {
-        const parsed = tagSchemaArguments.safeParse(args);
-        return !parsed.success || Boolean(parsed.data.includeEditInstructions || parsed.data.includeInheritedFields);
-      },
-    },
+      tagSchemaReceipt
+    ),
   ],
   [
     "edit_node",
