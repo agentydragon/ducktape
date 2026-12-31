@@ -87,7 +87,7 @@ export function actionCaller(request: ActionRequest): ActionCaller {
   return { kind: "unknown" };
 }
 
-/** The principal selected by a request's execution profile, when the receipt lets us identify it. */
+/** The execution principal identified by a recorded profile or a reflected native RPC receipt. */
 export function executionPrincipal(request: ActionRequest):
   | {
       label: string;
@@ -98,7 +98,13 @@ export function executionPrincipal(request: ActionRequest):
     }
   | undefined {
   const profile = request.executionProfile;
-  if (profile === undefined) return undefined;
+  if (profile === undefined) {
+    // Only reflected native Actions record an RPC method. Their unprofiled executor delegates
+    // to the recorded caller Identity. For other executors the requester need not run the Action.
+    return request.rpcMethod && !request.runAsIdentityUid && request.callerIdentity?.uid
+      ? callingIdentityPrincipal(request.callerIdentity)
+      : undefined;
+  }
 
   switch (profile.mode) {
     case ExecutionProfileMode.CALLER_IDENTITY: {
@@ -110,13 +116,7 @@ export function executionPrincipal(request: ActionRequest):
         };
       }
       const caller = actionCaller(request);
-      if (caller.kind === "identity") {
-        return {
-          label: `Calling Identity ${caller.identity.name} · UID ${caller.identity.uid}`,
-          callingIdentity: caller.identity,
-          canApprove: true,
-        };
-      }
+      if (caller.kind === "identity") return callingIdentityPrincipal(caller.identity);
       return {
         label: "Calling Identity (not recorded on this request)",
         canApprove: false,
@@ -132,6 +132,14 @@ export function executionPrincipal(request: ActionRequest):
         unavailableReason: "The selected profile does not identify an execution principal this app can verify.",
       };
   }
+}
+
+function callingIdentityPrincipal(identity: NonNullable<ActionRequest["callerIdentity"]>) {
+  return {
+    label: `Calling Identity ${identity.name} · UID ${identity.uid}`,
+    callingIdentity: identity,
+    canApprove: true,
+  };
 }
 
 export function mcpLifecycleLabel(value: McpLifecycle): string {

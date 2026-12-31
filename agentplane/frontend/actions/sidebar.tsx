@@ -8,7 +8,7 @@ import { ResizeHandle, usePaneSize } from "../../../util/frontend/resize_handle"
 import { ACTION_RENDERERS, MissingActionRendering, useActionRendering } from "./rendering/dispatch";
 import { ActionState, type ActionRequest } from "../../action_service/api/action_service_pb";
 import { actionArguments, actionIdentity, executionPrincipal } from "./presentation";
-import { SelectedPrincipal } from "./selected_principal";
+import { SelectedPrincipal, UnrecordedExecutionPrincipal } from "./selected_principal";
 import { ActionRequestsContext, RequestDecisionButtons } from "./requests";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonText, SuspensePlaceholder } from "../ui/placeholder";
@@ -122,7 +122,12 @@ function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX
         const collapsedPreview = rendering.renderPaneCollapsed(action, args, request.id);
         const openedPreview = rendering.renderPaneOpened(action, args, request.id);
         const showRequestTitle = rendering.shouldRenderRequestTitle(action, args, request.title, actionLabel);
-        const buttons = <RequestDecisionButtons request={request} size="xs" title={request.title} />;
+        const buttons = (
+          <>
+            {!principal && <UnrecordedExecutionPrincipal />}
+            <RequestDecisionButtons request={request} size="xs" title={request.title} />
+          </>
+        );
         const decision = canDecide ? buttons : null;
         const detailsPath = `/actions/${encodeURIComponent(request.id)}`;
         const navigationState = {
@@ -153,6 +158,7 @@ function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX
             {!expanded && collapsedPreview !== null && collapsedPreview !== undefined && (
               <div className="agentplane-actions-sidebar-collapsed-preview">{collapsedPreview}</div>
             )}
+            {!request.executionProfile && principal && <SelectedPrincipal principal={principal} />}
             {request.executionProfile && !profileReviewRequired && (
               <>
                 <Text size="xs" style={{ overflowWrap: "anywhere" }}>
