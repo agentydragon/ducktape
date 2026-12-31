@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -32,7 +33,11 @@ func TestCodeModeSupervisorLoginCanRunACellButCannotModifySamplerState(t *testin
 			t.Error(err)
 		}
 	})
-	if err := grantCodeModeSupervisor(ctx, owner, schema.LockID, role); err != nil {
+	// Simulate a broader list granted by a previous release.
+	postgres.Exec(t, owner, "GRANT DELETE ON code_mode_cell_event TO "+role)
+	postgres.Exec(t, owner, "GRANT SELECT (read_event_seq) ON code_mode_cell TO "+role)
+	up := UpWithOptions(background.Options{}, role)
+	if err := up(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
 
@@ -94,6 +99,7 @@ func TestCodeModeSupervisorLoginCanRunACellButCannotModifySamplerState(t *testin
 	for _, query := range []string{
 		"SELECT id FROM sampler_conversation",
 		"UPDATE code_mode_cell SET read_event_seq = 1",
+		"SELECT read_event_seq FROM code_mode_cell",
 		"INSERT INTO code_mode_call_result(session_id,cell_id,seq,result_proto) VALUES ('fixture-session','fixture-cell',1,'')",
 		"DELETE FROM code_mode_cell_event",
 		"DELETE FROM code_mode_value",

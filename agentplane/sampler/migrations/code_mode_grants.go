@@ -4,15 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/lib/pq"
 )
-
-// CNPG creates this login before the supervisor is deployed. Install the
-// grants after every schema update: a Sampler started before CNPG created the
-// login must be able to apply them later without a new schema version.
-const codeModeSupervisorRole = "code_mode_supervisor"
 
 func grantCodeModeSupervisor(ctx context.Context, db *sql.DB, lockID int64, role string) error {
 	return postgres.Transaction(ctx, db, sql.TxOptions{}, func(tx *sql.Tx) error {
@@ -26,13 +22,16 @@ func grantCodeModeSupervisor(ctx context.Context, db *sql.DB, lockID int64, role
 			return fmt.Errorf("check for Code Mode supervisor role: %w", err)
 		}
 		if !exists {
-			// Legacy-only installations do not have this login.
+			slog.WarnContext(ctx, "configured Code Mode supervisor database role is missing", "role", role)
 			return nil
 		}
 		// The supervisor claims and finishes existing cells. The Sampler alone
 		// creates cells, records tool results, advances the read cursor and
 		// retires results. The supervisor never needs the Session transcript.
 		const grants = `
+		REVOKE ALL PRIVILEGES ON TABLE public.code_mode_catalog, public.code_mode_cell,
+			public.code_mode_cell_event, public.code_mode_call_result, public.code_mode_call_intent,
+			public.code_mode_value FROM %[1]s;
 		GRANT USAGE ON SCHEMA public TO %[1]s;
 		GRANT SELECT (digest, tools) ON public.code_mode_catalog TO %[1]s;
 		GRANT SELECT (session_id, cell_id, catalog_digest, start_proto, created_at, claimed_at,

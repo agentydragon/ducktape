@@ -372,8 +372,10 @@ Keep staging on `codex_stdio` until every item below is checked against the acti
 The activation PR should link the evidence for each check.
 
 - [ ] **Compatible images and database grants.** Pin the Sampler reader and the supervisor with its
-      bundled worker on the same Code Mode output protocol. Apply the restricted supervisor database
-      grants before deploying it, and set the tested cell, output, and drain limits.
+      bundled worker on the same Code Mode output protocol. Provision the supervisor login through
+      CNPG first. Then roll the Sampler with that role in its settings and verify the restricted
+      grants it installs at startup. Deploy the supervisor only after verifying the grants and
+      setting the tested cell, output, and drain limits.
 - [ ] **Readiness and drain.** The staging **supervisor deployment PR** wires Kubernetes'
       `readinessProbe.grpc` to the numeric port in the supervisor's `health_listen` setting, using the
       default gRPC health service. [The server stays reachable during drain](https://github.com/agentydragon/ducktape/pull/29686)
