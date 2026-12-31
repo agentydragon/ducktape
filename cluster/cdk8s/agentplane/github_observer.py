@@ -104,6 +104,9 @@ class GitHubObserver(Construct):
         # Settings the service defaults are spelled out, so the file states every value the service runs with.
         settings_model = config_pb2.Settings(
             background_migrations=database.background_migrations(),
+            # GitHub.com permits redelivery for three days after a delivery.
+            # https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/redelivering-webhooks
+            redelivery_window=Duration(seconds=3 * 24 * 3600),
             # False is the default and stays unrendered.
             source_workers=4,
             database_max_open=16,

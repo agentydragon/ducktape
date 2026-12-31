@@ -28,6 +28,14 @@ message Settings {
   };
 
   agentplane.postgres.background.Runner background_migrations = 19 [(buf.validate.field).required = true];
+  // Keep an expired receipt's identity through this interval after its most recent arrival.
+  google.protobuf.Duration redelivery_window = 20 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: { seconds: 1 }
+      lte: { seconds: 315360000 }
+    }
+  ];
   reserved 1, 2, 3;
   reserved namespace, discover_dispatcher_watches, dispatcher_subscriptions;
   int32 source_workers = 4 [

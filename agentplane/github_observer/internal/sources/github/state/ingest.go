@@ -69,8 +69,14 @@ type Projection struct {
 // transaction needing both locks must take the shared GitHub state lock first.
 const receiptLock = 0x4748524350
 
+// LockReceipts serializes ingress with moves to the expired ID table. If both
+// locks are needed, acquire the GitHub lock first, as for installation events.
+func LockReceipts(ctx context.Context, tx transaction.Tx) error {
+	return tx.Queries.AdvisoryLock(ctx, int64(receiptLock))
+}
+
 // ReceiveTx stores a receipt and its work together and reports whether the receipt is new.
-func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, error) {
+func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, redeliveryWindow time.Duration) (bool, error) {
 	if len(ingest.Fact) == 0 {
 		fact, err := facts.Project(ingest.Event, ingest.Payload)
 		if err != nil {
@@ -95,7 +101,7 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 			return false, err
 		}
 	}
-	if err := tx.Queries.AdvisoryLock(ctx, int64(receiptLock)); err != nil {
+	if err := LockReceipts(ctx, tx); err != nil {
 		return false, err
 	}
 	// Reject invalid SQL keys before reserving the delivery ID. Check names are stored as bytes.
@@ -115,6 +121,7 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 	// redelivery sees the previous commit. Only a new receipt can produce work.
 	// Keep the signed body opaque, including fields outside the projection.
 	params := sqlcdb.ReceiveParams{
+		WindowSeconds:   redeliveryWindow.Seconds(),
 		AppID:           int64(ingest.AppID),
 		DeliveryID:      ingest.DeliveryID,
 		InstallationID:  int64(ingest.InstallationID),

@@ -29,8 +29,9 @@ import (
 // rows a subscription binds to, and take the steps of a reconcile that touch only the subscription.
 
 const (
-	testFreshness      = 10 * time.Minute
-	testRepositoryName = "test-owner/test-repo"
+	testRedeliveryWindow = 2 * time.Hour
+	testFreshness        = 10 * time.Minute
+	testRepositoryName   = "test-owner/test-repo"
 )
 
 var (
@@ -76,7 +77,7 @@ func newGitHubFixtureAt(t *testing.T, databaseURL string) githubFixture {
 		owner:     subscriptionstore.Owner{Identity: model.Identity{Name: "identity-" + uuid.NewString(), UID: uuid.NewString()}},
 		sessionID: uuid.NewString(), app: base, installation: base + 1, repository: base + 2, mailbox: mailbox,
 		state:       githubstate.New(db, runner, testFreshness, testMergeability),
-		coordinator: New(db, runner, store, mailbox),
+		coordinator: New(db, runner, store, mailbox, testRedeliveryWindow),
 	}
 }
 

@@ -52,6 +52,7 @@ func TestRunServesWithoutKubernetes(t *testing.T) {
 	c := config{
 		settings: &observerconfig.Settings{
 			BackgroundMigrations: runnerSettings(),
+			RedeliveryWindow:     testRedeliveryWindow(),
 			// Port 0: the HTTP listener takes any free port; the test only calls gRPC.
 			Host: proto.String("127.0.0.1"), HttpPort: proto.Int32(0),
 			Rpc:               spiffeListener(grpcAddressFD, serving),

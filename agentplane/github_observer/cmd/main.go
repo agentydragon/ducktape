@@ -131,7 +131,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer watchMetrics.Unregister()
 	app := c.githubApp
 	delivery := mailbox.Observations{Client: dispatcher}
-	githubFanout := fanout.New(db, runner, subscriptions, delivery)
+	githubFanout := fanout.New(db, runner, subscriptions, delivery, s.GetRedeliveryWindow().AsDuration())
 	receiptMetrics, err := githubFanout.RegisterReceiptMetrics(otel.Meter("agentplane/github_observer/github"))
 	if err != nil {
 		return fmt.Errorf("initialize GitHub receipt metrics: %w", err)

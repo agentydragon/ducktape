@@ -20,7 +20,7 @@ func (c *Coordinator) Receive(ctx context.Context, ingest githubstate.Ingest) (b
 	var created bool
 	err := c.runner.RunNamed(ctx, transaction.OperationIngest, func(tx transaction.Tx) error {
 		started := time.Now()
-		newDelivery, err := githubstate.ReceiveTx(ctx, tx, ingest)
+		newDelivery, err := githubstate.ReceiveTx(ctx, tx, ingest, c.redeliveryWindow)
 		tx.Phase(ctx, transaction.PhaseReceipt, time.Since(started))
 		if err != nil || !newDelivery {
 			return err

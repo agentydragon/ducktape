@@ -78,7 +78,7 @@ func (g fixture) invalidateInstallation(t *testing.T) {
 		created, err := githubstate.ReceiveTx(t.Context(), tx, githubstate.Ingest{
 			AppID: g.app, InstallationID: g.installation, DeliveryID: uuid.New(),
 			Event: "installation", Digest: digest[:], Payload: payload,
-		})
+		}, time.Hour)
 		if err == nil && !created {
 			return errors.New("installation invalidation reused a delivery")
 		}

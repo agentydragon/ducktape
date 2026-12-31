@@ -25,7 +25,8 @@ const migrationFile = `background_migrations: {lease: 60s, lock_timeout: 1s, bat
 `
 
 // requiredFile is a settings file with every setting that has no default and is not a Secret.
-const requiredFile = migrationFile + `rpc:
+const requiredFile = migrationFile + `redelivery_window: 2h
+rpc:
   listen_address: 0.0.0.0:8080
   spiffe:
     ca_file: /test/ca.pem
@@ -43,7 +44,8 @@ session_dispatcher:
 `
 
 // deploymentFile is the settings file cluster/cdk8s/agentplane/github_observer.py writes, in the keys it sets.
-const deploymentFile = migrationFile + `rpc:
+const deploymentFile = migrationFile + `redelivery_window: 72h
+rpc:
   listen_address: 0.0.0.0:8080
   spiffe:
     ca_file: /test/ca.pem
@@ -347,6 +349,11 @@ func TestSettingsFilePathIsRequiredAndMustBeReadable(t *testing.T) {
 }
 
 func TestGitHubRetentionWindows(t *testing.T) {
+	for _, window := range []string{"", "redelivery_window: 0s", "redelivery_window: -1h"} {
+		if _, err := loadTestConfig(t, strings.Replace(requiredFile, "redelivery_window: 2h", window, 1)); err == nil {
+			t.Errorf("accepted invalid redelivery window %q", window)
+		}
+	}
 	for _, tc := range []struct {
 		name, retention       string
 		valid                 bool

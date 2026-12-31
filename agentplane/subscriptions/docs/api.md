@@ -128,7 +128,7 @@ remain in the mailbox. A changed identity requires explicit subscription recreat
 `POST /v1/webhooks/github` authenticates GitHub deliveries with `X-Hub-Signature-256`, not a
 workload SVID. It requires a UUID `X-GitHub-Delivery`, `X-GitHub-Event`, and a signature over the
 exact request body. Successful acceptance returns HTTP 202 with `accepted: true` and `duplicate`.
-An identical App/delivery-ID retry returns `duplicate: true`; conflicting content under
+While the Observer remembers an App/delivery ID, an identical retry returns `duplicate: true`; conflicting content under
 the same ID returns 409. A signed ping returns 202 without storing a receipt.
 
 Invalid signatures return 401; invalid delivery IDs, malformed or unsupported events return 400;
@@ -155,8 +155,8 @@ Delivered job facts contain the accepted job/run IDs, steps, status and conclusi
 
 GitHub subscriptions consider accepted deliveries after their creation boundary. The configured
 [fact retention](../../github_observer/README.md#github-event-retention) bounds catch-up and late
-PR/commit association matching. Cleanup keeps the App ID, delivery ID and digest indefinitely.
-Redelivering an expired receipt cannot restore it for catch-up or trigger a new notification.
+PR/commit association matching. An identical retry renews the redelivery window without extending
+catch-up. After both receipt cleanup and the window since the last arrival, ingress accepts the ID as new.
 
 Webhook `payload` contains the [event-specific fields](agents/github.md#follow-github-activity)
 selected by the [projection](../../github_observer/internal/sources/github/facts/project.go).

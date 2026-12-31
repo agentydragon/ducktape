@@ -186,7 +186,7 @@ func (h *harness) restart() {
 	}
 	sharedState := githubstate.New(h.db, runner, durations.AppFreshness(h.settings),
 		durations.AppMergeabilityRecheck(h.settings))
-	coordinator := fanout.New(h.db, runner, h.store, h.mailbox)
+	coordinator := fanout.New(h.db, runner, h.store, h.mailbox, time.Hour)
 	h.provider, err = NewProvider(api, coordinator, sharedState, h.settings, testFailureRetry)
 	if err != nil {
 		h.t.Fatal(err)

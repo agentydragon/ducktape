@@ -165,6 +165,8 @@ serializes on the receipt row. A later batch revisits skipped rows through the p
 Matching skips receipts where `fact_proto IS NULL`.
 Body cleanup leaves the receipt's position, digest, links and delivery checkpoint intact. Receipt
 cleanup at fact retention skips pending work and later removes the receipt and its links.
-The same SQL statement saves the App ID, delivery ID and digest in `github_expired_delivery`.
-Ingress checks both tables in one snapshot, so even a retry concurrent with cleanup finds
-the digest. Identical retries queue no work. Reusing the ID with different content returns 409.
+Cleanup takes the receipt lock after the GitHub lock. The same SQL statement moves the App ID,
+delivery ID, digest and latest arrival to `github_expired_delivery` if the retry window is still open.
+Ingress checks both tables in one snapshot and renews the arrival time on an identical retry.
+Reusing a remembered ID with different content returns 409 and rolls back the renewal.
+Once the window closes, an archived ID can be reused even before the next maintenance pass.

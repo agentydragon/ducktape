@@ -111,6 +111,10 @@ func TestPayloadRetentionExpiresBodiesBeforeFactReceipts(t *testing.T) {
 func TestInfiniteGitHubRetentionKeepsRawReceiptsAndMergeabilityHistory(t *testing.T) {
 	h := newHarness(t)
 	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: retainIndefinitely()}
+	// Identities archived under an earlier finite fact policy must still age out.
+	postgres.Exec(t, h.db, `INSERT INTO github_expired_delivery (app_id, delivery_id, digest, last_arrival_at)
+		VALUES (43, gen_random_uuid(), 'old', now() - interval '2 hours'),
+		       (43, gen_random_uuid(), 'recent', now() - interval '30 minutes')`)
 	repositoryID := seedMergeabilityHistory(t, h)
 	h.follow(pullRequestSource(7))
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
@@ -118,6 +122,10 @@ func TestInfiniteGitHubRetentionKeepsRawReceiptsAndMergeabilityHistory(t *testin
 		VALUES (43, '00000000-0000-0000-0000-000000000003', 43, 'issue_comment', 'digest', '{}', $1, now() - interval '4000 days')`, retentionFact(t))
 	if err := maintenance.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	if postgres.Count(t, h.db, `SELECT count(*) FROM github_expired_delivery WHERE app_id = 43`) != 1 ||
+		postgres.Count(t, h.db, `SELECT count(*) FROM github_expired_delivery WHERE app_id = 43 AND digest = 'recent'`) != 1 {
+		t.Fatal("cleanup must keep only the recent identity")
 	}
 	if count := postgres.Count(t, h.db, `SELECT count(*) FROM github_delivery WHERE app_id = 43`); count != 1 {
 		t.Fatalf("retained %d raw receipts, want 1", count)
