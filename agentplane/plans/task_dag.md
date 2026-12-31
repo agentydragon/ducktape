@@ -2963,7 +2963,6 @@ flowchart LR
     UID_CANONICAL_REFERENCES[In progress: UIDs as canonical references, names for lookup]
     POLICY_DELETE_REFERENCED[Unscheduled: deleting an egress credential that others name]
     POLICY_TYPED_TABLES[In progress: a table per policy record kind]
-    POLICY_DELETE_REFERENCED -. PolicySet refusal before the foreign key .-> POLICY_TYPED_TABLES
     RECORD_COLOCATION_DESIGN -. same block or cascade question .-> POLICY_DELETE_REFERENCED
     LINKED_DELETE_RULES[Decision: one deletion rule per kind of link]
     LINKED_DELETE_RULES -. rule for configuration references .-> POLICY_DELETE_REFERENCED
@@ -3050,9 +3049,8 @@ adds `policy_set`, `egress_credential`, `policy_binding` and `policy_binding_{se
 beside `policy_object`. Each remaining step is its own release:
 
 1. A startup migration copies `policy_object` over under the policy lock, then adds `UNIQUE (name)` and foreign keys to
-   `identity` and `policy_set`; reads switch to the tables. Waits for the PolicySet refusal under
-   `POLICY_DELETE_REFERENCED` to be live, and for staging's bindings that name deleted PolicySets to be repaired (a
-   data PR the operator merges).
+   `identity` and `policy_set`; reads switch to the tables. Waits for `DeletePolicySet`'s refusal of granted sets
+   to be live, and for staging's bindings that name deleted PolicySets to be repaired (a data PR the operator merges).
 2. Writers stop writing `policy_object`.
 3. Data PR the operator merges: drop `policy_object`.
 
