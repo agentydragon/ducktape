@@ -371,7 +371,7 @@ fragments, roles and IDs.
    last context item and suffix content on first available recipes. For
    selected turns search tool outputs for IDs and reminder fragments; follow
    the context parent for the adjacent call. Compare with History confirmations,
-   executor results and replies. See [request restoration](../../sampler/testing_store.py).
+   executor results and replies. See [request restoration](../../sampler/cmd/interview/README.md).
    This samples retained items; it doesn't replay full provider HTTP traffic.
 5. Compare Git history through `79038268c`, staging ReplicaSet timestamps
    and images, launch requests and delivered items. On GitHub join PRs,

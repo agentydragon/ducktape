@@ -418,7 +418,7 @@ pinned upstream host/executor processes, authenticated Gateway/History and scrip
 fixtures. Scripted acceptance does not establish live provider or subscription compatibility.
 Responses Lite compaction uses Codex's remote-v2 beta protocol. Anthropic uses native server-side
 on-demand compaction; choose a supporting model. The manual
-`//agentplane/sampler:test_live_anthropic_provider.live` target exercises real organization
+`//agentplane/sampler/internal/acceptance:live_anthropic_test` target exercises real organization
 API access, strict JSON exec, signed thinking and compaction across restart, and Haiku cache
 creation/reads through an effort change. BuildBuddy must supply `ANTHROPIC_API_KEY` securely;
 [persistent provisioning remains a follow-up](https://github.com/agentydragon/ducktape/issues/13063).

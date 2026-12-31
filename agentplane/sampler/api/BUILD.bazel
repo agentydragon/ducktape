@@ -21,11 +21,6 @@ proto_library(
 )
 
 py_proto_library_with_mypy_stubs(
-    name = "sampler_pb2",
-    deps = [":sampler_proto"],
-)
-
-py_proto_library_with_mypy_stubs(
     name = "sampler_admin_pb2",
     deps = [":sampler_admin_proto"],
 )
