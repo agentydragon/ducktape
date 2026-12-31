@@ -11,6 +11,16 @@ terraform {
   }
 }
 
+variable "identity_name" {
+  type        = string
+  description = "Identity name permitted by the Workspace's staging admission policy."
+}
+
+variable "identity_namespace" {
+  type        = string
+  description = "The staging namespace that grants this Workspace access to the Identity."
+}
+
 data "kubernetes_secret_v1" "actions_operator_login" {
   metadata {
     name      = "agentplane-actions-operator-login"
@@ -18,13 +28,13 @@ data "kubernetes_secret_v1" "actions_operator_login" {
   }
 }
 
-resource "kubernetes_manifest" "operator_agentydragon" {
+resource "kubernetes_manifest" "operator" {
   manifest = {
     apiVersion = "agentplane.m.allegedly.works/v1alpha1"
     kind       = "Identity"
     metadata = {
-      name      = "operator-agentydragon"
-      namespace = "agentplane-staging"
+      name      = var.identity_name
+      namespace = var.identity_namespace
     }
     spec = {
       forProvider = {

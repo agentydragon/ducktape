@@ -1,6 +1,7 @@
 """Apply the Authentik operator Identity after the staging provider is available."""
 
 from cdk8s import App, Chart
+from pydantic import BaseModel
 
 from cluster.cdk8s import opentofu
 from cluster.cdk8s.authentik import sso_providers
@@ -12,6 +13,11 @@ WORKSPACE_NAME = f"crossplane-{NAME}"
 OUTPUT_DIR = f"{GENERATED_ROOT}/authentik/tf/{WORKSPACE_NAME}"
 
 
+class IdentityVariables(BaseModel):
+    identity_name: str
+    identity_namespace: str
+
+
 def chart(app: App) -> Chart:
     result = Chart(app, WORKSPACE_NAME, disable_resource_name_hashes=True)
     opentofu.gitops_workspace(
@@ -21,6 +27,10 @@ def chart(app: App) -> Chart:
         provider_config_name=WORKSPACE_NAME,
         management_policies=["Observe", "Create", "Update"],
         kubernetes_identity=sso_providers.KUBERNETES_IDENTITY,
+        variables=IdentityVariables(
+            identity_name=sso_providers.STAGING_IDENTITY_NAME,
+            identity_namespace=sso_providers.STAGING_IDENTITY_NAMESPACE,
+        ),
     )
     return result
 

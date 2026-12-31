@@ -1761,6 +1761,7 @@ py_library(
         "//cluster/cdk8s/authentik:flux_kustomizations",
         "//cluster/cdk8s/authentik:jwt_rotation",
         "//cluster/cdk8s/authentik:namespace",
+        "//cluster/cdk8s/authentik:operator_identity",
         "//cluster/cdk8s/authentik:proxy_routes",
         "//cluster/cdk8s/authentik:sso_providers",
         "//cluster/cdk8s/authentik:tf",

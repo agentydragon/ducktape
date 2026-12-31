@@ -51,6 +51,7 @@ py_library(
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:opentofu",
         "@pypi//cdk8s",
+        "@pypi//pydantic",
     ],
 )
 
