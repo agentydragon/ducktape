@@ -172,6 +172,7 @@ def test_standing_approvals_never_select_service_authority(staging_manifests: li
     )
     groups = {
         "environments",
+        "executor",
         "sessions",
         "history",
         "history_wait",
@@ -314,6 +315,10 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
         platform = settings.get("platform_routes", {}).get("routes", {})
         if "environments" in platform:
             environments_configured.append(platform["environments"])
+            executor = platform["executor"]
+            assert executor["service_prefixes"] == ["/agentplane.executor.Executor/"]
+            assert executor["upstream"] == sessions_authority
+            assert executor["transport"] == {"tls_connect": {"server_uri": SESSION_DISPATCHER_URI}}
         if "history" in platform:
             history_configured.append(platform["history"])
 
@@ -358,6 +363,7 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
         assert service_urls["sessions"] == f"http://{sessions_authority}"
         assert service_urls["history"] == listener
         assert service_urls["environments"] == listener
+        assert service_urls["executor"] == listener
 
 
 def test_cli_lists_only_services_its_environment_reaches(staging_manifests: list[dict[str, Any]]) -> None:

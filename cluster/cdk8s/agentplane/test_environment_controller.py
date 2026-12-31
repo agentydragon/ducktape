@@ -309,6 +309,8 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
     name = environment_controller.NAME
     assert controller_settings.environment_service.HasField("runtime_proxy")
     proxy = controller_settings.environment_service.runtime_proxy
+    assert proxy.HasField("identity_executor")
+    assert not proxy.identity_executor.HasField("service_delegation")
     assert not proxy.readers
     assert set(proxy.controller_callers) == {ENVIRONMENT_CONTROLLER_URI}
     assert proxy.runner_security.HasField("mtls")

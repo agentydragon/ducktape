@@ -28,9 +28,10 @@ The standalone [Runtime Gateway](../runtime_gateway/SPEC.md) serves HarnessHost
 for Sessions and Executor for Central Sampler at `runtime-gateway:8082`. Each replica watches
 assignments from Environments and authenticates the assigned Runtime boots locally.
 
-Managed Environment CLIs list `environments` in `AGENTPLANE_RPC_SERVICES` at the local platform listener. Its
-EnvironmentService route presents the Environment SVID through central CONNECT to
-`controlplane:8080`. Managed Session calls use the separately listed
+Managed Environment CLIs list `environments` and `executor` in `AGENTPLANE_RPC_SERVICES` at the local platform listener.
+Both routes present the Environment SVID through central CONNECT to `controlplane:8080`.
+In staging, [Executor](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing) admits the
+target Environment's bound Identity. Managed Session calls use the separately listed
 `sessions` entry through central CONNECT to `controlplane:8080`.
 
 Clients verify `spiffe://agentplane/session-dispatcher` for both services. OpenTelemetry retains the service names
@@ -47,7 +48,7 @@ flowchart LR
     subgraph services[Agentplane services]
         direction TB
         gw["Sessions TLS RPC :8080<br/>Dispatcher"]
-        environmentService["Environments TLS RPC :8082<br/>EnvironmentService and lifecycle proxy"]
+        environmentService["Environments via controlplane:8080<br/>EnvironmentService, lifecycle and Identity Executor"]
         runtimeGateway["Runtime Gateway TLS RPC :8082<br/>HarnessHost and Executor"]
         policy[Policy Controller]
         hs[History SVID-only TLS RPC :8080: readers and JournalIngress]
@@ -180,6 +181,7 @@ flowchart LR
     gw -->|native HarnessHost| runtimeGateway
     environmentService -->|lifecycle and diagnostics| runtime
     environmentService -->|lifecycle and diagnostics| vmruntime
+    environmentService -.->|Identity Executor| runtime & vmruntime
     runtimeGateway -->|WatchRuntimeAssignments| environmentService
     runtimeGateway -->|authenticated watch and fenced calls| runtime
     runtimeGateway -->|authenticated watch and fenced calls| vmruntime
@@ -199,15 +201,15 @@ flowchart LR
     relay -->|mTLS Runtime SVID :8888| egress
     egress -.->|verified TLS and substituted database login| externalPostgres
     egress -.->|staging reader grant, verified TLS and substituted login| apReplica[(Agentplane PostgreSQL replica)]
-    agent -.->|local Rules, egress decisions and PolicyService gRPC :3130| sidecar
+    agent -.->|local Rules, egress decisions, PolicyService, EnvironmentService and Executor gRPC :3130| sidecar
     sidecar -.->|service SVID TLS through CONNECT| egress
-    guest_agent -.->|local Rules, egress decisions and PolicyService gRPC :3130| relay
+    guest_agent -.->|local Rules, egress decisions, PolicyService, EnvironmentService and Executor gRPC :3130| relay
     relay -.->|service SVID TLS through CONNECT| egress
     agent -.->|guide HTTP via sidecar| sidecar
     guest_agent -.->|guide HTTP via relay| relay
     egress -.->|opaque guide TLS| docsserver
     egress -.->|opaque Action gRPC TLS, verified by the service| actions
-    egress -.->|opaque Environment SVID TLS: EnvironmentService via controlplane:8080| environmentService
+    egress -.->|opaque Environment SVID TLS: EnvironmentService and Executor via controlplane:8080| environmentService
     runner -.->|OTLP/gRPC telemetry route| sidecar
     sidecar -->|OTLP/gRPC| alloy
     guest -.->|OTLP/gRPC telemetry route| relay
@@ -538,8 +540,8 @@ flowchart LR
 ## Environment control and native Sessions
 
 The [method grants](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
-separate lifecycle operations on Environments from native HarnessHost and Executor calls on
-Runtime Gateway. The gateway watches assignments; the controller binds the workload.
+separate lifecycle operations and Identity Executor on Environments from HarnessHost and
+Central Sampler Executor on Runtime Gateway. The gateway watches assignments; the controller binds the workload.
 
 ```mermaid
 flowchart LR
@@ -547,6 +549,8 @@ flowchart LR
     dispatcher[Sessions service SVID] -->|HarnessHost creation, commands and watches| runtimeGateway
     controller[Environment Controller SVID] -->|lifecycle operations| environmentService
     sampler[Central sampler SVID] -->|Executor| runtimeGateway
+    sidecar[Environment sidecar or VM relay] -.->|Executor: workload SVID via CONNECT| environmentService
+    environmentService -.->|Executor: bound Identity| runtime
     subgraph environment_runtime[Environment Runtime process]
       runtime[Runtime admission and lifecycle]
       sessions[Session manager, adapters and journals]
@@ -562,7 +566,7 @@ flowchart LR
     runtimeGateway -->|authenticated WatchState and fenced calls| runtime
     policy_api[PolicyService]
     environmentService -->|watch PolicySets, PolicyBindings and Identities and report EnvironmentReady: service SVID mTLS| policy_api
-    environmentService[Environments :8082: EnvironmentService and Runtime proxy]
+    environmentService[Environments via controlplane:8080: EnvironmentService and Runtime proxy]
     controller -->|direct passive WatchState binds workload UID: mTLS gRPC| runtime
     delivery -.->|durable journal push and ACK| history
 ```
@@ -848,7 +852,8 @@ is separate from the edge's Connection delegation. The App uses that TLS listene
 MCP Edge and the Central Sampler call each offered service's annotated unary RPCs as the agent, with no Action
 ([agent RPC authority](agent_rpc_authority.md)). Each host reads reflection with its own service SVID and calls with
 typed delegation: Connection provenance from Edge, Session provenance from the Sampler. Receivers admit both hosts on
-those methods through `service_delegation.tool_hosts`.
+those methods through `service_delegation.tool_hosts`. Executor has a discovery entry but no
+annotated methods, tool-host delegation or Action Service grant.
 
 ```mermaid
 flowchart LR

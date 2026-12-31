@@ -216,6 +216,7 @@ class ExposedServiceKey(StrEnum):
     """An exposed service's Action group key and MCP tool prefix (`exposed_services.py`)."""
 
     ENVIRONMENTS = "environments"
+    EXECUTOR = "executor"
     SESSIONS = "sessions"
     HISTORY = "history"
     THREADS = "threads"
