@@ -163,7 +163,6 @@ func TestProvisionReservedVolumesBeforeLaunch(t *testing.T) {
 	box.Spec.HarnessStoreUID = uuid.NewString()
 	box.Spec.WorkspaceVolumeUID = uuid.NewString()
 	box.Status.Volumes = nil
-	recordLegacyEnvironment(t, r, box)
 	for _, v := range []recordstore.Volume{
 		{UID: uuid.MustParse(box.Spec.HarnessStoreUID), PoolUID: recordstoretesting.Pool(t, r.Rows, "ssd"), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: box.Spec.Backend.StateLayout(), CapacityBytes: 10 << 30},
 		{UID: uuid.MustParse(box.Spec.WorkspaceVolumeUID), PoolUID: recordstoretesting.Pool(t, r.Rows, "hdd"), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, Layout: box.Spec.Backend.WorkspaceLayout(), CapacityBytes: 100 << 30},
@@ -172,6 +171,7 @@ func TestProvisionReservedVolumesBeforeLaunch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	recordLegacyEnvironment(t, r, box)
 	reconcileOnce(t, r)
 	b := getEnvironment(t, r).Status.Volumes
 	if b == nil || b.State == nil || b.Workspace == nil || getPod(t, c) != nil {

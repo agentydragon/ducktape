@@ -133,9 +133,10 @@ func (s *Store) Close() error {
 
 // Get returns the recorded Environment with this name, or ErrNotFound.
 func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*environmentapi.Environment, error) {
-	return readEnvironment(ctx, s.queries, name)
+	return s.readOne(ctx, sqlcdb.ReadEnvironmentsParams{Namespace: name.Namespace, ExactName: &name.Name})
 }
 
+// readEnvironment reads within a transaction that holds the Environment's row lock, which every writer takes first.
 func readEnvironment(ctx context.Context, q *sqlcdb.Queries, name types.NamespacedName) (*environmentapi.Environment, error) {
 	return readOne(ctx, q, sqlcdb.ReadEnvironmentsParams{Namespace: name.Namespace, ExactName: &name.Name})
 }
@@ -147,30 +148,74 @@ func (s *Store) GetByUID(ctx context.Context, namespace, uid string) (*environme
 	if err != nil || id.String() != uid {
 		return nil, ErrNotFound
 	}
-	return readOne(ctx, s.queries, sqlcdb.ReadEnvironmentsParams{Namespace: namespace, ExactUID: &id})
+	return s.readOne(ctx, sqlcdb.ReadEnvironmentsParams{Namespace: namespace, ExactUID: &id})
+}
+
+func (s *Store) readOne(ctx context.Context, params sqlcdb.ReadEnvironmentsParams) (environment *environmentapi.Environment, err error) {
+	return environment, s.snapshot(ctx, func(q *sqlcdb.Queries) error {
+		environment, err = readOne(ctx, q, params)
+		return err
+	})
 }
 
 func readOne(ctx context.Context, q *sqlcdb.Queries, params sqlcdb.ReadEnvironmentsParams) (*environmentapi.Environment, error) {
-	rows, err := q.ReadEnvironments(ctx, params)
+	environments, err := readEnvironments(ctx, q, params)
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) == 0 {
+	if len(environments) == 0 {
 		return nil, ErrNotFound
 	}
-	return decodeRow(rows[0])
+	return &environments[0], nil
 }
 
-func decodeRow(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environment, error) {
-	environment, err := typedEnvironment(row)
+// snapshot reads in one repeatable-read snapshot, so an Environment's rows in several tables agree.
+func (s *Store) snapshot(ctx context.Context, f func(*sqlcdb.Queries) error) error {
+	return postgres.Transaction(ctx, s.db, sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, func(tx *sql.Tx) error {
+		return f(s.queries.WithTx(tx))
+	})
+}
+
+func readEnvironments(ctx context.Context, q *sqlcdb.Queries, params sqlcdb.ReadEnvironmentsParams) ([]environmentapi.Environment, error) {
+	rows, err := q.ReadEnvironments(ctx, params)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	uids := make([]string, len(rows))
+	for i, row := range rows {
+		uids[i] = row.UID
+	}
+	conditions, err := q.ReadConditions(ctx, uids)
 	if err != nil {
 		return nil, err
 	}
-	environment.Status.RuntimeAssignment, err = runtimeAssignmentColumns(row).value()
+	blockers, err := q.ReadIdleBlockers(ctx, uids)
 	if err != nil {
 		return nil, err
 	}
-	return environment, nil
+	of := make(map[string]children, len(rows))
+	for _, c := range conditions {
+		entry := of[c.EnvironmentUID]
+		entry.conditions = append(entry.conditions, c)
+		of[c.EnvironmentUID] = entry
+	}
+	for _, b := range blockers {
+		entry := of[b.EnvironmentUID]
+		entry.blockers = append(entry.blockers, b)
+		of[b.EnvironmentUID] = entry
+	}
+	environments := make([]environmentapi.Environment, len(rows))
+	for i, row := range rows {
+		environment, err := typedEnvironment(row, of[row.UID])
+		if err != nil {
+			return nil, err
+		}
+		if environment.Status.RuntimeAssignment, err = runtimeAssignmentColumns(row).value(); err != nil {
+			return nil, err
+		}
+		environments[i] = *environment
+	}
+	return environments, nil
 }
 
 // ListPage returns the namespace's recorded Environments in name order: after the name after, at most limit of them when
@@ -183,16 +228,11 @@ func (s *Store) ListPage(ctx context.Context, namespace, after string, limit int
 	if limit > 0 {
 		pageSize = limit + 1
 	}
-	rows, err := s.queries.ReadEnvironments(ctx, sqlcdb.ReadEnvironmentsParams{Namespace: namespace, AfterName: after, PageSize: pageSize})
-	if err != nil {
+	if err := s.snapshot(ctx, func(q *sqlcdb.Queries) error {
+		items, err = readEnvironments(ctx, q, sqlcdb.ReadEnvironmentsParams{Namespace: namespace, AfterName: after, PageSize: pageSize})
+		return err
+	}); err != nil {
 		return nil, "", err
-	}
-	for _, row := range rows {
-		environment, err := decodeRow(row)
-		if err != nil {
-			return nil, "", err
-		}
-		items = append(items, *environment)
 	}
 	if limit > 0 && int64(len(items)) > limit {
 		items = items[:limit]

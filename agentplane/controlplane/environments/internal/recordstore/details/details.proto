@@ -4,8 +4,7 @@ package agentplane.environments.recordstore;
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/details;detailspb";
 
-// Fields that are not recoverable from the relational projections. The blocker
-// index preserves membership but not presentation order.
+// Labels and annotations, and copies of the Environment fields that have typed columns, for readers without them.
 message RecordDetails {
   bytes object_meta_proto = 1;
   repeated bytes condition_proto = 2;
@@ -18,6 +17,8 @@ message RecordDetails {
   string operating_mode = 9;
   bool suspended_by_idle = 10;
   repeated Blocker idle_blockers = 11;
+  // The writer also filled the typed columns, so readers take every field but labels and annotations from those.
+  bool typed_columns = 12;
 }
 
 message Blocker {

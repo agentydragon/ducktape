@@ -8,10 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	detailspb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/details"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
+	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -427,5 +431,89 @@ func TestWakeDebitCommitsOnlyWithGeneration(t *testing.T) {
 	var generation int64
 	if err := store.db.QueryRowContext(ctx, "SELECT generation FROM debit").Scan(&generation); err != nil || generation != get(t, store, box).Spec.WakeGeneration {
 		t.Fatalf("committed debit %d: %v", generation, err)
+	}
+}
+
+// withEveryDetail sets each status field the details row held: conditions and idle blockers out of name order, both
+// Volume bindings, and who suspended the Environment.
+func withEveryDetail(environment *environmentapi.Environment, by observedstate.SuspendedBy) *environmentapi.Environment {
+	changed := environment.DeepCopy()
+	backend := changed.Spec.Backend
+	at := metav1.NewTime(time.Date(2026, 12, 31, 6, 0, 0, 0, time.UTC))
+	changed.Status.OperatingMode = environmentapi.OperatingModeSuspended
+	changed.Status.SuspendedBy = &by
+	changed.Status.Conditions = []metav1.Condition{
+		{Type: environmentapi.ConditionRunning, Status: metav1.ConditionFalse, ObservedGeneration: 1, LastTransitionTime: at, Reason: "Suspended", Message: "test suspension"},
+		{Type: environmentapi.ConditionQuiesced, Status: metav1.ConditionTrue, ObservedGeneration: 1, LastTransitionTime: at, Reason: "Quiesced"},
+	}
+	changed.Status.IdleSuspendBlockers = []environmentapi.AutosuspendBlocker{
+		{Reason: environmentapi.AutosuspendBlockerSetup},
+		{Reason: environmentapi.AutosuspendBlockerActiveTurn, SessionID: new("test-session")},
+	}
+	changed.Status.Volumes = &environmentapi.EnvironmentVolumes{
+		State:     &environmentapi.StateBinding{Name: "test-state-claim", UID: "test-state-claim-uid", Layout: backend.StateLayout()},
+		Workspace: &environmentapi.WorkspaceBinding{Name: "test-workspace-claim", UID: "test-workspace-claim-uid", Layout: backend.WorkspaceLayout()},
+	}
+	return changed
+}
+
+func TestStatusReadsBackAsWritten(t *testing.T) {
+	store := openMigrated(t)
+	environment := create(t, store, "test-box")
+	changed := withEveryDetail(environment, observedstate.SuspendedByIdle)
+	if err := store.WriteStatus(t.Context(), changed); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, store, environment); !equality.Semantic.DeepEqual(got.Status, changed.Status) {
+		t.Fatalf("read status %+v, want %+v as written", got.Status, changed.Status)
+	}
+}
+
+// asOlderWriter leaves the Environment's rows as a writer without the typed columns would have written them.
+func asOlderWriter(t *testing.T, store *Store, uid types.UID) {
+	t.Helper()
+	var raw []byte
+	if err := store.db.QueryRowContext(t.Context(), `SELECT details_proto FROM environment_record_details WHERE environment_uid = $1`, uid).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var d detailspb.RecordDetails
+	if err := proto.Unmarshal(raw, &d); err != nil {
+		t.Fatal(err)
+	}
+	d.TypedColumns = false
+	raw, err := proto.Marshal(&d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE environment_record_details SET details_proto = $2 WHERE environment_uid = $1`, uid, raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`UPDATE environment_spec SET harness_store_uid = NULL, workspace_volume_uid = NULL WHERE environment_uid = $1`,
+		`UPDATE environment_lifecycle SET operating_mode = NULL, suspended_by = NULL WHERE environment_uid = $1`,
+		`UPDATE environment_idle_blocker SET position = NULL WHERE environment_uid = $1`,
+		`DELETE FROM environment_condition WHERE environment_uid = $1`,
+		`DELETE FROM environment_volume_binding WHERE environment_uid = $1`,
+	} {
+		if _, err := store.db.ExecContext(t.Context(), statement, uid); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestReadsWhatAnOlderWriterRecorded(t *testing.T) {
+	for _, by := range []observedstate.SuspendedBy{observedstate.SuspendedByRequested, observedstate.SuspendedByIdle} {
+		t.Run(string(by), func(t *testing.T) {
+			store := openMigrated(t)
+			environment := create(t, store, "test-box")
+			if err := store.WriteStatus(t.Context(), withEveryDetail(environment, by)); err != nil {
+				t.Fatal(err)
+			}
+			want := get(t, store, environment)
+			asOlderWriter(t, store, environment.UID)
+			if got := get(t, store, environment); !equality.Semantic.DeepEqual(got, want) {
+				t.Fatalf("read %+v from the older writer's rows, want %+v", got, want)
+			}
+		})
 	}
 }
