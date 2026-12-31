@@ -199,6 +199,12 @@ func (s *Store) write(
 		if err != nil {
 			return err
 		}
+		// The Environment's Volumes follow it to a new Identity; unbinding leaves them with the old one.
+		if id := identityUID(next); id != "" && id != identityUID(current) {
+			if err := moveVolumes(ctx, q, next); err != nil {
+				return err
+			}
+		}
 		if err := ReplaceFields(ctx, tx, next); err != nil {
 			return err
 		}

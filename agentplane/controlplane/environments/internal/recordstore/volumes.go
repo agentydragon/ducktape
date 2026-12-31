@@ -48,6 +48,9 @@ var (
 
 var ErrVolumeConflict = errors.New("volume identity or backing claim conflicts with an existing record")
 
+// ErrVolumeIdentity means the Volume belongs to another Identity than the one the Environment runs as.
+var ErrVolumeIdentity = errors.New("the Volume belongs to another Identity than the Environment runs as")
+
 // ErrVolumeAllocationInProgress means an external PVC operation may still complete. Deletion must
 // wait for the active lease or recover the uncertain result before retiring the Volume.
 var ErrVolumeAllocationInProgress = errors.New("volume claim allocation is in progress")
@@ -55,8 +58,12 @@ var ErrVolumeAllocationInProgress = errors.New("volume claim allocation is in pr
 const volumeAllocationLease = time.Minute
 
 type Volume struct {
-	UID           uuid.UUID
-	PoolUID       uuid.UUID
+	UID     uuid.UUID
+	PoolUID uuid.UUID
+	// IdentityUID is the Identity whose Environments may attach the Volume.
+	// CLEANUP(added 2026-12-31): Make it required once staging's Volumes from before migration 00057 are deleted;
+	//   until then an unset one attaches to any Environment.
+	IdentityUID   uuid.NullUUID
 	Purpose       volumepb.VolumePurpose
 	Layout        environmentapi.VolumeLayout
 	Kubernetes    KubernetesVolume
@@ -93,6 +100,7 @@ func (s *Store) CreateVolume(ctx context.Context, v Volume) (Volume, error) {
 		v.Kubernetes.StorageClass = pool.Kubernetes.StorageClass
 		inserted, err := q.InsertVolume(ctx, sqlcdb.InsertVolumeParams{
 			UID: v.UID, Purpose: purpose, Layout: string(v.Layout.Type), Filesystem: v.Layout.Filesystem, StorageClass: v.Kubernetes.StorageClass, CapacityBytes: v.CapacityBytes, PoolUID: v.PoolUID,
+			IdentityUID: v.IdentityUID,
 		})
 		if err != nil {
 			return err
@@ -156,7 +164,7 @@ func volume(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) (Volume, *Cla
 	if err != nil {
 		return Volume{}, nil, err
 	}
-	v := Volume{UID: uid, PoolUID: row.PoolUID, Purpose: purpose, Kubernetes: KubernetesVolume{StorageClass: row.StorageClass}, CapacityBytes: row.CapacityBytes}
+	v := Volume{UID: uid, PoolUID: row.PoolUID, IdentityUID: row.IdentityUID, Purpose: purpose, Kubernetes: KubernetesVolume{StorageClass: row.StorageClass}, CapacityBytes: row.CapacityBytes}
 	v.Layout.Type, v.Layout.Filesystem = environmentapi.VolumeLayoutType(row.Layout), row.Filesystem
 	if row.ClaimUID == nil {
 		return v, nil, nil
@@ -217,7 +225,12 @@ func (s *Store) VolumeIDs(ctx context.Context, after uuid.UUID, limit int) ([]uu
 
 // attachVolumes runs in the Environment insert transaction. Its row owns both
 // reservations until teardown removes it, including while suspended.
+// A Volume attaches only to an Environment running as the Volume's Identity.
 func attachVolumes(ctx context.Context, q *sqlcdb.Queries, environment *environmentapi.Environment) error {
+	identity, err := volumeIdentity(environment)
+	if err != nil {
+		return err
+	}
 	reserve := func(raw string, purpose volumepb.VolumePurpose, layout environmentapi.VolumeLayout) (ClaimPin, error) {
 		id, err := uuid.Parse(raw)
 		if err != nil {
@@ -234,8 +247,16 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, environment *environm
 			Purpose:        value,
 			Layout:         string(layout.Type),
 			Filesystem:     layout.Filesystem,
+			IdentityUID:    identity,
 		})
 		if errors.Is(err, sql.ErrNoRows) {
+			existing, _, err := volume(ctx, q, id)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return ClaimPin{}, err
+			}
+			if err == nil && existing.IdentityUID.Valid && existing.IdentityUID != identity {
+				return ClaimPin{}, ErrVolumeIdentity
+			}
 			return ClaimPin{}, ErrVolumeConflict
 		}
 		return ClaimPin{Namespace: row.Namespace, Name: row.Name, UID: row.ClaimUID}, err
@@ -255,6 +276,28 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, environment *environm
 		Workspace: &environmentapi.WorkspaceBinding{Name: workspacePin.Name, UID: workspacePin.UID, Layout: workspace},
 	}
 	return nil
+}
+
+// volumeIdentity is the Identity whose Volumes environment may attach; none for an unbound Environment.
+func volumeIdentity(environment *environmentapi.Environment) (uuid.NullUUID, error) {
+	ref := environment.Spec.Identity
+	if ref == nil || ref.UID == "" {
+		return uuid.NullUUID{}, nil
+	}
+	id, err := uuid.Parse(ref.UID)
+	if err != nil {
+		return uuid.NullUUID{}, fmt.Errorf("parse Environment Identity UID %q: %w", ref.UID, err)
+	}
+	return uuid.NullUUID{UUID: id, Valid: true}, nil
+}
+
+// moveVolumes gives the Volumes environment holds its Identity.
+func moveVolumes(ctx context.Context, q *sqlcdb.Queries, environment *environmentapi.Environment) error {
+	identity, err := volumeIdentity(environment)
+	if err != nil {
+		return err
+	}
+	return q.MoveEnvironmentVolumes(ctx, new(string(environment.UID)), identity)
 }
 
 // ClaimProvisioningStarted reports whether a PVC allocation may have reached the
