@@ -1,14 +1,13 @@
 # Agent RPC authority
 
-An agent calls an annotated Agentplane RPC one of three ways. The receiver authorizes every call itself.
+The receiver authorizes every call. Choose the route according to whose authority the call needs.
 
-| Agent asks for                     | Route                                               | Who decides                                                                  |
-| ---------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------- |
-| An annotated RPC as itself         | MCP Edge or Central Sampler → receiver              | The receiver checks the agent's Identity                                     |
-| The Action Service's own authority | Action Service, `action_service` profile → receiver | Action policy or the operator, then the receiver checks the service's grants |
-| `history_wait/wait_for_turn`       | Action Service, caller profile → History            | `OWN_IDENTITY` auto-approval, then History checks the Identity               |
-
-No route yet runs an Action under the operator's authority.
+| Agent asks for                                          | Route                                                           | Who decides                                                                                              |
+| ------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| An annotated RPC as itself                              | MCP Edge or Central Sampler → receiver                          | The receiver checks the agent's Identity.                                                                |
+| A reflected RPC under another Identity                  | An Action with a named caller profile and `run_as_identity_uid` | A person signed in with that Identity's login approves, then the receiver checks that Identity's grants. |
+| `history_wait/wait_for_turn` as itself                  | Action Service, caller profile without a named UID → History    | `OWN_IDENTITY` auto-approval, then History checks the caller's Identity.                                 |
+| The Action Service's own authority, while still offered | Action Service, `action_service` profile → receiver             | Action policy or the operator, then the receiver checks the service's grants.                            |
 
 A refused call ends there. Neither host changes credentials or resubmits the call as an Action
 ([Code Mode](../sampler/internal/residentruntime/session/codemode_actions.go)). The agent may make a separate,
@@ -35,6 +34,24 @@ Identity. Dispatcher records the actor beside the Identity; a direct call has no
 `tool_peers`, the receivers' `tool_hosts` flags, the Action Service's `grpc` groups and the CLI's service list derive
 from it.
 
+## Requesting approval for a different Identity
+
+Look up the Identity by name with `policy/GetIdentity`, then put its UID in `run_as_identity_uid`
+alongside the selected `execution_profile_id`. The original workload still owns the request. The
+Action executor sends the effective Identity and the Action's request and execution IDs; the
+approval is valid only for the named Identity. Use `actions/SubmitActionRequest`, or a tool whose
+live input schema offers the named UID. See the [Action lifecycle guide](../action_service/docs/agents/action_lifecycle.md).
+
+An Action runs with the named Identity's ordinary authority. Where the receiver implements an
+admin grant for Actions, the approved Action can also use that grant, within that receiver:
+
+- Actions admin can query all Action requests and their events; cancellation remains the submitter's right.
+- History admin can read records across Sessions. Egress admin can read decisions for other subjects.
+- Threads admin can read across Threads. Writes are recorded as the operator with Action provenance;
+  edits still require an operator-authored message.
+- Policy admin can manage policy records and Identities. Sessions and Environments admin Actions
+  may manage other workload Identities' resources, subject to the receiver's target and binding checks.
+
 ## Tools from reflection
 
 [`rpctool.Catalog`](../grpc/rpctool/catalog.go) dials each peer with the host's own credentials and refreshes each
@@ -46,11 +63,11 @@ calling; the receiver checks them again. A failure gives the agent the gRPC code
 violations.
 
 [`directtools`](../action_service/client/directtools/catalog.go) opens the catalog for both hosts. Edge lists these
-tools beside its Action tools; Code Mode calls one when the agent names no execution profile.
+tools beside its Action tools; Code Mode calls one when the agent supplies neither an execution profile nor a named Identity.
 
 ## Lost replies
 
-A lost write reply leaves the outcome unknown on both paths: the receiver may have committed. A write that fails with
+A lost write reply can leave the outcome unknown on either route: the receiver may have committed. A write that fails with
 an ambiguous code tells the agent to read its target before repeating it. Where the receiver has an idempotency
 contract, repeating the request with the same key returns the stored result. For example,
 [Threads](../thread_service/internal/store/store.go) checks its mutation receipt before stale edits. An Action receipt

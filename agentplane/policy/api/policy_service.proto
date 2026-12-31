@@ -46,19 +46,19 @@ service PolicyService {
   rpc CreatePolicySet(CreatePolicySetRequest) returns (CreatePolicySetResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Create a PolicySet. It grants nothing until a PolicyBinding names it; to grant it to one Identity, use `policy__GrantIdentityPolicyBinding`. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Create a PolicySet. It grants nothing until a PolicyBinding names it; to grant it to one Identity, use `policy__GrantIdentityPolicyBinding`. An approved Action can use the named Identity's Policy admin grant. An ordinary Identity call cannot write this record."
     };
   }
   rpc UpdatePolicySet(UpdatePolicySetRequest) returns (UpdatePolicySetResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Replace the grants of the PolicySet with this exact record UID. Every Identity bound to it gets the new grants. The Crossplane provider restores sets it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Replace the grants of the PolicySet with this exact record UID. Every Identity bound to it gets the new grants. The Crossplane provider restores sets it declares. An approved Action can use the named Identity's Policy admin grant. An ordinary Identity call cannot write this record."
     };
   }
   rpc DeletePolicySet(DeletePolicySetRequest) returns (DeletePolicySetResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Delete the PolicySet with this exact record UID. Refused with FAILED_PRECONDITION, naming them, while PolicyBindings grant it. The Crossplane provider recreates sets it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Delete the PolicySet with this exact record UID. Refused with FAILED_PRECONDITION, naming them, while PolicyBindings grant it. The Crossplane provider recreates sets it declares. An approved Action can use the named Identity's Policy admin grant. An ordinary Identity call cannot write this record."
     };
   }
   rpc GetPolicyBinding(GetPolicyBindingRequest) returns (GetPolicyBindingResponse) {
@@ -77,19 +77,19 @@ service PolicyService {
   rpc CreatePolicyBinding(CreatePolicyBindingRequest) returns (CreatePolicyBindingResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Bind PolicySets to one Identity or to every Identity. To grant one Identity sets that end with it, prefer `policy__GrantIdentityPolicyBinding`. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Bind PolicySets to one Identity or to every Identity. To grant one Identity sets that end with it, prefer `policy__GrantIdentityPolicyBinding`. An approved Action can use the named Identity's Policy admin grant. An ordinary Identity call cannot write this record."
     };
   }
   rpc UpdatePolicyBinding(UpdatePolicyBindingRequest) returns (UpdatePolicyBindingResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Replace the spec of the PolicyBinding with this exact record UID. Name every subject and set by UID. The Crossplane provider restores bindings it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Replace the spec of the PolicyBinding with this exact record UID. Name every subject and set by UID. The Crossplane provider restores bindings it declares. An approved Action can use the named Identity's Policy admin grant. An ordinary Identity call cannot write this record."
     };
   }
   rpc DeletePolicyBinding(DeletePolicyBindingRequest) returns (DeletePolicyBindingResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Delete the PolicyBinding with this exact record UID. The Crossplane provider recreates bindings it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Delete the PolicyBinding with this exact record UID. The Crossplane provider recreates bindings it declares. An approved Action can use the named Identity's Policy admin grant. An ordinary Identity call cannot write this record."
     };
   }
   // These methods manage Kubernetes intent independently of target realization.
@@ -104,19 +104,19 @@ service PolicyService {
   rpc CreateEgressCredential(CreateEgressCredentialRequest) returns (CreateEgressCredentialResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Define where egress takes a credential from and how it presents it. PolicySet egress rules then name it. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Define where egress takes a credential from and how it presents it. PolicySet egress rules then name it. An approved Action can use the named Identity's Policy admin grant. An ordinary Identity call cannot write this record."
     };
   }
   rpc UpdateEgressCredential(UpdateEgressCredentialRequest) returns (UpdateEgressCredentialResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Replace the definition of the EgressCredential with this exact record UID. The Crossplane provider restores credentials it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Replace the definition of the EgressCredential with this exact record UID. The Crossplane provider restores credentials it declares. An approved Action can use the named Identity's Policy admin grant. An ordinary Identity call cannot write this record."
     };
   }
   rpc DeleteEgressCredential(DeleteEgressCredentialRequest) returns (DeleteEgressCredentialResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Delete the EgressCredential with this exact record UID. The Crossplane provider recreates credentials it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Delete the EgressCredential with this exact record UID. The Crossplane provider recreates credentials it declares. An approved Action can use the named Identity's Policy admin grant. An ordinary Identity call cannot write this record."
     };
   }
 
@@ -139,28 +139,28 @@ service PolicyService {
   rpc DeleteIdentity(DeleteIdentityRequest) returns (DeleteIdentityResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Delete the Identity with this exact UID and the grants it owns. Claims by Environments, Sessions or Connections, active workload registrations and bindings it does not own block deletion: FAILED_PRECONDITION carries PreconditionFailure violations for the first blocking group, a claim's with its owner kind (EnvironmentClaim, SessionClaim or ConnectionClaim) and claim key. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Delete the Identity with this exact UID and the grants it owns. Claims by Environments, Sessions or Connections, active workload registrations and bindings it does not own block deletion: FAILED_PRECONDITION carries PreconditionFailure violations for the first blocking group, a claim's with its owner kind (EnvironmentClaim, SessionClaim or ConnectionClaim) and claim key. An approved Action can use the named Identity's Policy admin grant. An ordinary Identity call cannot write this record."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc CreateIdentity(CreateIdentityRequest) returns (CreateIdentityResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Create an Identity with no grants. Nothing owns it: whoever created it deletes it with `policy__DeleteIdentity`. A launch creates the Identity, grants it PolicySets with `policy__GrantIdentityPolicyBinding`, then creates the Environment naming it. ALREADY_EXISTS if the name is taken. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Create an Identity with no grants. Nothing owns it: whoever created it deletes it with `policy__DeleteIdentity`. A launch creates the Identity, grants it PolicySets with `policy__GrantIdentityPolicyBinding`, then creates the Environment naming it. ALREADY_EXISTS if the name is taken. An approved Action can use the named Identity's Policy admin grant. An ordinary Identity call cannot write this record."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GrantIdentityPolicyBinding(GrantIdentityPolicyBindingRequest) returns (GrantIdentityPolicyBindingResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Grant one exact Identity PolicySets. The grant belongs to that Identity: deleting it removes the grant, and a later Identity of the same name gets none. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Grant one exact Identity PolicySets. The grant belongs to that Identity: deleting it removes the grant, and a later Identity of the same name gets none. An approved Action can use the named Identity's Policy admin grant. An ordinary Identity call cannot write this record."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc RevokeIdentityPolicyBinding(RevokeIdentityPolicyBindingRequest) returns (RevokeIdentityPolicyBindingResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Revoke a grant that this exact Identity owns. ABORTED for a binding it does not own or that Flux manages. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Revoke a grant that this exact Identity owns. ABORTED for a binding it does not own or that Flux manages. An approved Action can use the named Identity's Policy admin grant. An ordinary Identity call cannot write this record."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }

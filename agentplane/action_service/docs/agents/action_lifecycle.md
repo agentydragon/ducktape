@@ -3,15 +3,16 @@
 The commands are `agentplane actions …`; each command's `--help` lists its flags and exit statuses.
 For MCP clients, use tool discovery and `get_action` to read the live argument schema.
 
-In Code Mode, omit `execution_profile_id` to call directly as your Identity:
+In Code Mode, omit both `execution_profile_id` and `run_as_identity_uid` to call a reflected RPC directly as your Identity:
 
 - `tools.actions__GetActionPolicy({arguments: {}})` reads your current policy. Check `synced` and the exact rule as below.
 - `tools.actions__QueryActionRequests({arguments: {idempotency_key: key}})` finds your receipt if you lost its ID.
 - `tools.actions__ListActionRequestEvents({arguments: {request_id: id, limit: 20}})` reads your request's progress.
   After recording a page, pass its last `sequence` as `after_sequence` (a decimal string).
 
-MCP also offers `get_action_policy` and `list_action_request_events`. The corresponding Actions run
-as the Action Service: it needs an explicit `identity_uid` for policy and can read any request's events.
+MCP also offers `get_action_policy` and `list_action_request_events`. `identity_uid` in the policy RPC
+selects whose policy to inspect. An Actions admin Action can query other Identities' Action requests
+and events. Only the submitting Identity can cancel its request.
 
 ## Discover and check access
 
@@ -24,32 +25,38 @@ as the Action Service: it needs an explicit `identity_uid` for policy and can re
 2. Inspect `agentplane rpc actions GetActionPolicy '{}'`: if `synced` is true, match the exact Action group/name and
    intended arguments against `auto_approve_if`. Check argument-schema constraints,
    owner/repository constraints, and any server-side repository visibility requirement.
-3. A rule matches the exact profile ID; an omitted selector matches only unprofiled requests. A confirmed match is expected to auto-approve. No match, or `synced: false`, requires operator
-   approval; an unresolved constraint may require it. Bindings can expire, policy can change, and
-   server-side checks can fail. The submitted decision is authoritative. Do not submit requests
-   just to discover whether they prompt the operator.
+3. A rule matches the exact profile ID; an omitted selector matches only unprofiled requests.
+   A matching rule can auto-approve an ordinary request. A named request always needs someone
+   signed in with the named Identity's login to approve. No match, or `synced: false`, requires
+   operator approval. The submitted decision is authoritative. Do not submit just to discover
+   whether a request prompts the operator.
 4. Prefer a narrow route using your own Kubernetes permissions, allowed egress credentials, or
    confirmed auto-approval before asking for manual approval. If manual approval is necessary,
    explain why existing access cannot perform the operation and keep the request narrowly scoped.
 
 For reads, check the scope in the Action description too. Action discovery tells you which operations
 exist; the backend decides which resources the acting Identity or service can see. For a broader read
-required by the task, select an offered service profile explicitly and describe the intended lookup.
+required by the task, request approval as an Identity whose grants cover the lookup and name the exact target.
 
 ## Submit once
 
 Select an allowed profile explicitly for a reflected RPC or any Action with multiple profiles.
 For the CLI, use `--profile ID`. Other Actions with a sole allowed profile can use it implicitly.
 
-If the Action offers a caller Identity profile with `allow_named_identity` enabled, you can ask
-one named operator to approve and run it. Look up the operator's Identity by name with
-`agentplane rpc policy GetIdentity '{"name":"OPERATOR_IDENTITY_NAME"}'` and copy `identity.identity.uid`
-from the response. Submit with `agentplane rpc actions SubmitActionRequest @request.json`, setting
-`execution_profile_id` to the caller profile and `run_as_identity_uid` to that UID in the request
-envelope. Keep the Action's own `arguments` separate. The named operator must approve; leave
-`decided_only` unset. For a reflected RPC, name an operator under the caller profile or call the
-RPC directly as yourself. For a non-reflected Action such as `history_wait/wait_for_turn`, omit
-`run_as_identity_uid` to use your own Identity under the caller profile.
+If the Action offers a caller Identity profile with `allow_named_identity` enabled, look up the
+Identity to run as by name with `agentplane rpc policy GetIdentity '{"name":"IDENTITY_NAME"}'` and
+copy `identity.identity.uid` from the response. Set `execution_profile_id` to the caller profile and
+`run_as_identity_uid` to that UID. Both go outside the Action's `arguments`.
+
+- CLI: `agentplane rpc actions SubmitActionRequest @request.json`. Leave `decided_only` unset.
+- MCP: put the two fields inside `request` in `request_action` if the live schema offers them.
+- Code Mode: use the fields alongside `arguments` if the reflected tool's live schema offers them.
+
+A person signed in with the named Identity's login must approve. The receiver applies that
+Identity's grants. Some admin grants widen the scope only for approved Actions: for example, a
+History admin can read across Sessions and a Threads admin posts as the operator. To act as
+yourself, call a reflected RPC directly. For a non-reflected Action such as `history_wait/wait_for_turn`,
+the caller profile can act as you when `run_as_identity_uid` is omitted.
 
 `agentplane actions submit GROUP/ACTION --title TEXT --arguments JSON` takes `arguments` matching
 the discovered schema (`@FILE` or `-` read them from a file or stdin). Agentplane validates it when the

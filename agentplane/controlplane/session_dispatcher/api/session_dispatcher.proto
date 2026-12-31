@@ -128,7 +128,7 @@ service SessionDispatcherService {
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Create a Session with an initial spec including placement. Submit input separately."
+      description: "Create a Session with an initial spec including placement. Normally the caller needs Session create on the execution Identity. Placement in an Environment also requires bind_session there. An approved Sessions admin Action can create for another Identity; the target Environment must still be bound to that Identity. Submit input separately."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }

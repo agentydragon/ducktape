@@ -20,7 +20,7 @@ service HistoryService {
   rpc ReadSessionEvents(ReadSessionEventsRequest) returns (ReadSessionEventsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Read retained events for a Session. On a full page continue after the last returned entry; a short page is complete through last_cursor."
+      description: "Read retained events for a Session. On a full page continue after the last returned entry; a short page is complete through last_cursor. An approved History admin Action can read across Session owners."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -31,35 +31,35 @@ service HistoryService {
   rpc ListSessionTurns(ListSessionTurnsRequest) returns (ListSessionTurnsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "The Session's turns, newest first, with their cursors, status and entry counts by kind."
+      description: "The Session's turns, newest first, with their cursors, status and entry counts by kind. An approved History admin Action can read across Session owners."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ReadEventBodies(ReadEventBodiesRequest) returns (ReadEventBodiesResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Read the whole or remaining text of event bodies a ReadSessionEvents size budget cut, as its cuts list them, from one snapshot."
+      description: "Read the whole or remaining text of event bodies a ReadSessionEvents size budget cut, as its cuts list them, from one snapshot. An approved History admin Action can read across Session owners."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ReadSessionObservations(ReadSessionObservationsRequest) returns (ReadSessionObservationsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Debug a Session's raw history: page its committed entries as cursor and event kind only, in ascending cursor order, with the cursor ranges compaction settled or removed."
+      description: "Debug a Session's raw history: page its committed entries as cursor and event kind only, in ascending cursor order, with the cursor ranges compaction settled or removed. An approved History admin Action can read across Session owners."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc GetSessionSummary(GetSessionSummaryRequest) returns (GetSessionSummaryResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Get one Session summary. NOT_FOUND can mean the Session is absent or outside your visibility."
+      description: "Get one Session summary. NOT_FOUND can mean the Session is absent or outside your visibility. An approved History admin Action can read across Session owners."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc BatchGetSessionSummaries(BatchGetSessionSummariesRequest) returns (BatchGetSessionSummariesResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Get several Session summaries, in no particular order. A Session with no history or outside your visibility is left out."
+      description: "Get several Session summaries, in no particular order. A Session with no history or outside your visibility is left out. An approved History admin Action can read across Session owners."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -70,21 +70,21 @@ service HistoryService {
   rpc ReadEntityEvidence(ReadEntityEvidenceRequest) returns (ReadEntityEvidenceResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Debug a Session view entity, such as an item that renders wrong: list the observations it was folded from, in ascending cursor order, and whether each has native harness frames."
+      description: "Debug a Session view entity, such as an item that renders wrong: list the observations it was folded from, in ascending cursor order, and whether each has native harness frames. An approved History admin Action can read across Session owners."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ReadNativeFrames(ReadNativeFramesRequest) returns (ReadNativeFramesResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Read the native harness frames behind one observation of a Session view entity, as history__ReadEntityEvidence lists them. A frame whose entry is not retained comes back without it."
+      description: "Read the native harness frames behind one observation of a Session view entity, as history__ReadEntityEvidence lists them. A frame whose entry is not retained comes back without it. An approved History admin Action can read across Session owners."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc FindSessions(FindSessionsRequest) returns (FindSessionsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Find visible Sessions by the UID of the environment they ran in, including deleted environments, in ascending Session ID order. Continue with next_after_session_id as after_session_id and the same environment_uid."
+      description: "Find visible Sessions by the UID of the environment they ran in, including deleted environments, in ascending Session ID order. Continue with next_after_session_id as after_session_id and the same environment_uid. An approved History admin Action can read across Session owners."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }

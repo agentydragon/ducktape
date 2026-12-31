@@ -24,7 +24,7 @@ service ThreadService {
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Find Threads you belong to, newest activity first. Pass the last thread_id as after_thread_id for the next page. Closed Threads require include_closed. Membership does not imply this Session owns the conversation."
+      description: "Find Threads you belong to, newest activity first. An approved Threads admin Action can list all Threads. Pass the last thread_id as after_thread_id for the next page. Closed Threads require include_closed. Membership does not imply this Session owns the conversation."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -35,28 +35,28 @@ service ThreadService {
   rpc ReadThread(ReadThreadRequest) returns (ReadThreadResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Read current messages newest first. Use after_change instead for revisions in ascending change order."
+      description: "Read current messages newest first. An approved Threads admin Action can read any Thread. Use after_change instead for revisions in ascending change order."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ReadThreadMessage(ReadThreadMessageRequest) returns (ReadThreadMessageResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Read one message at a specific revision or omit revision for the latest."
+      description: "Read one message at a specific revision or omit revision for the latest. An approved Threads admin Action can read messages across Threads."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc PostThreadMessage(PostThreadMessageRequest) returns (PostThreadMessageResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Post to the thread as the calling Identity."
+      description: "Post to the Thread as the calling Identity. An approved Threads admin Action posts as the operator and records its Action provenance."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc EditThreadMessage(EditThreadMessageRequest) returns (EditThreadMessageResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Replace your own message at the expected revision. Reread on conflict."
+      description: "Replace your own message at the expected revision. An approved Threads admin Action edits operator-authored messages and records its Action provenance. Reread on conflict."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }

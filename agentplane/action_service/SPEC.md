@@ -281,12 +281,11 @@ description and evidence. A stored reason code this release does not name fails 
 The request is persisted only once evaluation has finished, together with any auto-decision, so a
 request is observable as pending only while it waits for a human.
 
-An admitted workload can read its own effective policy by omitting the selector in `GetActionPolicy`.
-Workloads and operators can select any ServiceAccount by namespace and name (`subject`), or any
-Identity incarnation in the policy namespace by UID (`identity_uid`). The UID is a canonical UUID. An operator
-must select a subject. Selecting both or supplying a malformed selector returns `INVALID_ARGUMENT`.
-Service readers receive `PERMISSION_DENIED`. The typed request selects a ServiceAccount with `subject`
-or an Identity incarnation with `identity_uid`.
+An admitted Identity reads its own effective policy by omitting `identity_uid` in `GetActionPolicy`.
+Admitted Identities and operators can select an Identity incarnation in the policy namespace by
+canonical UUID. Operators must supply the selector. An unknown selector field or malformed UID
+returns `INVALID_ARGUMENT`; service readers receive `PERMISSION_DENIED`. This chooses whose policy
+to inspect and does not change the caller or its authority.
 
 The response identifies the selected subject and lists the bindings, resolved sets, and auto-approve
 entries from the same resolution admission uses. Auto-approve entries follow evaluation order and name
