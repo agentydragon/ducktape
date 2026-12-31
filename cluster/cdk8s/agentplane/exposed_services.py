@@ -218,8 +218,8 @@ def proxy_passthrough_services(namespace: str) -> tuple[ServiceRef, ...]:
 def service_action_groups(env: Environment) -> dict[str, config_pb2.ActionGroup]:
     """A grpc group offers its Actions only under the Action Service profile; History waits offer both profiles."""
     groups: dict[str, config_pb2.ActionGroup] = {}
-    profiles = env.actions.exposed_service_profiles
-    if profiles is not None:
+    service_profile_id = env.actions.exposed_service_profile_id
+    if service_profile_id is not None:
         for service in offered(env):
             groups[service.key] = config_pb2.ActionGroup(
                 title=service.title,
@@ -234,8 +234,7 @@ def service_action_groups(env: Environment) -> dict[str, config_pb2.ActionGroup]
                     service=service.service,
                 ),
                 available=True,
-                caller_profile_id=profiles.caller_profile_id,
-                service_profile_id=profiles.service_profile_id,
+                service_profile_id=service_profile_id,
             )
     history_wait = env.actions.history_wait
     if history_wait is not None:
@@ -271,8 +270,7 @@ def grpc_endpoints(env: Environment) -> dict[str, config_pb2.ServicePeer]:
 def configure_tools(scope: Construct, env: Environment) -> tuple[peertls_config_pb2.ToolPeer, ...]:
     """MCP Edge's and the Central Sampler's peers for the offered services, which they call as the agent, and the
     network rules between them."""
-    profiles = env.actions.exposed_service_profiles
-    if profiles is None:
+    if env.actions.exposed_service_profile_id is None:
         return ()
     services = offered(env)
     peers = tuple(
@@ -282,7 +280,6 @@ def configure_tools(scope: Construct, env: Environment) -> tuple[peertls_config_
             service=service.service,
             target=service.endpoint.service.authority,
             server_uri=service.endpoint.server_uri,
-            caller_profile_id=profiles.caller_profile_id,
         )
         for service in services
     )

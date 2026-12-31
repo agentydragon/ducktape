@@ -181,9 +181,8 @@ def test_standing_approvals_never_select_service_authority(staging_manifests: li
         "egress_admin",
     }
     for group in groups:
-        settings_group = settings["action_groups"][group]
-        assert settings_group["caller_profile_id"] == caller_profile
-        assert settings_group["service_profile_id"] == service_profile
+        assert settings["action_groups"][group]["service_profile_id"] == service_profile
+    assert settings["action_groups"]["history_wait"]["caller_profile_id"] == caller_profile
 
     # A standing grant selecting service authority for these groups would bypass operator review.
     for obj in staging_manifests:

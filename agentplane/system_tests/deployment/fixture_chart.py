@@ -368,7 +368,7 @@ def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
 
 
 _SERVICE_PROFILE = "fixture-service"
-_SERVICE_GROUP = ServiceActionGroupProps(caller_profile_id=CALLER_PROFILE, service_profile_id=_SERVICE_PROFILE)
+_HISTORY_WAIT = ServiceActionGroupProps(caller_profile_id=CALLER_PROFILE, service_profile_id=_SERVICE_PROFILE)
 
 
 def actions_props(
@@ -423,8 +423,8 @@ def actions_props(
                 ExposedServiceKey.EGRESS_ADMIN,
             }
         ),
-        exposed_service_profiles=_SERVICE_GROUP,
-        history_wait=_SERVICE_GROUP,
+        exposed_service_profile_id=_SERVICE_PROFILE,
+        history_wait=_HISTORY_WAIT,
     )
 
 

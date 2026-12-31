@@ -171,7 +171,7 @@ _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
 _ACTION_SERVICE_PROFILE = "action_service"
-_SERVICE_GROUP = ServiceActionGroupProps(
+_HISTORY_WAIT = ServiceActionGroupProps(
     caller_profile_id=_CALLER_IDENTITY_PROFILE, service_profile_id=_ACTION_SERVICE_PROFILE
 )
 _ACTION_EXECUTION_PROFILES = {
@@ -1068,8 +1068,8 @@ def environment() -> Environment:
                 EgressRule.to_endpoints(cilium.AUTHENTIK_SERVER_LABELS, 9000, server_names=["auth.allegedly.works"]),
             ],
             exposed_services=frozenset(ExposedServiceKey),
-            exposed_service_profiles=_SERVICE_GROUP,
-            history_wait=_SERVICE_GROUP,
+            exposed_service_profile_id=_ACTION_SERVICE_PROFILE,
+            history_wait=_HISTORY_WAIT,
         ),
         mcp_edge=McpEdgeProps(
             operator_oidc=_OPERATOR_OIDC,

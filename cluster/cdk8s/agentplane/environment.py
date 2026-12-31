@@ -205,8 +205,8 @@ class WebPushProps:
 
 @dataclass(frozen=True)
 class ServiceActionGroupProps:
-    """The profiles a service-backed group offers each of its Actions under. Its backend authorizes each call, so it
-    refuses the combinations it grants no one."""
+    """The profiles History waits offer each of their Actions under. History authorizes each call, so it refuses the
+    combinations it grants no one."""
 
     caller_profile_id: Key
     service_profile_id: Key
@@ -249,17 +249,18 @@ class ActionsProps:
     # CiliumNetworkPolicy egress rules appended after the shared DNS/kube-apiserver/
     # postgres rules: this environment's OIDC provider, MCP servers, ...
     extra_egress: Sequence[CiliumNetworkPolicySpecEgress] = field(default_factory=tuple)
-    # The exposed services agents may call here as direct tools and as Action groups, and the profiles those groups
-    # offer. Their receivers admit direct tools and the Action Service only for these.
+    # The exposed services agents may call here as direct tools and as Action groups, and the Action Service profile
+    # those groups offer: agents call the RPCs as themselves directly. Their receivers admit direct tools and the
+    # Action Service only for these.
     exposed_services: frozenset[ExposedServiceKey] = frozenset()
-    exposed_service_profiles: ServiceActionGroupProps | None = None
+    exposed_service_profile_id: Key | None = None
     history_wait: ServiceActionGroupProps | None = None
 
     def __post_init__(self) -> None:
-        if bool(self.exposed_services) != (self.exposed_service_profiles is not None):
+        if bool(self.exposed_services) != (self.exposed_service_profile_id is not None):
             raise ValueError(
-                "exposed_service_profiles is set exactly when exposed_services is not empty: "
-                f"{self.exposed_services=}, {self.exposed_service_profiles=}"
+                "exposed_service_profile_id is set exactly when exposed_services is not empty: "
+                f"{self.exposed_services=}, {self.exposed_service_profile_id=}"
             )
 
 

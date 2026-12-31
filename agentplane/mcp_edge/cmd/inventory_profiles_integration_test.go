@@ -58,7 +58,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 		})
 	operator := operatorpb.NewOperatorActionServiceClient(dialSVID(t, actions.address, ca, peertls.AppURI, peertls.ActionsURI))
 	session, _, token := connectExternal(t, ca, policy, actions.address, upstream, caller,
-		testToolPeer("environments", environments, peertls.EnvironmentControllerURI, environmentpb.EnvironmentService_ServiceDesc.ServiceName, callerProfile),
+		testToolPeer("environments", environments, peertls.EnvironmentControllerURI, environmentpb.EnvironmentService_ServiceDesc.ServiceName),
 	)
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
 	defer cancel()
