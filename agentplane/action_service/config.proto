@@ -22,7 +22,7 @@ import "google/protobuf/struct.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/action_service/actionconfig";
 
-// SPIFFE caller lists, URL shapes, `executor.config.server_id`, unique `presentation_binding_id`s and that each
+// SPIFFE caller lists, URL shapes, the OAuth server ID's match to the group key, unique `presentation_binding_id`s and that each
 // `grpc_endpoints` entry has a group live in the service's Go validation.
 message Settings {
   option (buf.validate.message).cel = {
@@ -339,8 +339,13 @@ message Executor {
 
   option (buf.validate.message).cel = {
     id: "executor.mcp_fields"
-    message: "config, presentation_binding_id and presentation_contracts are for an mcp executor"
-    expression: "this.executor_kind == 1 || !has(this.config) && !has(this.presentation_binding_id) && size(this.presentation_contracts) == 0"
+    message: "presentation_binding_id and presentation_contracts are for an mcp executor"
+    expression: "this.executor_kind == 1 || !has(this.presentation_binding_id) && size(this.presentation_contracts) == 0"
+  };
+  option (buf.validate.message).cel = {
+    id: "executor.mcp_config"
+    message: "only an mcp executor can use config or mcp_config; they cannot be combined"
+    expression: "this.executor_kind == 1 ? !(has(this.config) && has(this.mcp_config)) : !has(this.config) && !has(this.mcp_config)"
   };
   option (buf.validate.message).cel = {
     id: "executor.presentation"
@@ -384,8 +389,11 @@ message Executor {
       max_len: 2000
     }
   ];
-  // mcp: the MCP executor's backend configuration. Never shown to a caller.
+  // CLEANUP(added 2026-12-31): Remove config and its legacy reader after staging renders mcp_config for every
+  // MCP group and the oldest Action Service image supported for rollback accepts mcp_config.
   google.protobuf.Struct config = 3;
+  // mcp: backend settings, never shown to a caller.
+  McpExecutorConfig mcp_config = 15;
   // mcp: unique among the groups.
   string presentation_binding_id = 4 [(buf.validate.field).string = {
     pattern: "^[a-z][a-z0-9_-]*$"
@@ -429,6 +437,38 @@ message Executor {
   // grpc: the full name of the endpoint's service, such as `agentplane.history.HistoryService`. Its methods carrying
   // `(agentplane.proto.action)` are the group's Actions.
   string service = 14 [(buf.validate.field).string.pattern = "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"];
+}
+
+message McpExecutorConfig {
+  oneof transport {
+    option (buf.validate.oneof).required = true;
+    McpStdioConfig stdio = 1;
+    McpStreamableHttpConfig streamable_http = 2;
+  }
+}
+
+message McpStdioConfig {
+  string command = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  repeated string args = 2;
+  map<string, string> env = 3;
+  string cwd = 4;
+}
+
+message McpStreamableHttpConfig {
+  message NoAuth {}
+
+  string url = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  // Authorization is owned by the auth setting, not the headers map.
+  map<string, string> headers = 2;
+  oneof auth {
+    option (buf.validate.oneof).required = true;
+    NoAuth no_auth = 3;
+    string oauth_server_id = 4 [(buf.validate.field).string = {
+      pattern: "^[a-z][a-z0-9_-]*$"
+      max_len: 200
+    }];
+    string static_bearer_file = 5 [(buf.validate.field).string.min_len = 1];
+  }
 }
 
 // A service-configured authority context that Agents may select on profile-aware Actions.

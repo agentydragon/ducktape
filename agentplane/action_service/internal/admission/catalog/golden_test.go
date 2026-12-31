@@ -52,7 +52,7 @@ func dump(c *Catalog) map[string]any {
 		var executor map[string]any
 		switch binding := g.Executor.(type) {
 		case MCPBinding:
-			executor = map[string]any{"kind": "mcp", "description": binding.Description, "config": binding.Config}
+			executor = map[string]any{"kind": "mcp", "description": binding.Description, "config": binding.Config.Legacy}
 		case PodBinding:
 			executor = map[string]any{
 				"kind": "pod", "description": binding.Description, "namespace": binding.Namespace,

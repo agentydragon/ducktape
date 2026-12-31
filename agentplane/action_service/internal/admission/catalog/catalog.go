@@ -70,11 +70,17 @@ type Binding interface{ isBinding() }
 // MCPBinding reaches a reviewed upstream MCP server.
 type MCPBinding struct {
 	// Description is the executor as a caller sees it, such as whose account it acts as.
-	Description string
-	// Config is the MCP server's configuration, a JSON object the MCP executor reads. No caller sees it.
-	Config                json.RawMessage
+	Description           string
+	Config                MCPConfig
 	PresentationBindingID string
 	PresentationContracts map[string]string
+}
+
+// MCPConfig carries the backend settings from the catalog to the executor. No caller sees them.
+type MCPConfig struct {
+	Typed *actionconfig.McpExecutorConfig
+	// CLEANUP(added 2026-12-31): Remove Legacy with Executor.config once the staging settings and rollback image use mcp_config.
+	Legacy json.RawMessage
 }
 
 // WithPresentation attaches only the contract reviewed for this tool on the binding.
@@ -374,15 +380,9 @@ func newGroup(key string, s *actionconfig.ActionGroup) (*Group, error) {
 func binding(key string, s *actionconfig.Executor) (Binding, error) {
 	switch s.GetExecutorKind() {
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP:
-		// The operator settings page joins a group to its MCP server's linkage by this key.
-		if serverID, set := s.GetConfig().GetFields()["server_id"]; set {
-			if _, null := serverID.GetKind().(*structpb.Value_NullValue); !null && serverID.GetStringValue() != key {
-				return nil, errors.New("config.server_id must be the group's key")
-			}
-		}
-		config, err := jsonObject(s.GetConfig())
+		config, err := mcpConfig(key, s)
 		if err != nil {
-			return nil, fmt.Errorf("config %w", err)
+			return nil, err
 		}
 		return MCPBinding{
 			Description: s.GetDescription(), Config: config,
@@ -401,6 +401,26 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 	default:
 		return nil, errors.New("unsupported executor kind")
 	}
+}
+
+func mcpConfig(key string, s *actionconfig.Executor) (MCPConfig, error) {
+	// The operator settings page joins a group to its MCP server's linkage by this key.
+	if typed := s.GetMcpConfig(); typed != nil {
+		if oauth, set := typed.GetStreamableHttp().GetAuth().(*actionconfig.McpStreamableHttpConfig_OauthServerId); set && oauth.OauthServerId != key {
+			return MCPConfig{}, errors.New("mcp_config.streamable_http.oauth_server_id must be the group's key")
+		}
+		return MCPConfig{Typed: proto.CloneOf(typed)}, nil
+	}
+	if serverID, set := s.GetConfig().GetFields()["server_id"]; set {
+		if _, null := serverID.GetKind().(*structpb.Value_NullValue); !null && serverID.GetStringValue() != key {
+			return MCPConfig{}, errors.New("config.server_id must be the group's key")
+		}
+	}
+	legacy, err := jsonObject(s.GetConfig())
+	if err != nil {
+		return MCPConfig{}, fmt.Errorf("config %w", err)
+	}
+	return MCPConfig{Legacy: legacy}, nil
 }
 
 // ValidateActionNames validates that configured Action names exactly match the executor's offered Actions.

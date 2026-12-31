@@ -40,7 +40,7 @@ type golden struct {
 func TestBindingsMatchExpectedAcceptance(t *testing.T) {
 	for _, vector := range jsonassert.Decode[golden](t, goldenJSON).Configs {
 		t.Run(vector.Name, func(t *testing.T) {
-			_, err := parseServer(vector.Config)
+			_, err := parseLegacyServer(vector.Config)
 			if (err == nil) != vector.Valid {
 				t.Fatalf("valid = %v; parseServer error = %v", vector.Valid, err)
 			}

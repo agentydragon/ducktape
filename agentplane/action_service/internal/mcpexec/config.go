@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -70,9 +71,38 @@ func linkedAccountOf(s server) (linkedAccount, bool) {
 	return account, linked
 }
 
-// parseServer reads an MCP binding's config and refuses unknown fields, null required values, and Authorization
+func parseServer(config catalog.MCPConfig) (server, error) {
+	if config.Typed == nil {
+		return parseLegacyServer(config.Legacy)
+	}
+	switch transport := config.Typed.GetTransport().(type) {
+	case *actionconfig.McpExecutorConfig_Stdio:
+		s := transport.Stdio
+		return stdioServer{Command: s.GetCommand(), Args: s.GetArgs(), Env: s.GetEnv(), Cwd: s.Cwd}, nil
+	case *actionconfig.McpExecutorConfig_StreamableHttp:
+		s := transport.StreamableHttp
+		var auth credential
+		switch settings := s.GetAuth().(type) {
+		case *actionconfig.McpStreamableHttpConfig_NoAuth_:
+			auth = noCredential{}
+		case *actionconfig.McpStreamableHttpConfig_OauthServerId:
+			auth = linkedAccount{serverID: settings.OauthServerId}
+		case *actionconfig.McpStreamableHttpConfig_StaticBearerFile:
+			auth = mountedBearer{path: settings.StaticBearerFile}
+		default:
+			return nil, errors.New("streamable_http needs auth")
+		}
+		return checkedHTTPServer(httpServer{URL: s.GetUrl(), Headers: s.GetHeaders(), credential: auth})
+	default:
+		return nil, errors.New("mcp_config needs a transport")
+	}
+}
+
+// CLEANUP(added 2026-12-31): Remove the legacy parser with Executor.config once the staging settings and rollback
+// image use mcp_config.
+// parseLegacyServer reads an untyped config and refuses unknown fields, null required values, and Authorization
 // headers, which the credential setting owns. Its errors name fields, never values: config can hold a credential.
-func parseServer(config json.RawMessage) (server, error) {
+func parseLegacyServer(config json.RawMessage) (server, error) {
 	var tag struct {
 		Transport *string `json:"transport"`
 		Auth      *string `json:"auth"`
@@ -130,6 +160,10 @@ func parseServer(config json.RawMessage) (server, error) {
 	default:
 		return nil, errors.New("auth must be none, oauth or static_bearer")
 	}
+	return checkedHTTPServer(s)
+}
+
+func checkedHTTPServer(s httpServer) (server, error) {
 	if err := checkEndpoint(s.URL); err != nil {
 		return nil, err
 	}

@@ -37,11 +37,15 @@ func TestMain(m *testing.M) {
 
 const testGroup = "test-group"
 
-// mcpGroup is a catalog of one MCP group, testGroup, whose server config is the JSON config.
 func mcpGroup(t *testing.T, config string) *catalog.Catalog {
 	t.Helper()
+	return mcpGroupWithSettings(t, "config", config)
+}
+
+func mcpGroupWithSettings(t *testing.T, field, config string) *catalog.Catalog {
+	t.Helper()
 	document := `{"` + testGroup + `": {"title": "t", "description": "d",
-		"executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e", "config": ` + config + `}}}`
+		"executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e", "` + field + `": ` + config + `}}}`
 	settings, err := settingstest.ActionGroups(document, nil)
 	if err != nil {
 		t.Fatal(err)

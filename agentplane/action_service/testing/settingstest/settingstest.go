@@ -58,7 +58,7 @@ func Settings(document string, profiles map[string]*actionconfig.ExecutionProfil
 	if err := file.Close(); err != nil {
 		return nil, err
 	}
-	if err := protosettings.Decode(file.Name(), settings); err != nil {
+	if err := protosettings.Decode(file.Name(), settings, (&actionconfig.McpExecutorConfig{}).ProtoReflect().Descriptor().FullName()); err != nil {
 		return nil, err
 	}
 	settings.ExecutionProfiles = profiles
