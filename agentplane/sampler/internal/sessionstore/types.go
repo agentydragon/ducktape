@@ -311,30 +311,23 @@ type IntentPayload struct {
 	*ProviderRequest
 }
 
-// ProviderRequest records a provider call before dispatch. Authentication is deliberately absent:
-// it is committed in the same transaction as the pending intent, before any upstream request.
+// ProviderRequest records a provider call before dispatch, as intentrecord.ProviderRequest describes. It is
+// committed in the same transaction as the pending intent, before any upstream request.
 type ProviderRequest struct {
-	API           protocol.APIStyle `json:"api"`
-	Connection    string            `json:"connection"`
-	ProviderModel string            `json:"provider_model"`
-	Method        string            `json:"method"`
-	URL           string            `json:"url"`
-	Headers       map[string]string `json:"headers"`
-	// Keep optional headers separate so recovery can verify the adapter's protocol
-	// headers and replay the original options across a settings change.
-	ExtraHeaders    map[string]string `json:"extra_headers,omitempty"`
+	API             protocol.APIStyle `json:"api"`
+	Connection      string            `json:"connection"`
+	ProviderModel   string            `json:"provider_model"`
+	URL             string            `json:"url"`
+	ProtocolHeaders map[string]string `json:"headers"`
+	RouteHeaders    map[string]string `json:"extra_headers,omitempty"`
 	ContextID       string            `json:"context_id,omitempty"`
 	ProfileID       content.ContentID `json:"profile_id"`
 	SourceContextID string            `json:"source_context_id,omitempty"`
-	// SourceNativeContextID pins the conversation head before request projection.
-	SourceNativeContextID string `json:"source_native_context_id,omitempty"`
-	// SourceControl pins model-visible control state (execution handles and, for Anthropic,
-	// pending effort) alongside the native record head for a durable provider retry.
-	SourceControl *conversationstate.ContextControl `json:"-"`
-	ProjectionKey providerrequest.ProjectionKey     `json:"projection_key,omitempty"`
-	PrefixIDs     []content.ContentID               `json:"prefix_ids,omitempty"`
-	SuffixIDs     []content.ContentID               `json:"suffix_ids,omitempty"`
-	// CompactionControl pins the local policy used to apply a frozen summary.
+	// RetryCondition is read from a JSON request's source_native_context_id and source_control.
+	RetryCondition    *intentrecord.RetryCondition       `json:"-"`
+	ProjectionKey     providerrequest.ProjectionKey      `json:"projection_key,omitempty"`
+	PrefixIDs         []content.ContentID                `json:"prefix_ids,omitempty"`
+	SuffixIDs         []content.ContentID                `json:"suffix_ids,omitempty"`
 	CompactionControl *providerrequest.CompactionControl `json:"compaction_control,omitempty"`
 }
 
@@ -537,5 +530,5 @@ func (request IntentPayload) dispatchEvidence(id string) any {
 		return request
 	}
 	body := request.ProviderRequest
-	return map[string]any{"kind": request.Kind, "request_id": id, "api": body.API, "connection": body.Connection, "provider_model": body.ProviderModel, "method": body.Method, "url": body.URL, "headers": providerRequestHeadersWithoutAuthentication(body.allHeaders())}
+	return map[string]any{"kind": request.Kind, "request_id": id, "api": body.API, "connection": body.Connection, "provider_model": body.ProviderModel, "url": body.URL, "headers": providerRequestHeadersWithoutAuthentication(body.allHeaders())}
 }

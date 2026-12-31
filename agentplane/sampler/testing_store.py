@@ -15,6 +15,13 @@ from agentplane.sampler.api import sampler_pb2
 from agentplane.sampler.internal.executorintent import executor_intent_pb2
 from agentplane.sampler.internal.intentrecord import intent_record_pb2
 
+# The sampler_conversation.api value of each recorded provider request API.
+_CONVERSATION_APIS = {
+    intent_record_pb2.API_RESPONSES: "responses",
+    intent_record_pb2.API_CHAT_COMPLETIONS: "chat_completions",
+    intent_record_pb2.API_ANTHROPIC_MESSAGES: "anthropic_messages",
+}
+
 
 @dataclass(frozen=True)
 class SessionSnapshot:
@@ -212,7 +219,7 @@ class Store:
 
     def _restore_request(self, request: intent_record_pb2.ProviderRequest, record_ids: list[str]) -> dict[str, Any]:
         profile_id = request.profile_id
-        api = request.api
+        api = _CONVERSATION_APIS[request.api]
         if api == "chat_completions":
             profile = self._content(profile_id, "chat_completions_request")
             return {**profile, "messages": [self._restore_record(api, key) for key in record_ids]}

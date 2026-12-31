@@ -1131,7 +1131,7 @@ indexed tail and verifies its settled boundary against the adoption when one is 
 Small controls retain Anthropic deferred effort and the execution snapshot baseline. A frozen
 sampling retry compares native records and controls. A frozen compaction retry also pins the
 source-bearing context because its sources can affect retention.
-Each `sampler_request_recipe` retains the route, request options, source controls, frozen profile,
+Each `sampler_request_recipe` retains the route and its headers, the retry condition, frozen profile,
 ordered request-only references, and provider-ready history root. A source root and versioned
 API/dialect/encoding projection key permit projecting only newly appended native records. A changed
 prefix never becomes the parent of the stable history chain. Loaded contexts retain append checkpoints.

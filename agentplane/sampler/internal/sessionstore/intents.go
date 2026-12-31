@@ -91,8 +91,7 @@ func (request *IntentPayload) prepareForInsert(ctx context.Context, tx *sql.Tx, 
 			return nil, err
 		}
 		if policy != nil {
-			prepared.SourceNativeContextID = conversation.nativeContextID()
-			prepared.SourceControl = conversation.contextControl(conversation.Context())
+			prepared.RetryCondition = conversation.retryCondition()
 		}
 		request.ProviderRequest = &prepared
 	}
@@ -753,16 +752,8 @@ func decodeIntentPayload(effectKind *string, requestJSON, requestProto, recipePr
 	}
 	decoded := storedIntentPayload{Kind: IntentKind(*effectKind)}
 	if decoded.Kind == IntentSampling || decoded.Kind == IntentCompaction {
-		switch {
-		case recipeProto != nil:
-			request := &intentrecord.ProviderRequest{}
-			if err := proto.Unmarshal(recipeProto, request); err != nil {
-				return decoded, fmt.Errorf("decode stored provider request: %w", err)
-			}
-			decoded.Operation = request.GetMethod()
-			return decoded, nil
-		case requestJSON == nil:
-			// The intent stores a NoProviderRequest.
+		// A ProviderRequest in the recipe or a NoProviderRequest names no operation.
+		if recipeProto != nil || requestJSON == nil {
 			return decoded, nil
 		}
 	} else if requestProto != nil {

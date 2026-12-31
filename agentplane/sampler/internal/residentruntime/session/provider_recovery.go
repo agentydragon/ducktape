@@ -186,8 +186,8 @@ func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner,
 	expected := sessionstore.ProviderRequestIntent(frontier.Kind, connection, config).ProviderRequest
 	stored := frontier.ProviderRequest
 	if expected.API != stored.API || expected.Connection != stored.Connection || expected.ProviderModel != stored.ProviderModel ||
-		expected.Method != stored.Method || expected.URL != stored.URL || !maps.Equal(expected.Headers, stored.Headers) ||
-		samplersettings.ValidateExtraHeaders(stored.ExtraHeaders) != nil {
+		expected.URL != stored.URL || !maps.Equal(expected.ProtocolHeaders, stored.ProtocolHeaders) ||
+		samplersettings.ValidateExtraHeaders(stored.RouteHeaders) != nil {
 		return nil, r.failProviderFrontier(ctx, owner, session, frontier, "provider route changed during recovery")
 	}
 	if !sessionstore.ProviderRequestProjectionMatches(config, stored) {

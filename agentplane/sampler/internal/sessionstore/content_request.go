@@ -101,7 +101,6 @@ type StoredProviderRequest struct {
 	RequestID     string
 	ContextID     string
 	ProfileID     content.ContentID
-	Method        string
 	URL           string
 	Headers       map[string]string
 	Body          []byte
@@ -137,7 +136,7 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 		result = &StoredProviderRequest{
 			Kind: intent.Kind, API: intent.API, Connection: intent.Connection, ProviderModel: intent.ProviderModel,
 			RequestID: requestID, ContextID: intent.ContextID, ProfileID: intent.ProfileID,
-			Method: intent.Method, URL: intent.URL, Headers: intent.allHeaders(), Body: body,
+			URL: intent.URL, Headers: intent.allHeaders(), Body: body,
 		}
 		return nil
 	})

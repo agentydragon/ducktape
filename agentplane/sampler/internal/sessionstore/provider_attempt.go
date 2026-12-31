@@ -512,7 +512,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 		if err != nil {
 			return err
 		}
-		frozenRequest := request.ProviderRequest != nil && request.SourceNativeContextID != "" && request.SourceControl != nil
+		frozenRequest := request.ProviderRequest != nil && request.RetryCondition != nil
 		abandoned := &intentrecord.ProviderAbandoned{FailureClass: failureClasses[failure.Class], FailureReason: failure.Reason}
 		// Pin one deadline for all transient failures across replica changes. Grant only
 		// the next attempt, so expiry stops retries even when the old attempt budget was larger.
@@ -645,15 +645,15 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 		if request.Kind != kind || request.ProviderRequest == nil || request.API != conversation.API {
 			return protocol.ErrPrecondition
 		}
-		if request.SourceNativeContextID == "" || request.SourceControl == nil ||
-			!proto.Equal(request.SourceControl, conversation.contextControl(conversation.Context())) {
+		recorded, current := request.RetryCondition, conversation.retryCondition()
+		if recorded == nil || !sameConversationState(recorded, current) {
 			return fmt.Errorf("provider retry source context changed: %w", protocol.ErrPrecondition)
 		}
-		if current := conversation.nativeContextID(); request.SourceNativeContextID != current {
+		if recorded.GetConversationContextId() != current.GetConversationContextId() {
 			if kind != PendingIntentSampling {
 				return fmt.Errorf("compaction retry source context changed: %w", protocol.ErrPrecondition)
 			}
-			same, err := sameNativeContextRefs(newContentDB(ctx, tx), request.SourceNativeContextID, current)
+			same, err := sameNativeContextRefs(newContentDB(ctx, tx), recorded.GetConversationContextId(), current.GetConversationContextId())
 			if err != nil {
 				return err
 			}

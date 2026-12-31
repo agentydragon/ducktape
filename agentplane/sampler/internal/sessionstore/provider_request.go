@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"net/http"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
@@ -92,9 +91,9 @@ func ProviderRequestProjectionMatches(config *samplerconfig.Model, request *Prov
 }
 
 func (r *ProviderRequest) allHeaders() map[string]string {
-	headers := make(map[string]string, len(r.Headers)+len(r.ExtraHeaders))
-	maps.Copy(headers, r.ExtraHeaders)
-	maps.Copy(headers, r.Headers)
+	headers := make(map[string]string, len(r.ProtocolHeaders)+len(r.RouteHeaders))
+	maps.Copy(headers, r.RouteHeaders)
+	maps.Copy(headers, r.ProtocolHeaders)
 	return headers
 }
 
@@ -121,8 +120,8 @@ func ProviderRequestIntent(kind PendingIntentKind, connection *samplerconfig.Con
 		dispatch = native.Dispatch(config, kind == PendingIntentCompaction)
 	}
 	request := IntentPayload{Kind: kind, ProviderRequest: &ProviderRequest{
-		API: api, Connection: config.GetConnection(), ProviderModel: config.GetProviderModel(), Method: http.MethodPost,
-		URL: strings.TrimRight(connection.GetBaseUrl(), "/") + dispatch.Path, Headers: dispatch.Headers, ExtraHeaders: config.GetExtraHeaders(),
+		API: api, Connection: config.GetConnection(), ProviderModel: config.GetProviderModel(),
+		URL: strings.TrimRight(connection.GetBaseUrl(), "/") + dispatch.Path, ProtocolHeaders: dispatch.Headers, RouteHeaders: config.GetExtraHeaders(),
 	}}
 	if kind == PendingIntentCompaction {
 		request.ProjectionKey = providerrequest.ProjectionFor(config)
@@ -137,7 +136,11 @@ func encodeProviderIntentRequest(request IntentPayload) ([]byte, error) {
 	if request.ProviderRequest == nil {
 		return proto.Marshal(&intentrecord.NoProviderRequest{})
 	}
-	return proto.MarshalOptions{Deterministic: true}.Marshal(request.ProviderRequest.proto())
+	stored, err := request.ProviderRequest.proto()
+	if err != nil {
+		return nil, err
+	}
+	return proto.MarshalOptions{Deterministic: true}.Marshal(stored)
 }
 
 // decodeProviderIntentRequest reads a sampling or compaction intent's request from its recipe's binary request or,
@@ -149,7 +152,11 @@ func decodeProviderIntentRequest(kind PendingIntentKind, requestJSON, recipeProt
 		if err := proto.Unmarshal(recipeProto, stored); err != nil {
 			return IntentPayload{}, fmt.Errorf("decode stored provider request: %w", err)
 		}
-		return IntentPayload{Kind: kind, ProviderRequest: providerRequestFrom(stored)}, nil
+		request, err := providerRequestFrom(stored)
+		if err != nil {
+			return IntentPayload{}, err
+		}
+		return IntentPayload{Kind: kind, ProviderRequest: request}, nil
 	case requestJSON != nil:
 		var request IntentPayload
 		if err := json.Unmarshal(requestJSON, &request); err != nil {
@@ -157,12 +164,15 @@ func decodeProviderIntentRequest(kind PendingIntentKind, requestJSON, recipeProt
 		}
 		if request.ProviderRequest != nil {
 			var pin struct {
+				ContextID     string               `json:"source_native_context_id"`
 				SourceControl *legacySourceControl `json:"source_control"`
 			}
 			if err := json.Unmarshal(requestJSON, &pin); err != nil {
 				return IntentPayload{}, err
 			}
-			request.SourceControl = pin.SourceControl.proto()
+			if pin.ContextID != "" && pin.SourceControl != nil {
+				request.RetryCondition = pin.SourceControl.retryCondition(pin.ContextID)
+			}
 		}
 		return request, nil
 	default:
@@ -170,12 +180,22 @@ func decodeProviderIntentRequest(kind PendingIntentKind, requestJSON, recipeProt
 	}
 }
 
-func (r *ProviderRequest) proto() *intentrecord.ProviderRequest {
+var storedAPIs = map[protocol.APIStyle]intentrecord.Api{
+	protocol.APIStyleResponses:         intentrecord.Api_API_RESPONSES,
+	protocol.APIStyleChatCompletions:   intentrecord.Api_API_CHAT_COMPLETIONS,
+	protocol.APIStyleAnthropicMessages: intentrecord.Api_API_ANTHROPIC_MESSAGES,
+}
+
+func (r *ProviderRequest) proto() (*intentrecord.ProviderRequest, error) {
+	api, ok := storedAPIs[r.API]
+	if !ok {
+		return nil, fmt.Errorf("provider request has unknown API %q", r.API)
+	}
 	stored := &intentrecord.ProviderRequest{
-		Api: string(r.API), Connection: r.Connection, ProviderModel: r.ProviderModel, Method: r.Method, Url: r.URL,
-		Headers: r.Headers, ExtraHeaders: r.ExtraHeaders, ContextId: r.ContextID, ProfileId: string(r.ProfileID),
-		SourceContextId: r.SourceContextID, SourceNativeContextId: r.SourceNativeContextID, SourceControl: r.SourceControl,
-		ProjectionKey: string(r.ProjectionKey), PrefixIds: contentIDArray(r.PrefixIDs), SuffixIds: contentIDArray(r.SuffixIDs),
+		Api: api, Connection: r.Connection, ProviderModel: r.ProviderModel, Url: r.URL,
+		ProtocolHeaders: r.ProtocolHeaders, RouteHeaders: r.RouteHeaders, ProfileId: string(r.ProfileID), ContextId: r.ContextID,
+		SourceContextId: r.SourceContextID, ProjectionKey: string(r.ProjectionKey), PrefixIds: contentIDArray(r.PrefixIDs),
+		SuffixIds: contentIDArray(r.SuffixIDs), RetryCondition: r.RetryCondition,
 	}
 	if control := r.CompactionControl; control != nil {
 		stored.CompactionControl = &intentrecord.CompactionControl{
@@ -184,17 +204,25 @@ func (r *ProviderRequest) proto() *intentrecord.ProviderRequest {
 			ReplacementRole: control.ReplacementRole, ReplacementTemplate: control.ReplacementTemplate,
 		}
 	}
-	return stored
+	return stored, nil
 }
 
-func providerRequestFrom(stored *intentrecord.ProviderRequest) *ProviderRequest {
+func providerRequestFrom(stored *intentrecord.ProviderRequest) (*ProviderRequest, error) {
+	var api protocol.APIStyle
+	for style, value := range storedAPIs {
+		if value == stored.GetApi() {
+			api = style
+		}
+	}
+	if api == "" {
+		return nil, fmt.Errorf("stored provider request has unknown API %v", stored.GetApi())
+	}
 	request := &ProviderRequest{
-		API: protocol.APIStyle(stored.GetApi()), Connection: stored.GetConnection(), ProviderModel: stored.GetProviderModel(),
-		Method: stored.GetMethod(), URL: stored.GetUrl(), Headers: stored.GetHeaders(), ExtraHeaders: stored.GetExtraHeaders(),
-		ContextID: stored.GetContextId(), ProfileID: content.ContentID(stored.GetProfileId()), SourceContextID: stored.GetSourceContextId(),
-		SourceNativeContextID: stored.GetSourceNativeContextId(), SourceControl: stored.GetSourceControl(),
-		ProjectionKey: providerrequest.ProjectionKey(stored.GetProjectionKey()), PrefixIDs: contentIDsFrom(stored.GetPrefixIds()),
-		SuffixIDs: contentIDsFrom(stored.GetSuffixIds()),
+		API: api, Connection: stored.GetConnection(), ProviderModel: stored.GetProviderModel(), URL: stored.GetUrl(),
+		ProtocolHeaders: stored.GetProtocolHeaders(), RouteHeaders: stored.GetRouteHeaders(), ContextID: stored.GetContextId(),
+		ProfileID: content.ContentID(stored.GetProfileId()), SourceContextID: stored.GetSourceContextId(),
+		RetryCondition: stored.GetRetryCondition(), ProjectionKey: providerrequest.ProjectionKey(stored.GetProjectionKey()),
+		PrefixIDs: contentIDsFrom(stored.GetPrefixIds()), SuffixIDs: contentIDsFrom(stored.GetSuffixIds()),
 	}
 	if control := stored.GetCompactionControl(); control != nil {
 		request.CompactionControl = &providerrequest.CompactionControl{
@@ -203,7 +231,7 @@ func providerRequestFrom(stored *intentrecord.ProviderRequest) *ProviderRequest 
 			ReplacementRole: control.GetReplacementRole(), ReplacementTemplate: control.GetReplacementTemplate(),
 		}
 	}
-	return request
+	return request, nil
 }
 
 // contentIDsFrom is nil for no IDs, as a JSON request without them decoded.
@@ -218,21 +246,18 @@ func contentIDsFrom(values []string) []content.ContentID {
 	return ids
 }
 
-// legacySourceControl is ProviderRequest.SourceControl in a JSON request.
+// legacySourceControl is a JSON request's source_control.
 type legacySourceControl struct {
 	PendingEffort     *string                 `json:"pending_effort,omitempty"`
 	ExecutionSnapshot *modelExecutionSnapshot `json:"execution_snapshot,omitempty"`
 }
 
-func (pin *legacySourceControl) proto() *conversationstate.ContextControl {
-	if pin == nil {
-		return nil
-	}
-	control := &conversationstate.ContextControl{PendingEffort: pin.PendingEffort}
+func (pin *legacySourceControl) retryCondition(contextID string) *intentrecord.RetryCondition {
+	condition := &intentrecord.RetryCondition{ConversationContextId: contextID, PendingEffort: pin.PendingEffort}
 	if snapshot := pin.ExecutionSnapshot; snapshot != nil {
-		control.ExecutionSnapshot = &conversationstate.ExecutionSnapshot{}
+		condition.ExecutionSnapshot = &conversationstate.ExecutionSnapshot{}
 		for _, cell := range snapshot.Cells {
-			control.ExecutionSnapshot.Cells = append(control.ExecutionSnapshot.Cells,
+			condition.ExecutionSnapshot.Cells = append(condition.ExecutionSnapshot.Cells,
 				&conversationstate.ExecutionSnapshot_Cell{CellId: cell.CellID, Status: string(cell.Status)})
 		}
 		for _, process := range snapshot.Processes {
@@ -242,8 +267,8 @@ func (pin *legacySourceControl) proto() *conversationstate.ContextControl {
 			if process.ExitCode != nil {
 				stored.ExitCode = new(int32(*process.ExitCode))
 			}
-			control.ExecutionSnapshot.Processes = append(control.ExecutionSnapshot.Processes, stored)
+			condition.ExecutionSnapshot.Processes = append(condition.ExecutionSnapshot.Processes, stored)
 		}
 	}
-	return control
+	return condition
 }

@@ -10,39 +10,90 @@ import "agentplane/sampler/internal/conversationstate/conversation_state.proto";
 import "agentplane/sampler/internal/executorintent/executor_intent.proto";
 import "google/protobuf/timestamp.proto";
 
-// ProviderRequest is a provider call, recorded before dispatch. Authentication is deliberately absent. Marshalled
-// deterministically, so that SQL can find an identical recipe by its bytes.
+// ProviderRequest is a model provider call that the Sampler records before dispatching it. The first send, every
+// retry, recovery after a restart and request inspection all render the same request body from it, so the body
+// itself is not stored. Authentication is deliberately absent. Requests are marshalled deterministically, so that
+// SQL finds an identical recipe by its bytes.
+//
+// The body is the profile plus a message list: the prefix records, then the history records, then the suffix
+// records. Every ID names a row of sampler_content, except context IDs, which name rows of sampler_context. For
+// example:
+//
+//   - Responses sampling: the profile holds the model, instructions, tools and options; the prefix holds the input
+//     items the Sampler puts before the conversation; the history is the conversation's items, projected from its
+//     native records; there is no suffix. The next request with the same projection_key projects only the items
+//     the conversation gained since source_context_id.
+//   - Chat Completions compaction: the prefix is the system message, the history is the conversation's messages
+//     and the suffix is the summary instruction. compaction_control holds the route's compaction settings, which
+//     decide how the summary replaces the conversation.
+//   - Anthropic Messages compaction: the history is the settled messages the summary replaces, which the
+//     compaction plan chose rather than projected, so source_context_id is empty.
 message ProviderRequest {
-  // A protocol.APIStyle.
-  string api = 1;
+  Api api = 1;
+  // The connection, from the Sampler's settings, that the call goes through.
   string connection = 2;
+  // The model name the provider receives.
   string provider_model = 3;
-  string method = 4;
-  string url = 5;
-  map<string, string> headers = 6;
-  // Optional headers, kept apart so that recovery can verify the adapter's protocol headers and replay the original
-  // options across a settings change.
-  map<string, string> extra_headers = 7;
+  // The endpoint called. Recovery and model changes compare it with the route's current endpoint.
+  string url = 4;
+  // Headers the API adapter sets, such as the content type and the protocol version. Recovery requires the adapter
+  // to still set exactly these.
+  map<string, string> protocol_headers = 5;
+  // Headers the route's settings add (its extra_headers). A retry or recovery sends these recorded values even after
+  // the settings change.
+  map<string, string> route_headers = 6;
+  // The request profile: every body field except the message list.
+  string profile_id = 7;
+  // The context whose items are the history records, already in the provider's form.
   string context_id = 8;
-  string profile_id = 9;
-  string source_context_id = 10;
-  // The conversation head before request projection.
-  string source_native_context_id = 11;
-  // The model-visible control state beside the source head, for a durable retry: only its pending_effort and
-  // execution_snapshot are set.
-  agentplane.sampler.internal.conversationstate.ContextControl source_control = 12;
-  string projection_key = 13;
-  repeated string prefix_ids = 14;
-  repeated string suffix_ids = 15;
-  // The local policy used to apply a frozen compaction summary.
-  CompactionControl compaction_control = 16;
+  // The conversation's native context that the history was projected from. Empty when the history was not
+  // projected.
+  string source_context_id = 9;
+  // How native records become provider records: the API's projection version and, for Responses, its dialect and
+  // exec tool encoding. Recovery requires the route to still project the same way.
+  string projection_key = 10;
+  // Records before and after the history that belong to this request alone, not to the conversation.
+  repeated string prefix_ids = 11;
+  repeated string suffix_ids = 12;
+  // The conversation state the request was rendered from. Absent when the request is never retried.
+  RetryCondition retry_condition = 13;
+  // Set for a compaction request on a route whose compaction the Sampler applies itself.
+  CompactionControl compaction_control = 14;
 }
 
+enum Api {
+  API_UNSPECIFIED = 0;
+  API_RESPONSES = 1;
+  API_CHAT_COMPLETIONS = 2;
+  API_ANTHROPIC_MESSAGES = 3;
+}
+
+// RetryCondition is the conversation state that a provider request was rendered from. A retry resends the recorded
+// body only while the conversation is still in this state.
+message RetryCondition {
+  // The conversation's native context when the request was recorded: its transcript, or the view its last
+  // compaction started. A sampling retry also accepts a context with the same records.
+  string conversation_context_id = 1;
+  // The Anthropic effort change waiting for the conversation's next user message, if any.
+  optional string pending_effort = 2;
+  // The live cells and processes that the context's compaction summary may mention.
+  agentplane.sampler.internal.conversationstate.ExecutionSnapshot execution_snapshot = 3;
+}
+
+// CompactionControl is the route's compaction settings when a compaction request was recorded. The Sampler applies
+// the provider's summary under them, so recovery finishes a compaction only while the route still has them.
 message CompactionControl {
+  // Anthropic Messages: the recent turns kept verbatim after the summary.
   int32 keep_recent_turns = 1;
+  // Chat Completions: the recent tokens of conversation kept verbatim after the summary.
   int32 keep_recent_tokens = 2;
+  // Chat Completions: the replacement keeps only user messages. A request recorded without it, by a release that
+  // kept every message, is not finished.
   bool chat_user_messages_only = 3;
+  // Anthropic Messages: the route sets effort per message, so the replacement context applies the effort in force
+  // again at the next user message.
   bool per_message_effort = 4;
+  // Chat Completions: the role and template of the message that carries the summary.
   string replacement_role = 5;
   string replacement_template = 6;
 }

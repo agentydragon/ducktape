@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
@@ -116,6 +117,21 @@ func (conversation *Conversation) contextControl(native protocol.Context) *conve
 		control.PendingEffort = cloneString(c.PendingEffort)
 	}
 	return control
+}
+
+// retryCondition is the conversation state a provider request rendered now depends on.
+func (conversation *Conversation) retryCondition() *intentrecord.RetryCondition {
+	control := conversation.contextControl(conversation.Context())
+	return &intentrecord.RetryCondition{
+		ConversationContextId: conversation.nativeContextID(), PendingEffort: control.PendingEffort,
+		ExecutionSnapshot: control.ExecutionSnapshot,
+	}
+}
+
+// sameConversationState reports whether two retry conditions hold the same state, whatever their contexts.
+func sameConversationState(a, b *intentrecord.RetryCondition) bool {
+	return (a.PendingEffort == nil) == (b.PendingEffort == nil) && (a.PendingEffort == nil || *a.PendingEffort == *b.PendingEffort) &&
+		proto.Equal(a.GetExecutionSnapshot(), b.GetExecutionSnapshot())
 }
 
 func (conversation *Conversation) checkpointControl(native protocol.Context, head string) *conversationstate.ContextControl {

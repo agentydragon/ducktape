@@ -799,10 +799,10 @@ func TestProviderRetryReplaysRequestRecordedAsJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored, err := decodeProviderIntentRequest(PendingIntentSampling, intent.Request, intent.RecipeProto)
-	if err != nil || stored.SourceControl == nil {
+	if err != nil || stored.RetryCondition == nil {
 		t.Fatalf("stored request=%+v err=%v", stored, err)
 	}
-	// The previous release wrote the request's own fields with its source control as JSON.
+	// The previous release wrote the request's own fields with its retry condition as JSON.
 	legacy, err := json.Marshal(stored)
 	if err != nil {
 		t.Fatal(err)
@@ -811,11 +811,14 @@ func TestProviderRetryReplaysRequestRecordedAsJSON(t *testing.T) {
 	if err := json.Unmarshal(legacy, &fields); err != nil {
 		t.Fatal(err)
 	}
-	pin := legacySourceControl{PendingEffort: stored.SourceControl.PendingEffort}
-	if snapshot := stored.SourceControl.GetExecutionSnapshot(); snapshot != nil {
+	pin := legacySourceControl{PendingEffort: stored.RetryCondition.PendingEffort}
+	if snapshot := stored.RetryCondition.GetExecutionSnapshot(); snapshot != nil {
 		pin.ExecutionSnapshot = modelSnapshot(snapshot)
 	}
 	if fields["source_control"], err = json.Marshal(pin); err != nil {
+		t.Fatal(err)
+	}
+	if fields["source_native_context_id"], err = json.Marshal(stored.RetryCondition.GetConversationContextId()); err != nil {
 		t.Fatal(err)
 	}
 	legacy, err = json.Marshal(fields)
@@ -840,9 +843,14 @@ func TestProviderRetryReplaysRequestRecordedAsJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if replayed, err := decodeProviderIntentRequest(PendingIntentSampling, retry.Request, retry.RecipeProto); err != nil ||
-		retry.RecipeProto == nil || !proto.Equal(replayed.ProviderRequest.proto(), stored.ProviderRequest.proto()) {
-		t.Fatalf("retry recorded request=%+v err=%v, want %+v", replayed, err, stored)
+	replayed, err := decodeProviderIntentRequest(PendingIntentSampling, retry.Request, retry.RecipeProto)
+	if err != nil || retry.RecipeProto == nil {
+		t.Fatalf("retry recorded request=%+v err=%v", replayed, err)
+	}
+	got, gotErr := replayed.ProviderRequest.proto()
+	want, wantErr := stored.ProviderRequest.proto()
+	if gotErr != nil || wantErr != nil || !proto.Equal(got, want) {
+		t.Fatalf("retry recorded %v, want %v (%v, %v)", got, want, gotErr, wantErr)
 	}
 }
 
@@ -936,9 +944,8 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 		if err != nil {
 			t.Fatal(err)
 		}
-		if stored.RequestID != id || stored.Method != request.Method || stored.URL != request.URL ||
-			!bytes.Equal(stored.Body, originalWire) {
-			t.Fatalf("inspection of attempt %s returned id=%s method=%s url=%s", id, stored.RequestID, stored.Method, stored.URL)
+		if stored.RequestID != id || stored.URL != request.URL || !bytes.Equal(stored.Body, originalWire) {
+			t.Fatalf("inspection of attempt %s returned id=%s url=%s", id, stored.RequestID, stored.URL)
 		}
 	}
 	var retryTurn sql.NullString
@@ -1065,8 +1072,8 @@ func TestProviderRecoveryFrontierPersistsExhaustedFailureAcrossStoreReopen(t *te
 	}
 	if request := frontier.ProviderRequest; request == nil || request.API != protocol.APIStyleResponses ||
 		request.Connection != "fixture-connection" || request.ProviderModel != "fixture-provider-model" ||
-		request.Method != "POST" || request.URL != "https://provider.example.test/v1/responses" || request.ProfileID == "" ||
-		request.SourceNativeContextID == "" || request.ProjectionKey == "" {
+		request.URL != "https://provider.example.test/v1/responses" || request.ProfileID == "" ||
+		request.RetryCondition.GetConversationContextId() == "" || request.ProjectionKey == "" {
 		t.Fatalf("reopened provider route/reference metadata=%+v", request)
 	}
 }
@@ -1409,11 +1416,8 @@ func TestProviderHostLossSuccessorsPreserveFiniteLineageAndUseFreshContext(t *te
 				attempt.StepID != initialID || attempt.Number != 2 || attempt.Budget != 3 || attempt.CommandID != commandID {
 				t.Fatalf("host-loss successor lineage=%+v err=%v", attempt, err)
 			}
-			if attempt.ProviderRequest == nil || attempt.ProviderRequest.SourceNativeContextID != current.nativeContextID() {
-				t.Fatalf("successor source context id=%+v, current=%s", attempt.ProviderRequest, current.nativeContextID())
-			}
-			if control := current.contextControl(current.Context()); !proto.Equal(attempt.ProviderRequest.SourceControl, control) {
-				t.Fatalf("successor source control %v differs from the post-notice context %v", attempt.ProviderRequest.SourceControl, control)
+			if attempt.ProviderRequest == nil || !proto.Equal(attempt.ProviderRequest.RetryCondition, current.retryCondition()) {
+				t.Fatalf("successor retry condition=%+v, post-notice conversation=%v", attempt.ProviderRequest, current.retryCondition())
 			}
 		})
 	}
