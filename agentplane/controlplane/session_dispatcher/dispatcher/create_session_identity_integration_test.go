@@ -4,10 +4,14 @@ import (
 	"errors"
 	"testing"
 
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -23,20 +27,27 @@ func createSessionIdentityFixture(t *testing.T) (*Service, *store.Store, Environ
 	return service, queueStore, environment, runsAs
 }
 
+func createSessionValidationClient(t *testing.T, service *Service) dispatcherpb.SessionDispatcherServiceClient {
+	t.Helper()
+	server := grpc.NewServer(requestvalidation.ServerOptions()...)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
+	return dispatcherpb.NewSessionDispatcherServiceClient(grpcserver.ConnectInMemory(t, server))
+}
+
 func TestCreateSessionRequiresIdentityUID(t *testing.T) {
-	ctx := admitted(t)
 	service, queueStore, environment, runsAs := createSessionIdentityFixture(t)
-	for name, identity := range map[string]*identitypb.Identity{
-		"nil":       nil,
-		"empty":     {},
-		"empty UID": {Name: runsAs.GetName()},
+	client := createSessionValidationClient(t, service)
+	for name, uid := range map[string]*string{
+		"omitted": nil,
+		"empty":   new(""),
 	} {
 		t.Run(name, func(t *testing.T) {
-			request := nativeCreateRequest(uuid.NewString(), environment.UID, identity)
-			if _, err := service.CreateSession(ctx, request); status.Code(err) != codes.InvalidArgument {
-				t.Fatalf("CreateSession naming Identity %v = %v, want InvalidArgument", identity, err)
+			request := nativeCreateRequest(uuid.NewString(), environment.UID, runsAs)
+			request.IdentityUid = uid
+			if _, err := client.CreateSession(t.Context(), request); status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("CreateSession with %s Identity UID = %v, want InvalidArgument", name, err)
 			}
-			if _, err := queueStore.GetSession(ctx, request.GetSessionId()); !errors.Is(err, store.ErrNotFound) {
+			if _, err := queueStore.GetSession(t.Context(), request.GetSessionId()); !errors.Is(err, store.ErrNotFound) {
 				t.Fatalf("rejected CreateSession left a Session row: %v", err)
 			}
 		})

@@ -14,7 +14,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess/adminrule"
@@ -605,9 +604,6 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, err
 	}
 	if err := canonicalSessionID(request.GetSessionId()); err != nil {
-		return nil, err
-	}
-	if err := requestvalidation.Validate(request); err != nil {
 		return nil, err
 	}
 	identityUID := request.GetIdentityUid()
