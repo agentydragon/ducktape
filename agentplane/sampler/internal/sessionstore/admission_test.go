@@ -8,6 +8,7 @@ import (
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/lib/pq"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -49,6 +50,16 @@ func TestCommandAdmissionRowServesCurrentResponseWithoutJournal(t *testing.T) {
 	gotAdmission, err := store.Admit(t.Context(), session.ID, command, session.OwnerKey, nil)
 	if err != nil || !proto.Equal(gotAdmission, wantAdmission) {
 		t.Fatalf("indexed admission replay=%v err=%v", gotAdmission, err)
+	}
+	// Another encoding of the same command, as another release may store it, repeats command_id.
+	wire, err := proto.Marshal(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire = protowire.AppendString(protowire.AppendTag(wire, 1, protowire.BytesType), command.GetCommandId())
+	postgres.Exec(t, store.DB(), `UPDATE sampler_command SET payload=$3 WHERE session_id=$1 AND id=$2`, session.ID, command.GetCommandId(), wire)
+	if gotAdmission, err := store.Admit(t.Context(), session.ID, command, session.OwnerKey, nil); err != nil || !proto.Equal(gotAdmission, wantAdmission) {
+		t.Fatalf("replay of a command stored in another encoding=%v err=%v", gotAdmission, err)
 	}
 	changed := &commandpb.Command{
 		CommandId: command.GetCommandId(),

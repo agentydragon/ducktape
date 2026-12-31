@@ -1,7 +1,6 @@
 package sessionstore
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -58,13 +57,14 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 		q := sqlcdb.New(tx)
 		existing, err := q.CommandRecord(ctx, id, command.CommandId)
 		if err == nil {
-			if !bytes.Equal(existing.Payload, wire) {
-				return ErrConflict
-			}
-			admission, err = commandAdmissionEntry(existing)
+			admitted, err := commandAdmissionEntry(existing)
 			if err != nil {
 				return err
 			}
+			if !proto.Equal(admitted.GetEvent().GetCommandAdmitted().GetCommand(), command) {
+				return ErrConflict
+			}
+			admission = admitted
 			return notifyWork(ctx, tx)
 		}
 		if !errors.Is(err, sql.ErrNoRows) {

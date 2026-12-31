@@ -214,3 +214,32 @@ func TestArchiveSummarizesLiveSubscriptionsOnce(t *testing.T) {
 		t.Fatalf("summary: %+v %s", event, event.Payload)
 	}
 }
+
+// A retried creation matches the source that another release stored in another encoding.
+func TestSubscriptionRetryMatchesSourceStoredInAnotherEncoding(t *testing.T) {
+	ctx := t.Context()
+	const session = "retried-subscription"
+	s := mailboxFixture(t, session)
+	limits := &dispatcherconfig.SubscriptionLimits{ActivePerSession: proto.Int32(4), SessionsPerIdentity: proto.Int32(2)}
+	spec := SubscriptionSpec{
+		Provider: "github", ProviderSPIFFEID: testStoreCaller().SPIFFEID,
+		Source: []byte{18, 3, 10, 1, 'a'}, Key: "retried-key", Days: 1,
+	}
+	created, err := s.CreateSubscription(ctx, session, spec, limits, ownerCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same GitHub source twice: parsing merges them into one.
+	if _, err := s.DB.ExecContext(ctx, `UPDATE mailbox_subscription SET source_spec = $2 WHERE subscription_id = $1`,
+		created.ID, []byte{18, 3, 10, 1, 'a', 18, 3, 10, 1, 'a'}); err != nil {
+		t.Fatal(err)
+	}
+	if retried, err := s.CreateSubscription(ctx, session, spec, limits, ownerCaller()); err != nil || retried.ID != created.ID {
+		t.Fatalf("retry of a source stored in another encoding: %+v %v", retried, err)
+	}
+	changed := spec
+	changed.Source = []byte{18, 3, 10, 1, 'b'}
+	if _, err := s.CreateSubscription(ctx, session, changed, limits, ownerCaller()); !errors.Is(err, ErrSubscriptionConflict) {
+		t.Fatalf("retry with another source: %v", err)
+	}
+}
