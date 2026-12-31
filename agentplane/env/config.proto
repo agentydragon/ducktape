@@ -361,12 +361,12 @@ message Executor {
   ExecutionLimits limits = 6 [(buf.validate.field).required = true];
   // Open or opening Executor connections per Runtime.
   int32 max_open_connections = 7 [
-    default = 32,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   // Admitted calls (including queued work) on each connection.
   int32 max_outstanding_calls_per_connection = 8 [
-    default = 64,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   ExecutorTransport transport = 9 [(buf.validate.field).required = true];
