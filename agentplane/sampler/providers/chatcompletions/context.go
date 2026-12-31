@@ -34,9 +34,11 @@ const (
 type message struct {
 	Origin protocol.RecordOrigin `json:"-"`
 	Role   Role                  `json:"role"`
-	// Stored compaction handoffs carry this marker alongside their typed origin. Keep reading it while
-	// retained handoffs or older generated environment notices can carry the marker without an origin.
-	// Provider requests omit it.
+	// Stored compaction handoffs carry this marker alongside their typed origin. Provider requests omit it.
+	// CLEANUP(added 2026-12-31): Stop writing the marker once every serving and rollback Sampler image
+	// classifies restored handoffs by typed origin. Remove the read fallback once a retained-record census
+	// finds no handoffs or generated environment notices that carry the marker without an origin, or an
+	// approved compatibility cut retires those records.
 	CompactionGenerated bool       `json:"sampler_compaction_summary,omitempty"`
 	Content             string     `json:"content,omitempty"`
 	Reasoning           string     `json:"reasoning_content,omitempty"`
