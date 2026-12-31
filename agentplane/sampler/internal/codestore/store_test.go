@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &database))
 }
 
-func seedSession(t *testing.T, db *sql.DB, session string, cells ...string) {
+func seedSession(t testing.TB, db *sql.DB, session string, cells ...string) {
 	t.Helper()
 	postgres.Exec(t, db, `WITH c AS (
 		INSERT INTO sampler_conversation(id,api) VALUES (gen_random_uuid(),'responses') RETURNING id

@@ -22,12 +22,16 @@ go_library(
 go_test(
     name = "codestore_test",
     size = "medium",
-    srcs = ["store_test.go"],
+    srcs = [
+        "database_bench_test.go",
+        "store_test.go",
+    ],
     embed = [":codestore"],
     tags = ["requires_docker"],
     deps = [
         "//agentplane/code_mode:code_mode_go_proto",
         "//agentplane/postgres/lease",
+        "//agentplane/postgres/wakeups",
         "//agentplane/sampler/migrations",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
