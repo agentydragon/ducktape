@@ -40,6 +40,8 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
 - [Connect facades](#app_api_grpc_facade--uniform-app-grpc-apis-with-connect-facades) and the
   [watch RPC shape](../docs/grpc_services.md#watch-and-follow-rpcs) where older RPCs differ.
 - [Stored data cutovers](#stored-data-cutovers), checked against the [migration census](migration_census.md).
+  The candidate [release gate](#release_sequencing_gate--hold-a-rollout-step-until-live-predicates-hold)
+  would hold each step until its live predicates pass; it has no go.
 - [Anthropic routes through LLM ingress](#anthropic_routes_via_llm_ingress--central-samplers-anthropic-api-routes-through-llm-ingress):
   finish the Haiku canary checks. Catalog expansion and removing the disabled direct plumbing are separate,
   unscheduled decisions.
@@ -978,13 +980,6 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   and browser startup, per-case time and teardown separately. Reproduce the case where all
   pass markers precede the target timeout. Compare repeated runs before and after reducing
   the dominant cost, preserving isolated logins, storage and databases across cases.
-- **`RELEASE_SEQUENCING_GATE` — machine-checked merge prerequisites. Research only (operator,
-  2026-12-31).** Agentplane rollouts are sequenced by hand: reader before writer, image before
-  config, removals after callers' images are pinned. [#4339](https://github.com/agentydragon/ducktape/issues/4339)
-  proposes declared prerequisites (another PR merged, an exact commit live and ready in staging)
-  that block merging until met. The operator prefers not to tie the mechanism to GitHub. The
-  Observer worker is researching it (dispatcher thread, 2026-12-31 20:12 UTC). **Exit:** a proposal
-  for Rai that names where prerequisites are declared, what proves "live" and how a PR is held.
 
 ### Session navigation and operator recovery
 
@@ -3567,6 +3562,26 @@ state and routing metadata remain in scope.
 
 **SAMPLER_RECEIPT_ENCODING** is a separate decision about Action receipts in BoundaryRecord
 evidence. Preserve correlation and fragment ordering during reconstruction.
+
+#### `RELEASE_SEQUENCING_GATE` — hold a rollout step until live predicates hold
+
+**Candidate, research only.** Rai, 2026-12-31 20:29 UTC: "checking predicates like "agentplane sampler
+must be reporting healthy from a image cut from at least this image and this migration must report
+complete" would be nice, the existing issue should cover that as a thing". Rollout steps are sequenced
+by hand today: reader before writer, image before config, removals after callers' images are pinned.
+[#4339](https://github.com/agentydragon/ducktape/issues/4339) proposes declared prerequisites that block
+a merge until met; [#9599](https://github.com/agentydragon/ducktape/issues/9599) covers gating on migration
+and replacement-rollout health. The operator prefers not to tie the mechanism to GitHub.
+
+A pinned image is not enough. The GitHub Observer's JSON column drop
+([#29711](https://github.com/agentydragon/ducktape/pull/29711)) merged seven minutes after its binary-only
+callers ([#29709](https://github.com/agentydragon/ducktape/pull/29709)), with the callers' image pinned.
+Research the same day found that the drop ran while replicas on the older image still served, and those
+lost webhook ingest. So a gate checks what is live: the image every serving replica runs, and whether a
+migration reports complete.
+
+**Exit:** a proposal for Rai naming where predicates are declared, how each is proved live, and how a step
+is held until they pass.
 
 ### Existing Go layout work
 
