@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -277,5 +278,48 @@ func TestCodeModeToolIntentAllowsOneDispatchAcrossOwnerHandoff(t *testing.T) {
 	}
 	if n := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='tool'`, session.ConversationID); n != 1 {
 		t.Fatalf("durable tool intents = %d; want 1", n)
+	}
+
+	settled := CodeModeToolSettlement{
+		CellID: cellID, Seq: 1, IntentID: resumed.IntentID,
+		Evidence: &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Error{Error: "fixture did not resolve"}},
+		Reply:    &codemodepb.CallResult{Result: &codemodepb.CallResult_OutcomeUnknown{OutcomeUnknown: "fixture uncertain"}},
+	}
+	if err := store.FinishCodeModeToolCall(ctx, owner, settled, 1024); !errors.As(err, &lost) {
+		t.Fatalf("stale owner settling a linked call = %v", err)
+	}
+	if err := store.AnswerCodeModeCall(ctx, nextOwner, cellID, 1, settled.Reply, 1024); !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("linked call accepted a reply without evidence: %v", err)
+	}
+	if err := store.FinishCodeModeToolCall(ctx, nextOwner, settled, 1); err == nil {
+		t.Fatal("settlement accepted an oversized reply")
+	}
+	if n := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent
+		WHERE id=$1 AND result_proto IS NOT NULL`, resumed.IntentID); n != 0 {
+		t.Fatal("rejected reply settled the intent")
+	}
+	for range 2 {
+		if err := store.FinishCodeModeToolCall(ctx, nextOwner, settled, 1024); err != nil {
+			t.Fatalf("successor settling a linked call: %v", err)
+		}
+	}
+	var evidence, answer []byte
+	if err := store.DB().QueryRowContext(ctx, `SELECT i.result_proto, a.result_proto
+		FROM code_mode_call_intent l JOIN sampler_intent i ON i.id=l.intent_id
+		JOIN code_mode_call_result a USING (session_id,cell_id,seq)
+		WHERE l.intent_id=$1`, resumed.IntentID).Scan(&evidence, &answer); err != nil {
+		t.Fatalf("read the committed outcome and reply: %v", err)
+	}
+	var decodedEvidence intentrecord.ToolResult
+	var decodedReply codemodepb.CallResult
+	if err := proto.Unmarshal(evidence, &decodedEvidence); err != nil || !proto.Equal(&decodedEvidence, settled.Evidence) {
+		t.Fatalf("stored evidence = %v, %v", &decodedEvidence, err)
+	}
+	if err := proto.Unmarshal(answer, &decodedReply); err != nil || !proto.Equal(&decodedReply, settled.Reply) {
+		t.Fatalf("stored reply = %v, %v", &decodedReply, err)
+	}
+	settled.Evidence = &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Error{Error: "fixture different"}}
+	if err := store.FinishCodeModeToolCall(ctx, nextOwner, settled, 1024); !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("settlement replaced the recorded evidence: %v", err)
 	}
 }
