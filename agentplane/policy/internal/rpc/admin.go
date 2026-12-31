@@ -2,7 +2,9 @@ package rpc
 
 import (
 	"context"
+	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -44,7 +46,10 @@ func (s *Service) policyWriter(ctx context.Context) (auth.ServicePrincipal, bool
 					continue
 				}
 				rule, err := adminrule.ParseRule(grant)
-				if err == nil && rule.Services.Has(resourcepb.AdminAccess_SERVICE_POLICY) {
+				if err != nil {
+					return auth.ServicePrincipal{}, false, rpcerror.Fail(ctx, codes.Internal, "invalid stored admin grant", fmt.Errorf("PolicySet %s: %w", set.UID, err))
+				}
+				if rule.Services.Has(resourcepb.AdminAccess_SERVICE_POLICY) {
 					return caller.Actor, true, nil
 				}
 			}

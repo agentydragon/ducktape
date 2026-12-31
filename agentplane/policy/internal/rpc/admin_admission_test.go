@@ -9,6 +9,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -91,6 +93,21 @@ func TestPolicyAdminActionAdmission(t *testing.T) {
 	}
 	_, err = action.CreatePolicySet(asLogin, create)
 	wantCode(t, "an Egress admin grant cannot authorize a PolicyService write", err, codes.PermissionDenied)
+	// Simulate a malformed stored grant without going through the API's grant validation.
+	if err := store.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+		set, err := tx.Policy(identitystore.Set, "test-admin")
+		if err != nil {
+			return err
+		}
+		set.Proto = &recordspb.PolicySet{Generation: 2, Spec: adminPolicySpec(
+			resourcepb.AdminAccess_SERVICE_POLICY, resourcepb.AdminAccess_SERVICE_POLICY,
+		)}
+		return tx.Update(&set)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = action.CreatePolicySet(asLogin, create)
+	wantCode(t, "malformed stored grant fails closed with an internal error", err, codes.Internal)
 	if _, err := direct.UpdatePolicySet(ctx, &policypb.UpdatePolicySetRequest{
 		RecordUid: adminUID, Spec: adminPolicySpec(resourcepb.AdminAccess_SERVICE_POLICY),
 	}); err != nil {
