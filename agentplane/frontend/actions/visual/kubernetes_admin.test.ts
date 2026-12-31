@@ -5,6 +5,9 @@ presentations("kubernetes_admin", [
   {
     name: "pods_list_in_namespace",
     arguments: { namespace: "apps", labelSelector: "app=web", fieldSelector: "status.phase=Running" },
+    compact: ["label selector app=web", "field selector status.phase=Running"],
+    approval: "compact",
+    compactCardExpands: false,
     result:
       "NAMESPACE   APIVERSION   KIND   NAME    READY   STATUS             RESTARTS   AGE   LABELS\napps        v1           Pod    web-0   1/2     CrashLoopBackOff   2          4m    app=web\n",
     resultText: "1/2 ready",

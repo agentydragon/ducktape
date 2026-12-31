@@ -127,7 +127,7 @@ it("expands a compact action preview and only offers a decision on the compact c
   expect(podLabel).toBeDefined();
   expect(podLabel?.textContent).not.toContain("kubernetes_admin / pods_list_in_namespace");
   expect(container.textContent?.match(/List pods in namespace test-namespace/g)).toHaveLength(1);
-  expect(container.textContent).not.toContain("app=example");
+  expect(container.textContent).toContain("app=example");
   expect(container.textContent).toContain("systemctl restart backup");
   expect(container.textContent).not.toContain("Requested by");
   expect(container.textContent).not.toContain("test description adding what the decision_pending title leaves out");
@@ -278,9 +278,8 @@ it("shows approval widgets for Kubernetes resource, pod-list, and log reads", as
         },
         title: "list namespace pods",
       }),
-      visible: ["List pods in namespace", "test-namespace"],
-      folded: ["app=example", "status.phase=Running"],
-      expands: true,
+      visible: ["List pods in namespace", "test-namespace", "app=example", "status.phase=Running"],
+      expands: false,
     },
     {
       request: actionRequest(ActionState.DECISION_PENDING, 5, "kubernetes_admin", "pods_log", {

@@ -138,16 +138,14 @@ visual("test_sidebar_compact_pod_approval", "both", async (page, capture) => {
   await expect(section.getByRole("link", { name: "View details for inspect running demo pods" })).toBeVisible();
   await expect(section.getByText("kubernetes_admin / pods_list_in_namespace", { exact: true })).toHaveCount(0);
   const summary = section.locator(".agentplane-actions-sidebar-collapsed-preview");
-  for (const text of ["app=demo", "status.phase=Running", "test-apps"])
-    await expect(summary.getByText(text)).toHaveCount(0);
+  for (const text of ["app=demo", "status.phase=Running"]) await expect(summary.getByText(text)).toBeVisible();
   await expect(section.getByText("test-apps", { exact: true })).toHaveCount(1);
   await expect(section.getByText("Requested by")).toHaveCount(0);
   await expect(section.getByText("Check the exact call before approving.", { exact: true })).toHaveCount(0);
   for (const name of ["Approve inspect running demo pods", "Deny inspect running demo pods"])
     await expect(section.getByRole("button", { name })).toBeVisible();
+  await expect(section.getByRole("button", { name: "Expand inspect running demo pods" })).toHaveCount(0);
   await capture({ target: section });
-  await section.getByRole("button", { name: "Expand inspect running demo pods" }).click();
-  for (const text of ["app=demo", "status.phase=Running"]) await expect(section.getByText(text)).toBeVisible();
 });
 
 for (const [screen, size] of [

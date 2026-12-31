@@ -3,7 +3,7 @@ import { Code, Text } from "@mantine/core";
 import type { JSX } from "react";
 import type * as z from "zod";
 
-import { type ActionPresentation, expandsForDetails } from "../presentation";
+import { type ActionPresentation, expandsForRejectedArguments } from "../presentation";
 import { definePreview, type ArgumentsPreview } from "../entry";
 import { podsInNamespaceArguments } from "../../schemas/kubernetes_admin/arguments";
 
@@ -60,11 +60,8 @@ export const podsInNamespaceLabel: ArgumentsPreview = definePreview(podsInNamesp
 export const podsInNamespacePresentation: ActionPresentation = {
   label: podsInNamespaceLabel,
   requestTitleIsRedundant: podsInNamespaceTitleIsRedundant,
-  pane: { collapsed: null, opened: podsInNamespaceDetails },
+  pane: { collapsed: podsInNamespaceDetails },
   details: { arguments: podsInNamespaceDetails, envelopeResult: resourceListResult },
   offersCardDecisionButtons: offersCardDecisionButtonsPodsInNamespace,
-  compactCardExpands: expandsForDetails(
-    podsInNamespaceArguments,
-    (args) => args.fieldSelector !== undefined || args.labelSelector !== undefined
-  ),
+  compactCardExpands: expandsForRejectedArguments(podsInNamespaceArguments),
 };

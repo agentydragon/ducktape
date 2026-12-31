@@ -9,6 +9,7 @@ vi.setConfig({ testTimeout: 60000 });
 type Example = { group: string; name: string; args: Record<string, string | number | boolean | string[]> };
 const completeCards = new Set([
   "kubernetes_admin.resources_list",
+  "kubernetes_admin.pods_list_in_namespace",
   "kubernetes_admin.pods_get",
   "grocy_sf.products_list",
   "grocy_sf.quantity_units_list",
