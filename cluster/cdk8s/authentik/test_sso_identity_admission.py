@@ -3,17 +3,29 @@
 import asyncio
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import pytest
 import pytest_bazel
 import yaml
 from cdk8s import App, Chart
 from kubernetes_asyncio import client as k8s_client
 from more_itertools import one
 from python.runfiles import Runfiles
+from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_fixed
 
-from agentplane.testing.kubernetes_apiserver import dry_run_admitted, kubernetes_apiserver, wait_until_refused
-from cluster.cdk8s.authentik.sso_providers import add_identity_access, add_identity_admission
+from agentplane.testing.kubernetes_apiserver import (
+    KubernetesApiServer,
+    dry_run_admitted,
+    kubernetes_api,
+    kubernetes_apiserver,
+    wait_until_refused,
+)
+from cluster.cdk8s.authentik.sso_providers import (
+    add_identity_access,
+    add_identity_admission,
+    add_identity_schema_discovery,
+)
 
 NAMESPACE = "test-sso-identities"
 NAME = "test-declared-identity"
@@ -57,6 +69,43 @@ def test_sso_workspace_identity_rbac() -> None:
     ]
 
 
+async def check_workspace_schema_discovery(server: KubernetesApiServer, crd_name: str) -> None:
+    chart = Chart(App(), "test-sso-identity-schema-discovery")
+    add_identity_schema_discovery(chart, workspace_namespace=WORKSPACE_NAMESPACE, workspace_name=WORKSPACE_NAME)
+    documents = chart.to_json()
+    rbac = k8s_client.RbacAuthorizationV1Api(server.api)
+    await rbac.create_cluster_role(cast(Any, one(doc for doc in documents if doc["kind"] == "ClusterRole")))
+    await rbac.create_cluster_role_binding(
+        cast(Any, one(doc for doc in documents if doc["kind"] == "ClusterRoleBinding"))
+    )
+    secret = "test-unrelated-secret"
+    await k8s_client.CoreV1Api(server.api).create_namespaced_secret(
+        NAMESPACE, k8s_client.V1Secret(metadata=k8s_client.V1ObjectMeta(name=secret))
+    )
+
+    async with kubernetes_api(server.kubeconfig) as workspace:
+        workspace.api.set_default_header("Impersonate-User", WORKSPACE_USERNAME)
+        extensions = k8s_client.ApiextensionsV1Api(workspace.api)
+        # The authorizer may not have observed the binding yet.
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(30),
+            wait=wait_fixed(0.1),
+            retry=retry_if_exception(lambda err: isinstance(err, k8s_client.ApiException) and err.status == 403),
+            reraise=True,
+        ):
+            with attempt:
+                listed = await extensions.list_custom_resource_definition()
+        assert crd_name in {item.metadata.name for item in listed.items}
+        with pytest.raises(k8s_client.ApiException) as write:
+            await extensions.patch_custom_resource_definition(
+                crd_name, {"metadata": {"labels": {"test-schema": "modified"}}}, dry_run="All"
+            )
+        assert write.value.status == 403
+        with pytest.raises(k8s_client.ApiException) as read:
+            await k8s_client.CoreV1Api(workspace.api).read_namespaced_secret(secret, NAMESPACE)
+        assert read.value.status == 403
+
+
 async def test_sso_workspace_identity_admission() -> None:
     chart = Chart(App(), "test-sso-identity-access")
     add_identity_admission(chart, namespace=NAMESPACE, name=NAME, workspace_username=WORKSPACE_USERNAME)
@@ -70,6 +119,7 @@ async def test_sso_workspace_identity_admission() -> None:
         # The SSO Workspace can start before the Agentplane provider installs its CRD.
         await server.install_admission_policy(policy, binding, namespaces=[NAMESPACE])
         await server.install_crds(crd)
+        await check_workspace_schema_discovery(server, crd["metadata"]["name"])
         async with server.impersonating(WORKSPACE_USERNAME) as api:
             workspace = k8s_client.CustomObjectsApi(api)
 

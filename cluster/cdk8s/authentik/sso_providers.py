@@ -16,6 +16,7 @@ KUBERNETES_IDENTITY = "opentofu-sso-providers"
 _IDENTITY_GROUP = "agentplane.m.allegedly.works"
 _IDENTITY_RESOURCE = "identities"
 _IDENTITY_WRITER = "sso-provider-identity-writer"
+_CRD_DISCOVERY = "opentofu-sso-providers-crd-discovery"
 STAGING_IDENTITY_NAMESPACE = "agentplane-staging"
 STAGING_IDENTITY_NAME = "operator-agentydragon"
 
@@ -44,6 +45,25 @@ def add_identity_access(
         metadata=ApiObjectMetadata(name=_IDENTITY_WRITER, namespace=namespace),
         role=role,
     ).add_subjects(workspace)
+
+
+def add_identity_schema_discovery(scope: Construct, *, workspace_namespace: str, workspace_name: str) -> None:
+    # kubernetes_manifest lists CRDs to discover schemas before planning the Identity.
+    k8s.KubeClusterRole(
+        scope,
+        "sso-provider-crd-discovery-role",
+        metadata=k8s.ObjectMeta(name=_CRD_DISCOVERY),
+        rules=[
+            k8s.PolicyRule(api_groups=["apiextensions.k8s.io"], resources=["customresourcedefinitions"], verbs=["list"])
+        ],
+    )
+    k8s.KubeClusterRoleBinding(
+        scope,
+        "sso-provider-crd-discovery-binding",
+        metadata=k8s.ObjectMeta(name=_CRD_DISCOVERY),
+        role_ref=k8s.RoleRef(api_group="rbac.authorization.k8s.io", kind="ClusterRole", name=_CRD_DISCOVERY),
+        subjects=[k8s.Subject(kind="ServiceAccount", name=workspace_name, namespace=workspace_namespace)],
+    )
 
 
 def staging_identity_access_chart(app: App) -> Chart:
@@ -144,6 +164,7 @@ def chart(app: App) -> Chart:
             ("quest-diagnostics-secrets", "quest-diagnostics", (), ("quest-diagnostics-oidc",)),
         ),
     )
+    add_identity_schema_discovery(result, workspace_namespace=opentofu.NAMESPACE, workspace_name=KUBERNETES_IDENTITY)
     add_identity_admission(
         result,
         namespace=STAGING_IDENTITY_NAMESPACE,
