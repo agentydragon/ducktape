@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package agentplane.code_mode.codegen_test;
+
+import "agentplane/code_mode/cell.proto";
+
+service FixtureService {
+  rpc Commands(FixtureRequest) returns (stream FixtureCommand);
+}
+
+message FixtureRequest {}
+
+message FixtureCommand {
+  agentplane.code_mode.CellStart start = 1;
+}
