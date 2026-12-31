@@ -570,8 +570,17 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	if err := canonicalSessionID(request.GetSessionId()); err != nil {
 		return nil, err
 	}
-	named := request.GetIdentity()
-	if named.GetUid() == "" {
+	if request.IdentityUid != nil && request.GetIdentity() != nil {
+		return nil, status.Error(codes.InvalidArgument, "supply only one of identity_uid and identity")
+	}
+	identityUID := request.GetIdentity().GetUid()
+	if request.IdentityUid != nil {
+		identityUID = request.GetIdentityUid()
+		if !canonicaluuid.Valid(identityUID) {
+			return nil, status.Error(codes.InvalidArgument, "identity_uid must be a canonical UUID")
+		}
+	}
+	if identityUID == "" {
 		return nil, status.Error(codes.InvalidArgument, "identity UID is required")
 	}
 	caller, err := s.caller(ctx)
@@ -589,7 +598,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		if err != nil {
 			return nil, apiError(store.ErrSessionConflict)
 		}
-		if err := row.MatchRequest(sessionPlacement, named, request.GetSpec(), request.SetupScript); err != nil {
+		if err := row.MatchRequest(sessionPlacement, identityUID, request.GetSpec(), request.SetupScript); err != nil {
 			return nil, apiError(err)
 		}
 		session, err := s.describeSession(ctx, row)
@@ -636,7 +645,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		}
 		execution.Identity = identity
 	}
-	if !store.SameIdentity(named, execution.Identity) {
+	if identityUID != execution.Identity.GetUid() {
 		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Environment runs as")
 	}
 	if err := s.checkRoute(execution.Identity, request.GetSpec().GetModel()); err != nil {
