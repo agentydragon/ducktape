@@ -178,8 +178,7 @@ export function useVolumeChoices(
       items?.filter(
         (v) =>
           volumeAvailable(v) &&
-          // CLEANUP(added 2026-12-31): Drop the empty case once every Volume has an Identity.
-          (v.identityUid === "" || v.identityUid === identityUid) &&
+          v.identityUid === identityUid &&
           v.layout === (v.purpose === VolumePurpose.WORKSPACE ? workspaceLayout : VolumeLayout.DIRECTORY_TREE)
       ) ?? null,
     [items, workspaceLayout, identityUid]
@@ -223,15 +222,9 @@ function Explained({ label, children }: { label: string; children: ReactNode }):
   );
 }
 
-/** The Identity whose Environments may attach the volume.
- * CLEANUP(added 2026-12-31): Drop the "None" case once every Volume has an Identity. */
+/** The Identity whose Environments may attach the volume. */
 function VolumeIdentity({ volume: v }: { volume: Volume }): JSX.Element {
-  if (v.identityUid) return <IdentityLink uid={v.identityUid} size="sm" />;
-  return (
-    <Text span size="sm" c="dimmed">
-      None
-    </Text>
-  );
+  return <IdentityLink uid={v.identityUid} size="sm" />;
 }
 
 /** Where the volume is mounted. An unmounted one that a launch cannot use is marked with why. */
@@ -424,11 +417,9 @@ function VolumeDetails({ volume: v }: { volume: Volume }): JSX.Element {
             {v.environmentUid}
           </Field>
         )}
-        {v.identityUid && (
-          <Field label="Identity UID" mono>
-            {v.identityUid}
-          </Field>
-        )}
+        <Field label="Identity UID" mono>
+          {v.identityUid}
+        </Field>
       </Stack>
       <Stack gap={2}>
         <Text size="xs" fw={600}>

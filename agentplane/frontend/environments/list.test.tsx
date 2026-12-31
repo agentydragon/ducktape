@@ -76,6 +76,8 @@ CREATED_INVENTORY.observedState!.phase = EnvironmentPhase.CREATING;
 
 // The Identity a stand-in launch creates; render it among the Identities when a retry needs it to exist.
 const LAUNCHED_IDENTITY = "test-launched-identity";
+// The existing Identity test-group-preset acts as. Retained Volumes a launch reuses belong to it.
+const GROUP_IDENTITY = "test-group";
 
 /** Stands in for `launchEnvironment`: it creates LAUNCHED_IDENTITY, allocates its Volumes, then gives `outcome`. */
 function launchedAs(outcome: () => Promise<EnvironmentRef> = async () => CREATED) {
@@ -344,12 +346,19 @@ it("needs CPU and memory, and sends the sizes an operator edits", async () => {
 
 it("launches a VM with a block workspace, whose picker offers only block volumes", async () => {
   const workspace = (uid: string, layout: VolumeLayout) =>
-    create(VolumeSchema, { uid, layout, purpose: VolumePurpose.WORKSPACE, backing: backing(uid) });
+    create(VolumeSchema, {
+      uid,
+      layout,
+      identityUid: GROUP_IDENTITY,
+      purpose: VolumePurpose.WORKSPACE,
+      backing: backing(uid),
+    });
   const { container } = await render(
     UNSET_DEFAULTS,
-    [],
+    [GROUP_IDENTITY],
     [workspace("tree", VolumeLayout.DIRECTORY_TREE), workspace("disk", VolumeLayout.BLOCK_FILESYSTEM)]
   );
+  await choose(container, "Launch preset", "test-group-preset");
   await act(async () => volumeSource(container, "Workspace volume", "existing").click());
   await act(async () => volumeButton(container, "Select tree").click());
   expect(launchButton(container).disabled).toBe(false);
@@ -361,7 +370,7 @@ it("launches a VM with a block workspace, whose picker offers only block volumes
   expect(container.querySelector('button[aria-label="Select disk"]')).not.toBeNull();
   await act(async () => volumeSource(container, "Workspace volume", "new").click());
 
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
+  const post = vi.spyOn(environmentClient, "createEnvironment").mockResolvedValue(CREATED);
   await act(async () => launchButton(container).click());
   expect(vi.mocked(environmentClient.createVolume).mock.calls.map(([request]) => request.layout)).toEqual([
     VolumeLayout.BLOCK_FILESYSTEM,
@@ -1164,9 +1173,11 @@ it("observes claim changes after an unconfirmed delete and lets the operator fin
 });
 
 it("blocks an unavailable selection but lets the operator create a new volume while offline", async () => {
-  const { container, volumes } = await render();
+  const { container, volumes } = await render(UNSET_DEFAULTS, [GROUP_IDENTITY]);
+  await choose(container, "Launch preset", "test-group-preset");
   const disk = create(VolumeSchema, {
     uid: "external",
+    identityUid: GROUP_IDENTITY,
     purpose: VolumePurpose.WORKSPACE,
     layout: VolumeLayout.DIRECTORY_TREE,
     backing: backing("owned"),
@@ -1192,10 +1203,11 @@ it("blocks an unavailable selection but lets the operator create a new volume wh
 it("passes only available retained slots to the launch request", async () => {
   const { container } = await render(
     UNSET_DEFAULTS,
-    [],
+    [GROUP_IDENTITY],
     [
       create(VolumeSchema, {
         uid: "tree",
+        identityUid: GROUP_IDENTITY,
         purpose: VolumePurpose.WORKSPACE,
         layout: VolumeLayout.DIRECTORY_TREE,
         capacityBytes: 10737418240n,
@@ -1203,6 +1215,7 @@ it("passes only available retained slots to the launch request", async () => {
       }),
       create(VolumeSchema, {
         uid: "store",
+        identityUid: GROUP_IDENTITY,
         purpose: VolumePurpose.HARNESS_STORE,
         layout: VolumeLayout.DIRECTORY_TREE,
         capacityBytes: 10737418240n,
@@ -1210,6 +1223,7 @@ it("passes only available retained slots to the launch request", async () => {
       }),
       create(VolumeSchema, {
         uid: "busy",
+        identityUid: GROUP_IDENTITY,
         purpose: VolumePurpose.HARNESS_STORE,
         layout: VolumeLayout.DIRECTORY_TREE,
         backing: backing("c"),
@@ -1217,7 +1231,8 @@ it("passes only available retained slots to the launch request", async () => {
       }),
     ]
   );
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
+  await choose(container, "Launch preset", "test-group-preset");
+  const post = vi.spyOn(environmentClient, "createEnvironment").mockResolvedValue(CREATED);
   const click = async (label: string) => {
     const button = [...container.querySelectorAll("button")].find((node) => node.textContent === label);
     if (!button) throw new Error(label);
@@ -1356,19 +1371,29 @@ it("offers only the retained Volumes of the Identity the launch acts as", async 
     });
   const { container } = await render(
     UNSET_DEFAULTS,
-    ["test-group"],
-    [workspace("group-owned", "test-group"), workspace("other-owned", "test-other-identity"), workspace("legacy", "")]
+    [GROUP_IDENTITY],
+    [workspace("group-owned", GROUP_IDENTITY), workspace("other-owned", "test-other-identity")]
   );
   const offered = () =>
-    ["group-owned", "other-owned", "legacy"].filter(
+    ["group-owned", "other-owned"].filter(
       (uid) => container.querySelector(`button[aria-label="Select ${uid}"]`) !== null
     );
   await act(async () => volumeSource(container, "Workspace volume", "existing").click());
   // A new Identity owns no Volumes yet.
-  expect(offered()).toEqual(["legacy"]);
+  expect(offered()).toEqual([]);
   await choose(container, "Launch preset", "test-group-preset");
   await act(async () => volumeSource(container, "Workspace volume", "existing").click());
-  expect(offered()).toEqual(["group-owned", "legacy"]);
+  expect(offered()).toEqual(["group-owned"]);
+});
+
+it("offers creating a Volume in the form only for an existing Identity", async () => {
+  const { container } = await render(UNSET_DEFAULTS, [GROUP_IDENTITY]);
+  const creation = () =>
+    [...container.querySelectorAll("summary")].some((node) => node.textContent === "Create volume");
+  // A new Identity does not exist until the launch creates it, so no Volume can belong to it yet.
+  expect(creation()).toBe(false);
+  await choose(container, "Launch preset", "test-group-preset");
+  expect(creation()).toBe(true);
 });
 
 it("checks edited byte counts against the positive int64 range without rounding", async () => {
@@ -1390,18 +1415,23 @@ it("checks edited byte counts against the positive int64 range without rounding"
 it.each([VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE])(
   "skips the reused %s and creates only its peer",
   async (purpose) => {
-    const { container } = await pooledForm([
-      create(VolumeSchema, {
-        uid: "retained",
-        purpose,
-        layout: VolumeLayout.DIRECTORY_TREE,
-        backing: backing("claim"),
-      }),
-    ]);
+    const { container } = await pooledForm(
+      [
+        create(VolumeSchema, {
+          uid: "retained",
+          identityUid: GROUP_IDENTITY,
+          purpose,
+          layout: VolumeLayout.DIRECTORY_TREE,
+          backing: backing("claim"),
+        }),
+      ],
+      [GROUP_IDENTITY]
+    );
+    await choose(container, "Launch preset", "test-group-preset");
     const allocate = vi
       .spyOn(environmentClient, "createVolume")
       .mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
-    const launch = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
+    const launch = vi.spyOn(environmentClient, "createEnvironment").mockResolvedValue(CREATED);
     const workspace = purpose === VolumePurpose.WORKSPACE;
     await act(async () =>
       volumeSource(container, workspace ? "Workspace volume" : "Harness store", "existing").click()
@@ -1418,14 +1448,19 @@ it.each([VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE])(
 );
 
 it("creates a slot's volume only while Create new is chosen, and reuses only a picked one", async () => {
-  const { container } = await pooledForm([
-    create(VolumeSchema, {
-      uid: "retained",
-      purpose: VolumePurpose.WORKSPACE,
-      layout: VolumeLayout.DIRECTORY_TREE,
-      backing: backing("claim"),
-    }),
-  ]);
+  const { container } = await pooledForm(
+    [
+      create(VolumeSchema, {
+        uid: "retained",
+        identityUid: GROUP_IDENTITY,
+        purpose: VolumePurpose.WORKSPACE,
+        layout: VolumeLayout.DIRECTORY_TREE,
+        backing: backing("claim"),
+      }),
+    ],
+    [GROUP_IDENTITY]
+  );
+  await choose(container, "Launch preset", "test-group-preset");
   const workspace = container.querySelector('[role="group"][aria-label="Workspace volume"]')!;
   expect(volumeSource(container, "Workspace volume", "new").checked).toBe(true);
   expect(workspace.textContent).toContain("Storage pool");
@@ -1439,7 +1474,7 @@ it("creates a slot's volume only while Create new is chosen, and reuses only a p
   const allocate = vi
     .spyOn(environmentClient, "createVolume")
     .mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
-  const launch = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
+  const launch = vi.spyOn(environmentClient, "createEnvironment").mockResolvedValue(CREATED);
   await act(async () => launchButton(container).click());
   const [created, store] = allocate.mock.calls.map(([request]) => request);
   expect(created!.purpose).toBe(VolumePurpose.WORKSPACE);
@@ -1448,15 +1483,22 @@ it("creates a slot's volume only while Create new is chosen, and reuses only a p
 
 it("requires both preset slots to reuse available volumes when no pools exist", async () => {
   const layout = VolumeLayout.DIRECTORY_TREE;
+  const owned = { identityUid: GROUP_IDENTITY, layout };
   const { container } = await render(
     undefined,
-    [],
+    [GROUP_IDENTITY],
     [
-      create(VolumeSchema, { uid: "tree", purpose: VolumePurpose.WORKSPACE, layout, backing: backing("workspace") }),
-      create(VolumeSchema, { uid: "store", purpose: VolumePurpose.HARNESS_STORE, layout, backing: backing("harness") }),
+      create(VolumeSchema, { ...owned, uid: "tree", purpose: VolumePurpose.WORKSPACE, backing: backing("workspace") }),
+      create(VolumeSchema, {
+        ...owned,
+        uid: "store",
+        purpose: VolumePurpose.HARNESS_STORE,
+        backing: backing("harness"),
+      }),
     ],
     []
   );
+  await choose(container, "Launch preset", "test-group-preset");
   await vi.waitFor(() => expect(container.textContent).toContain("No storage pools configured"));
   expect(launchButton(container).disabled).toBe(true);
   await act(async () => volumeSource(container, "Workspace volume", "existing").click());
@@ -1464,7 +1506,7 @@ it("requires both preset slots to reuse available volumes when no pools exist", 
   expect(launchButton(container).disabled).toBe(true);
   await act(async () => volumeSource(container, "Harness store", "existing").click());
   await act(async () => volumeButton(container, "Select store").click());
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
+  const post = vi.spyOn(environmentClient, "createEnvironment").mockResolvedValue(CREATED);
   await act(async () => launchButton(container).click());
   expect(post.mock.calls[0]![0]).toMatchObject(specMatching("tree", "store"));
 });

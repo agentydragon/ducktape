@@ -145,10 +145,13 @@ export function useLaunchStorage(
             <Link to="/volumes" target="_blank" rel="noopener">
               View all volumes in a new tab
             </Link>
-            <details>
-              <summary>Create volume</summary>
-              <ManualCreate pools={pools} identityUid={identityUid} />
-            </details>
+            {/* A new Identity does not exist yet, so no Volume can belong to it before the launch. */}
+            {identityUid !== null && (
+              <details>
+                <summary>Create volume</summary>
+                <ManualCreate pools={pools} identityUid={identityUid} />
+              </details>
+            )}
           </Stack>
         </SummarizedFields>
         {choices.selectionError && (
@@ -297,7 +300,7 @@ function VolumeFields({
 }
 
 /** Creates a Volume for the existing Identity `identityUid`, so the launch can attach it. */
-function ManualCreate({ pools, identityUid }: { pools: Pools; identityUid: string | null }): JSX.Element {
+function ManualCreate({ pools, identityUid }: { pools: Pools; identityUid: string }): JSX.Element {
   const [purpose, setPurpose] = useState(VolumePurpose.WORKSPACE);
   const [draft, change] = useState<Draft>(volumeDraft);
   const spec = allocation(purpose, draft, pools.isSuccess ? pools.data : undefined);
@@ -331,11 +334,7 @@ function ManualCreate({ pools, identityUid }: { pools: Pools; identityUid: strin
           onClick={() => {
             if (retry) allocate.mutate(retry);
             else if (spec)
-              allocate.mutate(
-                // CLEANUP(added 2026-12-31): A new Identity does not exist yet; this creates a Volume of no Identity, which
-                //   attaches anywhere. Offer creation only for an existing Identity once `identity_uid` is required.
-                create(CreateVolumeRequestSchema, { ...spec, uid: crypto.randomUUID(), identityUid: identityUid ?? "" })
-              );
+              allocate.mutate(create(CreateVolumeRequestSchema, { ...spec, uid: crypto.randomUUID(), identityUid }));
           }}
         >
           {retry ? "Retry creation" : "Create volume"}
