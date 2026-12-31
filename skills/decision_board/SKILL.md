@@ -74,8 +74,8 @@ At 360 px wide, the first screen shows:
   one row of segmented choice buttons. Buttons are at least 44 px tall, with
   labels of 7 characters at most. The recommended button is marked but not
   pre-selected. Then a note toggle; the details stay closed.
-- A sticky bar with "Send to Claude" (or the agent's name), "Copy answers" and
-  a save status.
+- A sticky bar with "Copy answers", a save status and, where it works (see
+  below), "Send to Claude".
 
 Also:
 
@@ -96,9 +96,12 @@ The user must never retype an answer.
   `answers/<item id>`, holding `{choice, note, at}`. Item definitions live in
   the page as embedded JSON, so a republish changes the board and keeps the
   answers keyed by id.
-- **Notify.** "Send to Claude" posts a compact summary through the `comments`
-  capability's `sendToClaude`, which wakes the chat that published the
-  artifact. The user can also just say "done" in chat.
+- **Notify.** Read the `wake` state in the publish result. If it says
+  `armed`, add "Send to Claude": it posts a compact summary through the
+  `comments` capability's `sendToClaude`, which wakes the chat that published
+  the artifact. If it says `not_armed`, a comment never reaches you, so leave
+  the button out. Instead ask the user to say "done" in chat, and schedule a
+  re-read of the stored answers.
 - **Fallback.** Where the page can't store or send (signed out, no capability,
   another host), keep answers in `localStorage` and make "Copy answers" produce
   lines like `<id>: <choice> — <note>` to paste into chat. The page says which
