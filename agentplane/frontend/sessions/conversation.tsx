@@ -13,7 +13,7 @@ import { Harness, SetupState } from "../../proto/session_pb";
 import { useIdentityResolution } from "../references/directory";
 import { EnvironmentLink, SessionLink } from "../references/links";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
-import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
+import { IconChevronDown, IconHistory, SessionBox } from "../ui/icons";
 import { type JSX, useCallback, useEffect, useState } from "react";
 
 import { displayableError } from "../transport/client";
@@ -59,6 +59,7 @@ import { TimeAgo, useNow } from "../ui/time_ago";
 import { AUTOSUSPEND_BLOCKER_LABELS, autosuspendHint } from "./environment_autosuspend";
 import { NotificationStatus } from "../notifications/notification_status";
 import { DeliveryHistoryFallback } from "./commands/command_delivery_history";
+import { SessionArchiveFallback, SessionArchiveMenuItem, SessionMenu } from "./session_menu";
 import { TopbarActions } from "../shell/topbar";
 
 import { DraftOnlyComposer, SessionComposer, type SessionComposerProps } from "../composer/composer";
@@ -681,85 +682,79 @@ function ConversationBody({
                 />
               </>
             )}
-            <Menu position="bottom-end" withArrow shadow="md">
-              <Menu.Target>
-                <ActionIcon size="sm" variant="subtle" color="gray" aria-label="More">
-                  <IconDotsVertical />
-                </ActionIcon>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Label style={{ overflowWrap: "anywhere" }}>Session ID: {sessionId}</Menu.Label>
-                {sessionItem.historical ? (
-                  <Menu.Label>Historical record · no live Session</Menu.Label>
-                ) : (
-                  <>
-                    {/* Always here: the topbar drops the same label when the Session's name leaves it no room. */}
-                    <Menu.Label style={{ overflowWrap: "anywhere" }}>
-                      Environment:{" "}
-                      {environment ? (
-                        <EnvironmentLink uid={environment.uid} recordedName={environmentLabel} />
-                      ) : (
-                        environmentLabel
-                      )}
-                    </Menu.Label>
-                    <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
-                  </>
-                )}
-                <Menu.Divider />
-                {!sessionItem.historical && (
-                  <Menu.Item hiddenFrom="sm" onClick={() => setNotificationsOpen(true)}>
-                    Notifications
-                  </Menu.Item>
-                )}
-                {!sessionItem.historical && <Menu.Item onClick={onOpenDeliveryHistory}>Delivery history</Menu.Item>}
-                {!sessionItem.historical && (
-                  <Menu.Item
-                    color={sessionClosed ? undefined : "red"}
-                    leftSection={<SessionBox open={sessionClosed} />}
-                    closeMenuOnClick={false}
-                    onClick={() => {
-                      setAdmissionError(null);
-                      setSessionAdmission(sessionId, sessionClosed ? "reopen" : "close").catch((cause: unknown) =>
-                        setAdmissionError(displayableError(cause))
-                      );
-                    }}
-                  >
-                    {sessionClosed ? "Reopen Session" : "Close Session"}
-                  </Menu.Item>
-                )}
-                {admissionError && (
-                  <Menu.Label c="red" style={{ overflowWrap: "anywhere" }}>
-                    {admissionError}
+            <SessionMenu>
+              <Menu.Label style={{ overflowWrap: "anywhere" }}>Session ID: {sessionId}</Menu.Label>
+              {sessionItem.historical ? (
+                <Menu.Label>Historical record · no live Session</Menu.Label>
+              ) : (
+                <>
+                  {/* Always here: the topbar drops the same label when the Session's name leaves it no room. */}
+                  <Menu.Label style={{ overflowWrap: "anywhere" }}>
+                    Environment:{" "}
+                    {environment ? (
+                      <EnvironmentLink uid={environment.uid} recordedName={environmentLabel} />
+                    ) : (
+                      environmentLabel
+                    )}
                   </Menu.Label>
-                )}
-                <Menu.Item leftSection={<IconHistory />} onClick={() => openDebug()}>
-                  Debug history
+                  <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
+                </>
+              )}
+              <Menu.Divider />
+              {!sessionItem.historical && (
+                <Menu.Item hiddenFrom="sm" onClick={() => setNotificationsOpen(true)}>
+                  Notifications
                 </Menu.Item>
-                {traceSearch && (
-                  <Menu.Item
-                    component="a"
-                    href={traceSearchUrl(traceSearch, { kind: "session", id: sessionItem.metadata.sessionId })}
-                    target="_blank"
-                    rel="noreferrer"
-                    leftSection={<GrafanaIcon />}
-                  >
-                    Session traces Grafana
-                  </Menu.Item>
-                )}
-                {langfuseTraceUrl && (
-                  <Menu.Item
-                    component="a"
-                    href={langfuseTraceUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    leftSection={<LangfuseIcon />}
-                  >
-                    {llmTraceScope === "session" ? "Session" : "Identity"} LLM traces Langfuse
-                  </Menu.Item>
-                )}
-                <Menu.Divider />
-              </Menu.Dropdown>
-            </Menu>
+              )}
+              {!sessionItem.historical && <Menu.Item onClick={onOpenDeliveryHistory}>Delivery history</Menu.Item>}
+              {!sessionItem.historical && (
+                <Menu.Item
+                  color={sessionClosed ? undefined : "red"}
+                  leftSection={<SessionBox open={sessionClosed} />}
+                  closeMenuOnClick={false}
+                  onClick={() => {
+                    setAdmissionError(null);
+                    setSessionAdmission(sessionId, sessionClosed ? "reopen" : "close").catch((cause: unknown) =>
+                      setAdmissionError(displayableError(cause))
+                    );
+                  }}
+                >
+                  {sessionClosed ? "Reopen Session" : "Close Session"}
+                </Menu.Item>
+              )}
+              {admissionError && (
+                <Menu.Label c="red" style={{ overflowWrap: "anywhere" }}>
+                  {admissionError}
+                </Menu.Label>
+              )}
+              <SessionArchiveMenuItem sessionItem={sessionItem} />
+              <Menu.Item leftSection={<IconHistory />} onClick={() => openDebug()}>
+                Debug history
+              </Menu.Item>
+              {traceSearch && (
+                <Menu.Item
+                  component="a"
+                  href={traceSearchUrl(traceSearch, { kind: "session", id: sessionItem.metadata.sessionId })}
+                  target="_blank"
+                  rel="noreferrer"
+                  leftSection={<GrafanaIcon />}
+                >
+                  Session traces Grafana
+                </Menu.Item>
+              )}
+              {langfuseTraceUrl && (
+                <Menu.Item
+                  component="a"
+                  href={langfuseTraceUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  leftSection={<LangfuseIcon />}
+                >
+                  {llmTraceScope === "session" ? "Session" : "Identity"} LLM traces Langfuse
+                </Menu.Item>
+              )}
+              <Menu.Divider />
+            </SessionMenu>
           </TopbarActions>
         </SessionComposer>
       </Stack>
@@ -778,6 +773,7 @@ export function SessionConversation(props: SessionConversationProps): JSX.Elemen
     return (
       <>
         <DeliveryHistoryFallback onOpen={onOpenDeliveryHistory} />
+        <SessionArchiveFallback sessionItem={props.sessionItem} />
         {error ? (
           <p role="alert">Session sync failed: {error}</p>
         ) : (

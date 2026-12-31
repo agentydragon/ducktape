@@ -43,6 +43,7 @@ import { useSessionHistorySync } from "./history/sync_context";
 import { ProjectionEpochContext } from "./history/evidence";
 import { CommandDeliveryHistory, DeliveryHistoryFallback } from "./commands/command_delivery_history";
 import { SessionConversation } from "./conversation";
+import { SessionArchiveFallback } from "./session_menu";
 import { OutstandingDispatchCommands, inlineDispatches } from "./commands/outcomes";
 import { useSessionDelivery } from "./commands/session_delivery";
 import { DEFAULT_COMPOSER_PLACEHOLDER, DraftOnlyComposer } from "../composer/composer";
@@ -306,6 +307,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         onClose={() => setHistorySession(null)}
       />
       {(!sessionItem || !showConversation) && <DeliveryHistoryFallback onOpen={openDeliveryHistory} />}
+      {sessionItem && !showConversation && <SessionArchiveFallback sessionItem={sessionItem} />}
       <Stack style={{ flex: 1, minHeight: 0 }}>
         {error && (
           <Text role="alert" c="red">
@@ -322,8 +324,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         )}
         {sessionItem?.historical ? (
           <Text role="status" c="dimmed">
-            Historical transcript. Showing retained history in read-only mode; archive status can still be changed from
-            the list.
+            Historical transcript. Showing retained history in read-only mode.
           </Text>
         ) : (
           sessionItem?.metadata.archived && (

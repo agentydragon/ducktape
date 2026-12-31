@@ -421,6 +421,7 @@ ts_library(
         ":local_commands",
         ":model_catalog",
         ":session_delivery",
+        ":session_menu",
         ":session_presentation",
         ":session_status",
         ":virtualized_history",
@@ -474,6 +475,7 @@ ts_library(
         ":placement",
         ":session_delivery",
         ":session_favicon",
+        ":session_menu",
         ":session_status",
         ":session_status_indicator",
         ":session_title",
@@ -499,6 +501,26 @@ ts_library(
         "//agentplane/frontend/transport:query",
         "//agentplane/frontend/ui:change_failure",
         "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "session_menu",
+    srcs = ["session_menu.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":dispatcher_client",
+        ":inventory",
+        ":live",
+        ":session_status",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/shell:topbar",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/ui:change_failure",
+        "//agentplane/frontend/ui:icons",
     ],
 )
 

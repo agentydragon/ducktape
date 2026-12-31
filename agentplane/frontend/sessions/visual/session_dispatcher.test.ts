@@ -26,6 +26,10 @@ visual("test_failed_materialization_without_history", desktop, async (page, capt
   for (const text of ["Environment no longer exists", "Session sync failed"])
     await expect(page.getByText(text)).toHaveCount(0);
   await capture();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Archive", exact: true })).toBeDisabled();
+  await expect(page.getByRole("menu")).toContainText("Wait for Session activity to be known before archiving");
+  await capture({ checkpoint: "archive-before-history" });
 });
 for (const retained of [false, true]) {
   visual(`test_unknown_materialization[${retained ? "with" : "without"}-history]`, desktop, async (page, capture) => {
@@ -74,7 +78,45 @@ visual("test_closed_session_indicator", desktop, async (page, capture) => {
   await capture({ checkpoint: "closed-session-indicator" });
   await page.getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Reopen Session" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Archive", exact: true })).toBeDisabled();
+  await expect(page.getByRole("menu")).toContainText("Wait for the active turn to finish before archiving");
   await capture({ checkpoint: "closed-session-menu" });
+});
+
+visual("test_archive_from_session_menu", "both", async (page, capture) => {
+  const id = await page.evaluate(() => window.dispatcher.IDLE_SESSION);
+  await mount(page, `/sessions/${id}`);
+  await expect(page.getByRole("region", { name: "Session history" })).toBeVisible();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  const archive = page.getByRole("menuitem", { name: "Archive", exact: true });
+  await expect(archive).toBeEnabled();
+  await capture();
+  await archive.click();
+  await expect(archive).toBeDisabled(); // The fixture holds ArchiveSession in flight.
+});
+
+visual("test_unarchive_from_session_menu", "both", async (page, capture) => {
+  const id = await page.evaluate(() => window.dispatcher.ARCHIVED_SESSION);
+  await mount(page, `/sessions/${id}`);
+  await expect(page.getByText("Session archived.", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Unarchive", exact: true })).toBeEnabled();
+  await capture();
+});
+
+visual("test_archive_from_historical_session_menu", desktop, async (page, capture) => {
+  const id = await page.evaluate(() => {
+    const { DELETED_ENVIRONMENT_SESSION: id, setHistoricalSession } = window.dispatcher;
+    setHistoricalSession(id, false);
+    return id;
+  });
+  await mount(page, `/sessions/${id}`);
+  await expect(page.getByRole("region", { name: "Session history" })).toBeVisible();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toContainText("Historical record · no live Session");
+  await expect(menu.getByRole("menuitem", { name: "Archive", exact: true })).toBeEnabled();
+  await capture();
 });
 visual("test_dispatcher_restart_activity_recovers_from_watch_update", desktop, async (page, capture) => {
   const id = await page.evaluate(() => {

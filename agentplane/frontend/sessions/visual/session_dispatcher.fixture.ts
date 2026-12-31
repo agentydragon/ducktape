@@ -2,8 +2,14 @@ import {
   addDispatcherSession,
   setDispatcherActivity,
   addDispatcherActivityHost,
+  setHistoricalSession,
 } from "../../testing/dispatcher_inventory_fixtures";
-import { CODEX_ACTIVITY_RESTARTING_SESSION, IDLE_SESSION } from "../testing/session_ids";
+import {
+  ARCHIVED_SESSION,
+  CODEX_ACTIVITY_RESTARTING_SESSION,
+  DELETED_ENVIRONMENT_SESSION,
+  IDLE_SESSION,
+} from "../testing/session_ids";
 import { requiredSession } from "../testing/session_fixtures";
 import { publishStreams } from "../../testing/network";
 import { AppService } from "../../../app/api/app_service_pb";
@@ -57,9 +63,12 @@ declare global {
       seedSession: typeof seedSession;
       recoverHost: typeof recoverHost;
       renameHost: typeof renameHost;
+      ARCHIVED_SESSION: typeof ARCHIVED_SESSION;
+      DELETED_ENVIRONMENT_SESSION: typeof DELETED_ENVIRONMENT_SESSION;
       IDLE_SESSION: typeof IDLE_SESSION;
       CODEX_ACTIVITY_RESTARTING_SESSION: typeof CODEX_ACTIVITY_RESTARTING_SESSION;
       addDispatcherActivityHost: typeof addDispatcherActivityHost;
+      setHistoricalSession: typeof setHistoricalSession;
       mountApp: typeof mountApp;
     };
   }
@@ -68,8 +77,11 @@ window.dispatcher = {
   seedSession,
   recoverHost,
   renameHost,
+  ARCHIVED_SESSION,
+  DELETED_ENVIRONMENT_SESSION,
   IDLE_SESSION,
   CODEX_ACTIVITY_RESTARTING_SESSION,
   addDispatcherActivityHost,
+  setHistoricalSession,
   mountApp,
 };
