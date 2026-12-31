@@ -146,6 +146,9 @@ func newHarness(t *testing.T, core *fakeCore, options Options) *harness {
 		}),
 	)
 	options.ResourceMetadataURL = "https://test-actions.example/.well-known/oauth-protected-resource/mcp"
+	if options.ToolListTimeout == 0 {
+		options.ToolListTimeout = 10 * time.Second
+	}
 	if options.Logger == nil {
 		options.Logger = slog.New(slog.NewTextHandler(t.Output(), nil))
 	}

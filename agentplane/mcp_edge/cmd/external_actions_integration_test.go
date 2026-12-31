@@ -586,8 +586,9 @@ func startEdge(
 				Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(ca.RootFile)},
 			},
 			ActionsTarget: proto.String(actionAddress), DocsUrl: proto.String(docs.URL), DocsTimeout: durationpb.New(10 * time.Second),
-			PolicyService: &peertlsconfig.PolicyServicePeer{Target: proto.String(policyPeer.Target), Tls: clientTLSSettings(&policyPeer.TLS)},
-			Host:          proto.String(host), HttpPort: proto.Int32(int32(port)),
+			ToolListTimeout: durationpb.New(10 * time.Second),
+			PolicyService:   &peertlsconfig.PolicyServicePeer{Target: proto.String(policyPeer.Target), Tls: clientTLSSettings(&policyPeer.TLS)},
+			Host:            proto.String(host), HttpPort: proto.Int32(int32(port)),
 			OperatorOidc: &operatorconfig.OperatorOidc{
 				Issuer: proto.String(upstream.server.URL), Audience: proto.String(operatorAudience),
 				JwksUri: proto.String(upstream.server.URL + "/jwks"), Profile: operatorconfig.TokenProfile_TOKEN_PROFILE_AUTHENTIK.Enum(),
@@ -743,7 +744,10 @@ func withOperator(ctx context.Context, bearer string) context.Context {
 
 func testToolPeer(group, target, uri, service string) *peertlsconfig.ToolPeer {
 	title := "Test " + group
-	return &peertlsconfig.ToolPeer{Group: &group, Title: &title, Target: &target, ServerUri: &uri, Service: &service}
+	return &peertlsconfig.ToolPeer{
+		Group: &group, Title: &title, Target: &target, ServerUri: &uri, Service: &service,
+		RefreshInterval: durationpb.New(time.Minute), RefreshTimeout: durationpb.New(10 * time.Second), RequestTimeout: durationpb.New(30 * time.Second),
+	}
 }
 
 func waitForDirectTool(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string) *mcp.ListToolsResult {

@@ -24,6 +24,8 @@ type Peer struct {
 	Group   string
 	Service protoreflect.FullName
 	Conn    grpc.ClientConnInterface
+	// RefreshInterval spaces reflection reads; RefreshTimeout bounds one. RequestTimeout bounds one tool call.
+	RefreshInterval, RefreshTimeout, RequestTimeout time.Duration
 }
 
 type Tool struct {
@@ -49,7 +51,8 @@ type Catalog struct {
 func NewCatalog(peers []Peer) (*Catalog, error) {
 	c := &Catalog{peers: make(map[string]*peer)}
 	for _, p := range peers {
-		if p.Group == "" || !p.Service.IsValid() || p.Conn == nil || c.peers[p.Group] != nil {
+		if p.Group == "" || !p.Service.IsValid() || p.Conn == nil || c.peers[p.Group] != nil ||
+			p.RefreshInterval <= 0 || p.RefreshTimeout <= 0 || p.RequestTimeout <= 0 {
 			return nil, fmt.Errorf("invalid or duplicate RPC peer %q", p.Group)
 		}
 		c.peers[p.Group] = &peer{Peer: p}
@@ -61,10 +64,10 @@ func NewCatalog(peers []Peer) (*Catalog, error) {
 func (c *Catalog) Start(ctx context.Context, report func(string, error)) {
 	for _, p := range c.peers {
 		go func() {
-			ticker := time.NewTicker(30 * time.Second)
+			ticker := time.NewTicker(p.RefreshInterval)
 			defer ticker.Stop()
 			for {
-				call, cancel := context.WithTimeout(ctx, 5*time.Second)
+				call, cancel := context.WithTimeout(ctx, p.RefreshTimeout)
 				err := c.Refresh(call, p.Group)
 				cancel()
 				if err != nil && ctx.Err() == nil {
@@ -174,7 +177,7 @@ func (r *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	if current != r {
 		return nil, errors.New("RPC binding changed; refresh tools")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, r.peer.RequestTimeout)
 	defer cancel()
 	return r.Invoke(ctx, r.peer.Conn, raw)
 }

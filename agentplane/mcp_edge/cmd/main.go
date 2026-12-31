@@ -208,6 +208,7 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 	mcp := mcpserver.NewHandler(action_servicepb.NewActionServiceClient(connection), authority.VerifyBearer, mcpserver.Options{
 		Reflected: reflected, ToolContext: client.ToolContext,
 		MaxWaitSeconds: c.maxWait().Seconds(), DirectWaitSeconds: c.directWait().Seconds(), DocsURL: c.settings.GetDocsUrl(), DocsTimeout: c.docsTimeout(),
+		ToolListTimeout:     c.settings.GetToolListTimeout().AsDuration(),
 		ResourceMetadataURL: authority.ResourceMetadataURL(), Logger: slog.Default(),
 	})
 	routes.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

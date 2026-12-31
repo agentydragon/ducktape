@@ -29,6 +29,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
@@ -427,7 +428,16 @@ func TestReflectedToolsDuringCatalogOutage(t *testing.T) {
 	threadspb.RegisterThreadServiceServer(server, writer)
 	reflection.Register(server)
 	target := grpcserver.Serve(t, server)
-	hosts, err := directtools.Open(t.Context(), []*peertlsconfig.ToolPeer{{Group: proto.String("actions"), Title: proto.String("Test actions"), Service: proto.String(pb.ActionService_ServiceDesc.ServiceName), Target: &target}, {Group: proto.String("threads"), Title: proto.String("Test threads"), Service: proto.String(threadspb.ThreadService_ServiceDesc.ServiceName), Target: &target}}, func(string) (credentials.TransportCredentials, error) { return insecure.NewCredentials(), nil })
+	peer := func(group, title, service string) *peertlsconfig.ToolPeer {
+		return &peertlsconfig.ToolPeer{
+			Group: &group, Title: &title, Service: &service, Target: &target,
+			RefreshInterval: durationpb.New(time.Minute), RefreshTimeout: durationpb.New(10 * time.Second), RequestTimeout: durationpb.New(30 * time.Second),
+		}
+	}
+	hosts, err := directtools.Open(t.Context(), []*peertlsconfig.ToolPeer{
+		peer("actions", "Test actions", pb.ActionService_ServiceDesc.ServiceName),
+		peer("threads", "Test threads", threadspb.ThreadService_ServiceDesc.ServiceName),
+	}, func(string) (credentials.TransportCredentials, error) { return insecure.NewCredentials(), nil })
 	if err != nil {
 		t.Fatal(err)
 	}
