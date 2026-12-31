@@ -74,10 +74,18 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
             "}\n"
             "text(result.output);",
         )
+        # The first exec prepares the workspace with its own `mkdir` process, which also runs; the cell's
+        # command starts only after the preparation is recorded.
+        prepared = await history_entry(
+            stack.history,
+            session_id,
+            _progress(event_pb2.ExecutionProgress.KIND_WORKSPACE, event_pb2.ExecutionProgress.PHASE_PREPARED),
+        )
         running = await history_entry(
             stack.history,
             session_id,
             _progress(event_pb2.ExecutionProgress.KIND_PROCESS, event_pb2.ExecutionProgress.PHASE_RUNNING),
+            after_cursor=prepared.cursor,
         )
         # The yielded cell's continuation stays unanswered: the sampler dies with this provider request open.
         continuation = await stack.endpoint.next_after_cold_tool()
@@ -140,6 +148,13 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
                 entry for entry in retained if _progress(kind, event_pb2.ExecutionProgress.PHASE_ABANDONED)(entry.event)
             ]
             assert prefix[-1].cursor < abandoned.cursor < reconciled.cursor < completed.cursor
+        assert [
+            entry.event.execution_progress.operation_id
+            for entry in retained
+            if _progress(event_pb2.ExecutionProgress.KIND_PROCESS, event_pb2.ExecutionProgress.PHASE_ABANDONED)(
+                entry.event
+            )
+        ] == [running.event.execution_progress.operation_id]
 
         await admitted(
             stack.dispatcher,
