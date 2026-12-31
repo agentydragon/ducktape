@@ -10,6 +10,7 @@ go_library(
         "missing_set_references.go",
         "policies.go",
         "policy_table_copy.go",
+        "policy_table_reads.go",
         "policy_tables.go",
         "registration_columns.go",
         "singleton.go",

@@ -5,11 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
@@ -100,19 +98,13 @@ func ownerID(id uuid.NullUUID) *uuid.UUID {
 	return &id.UUID
 }
 
-// Read the same fields for every lookup, excluding write-only projections.
-func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.PoliciesRow | sqlcdb.PoliciesForIdentityRow | sqlcdb.CreatedPolicyRow](result T, err error) (PolicyRecord, error) {
-	if errors.Is(err, sql.ErrNoRows) {
-		return PolicyRecord{}, ErrPolicyNotFound
-	}
-	if err != nil {
-		return PolicyRecord{}, err
-	}
-	row := sqlcdb.PolicyByNameRow(result)
+// objectRecord reads a policy_object row. Only migrations 50 and 51 read policy_object.
+func objectRecord(row sqlcdb.PolicyObjectsRow) (PolicyRecord, error) {
 	p := PolicyRecord{Kind: PolicyKind(row.Kind), Name: row.Name, UID: row.UID, Revision: row.Revision, IdentityOwned: row.IdentityOwned}
 	if row.IdentityUID != nil {
 		p.IdentityUID = uuid.NullUUID{UUID: *row.IdentityUID, Valid: true}
 	}
+	var err error
 	if p.Proto, err = recordMessage(p.Kind); err != nil {
 		return PolicyRecord{}, fmt.Errorf("read %s %q: %w", p.Kind, p.Name, err)
 	}
@@ -131,13 +123,8 @@ func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.Poli
 		return PolicyRecord{}, err
 	}
 	if set, ok := p.Proto.(*recordspb.PolicySet); ok {
-		if len(set.GetSpec().GetGrants()) == 0 || len(set.GetSpec().ProtoReflect().GetUnknown()) != 0 {
-			return PolicyRecord{}, fmt.Errorf("read PolicySet %q: invalid grant encoding", p.Name)
-		}
-		for _, grant := range set.Spec.Grants {
-			if err := grants.Check(grant); err != nil {
-				return PolicyRecord{}, fmt.Errorf("read PolicySet %q: %w", p.Name, err)
-			}
+		if err := checkSetSpec(p.Name, set.GetSpec()); err != nil {
+			return PolicyRecord{}, err
 		}
 	}
 	if err := p.checkKnownFields(); err != nil {
@@ -146,10 +133,26 @@ func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.Poli
 	return p, nil
 }
 
+// objectPolicies reads policy_object's records of kind.
+func objectPolicies(ctx context.Context, db sqlcdb.DBTX, kind PolicyKind) ([]PolicyRecord, error) {
+	rows, err := sqlcdb.New(db).PolicyObjects(ctx, string(kind))
+	if err != nil {
+		return nil, err
+	}
+	var out []PolicyRecord
+	for _, row := range rows {
+		p, err := objectRecord(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
 // checkBindingIdentityUID keeps the indexed SQL subject UID in step with the typed binding spec.
 // The column is null for an allIdentities subject; a direct Identity subject must carry the same
-// UID in both places. Check this on every read so watches and point lookups fail
-// closed even for rows written before the typed record became authoritative.
+// UID in both places.
 func (p PolicyRecord) checkBindingIdentityUID() error {
 	binding, ok := p.Proto.(*recordspb.PolicyBinding)
 	if p.Kind != Binding || !ok {
@@ -168,8 +171,12 @@ func (p PolicyRecord) checkBindingIdentityUID() error {
 	return nil
 }
 
-func (s *Store) Policy(ctx context.Context, kind PolicyKind, name string) (PolicyRecord, error) {
-	return policyRecord(sqlcdb.New(s.db).PolicyByName(ctx, string(kind), name))
+func (s *Store) Policy(ctx context.Context, kind PolicyKind, name string) (record PolicyRecord, err error) {
+	err = s.read(ctx, func(r tableReads) error {
+		record, err = r.byName(kind, name)
+		return err
+	})
+	return
 }
 
 // PolicySetReferences resolves names with one metadata-only query.
@@ -187,49 +194,48 @@ func (s *Store) PolicySetReferences(ctx context.Context, names []string) ([]Poli
 
 // ReferencedSet reads an exact incarnation. Never bind a newly created set
 // to an old reference, even when the old name is available again.
-func (s *Store) ReferencedSet(ctx context.Context, kind PolicyKind, pin string) (PolicyRecord, error) {
+func (s *Store) ReferencedSet(ctx context.Context, kind PolicyKind, pin string) (record PolicyRecord, err error) {
 	uid, err := uuid.Parse(pin)
 	if err != nil || uid == uuid.Nil {
 		return PolicyRecord{}, ErrPolicyNotFound
 	}
-	return policyRecord(sqlcdb.New(s.db).PolicyByUID(ctx, string(kind), uid))
+	err = s.read(ctx, func(r tableReads) error {
+		record, err = r.byUID(kind, uid)
+		return err
+	})
+	return
 }
 
-func (s *Store) Policies(ctx context.Context, kind PolicyKind) ([]PolicyRecord, error) {
-	return policies(ctx, s.db, kind)
-}
-
-func policies(ctx context.Context, db sqlcdb.DBTX, kind PolicyKind) ([]PolicyRecord, error) {
-	rows, err := sqlcdb.New(db).Policies(ctx, string(kind))
-	if err != nil {
-		return nil, err
-	}
-	var out []PolicyRecord
-	for _, row := range rows {
-		p, err := policyRecord(row, nil)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, nil
+func (s *Store) Policies(ctx context.Context, kind PolicyKind) (records []PolicyRecord, err error) {
+	err = s.read(ctx, func(r tableReads) error {
+		records, err = r.all(kind)
+		return err
+	})
+	return
 }
 
 // BindingCatalog reads the revision, bindings and sets as one snapshot, without blocking writers.
 func (s *Store) BindingCatalog(ctx context.Context) (revision int64, bindings, sets []PolicyRecord, err error) {
-	err = postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
-		revision, err = sqlcdb.New(tx).PolicyRevision(ctx)
+	err = s.read(ctx, func(r tableReads) error {
+		revision, err = r.q.PolicyRevision(ctx)
 		if err != nil {
 			return err
 		}
-		bindings, err = policies(ctx, tx, Binding)
+		bindings, err = r.all(Binding)
 		if err != nil {
 			return err
 		}
-		sets, err = policies(ctx, tx, Set)
+		sets, err = r.all(Set)
 		return err
 	})
 	return
+}
+
+// read runs f on one snapshot of the tables, without blocking writers.
+func (s *Store) read(ctx context.Context, f func(tableReads) error) error {
+	return postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
+		return f(tableReads{ctx: ctx, q: sqlcdb.New(tx)})
+	})
 }
 
 // PolicyBindingExpiryOverdue reports the maximum age past the deadline among stored bindings.
@@ -286,13 +292,16 @@ func (p *PolicyTx) nextRevision() (int64, error) {
 }
 
 func (p *PolicyTx) Policy(kind PolicyKind, name string) (PolicyRecord, error) {
-	return policyRecord(p.q.PolicyByName(p.ctx, string(kind), name))
+	return p.reads().byName(kind, name)
 }
 
 // PolicyByUID reads an exact reference under the policy writer lock.
 func (p *PolicyTx) PolicyByUID(kind PolicyKind, uid uuid.UUID) (PolicyRecord, error) {
-	return policyRecord(p.q.PolicyByUID(p.ctx, string(kind), uid))
+	return p.reads().byUID(kind, uid)
 }
+
+// reads reads the tables under the policy lock, which every writer takes.
+func (p *PolicyTx) reads() tableReads { return tableReads{ctx: p.ctx, q: p.q} }
 
 // Identity resolves a live Identity name while the transaction prevents its deletion. An
 // expected UID pins a previously observed incarnation.
@@ -431,13 +440,19 @@ type PolicyCreateKey struct {
 }
 
 // PolicyCreatedBy reads only the still-live UID created by this caller's exact key.
-func (s *Store) PolicyCreatedBy(ctx context.Context, kind PolicyKind, name string, key PolicyCreateKey) (PolicyRecord, error) {
-	return policyRecord(sqlcdb.New(s.db).CreatedPolicy(ctx, sqlcdb.CreatedPolicyParams{
-		Kind:   string(kind),
-		Name:   name,
-		Caller: key.Caller,
-		Key:    key.Key,
-	}))
+func (s *Store) PolicyCreatedBy(ctx context.Context, kind PolicyKind, name string, key PolicyCreateKey) (record PolicyRecord, err error) {
+	err = s.read(ctx, func(r tableReads) error {
+		created, err := r.q.PolicyKey(ctx, sqlcdb.PolicyKeyParams{Kind: string(kind), Name: name, Caller: key.Caller, Key: key.Key})
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrPolicyNotFound
+		}
+		if err != nil {
+			return err
+		}
+		record, err = r.byUID(kind, created.RecordUID)
+		return err
+	})
+	return
 }
 
 // CreatedByKey returns the exact record a keyed request created. The key survives
@@ -482,23 +497,7 @@ func (p *PolicyTx) RecordCreateKey(record PolicyRecord, key PolicyCreateKey, dig
 // BindingsNamingSet returns the names of the PolicyBindings that reference the PolicySet uid. Under the policy
 // lock no binding can start naming it before the transaction ends.
 func (p *PolicyTx) BindingsNamingSet(uid uuid.UUID) ([]string, error) {
-	bindings, err := policies(p.ctx, p.tx, Binding)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, record := range bindings {
-		binding, ok := record.Proto.(*recordspb.PolicyBinding)
-		if !ok {
-			return nil, fmt.Errorf("PolicyBinding %q holds a %T record", record.Name, record.Proto)
-		}
-		if slices.ContainsFunc(binding.GetSpec().GetPolicySetRefs(), func(ref *resourcepb.SetReference) bool {
-			return ref.GetUid() == uid.String()
-		}) {
-			names = append(names, record.Name)
-		}
-	}
-	return names, nil
+	return p.q.BindingsNamingSet(p.ctx, uid)
 }
 
 // PolicyReferencesError lists active external bindings that prevent an Identity's deletion.
@@ -509,20 +508,9 @@ func (e *PolicyReferencesError) Error() string {
 }
 
 func (p *PolicyTx) deleteIdentityBindings(uid uuid.UUID, validateOnly bool) error {
-	// Read the rows under the same lock as DeleteOwned: one that does not read blocks the deletion.
-	rows, err := p.q.PoliciesForIdentity(p.ctx, &uid)
+	names, err := p.q.UnownedIdentityBindings(p.ctx, &uid)
 	if err != nil {
 		return err
-	}
-	var names []string
-	for _, row := range rows {
-		record, err := policyRecord(row, nil)
-		if err != nil {
-			return err
-		}
-		if !record.IdentityOwned {
-			names = append(names, record.Name)
-		}
 	}
 	if len(names) != 0 {
 		return &PolicyReferencesError{Names: names}

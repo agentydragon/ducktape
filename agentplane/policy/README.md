@@ -27,15 +27,17 @@ field 14 on ActionPolicy and field 2 on EntityControl. The retired array tags re
 
 ## Policy record storage
 
-[Records](internal/identitystore/records/records.proto) live in `policy_object.record`. Writers project
-`identity_uid`, `identity_owned` and `binding_expires_at` into columns and check binding pins in Go.
-[Storage discussion](https://github.com/agentydragon/ducktape/pull/23566#issuecomment-7646948321)
-
-Every write also fills a table per kind ([schema](migrations/00049_policy_tables.sql)), which nothing reads yet:
+PolicyService reads its records from a table per kind ([schema](migrations/00049_policy_tables.sql)):
 `policy_set` and `egress_credential` keep the spec as binary protobuf; `policy_binding` keeps subject, expiry and
 keyed grant as columns, with a `policy_binding_set` row per PolicySet reference in order and a
 `policy_binding_condition` row per reader condition. Binding times are stored at PostgreSQL's microsecond precision.
 Names are unique per table and a binding's Identity must exist ([keys](migrations/00052_policy_table_keys.sql)).
+A binding's labels are not stored: an Identity-owned binding reads with its owner's UID label.
+
+Every write also fills the older `policy_object`, whose `record` column holds the
+[record](internal/identitystore/records/records.proto), so that the previous image can still serve. Only migrations
+50 and 51 read it.
+[Storage discussion](https://github.com/agentydragon/ducktape/pull/23566#issuecomment-7646948321)
 
 ## Running
 
