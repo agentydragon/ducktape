@@ -7,14 +7,14 @@ from collections.abc import Sequence
 from cdk8s import App, Chart
 
 from cluster.cdk8s import namespaces
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
+from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
 
 NAME = "reflector"
 NAMESPACE = "reflector-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/reflector"
-_VERSION = "10.0.81"
+_CHART = ChartPin(repository="https://emberstack.github.io/helm-charts", chart="reflector", version="10.0.81")
 
 
 def mirror_annotations(namespaces: Sequence[str]) -> dict[str, str]:
@@ -41,18 +41,20 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(
-            chart, "emberstack", NAMESPACE, url="https://emberstack.github.io/helm-charts"
-        ),
-        chart="reflector",
-        version=_VERSION,
+        repository=https_helm_repository(chart, "emberstack", NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         values={
             "nameOverride": NAME,
             "fullnameOverride": NAME,
             "replicaCount": 1,
-            "image": {"repository": "emberstack/kubernetes-reflector", "tag": _VERSION, "pullPolicy": "IfNotPresent"},
+            "image": {
+                "repository": "emberstack/kubernetes-reflector",
+                "tag": _CHART.version,
+                "pullPolicy": "IfNotPresent",
+            },
             "configuration": {"logging": {"minimumLevel": "Information"}, "watcher": {"timeout": 300}},
             "rbac": {"enabled": True},
             "serviceAccount": {"create": True, "name": NAME},

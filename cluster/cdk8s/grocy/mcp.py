@@ -29,7 +29,7 @@ from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.grocy import app as grocy  # `app` is the cdk8s App parameter here
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import IMAGE_PINS_ROOT
 from cluster.cdk8s.mcp_oauth_state import CONSUMER_SECRET, GROCY_SF, GROCY_VALLEJO, add_consumer_credentials
 from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 from cluster.cdk8s.secret_ref import SecretKey, SecretRef
@@ -37,7 +37,7 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from grocy_mcp.mcp_types import CONFIG_FILE_ENV, ServerSettings
 from util.settings_contract import env_name, validate_settings_fragment
 
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/grocy/mcp-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/grocy/mcp-image-pins"
 _NAME = "grocy-mcp-server"
 _LABELS = (("app.kubernetes.io/name", "grocy-mcp"), ("app.kubernetes.io/component", "server"))
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/grocy-mcp:unset"

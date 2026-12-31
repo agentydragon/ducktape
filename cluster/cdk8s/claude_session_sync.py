@@ -30,7 +30,7 @@ from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa, VpaProfile
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
@@ -48,7 +48,7 @@ from util.settings_contract import env_name
 NAME = "claude-session-sync"
 NAMESPACE = "claude-session-sync"
 OUTPUT_DIR = f"{GENERATED_ROOT}/claude-session-sync"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/claude-session-sync-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/claude-session-sync-image-pins"
 DATABASE = cluster.PostgresRef.generated(name="claude-session-sync-db", namespace=NAMESPACE)
 # The tag comes from the Component in PINS_DIR.
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/claude-session-sync:unset"

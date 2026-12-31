@@ -10,7 +10,7 @@ from flux_helm.io.fluxcd.toolkit.helm import HelmReleaseSpecUpgrade, HelmRelease
 from pydantic import BaseModel, ConfigDict, Field
 
 from cluster.cdk8s import namespaces, node_scheduling
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
+from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 
@@ -87,6 +87,9 @@ _PLUGINS_CONFIG = yaml.safe_dump(
 )
 
 
+_CHART = ChartPin(repository="https://kubernetes-sigs.github.io/headlamp/", chart="headlamp", version="0.46.0")
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.AUTO)
@@ -94,10 +97,10 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://kubernetes-sigs.github.io/headlamp/"),
-        chart=NAME,
+        repository=https_helm_repository(chart, NAME, NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
         # 0.45.0 ships the Prometheus details-view plugin, enabled by default.
-        version="0.46.0",
+        version=_CHART.version,
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         upgrade=HelmReleaseSpecUpgrade(remediation=HelmReleaseSpecUpgradeRemediation(retries=3)),

@@ -1,7 +1,6 @@
 package acceptance
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -160,11 +159,10 @@ await new Promise(() => {});`))
 		t.Fatalf("tool outputs = %+v, want the long cell's output last", outputs)
 	}
 	running := runningCellID(t, outputs[len(outputs)-1])
-	steering := exchange.positions(func(item responses.Item) bool {
-		var text string
-		return item.Type == responses.ItemMessage && json.Unmarshal(item.Content, &text) == nil && text == "Read this instead."
+	steering := exchange.positions(func(item inputItem) bool {
+		return item.Type == responses.ItemMessage && item.text() == "Read this instead."
 	})
-	cellOutput := exchange.positions(func(item responses.Item) bool {
+	cellOutput := exchange.positions(func(item inputItem) bool {
 		return item.Type == responses.ItemCustomToolOutput && item.CallID == "long"
 	})
 	if len(steering) != 1 || len(cellOutput) != 1 || cellOutput[0] > steering[0] {

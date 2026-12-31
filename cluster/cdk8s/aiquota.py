@@ -13,13 +13,13 @@ from external_secrets_crds.io.external_secrets import (
 )
 
 from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAMESPACE
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.reflector import mirror_annotations
 from cluster.cdk8s.secret_ref import SecretKey, SecretRef
 
 NAME = "aiquota"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/aiquota"
+OUTPUT_DIR = f"{LEGACY_ROOT}/aiquota"
 NAMESPACE = "cli-proxy-api"  # namespace of the SOPS-managed bearer
 BEARER_SECRET_NAME = "aiquota-api-bearer"
 BEARER_SECRET_FILE = f"cluster/cdk8s/{BEARER_SECRET_NAME}.sops.yaml"

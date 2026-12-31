@@ -66,13 +66,13 @@ from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.dashboard.endpoint import SERVICE as DASHBOARD
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.providers.prometheus_operator.pod_monitor import Endpoint
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/clickhouse/cluster"
+OUTPUT_DIR = f"{LEGACY_ROOT}/clickhouse/cluster"
 SOPS_FILES = (
     "cluster/cdk8s/clickhouse/admin-credentials.sops.yaml",
     "cluster/cdk8s/clickhouse/aiquota-credentials.sops.yaml",

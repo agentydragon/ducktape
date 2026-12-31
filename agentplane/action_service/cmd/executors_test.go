@@ -204,7 +204,6 @@ func TestReflectedActionRefresh(t *testing.T) {
 	}
 	cfg := config{settings: settings, actionGroups: groups}
 	group, _ := groups.Group("threads")
-	// No caller connection, so a caller-profile attempt stops before dialing.
 	endpoint := grpcEndpoint{connections: serviceexec.Connections{Service: new(grpc.ClientConn)}, timeout: time.Second}
 	cache := reflectedSchemaCache(cfg, "threads", group, group.Executor.(catalog.ServiceBinding).Service, endpoint)
 	group.Discover = cache.discover
@@ -283,7 +282,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 	if _, _, err := groups.Resolve(t.Context(), "threads", "ReadThread"); !errors.Is(err, catalog.ErrUnknownAction) {
 		t.Fatalf("removed method: %v", err)
 	}
-	// Neither the offer nor the worker accepts legacy caller authority.
+	// Offers are service-only, and an approval under the caller profile no longer runs.
 	current := observed.Current(t.Context())
 	if len(current.DirectTools) != 0 || !slices.Equal(current.Actions["FetchThread"].AllowedProfiles, []string{"svc"}) {
 		t.Fatalf("unexpected RPC offer: %v", current.DirectTools)
@@ -294,10 +293,11 @@ func TestReflectedActionRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	self, _ := groups.Profile("self")
-	req := store.ExecutionRequest{Action: store.ActionIdentity{Group: "threads", Name: "FetchThread"}, RPCMethod: before.RPCMethod, ExecutionProfile: self}
-	if snapshot.supportsAuthority(groups, snapshot.actions["FetchThread"], self) {
-		t.Fatal("retired caller mode still available")
+	svc, _ := groups.Profile("svc")
+	if snapshot.supportsAuthority(groups, snapshot.actions["FetchThread"], self) || !snapshot.supportsAuthority(groups, snapshot.actions["FetchThread"], svc) {
+		t.Fatal("caller profile still runs, or the service profile does not")
 	}
+	req := store.ExecutionRequest{Action: store.ActionIdentity{Group: "threads", Name: "FetchThread"}, RPCMethod: before.RPCMethod, ExecutionProfile: svc}
 	rejected := func() {
 		t.Helper()
 		outcome, err := snapshot.attempt(t.Context(), groups, req)
@@ -305,17 +305,17 @@ func TestReflectedActionRefresh(t *testing.T) {
 			t.Fatalf("expected rejection before invocation: %+v %v", outcome, err)
 		}
 	}
-	req.ExecutionProfile, _ = groups.Profile("svc")
 	rejected()
+	// Neither side of a local/unary substitution may inherit an approval.
 	req.RPCMethod = ""
 	rejected()
 	req.RPCMethod = snapshot.actions["FetchThread"].RPCMethod
-	if !snapshot.supportsAuthority(groups, snapshot.actions["FetchThread"], req.ExecutionProfile) {
-		t.Fatal("service authority unavailable")
+	// The request has no arguments, so it stops at decoding: past the pin and authority checks, before any call.
+	acceptedCanonical, err := snapshot.attempt(t.Context(), groups, req)
+	if err != nil || acceptedCanonical.Error == nil || acceptedCanonical.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS {
+		t.Fatalf("current RPC name with its stored RPC pin was rejected: %+v %v", acceptedCanonical, err)
 	}
-	req.ExecutionProfile = self
-	rejected()
-	req.ExecutionProfile, _ = groups.Profile("svc")
+	req.Action.Name = "FetchThread"
 	remote := snapshot
 	snapshot = &serviceSnapshot{actions: map[string]catalog.ActionDefinition{"FetchThread": {AllowedProfiles: []string{"self"}}}}
 	rejected()

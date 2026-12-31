@@ -7,7 +7,7 @@ The server uses one account-wide `x-api-key`. Its former deployment used an
 `mcp-oauth-facade` sidecar to restrict callers to `agentydragon`. The app is
 decommissioned and haku-console does not register it. Restore per-caller
 authentication and access control before exposing it again.
-[Parked deployment](../../cluster/parked/postscanmail-mcp/deployment.yaml)
+[Former deployment](https://github.com/agentydragon/ducktape/blob/d37d07b64c/cluster/parked/postscanmail-mcp/deployment.yaml)
 
 ## Observed response behavior
 

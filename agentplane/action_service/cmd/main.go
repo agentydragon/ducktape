@@ -238,7 +238,7 @@ func offer(key string, group *catalog.Group, executor interface {
 	if err != nil {
 		return fmt.Errorf("ActionGroup %s: %w", key, err)
 	}
-	if group.ServiceProfileID != "" || group.CallerProfileID != "" {
+	if group.CallerProfileID != "" || group.ServiceProfileID != "" {
 		profiled, supportsProfiles := executor.(executionProfileSupport)
 		if !supportsProfiles {
 			return fmt.Errorf("ActionGroup %s configures execution profiles, but its executor does not support them", key)
@@ -294,8 +294,6 @@ func reflectedSchemaCache(c config, key string, group *catalog.Group, name proto
 }
 
 type serviceSnapshot struct {
-	// Only the worker may use the configured caller profile to finish
-	// already-admitted requests. Never add it back to discovery.
 	files    *descriptorpb.FileDescriptorSet
 	actions  map[string]catalog.ActionDefinition
 	handlers *serviceexec.Group

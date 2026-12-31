@@ -20,8 +20,8 @@ import (
 )
 
 // Serve answers Executor calls on listener until ctx ends. incarnationUID is the binding Environments
-// would supply on a Session's first open.
-func Serve(ctx context.Context, listener net.Listener, incarnationUID string) error {
+// would supply on a Session's first open. options configure the listener's server, such as a test's interceptors.
+func Serve(ctx context.Context, listener net.Listener, incarnationUID string, options ...grpc.ServerOption) error {
 	core := native.New()
 	defer core.Close()
 	backendListener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -44,7 +44,7 @@ func Serve(ctx context.Context, listener net.Listener, incarnationUID string) er
 		return err
 	}
 	defer proxy.Close()
-	server := grpc.NewServer()
+	server := grpc.NewServer(options...)
 	executorpb.RegisterExecutorServer(server, &bindingExecutor{Proxy: proxy, incarnationUID: incarnationUID})
 	stopped := make(chan struct{})
 	go func() {

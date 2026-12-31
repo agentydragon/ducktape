@@ -40,14 +40,14 @@ from cluster.cdk8s import node_scheduling, terraform
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.home_lan import HOME_LAN
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.monitoring import alloy
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
 from cluster.cdk8s.providers.cert_manager.certificate import CertificatePrivateKey
 from cluster.cdk8s.secret_ref import SecretKey, SecretRef
 
 NAME = "home-switch"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}"
+OUTPUT_DIR = f"{LEGACY_ROOT}/{NAME}"
 # Written by tf/gitops/home-switch/bootstrap.sh, which names the Secret `home-switch-tofu-password`.
 TOFU_PASSWORD_FILE = "cluster/cdk8s/monitoring/tofu-password.sops.yaml"
 # tf/gitops/home-switch/main.tf and bootstrap.sh read these Secrets and keys by name.

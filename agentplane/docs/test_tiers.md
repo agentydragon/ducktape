@@ -68,7 +68,7 @@ Session. A successful follow-up alone cannot prove what happened to the original
   requires a new Pod UID under the same Environment and records the incarnation transition.
   [two_harness_sessions_keep_their_context_after_environment_suspend_resume](../system_tests/scenarios/suspend_resume.py)
   checks credential replacement, the archived prefix and each resumed conversation.
-- **Interrupt during notification delivery.** [test_interrupt_discards_queued_notify_output](../sampler/test_service.py)
+- **Interrupt during notification delivery.** [TestInterruptDiscardsQueuedNotifyOutput](../sampler/internal/acceptance/interrupt_test.go)
   holds the provider request until a cell notification is durably queued. Interrupt, restart
   and check for exactly one discard record and no stale notification in the next turn.
   This is sampler cell delivery, separate from the Dispatcher mailbox.

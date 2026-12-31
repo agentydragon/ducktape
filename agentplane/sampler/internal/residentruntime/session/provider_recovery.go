@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 var (
@@ -186,15 +187,14 @@ func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner,
 	expected := sessionstore.ProviderRequestIntent(frontier.Kind, connection, config).ProviderRequest
 	stored := frontier.ProviderRequest
 	if expected.API != stored.API || expected.Connection != stored.Connection || expected.ProviderModel != stored.ProviderModel ||
-		expected.Method != stored.Method || expected.URL != stored.URL || !maps.Equal(expected.Headers, stored.Headers) ||
-		samplersettings.ValidateExtraHeaders(stored.ExtraHeaders) != nil {
+		expected.URL != stored.URL || !maps.Equal(expected.ProtocolHeaders, stored.ProtocolHeaders) ||
+		samplersettings.ValidateExtraHeaders(stored.RouteHeaders) != nil {
 		return nil, r.failProviderFrontier(ctx, owner, session, frontier, "provider route changed during recovery")
 	}
 	if !sessionstore.ProviderRequestProjectionMatches(config, stored) {
 		return nil, r.failProviderFrontier(ctx, owner, session, frontier, "provider parser profile changed during recovery")
 	}
-	if frontier.Kind == sessionstore.PendingIntentCompaction && ((expected.CompactionControl == nil) != (stored.CompactionControl == nil) ||
-		expected.CompactionControl != nil && *expected.CompactionControl != *stored.CompactionControl) {
+	if frontier.Kind == sessionstore.PendingIntentCompaction && !proto.Equal(expected.CompactionSettings, stored.CompactionSettings) {
 		return nil, r.failProviderFrontier(ctx, owner, session, frontier, "compaction policy changed during recovery")
 	}
 	return frontier, nil

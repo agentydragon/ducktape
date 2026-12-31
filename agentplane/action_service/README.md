@@ -121,8 +121,8 @@ from these optional votes.
 ## Execution profiles
 
 An execution profile is a service-configured authority context referenced by stable ID. Configure profiles
-on the group with `caller_profile_id` and `service_profile_id`. For reflected RPCs, select the service profile explicitly.
-The worker retains caller authority only for outstanding requests. Other one-profile Actions select their profile implicitly. An
+on the group with `caller_profile_id` and `service_profile_id`. A `grpc` group has only the service profile, which
+its reflected RPCs need explicitly. Other one-profile Actions select their profile implicitly. An
 Action with multiple profiles requires the caller to send `execution_profile_id` in the request
 envelope, outside its arguments. The Action Service rejects unknown or disallowed IDs and never
 falls back to another profile. It stores the resolved profile snapshot with the request so a pending
@@ -133,8 +133,8 @@ approval and its eventual execution retain the selected context.
 authenticated caller. In `action_service` mode Actions uses its workload SVID.
 
 Invoke reflected RPCs as yourself through Code Mode, MCP Edge or the CLI. The receiver
-checks your Identity directly. Actions retains the caller profile to finish admitted
-requests and to serve the hand-written `history_wait` executor.
+checks your Identity directly. Actions keeps the caller profile only for the hand-written
+`history_wait` executor.
 
 The [agent RPC authority proposal](../docs/agent_rpc_authority.md) describes how selected reads
 could skip the durable workflow and how an operator could approve a specific disclosure.
@@ -159,7 +159,7 @@ execution_profiles:
     description: >-
       Use the Actions workload SVID after verifying the target Environment UID.
 action_groups:
-  sessions:
+  history_wait:
     caller_profile_id: caller_identity
     service_profile_id: action_service
 ```
@@ -448,8 +448,7 @@ without a definite backend refusal ends with an unknown outcome.
 An `EXECUTOR_KIND_GRPC` group names a `grpc_endpoints` key and a service's full name; its key, title
 and description are the group's own, so one service can be mounted as several groups, on one endpoint
 or several. Its Actions are the service's annotated unary methods, reflected on each read, and each
-allows the group's `caller_profile_id` and `service_profile_id`: the service must accept both
-authorities, and refuses what neither grants. A receiver's `service_delegation` covers its Action
+allows only the group's `service_profile_id`: agents call the same methods directly as themselves. A receiver's `service_delegation` covers its Action
 methods without listing them ([`ServiceDelegationFromConfig`](../identity/auth/service.go)), so a new Action
 needs no delegation setting. The group takes no per-Action settings. The service
 needs no `action_group` to publish Actions. Discovery exposes the full RPC method, and requests retain

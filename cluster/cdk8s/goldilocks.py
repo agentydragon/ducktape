@@ -7,7 +7,7 @@ from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import IApiResource, Role, RoleBinding, RolePolicyRule, ServiceAccount, k8s
 
 from cluster.cdk8s import namespaces, vpa
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release
+from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, ChartPin, helm_release
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 
@@ -28,6 +28,9 @@ def grant_owner_discovery(chart: Chart, namespace: str, resources: list[IApiReso
     )
 
 
+_CHART = ChartPin(repository="https://charts.fairwinds.com/stable", chart="goldilocks", version="11.3.2")
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.AUTO)
@@ -35,10 +38,9 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        # Declared by the vpa directory.
-        repository=vpa.REPOSITORY_SOURCE_REF,
-        chart=NAME,
-        version="11.3.2",
+        repository=vpa.repository_source_ref(_CHART),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="30m",
         chart_interval="12h",
         install=RETRY_FAILED_INSTALL,

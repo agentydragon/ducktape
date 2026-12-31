@@ -20,7 +20,7 @@ from prometheus_operator_podmonitor_crds.com.coreos.monitoring import PodMonitor
 from python.runfiles import Runfiles
 
 from cluster.cdk8s import namespaces, node_scheduling
-from cluster.cdk8s.helm import helm_release, https_helm_repository
+from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.prometheus_operator.pod_monitor import Endpoint
@@ -43,10 +43,18 @@ _CRITICAL_VALUES: dict[str, object] = {
 }
 
 
+_OPERATOR_CHART = ChartPin(
+    repository="https://cloudnative-pg.github.io/charts", chart="cloudnative-pg", version="0.30.0"
+)
+_BARMAN_CLOUD_CHART = ChartPin(
+    repository="https://cloudnative-pg.github.io/charts", chart="plugin-barman-cloud", version="0.9.0"
+)
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.INITIAL)
-    repository = https_helm_repository(chart, NAME, "flux-system", url="https://cloudnative-pg.github.io/charts")
+    repository = https_helm_repository(chart, NAME, "flux-system", url=_OPERATOR_CHART.repository)
     # CNPG distributes both default query sources. The chart already supplies the ConfigMap.
     queries_file = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/cnpg/table_sizes.yaml"
     monitoring_queries = k8s.KubeSecret(
@@ -60,8 +68,8 @@ def chart(app: App) -> Chart:
         NAME,
         NAMESPACE,
         repository=repository,
-        chart="cloudnative-pg",
-        version="0.30.0",
+        chart=_OPERATOR_CHART.chart,
+        version=_OPERATOR_CHART.version,
         interval="30m",
         install=HelmReleaseSpecInstall(
             crds=HelmReleaseSpecInstallCrds.CREATE_REPLACE, remediation=HelmReleaseSpecInstallRemediation(retries=3)
@@ -74,8 +82,8 @@ def chart(app: App) -> Chart:
         _BARMAN_CLOUD,
         NAMESPACE,
         repository=repository,
-        chart=_BARMAN_CLOUD,
-        version="0.9.0",
+        chart=_BARMAN_CLOUD_CHART.chart,
+        version=_BARMAN_CLOUD_CHART.version,
         interval="30m",
         install=HelmReleaseSpecInstall(
             crds=HelmReleaseSpecInstallCrds.CREATE_REPLACE, remediation=HelmReleaseSpecInstallRemediation(retries=3)

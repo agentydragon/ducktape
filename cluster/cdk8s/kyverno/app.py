@@ -6,7 +6,7 @@ from cdk8s import App, Chart
 
 from cluster.cdk8s import namespaces, node_scheduling
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
+from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa, initial_request_annotations
 from cluster.cdk8s.vpa_policy import (
@@ -196,6 +196,9 @@ def _values() -> dict[str, object]:
     }
 
 
+_CHART = ChartPin(repository="https://kyverno.github.io/kyverno/", chart="kyverno", version="3.10.0")
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, "kyverno", disable_resource_name_hashes=True)
     # Keep namespace-wide VPA in recommendation mode, including the Helm migration Job.
@@ -204,10 +207,10 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         _FLUX_NAMESPACE,
-        repository=https_helm_repository(chart, NAME, _FLUX_NAMESPACE, url="https://kyverno.github.io/kyverno/"),
-        chart="kyverno",
+        repository=https_helm_repository(chart, NAME, _FLUX_NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
         # MODULE.bazel pins the kyverno.io CRD bindings to this chart's appVersion.
-        version="3.10.0",
+        version=_CHART.version,
         interval="15m",
         install=RETRY_FAILED_INSTALL,
         target_namespace=namespace.name,

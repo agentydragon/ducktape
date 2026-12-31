@@ -16,9 +16,9 @@ from flux_gitrepository_crds.io.fluxcd.toolkit.source import GitRepository, GitR
 
 from cluster.cdk8s.flux import NAMESPACE, Kustomization, flux_kustomization
 from cluster.cdk8s.generation import write_app
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import FLUX_ROOT
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/flux/sources"
+OUTPUT_DIR = f"{FLUX_ROOT}/sources"
 SNAPSHOTTER_VERSION = "v8.7.1"
 
 

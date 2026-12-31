@@ -302,7 +302,9 @@ message ActionGroup {
   bool available = 4 [default = true];
   reserved 5;
   reserved actions;
-  // Only history_wait uses a caller profile. GRPC ignores this field on old settings.
+  // history_wait offers both profiles. A grpc group offers only its service profile: agents call its RPCs
+  // directly. CLEANUP(added 2026-12-31): grpc groups ignore caller_profile_id until cdk8s stops writing it;
+  //   then refuse it there.
   string caller_profile_id = 8 [(buf.validate.field).string.min_len = 1];
   string service_profile_id = 9 [(buf.validate.field).string.min_len = 1];
 

@@ -9,12 +9,12 @@ from crossplane_deploymentruntimeconfig_crds.io.crossplane.pkg import (
 
 from cluster.cdk8s import crossplane, public_web_pki
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.providers.crossplane.deployment_runtime_config import DeploymentRuntimeConfig
 
 NAME = "crossplane-provider-buildbuddy"
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/{NAME}-image-pins"
 NAMESPACE = "litellm"
 SOURCE_SECRET = "litellm-key-buildbuddy-live-tests"
 CREDENTIAL_SECRET = "buildbuddy-crossplane-provider-credentials"

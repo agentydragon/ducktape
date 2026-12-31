@@ -126,7 +126,8 @@ type Group struct {
 	// ObservedActions is the last discovery published for open watches. Nil means
 	// unavailable. New requests still call Discover, including after failures.
 	ObservedActions map[string]ActionDefinition
-	// Reflected groups derive their profiles and direct tools from each discovery.
+	// CallerProfileID is history_wait's caller profile; a reflected group has none, since agents call its RPCs
+	// directly. ServiceProfileID is the Action Service profile.
 	CallerProfileID  string
 	ServiceProfileID string
 	// HiddenActions remain executable for already-admitted requests but are not discoverable or newly submittable.
@@ -324,13 +325,15 @@ func New(groups map[string]*actionconfig.ActionGroup, profiles map[string]*actio
 			return nil, fmt.Errorf("group %s: %w", key, err)
 		}
 		if group.CallerProfileID != "" || group.ServiceProfileID != "" {
-			if _, ok := group.Executor.(ServiceBinding); !ok || len(group.DirectTools) != 0 || (!group.Reflected() && c.profiles[group.CallerProfileID].GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY) {
-				return nil, fmt.Errorf("group %s: invalid service group profiles or explicit direct_tools", key)
+			if _, ok := group.Executor.(ServiceBinding); !ok || len(group.DirectTools) != 0 {
+				return nil, fmt.Errorf("group %s: execution profiles require a service executor and no explicit direct_tools", key)
+			}
+			if id := group.CallerProfileID; id != "" && c.profiles[id].GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
+				return nil, fmt.Errorf("group %s: invalid caller profile", key)
 			}
 			if id := group.ServiceProfileID; id != "" && c.profiles[id].GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE {
 				return nil, fmt.Errorf("group %s: invalid service profile", key)
 			}
-
 		}
 		if mcp, ok := group.Executor.(MCPBinding); ok && mcp.PresentationBindingID != "" {
 			if previous, exists := presentationBindings[mcp.PresentationBindingID]; exists {
@@ -358,6 +361,8 @@ func newGroup(key string, s *actionconfig.ActionGroup) (*Group, error) {
 		Actions:          make(map[string]ActionDefinition),
 		HiddenActions:    make(map[string]struct{}, len(s.GetHiddenActions())),
 	}
+	// CLEANUP(added 2026-12-31): Remove once cdk8s stops writing caller_profile_id on grpc groups, which the
+	//   settings then refuse.
 	if g.Reflected() {
 		g.CallerProfileID = ""
 	}
@@ -433,6 +438,9 @@ func ApplyGroupProfiles(group *Group, actions map[string]ActionDefinition) (map[
 	if err := ValidateActionNames(group, actions); err != nil {
 		return nil, err
 	}
+	if group.Reflected() && group.ServiceProfileID == "" {
+		return nil, fmt.Errorf("reflected RPCs require a service profile")
+	}
 	if !group.Reflected() && group.CallerProfileID == "" {
 		return actions, nil
 	}
@@ -441,9 +449,6 @@ func ApplyGroupProfiles(group *Group, actions map[string]ActionDefinition) (map[
 			return nil, fmt.Errorf("invalid direct Action name %q", name)
 		}
 		if group.Reflected() {
-			if group.ServiceProfileID == "" {
-				return nil, fmt.Errorf("reflected RPCs require a service profile")
-			}
 			definition.AllowedProfiles = []string{group.ServiceProfileID}
 			actions[name] = definition
 			continue

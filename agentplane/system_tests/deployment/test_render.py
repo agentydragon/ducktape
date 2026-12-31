@@ -220,7 +220,7 @@ def test_pod_platform_fixture_keeps_native_trust_and_cli_routes(runfiles: Runfil
         assert find_resource(fixture.objects, kind, name) == find_resource(full.objects, kind, name)
     egress_settings = mounted_settings.egress(fixture.objects)
     passthrough = {target.rsplit(":", 1)[0].split(".", 1)[0] for target in egress_settings["tls_passthrough_targets"]}
-    assert passthrough == {"egress-admin", "actions", "controlplane", "llm-ingress", "docs"}
+    assert passthrough == {"egress-admin", "actions", "controlplane", "llm-ingress", "docs", "policy-controller"}
 
 
 @pytest.mark.parametrize(

@@ -29,13 +29,13 @@ from gateway_api_crds.io.k8s.networking.gateway import (
 from cluster.cdk8s import disruption_budget, namespaces, node_scheduling, pod_policy, probes
 from cluster.cdk8s.gateway import cluster_gateway_parent_ref, https_route
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.gateway_api.http_route import RouteFilter, RouteMatch
 from cluster.cdk8s.service_ref import Port, ServiceRef
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/website"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/website-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/website-image-pins"
 _NAME = "website"
 _NAMESPACE = "website"
 HOSTNAME = "www.allegedly.works"

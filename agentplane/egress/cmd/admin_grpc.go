@@ -54,7 +54,7 @@ func newAdminServer(
 	apis := []*grpc.ServiceDesc{&egressrulespb.EgressRulesService_ServiceDesc}
 	var service *admin.Service
 	if c.adminGRPCEnabled() {
-		adminMethods, err := admin.Methods(c.settings.GetAdminGrpcServiceCallers())
+		adminMethods, err := admin.Methods(c.settings.GetAdminGrpcServiceCallers(), authentication)
 		if err != nil {
 			return nil, err
 		}

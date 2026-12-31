@@ -3,11 +3,11 @@ table, speed-test history). The SOPS Secret stays hand-written and only Flux dec
 
 from __future__ import annotations
 
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.secret_ref import SecretRef
 
 NAME = "att-gateway-exporter-secrets"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}"
+OUTPUT_DIR = f"{LEGACY_ROOT}/{NAME}"
 ACCESS_CODE_FILE = "cluster/cdk8s/att_gateway_exporter/access-code.sops.yaml"
 # The Secret `ACCESS_CODE_FILE` defines.
 ACCESS_CODE = SecretRef(namespace="monitoring", name="att-gateway-exporter-access-code").key("access-code")

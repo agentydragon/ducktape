@@ -18,7 +18,7 @@ from constructs import Construct
 from cluster.cdk8s import cilium, namespaces, node_scheduling, piraeus_storage, pod_policy
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.seaweedfs import s3
@@ -30,7 +30,7 @@ from util.settings_contract import env_name
 
 NAME = "langfuse-archive"
 NAMESPACE = "llm-archive"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAMESPACE}"
+OUTPUT_DIR = f"{LEGACY_ROOT}/{NAMESPACE}"
 IDENTITY = NAMESPACE
 # The PersistentVolume the Borg repository has lived on since 2026-12-16, released by the claim
 # of the same name in `langfuse` (reclaim policy `Retain`) and bound here by name. Recreating it

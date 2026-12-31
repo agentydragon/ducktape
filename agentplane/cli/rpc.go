@@ -20,7 +20,7 @@ func (a *app) rpcCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "rpc SERVICE [METHOD [JSON|@FILE|-]] [--type FULL_NAME]",
 		Short: "Discover and call unary RPCs",
-		Long: `Choose actions, egress, environments, history, sessions or threads.
+		Long: `Choose actions, egress, egress_admin, environments, history, policy, sessions or threads.
 SERVICE prints a ServiceDescriptorProto in ProtoJSON. Add METHOD for its method
 (MethodDescriptorProto), input and output (DescriptorProto) schemas.
 To inspect a referenced message or enum, use the typeName from a field:
@@ -52,12 +52,17 @@ func (a *app) runRPC(args []string, typeName string) error {
 	case "egress":
 		group = "EGRESS_GRPC"
 		name = "agentplane.egress.EgressRulesService"
+	case "egress_admin":
+		group = "EGRESS_GRPC"
+		name = "agentplane.egress.EgressAdminService"
+	case "policy":
+		name = "agentplane.policy.v1.PolicyService"
 	case "sessions":
 		name = "agentplane.runner_gateway.dispatcher.SessionDispatcherService"
 	case "threads":
 		name = "agentplane.thread_service.api.threads.ThreadService"
 	default:
-		return invocation.UsageFailure("expected actions, egress, environments, history, sessions or threads")
+		return invocation.UsageFailure("expected actions, egress, egress_admin, environments, history, policy, sessions or threads")
 	}
 	cc, err := a.ConnectGRPC(group)
 	if err != nil {

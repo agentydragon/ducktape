@@ -5,7 +5,10 @@ Run via: bazel run //cluster:bootstrap
 
 Single TF root at cluster/terraform/main/ with PG backend. Bootstrap uses
 targeted applies to deploy infrastructure first (persistent-auth + VMs + Talos +
-Cilium), then health checks, then full apply for everything else (Flux, VMs).
+Cilium), then health checks, then full apply for everything else (VMs).
+
+It does not install Flux. On an empty cluster, do that afterwards by hand:
+cluster/docs/bootstrap_dependencies.md, "L5: Flux GitOps".
 
 For fresh bootstrap (no cluster / no PG): start a temporary local PG via podman,
 bootstrap, then migrate state to in-cluster PG with tofu init -migrate-state.
@@ -51,7 +54,7 @@ PERSISTENT_AUTH_TARGETS = [
 ]
 
 # Infrastructure resources — machines, Talos config, Cilium, k8s secrets.
-# Applied after persistent-auth, before Flux.
+# Applied after persistent-auth.
 INFRA_TARGETS = [
     "talos_image_factory_schematic.proxmox",
     "proxmox_virtual_environment_download_file.talos_disk",
@@ -203,13 +206,13 @@ def deploy_infrastructure() -> None:
 
 
 def deploy_services(*, excludes: list[str]) -> None:
-    """Deploy everything else (Flux, VMs) via full tofu apply."""
+    """Deploy everything else (VMs) via full tofu apply."""
     log.info("Phase 3: Services + VMs")
 
     kubeconfig = TF_DIR / "kubeconfig"
     os.environ.setdefault("KUBECONFIG", str(kubeconfig))
 
-    log.info("Deploying all remaining resources (Flux, VMs)...")
+    log.info("Deploying all remaining resources (VMs)...")
     tofu("apply", "-auto-approve", excludes=excludes)
 
     log.info("Bootstrap complete.")

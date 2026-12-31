@@ -298,43 +298,50 @@ type Session struct {
 }
 
 // IntentPayload is the input of a pending intent: a cell's call, stored as a CellRequest, or a sampling or
-// compaction request, stored as JSON. Nested effects store their own request protos.
+// compaction request, whose recipe stores its ProviderRequest. Nested effects store their own request protos. The
+// JSON tags read requests written before requests were protos.
 type IntentPayload struct {
 	Kind PendingIntentKind `json:"kind"`
 	// Call is set for cell intents.
 	Call *protocol.ToolInvocation `json:"-"`
 	// Dispatched is false for a cell intent recorded only to answer its call without running it.
 	Dispatched *bool `json:"-"`
-	// ProviderRequest is set for sampling and compaction intents; its fields are inlined.
+	// ProviderRequest is set for sampling and compaction intents that make a provider call; its JSON fields are
+	// inlined.
 	*ProviderRequest
 }
 
-// ProviderRequest records a provider call before dispatch. Authentication is deliberately absent:
-// it is committed in the same transaction as the pending intent, before any upstream request.
+// ProviderRequest records a provider call before dispatch, as intentrecord.ProviderRequest describes. It is
+// committed in the same transaction as the pending intent, before any upstream request.
 type ProviderRequest struct {
-	API           protocol.APIStyle `json:"api"`
-	Connection    string            `json:"connection"`
-	ProviderModel string            `json:"provider_model"`
-	Method        string            `json:"method"`
-	URL           string            `json:"url"`
-	Headers       map[string]string `json:"headers"`
-	// Keep optional headers separate so recovery can verify the adapter's protocol
-	// headers and replay the original options across a settings change.
-	ExtraHeaders    map[string]string `json:"extra_headers,omitempty"`
+	API             protocol.APIStyle `json:"api"`
+	Connection      string            `json:"connection"`
+	ProviderModel   string            `json:"provider_model"`
+	URL             string            `json:"url"`
+	ProtocolHeaders map[string]string `json:"headers"`
+	RouteHeaders    map[string]string `json:"extra_headers,omitempty"`
 	ContextID       string            `json:"context_id,omitempty"`
 	ProfileID       content.ContentID `json:"profile_id"`
 	SourceContextID string            `json:"source_context_id,omitempty"`
-	// SourceNativeContextID pins the conversation head before request projection. The persisted JSON
-	// key predates source references on context entries.
-	SourceNativeContextID string `json:"source_native_context_id,omitempty"`
-	// SourceControl pins model-visible control state (execution handles and, for Anthropic,
-	// pending effort) alongside the native record head for a durable provider retry.
-	SourceControl json.RawMessage               `json:"source_control,omitempty"`
-	ProjectionKey providerrequest.ProjectionKey `json:"projection_key,omitempty"`
-	PrefixIDs     []content.ContentID           `json:"prefix_ids,omitempty"`
-	SuffixIDs     []content.ContentID           `json:"suffix_ids,omitempty"`
-	// CompactionControl pins the local policy used to apply a frozen summary.
-	CompactionControl *providerrequest.CompactionControl `json:"compaction_control,omitempty"`
+	// RetryCondition is nil for a request that is never retried. It is read from a JSON request's
+	// source_native_context_id and source_control.
+	RetryCondition *RetryCondition               `json:"-"`
+	ProjectionKey  providerrequest.ProjectionKey `json:"projection_key,omitempty"`
+	PrefixIDs      []content.ContentID           `json:"prefix_ids,omitempty"`
+	SuffixIDs      []content.ContentID           `json:"suffix_ids,omitempty"`
+	// CompactionSettings is read from a JSON request's compaction_control.
+	CompactionSettings *intentrecord.CompactionSettings `json:"-"`
+}
+
+// RetryCondition is the conversation state that a provider request was rendered from, which a retry requires; see
+// intentrecord.ProviderRequest.
+type RetryCondition struct {
+	// ContextID is the conversation's native context.
+	ContextID string
+	// PendingEffort is the Anthropic effort change waiting for the conversation's next user message, if any.
+	PendingEffort *string
+	// ExecutionSnapshot is the live cells and processes that the context's compaction summary may mention.
+	ExecutionSnapshot *conversationstate.ExecutionSnapshot
 }
 
 // IntentResultStatus is a provider attempt's result_status: how the Sampler itself settled it. It is also the
@@ -536,5 +543,5 @@ func (request IntentPayload) dispatchEvidence(id string) any {
 		return request
 	}
 	body := request.ProviderRequest
-	return map[string]any{"kind": request.Kind, "request_id": id, "api": body.API, "connection": body.Connection, "provider_model": body.ProviderModel, "method": body.Method, "url": body.URL, "headers": providerRequestHeadersWithoutAuthentication(body.allHeaders())}
+	return map[string]any{"kind": request.Kind, "request_id": id, "api": body.API, "connection": body.Connection, "provider_model": body.ProviderModel, "url": body.URL, "headers": providerRequestHeadersWithoutAuthentication(body.allHeaders())}
 }

@@ -13,7 +13,7 @@ Both run in `hostNetwork`.
 
 The node-local DaemonSets are written in `alloy.py`; the central Alloy (cluster-wide scrapes,
 Kubernetes events, OTLP) and the syslog Alloy (home switch and gateway) are Helm releases of the
-pinned chart (`_CHART_VERSION`). All run one image (`_IMAGE_DIGEST`); keep the `alloy_config` pin in
+pinned chart (`_CHART`). All run one image (`_IMAGE_DIGEST`); keep the `alloy_config` pin in
 `devinfra/bazel/oci.MODULE.bazel` on the same digest so `test_alloy_config` and
 `test_talos_logs` exercise the deployed image.
 

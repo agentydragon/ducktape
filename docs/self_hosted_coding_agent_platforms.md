@@ -39,12 +39,12 @@ skills, scheduling, webhooks and agent-installed automations.
 
 ### OpenHands
 
-On 2026-05-07 the [parked installation](../cluster/parked/openhands/)
+On 2026-05-07 the [installation](https://github.com/agentydragon/ducktape/tree/d37d07b64c/cluster/parked/openhands)
 ran `ghcr.io/all-hands-ai/openhands:main`. Sandbox creation failed with
 `docker.errors.DockerException` on absent `/var/run/docker.sock`.
 
 - Upstream `e86067c15` and `bc4706524` removed the legacy Kubernetes runtime.
-  The [TOML Kubernetes settings](../cluster/parked/openhands/app/configmap-toml.yaml)
+  The [TOML Kubernetes settings](https://github.com/agentydragon/ducktape/blob/d37d07b64c/cluster/parked/openhands/app/configmap-toml.yaml)
   were ignored. `openhands/app_server/config.py:158` selected Docker unless
   `RUNTIME` requested remote or local/process. The MIT SDK offered Apptainer,
   cloud, Docker and remote API workspaces.
@@ -53,7 +53,7 @@ ran `ghcr.io/all-hands-ai/openhands:main`. Sandbox creation failed with
   `/destroy`. The GHCR image returned 401 anonymously. The org search found
   no public implementation. The cloud chart used PolyForm Free Trial 1.0.0.
 - Retaining the built-in PR UI with Pod isolation would require a Kubernetes
-  adapter (see [parked sandbox RBAC](../cluster/parked/openhands/sandboxes/)),
+  adapter (see [sandbox RBAC](https://github.com/agentydragon/ducktape/tree/d37d07b64c/cluster/parked/openhands/sandboxes)),
   a commercial deployment or hosted runtime.
 
 ### kagent

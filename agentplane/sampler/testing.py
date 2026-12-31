@@ -321,17 +321,12 @@ async def follow_until(
     raise AssertionError("event stream ended before a matching event")
 
 
-async def _journal_events(
-    stub: SamplerTestClient, session_id: str, *, through: int | None = None
-) -> AsyncIterator[event_pb2.Event]:
-    """Read a contiguous prefix, polling for more entries only when following a live turn."""
+async def _journal_events(stub: SamplerTestClient, session_id: str) -> AsyncIterator[event_pb2.Event]:
+    """Follow the local journal from its start, polling for entries a live turn has yet to commit."""
     cursor = 0
-    while through is None or cursor < through:
-        limit = 256 if through is None else min(256, through - cursor)
-        entries = await stub.store.events(session_id, cursor, limit=limit)
+    while True:
+        entries = await stub.store.events(session_id, cursor)
         if not entries:
-            if through is not None:
-                raise AssertionError(f"local journal ended at cursor {cursor} before snapshot cursor {through}")
             await asyncio.sleep(0.05)
             continue
         for entry in entries:
@@ -339,13 +334,6 @@ async def _journal_events(
                 raise AssertionError(f"local journal cursor gap: expected {cursor + 1}, got {entry.cursor}")
             cursor = entry.cursor
             yield entry.event
-
-
-async def recorded_events(stub: SamplerTestClient, session_id: str) -> list[event_pb2.Event]:
-    """Read only events committed when the snapshot started."""
-    async with asyncio.timeout(10):
-        through = (await stub.store.get_session(session_id)).cursor
-        return [event async for event in _journal_events(stub, session_id, through=through)]
 
 
 async def turn_completed(
@@ -401,13 +389,6 @@ async def follow_turn(stub: SamplerTestClient, session_id: str, turn_id: str, *,
                     assistant_text=[text for item, text in texts.items() if item in assistant_items],
                 )
     raise AssertionError(f"event stream ended before {turn_id=} completed")
-
-
-async def change_model(
-    stub: SamplerTestClient, session_id: str, *, command_id: str, model: str, timeout_s: float | None = 10
-) -> harness_host_pb2.ChangeModelResponse:
-    request = harness_host_pb2.ChangeModelRequest(session_id=session_id, command_id=command_id, model=model)
-    return await stub.harness_host.ChangeModel(request, timeout=timeout_s)
 
 
 async def change_reasoning_effort(

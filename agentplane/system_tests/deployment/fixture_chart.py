@@ -713,6 +713,7 @@ def add_backend_services(
             session_dispatcher.sessions_service(env.namespace),
             actions.service(NAMESPACE),
             docs.tls_service(env.namespace),
+            policy_controller.tls_service(env.namespace),
         ],
     )
     observer_caller = (

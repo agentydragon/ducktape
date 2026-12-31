@@ -16,7 +16,7 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecUpgradeCrds,
 )
 
-from cluster.cdk8s.helm import helm_release, https_helm_repository
+from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.seaweedfs import namespace
 
@@ -25,17 +25,20 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/seaweedfs/operator"
 _REPOSITORY_NAMESPACE = "flux-system"
 
 
+_CHART = ChartPin(
+    repository="https://seaweedfs.github.io/seaweedfs-operator/", chart="seaweedfs-operator", version="0.1.49"
+)
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     helm_release(
         chart,
         NAME,
         namespace.NAME,
-        repository=https_helm_repository(
-            chart, NAME, _REPOSITORY_NAMESPACE, url="https://seaweedfs.github.io/seaweedfs-operator/"
-        ),
-        chart=NAME,
-        version="0.1.49",  # operator v1.0.46
+        repository=https_helm_repository(chart, NAME, _REPOSITORY_NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,  # operator v1.0.46
         interval="30m",
         chart_interval="12h",
         install=HelmReleaseSpecInstall(

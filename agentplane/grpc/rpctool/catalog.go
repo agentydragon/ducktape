@@ -21,16 +21,16 @@ import (
 // Reflection uses the actor's own connection; the host provides per-call
 // delegation when invoking a tool.
 type Peer struct {
-	Group, CallerProfile string
-	Service              protoreflect.FullName
-	Conn                 grpc.ClientConnInterface
+	Group   string
+	Service protoreflect.FullName
+	Conn    grpc.ClientConnInterface
 }
 
 type Tool struct {
 	*Method
-	Group, CallerProfile string
-	peer                 *peer
-	input                *jsonschema.Schema
+	Group string
+	peer  *peer
+	input *jsonschema.Schema
 }
 
 type peer struct {
@@ -49,7 +49,7 @@ type Catalog struct {
 func NewCatalog(peers []Peer) (*Catalog, error) {
 	c := &Catalog{peers: make(map[string]*peer)}
 	for _, p := range peers {
-		if p.Group == "" || p.CallerProfile == "" || !p.Service.IsValid() || p.Conn == nil || c.peers[p.Group] != nil {
+		if p.Group == "" || !p.Service.IsValid() || p.Conn == nil || c.peers[p.Group] != nil {
 			return nil, fmt.Errorf("invalid or duplicate RPC peer %q", p.Group)
 		}
 		c.peers[p.Group] = &peer{Peer: p}
@@ -134,7 +134,7 @@ func (p *peer) install(files *descriptorpb.FileDescriptorSet) error {
 		if err != nil {
 			return err
 		}
-		tools[m.Name] = &Tool{Method: m, Group: p.Group, CallerProfile: p.CallerProfile, peer: p, input: input}
+		tools[m.Name] = &Tool{Method: m, Group: p.Group, peer: p, input: input}
 	}
 	p.mu.Lock()
 	p.files, p.tools = files, tools
