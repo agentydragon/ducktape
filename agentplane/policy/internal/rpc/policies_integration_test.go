@@ -1,12 +1,14 @@
 package rpc
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -585,6 +587,101 @@ func (f policyFixture) createIdentity(t *testing.T, name string) string {
 		t.Fatal(err)
 	}
 	return result.GetIdentity().GetIdentity().GetUid()
+}
+
+func TestListPolicyBindingsReadsLiveGrantsForExactIdentity(t *testing.T) {
+	f := openPolicyFixture(t)
+	ctx := testContext(t)
+	const setName = "test-readable-set"
+	set, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{
+		Name: setName, Spec: egressPolicySpec("test-allowed.example"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := f.createIdentity(t, "test-binding-subject")
+	other := f.createIdentity(t, "test-other-subject")
+	grant := func(uid string, expires *timestamppb.Timestamp) *policypb.PolicyBinding {
+		t.Helper()
+		created, err := f.actions.GrantIdentityPolicyBinding(ctx, &policypb.GrantIdentityPolicyBindingRequest{
+			IdentityUid: uid, PolicySets: []string{setName}, ExpiresAt: expires,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created.GetBinding()
+	}
+	permanent := grant(subject, nil)
+	expires := timestamppb.New(time.Now().Add(time.Hour).Truncate(time.Microsecond))
+	expiring := grant(subject, expires)
+	grant(subject, timestamppb.New(time.Now().Add(-time.Hour)))
+	grant(other, nil)
+	// The watch's identity_uid selector excludes all-identities bindings too.
+	if _, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
+		Name: "test-global-binding",
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
+			PolicySetRefs: []*resourcepb.SetReference{{Name: setName}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	service, err := New(policyNS, nil, nil, nil, nil, nil, nil, f.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err := service.Methods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err = methods.WithServiceDelegation(auth.ActionMethods(&policypb.PolicyService_ServiceDesc),
+		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpcmethods.ServeTLS(t, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
+		policypb.RegisterPolicyServiceServer(server, service)
+	}, peertls.ActionsURI)
+	client := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(server, peertls.ActionsURI))
+	asOther := grpcmethods.WithActionDelegation(t, ctx, auth.Identity{UID: other})
+
+	for i, reader := range []struct {
+		client policypb.PolicyServiceClient
+		ctx    context.Context
+	}{{f.operator, ctx}, {client, asOther}} {
+		request := &policypb.ListPolicyBindingsRequest{IdentityUid: subject, PageSize: 1}
+		seen := map[string]*policypb.PolicyBinding{}
+		for page := range 2 {
+			result, err := reader.client.ListPolicyBindings(reader.ctx, request)
+			if err != nil || len(result.GetBindings()) != 1 {
+				t.Fatalf("reader %d page %d = %v, %v", i, page, result, err)
+			}
+			binding := result.GetBindings()[0]
+			name := binding.GetIdentity().GetName()
+			seen[name] = binding
+			if (page == 0 && result.GetNextAfterName() != name) || (page == 1 && result.GetNextAfterName() != "") {
+				t.Fatalf("reader %d page %d cursor = %q", i, page, result.GetNextAfterName())
+			}
+			request.AfterName = result.GetNextAfterName()
+			refs := binding.GetSpec().GetPolicySetRefs()
+			if len(refs) != 1 || refs[0].GetName() != setName || refs[0].GetUid() != set.GetPolicySet().GetIdentity().GetUid() {
+				t.Fatalf("reader %d PolicySet refs = %v", i, refs)
+			}
+		}
+		if got := seen[permanent.GetIdentity().GetName()]; got == nil || got.GetSpec().GetExpiresAt() != nil {
+			t.Fatalf("reader %d permanent grant = %v", i, got)
+		}
+		if got := seen[expiring.GetIdentity().GetName()].GetSpec().GetExpiresAt(); !proto.Equal(got, expires) {
+			t.Fatalf("reader %d expires_at = %v, want %v", i, got, expires)
+		}
+	}
+	for _, invalidUID := range []string{"", "test-invalid-uid", uuid.Nil.String()} {
+		_, err := f.operator.ListPolicyBindings(ctx, &policypb.ListPolicyBindingsRequest{IdentityUid: invalidUID})
+		wantCode(t, "invalid Identity selector", err, codes.InvalidArgument)
+	}
+	_, err = f.operator.ListPolicyBindings(ctx, &policypb.ListPolicyBindingsRequest{IdentityUid: uuid.NewString()})
+	wantCode(t, "missing Identity", err, codes.NotFound)
 }
 
 func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {

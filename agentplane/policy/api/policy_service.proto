@@ -67,6 +67,13 @@ service PolicyService {
       description: "Read a PolicyBinding: its subject, the PolicySets it grants, its expiry and status."
     };
   }
+  rpc ListPolicyBindings(ListPolicyBindingsRequest) returns (ListPolicyBindingsResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "List one page of unexpired PolicyBindings for one Identity. Call policy__GetPolicySet by name for each PolicySet a binding names to see what it grants. Copy next_after_name to after_name with the same identity_uid to continue."
+    };
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
   rpc CreatePolicyBinding(CreatePolicyBindingRequest) returns (CreatePolicyBindingResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
@@ -356,6 +363,25 @@ message GetPolicyBindingRequest {
   string create_idempotency_key = 2 [(agentplane.proto.action_omit) = true];
 }
 message GetPolicyBindingResponse { PolicyBinding binding = 1; }
+message ListPolicyBindingsRequest {
+  string identity_uid = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "UID of the exact Identity incarnation whose bindings to list."
+  ];
+  string after_name = 2 [
+    (buf.validate.field).string.max_len = 253,
+    (agentplane.proto.agent_field_description) = "Copy next_after_name from the previous page, or omit for the first page."
+  ];
+  uint32 page_size = 3 [
+    (buf.validate.field).uint32.lte = 100,
+    (agentplane.proto.agent_field_description) = "Number of bindings to return. Omit to use the default of 50."
+  ];
+}
+message ListPolicyBindingsResponse {
+  repeated PolicyBinding bindings = 1;
+  string next_after_name = 2;
+}
 message CreatePolicyBindingRequest {
   string name = 1 [(buf.validate.field).string.min_len = 1, (agentplane.proto.agent_field_description) = "A DNS subdomain, unique among PolicyBindings."];
   agentplane.policy.resource.v1.PolicyBindingSpec spec = 2 [(buf.validate.field).required = true, (agentplane.proto.agent_field_description) = "subject names one Identity (identity: name, uid, or both) or sets all_identities. policy_set_refs names each PolicySet by name, uid, or both. expires_at is optional."];

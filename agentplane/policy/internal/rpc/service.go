@@ -158,6 +158,7 @@ var (
 	recordReadMethods = []string{
 		policypb.PolicyService_GetPolicySet_FullMethodName,
 		policypb.PolicyService_GetPolicyBinding_FullMethodName,
+		policypb.PolicyService_ListPolicyBindings_FullMethodName,
 		policypb.PolicyService_ListPolicySetNames_FullMethodName,
 		policypb.PolicyService_ResolvePolicySetReferences_FullMethodName,
 		policypb.PolicyService_GetIdentity_FullMethodName,

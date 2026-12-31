@@ -319,6 +319,15 @@ Readers must supply a selector. They can also watch PolicySets and Identities,
 use `GetIdentity` for a record missing from their watch or call
 `ListPolicySetNames` for a sorted snapshot.
 
+`ListPolicyBindings` uses the same read admission as `GetIdentity` and reads PostgreSQL
+directly, so a committed grant is visible as soon as its RPC returns. Its required `identity_uid`
+selects one live Identity incarnation; it excludes expired bindings, bindings for other Identities
+and bindings for all Identities. It returns `NOT_FOUND` for an absent Identity. Pages are sorted
+by binding name; pass `next_after_name` as `after_name` with the same UID to continue.
+Each page is a fresh snapshot. Purging an expired binding is not required for the list to omit it.
+Each binding includes its expiry and the names and pinned UIDs of its PolicySets; use
+`GetPolicySet` by name to read their grants.
+
 An Identity selector compares the binding's stored `identity_uid` foreign key. It never resolves or
 falls back to the subject name.
 The typed `spec.subject.identity.uid` is the only RPC representation of a binding's subject UID.

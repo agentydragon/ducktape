@@ -124,6 +124,41 @@ func (s *Service) GetPolicyBinding(ctx context.Context, request *policypb.GetPol
 	return &policypb.GetPolicyBindingResponse{Binding: message}, policyError(ctx, err)
 }
 
+func (s *Service) ListPolicyBindings(ctx context.Context, request *policypb.ListPolicyBindingsRequest) (*policypb.ListPolicyBindingsResponse, error) {
+	if err := s.requireRecordReader(ctx); err != nil {
+		return nil, err
+	}
+	uid, err := canonicaluuid.ParseCanonical(request.GetIdentityUid())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "identity_uid must be a canonical nonzero UUID")
+	}
+	afterName := request.GetAfterName()
+	if afterName != "" && checkedPolicyName(afterName) != nil {
+		return nil, status.Error(codes.InvalidArgument, "after_name must be a PolicyBinding name")
+	}
+	limit := request.GetPageSize()
+	if limit == 0 {
+		limit = 50
+	}
+	records, err := s.policies.LiveIdentityBindings(ctx, uid, afterName, int32(limit+1))
+	if err != nil {
+		return nil, policyError(ctx, err)
+	}
+	response := &policypb.ListPolicyBindingsResponse{}
+	if uint32(len(records)) > limit {
+		records = records[:limit]
+		response.NextAfterName = records[len(records)-1].Name
+	}
+	for _, record := range records {
+		binding, err := PolicyBindingMessage(record, s.namespace)
+		if err != nil {
+			return nil, policyError(ctx, err)
+		}
+		response.Bindings = append(response.Bindings, binding)
+	}
+	return response, nil
+}
+
 func (s *Service) CreatePolicySet(ctx context.Context, request *policypb.CreatePolicySetRequest) (*policypb.CreatePolicySetResponse, error) {
 	if err := s.requirePolicyWriter(ctx); err != nil {
 		return nil, err
