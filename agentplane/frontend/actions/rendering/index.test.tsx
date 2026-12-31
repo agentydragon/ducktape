@@ -1725,7 +1725,7 @@ describe("compact card renderers", () => {
     ["kubernetes_admin", "events_list", { namespace: "apps" }, false],
     ["sandbox", "list", {}, false],
     ["tana", "read_node", { nodeId: "node-1", maxDepth: 0 }, false],
-    ["tana", "read_node", { nodeId: "node-1", maxDepth: 1 }, true],
+    ["tana", "read_node", { nodeId: "node-1", maxDepth: 1 }, false],
     // The opened card adds the API version.
     ["kubernetes_admin", "resources_get", { apiVersion: "v1", kind: "Pod", name: "web-0" }, true],
     ["ssh", "exec", SSH_EXEC_ARGUMENTS, true],
@@ -1800,12 +1800,12 @@ describe("card decision buttons capability", () => {
     }
   );
 
-  it("keeps Tana tag-schema decisions on the named tag as optional detail expands", () => {
+  it("keeps Tana tag-schema flags on the card before the decision", () => {
     const action = identity("tana", "get_tag_schema");
     for (const flags of [{ includeInheritedFields: true }, { includeEditInstructions: true }]) {
       const args = { tagId: "tag-1", ...flags };
       expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(true);
-      expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(true);
+      expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(false);
     }
     expect(appActionRendering.actionCompactCardExpands(action, { tagId: "tag-1" })).toBe(false);
     expect(appActionRendering.actionOffersCardDecisionButtons(action, { tagId: "tag-1", includeOtherTags: true })).toBe(

@@ -61,8 +61,9 @@ presentations("tana", [
   {
     name: "read_node",
     scopedRead: true,
-    compact: ["Plan review", "Include descendants"],
-    expanded: ["Up to 2 levels of descendants"],
+    compactCardExpands: false,
+    compact: ["Plan review", "Up to 2 levels of descendants"],
+    pendingText: ["Up to 2 levels of descendants"],
     arguments: { nodeId: "task-1", maxDepth: 2 },
     result: "- [ ] Plan review <!-- node-id: task-1 -->\n  - Review the milestones <!-- node-id: child-1 -->",
     resultText: "Review the milestones",
@@ -130,14 +131,12 @@ presentations("tana", [
   {
     name: "get_tag_schema",
     approval: "compact",
-    expanded: ["Include inherited fields", "Include edit instructions"],
+    compactCardExpands: false,
+    compact: ["Include inherited fields", "Include edit instructions"],
     async checkCompact(sidebar) {
       const tag = sidebar.getByRole("link", { name: "Task", exact: true });
       await expect(tag).toHaveAttribute("href", "https://app.tana.inc?nodeid=tag-1");
       await expect(sidebar.getByRole("button", { name: "Deny " })).toBeVisible();
-    },
-    async checkExpanded(sidebar) {
-      await expect(sidebar.getByRole("button", { name: "Approve " })).toBeVisible();
     },
     pendingText: ["Include inherited fields", "Include edit instructions"],
     arguments: { tagId: "tag-1", includeEditInstructions: true, includeInheritedFields: true },
