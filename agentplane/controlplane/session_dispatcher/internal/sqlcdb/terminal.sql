@@ -16,7 +16,7 @@ WHERE session_id = ANY(sqlc.arg(session_ids)::text[]);
 -- name: HoldRetainedInput :exec
 WITH held AS (
     UPDATE dispatch_record SET state_value = sqlc.arg(queued_state), reason = NULL,
-        wake_from_incarnation = NULL, wake_requested_at = NULL, delivery_blocker = NULL,
+        wake_from_incarnation = NULL, wake_requested_at = NULL, delivery_blocker_kind = NULL,
         wake_assessment = DEFAULT, updated_at = now()
     WHERE environment_uid = sqlc.arg(environment_uid) AND state_value IN (sqlc.arg(queued_state), sqlc.arg(delivering_state))
         AND NOT delivery_attempted AND operation_value = sqlc.arg(submit_input) AND session_id = ANY(sqlc.arg(session_ids)::text[])
@@ -83,7 +83,7 @@ WHERE session_id = sqlc.arg(session_id);
 UPDATE session_record SET creation_spec = COALESCE(creation_spec, spec), spec = sqlc.arg(spec),
     environment_uid = sqlc.arg(environment_uid), environment_deleted_at = NULL, retain_detached_input = false,
     activity = NULL, activity_epoch = NULL, wake_from_incarnation = NULL, wake_requested_at = NULL,
-    delivery_blocker = NULL, wake_assessment = DEFAULT, updated_at = now()
+    delivery_blocker_kind = NULL, wake_assessment = DEFAULT, updated_at = now()
 WHERE session_id = sqlc.arg(session_id);
 
 -- name: MoveDispatches :exec

@@ -34,9 +34,9 @@ RETURNING sqlc.embed(session_record),
         AND p.environment_uid = session_record.environment_uid) AS placement_generation;
 
 -- name: ReleaseClosedQueue :exec
-UPDATE dispatch_record SET delivery_blocker = NULL, updated_at = now()
-WHERE session_id = sqlc.arg(session_id) AND state_value = sqlc.arg(queued_state) AND delivery_blocker = sqlc.arg(closed_blocker)::bytea;
+UPDATE dispatch_record SET delivery_blocker_kind = NULL, updated_at = now()
+WHERE session_id = sqlc.arg(session_id) AND state_value = sqlc.arg(queued_state) AND delivery_blocker_kind = sqlc.arg(closed_kind)::integer;
 
 -- name: HoldQueue :exec
-UPDATE dispatch_record SET delivery_blocker = sqlc.arg(closed_blocker)::bytea, updated_at = now()
+UPDATE dispatch_record SET delivery_blocker_kind = sqlc.arg(closed_kind)::integer, updated_at = now()
 WHERE session_id = sqlc.arg(session_id) AND state_value = sqlc.arg(queued_state);

@@ -117,11 +117,8 @@ func dispatchChangeFrom(row sqlcdb.DispatchChangesForSessionRow) (DispatchChange
 			return change, fmt.Errorf("decode retained dispatch admission: %w", err)
 		}
 	}
+	dispatch.DeliveryBlocker = deliveryBlocker(row.DeliveryBlockerKind)
 	var err error
-	dispatch.DeliveryBlocker, err = unmarshalDeliveryBlocker(row.DeliveryBlocker)
-	if err != nil {
-		return change, err
-	}
 	dispatch.WakeAssessment, err = unmarshalWakeAssessment(row.WakeAssessment)
 	if err != nil {
 		return change, err

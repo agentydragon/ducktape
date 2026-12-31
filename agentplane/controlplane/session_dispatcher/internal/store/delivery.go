@@ -66,12 +66,8 @@ func (s *Store) MarkDeliveryAttempt(ctx context.Context, id string, owner Sessio
 		if err != nil || !current {
 			return err
 		}
-		blocker, err := sessionClosedBlocker()
-		if err != nil {
-			return err
-		}
 		marked, err = q.MarkDeliveryAttempt(ctx, sqlcdb.MarkDeliveryAttemptParams{
-			QueuedState: int32(QueueState), ClosedBlocker: blocker, CommandID: id, SessionID: owner.SessionID,
+			QueuedState: int32(QueueState), ClosedKind: sessionClosedKind, CommandID: id, SessionID: owner.SessionID,
 			DeliveringState: int32(DeliveringState),
 		})
 		if errors.Is(err, sql.ErrNoRows) {
@@ -96,17 +92,13 @@ func (s *Store) Settle(ctx context.Context, id string, owner SessionOwner, from 
 		if err != nil {
 			return err
 		}
-		blocker, err := sessionClosedBlocker()
-		if err != nil {
-			return err
-		}
 		fromStates := make([]int32, len(from))
 		for i, state := range from {
 			fromStates[i] = int32(state)
 		}
 		row, err := q.SettleDispatch(ctx, sqlcdb.SettleDispatchParams{
 			ToState: int32(to), FailedState: int32(FailedState), QueuedState: int32(QueueState), UnknownState: int32(UnknownState),
-			Reason: nullIfEmpty(reason), Admission: payload, ClosedBlocker: blocker, CommandID: id, SessionID: owner.SessionID,
+			Reason: nullIfEmpty(reason), Admission: payload, ClosedKind: sessionClosedKind, CommandID: id, SessionID: owner.SessionID,
 			FromStates: fromStates,
 		})
 		if errors.Is(err, sql.ErrNoRows) {
@@ -182,12 +174,8 @@ func (s *Store) RecoverSession(ctx context.Context, owner SessionOwner) (bool, e
 		if err != nil || !current {
 			return err
 		}
-		blocker, err := sessionClosedBlocker()
-		if err != nil {
-			return err
-		}
 		dispatchCount, err := q.RequeueDeliveringDispatches(ctx, sqlcdb.RequeueDeliveringDispatchesParams{
-			QueuedState: int32(QueueState), ClosedBlocker: blocker, SessionID: owner.SessionID, DeliveringState: int32(DeliveringState),
+			QueuedState: int32(QueueState), ClosedKind: sessionClosedKind, SessionID: owner.SessionID, DeliveringState: int32(DeliveringState),
 		})
 		if err != nil {
 			return err
@@ -235,7 +223,7 @@ func (s *Store) NoteSessionWaiting(ctx context.Context, id string, owner Session
 }
 
 // SetDeliveryAssessment stores the typed blocker and latest wake observation on a queued receipt.
-// The protobuf bytes and PostgreSQL notification commit together so every WatchDispatches replica
+// The columns and PostgreSQL notification commit together so every WatchDispatches replica
 // can reread the updated facts even when DeliveryState and reason are unchanged.
 func (s *Store) SetDeliveryAssessment(
 	ctx context.Context,
@@ -248,15 +236,7 @@ func (s *Store) SetDeliveryAssessment(
 	if assessment == nil {
 		return errors.New("wake assessment is required")
 	}
-	blockerBytes, err := wireOptional(blocker)
-	if err != nil {
-		return err
-	}
 	assessmentBytes, err := Wire(assessment)
-	if err != nil {
-		return err
-	}
-	closedBlocker, err := sessionClosedBlocker()
 	if err != nil {
 		return err
 	}
@@ -268,13 +248,13 @@ func (s *Store) SetDeliveryAssessment(
 		var changed int64
 		if session {
 			changed, err = q.SetSessionDeliveryAssessment(ctx, sqlcdb.SetSessionDeliveryAssessmentParams{
-				Blocker: blockerBytes, WakeAssessment: assessmentBytes, TargetID: id, SessionID: owner.SessionID,
+				BlockerKind: deliveryBlockerKind(blocker), WakeAssessment: assessmentBytes, TargetID: id, SessionID: owner.SessionID,
 				WaitingState: int32(SessionWaitingState),
 			})
 		} else {
 			changed, err = q.SetDispatchDeliveryAssessment(ctx, sqlcdb.SetDispatchDeliveryAssessmentParams{
-				ClosedBlocker: closedBlocker, Blocker: blockerBytes, SessionID: owner.SessionID, WakeAssessment: assessmentBytes,
-				CommandID: id, QueuedState: int32(QueueState),
+				ClosedKind: sessionClosedKind, BlockerKind: deliveryBlockerKind(blocker), SessionID: owner.SessionID,
+				WakeAssessment: assessmentBytes, CommandID: id, QueuedState: int32(QueueState),
 			})
 		}
 		if err != nil || changed == 0 {

@@ -11,7 +11,7 @@ SELECT COALESCE(max(version), 0)::bigint AS through FROM dispatch_record;
 -- name: DispatchChangesForSession :many
 SELECT d.version, d.command_id, d.session_id,
     COALESCE(d.receipt_uid::text, d.environment_uid::text)::text AS environment_uid, COALESCE(d.operation_value, 0)::integer AS operation_value,
-    COALESCE(d.state_value, 0)::integer AS state_value, d.reason, d.admission, d.delivery_blocker, d.wake_assessment,
+    COALESCE(d.state_value, 0)::integer AS state_value, d.reason, d.admission, d.delivery_blocker_kind, d.wake_assessment,
     d.created_at, d.updated_at, NULL::bytea AS command
 FROM dispatch_record d JOIN session_record o ON o.session_id = d.session_id AND o.environment_uid = d.environment_uid
 WHERE d.version > sqlc.arg(after)::bigint AND d.version <= sqlc.arg(through)::bigint
@@ -23,7 +23,7 @@ ORDER BY d.version;
 -- name: DispatchChangesForEnvironment :many
 SELECT d.version, d.command_id, d.session_id,
     COALESCE(d.receipt_uid::text, d.environment_uid::text)::text AS environment_uid, COALESCE(d.operation_value, 0)::integer AS operation_value,
-    COALESCE(d.state_value, 0)::integer AS state_value, d.reason, d.admission, d.delivery_blocker, d.wake_assessment,
+    COALESCE(d.state_value, 0)::integer AS state_value, d.reason, d.admission, d.delivery_blocker_kind, d.wake_assessment,
     d.created_at, d.updated_at, NULL::bytea AS command
 FROM dispatch_record d JOIN session_record o ON o.session_id = d.session_id AND o.environment_uid = d.environment_uid
 WHERE d.version > sqlc.arg(after)::bigint AND d.version <= sqlc.arg(through)::bigint
