@@ -246,8 +246,8 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	if err != nil {
 		return reject("Invalid Action input: " + err.Error())
 	}
-	if binding := snapshot.DirectTool(action.GetGroup(), action.GetName()); binding != nil &&
-		(profileID == nil || *profileID == binding.CallerProfile) {
+	// Without a profile, a direct tool calls the service as the Session Identity.
+	if binding := snapshot.DirectTool(action.GetGroup(), action.GetName()); binding != nil && profileID == nil {
 		raw, err := protojson.Marshal(arguments)
 		if err != nil {
 			return reject("Invalid RPC arguments")
