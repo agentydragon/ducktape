@@ -60,8 +60,7 @@ group, so another service joins as one more group under them.
 
 Every command takes `--json` and `--timeout`; paged lists take `--limit` and `--after`, as does the one-page inbox read.
 
-`environments` uses `AGENTPLANE_ENVIRONMENTS_URL` and its optional
-`AGENTPLANE_ENVIRONMENTS_CREDENTIAL` bearer.
+`environments` calls the `EnvironmentService` entry of `AGENTPLANE_RPC_SERVICES`.
 `get NAME` discovers an Environment visible to the caller and shows its UID. Use `get --uid UID`
 to refresh that exact Environment. Both forms report current readiness and resume eligibility. Use the fresh descriptor's
 `resume_eligibility`, `wake_generation`, and opaque `resume_token` when calling
@@ -86,9 +85,9 @@ Use `{}` for an empty request. Calls return the full ProtoJSON response.
 For example, `agentplane rpc sessions GetDispatch '{"commandId":"ID"}'` returns a receipt
 under `.dispatch`. Use `CancelDispatch` with the same request to cancel a queued command.
 Reflection and invocation share a deadline and the configured endpoint credentials. The server
-authorizes each call separately. `rpc egress_admin` (the caller's own egress decisions and proxy health) shares
-`AGENTPLANE_EGRESS_GRPC_URL` with `rpc egress`. `rpc threads` uses `AGENTPLANE_THREADS_URL` and `rpc policy` uses
-`AGENTPLANE_POLICY_URL`, each with an optional `_CREDENTIAL` variable, where configured.
+authorizes each call separately. `SERVICE` is a name in `AGENTPLANE_RPC_SERVICES`. Managed Environments list
+`actions`, `sessions`, `environments`, `history`, `policy`, `egress_rules` and `egress_admin` (the caller's own
+egress decisions and proxy health); the names match the MCP tool prefixes. Threads has no Environment route.
 
 Dispatcher mutations require caller-supplied IDs; the CLI does not mint or replace them and gRPC retries
 are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is the caller's key for
@@ -196,15 +195,16 @@ Left out on purpose:
 
 ## Configuration and credentials
 
-The CLI reads its service configuration from environment variables. Commands that discover an
-Environment, including Session creation with missing UIDs, use the EnvironmentService URL. Actions,
+The CLI reads its service configuration from environment variables. `AGENTPLANE_RPC_SERVICES` lists the services,
+each under the name `agentplane rpc` takes; a typed command calls the one entry serving its proto service. Commands
+that discover an Environment, including Session creation with missing UIDs, use the EnvironmentService entry. Actions,
 Sessions (including the `notifications` commands), Environments and Egress use generated gRPC over HTTP/2.
 
-| Variable                                                                                                                                                                      | Value                                                                                                            |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `AGENTPLANE_ACTIONS_URL`, `AGENTPLANE_SESSIONS_URL`, `AGENTPLANE_ENVIRONMENTS_URL`, `AGENTPLANE_HISTORY_URL`, `AGENTPLANE_EGRESS_GRPC_URL`                                    | the gRPC service origin (`http` or `https`; defaults to port 80 or 443), no credentials, path, query or fragment |
-| `AGENTPLANE_ACTIONS_CREDENTIAL`, `AGENTPLANE_SESSIONS_CREDENTIAL`, `AGENTPLANE_ENVIRONMENTS_CREDENTIAL`, `AGENTPLANE_HISTORY_CREDENTIAL`, `AGENTPLANE_EGRESS_GRPC_CREDENTIAL` | optional inert placeholder for the egress proxy or direct sidecar route                                          |
-| `AGENTPLANE_SESSION_ID`                                                                                                                                                       | this Session's public ID for `subscribe` and the default `fromSession` label on `send`                           |
+| Variable                                                                 | Value                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENTPLANE_RPC_SERVICES`                                                | ProtoJSON of [`RpcServices`](config.proto): `{"services":{"sessions":{"service":"agentplane.runner_gateway.dispatcher.SessionDispatcherService","url":"http://HOST:PORT"}}}`. Each `url` is a gRPC service origin (`http` or `https`; defaults to port 80 or 443), with no credentials, path, query or fragment. Fields the CLI does not know are ignored. |
+| `AGENTPLANE_<NAME>_CREDENTIAL`, such as `AGENTPLANE_SESSIONS_CREDENTIAL` | optional inert placeholder for the egress proxy or direct sidecar route, sent to the entry `NAME` names                                                                                                                                                                                                                                                    |
+| `AGENTPLANE_SESSION_ID`                                                  | this Session's public ID for `subscribe` and the default `fromSession` label on `send`                                                                                                                                                                                                                                                                     |
 
 Managed Pod and VM environments supply service URLs through their shared CLI environment and omit
 service bearer credentials on workload SVID routes. When a credential is configured, the CLI sends it

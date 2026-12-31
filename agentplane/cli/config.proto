@@ -1,0 +1,23 @@
+// The services the agentplane CLI calls, rendered by deployments into AGENTPLANE_RPC_SERVICES as ProtoJSON.
+// Renaming or removing a field breaks Environments still running an older CLI: add the new field, move writers, then
+// remove the old one.
+edition = "2023";
+
+package agentplane.cli.config;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/cli/cliconfig";
+
+// Keyed by the name `agentplane rpc` takes, such as `sessions`. AGENTPLANE_<NAME>_CREDENTIAL, with the name upper-cased,
+// holds an optional bearer credential for that entry.
+message RpcServices {
+  map<string, RpcService> services = 1 [(buf.validate.field).map.keys.string.pattern = "^[a-z][a-z0-9_]*$"];
+}
+
+message RpcService {
+  // The full proto service name, such as agentplane.policy.v1.PolicyService.
+  string service = 1 [(buf.validate.field).required = true];
+  // An http or https origin with no path, query, fragment or credentials.
+  string url = 2 [(buf.validate.field).required = true];
+}

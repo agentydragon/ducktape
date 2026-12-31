@@ -23,6 +23,7 @@ from agentplane.net.peertls.config import (
 )
 from cluster.cdk8s.agentplane import (
     environment_service,
+    exposed_services,
     github_observer,
     history_service,
     kubernetes_account_ref,
@@ -360,6 +361,37 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
     assert vm_runtime["harness_environment"]["values"]["AGENTPLANE_ENVIRONMENTS_URL"] == (
         platform_routes.listener_url(host=launcher_relay.GUEST_GATEWAY)
     )
+
+
+def test_cli_lists_only_services_its_environment_reaches(staging_manifests: list[dict[str, Any]]) -> None:
+    """Each CLI entry is a sidecar platform route or an address the central proxy passes through."""
+    passthrough = set(mounted_settings.egress(staging_manifests)["tls_passthrough_targets"])
+    routed = {
+        prefix
+        for item in staging_manifests
+        if item["kind"] == "ConfigMap" and "settings.yaml" in item.get("data", {})
+        for route in yaml.safe_load(item["data"]["settings.yaml"]).get("platform_routes", {}).get("routes", {}).values()
+        for prefix in route["service_prefixes"]
+    }
+    pod_spec = json.loads(find_resource(staging_manifests, "ConfigMap", "environment-pod-setup")["data"]["pod.json"])[
+        "spec"
+    ]
+    pod_runner = one(container for container in pod_spec["containers"] if container["name"] == "environment-runtime")
+    pod_env = {entry["name"]: entry["value"] for entry in pod_runner["env"] if "value" in entry}
+    vm_runtime = json.loads(
+        find_resource(staging_manifests, "ConfigMap", "environment-vm-config")["data"]["environment-runtime.json"]
+    )
+    for listed, listener in (
+        (pod_env, platform_routes.listener_url()),
+        (vm_runtime["harness_environment"]["values"], platform_routes.listener_url(host=launcher_relay.GUEST_GATEWAY)),
+    ):
+        services = json.loads(listed[exposed_services.RPC_SERVICES_ENV])["services"]
+        assert services
+        for name, entry in services.items():
+            if entry["url"] == listener:
+                assert f"/{entry['service']}/" in routed, name
+            else:
+                assert entry["url"].removeprefix("http://") in passthrough, name
 
 
 def test_github_policy_admits_the_write_verbs_a_pr_lifecycle_needs(staging_manifests: list[dict[str, Any]]) -> None:

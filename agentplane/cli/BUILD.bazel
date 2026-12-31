@@ -1,4 +1,7 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 
 go_library(
     name = "cli",
@@ -49,6 +52,7 @@ go_test(
     ],
     embed = [":cli"],
     deps = [
+        ":config_go_proto",
         "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/cli/internal/invocation",
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
@@ -78,5 +82,32 @@ go_test(
         "@org_golang_google_protobuf//types/known/durationpb",
         "@org_golang_google_protobuf//types/known/structpb",
         "@org_golang_google_protobuf//types/known/timestamppb",
+    ],
+)
+
+proto_library(
+    name = "config_proto",
+    srcs = ["config.proto"],
+    visibility = ["//agentplane:__subpackages__"],
+    deps = ["@protovalidate//proto/protovalidate/buf/validate:validate_proto"],
+)
+
+go_proto_library(
+    name = "config_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/cli/cliconfig",
+    proto = ":config_proto",
+    visibility = ["//agentplane/cli:__subpackages__"],
+    deps = ["@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate"],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "config_pb2",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
+    deps = [
+        ":config_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )

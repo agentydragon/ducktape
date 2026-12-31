@@ -67,7 +67,7 @@ func serveMailbox(t *testing.T, servicer *mailboxServer) map[string]string {
 	if err := discovery.Register(server, &dispatcherpb.SessionDispatcherService_ServiceDesc); err != nil {
 		t.Fatal(err)
 	}
-	return map[string]string{"AGENTPLANE_SESSIONS_URL": "http://" + grpcserver.Serve(t, server), "AGENTPLANE_SESSION_ID": "test-session"}
+	return listService(map[string]string{"AGENTPLANE_SESSION_ID": "test-session"}, "sessions", "http://"+grpcserver.Serve(t, server))
 }
 
 func testMailbox() *dispatcherpb.Mailbox {

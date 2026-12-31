@@ -25,7 +25,7 @@ func TestGRPCTargetUsesTheURLDefaultPort(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := grpcTarget(parsed, "AGENTPLANE_ACTIONS_URL")
+			got, err := grpcTarget(parsed, "test URL")
 			if tc.bad {
 				if err == nil {
 					t.Fatalf("target = %q; want invalid origin", got)

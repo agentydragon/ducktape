@@ -13,6 +13,7 @@ from google.protobuf.json_format import MessageToDict, MessageToJson
 from python.runfiles import Runfiles
 
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.egress.testing.sidecar_process import workload_cli_origin
@@ -20,6 +21,7 @@ from agentplane.history_service.testing.fixtures import workload_policy_controll
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI, SESSIONS_URI
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI
 from agentplane.proto import session_pb2
+from agentplane.testing.cli_services import rpc_services_env
 
 # gazelle:include_dep //agentplane/testing:native_gateway_fixtures
 # gazelle:include_dep //agentplane/history_service/testing:fixtures
@@ -54,7 +56,14 @@ async def test_workload_session_binding(
             binary,
             "--json",
             *args,
-            env={"AGENTPLANE_SESSIONS_URL": sessions_url},
+            env=rpc_services_env(
+                {
+                    "sessions": (
+                        session_dispatcher_pb2.DESCRIPTOR.services_by_name["SessionDispatcherService"],
+                        sessions_url,
+                    )
+                }
+            ),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
         )

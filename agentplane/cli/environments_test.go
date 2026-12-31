@@ -89,10 +89,7 @@ func environmentEndpoint(t *testing.T, fixture *environmentFixture) string {
 }
 
 func environmentVars(endpoint string) map[string]string {
-	return map[string]string{
-		"AGENTPLANE_ENVIRONMENTS_URL":        endpoint,
-		"AGENTPLANE_ENVIRONMENTS_CREDENTIAL": testCredential,
-	}
+	return listService(map[string]string{"AGENTPLANE_ENVIRONMENTS_CREDENTIAL": testCredential}, "environments", endpoint)
 }
 
 func TestEnvironmentGetByNameShowsResolvedUID(t *testing.T) {
@@ -311,15 +308,14 @@ func TestEnvironmentSendsOnlyAConfiguredCredential(t *testing.T) {
 
 func TestEnvironmentsNeedAUsableEndpointOfTheirOwn(t *testing.T) {
 	for name, tc := range map[string]struct{ endpoint, wantStderr string }{
-		"no endpoint":         {"", "AGENTPLANE_ENVIRONMENTS_URL not set"},
-		"an invalid endpoint": {"not a URL", "AGENTPLANE_ENVIRONMENTS_URL"},
+		"no endpoint":         {"", "lists no " + environmentpb.EnvironmentService_ServiceDesc.ServiceName},
+		"an invalid endpoint": {"not a URL", "must be an http(s) base URL"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Nothing listens at the Sessions URL, so a call that reached it would exit 3, not 2.
-			env := map[string]string{
-				"AGENTPLANE_SESSIONS_URL":        "http://" + listenertest.RefusingAddress(t),
-				"AGENTPLANE_SESSIONS_CREDENTIAL": testCredential,
-				"AGENTPLANE_ENVIRONMENTS_URL":    tc.endpoint,
+			env := listService(map[string]string{"AGENTPLANE_SESSIONS_CREDENTIAL": testCredential}, "sessions", "http://"+listenertest.RefusingAddress(t))
+			if tc.endpoint != "" {
+				listService(env, "environments", tc.endpoint)
 			}
 			code, stdout, stderr := invoke(env, "--json", "environments", "get", "--uid", "environment-uid-1")
 			if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, tc.wantStderr) {

@@ -576,10 +576,9 @@ func TestDispatcherSubscriptionCursorAndNoFallback(t *testing.T) {
 	srv := f.newServer()
 	dispatcherpb.RegisterSessionDispatcherServiceServer(srv, f)
 	old := &notificationsServer{subscription: pullRequestSubscription(1, false)}
-	env := notificationsEnv(serveNotifications(t, old))
-	env["AGENTPLANE_NOTIFICATIONS_GRPC_URL"] = env["AGENTPLANE_SESSIONS_URL"]
-	env["AGENTPLANE_SESSIONS_URL"] = "http://" + grpcserver.Serve(t, srv)
-	env["AGENTPLANE_SESSIONS_CREDENTIAL"] = testCredential
+	legacy := serveNotifications(t, old)
+	env := listService(notificationsEnv(legacy), "sessions", "http://"+grpcserver.Serve(t, srv))
+	env["AGENTPLANE_NOTIFICATIONS_GRPC_URL"] = legacy
 	code, out, stderr := invoke(env, "notifications", "subscriptions", "--session", "other-session", "--after", "57", "--limit", "1")
 	if code != 0 || !strings.Contains(out, subscriptionID) || !strings.Contains(stderr, "--after 112") {
 		t.Fatalf("list: %d %s %s", code, out, stderr)

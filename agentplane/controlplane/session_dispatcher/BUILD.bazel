@@ -193,6 +193,7 @@ py_test(
     deps = [
         "//:conftest",
         "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/egress/testing:sidecar_process",
@@ -200,6 +201,7 @@ py_test(
         "//agentplane/net/peertls:config",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/proto:session_pb2",
+        "//agentplane/testing:cli_services",
         "//agentplane/testing:native_gateway_fixtures",
         "@pypi//protobuf",
         "@pypi//pytest",

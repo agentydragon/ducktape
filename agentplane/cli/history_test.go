@@ -38,7 +38,7 @@ func TestHistoryCommandsCallNativeRPCs(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := grpcserver.Serve(t, server)
-	env := map[string]string{"AGENTPLANE_HISTORY_URL": "http://" + address}
+	env := listService(map[string]string{}, "history", "http://"+address)
 	code, stdout, stderr := invoke(env, "--json", "rpc", "history", "GetSessionSummary", `{"sessionId":"owned"}`)
 	summary := &historypb.GetSessionSummaryResponse{}
 	if code != 0 || stderr != "" || protojson.Unmarshal([]byte(stdout), summary) != nil || summary.GetSummary().GetSessionId() != "owned" {

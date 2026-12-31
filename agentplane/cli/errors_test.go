@@ -121,17 +121,16 @@ func runProxyChildWithProxies(t *testing.T, testName, endpoint, httpProxyURL, ht
 	t.Helper()
 	command := exec.Command(os.Args[0], "-test.run=^"+testName+"$")
 	command.Env = proxySubprocessEnv(map[string]string{
-		"AGENTPLANE_CLI_PROXY_CHILD":    "1",
-		"AGENTPLANE_ACTIONS_URL":        endpoint,
-		"AGENTPLANE_ACTIONS_CREDENTIAL": testCredential,
-		"HTTP_PROXY":                    httpProxyURL,
-		"http_proxy":                    httpProxyURL,
-		"HTTPS_PROXY":                   httpsProxyURL,
-		"https_proxy":                   httpsProxyURL,
-		"ALL_PROXY":                     "",
-		"all_proxy":                     "",
-		"NO_PROXY":                      "",
-		"no_proxy":                      "",
+		"AGENTPLANE_CLI_PROXY_CHILD":       "1",
+		"AGENTPLANE_CLI_PROXY_ACTIONS_URL": endpoint,
+		"HTTP_PROXY":                       httpProxyURL,
+		"http_proxy":                       httpProxyURL,
+		"HTTPS_PROXY":                      httpsProxyURL,
+		"https_proxy":                      httpsProxyURL,
+		"ALL_PROXY":                        "",
+		"all_proxy":                        "",
+		"NO_PROXY":                         "",
+		"no_proxy":                         "",
 	})
 	output, err := command.CombinedOutput()
 	if err != nil {
@@ -141,7 +140,7 @@ func runProxyChildWithProxies(t *testing.T, testName, endpoint, httpProxyURL, ht
 
 func TestGRPCClientUsesHTTPSProxyCONNECTForH2C(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
-		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "list", "--json")
+		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "list", "--json")
 		if code != 0 || stdout != "" || stderr != "" {
 			t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 		}
@@ -212,7 +211,7 @@ func TestGRPCClientUsesHTTPSProxyCONNECTForH2C(t *testing.T) {
 
 func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
-		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "list", "--json")
+		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "list", "--json")
 		got := errorOf(t, stderr)
 		if code != invocation.ExitTransient || stdout != "" || got.Source != "grpc" || !strings.Contains(got.Message, "no-rule") {
 			t.Fatalf("exit %d, stdout %q, error %+v; want the egress CONNECT refusal", code, stdout, got)
@@ -241,7 +240,7 @@ func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 
 func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
-		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "list", "--json")
+		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "list", "--json")
 		got := errorOf(t, stderr)
 		if code != invocation.ExitTransient || got.Source != "grpc" || (!strings.Contains(got.Message, diagnostics.DestinationConnect) || !strings.Contains(got.Message, diagnostics.ConnectionRefused)) {
 			t.Fatalf("exit %d, error %+v; want CONNECT detail in transport message", code, got)
@@ -279,18 +278,46 @@ func TestEachGroupNeedsItsOwnConfiguration(t *testing.T) {
 		args    []string
 		missing string
 	}{
-		{[]string{"actions", "list"}, "AGENTPLANE_ACTIONS_URL"},
-		{[]string{"rpc", "sessions"}, "AGENTPLANE_SESSIONS_URL"},
-		{[]string{"rpc", "history"}, "AGENTPLANE_HISTORY_URL"},
-		{[]string{"notifications", "subscriptions"}, "AGENTPLANE_SESSIONS_URL"},
-		{[]string{"egress", "rules"}, "AGENTPLANE_EGRESS_GRPC_URL"},
+		{[]string{"actions", "list"}, "lists no " + testServices["actions"]},
+		{[]string{"rpc", "sessions"}, `lists no "sessions"`},
+		{[]string{"rpc", "history"}, `lists no "history"`},
+		{[]string{"notifications", "subscriptions"}, "lists no " + testServices["sessions"]},
+		{[]string{"egress", "rules"}, "lists no " + testServices["egress_rules"]},
 	}
+	// Only the Environment Service is listed, and nothing listens there.
+	env := listService(map[string]string{}, "environments", "http://"+listenertest.RefusingAddress(t))
 	for _, tc := range cases {
-		code, stdout, stderr := invoke(nil, append(tc.args, "--json")...)
+		code, stdout, stderr := invoke(env, append(tc.args, "--json")...)
 		got := errorOf(t, stderr)
 		if code != invocation.ExitUsage || stdout != "" || !strings.Contains(got.Message, tc.missing) {
 			t.Errorf("%v: exit %d, stdout %q, error %+v; want exit 2 naming %s", tc.args, code, stdout, got, tc.missing)
 		}
+	}
+}
+
+func TestServiceListIsReadBeforeAnyRPC(t *testing.T) {
+	refusing := "http://" + listenertest.RefusingAddress(t)
+	cases := map[string]struct {
+		services string
+		exit     int
+	}{
+		"unset":         {"", invocation.ExitUsage},
+		"not ProtoJSON": {"sessions=" + refusing, invocation.ExitUsage},
+		"no URL":        {`{"services":{"sessions":{"service":"` + testServices["sessions"] + `"}}}`, invocation.ExitUsage},
+		// Environments keep the CLI they started with while the deployment adds fields.
+		"a field from a newer deployment": {
+			`{"services":{"sessions":{"service":"` + testServices["sessions"] + `","url":"` + refusing + `","addedLater":true}}}`,
+			invocation.ExitTransient,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			env := map[string]string{invocation.RPCServicesVariable: tc.services}
+			code, stdout, stderr := invoke(env, "rpc", "sessions", "--json")
+			if code != tc.exit || stdout != "" {
+				t.Fatalf("exit %d, stdout %q, stderr %q; want exit %d", code, stdout, stderr, tc.exit)
+			}
+		})
 	}
 }
 

@@ -45,8 +45,9 @@ def agent_cli_environment() -> dict[str, str]:
     """What the runner puts in a harness's environment for the `agentplane` command
     (agentplane/cli/SPEC.md), with fake values."""
     return {
-        "AGENTPLANE_ACTIONS_URL": "http://actions.test:8080",
+        "AGENTPLANE_RPC_SERVICES": (
+            '{"services":{"actions":{"service":"agentplane.action_service.ActionService","url":"http://actions.test:8080"}}}'
+        ),
         "AGENTPLANE_ACTIONS_CREDENTIAL": "test-actions-bearer",
-        "AGENTPLANE_EGRESS_GRPC_URL": "http://127.0.0.1:3130",
         "AGENTPLANE_SESSION_ID": "test-session",
     }

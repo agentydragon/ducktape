@@ -28,10 +28,10 @@ The standalone [Runtime Gateway](../runtime_gateway/SPEC.md) serves HarnessHost
 for Sessions and Executor for Central Sampler at `runtime-gateway:8082`. Each replica watches
 assignments from Environments and authenticates the assigned Runtime boots locally.
 
-Managed Environment CLIs use `AGENTPLANE_ENVIRONMENTS_URL` on the local platform listener. Its
+Managed Environment CLIs list `environments` in `AGENTPLANE_RPC_SERVICES` at the local platform listener. Its
 EnvironmentService route presents the Environment SVID through central CONNECT to
-`controlplane:8080`. Managed Session calls use the separately configured
-`AGENTPLANE_SESSIONS_URL` through central CONNECT to `controlplane:8080`.
+`controlplane:8080`. Managed Session calls use the separately listed
+`sessions` entry through central CONNECT to `controlplane:8080`.
 
 Clients verify `spiffe://agentplane/session-dispatcher` for both services. OpenTelemetry retains the service names
 `runner-gateway` and `sandbox-controller`; the standalone gateway uses `runtime-gateway`. The controller's metrics scrape targets the
@@ -358,7 +358,7 @@ flowchart LR
     rpc -->|Method-authorized Session calls| dispatcher
 ```
 
-Managed Pod and guest callers receive `AGENTPLANE_SESSIONS_URL` at
+Managed Pod and guest callers list `sessions` in `AGENTPLANE_RPC_SERVICES` at
 `controlplane.<namespace>.svc.cluster.local:8080`. The egress sidecar or launcher relay maps that
 origin through central CONNECT and presents its Runner SVID to the Sessions listener. The central
 proxy carries the destination TLS bytes opaquely. In staging, Sessions uses its outbound service SVID
@@ -391,8 +391,8 @@ not call Sessions. Conflicts reread and reauthorize, while an uncertain patch ou
 The opt-in Session tools also forward the effective caller to Dispatcher commands and retained
 History reads. Those receivers enforce their own same-principal checks.
 
-Managed Pod and VM CLIs also receive `AGENTPLANE_HISTORY_URL`, set to the shared local
-platform gRPC listener at `http://<local gateway>:3130`. Its History method route connects to
+Managed Pod and VM CLIs also list `history`, at the shared local
+platform gRPC listener `http://<local gateway>:3130`. Its History method route connects to
 `history-service.<namespace>.svc.cluster.local:8080` with TLS. The sidecar presents the Environment
 Workload SVID and verifies `HISTORY_SERVICE_URI`; the central proxy carries that TLS connection
 opaquely. History authorizes the read against the exact Identity name and UID in the SVID. This path
