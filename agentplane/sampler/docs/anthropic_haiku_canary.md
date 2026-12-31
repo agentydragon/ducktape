@@ -76,3 +76,32 @@ the verified Identity, Session, step, and attempt. The Environment request has
 no Sampler Session or attempt. The fake-upstream and Sampler tests cover signed
 compaction/replay, thread refusal, retry boundaries, and cancellation; a normal
 live turn does not exercise those failure paths.
+
+## Staging compaction and replay evidence — 2026-12-31
+
+Between 20:23 and 20:25 UTC, three authenticated Messages calls through staging LLM ingress
+returned HTTP 200 with complete SSE streams. They used the same five betas and a five-minute
+ephemeral cache, with no retries.
+
+| Request                                                                     | Anthropic request ID           | Uncached input | Cache write | Cache read |  Output |
+| --------------------------------------------------------------------------- | ------------------------------ | -------------: | ----------: | ---------: | ------: |
+| Signed compaction, stop reason `compaction`                                 | `req_011CiaRohYnEKHU22KRwEdgZ` |            191 |           0 |          0 |     102 |
+| Unchanged compaction block replayed; the tool call recovered the test label | `req_011CiaRss4t9xZiPPYK68Gdw` |              4 |         600 |          0 |      63 |
+| Matching tool result accepted, stop reason `end_turn`                       | `req_011CiaRvaRM8nA2gbRTKx8NY` |              2 |         108 |        600 |      43 |
+| **Total**                                                                   | **3 calls**                    |        **197** |     **708** |    **600** | **208** |
+
+The compaction response reported its token counts under `usage.iterations`. These Environment
+calls verify the provider path. To confirm retention of compaction and the next turn across
+a Sampler restart, a disposable staging Session needs a bounded compaction trigger.
+Staging has no manual compaction caller configured; Haiku's automatic threshold is 900,000 tokens.
+
+One earlier ordinary Sampler turn recorded the `llm-ingress` route in retained History:
+Session `789a5aa1-758a-4e51-9ab1-12056abcedb7`, step
+`19ded7dd-2e61-4ec6-a123-5cc460410d00`, attempt 1, Anthropic request
+`req_011CiaFXRm9UKhtqZxYEueWM`. That call used 4 uncached input tokens, 11,472 cache-write
+tokens, 0 cache-read tokens, and 6 output tokens. Use this run to check Langfuse Session, step,
+attempt and verified Identity attribution without another provider call.
+
+Live Langfuse lookup and live denial from a separate, ungranted Identity are still open.
+The [automated checks](https://app.buildbuddy.io/invocation/cf217bb9-6644-4572-b865-94e2af482f6c)
+verified delegated attribution and denial before an upstream dispatch with a fake upstream.
