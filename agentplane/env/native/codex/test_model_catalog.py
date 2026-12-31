@@ -28,11 +28,12 @@ async def _turn(run: CodexRun, openai_responses: OpenAIResponses, number: int, *
             *responses_sse.response_stream([responses_sse.Message(f"TURN_{number}_OK")], model=model).events
         )
     assert (await turn.completed()).params.turn.status is wire.TurnStatus.COMPLETED
-    return [
+    windows: list[int] = [
         frame["params"]["tokenUsage"]["modelContextWindow"]
         for frame in run.native_frames()
         if frame.get("method") == "thread/tokenUsage/updated"
-    ][-1]
+    ]
+    return windows[-1]
 
 
 async def test_catalog_edit_reaches_the_running_codex(codex: CodexHarness, openai_responses: OpenAIResponses) -> None:
