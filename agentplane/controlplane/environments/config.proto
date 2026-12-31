@@ -141,42 +141,14 @@ message EnvironmentService {
   };
 
   // The Sessions listener serves EnvironmentService.
-  reserved 1, 5, 13, 14, 16, 26;
-  reserved accept_template_creates, independent_volume_defaults, rpc, service_launchers, shared_listener_only, template_writers;
+  reserved 1, 3, 4, 5, 8, 13, 14, 16, 20, 22, 24, 25, 26, 27;
+  reserved accept_template_creates, direct_creators, identity_binders, independent_volume_defaults, rpc, service_deleters, service_launchers, service_managers, service_readers, shared_listener_only, storage_pool_writers, template_writers, volume_managers, wake_executors;
   string policy_namespace = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Direct service admission only. This does not grant Identity delegation or lifecycle eligibility.
-  // CLEANUP(added 2026-12-31): Remove the legacy RPC caller lists after staging renders and runs with this field.
-  // Keep service_operators and wake_service_callers for lifecycle decisions.
+  // Direct service admission only. Omitted or empty grants no direct service access.
   ServiceCallerMethods service_caller_methods = 28;
-  repeated string service_readers = 3 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
-  repeated string service_managers = 4 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
-  // Authorize the acting Identity and any supplied Volume UIDs before creation.
-  repeated string direct_creators = 24 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
-  // Authorize deletion of a suspended Environment by exact UID regardless of creator.
-  repeated string service_deleters = 25 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
   // Services with explicit resume authority in the lifecycle policy.
   repeated string service_operators = 6 [(buf.validate.field).repeated = {
     unique: true
@@ -191,46 +163,11 @@ message EnvironmentService {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
-  // Exact service SVIDs that may call WakeEnvironment after reserving their own wake budget.
-  repeated string wake_executors = 8 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
   agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 9;
   RuntimeProxy runtime_proxy = 10;
   // Absent reports no resource measurements.
   ResourceMetrics resource_metrics = 11;
   agentplane.environments.runtimeconfig.Catalog runtime_catalog = 12;
-  // Exact service SPIFFE IDs allowed to create, get, list and delete Volumes.
-  // No watch, pool or Environment authority. Managers already have this access.
-  repeated string volume_managers = 22 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
-
-  // Exact service SPIFFE IDs allowed to call CreateStoragePool, GetStoragePool,
-  // UpdateStoragePool and DeleteStoragePool. This role grants neither ListStoragePools
-  // nor any Volume RPC. Managers already have these permissions.
-  repeated string storage_pool_writers = 20 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
-
-  // Exact service SPIFFE IDs allowed to call SetEnvironmentIdentity on any Environment. This role
-  // grants no other management. Managers already have this permission.
-  repeated string identity_binders = 27 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
-
   // How long an Environment claim lasts. A pass renews it when it starts, so it must outlast that pass and the next renewal.
   google.protobuf.Duration environment_ownership_duration = 17 [
     (buf.validate.field).required = true,

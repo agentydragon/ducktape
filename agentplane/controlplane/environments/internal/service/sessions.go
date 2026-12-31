@@ -26,7 +26,7 @@ func NewSessions(s *Service, methods auth.Methods, timeout time.Duration) Sessio
 }
 
 func (c Sessions) reader(method string) (environmentCaller, error) {
-	if !c.methods.AllowsService(method, peertls.SessionsURI) || (!c.s.useMethodGrants && !c.s.serviceReaders.Has(peertls.SessionsURI)) {
+	if !c.methods.AllowsService(method, peertls.SessionsURI) {
 		return environmentCaller{}, status.Error(codes.PermissionDenied, "Sessions is not an inventory reader")
 	}
 	return environmentCaller{localSessions: true, service: &auth.ServicePrincipal{SPIFFEID: peertls.SessionsURI}}, nil
@@ -88,5 +88,5 @@ func (c Sessions) WakeEnvironment(ctx context.Context, r *environmentpb.WakeEnvi
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	return c.s.wake(ctx, r, peertls.SessionsURI)
+	return c.s.wake(ctx, r)
 }

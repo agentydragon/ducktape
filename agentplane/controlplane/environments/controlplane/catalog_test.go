@@ -25,7 +25,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"google.golang.org/grpc"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/sets"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -66,13 +65,13 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 	service, err := environmentservice.New(
 		"agentplane", objects, identities, catalog, lifecycleManager,
 		environmentservice.Options{
-			Claims: environmentclaims.Disabled(), ServiceReaders: sets.New(config.GetServiceReaders()...), Records: rows, MinimumIdleSuspendAfter: time.Minute,
+			Claims: environmentclaims.Disabled(), Records: rows, MinimumIdleSuspendAfter: time.Minute,
 		},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := environmentservice.Callers{Readers: config.GetServiceReaders()}.Methods(nil)
+	methods, err := environmentservice.DirectServiceMethods{peertls.AppURI: config.GetServiceCallerMethods().GetCallers()[peertls.AppURI].GetMethods()}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

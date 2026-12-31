@@ -181,8 +181,6 @@ const environmentServiceSettings = `environment_service:
   environment_writer_timeout: 45s
   minimum_idle_suspend_after: 60s
   policy_namespace: test-policy
-  service_readers: [spiffe://agentplane/app]
-  service_managers: [spiffe://agentplane/app]
   service_operators: [spiffe://agentplane/app]
   service_delegation:
     actors:
@@ -196,7 +194,7 @@ func TestLoadServiceCallerMethods(t *testing.T) {
 		method = "/agentplane.environments.v1.EnvironmentService/GetEnvironment"
 		legacy = "  service_readers: [spiffe://agentplane/app]\n  service_managers: [spiffe://agentplane/app]\n"
 	)
-	settings := strings.Replace(environmentServiceSettings, legacy, "", 1) +
+	settings := environmentServiceSettings +
 		"  wake_service_callers: [" + caller + "]\n"
 	mapSettings := "  service_caller_methods:\n    callers:\n      " + caller + ":\n        methods: [" + method + "]\n"
 	for _, test := range []struct {
@@ -205,7 +203,7 @@ func TestLoadServiceCallerMethods(t *testing.T) {
 		{name: "named method with lifecycle settings", data: mapSettings},
 		{name: "empty map", data: "  service_caller_methods: {}\n"},
 		{name: "unknown RPC", data: strings.Replace(mapSettings, method, method+"Typo", 1), wantError: "unknown EnvironmentService RPC"},
-		{name: "mixed formats", data: mapSettings + legacy, wantError: "cannot be combined with legacy RPC caller lists"},
+		{name: "retired settings grant no access", data: legacy},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, baseSettings+settings+test.data))
@@ -220,7 +218,7 @@ func TestLoadServiceCallerMethods(t *testing.T) {
 				t.Fatal(err)
 			}
 			service := config.settings.GetEnvironmentService()
-			if service.GetServiceCallerMethods() == nil || len(service.GetServiceOperators()) != 1 ||
+			if len(service.GetServiceOperators()) != 1 ||
 				len(service.GetWakeServiceCallers()) != 1 || service.GetWakeServiceCallers()[0] != caller {
 				t.Fatal("direct grants and lifecycle settings must be independently present")
 			}
@@ -229,7 +227,7 @@ func TestLoadServiceCallerMethods(t *testing.T) {
 				t.Fatalf("parsed methods = %v, want [%s]", got, method)
 			}
 			if test.data != mapSettings && len(service.GetServiceCallerMethods().GetCallers()) != 0 {
-				t.Fatal("an explicit empty mapping must not acquire legacy grants")
+				t.Fatal("no direct calls may be granted by empty or retired settings")
 			}
 		})
 	}
@@ -269,8 +267,8 @@ func TestEnvironmentServiceIsRequiredAndStrict(t *testing.T) {
 	}
 	service := c.settings.GetEnvironmentService()
 	if service.RuntimeProxy != nil ||
-		len(service.GetServiceReaders()) != 1 || service.GetServiceReaders()[0] != peertls.AppURI {
-		t.Fatalf("lost EnvironmentService peer roles: %v", service)
+		len(service.GetServiceOperators()) != 1 || service.GetServiceOperators()[0] != peertls.AppURI {
+		t.Fatalf("lost EnvironmentService lifecycle operator: %v", service)
 	}
 	for name, invalid := range map[string]string{
 		"absent":                  "",

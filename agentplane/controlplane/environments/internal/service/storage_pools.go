@@ -22,7 +22,7 @@ func (s *Service) poolManager(ctx context.Context) (string, error) {
 		return "", err
 	}
 	caller, ok := a.(auth.ServiceAdmission)
-	if !ok || (!s.useMethodGrants && !s.serviceManagers.Has(caller.Caller.SPIFFEID) && !s.storagePoolWriters.Has(caller.Caller.SPIFFEID)) {
+	if !ok {
 		return "", status.Error(codes.PermissionDenied, "storage pool manager required")
 	}
 	return caller.Caller.SPIFFEID, nil
@@ -93,9 +93,6 @@ func (s *Service) poolReader(ctx context.Context, list bool, createKey string) (
 	}
 	if caller.service != nil {
 		if list {
-			if !s.useMethodGrants && !s.poolListers.Has(caller.service.SPIFFEID) {
-				return "", status.Error(codes.PermissionDenied, "storage pool listing requires a manager or the Action Service")
-			}
 			return "", nil
 		}
 		return s.poolManager(ctx)

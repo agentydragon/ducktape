@@ -47,29 +47,26 @@ binding, not proof that a current or prior runtime used that Identity. PolicySer
   as `NOT_FOUND` when the Identity cannot read the target, otherwise `PERMISSION_DENIED`. A matching
   grant can authorize a resume without granting inventory access.
 - Suspend checks the exact target the same way: an Identity needs a matching `environment` rule with `suspend`.
-  The wake-on-send and idle suspend settings need `configure`. A manager may do all three; a service operator
-  may suspend. The Action Service may change the two settings through approved Actions.
+  The wake-on-send and idle suspend settings need `configure`. Direct service callers need the corresponding RPC grant.
   Missing grants are hidden as for resume.
-- General management requires an exact service SVID explicitly listed as a manager.
+- Management mutations require admission to the RPC. Create, delete and binding changes require a direct service caller.
   Delegation and a read grant never confer general management. The service records the
   authenticated caller and the request in create intent, so an identical retry can recover
   the same Environment while a different caller or
   request cannot adopt its name. Create returns the persisted object's exact target handle. A
   successful write retains the UID assigned by the record store even if the name is later replaced;
   an uncertain write succeeds only after the same create intent is found in the live record.
-- Services in `direct_creators` and managers may create under the same
-  storage requirements. The service must authorize the exact acting Identity
+- The service must authorize the exact acting Identity
   and Volumes before creation. Identity claims prevent deletion;
   they neither confer authority nor exclude another Environment from using the Identity.
   Creation grants no deletion authority.
-- A service in `service_deleters` may request deletion by exact UID regardless of
-  who created the Environment. The service must authorize that target. This
-  grant does not allow suspension.
+- A direct service with `DeleteEnvironment` may request deletion by exact UID regardless of
+  who created the Environment. This grant does not allow suspension.
 - Suspend, delete and policy changes [take an Environment UID](../../api/environment_service.proto)
   and fence writes on the live record UID and resourceVersion. Delete requires reported
   suspension. Reconcile uncertain outcomes against the same intent before retrying.
-- A manager or a service in `identity_binders` may change or clear `spec.identity` with an optimistic,
-  UID/resourceVersion-fenced write. `identity_binders` grants no other management. The current Environment must report `stopStage: Stopped` (or have no first status report);
+- `SetEnvironmentIdentity` changes or clears `spec.identity` with a UID/resourceVersion-fenced write.
+  The current Environment must report `stopStage: Stopped` (or have no first status report);
   otherwise the change fails `FAILED_PRECONDITION`. Retained Sessions do not prevent rebinding and
   keep their recorded Identity. Dispatcher rechecks the live Identity
   at admission, placement and command delivery; their next command fails `execution_identity_changed`.
@@ -96,11 +93,8 @@ mutation-time checks.
 
 ## Independent Volumes
 
-Direct service managers can create, get, list, watch and delete Volumes without an Environment.
-The optional `volume_managers` list grants exact service SPIFFE IDs only the four unary
-Volume methods: create, get, list and delete. This lets the Action Service manage retained
-Volumes without granting a watch, pool access or the ability to attach Volumes to Environments.
-These methods accept only direct service calls.
+Each Volume RPC accepts only direct service callers granted that method. The four unary methods let the Action
+Service manage retained Volumes independently of watch, pool and Environment creation grants.
 
 The App watches these volumes on the Volumes page and fetches them automatically on the Environments page. A reservation
 reports the Environment UID even while it is suspended. The launch
@@ -387,16 +381,14 @@ Malformed requests and nonempty cursors from ordinary callers fail `INVALID_ARGU
 ## Resume and ownership
 
 `ResumeEnvironment` uses the shared [lifecycle contract](../../lifecycle/SPEC.md), including exact
-exact service operator grants, Identity policy checks, generation-bound preconditions
+service operator grants, Identity policy checks, generation-bound preconditions
 and unknown outcome handling. List/get/watch remain read-only; resume permission is
 evaluated independently.
 `REQUESTED` means the desired running state was accepted, not that the environment is ready. The
 Environment Controller remains responsible for startup and readiness.
 
-Direct service SVIDs have independent, exact-SPIFFE-ID grants through
-`service_readers`, `service_managers`, `direct_creators`, `service_deleters`, `identity_binders`,
-`volume_managers`, `storage_pool_writers` and `service_operators`. Managers and direct creators may create. Service operators may
-suspend and explicitly resume, including a requested stop; delegated callers never inherit those roles.
+Direct service SVIDs need the exact RPC in `service_caller_methods`. `service_operators` gives an admitted direct
+caller explicit resume authority, including a requested stop. Delegated callers inherit neither grant.
 `service_delegation` admits a service actor for its configured read methods and every
 EnvironmentService Action method, using the live effective Identity. Only reads and
 `ResumeEnvironment`, with the Identity's explicit resume grants, serve a delegated caller; creating,
@@ -406,11 +398,11 @@ list grants automatic broker eligibility for EnvironmentService assessments and 
 requesters of `WakeEnvironment`. Dispatcher has a separate list and owns service wake budgets keyed
 by exact SPIFFE ID.
 
-`wake_executors` grants `WakeEnvironment` to exact direct service SVIDs. It is a brokered automatic-wake
+The `WakeEnvironment` RPC grant admits exact direct service SVIDs. It is a brokered automatic-wake
 contract, not delegation: the request names the requester whose delivery waits, and only that
 requester's automatic-wake policy (`wakeOnSend`, the Identity's resume-policy opt-in, or a
 `wake_service_callers` entry) can permit the write. The executor reserves its budget for the next
 generation before calling, and the write is fenced on `expected_wake_generation`, so one reservation
 advances at most one generation. A refused or stale call may still have spent that reservation.
-Delegation cannot reach the method, and an executor grant implies no other role. Create receipts retain the
+Delegation cannot reach the method, and the wake grant implies no other RPC access. Create receipts retain the
 typed service actor separately from the Action origin.

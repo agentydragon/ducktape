@@ -183,7 +183,11 @@ func serveEnvironmentService(
 	identityDelegation bool,
 ) grpc.ClientConnInterface {
 	t.Helper()
-	methods, err := environmentservice.Callers{Operators: []string{peertls.AppURI, peertls.ActionsURI, peertls.GitHubObserverURI}}.Methods(nil)
+	methods, err := environmentservice.DirectServiceMethods{
+		peertls.AppURI:            {environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName, environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName},
+		peertls.ActionsURI:        {environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName, environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName},
+		peertls.GitHubObserverURI: {environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName, environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName},
+	}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -867,10 +871,24 @@ func TestAutomaticWakeAuthorizesTheEnvironmentsOwnIdentity(t *testing.T) {
 		state  environmentlifecyclepb.WakeState
 		reason environmentlifecyclepb.WakeReason
 	}{
-		"own Identity":             {allowOwn, "agent", own, environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE, environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED},
-		"policy disabled":          {nil, "agent", own, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_RESUME_POLICY_DISABLED},
-		"another Identity":         {allowOwn, "agent", other("other", "other-uid"), environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
-		"replaced incarnation":     {allowOwn, "agent", other("agent", "old-identity-uid"), environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
+		"own Identity":    {allowOwn, "agent", own, environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE, environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED},
+		"policy disabled": {nil, "agent", own, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_RESUME_POLICY_DISABLED},
+		"another Identity": {
+			allowOwn,
+			"agent",
+			other("other",
+				"other-uid"),
+			environmentlifecyclepb.WakeState_WAKE_STATE_DENIED,
+			environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
+		},
+		"replaced incarnation": {
+			allowOwn,
+			"agent",
+			other("agent",
+				"old-identity-uid"),
+			environmentlifecyclepb.WakeState_WAKE_STATE_DENIED,
+			environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
+		},
 		"Environment acts as none": {allowOwn, "", own, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
 	} {
 		t.Run(name, func(t *testing.T) {

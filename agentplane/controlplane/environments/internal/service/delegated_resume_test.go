@@ -29,7 +29,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 // Exercise certificate admission and the guarded row write.
@@ -99,7 +98,9 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			methods, err := Callers{Operators: []string{peertls.ActionsURI}}.Methods(nil)
+			methods, err := DirectServiceMethods{
+				peertls.ActionsURI: {environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName},
+			}.Methods(nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -159,13 +160,12 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "owner")
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
-		Claims:          environmentclaims.Disabled(),
-		ServiceManagers: sets.New(peertls.AppURI), DirectCreators: sets.New(peertls.ActionsURI),
+		Claims: environmentclaims.Disabled(),
 	})
-	methods, err := Callers{
-		Readers:        []string{peertls.GitHubObserverURI},
-		Managers:       []string{peertls.AppURI},
-		DirectCreators: []string{peertls.ActionsURI},
+	methods, err := DirectServiceMethods{
+		peertls.GitHubObserverURI: {environmentpb.EnvironmentService_ListEnvironments_FullMethodName},
+		peertls.AppURI:            {environmentpb.EnvironmentService_CreateEnvironment_FullMethodName},
+		peertls.ActionsURI:        {environmentpb.EnvironmentService_CreateEnvironment_FullMethodName},
 	}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)

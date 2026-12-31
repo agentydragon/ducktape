@@ -47,7 +47,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
@@ -178,8 +177,51 @@ func serveDiscoveryWithDelegation(
 	return serveDiscoveryWithOptions(t, newPolicy(t), objects, catalog, delegatedMethods, nil)
 }
 
-func fixtureCallers() Callers {
-	return Callers{Readers: []string{peertls.ActionsURI, peertls.GitHubObserverURI}, Managers: []string{peertls.ActionsURI}}
+func fixtureCallers() DirectServiceMethods {
+	return DirectServiceMethods{
+		peertls.ActionsURI: {
+			environmentpb.EnvironmentService_ListEnvironments_FullMethodName,
+			environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
+			environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName,
+			environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
+			environmentpb.EnvironmentService_WatchEnvironments_FullMethodName,
+			environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName,
+			environmentpb.EnvironmentService_WatchEnvironmentIdentityRecord_FullMethodName,
+			environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName,
+			environmentpb.EnvironmentService_CreateEnvironment_FullMethodName,
+			environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName,
+			environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName,
+			environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName,
+			environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName,
+			environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName,
+			environmentpb.EnvironmentService_CreateStoragePool_FullMethodName,
+			environmentpb.EnvironmentService_GetStoragePool_FullMethodName,
+			environmentpb.EnvironmentService_ListStoragePools_FullMethodName,
+			environmentpb.EnvironmentService_UpdateStoragePool_FullMethodName,
+			environmentpb.EnvironmentService_DeleteStoragePool_FullMethodName,
+			environmentpb.EnvironmentService_CreateVolume_FullMethodName,
+			environmentpb.EnvironmentService_GetVolume_FullMethodName,
+			environmentpb.EnvironmentService_ListVolumes_FullMethodName,
+			environmentpb.EnvironmentService_DeleteVolume_FullMethodName,
+			environmentpb.EnvironmentService_WatchVolumes_FullMethodName,
+		},
+		peertls.AppURI: {
+			environmentpb.EnvironmentService_WatchEnvironmentResources_FullMethodName,
+			environmentpb.EnvironmentService_WatchEnvironmentResourceSummaries_FullMethodName,
+			environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName,
+		},
+		peertls.RuntimeProxyURI: {environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName},
+		peertls.GitHubObserverURI: {
+			environmentpb.EnvironmentService_ListEnvironments_FullMethodName,
+			environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
+			environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName,
+			environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
+			environmentpb.EnvironmentService_WatchEnvironments_FullMethodName,
+			environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName,
+			environmentpb.EnvironmentService_WatchEnvironmentIdentityRecord_FullMethodName,
+			environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName,
+		},
+	}
 }
 
 func fixtureMethods(t *testing.T) auth.Methods {
@@ -204,8 +246,7 @@ func serveDiscoveryWithOptions(t *testing.T, policy *policyservicetesting.Fixtur
 	}
 	identities := policy.View()
 	service, err := New(discoveryNamespace, objects.objects, identities, catalog, discoveryLifecycle(t, policy, objects, wakeServiceCallers), objects.options(Options{
-		Claims:          environmentclaims.Disabled(),
-		ServiceManagers: sets.New(peertls.ActionsURI),
+		Claims: environmentclaims.Disabled(),
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -230,8 +271,8 @@ func serveDiscoveryWithComponentReader(t *testing.T, objects testObjects, catalo
 func serveDiscoveryWithPolicy(t *testing.T, policy *policyservicetesting.Fixture, objects testObjects, catalog runtimeconfig.Catalog, wakeServiceCallers []string) environmentpb.EnvironmentServiceClient {
 	t.Helper()
 	service, err := New(discoveryNamespace, objects.objects, policy.View(), catalog, discoveryLifecycle(t, policy, objects, wakeServiceCallers), objects.options(Options{
-		Claims:         environmentclaims.Disabled(),
-		ServiceReaders: sets.New(peertls.ActionsURI), ServiceManagers: sets.New(peertls.ActionsURI),
+		Claims: environmentclaims.Disabled(),
+
 		WorkloadInspector: policy.WorkloadLifecycle(t), RegistrationWatch: policy.Policy(),
 	}))
 	if err != nil {
@@ -261,12 +302,14 @@ func environmentObject(uid types.UID) *environmentapi.Environment {
 
 func TestDeleterCanDeleteUnrelatedSuspendedEnvironment(t *testing.T) {
 	objects := baseReader(t) // No creation receipt for Actions.
-	methods, err := (Callers{Deleters: []string{peertls.ActionsURI}}).Methods(nil)
+	methods, err := (DirectServiceMethods{
+		peertls.ActionsURI: {environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName},
+	}).Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{
-		Claims: environmentclaims.Disabled(), Deleters: sets.New(peertls.ActionsURI),
+		Claims: environmentclaims.Disabled(),
 	})
 	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
@@ -300,7 +343,9 @@ func TestEnvironmentCreationPermissionsAndStorage(t *testing.T) {
 	const broker = peertls.RuntimeProxyURI
 	const other = peertls.GitHubObserverURI
 	callers := fixtureCallers()
-	callers.DirectCreators = []string{broker, other}
+	for _, caller := range []string{broker, other} {
+		callers[caller] = append(callers[caller], environmentpb.EnvironmentService_CreateEnvironment_FullMethodName)
+	}
 	methods, err := callers.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -308,8 +353,7 @@ func TestEnvironmentCreationPermissionsAndStorage(t *testing.T) {
 	policy := newPolicy(t)
 	actor := policy.CreateIdentityAndWait(t, "acting")
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
-		Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(peertls.ActionsURI),
-		DirectCreators: sets.New(broker, other),
+		Claims: environmentclaims.Disabled(),
 	})
 	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
@@ -402,7 +446,7 @@ func TestRebindWaitsForNewIdentityBeforeCheckingRunningEnvironment(t *testing.T)
 	identity := policy.CreateIdentityAndWait(t, "new-agent")
 	view := pendingIdentityView{policy.View(), identity}
 	service, err := New(discoveryNamespace, objects.objects, view, runtimeconfig.Catalog{}, discoveryLifecycle(t, policy, objects, nil), objects.options(Options{
-		Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(peertls.ActionsURI),
+		Claims: environmentclaims.Disabled(),
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -483,9 +527,11 @@ func TestAdminActionsRefuseDelegatedIdentityAndBindersOnlyRebind(t *testing.T) {
 	next := policy.CreateIdentityAndWait(t, "rebind-target")
 	identities := policy.View()
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
-		Claims: environmentclaims.Disabled(), IdentityBinders: sets.New(peertls.ActionsURI),
+		Claims: environmentclaims.Disabled(),
 	})
-	methods, err := (Callers{IdentityBinders: []string{peertls.ActionsURI}}).Methods(nil)
+	methods, err := (DirectServiceMethods{
+		peertls.ActionsURI: {environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName},
+	}).Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -606,19 +652,17 @@ func serveIdentityDiscovery(
 	policy *policyservicetesting.Fixture,
 	objects testObjects,
 	catalog runtimeconfig.Catalog,
-	readers sets.Set[string],
 ) environmentpb.EnvironmentServiceClient {
 	t.Helper()
-	return serveIdentityDiscoveryWithLifecycle(t, policy, objects, catalog, readers, discoveryLifecycle(t, policy, objects, nil))
+	return serveIdentityDiscoveryWithLifecycle(t, policy, objects, catalog, discoveryLifecycle(t, policy, objects, nil))
 }
 
 func serveIdentityDiscoveryWithLifecycle(
-	t *testing.T, policy *policyservicetesting.Fixture, objects testObjects, catalog runtimeconfig.Catalog,
-	readers sets.Set[string], manager *resume.Manager,
+	t *testing.T, policy *policyservicetesting.Fixture, objects testObjects, catalog runtimeconfig.Catalog, manager *resume.Manager,
 ) environmentpb.EnvironmentServiceClient {
 	t.Helper()
 	identities := policy.View()
-	service, err := New(discoveryNamespace, objects.objects, identities, catalog, manager, objects.options(Options{Claims: environmentclaims.Disabled(), ServiceReaders: readers}))
+	service, err := New(discoveryNamespace, objects.objects, identities, catalog, manager, objects.options(Options{Claims: environmentclaims.Disabled()}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -658,7 +702,7 @@ func TestIdentityEnvironmentReadsFollowEnvironmentBindingWithoutActorPrivileges(
 	objects.record(t, second)
 	// The Action actor is a direct broad reader. Its component grant must not cross the delegation
 	// boundary to the effective Identity.
-	rpc := serveIdentityDiscovery(t, policy, objects, runtimeconfig.Catalog{}, sets.New(peertls.ActionsURI))
+	rpc := serveIdentityDiscovery(t, policy, objects, runtimeconfig.Catalog{})
 	ctx := delegatedServiceContext(t, peertls.ActionsURI, identity)
 	listed, err := rpc.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: 10})
 	if err != nil {
@@ -774,12 +818,20 @@ func TestStoragePoolIdentityRead(t *testing.T) {
 				t.Fatal(err)
 			}
 			service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, manager, objects.options(Options{
-				Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(peertls.ActionsURI),
+				Claims: environmentclaims.Disabled(),
 			}))
 			if err != nil {
 				t.Fatal(err)
 			}
-			methods, err := Callers{Managers: []string{peertls.ActionsURI}}.Methods(policy.SVIDResolver(t, []string{discoveryNamespace}, identities))
+			methods, err := (DirectServiceMethods{
+				peertls.ActionsURI: {
+					environmentpb.EnvironmentService_CreateStoragePool_FullMethodName,
+					environmentpb.EnvironmentService_GetStoragePool_FullMethodName,
+					environmentpb.EnvironmentService_ListStoragePools_FullMethodName,
+					environmentpb.EnvironmentService_UpdateStoragePool_FullMethodName,
+					environmentpb.EnvironmentService_DeleteStoragePool_FullMethodName,
+				},
+			}).Methods(policy.SVIDResolver(t, []string{discoveryNamespace}, identities))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -857,7 +909,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleEnvironmentAttachments(t *tes
 				t.Fatal(err)
 			}
 			svids := policyFixture.SVIDResolver(t, []string{discoveryNamespace}, identities)
-			methods, err := Callers{}.Methods(svids)
+			methods, err := DirectServiceMethods{}.Methods(svids)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -995,14 +1047,21 @@ func TestRevalidateDescriptorRefreshesIdentityAfterSameUIDChange(t *testing.T) {
 	}
 }
 
-func TestOnlyActionsCanConfigureWithoutManagerRole(t *testing.T) {
+func TestSettingsGrantsDoNotGrantSuspend(t *testing.T) {
 	objects := baseReader(t)
-	methods, err := (Callers{Operators: []string{peertls.GitHubObserverURI}}).Methods(nil)
+	methods, err := (DirectServiceMethods{
+		peertls.ActionsURI: {
+			environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName,
+			environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName,
+			environmentpb.EnvironmentService_ListStoragePools_FullMethodName,
+		},
+		peertls.GitHubObserverURI: {environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName},
+	}).Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{
-		Claims: environmentclaims.Disabled(), Operators: sets.New(peertls.GitHubObserverURI),
+		Claims: environmentclaims.Disabled(),
 	})
 	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
@@ -1193,8 +1252,8 @@ func TestGetReturnsTheCanonicalEnvironmentAndCurrentPodProjection(t *testing.T) 
 	if len(got.GetObservedState().GetAutosuspendBlockers()) != 2 || got.GetObservedState().GetAutosuspendBlockers()[0].GetSessionId() != sessionID {
 		t.Fatalf("autosuspend blockers = %v", got.GetObservedState().GetAutosuspendBlockers())
 	}
-	if _, err := rpc.GetEnvironment(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}); status.Code(err) != codes.NotFound {
-		t.Fatalf("foreign caller GetEnvironment error = %v, want NotFound", err)
+	if _, err := rpc.GetEnvironment(serviceContext(t, peertls.AppURI), &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("service without a get grant: %v; want PermissionDenied", err)
 	}
 }
 
@@ -1248,9 +1307,9 @@ func TestDelegatedIdentityReadsUseLiveBindingAndTargetUIDFences(t *testing.T) {
 		}
 	}
 
-	// An admitted service without a reader role cannot borrow Identity inventory access.
-	if _, err := rpc.GetEnvironment(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.GetEnvironmentRequest{EnvironmentUid: listed.Items[0].GetUid()}); status.Code(err) != codes.NotFound {
-		t.Fatalf("service without reader role received environment access: %v", err)
+	// A service admitted to other methods does not inherit delegated inventory access.
+	if _, err := rpc.GetEnvironment(serviceContext(t, peertls.AppURI), &environmentpb.GetEnvironmentRequest{EnvironmentUid: listed.Items[0].GetUid()}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("service without a get grant received environment access: %v", err)
 	}
 }
 
@@ -1342,18 +1401,22 @@ func TestDelegatedDiscoveryRequiresOneValidEnvelopeAndAnOptedInMethod(t *testing
 }
 
 func TestGetUsesTheSameNotFoundForMissingAndUnauthorizedTargets(t *testing.T) {
-	rpc := serveDiscovery(t, baseReader(t), runtimeconfig.Catalog{})
+	policy := newPolicy(t)
+	rpc, _ := serveDiscoveryWithOptions(t, policy, baseReader(t), runtimeconfig.Catalog{}, []string{
+		environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
+	}, nil)
+	unbound := policy.CreateIdentityAndWait(t, "test-unbound-reader")
+	ctx := delegatedServiceContext(t, peertls.ActionsURI, unbound)
 	var want *status.Status
 	for _, test := range []struct {
 		name   string
-		uri    string
 		target *identitypb.EnvironmentTarget
 	}{
-		{name: "missing name", uri: peertls.GitHubObserverURI, target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: "missing", Uid: "00000000-0000-4000-8000-000000000099"}},
-		{name: "foreign caller", uri: peertls.GitHubObserverURI, target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName, Uid: environmentUID}},
+		{name: "missing name", target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: "missing", Uid: "00000000-0000-4000-8000-000000000099"}},
+		{name: "foreign caller", target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName, Uid: environmentUID}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := rpc.GetEnvironment(serviceContext(t, test.uri), &environmentpb.GetEnvironmentRequest{EnvironmentUid: test.target.GetUid()})
+			_, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: test.target.GetUid()})
 			got := status.Convert(err)
 			if got.Code() != codes.NotFound {
 				t.Fatalf("GetEnvironment status = %v, want NotFound", got)
@@ -1409,15 +1472,12 @@ func deletingEnvironment() *environmentapi.Environment {
 	return environment
 }
 
-func TestDiscoveryValidatesLimitsPageTokensAndExactHandles(t *testing.T) {
+func TestDiscoveryValidatesLimitsAndExactHandles(t *testing.T) {
 	rpc := serveDiscovery(t, baseReader(t), runtimeconfig.Catalog{})
 	for _, limit := range []uint32{0, maxLimit + 1} {
 		if _, err := rpc.ListEnvironments(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.ListEnvironmentsRequest{Limit: limit}); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("limit %d error = %v, want InvalidArgument", limit, err)
 		}
-	}
-	if _, err := rpc.ListEnvironments(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.ListEnvironmentsRequest{Limit: 10, PageToken: "next-page"}); status.Code(err) != codes.InvalidArgument {
-		t.Errorf("page token error = %v, want InvalidArgument", err)
 	}
 	for _, target := range []*identitypb.EnvironmentTarget{
 		nil,
@@ -1509,7 +1569,7 @@ func TestEveryGeneratedRPCRejectsBearerAndUnlistedMethods(t *testing.T) {
 	}
 }
 
-func TestServiceInventoryRequiresHandlerReaderRole(t *testing.T) {
+func TestServiceInventoryRequiresAnRPCGrant(t *testing.T) {
 	other := environmentObject(otherEnvironmentUID)
 	other.Name = "other"
 	terminating := environmentObject(deletingEnvironmentUID)
@@ -1518,12 +1578,18 @@ func TestServiceInventoryRequiresHandlerReaderRole(t *testing.T) {
 	terminating.DeletionTimestamp = &deletion
 	terminating.Status.OperatingMode = environmentapi.OperatingModeSuspended
 	objects := readerWithEnvironments(t, environmentObject(environmentUID), other, terminating)
-	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: environmentclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI)})
-	connection := serveFixture(t, fixtureMethods(t), func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, service) })
+	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: environmentclaims.Disabled()})
+	methods, err := (DirectServiceMethods{
+		peertls.ActionsURI: {environmentpb.EnvironmentService_ListEnvironments_FullMethodName, environmentpb.EnvironmentService_GetEnvironment_FullMethodName},
+	}).Methods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection := serveFixture(t, methods, func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, service) })
 	rpc := environmentpb.NewEnvironmentServiceClient(connection)
-	own, err := rpc.ListEnvironments(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.ListEnvironmentsRequest{Limit: 10})
-	if err != nil || len(own.GetItems()) != 0 {
-		t.Fatalf("service without reader role list = %v, %v; want empty", own, err)
+	_, err = rpc.ListEnvironments(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.ListEnvironmentsRequest{Limit: 10})
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("service without a list grant: %v; want PermissionDenied", err)
 	}
 	all, err := rpc.ListEnvironments(serviceContext(t, peertls.ActionsURI), &environmentpb.ListEnvironmentsRequest{Limit: 10})
 	if err != nil || len(all.GetItems()) != 3 {
@@ -1533,8 +1599,8 @@ func TestServiceInventoryRequiresHandlerReaderRole(t *testing.T) {
 		{Namespace: discoveryNamespace, Name: "other", Uid: otherEnvironmentUID},
 		{Namespace: discoveryNamespace, Name: "deleting", Uid: deletingEnvironmentUID},
 	} {
-		if _, err := rpc.GetEnvironment(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}); status.Code(err) != codes.NotFound {
-			t.Fatalf("own get = %v", err)
+		if _, err := rpc.GetEnvironment(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("service without a get grant: %v; want PermissionDenied", err)
 		}
 		gotResponse, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
 		got := gotResponse.GetEnvironment()
@@ -1561,7 +1627,7 @@ func TestDelegatedActorDoesNotLendInventoryReaderGrant(t *testing.T) {
 	objects.record(t, first)
 	objects.record(t, other)
 	identities := policy.View()
-	service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, discoveryLifecycle(t, policy, objects, nil), objects.options(Options{Claims: environmentclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI)}))
+	service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, discoveryLifecycle(t, policy, objects, nil), objects.options(Options{Claims: environmentclaims.Disabled()}))
 	if err != nil {
 		t.Fatal(err)
 	}

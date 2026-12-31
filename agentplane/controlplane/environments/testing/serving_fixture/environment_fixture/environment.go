@@ -105,10 +105,10 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 		EnvironmentWriterTimeout:     &durationpb.Duration{Seconds: 45},
 		MinimumIdleSuspendAfter:      &durationpb.Duration{Seconds: 60},
 		PolicyNamespace:              proto.String(namespace),
-		ServiceReaders:               split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
-		WakeExecutors:     split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
-		RuntimeProxy:      runtimeProxy,
-		ServiceDelegation: delegation,
+		ServiceCallerMethods:         fixtureCallerMethods(callers),
+		ServiceOperators:             callers,
+		RuntimeProxy:                 runtimeProxy,
+		ServiceDelegation:            delegation,
 	}
 	reconcile := os.Getenv("ENVIRONMENTS_TEST_RECONCILE") == "1"
 	server, err := serving.New(settings, namespace, config, scheme, policyClient, identities, environmentclaims.Disabled(), registrations, records, nil)
@@ -256,4 +256,54 @@ func (q observedQuiescer) Quiesce(_ context.Context, environment *environmentapi
 	return controller.QuiesceResult{
 		Quiescing: snapshot.Connected && (stage == controller.QuiesceDraining || stage == controller.QuiesceFlushing),
 	}, nil
+}
+
+func fixtureCallerMethods(callers []string) *environmentsconfig.ServiceCallerMethods {
+	grants := map[string]*environmentsconfig.ServiceCallerMethods_Grant{}
+	add := func(callers []string, methods ...string) {
+		for _, caller := range callers {
+			if grants[caller] == nil {
+				grants[caller] = &environmentsconfig.ServiceCallerMethods_Grant{}
+			}
+			grants[caller].Methods = append(grants[caller].Methods, methods...)
+		}
+	}
+	add(split(os.Getenv("ENVIRONMENTS_TEST_READERS")),
+		environmentpb.EnvironmentService_ListEnvironments_FullMethodName,
+		environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName,
+		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName,
+		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName,
+		environmentpb.EnvironmentService_WatchEnvironmentIdentityRecord_FullMethodName,
+		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName,
+	)
+	add(callers,
+		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName,
+		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName,
+		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName,
+		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_CreateStoragePool_FullMethodName,
+		environmentpb.EnvironmentService_GetStoragePool_FullMethodName,
+		environmentpb.EnvironmentService_ListStoragePools_FullMethodName,
+		environmentpb.EnvironmentService_UpdateStoragePool_FullMethodName,
+		environmentpb.EnvironmentService_DeleteStoragePool_FullMethodName,
+		environmentpb.EnvironmentService_CreateVolume_FullMethodName,
+		environmentpb.EnvironmentService_GetVolume_FullMethodName,
+		environmentpb.EnvironmentService_ListVolumes_FullMethodName,
+		environmentpb.EnvironmentService_DeleteVolume_FullMethodName,
+		environmentpb.EnvironmentService_WatchVolumes_FullMethodName,
+	)
+	add(split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")), environmentpb.EnvironmentService_WakeEnvironment_FullMethodName)
+	add([]string{peertls.RuntimeProxyURI}, environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName)
+	add([]string{peertls.AppURI},
+		environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName,
+		environmentpb.EnvironmentService_WatchRuntimeDiagnostics_FullMethodName,
+		environmentpb.EnvironmentService_WatchEnvironmentResources_FullMethodName,
+		environmentpb.EnvironmentService_WatchEnvironmentResourceSummaries_FullMethodName,
+	)
+	return &environmentsconfig.ServiceCallerMethods{Callers: grants}
 }

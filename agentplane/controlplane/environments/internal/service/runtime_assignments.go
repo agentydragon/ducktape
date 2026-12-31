@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -26,9 +25,8 @@ func (s *Service) checkRuntimeAssignmentCaller(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if caller, ok := admission.(auth.ServiceAdmission); !ok ||
-		(!s.useMethodGrants && caller.Caller.SPIFFEID != peertls.AppURI && caller.Caller.SPIFFEID != peertls.RuntimeProxyURI) {
-		return status.Error(codes.PermissionDenied, "Runtime assignments require the App or Runtime proxy service peer")
+	if _, ok := admission.(auth.ServiceAdmission); !ok {
+		return status.Error(codes.PermissionDenied, "Runtime assignments require a direct service caller")
 	}
 	return nil
 }

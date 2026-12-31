@@ -39,7 +39,6 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -183,21 +182,10 @@ func New(
 			return nil, fmt.Errorf("Runtime proxy: %w", err)
 		}
 	}
-	methodGrants := settings.GetServiceCallerMethods()
 	serviceOptions := environmentservice.Options{
 		WatchWriteTimeout: settings.GetWatchWriteTimeout().AsDuration(),
 		Claims:            claims, Records: records, WorkloadInspector: inspector, RegistrationWatch: policy,
-		ServiceReaders:          sets.New(settings.GetServiceReaders()...),
-		ServiceManagers:         sets.New(settings.GetServiceManagers()...),
-		VolumeManagers:          sets.New(settings.GetVolumeManagers()...),
-		DirectCreators:          sets.New(settings.GetDirectCreators()...),
-		Deleters:                sets.New(settings.GetServiceDeleters()...),
-		Operators:               sets.New(settings.GetServiceOperators()...),
-		WakeExecutors:           sets.New(settings.GetWakeExecutors()...),
-		StoragePoolWriters:      sets.New(settings.GetStoragePoolWriters()...),
-		IdentityBinders:         sets.New(settings.GetIdentityBinders()...),
 		MinimumIdleSuspendAfter: settings.GetMinimumIdleSuspendAfter().AsDuration(),
-		UseMethodGrants:         methodGrants != nil,
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server
@@ -210,22 +198,7 @@ func New(
 	if err != nil {
 		return nil, err
 	}
-	var methods auth.Methods
-	if methodGrants != nil {
-		methods, err = directServiceMethods(methodGrants).Methods(svids)
-	} else {
-		methods, err = environmentservice.Callers{
-			Readers:            settings.GetServiceReaders(),
-			Managers:           settings.GetServiceManagers(),
-			VolumeManagers:     settings.GetVolumeManagers(),
-			DirectCreators:     settings.GetDirectCreators(),
-			Deleters:           settings.GetServiceDeleters(),
-			Operators:          settings.GetServiceOperators(),
-			WakeExecutors:      settings.GetWakeExecutors(),
-			StoragePoolWriters: settings.GetStoragePoolWriters(),
-			IdentityBinders:    settings.GetIdentityBinders(),
-		}.Methods(svids)
-	}
+	methods, err := directServiceMethods(settings.GetServiceCallerMethods()).Methods(svids)
 	if err != nil {
 		return nil, err
 	}
