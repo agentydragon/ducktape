@@ -92,7 +92,7 @@ it("surfaces an unconfirmed deletion without replaying it over JSON", async () =
   expect(fetchMock).toHaveBeenCalledOnce();
 });
 
-it("launches through the operator APIs with the exact picked PolicySets and Identity", async () => {
+it("launches through the operator APIs with the exact picked PolicySets, allocating as the new Identity", async () => {
   const request = create(CreateEnvironmentRequestSchema, {
     name: "launched",
     spec: { harnessStoreUid: "test-store" },
@@ -119,7 +119,10 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
     ])
   );
 
-  await expect(launchEnvironment(request, request.name, ["test-basic", "test-packages"])).resolves.toEqual({
+  const allocate = async (identityUid: string) => {
+    calls.push({ method: "allocate", request: { identityUid } });
+  };
+  await expect(launchEnvironment(request, request.name, ["test-basic", "test-packages"], allocate)).resolves.toEqual({
     name: "launched",
     uid: "environment-uid",
   });
@@ -127,11 +130,13 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
   expect(calls.map(({ method }) => method)).toEqual([
     "CreateIdentity",
     "GrantIdentityPolicyBinding",
+    "allocate",
     "CreateEnvironment",
   ]);
   expect(calls.map(({ request }) => request)).toMatchObject([
     { name: "launched", description: "Agent of Environment launched, launched from the app." },
     { identityUid: "identity-uid", policySets: ["test-basic", "test-packages"] },
+    { identityUid: "identity-uid" },
     {
       name: "launched",
       spec: { harnessStoreUid: "test-store" },
@@ -168,12 +173,12 @@ it.each([Code.DeadlineExceeded, Code.Unavailable, Code.ResourceExhausted])(
       ])
     );
 
-    await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code });
+    await expect(launchEnvironment(request, request.name, ["test-basic"], null)).rejects.toMatchObject({ code });
     expect(calls).toEqual(["CreateIdentity", "GrantIdentityPolicyBinding", "CreateEnvironment"]);
   }
 );
 
-it("deletes the Identity after a definite Environment create refusal", async () => {
+it("deletes the Identity after a definite Environment create refusal when the launch allocates nothing", async () => {
   const request = create(CreateEnvironmentRequestSchema, {
     name: "rejected",
   });
@@ -202,8 +207,76 @@ it("deletes the Identity after a definite Environment create refusal", async () 
     ])
   );
 
-  await expect(launchEnvironment(request, request.name, ["test-basic"])).rejects.toMatchObject({ code: 3 });
+  await expect(launchEnvironment(request, request.name, ["test-basic"], null)).rejects.toMatchObject({
+    code: Code.InvalidArgument,
+  });
   expect(calls).toEqual(["CreateIdentity", "GrantIdentityPolicyBinding", "CreateEnvironment", "DeleteIdentity"]);
+});
+
+it("keeps the Identity after a definite Environment create refusal, since its Volumes belong to it", async () => {
+  const request = create(CreateEnvironmentRequestSchema, {
+    name: "rejected",
+  });
+  const calls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(PolicyService.method.createIdentity, () => {
+        calls.push("CreateIdentity");
+        return create(PolicyService.method.createIdentity.output, {
+          identity: { identity: { namespace: "policies", name: "rejected", uid: "identity-uid" } },
+        });
+      }),
+      rpcRoute(PolicyService.method.grantIdentityPolicyBinding, () => {
+        calls.push("GrantIdentityPolicyBinding");
+        return create(PolicyService.method.grantIdentityPolicyBinding.output, { binding: {} });
+      }),
+      rpcRoute(EnvironmentService.method.createEnvironment, () => {
+        calls.push("CreateEnvironment");
+        throw new ConnectError("invalid request", Code.InvalidArgument);
+      }),
+      rpcRoute(PolicyService.method.deleteIdentity, () => {
+        calls.push("DeleteIdentity");
+        return create(PolicyService.method.deleteIdentity.output, {});
+      }),
+    ])
+  );
+
+  await expect(launchEnvironment(request, request.name, ["test-basic"], async () => {})).rejects.toMatchObject({
+    code: Code.InvalidArgument,
+  });
+  expect(calls).toEqual(["CreateIdentity", "GrantIdentityPolicyBinding", "CreateEnvironment"]);
+});
+
+it("deletes the Identity, allocating nothing, after a definite grant refusal", async () => {
+  const request = create(CreateEnvironmentRequestSchema, { name: "ungranted" });
+  const calls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(PolicyService.method.createIdentity, () => {
+        calls.push("CreateIdentity");
+        return create(PolicyService.method.createIdentity.output, {
+          identity: { identity: { namespace: "policies", name: "ungranted", uid: "identity-uid" } },
+        });
+      }),
+      rpcRoute(PolicyService.method.grantIdentityPolicyBinding, () => {
+        calls.push("GrantIdentityPolicyBinding");
+        throw new ConnectError("unknown policy set", Code.FailedPrecondition);
+      }),
+      rpcRoute(PolicyService.method.deleteIdentity, () => {
+        calls.push("DeleteIdentity");
+        return create(PolicyService.method.deleteIdentity.output, {});
+      }),
+    ])
+  );
+
+  const allocate = vi.fn(async () => {});
+  await expect(launchEnvironment(request, request.name, ["test-basic"], allocate)).rejects.toMatchObject({
+    code: Code.FailedPrecondition,
+  });
+  expect(calls).toEqual(["CreateIdentity", "GrantIdentityPolicyBinding", "DeleteIdentity"]);
+  expect(allocate).not.toHaveBeenCalled();
 });
 
 it("sends the generated exact target to EnvironmentService over Connect", async () => {

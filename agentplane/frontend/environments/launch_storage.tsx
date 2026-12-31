@@ -72,8 +72,12 @@ function resolve(value: Slot, purpose: VolumePurpose, layout: VolumeLayout, pool
   return spec && { uid: "", create: spec };
 }
 
-/** The Volumes a launch attaches: `workspaceLayout` is the one its backend mounts. */
-export function useLaunchStorage(workspaceLayout: VolumeLayout): {
+/** The Volumes a launch attaches: `workspaceLayout` is the one its backend mounts, and `identityUid` the existing
+ * Identity it acts as, whose Volumes it may reuse; null for a new Identity. */
+export function useLaunchStorage(
+  workspaceLayout: VolumeLayout,
+  identityUid: string | null
+): {
   reset: (workspace?: VolumeDefaults, store?: VolumeDefaults) => void;
   selectionError: string | null;
   valid: boolean;
@@ -89,7 +93,8 @@ export function useLaunchStorage(workspaceLayout: VolumeLayout): {
   const choices = useVolumeChoices(
     workspace.reuse ? workspace.existing : null,
     store.reuse ? store.existing : null,
-    workspaceLayout
+    workspaceLayout,
+    identityUid
   );
   const pools = useQuery({ queryKey: ["storage-pools"], queryFn: listStoragePools });
   const available = pools.isSuccess ? pools.data : undefined;
@@ -142,7 +147,7 @@ export function useLaunchStorage(workspaceLayout: VolumeLayout): {
             </Link>
             <details>
               <summary>Create volume</summary>
-              <ManualCreate pools={pools} />
+              <ManualCreate pools={pools} identityUid={identityUid} />
             </details>
           </Stack>
         </SummarizedFields>
@@ -291,7 +296,8 @@ function VolumeFields({
   );
 }
 
-function ManualCreate({ pools }: { pools: Pools }): JSX.Element {
+/** Creates a Volume for the existing Identity `identityUid`, so the launch can attach it. */
+function ManualCreate({ pools, identityUid }: { pools: Pools; identityUid: string | null }): JSX.Element {
   const [purpose, setPurpose] = useState(VolumePurpose.WORKSPACE);
   const [draft, change] = useState<Draft>(volumeDraft);
   const spec = allocation(purpose, draft, pools.isSuccess ? pools.data : undefined);
@@ -324,7 +330,12 @@ function ManualCreate({ pools }: { pools: Pools }): JSX.Element {
           disabled={!allocating.pending && !spec && !retry}
           onClick={() => {
             if (retry) allocate.mutate(retry);
-            else if (spec) allocate.mutate(create(CreateVolumeRequestSchema, { ...spec, uid: crypto.randomUUID() }));
+            else if (spec)
+              allocate.mutate(
+                // CLEANUP(added 2026-12-31): A new Identity does not exist yet; this creates a Volume of no Identity, which
+                //   attaches anywhere. Offer creation only for an existing Identity once `identity_uid` is required.
+                create(CreateVolumeRequestSchema, { ...spec, uid: crypto.randomUUID(), identityUid: identityUid ?? "" })
+              );
           }}
         >
           {retry ? "Retry creation" : "Create volume"}

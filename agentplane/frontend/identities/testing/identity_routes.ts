@@ -12,9 +12,9 @@ import { bindingSubjectIdentityUid } from "../../policy/metadata";
 import { POLICY_SETS } from "../../policy/testing/policies";
 import { DECISIONS, actionPolicy } from "../../testing/egress";
 import { rpcRoute, type Route } from "../../testing/fetch_mock";
-import { liveRpcWatch, rpcWatch } from "../../testing/network";
+import { liveRpcWatch, publishStreams, rpcWatch } from "../../testing/network";
 import { SceneFlags } from "../../testing/scene_flags";
-import { deleteIdentity, identities, identityBindings } from "./identities";
+import { addIdentity, deleteIdentity, identities, identityBindings } from "./identities";
 
 export const identityFlags: SceneFlags<"identityStreamDropped"> = new SceneFlags();
 
@@ -46,11 +46,17 @@ export const identityRoutes: Route[] = [
         ...identities.map((value) => ({ frame: { case: "upsert" as const, value } })),
         { frame: { case: "caughtUp" as const, value: {} } },
       ],
-      () => [],
+      () => identities.map((value) => ({ frame: { case: "upsert" as const, value } })),
       signal,
       identityFlags.has("identityStreamDropped")
     );
   }),
+  rpcRoute(PolicyService.method.createIdentity, ({ name }) => {
+    const identity = addIdentity(name);
+    publishStreams(PolicyService.method.watchIdentities);
+    return { identity };
+  }),
+  rpcRoute(PolicyService.method.grantIdentityPolicyBinding, () => ({ binding: {} })),
   rpcRoute(PolicyService.method.deleteIdentity, (input) => deleteIdentity(input.uid, input.validateOnly)),
   rpcRoute(PolicyService.method.watchPolicySets, (_input, signal) =>
     rpcWatch(

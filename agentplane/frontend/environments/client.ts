@@ -26,26 +26,29 @@ export async function createEnvironment(request: CreateEnvironmentRequest): Prom
 }
 
 /**
- * Launches an Environment as three operations: the Identity it acts as, that Identity's PolicySets, then
- * the Environment naming it. If a step is refused, the Identity is deleted, and with it its grant; a
- * failure whose outcome is unknown leaves it for the Identities page.
+ * Launches an Environment as a new Identity: the Identity, its PolicySets, the Volumes `allocate` creates for it, then
+ * the Environment naming it. `allocate` is null when the launch creates no Volumes. If a step is refused before
+ * `allocate` runs, the Identity is deleted, and with it its grant; a failure whose outcome is unknown leaves it for the
+ * Identities page. Once `allocate` runs the Identity stays, since Volumes may belong to it, and a retry acts as it.
  */
 export async function launchEnvironment(
   request: CreateEnvironmentRequest,
   identityName: string,
-  policySets: string[]
+  policySets: string[],
+  allocate: ((identityUid: string) => Promise<void>) | null
 ): Promise<EnvironmentRef> {
   const identity = await createIdentity(identityName, `Agent of Environment ${request.name}, launched from the app.`);
+  const actingIdentityUid = identity.identity?.uid ?? "";
+  let owns = false;
   try {
     if (policySets.length > 0) await grantIdentityPolicyBinding(identity, policySets);
-    return await createEnvironment({
-      ...request,
-      actingIdentityUid: identity.identity?.uid ?? "",
-    });
-  } catch (failure) {
-    if (isDefiniteRefusal(failure)) {
-      await deleteIdentity(identity);
+    if (allocate !== null) {
+      owns = true;
+      await allocate(actingIdentityUid);
     }
+    return await createEnvironment({ ...request, actingIdentityUid });
+  } catch (failure) {
+    if (!owns && isDefiniteRefusal(failure)) await deleteIdentity(identity);
     throw failure;
   }
 }
