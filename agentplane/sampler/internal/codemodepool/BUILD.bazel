@@ -22,3 +22,23 @@ go_test(
         "//agentplane/sampler/internal/sessionstore",
     ],
 )
+
+go_test(
+    name = "recovery_integration_test",
+    size = "medium",
+    srcs = ["recovery_integration_test.go"],
+    embed = [":codemodepool"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/code_mode:code_mode_go_proto",
+        "//agentplane/postgres/wakeups",
+        "//agentplane/sampler/internal/codestore",
+        "//agentplane/sampler/internal/sessionstore",
+        "//agentplane/sampler/internal/settings",
+        "//agentplane/sampler/internal/testsupport",
+        "//agentplane/sampler/migrations",
+        "//agentplane/testing/postgres",
+        "@com_github_google_uuid//:uuid",
+        "@org_golang_google_protobuf//types/known/durationpb",
+    ],
+)
