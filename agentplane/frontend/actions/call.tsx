@@ -228,7 +228,12 @@ function RenderedCall({
             <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
               {request.executionProfile.description}
             </Text>
-            {principal && <SelectedPrincipal principal={principal} />}
+            {principal && (
+              <SelectedPrincipal
+                principal={principal}
+                showApprovalRequirement={request.state === ActionState.DECISION_PENDING}
+              />
+            )}
             {principal?.unavailableReason && (
               <Alert color="red" p="xs" title="Principal could not be verified">
                 {principal.unavailableReason}

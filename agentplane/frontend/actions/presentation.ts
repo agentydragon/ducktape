@@ -93,7 +93,7 @@ export function executionPrincipal(request: ActionRequest):
       label: string;
       canApprove: boolean;
       unavailableReason?: string;
-      operatorIdentityUid?: string;
+      runAsIdentityUid?: string;
       callingIdentity?: NonNullable<ActionRequest["callerIdentity"]>;
     }
   | undefined {
@@ -104,8 +104,8 @@ export function executionPrincipal(request: ActionRequest):
     case ExecutionProfileMode.CALLER_IDENTITY: {
       if (request.runAsIdentityUid) {
         return {
-          label: `Operator Identity · UID ${request.runAsIdentityUid}`,
-          operatorIdentityUid: request.runAsIdentityUid,
+          label: `Identity UID ${request.runAsIdentityUid}`,
+          runAsIdentityUid: request.runAsIdentityUid,
           canApprove: true,
         };
       }

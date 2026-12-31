@@ -116,7 +116,7 @@ async function showPending(change: "show" | "retract"): Promise<void> {
       await self.registration.showNotification(content.title, {
         ...options,
         body: profile
-          ? `${content.text}\nExecution profile: ${profile.id}. ${principal?.operatorIdentityUid ? `Runs as ${principal.label}.\n` : ""}${review}`
+          ? `${content.text}\nExecution profile: ${profile.id}. ${principal?.runAsIdentityUid ? `Runs as ${principal.label}.\n` : ""}${review}`
           : decision
             ? `${decision.body ?? content.text}\nOpen Agentplane to review the full request.`
             : "Open Agentplane to review the full request",

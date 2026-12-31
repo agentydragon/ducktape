@@ -215,7 +215,8 @@ visual("test_named_operator_action_shows_the_selected_identity", "both", async (
   const section = await sidebar(page);
   await section.getByRole("link", { name: "View details for Suspend the test backup Environment" }).click();
   const profile = page.getByTestId("action-execution-profile");
-  await expect(profile).toContainText("Selected principal · Operator Identity");
+  await expect(profile).toContainText("Runs as");
+  await expect(profile.getByText("Only a person signed in with this Identity’s login can approve.")).toBeVisible();
   await expect(profile.getByRole("link", { name: "test-backup-operator" })).toBeVisible();
   await expect(profile).toContainText("UID identity-test-backup-operator");
   await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
@@ -229,16 +230,15 @@ visual("test_compact_and_full_decisions_show_the_same_operator_identity", "both"
   for (const decision of ["Approve", "Deny"]) {
     await expect(section.getByRole("button", { name: `${decision} Read the test backup Environment` })).toBeEnabled();
   }
-  const compactPrincipal = section.getByText(/Selected principal · Operator Identity/);
+  const compactPrincipal = section.getByText(/^Runs as/);
   await expect(compactPrincipal.getByRole("link", { name: "test-backup-operator" })).toBeVisible();
   await expect(compactPrincipal).toContainText("UID identity-test-backup-operator");
+  await expect(section.getByText("Only a person signed in with this Identity’s login can approve.")).toBeVisible();
   const compactText = await compactPrincipal.innerText();
   await capture({ checkpoint: "compact-operator-principal", target: section });
 
   await section.getByRole("link", { name: "View details for Read the test backup Environment" }).click();
-  const fullPrincipal = page
-    .getByTestId("action-execution-profile")
-    .getByText(/Selected principal · Operator Identity/);
+  const fullPrincipal = page.getByTestId("action-execution-profile").getByText(/^Runs as/);
   await expect(fullPrincipal.getByRole("link", { name: "test-backup-operator" })).toBeVisible();
   await expect(fullPrincipal).toHaveText(compactText);
   await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
