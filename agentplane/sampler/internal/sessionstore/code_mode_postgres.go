@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
@@ -423,6 +424,75 @@ func (s *Store) FinishCodeModeToolCall(ctx context.Context, owner Owner, settled
 		}
 		return s.recordEvidence(ctx, tx, conversation, session, settled.IntentID, IntentTool.progressKind(),
 			eventpb.ExecutionProgress_PHASE_RESULT, settled.Evidence)
+	})
+}
+
+// CommitCodeModeNotification queues the stored notify() text and acknowledges
+// the worker in one owner-fenced transaction. Retrying the same event cannot
+// enqueue it twice, including after a Session owner changes.
+func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cellID string, seq int64, maxResultBytes uint64) error {
+	originID, pool := strings.CutPrefix(cellID, "pg:")
+	id, err := uuid.Parse(originID)
+	if !pool || err != nil || id == uuid.Nil || originID != id.String() || seq <= 0 || maxResultBytes == 0 {
+		return protocol.ErrInvalid
+	}
+	return s.transaction(ctx, "sampler.code_mode_notify", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwnerHeader(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		session, err := sessionForConversation(ctx, tx, conversation.ID)
+		if err != nil {
+			return err
+		}
+		q := sqlcdb.New(tx)
+		call, err := q.LockCodeModeToolCall(ctx, session.ID, cellID, seq)
+		if errors.Is(err, sql.ErrNoRows) {
+			return protocol.ErrMissing
+		}
+		if err != nil {
+			return err
+		}
+		var event codemodepb.CellEvent
+		if err := proto.Unmarshal(call.EventProto, &event); err != nil {
+			return fmt.Errorf("decode Code Mode notification: %w", err)
+		}
+		notify := event.GetCall().GetNotify()
+		if notify == nil || call.IntentID != "" {
+			return protocol.ErrPrecondition
+		}
+		if _, err := q.ReadCodeModeCallAnswer(ctx, session.ID, cellID, seq); !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		reply := &codemodepb.CallResult{Result: &codemodepb.CallResult_Committed{Committed: &codemodepb.Committed{}}}
+		text := notify.GetText()
+		switch {
+		case !call.DispatchAllowed:
+			reply.Result = &codemodepb.CallResult_Error{Error: "The Code Mode cell is no longer live."}
+		case strings.TrimSpace(text) == "":
+			// Empty notifications are acknowledged without adding context.
+		case session.ActiveTurn == nil:
+			reply.Result = &codemodepb.CallResult_Error{Error: "Cannot notify without an active turn."}
+		default:
+			if err := checkInterrupt(ctx, tx, owner); err != nil {
+				return err
+			}
+			origin, err := intentFor(ctx, tx, originID)
+			if err != nil {
+				return err
+			}
+			if origin.ConversationID != conversation.ID || origin.Kind != IntentCell || origin.CallID == "" {
+				return protocol.ErrPrecondition
+			}
+			if err := queueNotification(ctx, tx, conversation.ID, origin.CallID, cellID, text); err != nil {
+				return err
+			}
+		}
+		wire, err := codeModeAnswerWire(cellID, seq, reply, maxResultBytes)
+		if err != nil {
+			return err
+		}
+		return putCodeModeCallAnswer(ctx, q, session.ID, cellID, seq, reply, wire)
 	})
 }
 

@@ -478,3 +478,87 @@ func TestCodeModeToolResultSurvivesCellCancellationByCurrentOwner(t *testing.T) 
 		t.Fatalf("settlement left a terminal inbox entry pending: %+v, %v", pending, err)
 	}
 }
+
+func TestCodeModeNotificationQueueAndReplyCommitOnceAcrossHandoff(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	ctx := t.Context()
+	const commandID, callID, notification = "fixture-notify-turn", "fixture-notify-origin", "fixture background notice"
+	admitInput(t, store, session.ID, commandID, "fixture input")
+	if _, err := store.NextCommand(ctx, owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := json.RawMessage(`{"type":"function_call","call_id":"fixture-notify-origin","name":"exec","arguments":"{}"}`)
+	if err := store.Finish(ctx, owner, sampling, testsupport.ResponsesResult(), []json.RawMessage{record}, nil); err != nil {
+		t.Fatal(err)
+	}
+	conversation, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call, err := conversation.Transcript.FindCall(callID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intentID, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentCell, Call: &call}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cellID := "pg:" + intentID
+	if err := store.ScheduleCodeModeCell(ctx, owner, cellID, codeModeFixtureStart(), []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+
+	event, err := proto.Marshal(&codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
+		Request: &codemodepb.Call_Notify{Notify: &codemodepb.Notify{Text: notification}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `UPDATE code_mode_cell SET claimed_at=clock_timestamp(),
+		supervisor_incarnation=gen_random_uuid(), lease_holder=gen_random_uuid(),
+		lease_until=clock_timestamp()+interval '1 minute', last_event_seq=1 WHERE session_id=$1 AND cell_id=$2`, session.ID, cellID)
+	postgres.Exec(t, store.DB(), `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
+		VALUES ($1,$2,1,'call',$3)`, session.ID, cellID, event)
+	if err := store.CommitCodeModeNotification(ctx, owner, cellID, 1, 1); err == nil {
+		t.Fatal("committed an acknowledgement larger than the result budget")
+	}
+	if count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_notification"); count != 0 {
+		t.Fatal("failed acknowledgement left a queued notification")
+	}
+	if err := store.CommitCodeModeNotification(ctx, owner, cellID, 1, 512); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Release(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	next, err := store.Claim(ctx, session.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CommitCodeModeNotification(ctx, next, cellID, 1, 512); err != nil {
+		t.Fatalf("the new owner did not recognize the committed call: %v", err)
+	}
+	var fenced *LostOwnershipError
+	if err := store.CommitCodeModeNotification(ctx, owner, cellID, 1, 512); !errors.As(err, &fenced) {
+		t.Fatalf("the old owner could still answer: %v", err)
+	}
+	var total, matching int
+	if err := store.DB().QueryRowContext(ctx, `SELECT count(*),
+		count(*) FILTER (WHERE call_id=$1 AND cell_id=$2 AND text=$3)
+		FROM sampler_notification`, callID, cellID, notification).Scan(&total, &matching); err != nil || total != 1 || matching != 1 {
+		t.Fatalf("notifications = %d total, %d matching, %v; want one with the original model call", total, matching, err)
+	}
+	var wire []byte
+	if err := store.DB().QueryRowContext(ctx, `SELECT result_proto FROM code_mode_call_result
+		WHERE session_id=$1 AND cell_id=$2 AND seq=1`, session.ID, cellID).Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	var result codemodepb.CallResult
+	if err := proto.Unmarshal(wire, &result); err != nil || result.GetCommitted() == nil {
+		t.Fatalf("worker acknowledgement = %v, %v; want committed", &result, err)
+	}
+}
