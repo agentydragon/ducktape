@@ -7,6 +7,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
@@ -102,6 +104,8 @@ type recoveringCallers struct {
 	changed   chan struct{}
 	available bool
 }
+
+func (*recoveringCallers) ActionAdmin(auth.Identity) bool { return false }
 
 func (c *recoveringCallers) PolicyHealth() (<-chan struct{}, bool) {
 	return c.changed, c.available

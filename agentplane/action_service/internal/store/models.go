@@ -78,6 +78,12 @@ type ServiceSVIDReaderPrincipal struct{ SPIFFEID string }
 
 func (ServiceSVIDReaderPrincipal) isReadPrincipal() {}
 
+// AdminIdentityReaderPrincipal is the effective Identity of an Action granted service-wide reads.
+// It is not an Owner and cannot submit, cancel, or author an event.
+type AdminIdentityReaderPrincipal struct{ Identity Identity }
+
+func (AdminIdentityReaderPrincipal) isReadPrincipal() {}
+
 func (CallerPrincipal) isReadPrincipal()        {}
 func (IdentityPrincipal) isReadPrincipal()      {}
 func (OperatorPrincipal) isReadPrincipal()      {}
