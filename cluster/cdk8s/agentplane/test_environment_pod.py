@@ -18,7 +18,7 @@ from agentplane.egress.sidecar_config import POSTGRES_LISTEN_PORT
 from agentplane.env import config_pb2
 from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
 from agentplane.net.peertls.config import LLM_INGRESS_URI
-from cluster.cdk8s.agentplane import environment_vm, llm_ingress, staging, workload_pod
+from cluster.cdk8s.agentplane import environment_vm, exposed_services, llm_ingress, staging, workload_pod
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.environment_pod import NAME, POD_SETUP_NAME, PodSetup
 from cluster.cdk8s.container_resources import container_resources
@@ -294,8 +294,9 @@ def test_runner_clients_use_loopback_and_the_launcher_relay_accepts_guest_connec
     pod = staging_runner_pod
     runner = one(container for container in pod["containers"] if container["name"] == "environment-runtime")
     env = {entry["name"]: entry.get("value") for entry in runner["env"]}
-    for key in ("AGENTPLANE_EGRESS_GRPC_URL", "OTEL_EXPORTER_OTLP_ENDPOINT"):
-        assert env[key] == f"http://{listener}", key
+    services = json.loads(env[exposed_services.RPC_SERVICES_ENV])["services"]
+    assert one(entry["url"] for entry in services if entry["name"] == "egress_rules") == f"http://{listener}"
+    assert env["OTEL_EXPORTER_OTLP_ENDPOINT"] == f"http://{listener}"
     assert "AGENTPLANE_EGRESS_GRPC_CREDENTIAL" not in env
     assert _runner_configuration(staging_manifests, pod)["model_config_target"] == listener
     assert launcher_settings["proxy"]["transport"] == runner_settings["proxy"]["transport"]

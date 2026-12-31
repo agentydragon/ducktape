@@ -74,6 +74,7 @@ py_test(
         ":egress",
         "//:conftest",
         "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s/agentplane:exposed_services",
         "//cluster/cdk8s/clickhouse:client",
         "//cluster/cdk8s/testing:manifests",
         "@pypi//cdk8s",

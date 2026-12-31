@@ -338,9 +338,6 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
     pod_spec = json.loads(pod_setup["data"]["pod.json"])["spec"]
     pod_runner = one(container for container in pod_spec["containers"] if container["name"] == "environment-runtime")
     pod_env = {entry["name"]: entry["value"] for entry in pod_runner["env"] if "value" in entry}
-    assert pod_env["AGENTPLANE_SESSIONS_URL"] == f"http://{sessions_authority}"
-    assert pod_env["AGENTPLANE_HISTORY_URL"] == listener_url
-    assert pod_env["AGENTPLANE_ENVIRONMENTS_URL"] == listener_url
     assert not any(name.startswith("AGENTPLANE_") and name.endswith("_CREDENTIAL") for name in pod_env)
     assert all(
         source.get("serviceAccountToken", {}).get("audience")
@@ -352,14 +349,15 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
     vm_runtime = json.loads(
         find_resource(staging_manifests, "ConfigMap", "environment-vm-config")["data"]["environment-runtime.json"]
     )
-    assert vm_runtime["harness_environment"]["values"]["AGENTPLANE_SESSIONS_URL"] == f"http://{sessions_authority}"
-    assert vm_runtime["harness_environment"]["values"]["AGENTPLANE_HISTORY_URL"] == (
-        platform_routes.listener_url(host=launcher_relay.GUEST_GATEWAY)
-    )
-
-    assert vm_runtime["harness_environment"]["values"]["AGENTPLANE_ENVIRONMENTS_URL"] == (
-        platform_routes.listener_url(host=launcher_relay.GUEST_GATEWAY)
-    )
+    for env, listener in (
+        (pod_env, listener_url),
+        (vm_runtime["harness_environment"]["values"], platform_routes.listener_url(host=launcher_relay.GUEST_GATEWAY)),
+    ):
+        services = json.loads(env[exposed_services.RPC_SERVICES_ENV])["services"]
+        service_urls = {entry["name"]: entry["url"] for entry in services}
+        assert service_urls["sessions"] == f"http://{sessions_authority}"
+        assert service_urls["history"] == listener
+        assert service_urls["environments"] == listener
 
 
 def test_cli_lists_only_services_its_environment_reaches(staging_manifests: list[dict[str, Any]]) -> None:

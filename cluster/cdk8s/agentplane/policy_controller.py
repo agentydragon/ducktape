@@ -153,7 +153,7 @@ class PolicyController(Construct):
             # MCP Edge and the Sampler call PolicyService as the agent; the Action Service may call as the requesting
             # Identity.
             service_delegation=delegation_pb2.ServiceDelegation(
-                direct_tools=True, tool_hosts=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
+                tool_hosts=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
             )
             if offered
             else None,
