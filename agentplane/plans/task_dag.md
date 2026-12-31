@@ -2421,8 +2421,12 @@ flowchart LR
     ENVIRONMENT_ROUTE_FIELD[In progress: route Runtime calls by a request field]
     RUNTIME_SERVICE_ADDRESSES_DESIGN[Decision, unscheduled: address HarnessHost and Executor apart from their Environment]
     ENVIRONMENT_ROUTE_FIELD -. related routing key .-> RUNTIME_SERVICE_ADDRESSES_DESIGN
+    RUNTIME_INCARNATION_FENCE_DESIGN[Decision, unscheduled: keep the Runtime incarnation fence at all]
+    ENVIRONMENT_ROUTE_FIELD -. moves the fence into requests .-> RUNTIME_INCARNATION_FENCE_DESIGN
     AGENT_EXECUTOR_GRPC[Next: agents call their Environment's Executor over gRPC]
     UNARY_EXECUTOR_API_DESIGN[Decision: unary forms of the streaming Executor RPCs]
+    UPSTREAM_CODEX_EXECUTOR_RETIREMENT[Decided, needs go: retire the upstream Codex exec-server backend]
+    UPSTREAM_CODEX_EXECUTOR_RETIREMENT -. unary forms then cover native only .-> UNARY_EXECUTOR_API_DESIGN
     AGENT_EXECUTOR_GRPC -. central Sessions could drop attachments .-> SESSION_ATTACHMENT_CONTRACT
 ```
 
@@ -2913,9 +2917,32 @@ output. Another Identity is refused.
 
 **Decision; operator, 2026-12-31 UTC: "we will need to migrate some stuff to unary rpcs too".** Tools
 can't hold `OpenSession`. The [plan](executor_by_environment.md), step 3, has the proposed surface and
-four open questions.
+three open questions. The operator chose to retire the upstream Codex exec-server backend
+([`UPSTREAM_CODEX_EXECUTOR_RETIREMENT`](#upstream_codex_executor_retirement--retire-the-upstream-codex-exec-server-backend)),
+so the unary forms need only the native backend.
 
 **Exit:** a chosen surface and answers to the open questions.
+
+### `UPSTREAM_CODEX_EXECUTOR_RETIREMENT` — retire the upstream Codex exec-server backend
+
+**Decided, not started; operator, 2026-12-31 08:07 UTC: "Retire".** Building it needs the
+operator's go. Today `environment.executor.implementation: codex` launches upstream
+`codex exec-server` and adapts the typed API to its WebSocket protocol
+([backend configuration](../env/runtime/execution/README.md#backend-configuration)). No deployment
+selects it: staging, the Pod template and the system-test chart write `native`. The Codex harness
+keeps working: it reaches the native backend through `codexshim`.
+
+1. **Runtime.** Delete the `codex` implementation: the
+   [`adapter`](../env/runtime/execution/adapter/) package, every `ImplementationCodex` branch, its
+   tests (`codex-exec-server` in `test_executor_container`, the `executor_implementation` fixture)
+   and its docs. The Runtime stops requiring `Executor.implementation` and the transport settings
+   only the adapter reads (`codex_send_timeout`, `codex_dial_timeout`,
+   `codex_notification_queue_capacity`).
+2. **Config.** Once no Environment keeps a Runtime image that requires them, cdk8s and the test
+   launch configs stop writing those fields and `config.proto` reserves them. Restarting
+   Environments sooner needs the operator's OK.
+
+**Exit:** no upstream exec-server code path, setting or test remains.
 
 ### `RUNTIME_SERVICE_ADDRESSES_DESIGN` — address HarnessHost and Executor apart from their Environment
 
@@ -2939,6 +2966,25 @@ Related: [`SESSION_RUNTIME_MODEL_DESIGN`](#session_runtime_model_design--session
 
 **Exit:** a decision to keep Environment-addressed routing, or an address model with examples for
 a native Session, the Central Sampler and an execution-only Environment.
+
+### `RUNTIME_INCARNATION_FENCE_DESIGN` — keep the Runtime incarnation fence at all
+
+**Decision, unscheduled; operator, 2026-12-31 08:12 UTC:** "let's do the field for now, and leave a
+todo to consider whether that fencing is even useful". `ENVIRONMENT_ROUTE_FIELD` step 4 moves the
+fence from the `x-agentplane-incarnation-uid` header into an `expected_incarnation_uid` field on
+`ListSessionsRequest` and `GetStatusRequest`. The proxies answer `ABORTED` when the Environment runs
+another incarnation.
+
+- Only Python tests set it: the Gateway continuity test, `x/native_contracts/test_quiesce_cutoff.py`
+  and the `suspend_resume`, `vm_environment_oom` and `central_sampler` system-test drivers. They wait
+  until the proxy serves a new incarnation, then read from it. The proxy check exists for them alone.
+- Production fences elsewhere: Executor calls carry `ExecutionScope.expected_incarnation_uid`, and
+  HarnessHost writes carry a delivery guard with the Environment and placement generation.
+- **Alternative:** tests check which instance answered from the response and retry. `GetStatus`
+  already returns `environment_runtime_boot_id`; `ListSessions` returns no instance today.
+
+**Exit:** keep the field, or drop it and `expected_incarnation_field` once the tests check the
+response instead.
 
 ## 14. Identity and Kubernetes accounts cutover
 

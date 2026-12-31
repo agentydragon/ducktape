@@ -41,8 +41,10 @@ which checks that the caller is the Environment's bound Identity.
    - The caller's attribution owns its processes. `StartProcess` requires an idle timeout.
      `ReadFile` reads by path.
    - Open: one opaque executor token or two fences; where VM placement's executor generation comes
-     from; whether an Identity sees its Sessions' processes; retire or adapt the upstream Codex
-     exec-server backend.
+     from; whether an Identity sees its Sessions' processes.
+   - Decided (operator, 2026-12-31 08:07 UTC): retire the upstream Codex exec-server backend, so the
+     unary forms need only the native backend. Steps:
+     [`UPSTREAM_CODEX_EXECUTOR_RETIREMENT`](task_dag.md#upstream_codex_executor_retirement--retire-the-upstream-codex-exec-server-backend).
 4. **Tools** (`MCP_PROCESS_ACTIONS`). `action` annotations on the unary methods. `rpctool` accepts
    `bytes` as ProtoJSON base64, or text fields carry text. Approval and limits follow
    [process Actions](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
