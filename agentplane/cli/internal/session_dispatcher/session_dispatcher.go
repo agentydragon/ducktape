@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/spf13/cobra"
@@ -73,7 +72,7 @@ The command prints the Session resource and materialization status reported by D
 			}
 			request := &dispatcherpb.CreateSessionRequest{
 				SessionId: args[0], Spec: spec,
-				Identity: &identitypb.Identity{Uid: identityUID},
+				IdentityUid: new(identityUID),
 			}
 			placement := spec.GetPlacement()
 			if placement.GetEnvironmentHosted() == nil && placement.GetCentralSamplerV1() == nil {

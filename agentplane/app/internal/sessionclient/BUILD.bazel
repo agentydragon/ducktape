@@ -27,7 +27,6 @@ go_test(
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
-        "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/proto/sessionplacement",
         "//agentplane/testing/grpcserver",

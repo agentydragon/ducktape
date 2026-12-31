@@ -14,7 +14,6 @@ go_library(
         "//agentplane/cli/internal/invocation",
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
-        "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/proto/sessionplacement",
         "@com_github_spf13_cobra//:cobra",
