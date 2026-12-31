@@ -104,36 +104,34 @@ export const BINDINGS: PolicyBinding[] = [
   {
     name: "ready-environment-push-afternoon",
     source: "operator",
-    sets: ["harness-push", "harness-edited", "harness-release"],
+    sets: ["harness-push", "harness-edited"],
     state: "False",
     expires: ago(-3 * HOUR),
   },
-].map(({ name, source, sets, state, expires, generation = 1n }) =>
-  create(PolicyBindingSchema, {
+].map(({ name, source, sets, state, expires, generation = 1n }) => {
+  // Every set a binding names exists in PolicyService.
+  const pinned = sets.map((setName) => {
+    const set = setsByName.get(setName);
+    if (!set) throw new Error(`no fixture PolicySet ${setName}`);
+    return set;
+  });
+  return create(PolicyBindingSchema, {
     identity: { namespace: "agentplane-visual", name, uid: `binding-${name}` },
     generation,
     labels: source === "git" ? { "kustomize.toolkit.fluxcd.io/name": "harness" } : {},
-    // PolicyService pins the subject and each set by UID alone; a missing set's UID is one no set has.
+    // PolicyService pins the subject and each set by UID alone.
     spec: {
       subject: { selector: { case: "identity", value: { uid: "identity-environment-policy-identity" } } },
-      policySetRefs: sets.map((name) => ({ uid: setsByName.get(name)?.identity?.uid ?? `set-${name}` })),
+      policySetRefs: pinned.map((set) => ({ uid: set.identity?.uid })),
       ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
     },
     // All seeded sets parse.
     egressDiagnostics: {
-      resolvedSets: sets.flatMap((name) => {
-        const set = setsByName.get(name);
-        return set
-          ? [
-              {
-                identity: set.identity,
-                generation: set.generation,
-                ruleIndices:
-                  set.spec?.grants.flatMap((rule, index) => (rule.permission.case === "http" ? [index] : [])) ?? [],
-              },
-            ]
-          : [];
-      }),
+      resolvedSets: pinned.map((set) => ({
+        identity: set.identity,
+        generation: set.generation,
+        ruleIndices: set.spec?.grants.flatMap((rule, index) => (rule.permission.case === "http" ? [index] : [])) ?? [],
+      })),
     },
     status: {
       conditions: state
@@ -148,5 +146,5 @@ export const BINDINGS: PolicyBinding[] = [
           ]
         : [],
     },
-  })
-);
+  });
+});
