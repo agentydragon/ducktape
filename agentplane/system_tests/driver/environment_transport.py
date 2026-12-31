@@ -84,16 +84,17 @@ class EnvironmentServiceClient:
         return response.pool.uid
 
     async def create_spec(
-        self, backend: Backend, *, harness_store_uid: str | None = None
+        self, backend: Backend, *, identity_uid: str, harness_store_uid: str | None = None
     ) -> environment_service_pb2.EnvironmentSpec:
         """`backend` with a new workspace, and a new HarnessStore unless one is given.
 
-        New Volumes stay until the cluster is destroyed."""
+        New Volumes belong to the Identity `identity_uid` and stay until the cluster is destroyed."""
         spec = environment_service_pb2.EnvironmentSpec()
         spec.CopyFrom(backend.spec)
         spec.workspace.volume_uid = str(uuid4())
         await self._create_volume(
             spec.workspace.volume_uid,
+            identity_uid,
             volume_pb2.VOLUME_PURPOSE_WORKSPACE,
             volume_pb2.VOLUME_LAYOUT_BLOCK_FILESYSTEM
             if spec.HasField("kubernetes_vm")
@@ -107,6 +108,7 @@ class EnvironmentServiceClient:
         spec.harness_store_uid = str(uuid4())
         await self._create_volume(
             spec.harness_store_uid,
+            identity_uid,
             volume_pb2.VOLUME_PURPOSE_HARNESS_STORE,
             volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
             "local-path",
@@ -117,6 +119,7 @@ class EnvironmentServiceClient:
     async def _create_volume(
         self,
         uid: str,
+        identity_uid: str,
         purpose: volume_pb2.VolumePurpose,
         layout: volume_pb2.VolumeLayout,
         storage_class: str,
@@ -126,6 +129,7 @@ class EnvironmentServiceClient:
             self.stub.CreateVolume,
             environment_service_pb2.CreateVolumeRequest(
                 uid=uid,
+                identity_uid=identity_uid,
                 purpose=purpose,
                 layout=layout,
                 pool_uid=await self.create_storage_pool(storage_class),

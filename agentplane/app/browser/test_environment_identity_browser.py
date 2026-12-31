@@ -25,7 +25,9 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
     initial = await gateway_access.policy_controller.create_identity("runner-identity", "Initial identity")
     target = await environment.service.CreateEnvironment(
         environment_service_pb2.CreateEnvironmentRequest(
-            name="runner", spec=await environment.pod_spec(), acting_identity_uid=initial.identity.uid
+            name="runner",
+            spec=await environment.pod_spec(initial.identity.uid),
+            acting_identity_uid=initial.identity.uid,
         ),
         timeout=15,
     )

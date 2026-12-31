@@ -187,7 +187,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 		{name: "ungranted-direct", actor: peertls.CentralSamplerURI, code: codes.PermissionDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Spec: recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace), ActingIdentityUid: identity.UID}
+			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Spec: recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace, identity.UID), ActingIdentityUid: identity.UID}
 			rpc := dial(tc.actor)
 			created, err := rpc.CreateEnvironment(t.Context(), request)
 			if status.Code(err) != tc.code {

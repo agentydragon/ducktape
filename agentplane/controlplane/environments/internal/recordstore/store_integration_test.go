@@ -111,12 +111,12 @@ func testPool(t *testing.T, store *Store, class string) uuid.UUID {
 	return pool.UID
 }
 
-// attachable records a Volume whose claim is ready in testNamespace.
-func attachable(t *testing.T, store *Store, purpose volumepb.VolumePurpose, layout environmentapi.VolumeLayout) uuid.UUID {
+// attachable records a Volume of identity whose claim is ready in testNamespace.
+func attachable(t *testing.T, store *Store, identity uuid.UUID, purpose volumepb.VolumePurpose, layout environmentapi.VolumeLayout) uuid.UUID {
 	t.Helper()
 	uid := uuid.New()
 	if _, err := store.CreateVolume(t.Context(), Volume{
-		UID: uid, PoolUID: testPool(t, store, "fast"), Purpose: purpose, Layout: layout, CapacityBytes: 1 << 30,
+		UID: uid, PoolUID: testPool(t, store, "fast"), IdentityUID: identity, Purpose: purpose, Layout: layout, CapacityBytes: 1 << 30,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -126,13 +126,17 @@ func attachable(t *testing.T, store *Store, purpose volumepb.VolumePurpose, layo
 	return uid
 }
 
-// launchableOn is an Environment on backend with new Volumes, which Create accepts.
+// testIdentity is the Identity of every launchable Environment and its Volumes.
+var testIdentity = uuid.MustParse("00000000-0000-4000-8000-00000000fa4e")
+
+// launchableOn is an Environment of testIdentity on backend with new Volumes, which Create accepts.
 func launchableOn(t *testing.T, store *Store, name string, backend *environmentapi.Backend) *environmentapi.Environment {
 	t.Helper()
 	environment := testEnvironment(name, "", "")
+	environment.Spec.Identity = &environmentapi.IdentityRef{UID: testIdentity.String(), ClaimID: "test-claim"}
 	environment.Spec.Backend = backend
-	environment.Spec.HarnessStoreUID = attachable(t, store, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, backend.StateLayout()).String()
-	environment.Spec.WorkspaceVolumeUID = attachable(t, store, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, backend.WorkspaceLayout()).String()
+	environment.Spec.HarnessStoreUID = attachable(t, store, testIdentity, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, backend.StateLayout()).String()
+	environment.Spec.WorkspaceVolumeUID = attachable(t, store, testIdentity, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, backend.WorkspaceLayout()).String()
 	return environment
 }
 

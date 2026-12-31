@@ -20,9 +20,8 @@ sqlc_go_library(
         "environment_spec.harness_store_uid": "*string",
         "environment_spec.workspace_volume_uid": "*string",
         "environment_volume.pool_uid": "github.com/google/uuid.UUID",
-        # CLEANUP(added 2026-12-31): uuid.UUID once identity_uid is NOT NULL, after staging's Volumes from before
-        #   migration 00057 are deleted.
-        "environment_volume.identity_uid": "github.com/google/uuid.NullUUID",
+        # NULL only on retired rows, which no query reads it from.
+        "environment_volume.identity_uid": "github.com/google/uuid.UUID",
         "session_record.harness_store_uid": "github.com/google/uuid.UUID",
         "environment_volume.uid": "github.com/google/uuid.UUID",
         "environment_volume_kubernetes_claim.volume_uid": "github.com/google/uuid.UUID",

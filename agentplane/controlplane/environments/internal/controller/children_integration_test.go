@@ -313,7 +313,8 @@ func (f controllerFixture) create(t *testing.T, name string, backend *environmen
 	t.Helper()
 	volume := func(purpose volumepb.VolumePurpose, layout environmentapi.VolumeLayout) string {
 		v, err := f.rows.CreateVolume(f.ctx, recordstore.Volume{
-			UID: uuid.New(), PoolUID: recordstoretesting.Pool(t, f.rows, "fast"), Purpose: purpose, Layout: layout, CapacityBytes: 1 << 30,
+			UID: uuid.New(), PoolUID: recordstoretesting.Pool(t, f.rows, "fast"), IdentityUID: uuid.MustParse(acting.UID), Purpose: purpose,
+			Layout: layout, CapacityBytes: 1 << 30,
 		})
 		if err != nil {
 			t.Fatal(err)

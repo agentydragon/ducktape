@@ -30,7 +30,7 @@ UPDATE environment_volume v SET environment_uid=$1
 FROM environment_volume_kubernetes_claim c
 WHERE v.uid=$2 AND v.uid=c.volume_uid AND c.namespace=$3
 AND v.purpose=$4 AND v.layout=$5 AND v.filesystem=$6
-AND (v.identity_uid IS NULL OR v.identity_uid=$7)
+AND v.identity_uid=$7
 AND v.environment_uid IS NULL AND NOT v.deleting AND NOT v.retired
 RETURNING c.namespace,c.name,c.claim_uid;
 

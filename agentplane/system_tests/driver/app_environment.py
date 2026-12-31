@@ -125,17 +125,18 @@ async def environment_scope(
                 "system_test.environment.create",
                 attributes={"environment.name": name, "environment.backend": backend.name},
             ):
+                # The baseline sets a preset grants, beside the scenario's own: these launches use no preset.
+                sets = sorted({*LAUNCH_DEFAULT_POLICY_SETS, *(policies or [])})
+                identity = await create_scenario_identity(cluster, name, sets)
                 request = environment_service_pb2.CreateEnvironmentRequest(
-                    name=name, spec=await create_spec(cluster, backend)
+                    name=name,
+                    spec=await create_spec(cluster, backend, identity_uid=identity["uid"]),
+                    acting_identity_uid=identity["uid"],
                 )
                 if preset is not None:
                     request.preset = preset
                 if idle_suspend_after_seconds is not None:
                     request.idle_suspend_after.seconds = idle_suspend_after_seconds
-                # The baseline sets a preset grants, beside the scenario's own: these launches use no preset.
-                sets = sorted({*LAUNCH_DEFAULT_POLICY_SETS, *(policies or [])})
-                identity = await create_scenario_identity(cluster, name, sets)
-                request.acting_identity_uid = identity["uid"]
                 try:
                     created = await client.create_environment(request)
                 except httpx.HTTPStatusError as error:

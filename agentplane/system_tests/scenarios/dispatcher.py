@@ -341,7 +341,9 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
         identity = await identities.enter_async_context(scenario_identity(cluster, environment_name, policies))
         target_handle = await environment.create_environment(
             environments_pb.CreateEnvironmentRequest(
-                name=environment_name, spec=await environment.create_spec(POD), acting_identity_uid=identity["uid"]
+                name=environment_name,
+                spec=await environment.create_spec(POD, identity_uid=identity["uid"]),
+                acting_identity_uid=identity["uid"],
             )
         )
         uid = target_handle.uid
@@ -654,7 +656,7 @@ async def _wakes_only_opted_in_environment(
     target_handle = await environment.create_environment(
         environments_pb.CreateEnvironmentRequest(
             name=environment_name,
-            spec=await environment.create_spec(POD),
+            spec=await environment.create_spec(POD, identity_uid=identity["uid"]),
             acting_identity_uid=identity["uid"],
             wake_on_send=True,
             idle_suspend_after=Duration(seconds=20),
@@ -860,7 +862,9 @@ async def controller_succession(cluster: Cluster) -> None:
         async with native_environment_client(cluster) as environment:
             target = await environment.create_environment(
                 environments_pb.CreateEnvironmentRequest(
-                    name=environment_name, spec=await environment.create_spec(POD), acting_identity_uid=identity["uid"]
+                    name=environment_name,
+                    spec=await environment.create_spec(POD, identity_uid=identity["uid"]),
+                    acting_identity_uid=identity["uid"],
                 )
             )
             initial = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)

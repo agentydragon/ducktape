@@ -96,7 +96,7 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 		if err != nil {
 			t.Fatal(err)
 		}
-		spec := recordstoretesting.NewPodSpec(t, records, namespace)
+		spec := recordstoretesting.NewPodSpec(t, records, namespace, identityUID)
 		backend, err := environmentapi.ParseBackend(spec)
 		if err != nil {
 			t.Fatal(err)

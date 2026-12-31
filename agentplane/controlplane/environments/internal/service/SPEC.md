@@ -195,10 +195,6 @@ Environment's `CreateEnvironment` fails `FAILED_PRECONDITION`. When an Environme
 move to the new Identity with it. A Volume never moves on its own, and its Identity's deletion is not blocked by it:
 a Volume of a deleted Identity can only be deleted.
 
-**Deviation:** `identity_uid` is still optional. A Volume created without one, as every Volume from before Volume
-Identities was, attaches to any Environment and takes the Identity of an Environment it moves with. Making it required
-waits until those Volumes are deleted on staging.
-
 ### Volume creation and recovery
 
 Each create supplies a stable UUID, its Identity, a nonzero VolumePurpose and VolumeLayout, a pool UID

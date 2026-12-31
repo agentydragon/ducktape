@@ -840,10 +840,8 @@ message CreateVolumeRequest {
   string pool_uid = 6 [(buf.validate.field).string.uuid = true];
   agentplane.proto.VolumePurpose purpose = 7 [(buf.validate.field).enum = {defined_only: true not_in: [0]}];
   agentplane.proto.VolumeLayout layout = 8 [(buf.validate.field).enum = {defined_only: true not_in: [0]}];
-  // CLEANUP(added 2026-12-31): Make it required once staging's Volumes from before Volume Identities are deleted.
   string identity_uid = 9 [
     (buf.validate.field).string.uuid = true,
-    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
     (agentplane.proto.agent_field_description) = "The live Identity whose Environments may attach the volume."
   ];
 }
@@ -859,7 +857,6 @@ message Volume {
   bool deleting = 8;
   string pool_uid = 9;
   // The Identity whose Environments may attach the Volume; it follows the attached Environment to a new Identity.
-  // Empty only on a Volume created before Volumes had one, which any Environment may attach.
   string identity_uid = 17;
   oneof backing {
     KubernetesVolumeBacking kubernetes = 10;

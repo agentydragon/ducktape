@@ -47,28 +47,35 @@ class ControllerSite(EnvironmentSite):
             return None
         return response.environment
 
-    async def pod_spec(self) -> pb.EnvironmentSpec:
-        """A Pod spec with new Volumes."""
+    async def pod_spec(self, identity_uid: str) -> pb.EnvironmentSpec:
+        """A Pod spec with new Volumes of the Identity `identity_uid`."""
         resources = pb.KubernetesResources(cpu="1", memory="1Gi")
         return pb.EnvironmentSpec(
             workspace=pb.WorkspaceSource(
                 volume_uid=await self._volume(
-                    volume_pb2.VOLUME_PURPOSE_WORKSPACE, volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
+                    identity_uid, volume_pb2.VOLUME_PURPOSE_WORKSPACE, volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
                 )
             ),
             harness_store_uid=await self._volume(
-                volume_pb2.VOLUME_PURPOSE_HARNESS_STORE, volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
+                identity_uid, volume_pb2.VOLUME_PURPOSE_HARNESS_STORE, volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
             ),
             kubernetes_pod=pb.KubernetesPod(
                 resources=pb.KubernetesResourceRequirements(requests=resources, limits=resources)
             ),
         )
 
-    async def _volume(self, purpose: volume_pb2.VolumePurpose, layout: volume_pb2.VolumeLayout) -> str:
+    async def _volume(
+        self, identity_uid: str, purpose: volume_pb2.VolumePurpose, layout: volume_pb2.VolumeLayout
+    ) -> str:
         uid = str(uuid4())
         await self.service.CreateVolume(
             pb.CreateVolumeRequest(
-                uid=uid, purpose=purpose, layout=layout, pool_uid=self.storage_pool_uid, capacity_bytes=1 << 30
+                uid=uid,
+                identity_uid=identity_uid,
+                purpose=purpose,
+                layout=layout,
+                pool_uid=self.storage_pool_uid,
+                capacity_bytes=1 << 30,
             ),
             timeout=30,
         )
@@ -76,7 +83,9 @@ class ControllerSite(EnvironmentSite):
 
     async def create(self, name: str, identity_uid: str) -> pb.CreateEnvironmentResponse:
         return await self.service.CreateEnvironment(
-            pb.CreateEnvironmentRequest(name=name, spec=await self.pod_spec(), acting_identity_uid=identity_uid),
+            pb.CreateEnvironmentRequest(
+                name=name, spec=await self.pod_spec(identity_uid), acting_identity_uid=identity_uid
+            ),
             timeout=10,
         )
 

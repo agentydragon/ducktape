@@ -55,7 +55,7 @@ func identityByUID(identities map[string]auth.Identity, uid string) auth.Identit
 func createRequest(t *testing.T, rows environmentRows, identity auth.Identity) *environmentpb.CreateEnvironmentRequest {
 	t.Helper()
 	return &environmentpb.CreateEnvironmentRequest{
-		Name: "claimed", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace), ActingIdentityUid: identity.UID,
+		Name: "claimed", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace, identity.UID), ActingIdentityUid: identity.UID,
 	}
 }
 

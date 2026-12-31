@@ -152,7 +152,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	access, rows := newAccess(t)
 	preset := "selected-preset"
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "created-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace),
+		Name: "created-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace, agentUID(t, access)),
 		Preset: &preset, WakeOnSend: true,
 		IdleSuspendAfter: durationpb.New(time.Minute),
 	}
@@ -191,7 +191,7 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "created-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace), ActingIdentityUid: identity.UID,
+		Name: "created-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace, identity.UID), ActingIdentityUid: identity.UID,
 	}
 	created, err := access.Create(t.Context(), appCreator, request)
 	if err != nil {
@@ -419,7 +419,7 @@ func isInvalid(err error) bool {
 
 func TestRetiredLaunchFieldOnlyRecoversAnExactReceipt(t *testing.T) {
 	access, rows := newAccess(t)
-	request := &environmentpb.CreateEnvironmentRequest{Name: "legacy", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace)}
+	request := &environmentpb.CreateEnvironmentRequest{Name: "legacy", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace, agentUID(t, access))}
 	setCreateIdentityUID(t, access, request)
 	legacy := proto.CloneOf(request)
 	// Old CreateEnvironmentRequest field 7, a length-delimited script.
@@ -447,7 +447,7 @@ var directoryTree = environmentapi.VolumeLayout{Type: environmentapi.DirectoryTr
 
 func TestCreateFromAPodSpec(t *testing.T) {
 	access, rows := newAccess(t)
-	request := &environmentpb.CreateEnvironmentRequest{Name: "typed", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace)}
+	request := &environmentpb.CreateEnvironmentRequest{Name: "typed", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace, agentUID(t, access))}
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(t.Context(), appCreator, request)
 	if err != nil {
@@ -478,8 +478,8 @@ func TestCreateFromAPodSpec(t *testing.T) {
 func TestCreateFromAVMSpec(t *testing.T) {
 	access, rows := newAccess(t)
 	block := environmentapi.VolumeLayout{Type: environmentapi.BlockFilesystem, Filesystem: "ext4"}
-	disk := recordstoretesting.Volume(t, rows.store, namespace, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, block)
-	request := &environmentpb.CreateEnvironmentRequest{Name: "typed-vm", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace)}
+	disk := recordstoretesting.Volume(t, rows.store, namespace, agentUID(t, access), volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, block)
+	request := &environmentpb.CreateEnvironmentRequest{Name: "typed-vm", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace, agentUID(t, access))}
 	request.Spec.Backend = &environmentpb.EnvironmentSpec_KubernetesVm{KubernetesVm: &environmentpb.KubernetesVm{}}
 	setCreateIdentityUID(t, access, request)
 	if _, err := access.Create(t.Context(), appCreator, request); !errors.Is(err, recordstore.ErrVolumeConflict) {
@@ -525,9 +525,9 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 	access, rows := newAccess(t)
 	volume := func(purpose volumepb.VolumePurpose) string {
 		t.Helper()
-		return recordstoretesting.Volume(t, rows.store, namespace, purpose, directoryTree)
+		return recordstoretesting.Volume(t, rows.store, namespace, agentUID(t, access), purpose, directoryTree)
 	}
-	req := &environmentpb.CreateEnvironmentRequest{Name: "reserved", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace)}
+	req := &environmentpb.CreateEnvironmentRequest{Name: "reserved", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace, agentUID(t, access))}
 	setCreateIdentityUID(t, access, req)
 	created, err := access.Create(ctx, appCreator, proto.CloneOf(req))
 	if err != nil {
@@ -556,7 +556,7 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 	access, rows := newAccess(t)
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "retried-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace),
+		Name: "retried-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace, agentUID(t, access)),
 	}
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(context.Background(), appCreator, request)
@@ -599,7 +599,7 @@ func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 		return recordstore.ErrNameTaken
 	}})
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "uncertain", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace),
+		Name: "uncertain", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace, agentUID(t, access)),
 	}
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(t.Context(), appCreator, request)
@@ -636,7 +636,7 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 				}
 				return nil
 			}})
-			request := &environmentpb.CreateEnvironmentRequest{Name: "created", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace)}
+			request := &environmentpb.CreateEnvironmentRequest{Name: "created", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace, agentUID(t, access))}
 			setCreateIdentityUID(t, access, request)
 			target, err := access.Create(t.Context(), appCreator, request)
 			if test.uncertain && test.replace {
@@ -661,7 +661,7 @@ func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
 		recordstoretesting.Forget(t, rows.db, environment.Key())
 		return context.DeadlineExceeded
 	}})
-	request := &environmentpb.CreateEnvironmentRequest{Name: "created", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace)}
+	request := &environmentpb.CreateEnvironmentRequest{Name: "created", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace, agentUID(t, access))}
 	setCreateIdentityUID(t, access, request)
 	target, err := access.Create(t.Context(), appCreator, request)
 	if target != nil || !errors.Is(err, context.DeadlineExceeded) {
@@ -679,11 +679,17 @@ func agentView(t *testing.T) *identitycache.Cache {
 
 func setCreateIdentityUID(t *testing.T, access *Access, request *environmentpb.CreateEnvironmentRequest) {
 	t.Helper()
+	request.ActingIdentityUid = agentUID(t, access)
+}
+
+// agentUID is the UID of the Identity newAccess creates.
+func agentUID(t *testing.T, access *Access) string {
+	t.Helper()
 	uid, found, err := access.identities.GetIdentityUID(t.Context(), "agent")
 	if err != nil || !found || uid == "" {
-		t.Fatalf("read Identity %q for create request: UID %q, found %t, error %v", "agent", uid, found, err)
+		t.Fatalf("read Identity %q: UID %q, found %t, error %v", "agent", uid, found, err)
 	}
-	request.ActingIdentityUid = uid
+	return uid
 }
 
 func TestMain(m *testing.M) {
