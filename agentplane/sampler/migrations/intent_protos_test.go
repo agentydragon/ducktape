@@ -238,6 +238,11 @@ func TestIntentProtosConvertJSON(t *testing.T) {
 			`{"outcome":"completed","request_id":"fixture","execution_session_id":"fixture-session","sessionId":"fixture-session","environmentInfo":{}}`,
 			&executorintent.Request{Operation: &executorintent.Request_OpenSession{OpenSession: &executorpb.OpenSessionRequest{}}},
 			&executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_COMPLETED}),
+		executorIntent("rebinding initialize", `{"kind":"executor","method":"initialize","resume_session_id":"fixture-session",`+
+			`"execution_scope":{"cwd":"/fixture"},"incarnation_rebind_from":"fixture-previous-incarnation"}`,
+			`{"outcome":"completed","request_id":"fixture","execution_session_id":"fixture-session","sessionId":"fixture-session","environmentInfo":{}}`,
+			&executorintent.Request{Operation: &executorintent.Request_OpenSession{OpenSession: &executorpb.OpenSessionRequest{}}},
+			&executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_COMPLETED}),
 		executorIntent("read", readRequest,
 			`{"outcome":"completed","request_id":"fixture","execution_session_id":"fixture-session","chunks":[],"closed":false,"exitCode":null,"exited":false,"failure":null,"nextSeq":4}`,
 			wantRead, &executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_COMPLETED}),
@@ -353,6 +358,14 @@ func TestIntentProtosConvertJSON(t *testing.T) {
 		{
 			"anthropic", "sampling", "anthropic_messages",
 			`{"context_tokens":12,"http_status":200,"provider_request_id":"req_fixture","response":{"id":"msg_fixture"}}`,
+			&intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_Anthropic{Anthropic: &intentrecord.AnthropicResult{
+				ContextTokens: new(int32(12)), HttpStatus: 200, ProviderRequestId: "req_fixture", Response: []byte(`{"id":"msg_fixture"}`),
+			}}},
+		},
+		{
+			"anthropic compaction with its replacement context", "compaction", "anthropic_messages",
+			`{"context_tokens":12,"http_status":200,"provider_request_id":"req_fixture",` +
+				`"replacement":{"messages":[{"role":"user","content":"fixture summary"}]},"response":{"id":"msg_fixture"}}`,
 			&intentrecord.ProviderResult{Outcome: &intentrecord.ProviderResult_Anthropic{Anthropic: &intentrecord.AnthropicResult{
 				ContextTokens: new(int32(12)), HttpStatus: 200, ProviderRequestId: "req_fixture", Response: []byte(`{"id":"msg_fixture"}`),
 			}}},
