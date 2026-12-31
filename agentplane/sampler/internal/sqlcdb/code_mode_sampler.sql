@@ -62,6 +62,22 @@ WHERE e.session_id = $1 AND e.kind = 'call' AND r.seq IS NULL
 ORDER BY e.cell_id, e.seq
 LIMIT $2;
 
+-- name: LockCodeModeToolCall :one
+-- Hold the cell lock until the intent commits so cancellation or finish cannot pass admission.
+SELECT e.event_proto, COALESCE(i.intent_id::text, '')::text AS intent_id,
+    (r.seq IS NULL AND NOT c.cancel_requested AND c.finished_at IS NULL
+        AND c.lease_holder IS NOT NULL AND c.lease_until > clock_timestamp())::bool AS dispatch_allowed
+FROM code_mode_cell_event e
+JOIN code_mode_cell c ON (c.session_id, c.cell_id) = (e.session_id, e.cell_id)
+LEFT JOIN code_mode_call_intent i ON (i.session_id, i.cell_id, i.seq) = (e.session_id, e.cell_id, e.seq)
+LEFT JOIN code_mode_call_result r ON (r.session_id, r.cell_id, r.seq) = (e.session_id, e.cell_id, e.seq)
+WHERE e.session_id = sqlc.arg(session_id) AND e.cell_id = sqlc.arg(cell_id) AND e.seq = sqlc.arg(seq)
+    AND e.kind = 'call'
+FOR UPDATE OF c;
+
+-- name: LinkCodeModeToolIntent :exec
+INSERT INTO code_mode_call_intent (session_id, cell_id, seq, intent_id) VALUES ($1, $2, $3, $4);
+
 -- name: LockLostCodeModeCells :many
 SELECT cell_id, last_event_seq FROM code_mode_cell
 WHERE session_id = $1 AND claimed_at IS NOT NULL AND lease_until <= clock_timestamp() AND finished_at IS NULL

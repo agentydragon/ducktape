@@ -199,3 +199,83 @@ func TestCodeModeRecoveryPreservesEventsAndFencesTheOldOwner(t *testing.T) {
 		t.Fatalf("recovery changed prior events or lost interruption: %+v", got.Events)
 	}
 }
+
+func TestCodeModeToolIntentAllowsOneDispatchAcrossOwnerHandoff(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	const cellID = "fixture-intent-cell"
+	const namespace = "fixture-tools"
+	ctx := t.Context()
+	if err := store.ScheduleCodeModeCell(ctx, owner, cellID, codeModeFixtureStart(), []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+	call := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
+		Request: &codemodepb.Call_InvokeTool{InvokeTool: &codemodepb.InvokeTool{
+			Name: "fixture_dispatch", Namespace: proto.String(namespace), ArgumentsJson: []byte(`{"value":"fixture"}`),
+		}},
+	}}}
+	payload, err := proto.Marshal(call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `UPDATE code_mode_cell SET claimed_at=clock_timestamp(),
+		supervisor_incarnation=gen_random_uuid(), lease_holder=gen_random_uuid(),
+		lease_until=clock_timestamp()+interval '1 minute', last_event_seq=2 WHERE session_id=$1 AND cell_id=$2`, session.ID, cellID)
+	postgres.Exec(t, store.DB(), `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
+		VALUES ($1,$2,1,'call',$3),($1,$2,2,'call',$3)`, session.ID, cellID, payload)
+
+	type outcome struct {
+		dispatch CodeModeToolDispatch
+		err      error
+	}
+	outcomes := make(chan outcome, 2)
+	for range cap(outcomes) {
+		go func() {
+			dispatch, err := store.PrepareCodeModeToolCall(ctx, owner, cellID, 1)
+			outcomes <- outcome{dispatch, err}
+		}()
+	}
+	first, second := <-outcomes, <-outcomes
+	if first.err != nil || second.err != nil || first.dispatch.IntentID == "" ||
+		first.dispatch.IntentID != second.dispatch.IntentID || first.dispatch.Dispatch == second.dispatch.Dispatch {
+		t.Fatalf("competing dispatches = %+v and %+v, want one new intent", first, second)
+	}
+	req := first.dispatch.Request
+	if req.GetCellId() != cellID || req.GetToolName() != "fixture_dispatch" ||
+		req.GetToolNamespace() != namespace || req.GetRuntimeToolCallId() != "1" ||
+		string(req.GetInput()) != `{"value":"fixture"}` {
+		t.Fatalf("request derived from call = %v", req)
+	}
+
+	if err := store.Release(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	nextOwner, err := store.Claim(ctx, session.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lost *LostOwnershipError
+	if _, err := store.PrepareCodeModeToolCall(ctx, owner, cellID, 2); !errors.As(err, &lost) {
+		t.Fatalf("stale owner preparing another call = %v", err)
+	}
+	if err := store.CancelCodeModeCell(ctx, nextOwner, cellID); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := store.PrepareCodeModeToolCall(ctx, nextOwner, cellID, 1)
+	if err != nil || resumed.Dispatch || resumed.IntentID != first.dispatch.IntentID {
+		t.Fatalf("retry after handoff and cancellation = %+v, %v", resumed, err)
+	}
+	if _, err := store.PrepareCodeModeToolCall(ctx, nextOwner, cellID, 2); !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("prepared a new intent after cancellation: %v", err)
+	}
+	other := openSessionForStore(t, store, "")
+	otherOwner, err := store.Claim(ctx, other.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.PrepareCodeModeToolCall(ctx, otherOwner, cellID, 1); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("other Session could read the call: %v", err)
+	}
+	if n := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='tool'`, session.ConversationID); n != 1 {
+		t.Fatalf("durable tool intents = %d; want 1", n)
+	}
+}
