@@ -464,7 +464,7 @@ func TestReflectedToolsDuringCatalogOutage(t *testing.T) {
 	threadspb.RegisterThreadServiceServer(server, writer)
 	reflection.Register(server)
 	target := grpcserver.Serve(t, server)
-	hosts, err := directtools.Open(t.Context(), []*peertlsconfig.ToolPeer{{Group: proto.String("actions"), CallerProfileId: proto.String("self"), Service: proto.String(pb.ActionService_ServiceDesc.ServiceName), Target: &target}, {Group: proto.String("threads"), CallerProfileId: proto.String("self"), Service: proto.String(threadspb.ThreadService_ServiceDesc.ServiceName), Target: &target}}, func(string) (credentials.TransportCredentials, error) { return insecure.NewCredentials(), nil })
+	hosts, err := directtools.Open(t.Context(), []*peertlsconfig.ToolPeer{{Group: proto.String("actions"), Title: proto.String("Test actions"), CallerProfileId: proto.String("self"), Service: proto.String(pb.ActionService_ServiceDesc.ServiceName), Target: &target}, {Group: proto.String("threads"), Title: proto.String("Test threads"), CallerProfileId: proto.String("self"), Service: proto.String(threadspb.ThreadService_ServiceDesc.ServiceName), Target: &target}}, func(string) (credentials.TransportCredentials, error) { return insecure.NewCredentials(), nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,8 +484,14 @@ func TestReflectedToolsDuringCatalogOutage(t *testing.T) {
 	}
 	const name = "actions__QueryActionRequests"
 	listed, err := session.ListTools(t.Context(), nil)
-	if err != nil || !slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool { return tool.Name == name }) {
-		t.Fatalf("list: %v, %v", listed, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := listed.Tools[slices.IndexFunc(listed.Tools, func(tool *mcp.Tool) bool { return tool.Name == name })]
+	binding := hosts.Bindings()[slices.IndexFunc(hosts.Bindings(), func(b *directtools.Binding) bool { return b.Name == "QueryActionRequests" })]
+	// A direct tool is the RPC's own help under its configured group title, never an Action's.
+	if query.Title != "Test actions: QueryActionRequests" || query.Description != binding.Description {
+		t.Errorf("tool = %q, %q; want the group title and the RPC's description %q", query.Title, query.Description, binding.Description)
 	}
 	before := calls.Load()
 	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: map[string]any{}})
@@ -502,5 +508,16 @@ func TestReflectedToolsDuringCatalogOutage(t *testing.T) {
 	result, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: post, Arguments: map[string]any{"thread_id": "a57ce162-f3ee-4c1c-ab10-1187e10ae123", "idempotency_key": "one", "body": "hello"}})
 	if err != nil || !result.IsError || writer.calls.Load() != 1 || calls.Load() != before {
 		t.Fatalf("denied write: %v error=%v receiver=%d Actions=%d -> %d", result, err, writer.calls.Load(), before, calls.Load())
+	}
+	// The receiver's refusal reaches the agent.
+	if got := text(t, result); !strings.Contains(got, "not a participant") {
+		t.Errorf("denied write answered %q, want the receiver's reason", got)
+	}
+	result, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: post, Arguments: map[string]any{"thread_id": 5, "idempotency_key": "two", "body": "hello"}})
+	if err != nil || !result.IsError || writer.calls.Load() != 1 {
+		t.Fatalf("mistyped write: %v error=%v receiver=%d", result, err, writer.calls.Load())
+	}
+	if got := text(t, result); !strings.Contains(got, "thread_id") {
+		t.Errorf("mistyped write answered %q, want the refused field", got)
 	}
 }

@@ -254,7 +254,7 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 		}
 		reply, err := r.actions.DirectTool(ctx, binding, raw)
 		if err != nil {
-			return reject("RPC failed: " + status.Code(err).String())
+			return reject(binding.DescribeFailure(err))
 		}
 		result, err := actionresult.StructuredResult(reply)
 		if err != nil {
