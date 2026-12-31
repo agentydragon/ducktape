@@ -31,10 +31,9 @@ export function bindingState(binding: PolicyBinding, setsByUid: ReadonlyMap<stri
         .filter((entry) => entry.ruleIndices.length > 0 && pinnedVersion(entry))
         .map((set) => `PolicySet ${set.identity?.name}: ${set.ruleIndices.length} egress rules resolve`)
     : ["Egress catalog diagnostics unavailable"];
-  // Egress diagnostics name a missing set by the UID its reference pins.
-  const missingSets = uids.filter(
-    (uid) => !setsByUid.has(uid) && (!diagnostics || diagnostics.missingSets.includes(uid))
-  );
+  // Every set a binding references exists in PolicyService, whose diagnostics come from one snapshot. A set this view
+  // lacks beside diagnostics is one its own stream has yet to deliver.
+  const missingSets = diagnostics ? [] : uids.filter((uid) => !setsByUid.has(uid));
   const refusals = [
     ...(uids.length === 0 ? ["PolicyBinding has no pinned PolicySet references"] : []),
     ...missingSets.map((uid) => `No PolicySet has UID ${uid}`),
@@ -53,7 +52,7 @@ export function bindingState(binding: PolicyBinding, setsByUid: ReadonlyMap<stri
       ? uids
           .filter((uid) => {
             const set = setsByUid.get(uid);
-            if (!set) return !diagnostics.missingSets.includes(uid);
+            if (!set) return true;
             return (
               !diagnostics.resolvedSets.some((entry) => matchesPolicySetVersion(entry, set)) &&
               !diagnostics.invalidSets.some((entry) => matchesPolicySetVersion(entry, set))

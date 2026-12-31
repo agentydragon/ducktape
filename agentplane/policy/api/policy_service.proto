@@ -409,7 +409,9 @@ message PolicyBinding {
 // invalid egress rule contributes none; valid sibling sets still contribute their rules.
 // This does not check credentials, subject liveness, expiry, or propagation to a proxy.
 message EgressBindingDiagnostics {
-  repeated string missing_sets = 1;
+  // Every set a binding references exists, so no set is missing.
+  reserved 1;
+  reserved "missing_sets";
   repeated InvalidSet invalid_sets = 2;
   repeated ResolvedSet resolved_sets = 3;
 

@@ -778,8 +778,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		t.Fatalf("diagnostics opening = %v", frame)
 	}
 	details := before.GetEgressDiagnostics()
-	if len(details.GetMissingSets()) != 0 ||
-		len(details.GetInvalidSets()) != 1 || details.GetInvalidSets()[0].GetIdentity().GetName() != "bad" ||
+	if len(details.GetInvalidSets()) != 1 || details.GetInvalidSets()[0].GetIdentity().GetName() != "bad" ||
 		!strings.Contains(details.GetInvalidSets()[0].GetReason(), "longer than") {
 		t.Fatalf("invalid set diagnostics = %v", details)
 	}
@@ -805,7 +804,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	details = after.GetEgressDiagnostics()
 	if !proto.Equal(before.GetIdentity(), after.GetIdentity()) || before.GetGeneration() != after.GetGeneration() ||
 		before.GetResourceVersion() != after.GetResourceVersion() ||
-		details == nil || len(details.GetMissingSets()) != 0 || len(details.GetInvalidSets()) != 0 || len(details.GetResolvedSets()) != 3 {
+		details == nil || len(details.GetInvalidSets()) != 0 || len(details.GetResolvedSets()) != 3 {
 		t.Fatalf("set-only update should refresh diagnostics without editing the binding: before=%v after=%v", before, after)
 	}
 }

@@ -49,23 +49,21 @@ describe("bindingState", () => {
   it.each([0n, 1n, 3n])("waits when a refusal judged a different generation (%s)", (generation) => {
     expect(bindingState(binding("False", generation), sets).kind).toBe("pending");
   });
-  it("shows the rules that resolve even when other selected sets are missing or invalid", () => {
+  it("shows the rules that resolve even when other selected sets are invalid", () => {
     const partial = binding(null);
-    partial.spec!.policySetRefs = [reference("missing-uid"), reference("bad-uid"), reference("1")];
+    partial.spec!.policySetRefs = [reference("bad-uid"), reference("1")];
     const bad = create(PolicySetSchema, {
       identity: { namespace: "policy", name: "bad", uid: "bad-uid" },
       generation: 2n,
     });
     const currentSets = new Map(sets).set("bad-uid", bad);
     partial.egressDiagnostics = create(EgressBindingDiagnosticsSchema, {
-      missingSets: ["missing-uid"],
       invalidSets: [{ identity: bad.identity, generation: 2n, reason: "rules[1]: hosts is invalid" }],
       resolvedSets: [{ identity: { name: "present", uid: "1" }, generation: 1n, ruleIndices: [2] }],
     });
     const state = bindingState(partial, currentSets);
     expect(state.title).toBe("Binding has issues");
     expect(state.reasons).toEqual([
-      "No PolicySet has UID missing-uid",
       "PolicySet bad: rules[1]: hosts is invalid",
       "PolicySet present: 1 egress rules resolve",
     ]);
@@ -75,7 +73,6 @@ describe("bindingState", () => {
         { identity: { name: "present", uid: "1" }, generation: 1n, ruleIndices: [2] },
       ],
     });
-    partial.spec!.policySetRefs = [reference("bad-uid"), reference("1")];
     expect(bindingState(partial, currentSets).title).toBe("No binding issues reported");
   });
   it("waits for egress diagnostics that match the current PolicySet version", () => {
@@ -99,22 +96,19 @@ describe("bindingState", () => {
     expect(bindingState(binding("True"), new Map()).reasons).toContain("No PolicySet has UID 1");
   });
 
-  it("refuses a binding with no references, or one pinning a set that was since recreated", () => {
+  it("refuses a binding with no references", () => {
     const absent = binding("True");
     absent.spec!.policySetRefs = [];
     expect(bindingState(absent, sets).kind).toBe("refused");
     expect(bindingState(absent, sets).reasons).toContain("PolicyBinding has no pinned PolicySet references");
+  });
 
-    // The current "present" set has UID 1; the binding pinned the set it replaced.
-    const replaced = binding("True");
-    replaced.spec!.policySetRefs = [reference("old")];
-    replaced.egressDiagnostics = create(EgressBindingDiagnosticsSchema, {
-      missingSets: ["old"],
-      resolvedSets: [{ identity: { name: "present", uid: "1" }, generation: 1n, ruleIndices: [0] }],
+  it("waits for a set its diagnostics resolved but this view has yet to receive", () => {
+    const lagging = binding("True");
+    lagging.spec!.policySetRefs = [reference("later")];
+    lagging.egressDiagnostics = create(EgressBindingDiagnosticsSchema, {
+      resolvedSets: [{ identity: { name: "later", uid: "later" }, generation: 1n, ruleIndices: [0] }],
     });
-    const state = bindingState(replaced, sets);
-    expect(state.kind).toBe("refused");
-    expect(state.reasons).toContain("No PolicySet has UID old");
-    expect(state.reasons).not.toContain("PolicySet present: 1 egress rules resolve");
+    expect(bindingState(lagging, sets).kind).toBe("pending");
   });
 });

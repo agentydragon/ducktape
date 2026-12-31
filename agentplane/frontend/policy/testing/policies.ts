@@ -119,9 +119,8 @@ export const BINDINGS: PolicyBinding[] = [
       policySetRefs: sets.map((name) => ({ uid: setsByName.get(name)?.identity?.uid ?? `set-${name}` })),
       ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
     },
-    // All seeded sets parse; missing references are part of the catalog diagnostics.
+    // All seeded sets parse.
     egressDiagnostics: {
-      missingSets: sets.filter((name) => !setsByName.has(name)).map((name) => `set-${name}`),
       resolvedSets: sets.flatMap((name) => {
         const set = setsByName.get(name);
         return set
