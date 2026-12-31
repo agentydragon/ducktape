@@ -41,6 +41,21 @@ py_library(
 )
 
 py_library(
+    name = "operator_identity",
+    srcs = ["operator_identity.py"],
+    data = ["//tf/gitops/agentplane-operator-identity:inline_source"],
+    visibility = ["//cluster/cdk8s:__pkg__"],
+    deps = [
+        ":sso_providers",
+        "//cluster/cdk8s:flux",
+        "//cluster/cdk8s:manifest_roots",
+        "//cluster/cdk8s:opentofu",
+        "@pypi//cdk8s",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
     name = "sso_providers",
     srcs = ["sso_providers.py"],
     data = ["//tf/gitops/sso-providers:inline_source"],

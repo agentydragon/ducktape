@@ -99,6 +99,7 @@ from cluster.cdk8s.authentik import (
     flux_kustomizations as authentik_flux_kustomizations,
     jwt_rotation as authentik_jwt_rotation,
     namespace as authentik_namespace,
+    operator_identity,
     proxy_routes as authentik_proxy_routes,
     sso_providers,
     tf as authentik_tf,
@@ -2324,6 +2325,13 @@ def generate_manifests(root: Path) -> None:
         litellm_crossplane_keys_kustomization,
         crossplane_provider_agentplane_kustomization,
     )
+    operator_identity_artifact = artifact(operator_identity.WORKSPACE_NAME, operator_identity.OUTPUT_DIR)
+    operator_identity.workspace(
+        flux_chart,
+        write_directory(root, operator_identity_artifact, operator_identity.chart),
+        sso=sso_providers_kustomization,
+        staging=agentplane_staging_kustomization,
+    )
     archive_artifact = artifact(gaffer_archive.NAME, gaffer_archive.OUTPUT_DIR)
     flux.flux_kustomization(
         flux_chart,
@@ -2361,6 +2369,7 @@ def generate_manifests(root: Path) -> None:
         root,
         ducktape=[
             agentplane_staging_artifact,
+            operator_identity_artifact,
             archive_artifact,
             agentplane_staging_delivery_artifact,
             monitoring_stack_artifact,
