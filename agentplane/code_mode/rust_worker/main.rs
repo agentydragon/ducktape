@@ -15,6 +15,8 @@ struct Args {
     #[arg(long)]
     socket_fd: RawFd,
     #[arg(long)]
+    supervisor_pid: libc::pid_t,
+    #[arg(long)]
     max_message_bytes: usize,
     #[arg(long)]
     max_pending: usize,
@@ -34,6 +36,21 @@ fn main() -> anyhow::Result<()> {
         .enable_time()
         .build()?;
     sandbox::restrict()?;
+    // SAFETY: getppid returns only the kernel's parent PID. Check it after
+    // exec to close the race before the launcher installed the death signal.
+    anyhow::ensure!(
+        unsafe { libc::getppid() } == args.supervisor_pid,
+        "supervisor exited during worker launch"
+    );
+    runtime::initialize();
+    // Landlock confines the caller and threads created afterward. Refuse
+    // startup if the reactor or V8 has started an unconfined thread.
+    let threads = std::fs::read_dir("/proc/self/task")?.collect::<std::io::Result<Vec<_>>>()?;
+    anyhow::ensure!(
+        threads.len() == 1,
+        "worker must enter Landlock before starting threads"
+    );
+    sandbox::lockdown()?;
     // SAFETY: the launcher inherits this descriptor exclusively for the worker.
     let socket = unsafe { UnixStream::from_raw_fd(args.socket_fd) };
     runtime.block_on(run(socket, args.max_message_bytes, args.max_pending))

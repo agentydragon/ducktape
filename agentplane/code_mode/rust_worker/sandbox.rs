@@ -1,4 +1,5 @@
 use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
 /// Install on the initial thread before spawning any Tokio or V8 threads.
 /// Both the filter and no_new_privs are inherited by those threads.
@@ -29,6 +30,12 @@ pub fn restrict() -> io::Result<()> {
     for syscall in [
         libc::SYS_socket,
         libc::SYS_socketpair,
+        libc::SYS_execve,
+        libc::SYS_execveat,
+        libc::SYS_ptrace,
+        libc::SYS_pidfd_getfd,
+        libc::SYS_process_vm_readv,
+        libc::SYS_process_vm_writev,
         libc::SYS_io_uring_setup,
         libc::SYS_io_uring_enter,
         libc::SYS_io_uring_register,
@@ -60,6 +67,69 @@ pub fn restrict() -> io::Result<()> {
     }
     // Keep the filter storage alive through both calls.
     drop(filter);
+    Ok(())
+}
+
+/// Deny filesystem access and signals to any process outside this worker's
+/// Landlock domain. Call after trusted V8 initialization, before any thread
+/// starts. A kernel without ABI 6 cannot run a worker.
+pub fn lockdown() -> io::Result<()> {
+    const QUERY_ABI: u32 = 1;
+    const REQUIRED_ABI: libc::c_long = 6;
+    // Linux Landlock ABI 6 includes all filesystem bits through IOCTL_DEV.
+    const FILESYSTEM_RIGHTS: u64 = (1 << 16) - 1;
+    const SCOPE_SIGNAL: u64 = 1 << 1;
+
+    #[repr(C)]
+    struct Rules {
+        handled_access_fs: u64,
+        handled_access_net: u64,
+        scoped: u64,
+    }
+
+    // SAFETY: the version query accepts a null attribute address and size 0.
+    let abi = unsafe {
+        libc::syscall(
+            libc::SYS_landlock_create_ruleset,
+            std::ptr::null::<Rules>(),
+            0usize,
+            QUERY_ABI,
+        )
+    };
+    if abi < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if abi < REQUIRED_ABI {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Code Mode requires Landlock ABI 6",
+        ));
+    }
+    let rules = Rules {
+        handled_access_fs: FILESYSTEM_RIGHTS,
+        handled_access_net: 0,
+        scoped: SCOPE_SIGNAL,
+    };
+    // SAFETY: Rules has the C layout and initialized fields of the ABI 6
+    // landlock_ruleset_attr structure. The kernel copies the given size.
+    let fd = unsafe {
+        libc::syscall(
+            libc::SYS_landlock_create_ruleset,
+            std::ptr::from_ref(&rules),
+            std::mem::size_of::<Rules>(),
+            0u32,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: create_ruleset returned a fresh owned descriptor.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd as libc::c_int) };
+    // An empty ruleset grants none of the handled filesystem rights.
+    // SAFETY: restrict_self accepts an open ruleset fd and reserved flags 0.
+    if unsafe { libc::syscall(libc::SYS_landlock_restrict_self, fd.as_raw_fd(), 0u32) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
     Ok(())
 }
 
