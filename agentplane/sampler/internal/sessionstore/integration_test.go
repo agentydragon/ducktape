@@ -116,8 +116,8 @@ var fixtureProcessStart = &executorintent.Request{
 	Operation: &executorintent.Request_StartProcess{StartProcess: &executorpb.StartProcessRequest{ProcessId: "fixture-process"}},
 }
 
-func TestFinishNestedDeadlineNamesTransactionAndAttemptedLock(t *testing.T) {
-	store := newTestStore(t)
+func TestFinishNestedCancellationNamesTransactionAndAttemptedLock(t *testing.T) {
+	store, dsn := newTestStoreWithDSN(t)
 	session := openSessionForStore(t, store, "")
 	owner := claim(t, store, session)
 	intent, err := store.RecordExecutorIntent(t.Context(), owner, &executorintent.Request{
@@ -134,12 +134,33 @@ func TestFinishNestedDeadlineNamesTransactionAndAttemptedLock(t *testing.T) {
 	if _, err := tx.ExecContext(t.Context(), "SELECT id FROM sampler_conversation WHERE id=$1 FOR UPDATE", session.ConversationID); err != nil {
 		t.Fatal(err)
 	}
-	err = New(store.DB(), 100*time.Millisecond, testSettings()).FinishExecutorIntent(t.Context(), owner, intent,
-		&executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_COMPLETED})
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("FinishExecutorIntent error = %v, want deadline exceeded", err)
+	blocker := postgres.BackendPID(t, t.Context(), tx)
+	blockedDB := postgres.Open(t, dsn)
+	blockedDB.SetMaxOpenConns(1)
+	blocked := postgres.BackendPID(t, t.Context(), blockedDB)
+	finisher := New(blockedDB, store.operationTimeout, testSettings())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- finisher.FinishExecutorIntent(ctx, owner, intent,
+			&executorintent.Result{Outcome: executorintent.Outcome_OUTCOME_COMPLETED})
+	}()
+
+	// A cancellation before the transaction names its backend cannot diagnose the row lock.
+	wait, stopWaiting := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stopWaiting()
+	postgres.WaitForBlocker(t, wait, store.DB(), blocked, blocker)
+	cancel()
+	select {
+	case err = <-done:
+	case <-wait.Done():
+		t.Fatalf("FinishExecutorIntent did not return after cancellation: %v", wait.Err())
 	}
-	for _, detail := range []string{"sampler.finish_nested", "backend PID", "started", "elapsed", "sampler_conversation row FOR UPDATE"} {
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("FinishExecutorIntent error = %v, want context canceled", err)
+	}
+	for _, detail := range []string{"sampler.finish_nested", fmt.Sprintf("backend PID %d,", blocked), "started", "elapsed", "sampler_conversation row FOR UPDATE"} {
 		if !strings.Contains(err.Error(), detail) {
 			t.Errorf("FinishExecutorIntent error %q missing %q", err, detail)
 		}
