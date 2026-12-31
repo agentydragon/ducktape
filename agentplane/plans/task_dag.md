@@ -1468,7 +1468,7 @@ and `store`/`load` values; rollouts caused 66% of the
 or built: `store`/`load` in PostgreSQL through the Sampler, reattachment after a lease handoff, bounded
 drains, placement as configuration (Sampler sidecar, shared pool or one supervisor per Session) and
 required memory and store limits. Isolates are per cell in Codex and in the plan. Its open decisions:
-the isolation unit, which placements to build, who calls services in per-Session placement, when
+which worker units and placements to build, who calls services in per-Session placement, when
 `store` writes become visible, and extending Codex's host or owning one.
 
 **Exit:** keep or replace, decided against a concrete need: an Environment-free workflow that needs

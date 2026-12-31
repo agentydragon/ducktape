@@ -21,6 +21,19 @@ load the ID. Neither needs the old process.
   workload credentials system." / "On the other hand, it might mean some couping of sampler to
   Kubernetes" / "We could also support multiple modes if that is useful" / "It might be good to not bake
   in that decision, configurability is good"
+- "Worker process per session at least sounds like a good _option_ that i think we should probably
+  implement"
+- "Btw having multi replica support would be nice"
+
+## Goals
+
+- Saved values and committed output survive any change of Sampler owner.
+- Live cells survive a Sampler rollout in placements that run apart from the Sampler.
+- Multiple replicas on both sides. Any Sampler replica that holds a Session's lease can reach any
+  supervisor replica serving that Session's cells. A Session's cells may run on different supervisor
+  replicas, and supervisor replicas scale and drain on their own.
+- Placement and worker unit are configuration, behind one protocol.
+- Every memory, byte and time limit is a required setting.
 
 ## Today
 
@@ -93,11 +106,11 @@ Action are a separate question,
 The [protocol](#sampler-to-supervisor-protocol) is the same wherever the supervisor runs. A required
 Sampler setting names the placement; the Sampler only picks an endpoint per cell.
 
-| Mode        | Supervisor runs                            | Rolls with         | Worker holds                       | Kubernetes                      |
-| ----------- | ------------------------------------------ | ------------------ | ---------------------------------- | ------------------------------- |
-| Sidecar     | Beside each Sampler replica, as today      | The Sampler Pod    | No credentials                     | Not needed: a local process     |
-| Shared pool | Its own replicas, serving many Sessions    | Its own image only | No credentials                     | Not needed: any set of hosts    |
-| Per Session | One per Session, started by its first cell | Its own image only | Optionally that Session's own SVID | Needed for a Pod; not a process |
+| Mode        | Supervisor runs                                    | Rolls with         | Worker holds                       | Kubernetes                      |
+| ----------- | -------------------------------------------------- | ------------------ | ---------------------------------- | ------------------------------- |
+| Sidecar     | Beside each Sampler replica, as today              | The Sampler Pod    | No credentials                     | Not needed: a local process     |
+| Shared pool | Any number of replicas, each serving many Sessions | Its own image only | No credentials                     | Not needed: any set of hosts    |
+| Per Session | One per Session, started by its first cell         | Its own image only | Optionally that Session's own SVID | Needed for a Pod; not a process |
 
 Only the shared pool and per-Session modes keep live cells through a Sampler rollout. A sidecar still
 keeps saved values and committed output, since those move to PostgreSQL in every mode.
@@ -129,6 +142,18 @@ The remaining risk is a V8 escape, or a cell exhausting shared memory.
 The boundary that matters is between Sessions, since they can belong to different Identities. Cells in
 one Session deliberately share saved values and reach the same workspace through authorized tools, so
 walling them off from each other buys little.
+
+Like placement, the worker unit is a supervisor setting, and the protocol does not change with it:
+
+| Worker unit        | Separates                         | Costs                                                                    |
+| ------------------ | --------------------------------- | ------------------------------------------------------------------------ |
+| Shared worker      | Heaps only, as Codex does         | Every Session on it shares its privileges; a V8 crash takes them all     |
+| Worker per Session | Sessions, so Identities           | A process start on a Session's first cell; idle memory per live Session  |
+| Process per cell   | Every cell, even within a Session | A process start on every `exec`; separates cells that already share data |
+
+A worker per Session runs with no network and no credentials, under its own memory limit. A process per
+cell additionally gets only its inputs and a private channel to the supervisor: no sibling processes, no
+shared writable files, with the Sampler's socket kept outside.
 
 In any worker:
 
@@ -262,19 +287,10 @@ deadline. Choosing a supervisor per cell, not per connection, spreads load again
 
 Each has a recommendation; none is decided.
 
-1. **Isolation unit.**
-   - One shared worker with per-cell isolates on OS threads, as Codex does. Isolates separate heaps
-     only: every Session on the worker shares its privileges, and a V8 crash takes them all down.
-   - A worker process per Session, with per-cell isolates inside it.
-   - A sandboxed process per cell, holding only its inputs and a private channel to the supervisor: no
-     network, no sibling processes, no shared writable files, credentials and the Sampler's socket kept
-     outside.
-
-   **Recommended:** a worker process per Session, with no network, no credentials and its own memory
-   limit. It separates Identities, and it is the unit per-Session placement needs anyway; a process per
-   cell would mostly separate cells that already share data. Measure worker start latency and idle
-   memory first (experiment 2).
-
+1. **Which worker units to build.** The operator expects to implement a worker per Session
+   ("probably"). Still open: whether the shared worker stays a supported mode (it is the cheapest, and
+   the sidecar could keep using it), and whether a process per cell is ever worth building. Measure
+   worker start latency and idle memory first (experiment 2).
 2. **Which placements to build.** The protocol supports all three. **Recommended:** build the shared pool
    first, since it alone keeps live cells through Sampler rollouts with no new Kubernetes coupling. Keep
    the sidecar for installs without a pool; add per-Session placement when the Identity boundary is
