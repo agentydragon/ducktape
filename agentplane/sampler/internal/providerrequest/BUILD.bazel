@@ -41,6 +41,7 @@ go_test(
         "//agentplane/sampler/providers/anthropic",
         "//agentplane/sampler/providers/responses",
         "//agentplane/sampler/testing/providertest",
+        "//agentplane/sampler/testing/wiretest",
         "@org_golang_google_protobuf//proto",
     ],
 )

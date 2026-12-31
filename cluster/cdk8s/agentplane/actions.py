@@ -238,11 +238,12 @@ def configure_tools(
     for key, props in groups.items():
         if key == HISTORY_WAIT_GROUP:
             continue
-        endpoint = _SERVICE_GROUPS[key][2]
+        title, _, endpoint = _SERVICE_GROUPS[key]
         target, uri = endpoints[endpoint]
         peers.append(
             peertls_config_pb2.ToolPeer(
                 group=key,
+                title=title,
                 service=SERVICE_BY_GROUP[key],
                 target=target.authority,
                 server_uri=uri,

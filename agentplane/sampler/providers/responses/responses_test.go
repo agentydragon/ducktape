@@ -1302,6 +1302,38 @@ data: {"type":"response.completed","response":{"status":"completed","output":[]}
 	}
 }
 
+func TestReadStreamPublishesReasoningSummaryAsReasoningItem(t *testing.T) {
+	stream := `data: {"type":"response.output_item.added","item":{"type":"reasoning","id":"reasoning-1","summary":[]}}
+
+data: {"type":"response.reasoning_summary_text.delta","item_id":"reasoning-1","delta":"Weighing "}
+
+data: {"type":"response.reasoning_summary_text.delta","item_id":"reasoning-1","delta":"the answer."}
+
+data: {"type":"response.output_item.done","item":{"type":"reasoning","id":"reasoning-1","encrypted_content":"fixture-opaque","summary":[{"type":"summary_text","text":"Weighing the answer."}]}}
+
+data: {"type":"response.completed","response":{"status":"completed","output":[]}}
+
+`
+	recorder := &streamObservations{}
+	if _, err := readStream(context.Background(), strings.NewReader(stream), recorder, protocol.ProviderHooks{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(recorder.events) != 4 {
+		t.Fatalf("events: %v", recorder.events)
+	}
+	if started := recorder.events[0].GetItemStarted(); started.GetItemId() != "reasoning-1" || started.GetKind() != eventpb.ItemKind_ITEM_KIND_REASONING {
+		t.Fatalf("start: %v", started)
+	}
+	for i, want := range []string{"Weighing ", "the answer."} {
+		if delta := recorder.events[i+1].GetTextDelta(); delta.GetItemId() != "reasoning-1" || delta.GetText() != want {
+			t.Fatalf("delta: %v", delta)
+		}
+	}
+	if completed := recorder.events[3].GetItemCompleted(); completed.GetItemId() != "reasoning-1" || completed.GetText() != "Weighing the answer." {
+		t.Fatalf("completion: %v", completed)
+	}
+}
+
 func TestBufferedResponseBatches(t *testing.T) {
 	const delta = "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"i\",\"delta\":\"a\"}\n\n"
 	const done = "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"

@@ -33,7 +33,7 @@ December 4, 2026. [`messages_probe.py`](messages_probe.py) · Low effort, 512 ou
 | `proxy --sampler-options --compact`                                | Haiku seed succeeded. HTTP 400 on compaction, incompatible with context management despite sending only the compaction directive. |
 | `proxy gemini-3.5-flash-lite gemini-3.8-flash-tiered`              | Exact recall, HTTP 200. CLIProxyAPI listed `tiered` under `antigravity`. No corresponding staging Responses route at inspection.  |
 
-`--sampler-options` tests adaptive thinking, strict prefix binding, cache controls, tools and diagnostics. The [Sampler regression](../../test_anthropic_service.py) checks outbound signed thinking and summary replay. Acceptance alone leaves [use of another model's thinking](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking) unresolved. [Compaction and model changes](https://platform.claude.com/docs/en/build-with-claude/compaction-thinking-blocks)
+`--sampler-options` tests adaptive thinking, strict prefix binding, cache controls, tools and diagnostics. The [Anthropic adapter tests](../../providers/anthropic/anthropic_test.go) check outbound signed thinking and compaction replay. Acceptance alone leaves [use of another model's thinking](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking) unresolved. [Compaction and model changes](https://platform.claude.com/docs/en/build-with-claude/compaction-thinking-blocks)
 
 ## Antigravity through the Responses bridge
 

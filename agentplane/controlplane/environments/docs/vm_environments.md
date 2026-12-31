@@ -100,7 +100,7 @@ and [two-harness suspend/resume](https://app.buildbuddy.io/invocation/a5c97980-3
 
 The operator authorized the next fresh VM trial with the complex live drills omitted: node loss,
 quorum/fencing, expansion, cross-node movement and recovery remain unqualified in the broader
-[Piraeus production plan](../../../../cluster/docs/plans/piraeus_production.md). This storage smoke check
+[Piraeus production plan](../../../../cluster/plans/piraeus_production.md). This storage smoke check
 does not establish deployed cgroup OOM behavior or storage-service recovery guarantees.
 
 ## Guest resource controls

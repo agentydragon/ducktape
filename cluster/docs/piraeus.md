@@ -62,7 +62,7 @@ SSD node-loss failover is accepted by the diskless-primary test
 ([results](../debug/drbd_canary/failover/results.md)); the accepted test took
 84 seconds with the HA controller and did not require a separate data-copy-loss
 or resync exercise. HDD failure recovery and replicated-volume expansion are not yet accepted; see the
-[production plan](plans/piraeus_production.md).
+[production plan](../plans/piraeus_production.md).
 
 ## NixOS worker pools
 
