@@ -34,10 +34,10 @@ go_test(
     embed = [":service"],
     race = "on",
     deps = [
-        "//agentplane/env:config_go_proto",
         "//agentplane/env/api:executor_go_proto",
         "//agentplane/env/runtime/execution/backend",
         "//agentplane/env/runtime/execution/native",
+        "//agentplane/env/runtime/execution/testing/limitstest",
         "//agentplane/env/runtime/execution/typedbackend",
         "//agentplane/env/runtime/execution/typedproxy",
         "//agentplane/env/runtime/supervision",

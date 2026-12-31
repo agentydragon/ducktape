@@ -13,13 +13,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 )
 
 const largeStdinWrite = 2 << 20
 
 func TestBlockedStdinWriteCanCancelAndResume(t *testing.T) {
-	limits := &envconfig.NativeExecutionLimits{MaxStdinQueueBytesPerProcess: new(int32(largeStdinWrite))}
+	limits := limitstest.Native()
+	limits.MaxStdinQueueBytesPerProcess = new(int32(largeStdinWrite))
 	server, err := NewWithLimits(limits)
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +115,7 @@ func TestCloseAbortsBlockedStdin(t *testing.T) {
 		{"pty", true, []string{"/bin/sh", "-c", "stty raw -echo && printf ready && exec sleep 30"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := New()
+			server := newTestServer(t)
 			t.Cleanup(func() { _ = server.Close() })
 			session, err := server.OpenSession("")
 			if err != nil {
@@ -224,7 +225,7 @@ func awaitStdinBackpressure(t *testing.T, ctx context.Context, s *Session, bytes
 }
 
 func TestSignalAndTerminateIgnoreMissingOrExitedProcess(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	t.Cleanup(func() { _ = server.Close() })
 	session, err := server.OpenSession("")
 	if err != nil {

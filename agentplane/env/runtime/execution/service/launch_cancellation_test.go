@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 )
 
@@ -28,7 +29,7 @@ func TestCancellationDuringStartOwnedRequiresJoinedFenceProof(t *testing.T) {
 				defer cancel()
 				entered, canceled, releaseFence := make(chan struct{}), make(chan struct{}), make(chan struct{})
 				start := backend.StartOwned(backend.StartConfig{
-					Binary: "codex", Config: backend.Config{URL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect},
+					Binary: "test-execution-service", Config: backend.Config{URL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect, Limits: limitstest.Execution()},
 					LaunchProcess: func(ctx context.Context, _ supervision.ProcessConfig) (*supervision.ManagedProcess, error) {
 						close(entered)
 						<-ctx.Done()
@@ -41,7 +42,11 @@ func TestCancellationDuringStartOwnedRequiresJoinedFenceProof(t *testing.T) {
 				go func() {
 					finished <- runWithReady(ctx, Config{}, start, func(executorpb.ExecutorServer, context.Context) { t.Error("interrupted launch published an executor") })
 				}()
-				<-entered
+				select {
+				case <-entered:
+				case err := <-finished:
+					t.Fatalf("service returned before entering launch: %v", err)
+				}
 				cancel()
 				<-canceled
 				synctest.Wait()

@@ -24,7 +24,7 @@ go_test(
     embed = [":native"],
     race = "on",
     deps = [
-        "//agentplane/env:config_go_proto",
+        "//agentplane/env/runtime/execution/testing/limitstest",
         "//agentplane/testing/channeltest",
     ],
 )

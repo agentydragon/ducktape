@@ -197,14 +197,14 @@ func Command(binary, endpoint string, limits *envconfig.ExecutionLimits, shell *
 	if shell != nil {
 		command = append(command, "--shell-name", shell.Name, "--shell-path", shell.Path)
 	}
-	if limits != nil {
-		raw, err := proto.Marshal(limits)
-		if err != nil {
-			return nil, fmt.Errorf("marshal execution limits: %w", err)
-		}
-		command = append(command, "--limits-proto", base64.RawURLEncoding.EncodeToString(raw))
+	if limits == nil {
+		return nil, errors.New("execution limits are required")
 	}
-	return command, nil
+	raw, err := proto.Marshal(limits)
+	if err != nil {
+		return nil, fmt.Errorf("marshal execution limits: %w", err)
+	}
+	return append(command, "--limits-proto", base64.RawURLEncoding.EncodeToString(raw)), nil
 }
 
 type StartConfig struct {

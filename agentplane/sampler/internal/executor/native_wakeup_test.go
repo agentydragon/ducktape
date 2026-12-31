@@ -8,6 +8,7 @@ import (
 
 	pb "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedproxy"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
@@ -18,7 +19,10 @@ import (
 
 func nativeSetupClient(t *testing.T) pb.ExecutorClient {
 	t.Helper()
-	core := native.New()
+	core, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = core.Close() })
 	server := grpc.NewServer()
 	pb.RegisterExecutorServer(server, typedbackend.New(core, &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))

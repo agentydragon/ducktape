@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
+
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -151,6 +153,7 @@ func TestClaimStreamOwnsExecutorUntilCanceledOrFenced(t *testing.T) {
 			defer release()
 			leaseClient := controlpb.NewCompanionControlServiceClient(connection)
 			stream, err := leaseClient.Claim(leaseCtx, &controlpb.ClaimRequest{
+				Limits:      limitstest.Execution(),
 				Environment: map[string]string{"PATH": "/usr/bin:/bin", "READY_FILE": ready, "EXIT_FILE": exit},
 			})
 			if err != nil {
@@ -213,6 +216,7 @@ func TestExecutorExitDoesNotWaitForAnEscapedOutputHolder(t *testing.T) {
 	}
 	ctx, client, _ := startCompanion(t, Config{Socket: socket, Binary: binary, Listen: "ws://127.0.0.1:4501"})
 	stream, err := client.Claim(ctx, &controlpb.ClaimRequest{
+		Limits:      limitstest.Execution(),
 		Environment: map[string]string{"PATH": "/usr/bin:/bin", "HOLDER_FILE": holder, "EXIT_FILE": exit},
 	})
 	if err != nil {
@@ -286,6 +290,7 @@ func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend
 	}
 
 	stream, err := client.Claim(ctx, &controlpb.ClaimRequest{
+		Limits:      limitstest.Execution(),
 		Environment: map[string]string{"PATH": "/usr/bin:/bin", "ARGS_FILE": args, "HELD_FILE": held, "READY_FILE": ready, "EXIT_FILE": exit},
 	})
 	if err != nil {
@@ -295,8 +300,8 @@ func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend
 		t.Fatalf("claim = %+v, %v", claim, err)
 	}
 	eventually.PathExists(t, ready, 10*time.Millisecond, 5*time.Second)
-	if got, err := os.ReadFile(args); err != nil || strings.TrimSpace(string(got)) != "serve --listen fd:3" {
-		t.Fatalf("backend arguments %q (%v), want serve --listen fd:3", got, err)
+	if got, err := os.ReadFile(args); err != nil || !strings.HasPrefix(string(got), "serve --listen fd:3 --limits-proto ") {
+		t.Fatalf("backend arguments %q (%v), want serve --listen fd:3 --limits-proto", got, err)
 	}
 	if _, err := os.Stat(held); err != nil {
 		t.Fatalf("backend did not inherit a socket as descriptor 3: %v", err)
@@ -309,10 +314,9 @@ func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend
 
 func TestCommandPassesClaimedShellAndLimits(t *testing.T) {
 	c := &companionControl{config: Config{Binary: "/bin/executor"}, executor: executorEndpoint{url: "ws://127.0.0.1:4501"}}
-	limits := &envconfig.ExecutionLimits{
-		Native: &envconfig.NativeExecutionLimits{ProcessRetention: durationpb.New(5 * time.Second)},
-		Codex:  &envconfig.CodexProtocolLimits{MaxConcurrentRequests: new(int32(7))},
-	}
+	limits := limitstest.Execution()
+	limits.Native.ProcessRetention = durationpb.New(5 * time.Second)
+	limits.Codex.MaxConcurrentRequests = new(int32(7))
 	command, files, err := c.command(&controlpb.ClaimRequest{
 		ShellName: "bash", ShellPath: "/test/bin/bash", Limits: limits,
 	})

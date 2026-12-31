@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
+
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 
 	"github.com/bazelbuild/rules_go/go/runfiles"
@@ -108,7 +110,7 @@ func TestCapabilityDiscoveryConfiguredLimits(t *testing.T) {
 	} {
 		writeDiscoveryFixture(t, filepath.Join(root, path), contents)
 	}
-	limits := new(envconfig.CodexProtocolLimits)
+	limits := limitstest.Codex()
 	limits.MaxDiscoveryRoots = new(int32(1))
 	limits.MaxDiscoveryDepth = new(int32(1))
 	limits.MaxDiscoveryDirectories = new(int32(2))
@@ -140,7 +142,7 @@ func TestCapabilityDiscoveryConfiguredLimits(t *testing.T) {
 		{name: "entries", depth: 6, directories: 10, entries: 1, want: []string{"large"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			limits := new(envconfig.CodexProtocolLimits)
+			limits := limitstest.Codex()
 			limits.MaxDiscoveryDepth = new(int32(test.depth))
 			limits.MaxDiscoveryDirectories = new(int32(test.directories))
 			limits.MaxDiscoveryEntries = new(int32(test.entries))

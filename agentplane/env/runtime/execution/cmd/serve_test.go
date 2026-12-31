@@ -6,17 +6,16 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func TestExecutionLimitsStartup(t *testing.T) {
-	configured := &envconfig.ExecutionLimits{
-		Native: &envconfig.NativeExecutionLimits{
-			MaxSessions:      new(int32(3)),
-			ProcessRetention: durationpb.New(5 * time.Second),
-		},
-		Codex: &envconfig.CodexProtocolLimits{MaxMessageBytes: new(int32(2 << 20))},
-	}
+	configured := limitstest.Execution()
+	configured.Native.MaxSessions = new(int32(3))
+	configured.Native.ProcessRetention = durationpb.New(5 * time.Second)
+	configured.Codex.MaxMessageBytes = new(int32(2 << 20))
 	parseCommand := func(limits *envconfig.ExecutionLimits) (*envconfig.ExecutionLimits, error) {
 		t.Helper()
 		command, err := backend.Command("/test/bin/executor", "ws://127.0.0.1:4501", limits, nil)
@@ -32,10 +31,16 @@ func TestExecutionLimitsStartup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	native, codex := received.GetNative(), received.GetCodex()
-	if native.GetMaxSessions() != 3 || native.GetProcessRetention().AsDuration() != 5*time.Second ||
-		native.GetMaxProcesses() != 1024 || codex.GetMaxMessageBytes() != 2<<20 || codex.GetMaxConcurrentRequests() != 64 {
-		t.Fatalf("startup limits = %v; did not preserve configured limits and omitted-field defaults", received)
+	if !proto.Equal(received, configured) {
+		t.Fatalf("startup limits = %v, want %v", received, configured)
+	}
+	if _, err := decodeLimits(""); err == nil {
+		t.Fatal("startup accepted omitted limits")
+	}
+	missing := proto.CloneOf(configured)
+	missing.Native.MaxSessions = nil
+	if _, err := parseCommand(missing); err == nil {
+		t.Fatal("startup accepted an omitted field")
 	}
 	configured.Codex.MaxMessageBytes = new(int32(0))
 	if _, err := parseCommand(configured); err == nil {

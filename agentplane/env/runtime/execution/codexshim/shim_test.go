@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
+
 	"github.com/coder/websocket"
 )
 
@@ -55,10 +57,10 @@ func TestUnknownResumeUsesNativeRejection(t *testing.T) {
 func TestFilesystemRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := (&url.URL{Scheme: "file", Path: filepath.Join(dir, "file")}).String()
-	if _, err := filesystem("fs/writeFile", params{Path: path, DataBase64: base64.StdEncoding.EncodeToString([]byte("hello"))}); err != nil {
+	if _, err := filesystem("fs/writeFile", params{limits: limitstest.Codex(), Path: path, DataBase64: base64.StdEncoding.EncodeToString([]byte("hello"))}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := filesystem("fs/readFile", params{Path: path})
+	got, err := filesystem("fs/readFile", params{limits: limitstest.Codex(), Path: path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,14 +68,14 @@ func TestFilesystemRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected read: %v", got)
 	}
 	no := false
-	if _, err := filesystem("fs/readFile", params{Path: path, FollowSymlinks: &no}); err != nil {
+	if _, err := filesystem("fs/readFile", params{limits: limitstest.Codex(), Path: path, FollowSymlinks: &no}); err != nil {
 		t.Fatal(err)
 	}
 	link := filepath.Join(dir, "link")
 	if err := os.Symlink(path, link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := filesystem("fs/readFile", params{Path: uri(link), FollowSymlinks: &no}); err == nil {
+	if _, err := filesystem("fs/readFile", params{limits: limitstest.Codex(), Path: uri(link), FollowSymlinks: &no}); err == nil {
 		t.Fatal("followed symlink despite no-follow")
 	}
 }
@@ -115,7 +117,7 @@ func TestDiscoveryAndCopy(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("instructions"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	var p params
+	p := params{limits: limitstest.Codex()}
 	p.Roots = append(p.Roots, struct {
 		ID      string          `json:"id"`
 		Path    string          `json:"path"`
@@ -131,14 +133,14 @@ func TestDiscoveryAndCopy(t *testing.T) {
 	}
 	destination := filepath.Join(t.TempDir(), "copy")
 	yes := true
-	if _, err := copyRequest(params{SourcePath: uri(root), DestinationPath: uri(destination), Recursive: &yes}); err != nil {
+	if _, err := copyRequest(params{limits: limitstest.Codex(), SourcePath: uri(root), DestinationPath: uri(destination), Recursive: &yes}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(destination, "skills", "sample", "SKILL.md"))
 	if err != nil || string(b) != "instructions" {
 		t.Fatalf("copy=%q error=%v", b, err)
 	}
-	if _, err := copyRequest(params{SourcePath: uri(root), DestinationPath: uri(filepath.Join(root, "child")), Recursive: &yes}); err == nil {
+	if _, err := copyRequest(params{limits: limitstest.Codex(), SourcePath: uri(root), DestinationPath: uri(filepath.Join(root, "child")), Recursive: &yes}); err == nil {
 		t.Fatal("allowed copying into source")
 	}
 }
@@ -188,7 +190,7 @@ func TestBufferedHTTPRequest(t *testing.T) {
 		_, _ = w.Write([]byte("reply"))
 	}))
 	defer server.Close()
-	result, err := httpRequest(context.Background(), params{HTTPMethod: "GET", HTTPURL: server.URL})
+	result, err := httpRequest(context.Background(), params{limits: limitstest.Codex(), HTTPMethod: "GET", HTTPURL: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +198,7 @@ func TestBufferedHTTPRequest(t *testing.T) {
 	if got["status"] != http.StatusCreated || string(got["bodyBase64"].([]byte)) != "reply" {
 		t.Fatalf("response: %v", got)
 	}
-	if _, err := httpRequest(context.Background(), params{HTTPMethod: "GET", HTTPURL: server.URL, StreamResponse: true}); err == nil {
+	if _, err := httpRequest(context.Background(), params{limits: limitstest.Codex(), HTTPMethod: "GET", HTTPURL: server.URL, StreamResponse: true}); err == nil {
 		t.Fatal("accepted unsupported streaming")
 	}
 }
@@ -210,7 +212,7 @@ func TestWalkFollowsDirectorySymlinks(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(root, "link")); err != nil {
 		t.Fatal(err)
 	}
-	var p params
+	p := params{limits: limitstest.Codex()}
 	p.Path = uri(root)
 	p.Options.MaxDepth = 3
 	p.Options.MaxDirectories = 20
@@ -298,21 +300,21 @@ func TestNoFollowDirectoryAndRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	no, yes := false, true
-	if _, err := filesystem("fs/createDirectory", params{Path: uri(filepath.Join(root, "link", "child")), FollowSymlinks: &no, Recursive: &yes}); err == nil {
+	if _, err := filesystem("fs/createDirectory", params{limits: limitstest.Codex(), Path: uri(filepath.Join(root, "link", "child")), FollowSymlinks: &no, Recursive: &yes}); err == nil {
 		t.Fatal("followed symlink creating directory")
 	}
 	if _, err := os.Stat(filepath.Join(elsewhere, "child")); !os.IsNotExist(err) {
 		t.Fatalf("unexpected creation: %v", err)
 	}
 	path := filepath.Join(root, "a", "b")
-	if _, err := filesystem("fs/createDirectory", params{Path: uri(path), FollowSymlinks: &no, Recursive: &yes}); err != nil {
+	if _, err := filesystem("fs/createDirectory", params{limits: limitstest.Codex(), Path: uri(path), FollowSymlinks: &no, Recursive: &yes}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(path, "f"), []byte("x"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{filepath.Join(path, "f"), path, filepath.Join(root, "a")} {
-		if _, err := filesystem("fs/remove", params{Path: uri(path), FollowSymlinks: &no, Recursive: &no}); err != nil {
+		if _, err := filesystem("fs/remove", params{limits: limitstest.Codex(), Path: uri(path), FollowSymlinks: &no, Recursive: &no}); err != nil {
 			t.Fatal(err)
 		}
 	}

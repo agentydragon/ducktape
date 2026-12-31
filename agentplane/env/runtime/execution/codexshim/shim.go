@@ -107,7 +107,7 @@ type params struct {
 func nonnull(v json.RawMessage) bool { return len(v) > 0 && string(v) != "null" }
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	limits := h.Limits
-	if protosettings.Validate(limits) != nil {
+	if limits == nil || protosettings.Validate(limits) != nil {
 		http.Error(w, "invalid executor limits", http.StatusInternalServerError)
 		return
 	}

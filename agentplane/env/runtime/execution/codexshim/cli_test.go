@@ -18,16 +18,20 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 )
 
 var codexRlocation string
 
 func TestPinnedCodexHarness(t *testing.T) {
-	core := native.New()
+	core, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer core.Close()
 	var starts atomic.Int32
-	server := httptest.NewServer(Handler{Server: core, observe: func(method string) {
+	server := httptest.NewServer(Handler{Server: core, Limits: limitstest.Codex(), observe: func(method string) {
 		if method == "process/start" {
 			starts.Add(1)
 		}

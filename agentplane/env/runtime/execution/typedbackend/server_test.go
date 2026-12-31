@@ -10,10 +10,14 @@ import (
 
 	pb "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 )
 
 func TestCloseFileMarksUnknownHandle(t *testing.T) {
-	core := native.New()
+	core, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = core.Close() })
 	session, err := core.OpenSession("")
 	if err != nil {
@@ -46,7 +50,10 @@ func TestCloseFileMarksUnknownHandle(t *testing.T) {
 }
 
 func TestStartRejectsDefaultExcludes(t *testing.T) {
-	core := native.New()
+	core, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = core.Close() })
 	session, err := core.OpenSession("")
 	if err != nil {
