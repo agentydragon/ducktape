@@ -905,6 +905,8 @@ flowchart LR
     AGENT_AUTHORED_CONVERSATIONS_DESIGN[Decision, unscheduled: conversations agents act on through tools]
     AUTHORED_THREAD_SEARCH[Low priority: search all accessible Threads]
     AUTHORED_THREAD_WINDOWED_STREAM[Unscheduled: stream an authored Thread's window like History]
+    WORKER_TO_WORKER_THREADS[Unscheduled: consider Threads for worker-to-worker messages]
+    WORKER_TO_WORKER_THREADS -. related .-> AGENT_AUTHORED_CONVERSATIONS_DESIGN
     STRUCTURED_TOOL_OUTPUT[Unscheduled: tool results as ordered text and image parts]
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
     SAMPLER_READ_LOCKS[Conditional: shorten transcript loads under lock]
@@ -1044,15 +1046,11 @@ both tool hosts' peers, the receivers' `tool_hosts` flags and the CLI's service 
 
 Left:
 
-1. **Drop the `action_group` service option.** In flight, reported by the exposure review 2026-12-31 07:00 UTC:
-   [#29536](https://github.com/agentydragon/ducktape/pull/29536) stops the tool hosts checking it;
-   [#29537](https://github.com/agentydragon/ducktape/pull/29537) deletes it once the mcp-edge and central-sampler
-   images carrying #29536 are pinned.
-2. **Per-RPC code in a host.** MCP Edge rewrites CreateSession's schema to advertise UID-only references
+1. **Per-RPC code in a host.** MCP Edge rewrites CreateSession's schema to advertise UID-only references
    ([`toolInputSchema`](../mcp_edge/internal/mcpserver/tools.go)).
-3. **Discovery cost.** Check the tool count agents see through the MCP edge and the
+2. **Discovery cost.** Check the tool count agents see through the MCP edge and the
    [sampler catalog](../sampler/SPEC.md#action-tools) as more RPCs are annotated.
-4. **Routes the receiver refuses.** The five `threads` Actions and `egress_rules/GetRules` fail under the Action
+3. **Routes the receiver refuses.** The five `threads` Actions and `egress_rules/GetRules` fail under the Action
    Service profile: [`OPERATOR_AUTHORITY_ACTIONS_DESIGN`](#operator_authority_actions_design--actions-under-the-operators-authority).
    Receivers refuse some writes for a delegated Identity: PolicyService writes, Environment create and delete, Volume
    and storage pool writes, `SetEnvironmentIdentity`. Operator, 2026-12-31: "For now hold off on adding the grants
@@ -1209,6 +1207,15 @@ respect Thread access, revocation and operator-private titles.
 with one stream for the requested window and its changes. Follow the [stream conventions](../docs/grpc_services.md#watch-and-follow-rpcs)
 and compare [History sync](../docs/session_view_sync.md). Verify opening a large Thread reads only
 that window, out-of-window edits stay off the stream and reconnect resumes without rereading it.
+
+### `WORKER_TO_WORKER_THREADS` — consider Threads for worker-to-worker messages
+
+**Unscheduled; operator, 2026-12-31 11:18 UTC:** "consider maybe having worker-to-worker
+communication be Threads". Today one Session messages another through the recipient's
+[Dispatcher mailbox](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes),
+and nothing of it is a [Thread](../thread_service/README.md). Compare posting to a Thread the
+workers subscribe to, with delivery per `THREAD_DIRECT_INBOX_DELIVERY`. Review alongside
+`AGENT_AUTHORED_CONVERSATIONS_DESIGN`.
 
 ### `AGENT_AUTHORED_CONVERSATIONS_DESIGN` — conversations agents act on through tools
 
@@ -2487,7 +2494,7 @@ flowchart LR
     RUNTIME_INCARNATION_FENCE_DESIGN[Decision, unscheduled: keep the Runtime incarnation fence at all]
     AGENT_EXECUTOR_GRPC[Next: agents call their Environment's Executor over gRPC]
     UNARY_EXECUTOR_API_DESIGN[Decision: unary forms of the streaming Executor RPCs]
-    AGENT_EXECUTOR_GRPC -. central Sessions could drop attachments .-> SESSION_ATTACHMENT_CONTRACT
+    AGENT_EXECUTOR_GRPC -. central Sampler then drops attachments .-> SESSION_ATTACHMENT_CONTRACT
 ```
 
 ### `DISPATCHER_PERSISTENCE_MODEL_DESIGN` — decide on an immediate-or-fail send
@@ -2634,7 +2641,11 @@ on operator hold. Same-principal work can proceed.
 `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` and `SESSION_ENV_ATTACHMENTS`. Compare
 Session or attachment setup, [workspace setup or instructions alone](session_environment_model.md#owner-unavailability).
 Include removing initialization scripts. Preserve authorized delegation
-when a caller cannot execute the child's clone directly.
+when a caller cannot execute the child's clone directly. Central Sampler
+Sessions lose their setup scripts when their attachment goes (operator,
+2026-12-31 11:06 UTC; `SESSION_ATTACHMENT_CONTRACT`). Option under
+consideration (11:18 UTC): keep setup scripts only for Sessions whose
+harness runs in an Environment.
 
 Review owner, API, caller, cwd, frequency and visible readiness/failure
 for zero, later, multiple and shared targets. Never pick an implicit target,
@@ -2663,16 +2674,26 @@ Adopt [Dispatcher-owned desired attachments](https://github.com/agentydragon/duc
 [targets and defaults](session_environment_model.md#explicit-optional-attachments).
 Define inspect, execute and wake permissions separately. Require independent grants for attached targets and subscribed sources. Keep native placement distinct.
 
-**Operator direction, 2026-12-31, not decided:** "this will I expect eventually become the way
-central sampler sessions will talk to environments, and we might be able to just delete their
-concept if session-env attachment for central sessions, just let them exec whatever wherever the env
-is bound to their identity". Then a central Session's Identity would grant execution in every
-Environment bound to it, and each call would name its Environment
+**Planned for central Sampler placement (operator, 2026-12-31 11:07 UTC):** "note the plans for
+attachment removal from sampler placement once we have executor reachable for sessions via grpc /
+actions working", that is after `AGENT_EXECUTOR_GRPC` or `MCP_PROCESS_ACTIONS`
+([plan](executor_by_environment.md), step 5). A central Session's Identity
+then grants execution in every Environment bound to it, and each call names its Environment
 ([process Actions](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)).
 Today `central_sampler_v1` fixes one `executor_environment_uid` per Session
-([Sampler SPEC](../sampler/SPEC.md)). Without it, something else must supply four things: a default
-target when the Identity has several Environments, the Session's setup script, waking the
-Environment at creation, and the Session's Environment in the App and History.
+([Sampler SPEC](../sampler/SPEC.md)). Without it, something else must supply a default target
+when the Identity has several Environments, waking the Environment at creation, and the Session's
+Environment in the App and History. Session setup scripts go rather than move (operator, 11:06 UTC:
+"we would also need to get rid of session setup scripts"; `SESSION_ENVIRONMENT_SETUP_DESIGN`).
+An option the operator is considering instead (11:18 UTC): "move session init scripts to be an option
+only for sessions attached to an environment-ran harness". Either way, central Sampler Sessions that
+need a checkout need another way to get one: the ducktape presets' setup script
+([`ducktape_session_setup.sh`](../../cluster/cdk8s/agentplane/ducktape_session_setup.sh)) clones the
+repository and sets the fork remote.
+
+Open until then (operator, 11:06 UTC: "Tbd"): a central Session created before its Environment is
+Ready fails setup, which blocks the Session and is never retried. The operator leans towards not
+admitting that placement rather than retrying setup.
 
 Draft alongside `SESSION_IDENTITY_CONTRACT`. Require agreement before
 implementation. Review zero, one and several targets, setup, desired versus
