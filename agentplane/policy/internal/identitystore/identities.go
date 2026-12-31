@@ -40,8 +40,8 @@ type Record struct {
 	// Revision is the record-set revision of this record's last change.
 	Revision int64
 	// Both login columns are set for an operator Identity, both nil otherwise.
-	OperatorIssuer  *string
-	OperatorSubject *string
+	OidcIssuer  *string
+	OidcSubject *string
 }
 
 // Keyed is an idempotent request: its key and the digest of the rest of the request.
@@ -69,7 +69,7 @@ func (s *Store) change(ctx context.Context, f func(tx *sql.Tx, revision int64) e
 
 // Create inserts a live Identity named name. With keyed set, a retry of the same request returns the Identity the
 // first call created.
-func (s *Store) Create(ctx context.Context, name, description string, login *resourcev1.OperatorLogin, keyed *Keyed) (Record, error) {
+func (s *Store) Create(ctx context.Context, name, description string, login *resourcev1.OidcLogin, keyed *Keyed) (Record, error) {
 	var created Record
 	err := s.change(ctx, func(tx *sql.Tx, revision int64) error {
 		if keyed != nil {
@@ -82,7 +82,7 @@ func (s *Store) Create(ctx context.Context, name, description string, login *res
 			case err == nil:
 				created = Record{
 					UID: row.UID, Name: row.Name, Description: row.Description, Revision: row.Revision,
-					OperatorIssuer: row.OperatorIssuer, OperatorSubject: row.OperatorSubject,
+					OidcIssuer: row.OidcIssuer, OidcSubject: row.OidcSubject,
 				}
 				return errUnchanged
 			case !errors.Is(err, sql.ErrNoRows):
@@ -102,18 +102,18 @@ func (s *Store) Create(ctx context.Context, name, description string, login *res
 		}
 		created = Record{UID: uuid.New(), Name: name, Description: description, Revision: revision}
 		if login != nil {
-			created.OperatorIssuer = new(login.GetIssuer())
-			created.OperatorSubject = new(login.GetSubject())
+			created.OidcIssuer = new(login.GetIssuer())
+			created.OidcSubject = new(login.GetSubject())
 		}
 		inserted, err := sqlcdb.New(tx).InsertIdentity(ctx, sqlcdb.InsertIdentityParams{
-			UID:             created.UID,
-			Name:            name,
-			Description:     description,
-			IdempotencyKey:  key,
-			RequestDigest:   digest,
-			Revision:        revision,
-			OperatorIssuer:  created.OperatorIssuer,
-			OperatorSubject: created.OperatorSubject,
+			UID:            created.UID,
+			Name:           name,
+			Description:    description,
+			IdempotencyKey: key,
+			RequestDigest:  digest,
+			Revision:       revision,
+			OidcIssuer:     created.OidcIssuer,
+			OidcSubject:    created.OidcSubject,
 		})
 		if err != nil {
 			return fmt.Errorf("insert Identity: %w", err)

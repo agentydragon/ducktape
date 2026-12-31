@@ -24,8 +24,8 @@ import (
 
 func identityMessage(record identitystore.Record, namespace string) *policypb.Identity {
 	spec := &resourcepb.IdentitySpec{Description: record.Description}
-	if record.OperatorIssuer != nil {
-		spec.OperatorLogin = &resourcepb.OperatorLogin{Issuer: *record.OperatorIssuer, Subject: *record.OperatorSubject}
+	if record.OidcIssuer != nil {
+		spec.OidcLogin = &resourcepb.OidcLogin{Issuer: *record.OidcIssuer, Subject: *record.OidcSubject}
 	}
 	return &policypb.Identity{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: namespace, Name: record.Name, Uid: record.UID.String()},
@@ -174,7 +174,7 @@ func (s *Service) CreateIdentity(ctx context.Context, request *policypb.CreateId
 	if err != nil {
 		return nil, err
 	}
-	identity, err := s.policies.Create(ctx, request.GetName(), request.GetDescription(), request.GetOperatorLogin(), keyed)
+	identity, err := s.policies.Create(ctx, request.GetName(), request.GetDescription(), request.GetOidcLogin(), keyed)
 	switch {
 	case errors.Is(err, identitystore.ErrNameTaken):
 		return nil, status.Error(codes.AlreadyExists, "an Identity of that name exists")

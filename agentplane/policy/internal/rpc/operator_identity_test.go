@@ -15,7 +15,7 @@ import (
 func testOperatorIdentityRequest() *policypb.CreateIdentityRequest {
 	return &policypb.CreateIdentityRequest{
 		Name: "test-operator", Description: "test operator",
-		OperatorLogin: &resourcepb.OperatorLogin{Issuer: "https://test-issuer.example", Subject: "test-subject"},
+		OidcLogin: &resourcepb.OidcLogin{Issuer: "https://test-issuer.example", Subject: "test-subject"},
 	}
 }
 
@@ -30,15 +30,15 @@ func TestOperatorIdentityLoginLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	identity := first.GetIdentity()
-	if !proto.Equal(identity.GetSpec().GetOperatorLogin(), request.OperatorLogin) {
-		t.Fatalf("created Identity = %v, want login %v", identity, request.OperatorLogin)
+	if !proto.Equal(identity.GetSpec().GetOidcLogin(), request.OidcLogin) {
+		t.Fatalf("created Identity = %v, want login %v", identity, request.OidcLogin)
 	}
 	retry, err := f.provider.CreateIdentity(ctx, request)
 	if err != nil || !proto.Equal(retry, first) {
 		t.Fatalf("retried create = %v, %v; want %v", retry, err, first)
 	}
 	changed := proto.CloneOf(request)
-	changed.OperatorLogin.Subject = "test-other-subject"
+	changed.OidcLogin.Subject = "test-other-subject"
 	_, err = f.provider.CreateIdentity(ctx, changed)
 	wantCode(t, "changed login with same key", err, codes.AlreadyExists)
 
@@ -105,7 +105,7 @@ func TestOperatorIdentityCannotBeClaimed(t *testing.T) {
 	wantCode(t, "plain Identity claims still block deletion", f.tryDelete(t, plain, true), codes.FailedPrecondition)
 }
 
-func TestCreateIdentityActionOmitsOperatorLogin(t *testing.T) {
+func TestCreateIdentityActionOmitsOidcLogin(t *testing.T) {
 	service := policypb.File_agentplane_policy_api_policy_service_proto.Services().ByName("PolicyService")
 	methods, err := rpctool.Methods(service)
 	if err != nil {
@@ -123,8 +123,8 @@ func TestCreateIdentityActionOmitsOperatorLogin(t *testing.T) {
 			t.Fatal(err)
 		}
 		if schema.Properties["name"] == nil || schema.Properties["description"] == nil ||
-			schema.Properties["operator_login"] != nil || schema.AdditionalProperties == nil || *schema.AdditionalProperties {
-			t.Fatalf("CreateIdentity Action schema must reject operator_login: %s", method.Schema)
+			schema.Properties["oidc_login"] != nil || schema.AdditionalProperties == nil || *schema.AdditionalProperties {
+			t.Fatalf("CreateIdentity Action schema must reject oidc_login: %s", method.Schema)
 		}
 		return
 	}

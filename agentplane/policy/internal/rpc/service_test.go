@@ -1120,7 +1120,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
 	wantCode(t, "mismatched standing Identity name", err, codes.FailedPrecondition)
 	operatorRequest := testOperatorIdentityRequest()
-	operator, err := state.policies.Create(ctx, operatorRequest.GetName(), operatorRequest.GetDescription(), operatorRequest.GetOperatorLogin(), nil)
+	operator, err := state.policies.Create(ctx, operatorRequest.GetName(), operatorRequest.GetDescription(), operatorRequest.GetOidcLogin(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,11 +19,11 @@ message Condition {
 // IdentitySpec remains a PolicyService resource payload, not a Kubernetes API type.
 message IdentitySpec {
   string description = 1;
-  OperatorLogin operator_login = 2;
+  OidcLogin oidc_login = 2;
 }
 
 // The exact OIDC issuer and subject of an operator. Set only at Identity creation.
-message OperatorLogin {
+message OidcLogin {
   string issuer = 1 [(buf.validate.field).string.min_len = 1];
   string subject = 2 [(buf.validate.field).string.min_len = 1];
 }

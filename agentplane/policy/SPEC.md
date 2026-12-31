@@ -150,7 +150,7 @@ The [Identity store](internal/identitystore/identities.go) assigns each Identity
 leaves a tombstone. Reusing the name creates a new incarnation. The settings parser logs and
 ignores the retired `identity_store` key.
 
-An operator Identity carries an `operator_login`: the exact issuer and subject from its OIDC login.
+An operator Identity carries an `oidc_login`: the exact issuer and subject from its OIDC login.
 The pair is unique among live Identities. Like the description, it is immutable and is part of the
 create idempotency digest. Get and Watch return the login. The CreateIdentity Action does not
 accept it; a direct PolicyService writer must declare it. Operator Identities do not back

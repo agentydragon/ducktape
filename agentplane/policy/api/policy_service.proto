@@ -244,7 +244,7 @@ message CreateIdentityRequest {
     (buf.validate.field).string.max_len = 200,
     (agentplane.proto.agent_field_description) = "An identical retry returns the Identity the first call created. A changed request, or a retry after that Identity was deleted, fails ALREADY_EXISTS."
   ];
-  agentplane.policy.resource.v1.OperatorLogin operator_login = 4 [(agentplane.proto.action_omit) = true];
+  agentplane.policy.resource.v1.OidcLogin oidc_login = 4 [(agentplane.proto.action_omit) = true];
 }
 message CreateIdentityResponse { Identity identity = 1; }
 message GrantIdentityPolicyBindingRequest {
