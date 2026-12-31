@@ -32,8 +32,6 @@ Created `BackendTLSPolicy` resource referencing `kube-root-ca.crt` ConfigMap
 for upstream CA validation. Resource was accepted (valid CRD) but had no
 `.status` — Cilium never processed it. The apiserver received plain HTTP.
 
-See <../../generated/kube-api-proxy/> for the original design in the previous commit.
-
 ### 2. `appProtocol: https` via GEP-1911
 
 Created a wrapper Service (`kubeapi-https`) with `appProtocol: https` on the

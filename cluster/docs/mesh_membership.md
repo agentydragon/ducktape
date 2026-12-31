@@ -18,8 +18,8 @@ The mesh host roster is a single JSON file at the repo root,
 - `cluster/cdk8s/generate_manifests.py` — renders the etcd metrics scrape
   targets (`cluster/generated/platform-monitoring/platform-monitoring.k8s.yaml`, every
   control plane's Nebula IP), the Gateway's ExternalDNS target annotation, and
-  the static `DNSEndpoint` public and API IPs; regenerate after any roster edit,
-  CI fails on drift
+  the static `DNSEndpoint` public and API IPs; none of it is committed, and CI
+  renders it on merge
 - `ansible/roles/nebula` — renders Atlas's config and peer MTU routes
 - `cluster/scripts/render_mobile_nebula_config.py` — mobile client config
 
@@ -171,8 +171,8 @@ and `cert_groups` alone). The Talos machine type in `ovh-nodes.tf`, the
 etcd metrics scrape EndpointSlice in
 `cluster/generated/platform-monitoring/platform-monitoring.k8s.yaml` (without it
 `ControlPlaneLeasePutLatency` alerts point nowhere) and the `api.allegedly.works`
-A records in `cluster/generated/external-dns-records/` derive from it; run
-`bb run //cluster/cdk8s:generate_manifests` after the edit. If the anchor node
+A records in `cluster/generated/external-dns-records/` derive from it when
+CI renders the manifests. If the anchor node
 moves, update `primary_controlplane_ip` in `cluster/terraform/main/infrastructure.tf`
 in the same change; the `talos_machine_bootstrap` and `talos_cluster_kubeconfig`
 resources ignore changes to it.

@@ -29,7 +29,7 @@ when rotation is needed. Keep each key's referenced client and metadata Secrets 
 Crossplane has finished deleting that Key: the provider reads Secret references during
 reconciliation, including deletion. The current generator creates each metadata Secret
 alongside its Key, so retain it explicitly when removing the Key from the generator.
-Regenerate the committed manifests and adjust any key-specific tests in each stage.
+Adjust any key-specific tests in each stage.
 
 **Delete and recreate, with an outage:**
 

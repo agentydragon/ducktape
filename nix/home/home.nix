@@ -135,7 +135,7 @@ in
     };
     # The same ciphertext the agent egress proxies consume in-cluster, read
     # here directly rather than copied: see .sops.yaml for why this one
-    # cluster/k8s file is also encrypted to the workstation keys.
+    # cluster/cdk8s file is also encrypted to the workstation keys.
     BRAVE_API_KEY = {
       sopsFile = ../../cluster/cdk8s/external_creds/brave-search-api-key.sops.yaml;
       key = "stringData/api-key";
