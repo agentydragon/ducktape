@@ -15,6 +15,7 @@ go_library(
         "//agentplane/action_service/api:operator_action_service_go_proto",
         "//agentplane/action_service/api:web_push_service_go_proto",
         "//agentplane/action_service/internal/store",
+        "//agentplane/grpc/actionstatus",
         "//agentplane/grpc/discovery",
         "//agentplane/identity/auth",
         "//agentplane/identity/operator",

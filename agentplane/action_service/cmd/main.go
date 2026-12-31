@@ -511,7 +511,7 @@ func actionConnectionDelegation(
 }
 
 // actionSessionDelegation grants the Central Sampler only the Action calls it needs to submit a
-// Session-attributed request and recover its receipt. Its service certificate, not a bearer,
+// Session-attributed request, recover its receipt and withdraw it. Its service certificate, not a bearer,
 // authenticates the actor; the delegated Identity remains subject to the caller's PolicyBindings.
 func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, error) {
 	methods := []string{
@@ -524,6 +524,7 @@ func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, e
 		action_servicepb.ActionService_QueryActionRequests_FullMethodName,
 		action_servicepb.ActionService_GetActionRequest_FullMethodName,
 		action_servicepb.ActionService_WatchActionRequest_FullMethodName,
+		action_servicepb.ActionService_CancelActionRequest_FullMethodName,
 	}
 	rules := make(auth.Methods, len(methods))
 	for _, method := range methods {

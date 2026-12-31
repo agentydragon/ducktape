@@ -191,7 +191,8 @@ writes by older replicas during a roll. The service never looks up a same-name l
 it in, and a caller-delegating executor must refuse requests whose required caller proof is absent.
 
 The optional `session_delegation_service` setting admits only the Central Sampler's exact service
-SVID, `spiffe://agentplane/central-sampler`, on `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`, `SubmitActionRequest`,
+SVID, `spiffe://agentplane/central-sampler`, on `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`,
+`SubmitActionRequest`, `CancelActionRequest`,
 `QueryActionRequests`, `GetActionRequest`, `WatchActionRequest`, `GetActionPolicy` and
 `ListActionRequestEvents`. These calls require typed Session
 provenance and a live effective Identity; the sampler gains no direct read, caller, or operator role.
@@ -319,7 +320,10 @@ cannot acquire replacement consent by reusing its client, redirect and PKCE tupl
 
 ## Cancellation
 
-Only the authenticated owning caller can cancel a request. Cancellation takes no expected version;
+Only the authenticated owning caller can cancel a request. Session and Connection tools call as
+the delegated Identity. The Action Service profile calls as the service itself, which owns no
+requests. A missing or non-owned request returns a confirmed `NOT_FOUND` RPC error.
+Cancellation takes no expected version;
 operator-all review authority does not grant a cancellation override. Pending Decisions and approved
 but unclaimed Executions can be cancelled atomically against approval and dispatch. Success guarantees
 the request cannot subsequently execute, including after restart or late approval. The dispatch

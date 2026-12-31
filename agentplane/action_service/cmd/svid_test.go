@@ -375,8 +375,8 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 		t.Fatalf("Central Sampler acquired direct service-reader access: %v", err)
 	}
 	for name, call := range map[string]func() error{
-		"cancel": func() error {
-			_, err := sampler.CancelActionRequest(sessionCtx, &action_servicepb.CancelActionRequestRequest{RequestId: sessionReceipt.GetId()})
+		"cancel without a delegated Identity": func() error {
+			_, err := sampler.CancelActionRequest(ctx, &action_servicepb.CancelActionRequestRequest{RequestId: sessionReceipt.GetId()})
 			return err
 		},
 		"policy watch": func() error {
@@ -480,7 +480,8 @@ func (r running) connectAs(t *testing.T, workload workloadauthtesting.Workload) 
 	return action_servicepb.NewActionServiceClient(dialServiceAs(t, r.address, r.ca, workload.URI))
 }
 
-func TestReflectedActionReads(t *testing.T) {
+func pendingActionForTools(t *testing.T) (running, workloadauthtesting.Workload, workloadauthtesting.Workload, uuid.UUID) {
+	t.Helper()
 	owner, other := newWorkloadCaller(t), newWorkloadCaller(t)
 	service := startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
 		c.settings.ConnectionDelegationService = new(peertls.MCPEdgeURI)
@@ -501,22 +502,33 @@ func TestReflectedActionReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return service, owner, other, id
+}
+
+func (service running) reflectedTools(t *testing.T, actor string) []*rpctool.Tool {
+	t.Helper()
+	conn := dialServiceAs(t, service.address, service.ca, actor)
+	tools, err := rpctool.NewCatalog([]rpctool.Peer{{
+		Group: "test-actions", Service: "agentplane.action_service.ActionService", Conn: conn,
+		RefreshInterval: time.Minute, RefreshTimeout: callDeadline, RequestTimeout: callDeadline,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tools.Refresh(t.Context(), "test-actions"); err != nil {
+		t.Fatal(err)
+	}
+	return tools.Tools()
+}
+
+func TestReflectedActionReads(t *testing.T) {
+	service, owner, other, id := pendingActionForTools(t)
 	for _, actor := range []string{peertls.CentralSamplerURI, peertls.MCPEdgeURI, peertls.ActionsURI} {
 		t.Run(actor, func(t *testing.T) {
-			conn := dialServiceAs(t, service.address, service.ca, actor)
-			tools, err := rpctool.NewCatalog([]rpctool.Peer{{
-				Group: "test-actions", Service: "agentplane.action_service.ActionService", Conn: conn,
-				RefreshInterval: time.Minute, RefreshTimeout: callDeadline, RequestTimeout: callDeadline,
-			}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := tools.Refresh(t.Context(), "test-actions"); err != nil {
-				t.Fatal(err)
-			}
+			tools := service.reflectedTools(t, actor)
 			call := func(ctx context.Context, name, args string, out proto.Message) error {
 				t.Helper()
-				for _, tool := range tools.Tools() {
+				for _, tool := range tools {
 					if tool.Name == name && tool.Read {
 						value, err := tool.Call(ctx, json.RawMessage(args))
 						if err != nil {
