@@ -93,11 +93,7 @@ func Intents(t *testing.T, store *sessionstore.Store, conversationID string) []I
 // LiveCell reports whether a conversation has a live JavaScript cell.
 func LiveCell(t *testing.T, store *sessionstore.Store, conversationID string) bool {
 	t.Helper()
-	var live bool
-	if err := store.DB().QueryRowContext(t.Context(), "SELECT EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live')", conversationID).Scan(&live); err != nil {
-		t.Fatal(err)
-	}
-	return live
+	return postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_cell WHERE conversation_id=$1 AND status='live'", conversationID) > 0
 }
 
 // CellToolExecutionKinds returns the effect kinds that ran inside cells for the model's tool call callID.
