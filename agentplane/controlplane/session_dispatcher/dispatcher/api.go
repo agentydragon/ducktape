@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/routeaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
@@ -570,19 +571,10 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	if err := canonicalSessionID(request.GetSessionId()); err != nil {
 		return nil, err
 	}
-	if request.IdentityUid != nil && request.GetIdentity() != nil {
-		return nil, status.Error(codes.InvalidArgument, "supply only one of identity_uid and identity")
+	if err := requestvalidation.Validate(request); err != nil {
+		return nil, err
 	}
-	identityUID := request.GetIdentity().GetUid()
-	if request.IdentityUid != nil {
-		identityUID = request.GetIdentityUid()
-		if !canonicaluuid.Valid(identityUID) {
-			return nil, status.Error(codes.InvalidArgument, "identity_uid must be a canonical UUID")
-		}
-	}
-	if identityUID == "" {
-		return nil, status.Error(codes.InvalidArgument, "identity UID is required")
-	}
+	identityUID := request.GetIdentityUid()
 	caller, err := s.caller(ctx)
 	if err != nil {
 		return nil, err
