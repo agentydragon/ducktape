@@ -5,11 +5,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protowire"
 )
@@ -45,6 +47,19 @@ func TestAMethodNoRuleListsIsRefusedBeforeResolvingItsSubject(t *testing.T) {
 	}
 	if calls := resolver.calls.Load(); calls != 0 {
 		t.Fatalf("%d subject lookups for methods no Rule admits to", calls)
+	}
+}
+
+// An Action reads a marked error as the receiver's reply; an unmarked one may be a lost write.
+func TestAdmissionRefusalIsAMarkedReply(t *testing.T) {
+	server := grpc.NewServer(auth.Methods{}.ServerOptions(0)...)
+	grpcserver.RegisterHealthProbe(server, func(context.Context) error { return nil })
+	client := healthpb.NewHealthClient(grpcserver.ConnectInMemory(t, server))
+	var trailers metadata.MD
+	_, err := client.Check(t.Context(), &healthpb.HealthCheckRequest{}, grpc.Trailer(&trailers))
+	reply, marked := actionstatus.Reply(trailers, err)
+	if status.Code(err) != codes.PermissionDenied || !marked || reply.RPCError.Code != "PERMISSION_DENIED" {
+		t.Fatalf("refused Check = %v, trailers %v; want a marked PERMISSION_DENIED reply", err, trailers)
 	}
 }
 

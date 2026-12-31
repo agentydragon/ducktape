@@ -443,7 +443,8 @@ A `grpc` group publishes a service's annotated gRPC methods. Set
 description. [`serviceexec`](internal/serviceexec/binding.go) derives the input schema from the request
 message and its protovalidate rules, using the endpoint's reflected descriptor. Use `agent_field_description` for guidance the type and rules
 do not convey and `action_omit` for fields that have no meaning in the Action. A write that fails
-without a definite backend refusal ends with an unknown outcome.
+without a definite backend refusal ends with an unknown outcome. A refusal from the backend's
+admission, or an error its handler returned, is definite.
 
 An `EXECUTOR_KIND_GRPC` group names a `grpc_endpoints` key and a service's full name; its key, title
 and description are the group's own, so one service can be mounted as several groups, on one endpoint
