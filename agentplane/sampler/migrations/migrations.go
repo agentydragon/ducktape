@@ -11,7 +11,14 @@ import (
 )
 
 // Background tracks resumable migrations for this database.
-var Background = background.Set{Table: "central_sampler_background_migration"}
+var Background = background.Set{
+	Table: "central_sampler_background_migration",
+	Migrations: []background.Migration{
+		background.New("recipe_protos", recipeProtos(1000)),
+		background.New("intent_protos", intentProtos(1000, 4<<20)),
+		background.New("interrupt_protos", interruptProtos(1000, 4<<20)),
+	},
+}
 
 //go:embed *.sql
 var migrationFiles embed.FS
@@ -24,6 +31,9 @@ var schema = migrate.Schema{
 			"session_executor_uids", "session_executor_uids_historical",
 		)}, nil),
 		goose.NewGoMigration(90, &goose.GoFunc{RunTx: convertConversationState}, nil),
+		goose.NewGoMigration(95, &goose.GoFunc{RunTx: Background.Enqueue("recipe_protos")}, nil),
+		goose.NewGoMigration(96, &goose.GoFunc{RunTx: Background.Enqueue("intent_protos")}, nil),
+		goose.NewGoMigration(97, &goose.GoFunc{RunTx: Background.Enqueue("interrupt_protos")}, nil),
 	},
 	Files: migrationFiles, Table: "central_sampler_goose_version", LockID: 7241821,
 }
