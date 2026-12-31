@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { Code, Text } from "@mantine/core";
 import type * as z from "zod";
 
-import type { ActionPresentation } from "../presentation";
+import { type ActionPresentation, expandsForRejectedArguments } from "../presentation";
 import { definePreview, type ArgumentsPreview } from "../entry";
 
 import { resourcesGetArguments } from "../../schemas/kubernetes_admin/arguments";
@@ -34,7 +34,8 @@ export const resourcesGetSummary: ArgumentsPreview = definePreview(resourcesGetA
 export const resourcesGetPresentation: ActionPresentation = {
   fallbackLabel: "Get Kubernetes resource",
   label: resourcesGetLabel,
-  pane: { opened: resourcesGetSummary },
+  pane: { collapsed: resourcesGetSummary },
   details: { arguments: resourcesGetSummary, result: kubernetesResourcesResult },
   offersCardDecisionButtons: offersCardDecisionButtonsResourcesGet,
+  compactCardExpands: expandsForRejectedArguments(resourcesGetArguments),
 };

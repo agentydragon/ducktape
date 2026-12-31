@@ -57,6 +57,10 @@ presentations("kubernetes_admin", [
   {
     name: "resources_get",
     arguments: { apiVersion: "v1", kind: "ConfigMap", name: "settings", namespace: "apps" },
+    approval: "compact",
+    compactCardExpands: false,
+    compact: ["ConfigMap apps/settings", "API version v1"],
+    pendingText: ["ConfigMap apps/settings", "API version v1"],
     result: {
       apiVersion: "v1",
       kind: "ConfigMap",
@@ -92,6 +96,10 @@ presentations("kubernetes_admin", [
   {
     name: "pods_log",
     arguments: { name: "web-0", namespace: "apps", container: "main", previous: true, tail: 100 },
+    approval: "compact",
+    compactCardExpands: false,
+    compact: ["Pod apps/web-0", "container main", "previous run", "last 100 lines"],
+    pendingText: ["Pod apps/web-0", "container main", "previous run", "last 100 lines"],
     result: "Starting web server\nListening on :8080\n",
     resultText: "Listening on :8080",
   },
@@ -127,6 +135,10 @@ presentations("kubernetes_admin", [
   {
     name: "nodes_log",
     arguments: { name: "worker-1", query: "kubelet", tailLines: 80 },
+    approval: "compact",
+    compactCardExpands: false,
+    compact: ["Node worker-1", "kubelet", "Last 80 lines"],
+    pendingText: ["Node worker-1", "kubelet", "Last 80 lines"],
     result: "2026-10-12T03:00:00Z Pod sync complete\n2026-10-12T03:00:01Z Node status reported\n",
     resultText: "Node status reported",
   },

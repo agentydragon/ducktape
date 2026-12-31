@@ -71,18 +71,14 @@ const nodeLogLabel = definePreview(nodeLogs, ({ args }) => (
     View logs for Node <Code>{args.name}</Code>
   </Label>
 ));
-const nodeLogArguments = definePreview(nodeLogs, function NodeLogArguments({ args }) {
-  const compact = useCompactPane();
-  return (
-    <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-      Source <Code>{args.query}</Code>
-      {!compact &&
-        (args.tailLines && args.tailLines > 0
-          ? ` · Last ${args.tailLines} ${args.tailLines === 1 ? "line" : "lines"}`
-          : " · No line limit requested")}
-    </Text>
-  );
-});
+const nodeLogArguments = definePreview(nodeLogs, ({ args }) => (
+  <Text size="sm" style={{ overflowWrap: "anywhere" }}>
+    Source <Code>{args.query}</Code>
+    {args.tailLines && args.tailLines > 0
+      ? ` · Last ${args.tailLines} ${args.tailLines === 1 ? "line" : "lines"}`
+      : " · No line limit requested"}
+  </Text>
+));
 
 const nodeStatsLabel = definePreview(node, ({ args }) => (
   <Label>
@@ -400,8 +396,7 @@ export const additionalKubernetesRenderers: ReadonlyArray<readonly [string, Acti
           /^The node \S+ has not logged any message yet or the log file is empty$/
         ),
       },
-      nodeLogLabel,
-      (args) => args.tailLines !== undefined
+      nodeLogLabel
     ),
   ],
   [

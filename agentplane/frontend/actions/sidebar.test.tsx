@@ -268,7 +268,7 @@ it("shows approval widgets for Kubernetes resource, pod-list, and log reads", as
         title: "inspect deployment",
       }),
       visible: ["Read with API version apps/v1"],
-      expands: true,
+      expands: false,
     },
     {
       request: actionRequest(ActionState.DECISION_PENDING, 4, "kubernetes_admin", "pods_list_in_namespace", {
@@ -288,9 +288,8 @@ it("shows approval widgets for Kubernetes resource, pod-list, and log reads", as
         arguments: { name: "api-0", container: "sidecar", previous: true, tail: -1 },
         title: "inspect pod logs",
       }),
-      visible: ["container sidecar", "previous run"],
-      folded: ["last 100 lines (default)"],
-      expands: true,
+      visible: ["container sidecar", "previous run", "last 100 lines (default)"],
+      expands: false,
     },
     {
       request: actionRequest(ActionState.DECISION_PENDING, 7, "mail-alias", "threads_list", {

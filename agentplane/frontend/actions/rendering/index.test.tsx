@@ -219,11 +219,11 @@ describe("Action presentation slots", () => {
     const action = identity("kubernetes_admin", "resources_get");
     const args = { apiVersion: "apps/v1", kind: "Deployment", name: "web", namespace: "apps" };
     const label = await mount(appActionRendering.renderActionLabel(action, args));
-    const opened = await mount(appActionRendering.renderPaneOpened(action, args));
+    const collapsed = await mount(appActionRendering.renderPaneCollapsed(action, args));
     const details = await mount(appActionRendering.renderDetailsArguments(action, args));
 
     expect(label.textContent).toContain("Get Deployment apps/web");
-    expect(opened.textContent).toContain("Read with API version apps/v1");
+    expect(collapsed.textContent).toContain("Read with API version apps/v1");
     expect(details.textContent).toContain("Read with API version apps/v1");
     expect(details.textContent).not.toContain("Get Deployment");
     expect(details.textContent).not.toContain("apps/web");
@@ -232,14 +232,16 @@ describe("Action presentation slots", () => {
   it("keeps the target in the label without adding namespace boilerplate", async () => {
     const action = identity("kubernetes_admin", "resources_get");
     const args = { apiVersion: "v1", kind: "Pod", name: "web-0" };
-    const opened = await mount(appActionRendering.renderPaneOpened(action, args));
+    const collapsed = await mount(appActionRendering.renderPaneCollapsed(action, args));
     const details = await mount(appActionRendering.renderDetailsArguments(action, args));
     const label = await mount(appActionRendering.renderActionLabel(action, { ...args, namespace: "apps" }));
-    const suppliedNamespace = await mount(appActionRendering.renderPaneOpened(action, { ...args, namespace: "apps" }));
+    const suppliedNamespace = await mount(
+      appActionRendering.renderPaneCollapsed(action, { ...args, namespace: "apps" })
+    );
 
-    expect(opened.textContent).toContain("Read with API version v1");
+    expect(collapsed.textContent).toContain("Read with API version v1");
     expect(details.textContent).toContain("Read with API version v1");
-    expect(opened.textContent).not.toContain("Namespace");
+    expect(collapsed.textContent).not.toContain("Namespace");
     expect(details.textContent).not.toContain("Namespace");
     expect(suppliedNamespace.textContent).not.toContain("Namespace");
     expect(label.textContent).toContain("apps/web-0");
@@ -303,18 +305,15 @@ describe("Action presentation slots", () => {
     [{ container: "sidecar", tail: 10 }, "View logs for Pod apps/web-0, container sidecar", "Read last 10 lines"],
     [{ previous: true, tail: 60 }, "View logs for Pod apps/web-0, previous run", "Read last 60 lines"],
     [{ previous: false, tail: -1 }, "View logs for Pod apps/web-0", "Read last 100 lines (default)"],
-  ])(
-    "keeps the log source in the label and folds the line limit: %o",
-    async (options, expectedLabel, expectedLimit) => {
-      const action = identity("kubernetes_admin", "pods_log");
-      const args = { name: "web-0", namespace: "apps", ...options };
-      const label = await mount(appActionRendering.renderActionLabel(action, args));
-      expect(label.textContent).toContain(expectedLabel);
-      expect(label.textContent).not.toContain("last");
-      expect((await mount(appActionRendering.renderPaneOpened(action, args))).textContent).toContain(expectedLimit);
-      expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(true);
-    }
-  );
+  ])("shows the log source and line limit before approval: %o", async (options, expectedLabel, expectedLimit) => {
+    const action = identity("kubernetes_admin", "pods_log");
+    const args = { name: "web-0", namespace: "apps", ...options };
+    const label = await mount(appActionRendering.renderActionLabel(action, args));
+    expect(label.textContent).toContain(expectedLabel);
+    expect(label.textContent).not.toContain("last");
+    expect((await mount(appActionRendering.renderPaneCollapsed(action, args))).textContent).toContain(expectedLimit);
+    expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(false);
+  });
 
   it("shows calendar context and explicit delete grace in the collapsed pane", async () => {
     const calendarAction = identity("tana", "get_or_create_calendar_node");
@@ -1073,9 +1072,9 @@ describe("Action presentation slots", () => {
     expect(recorded.textContent).toContain('"futureField": true');
   });
 
-  it("uses the opened-pane argument widget for resources_get when optional fields are omitted", async () => {
+  it("uses the collapsed-pane argument widget for resources_get when optional fields are omitted", async () => {
     const container = await mount(
-      appActionRendering.renderPaneOpened(identity("kubernetes_admin", "resources_get"), {
+      appActionRendering.renderPaneCollapsed(identity("kubernetes_admin", "resources_get"), {
         apiVersion: "apps/v1",
         kind: "Deployment",
         name: "api",
@@ -1726,8 +1725,7 @@ describe("compact card renderers", () => {
     ["sandbox", "list", {}, false],
     ["tana", "read_node", { nodeId: "node-1", maxDepth: 0 }, false],
     ["tana", "read_node", { nodeId: "node-1", maxDepth: 1 }, false],
-    // The opened card adds the API version.
-    ["kubernetes_admin", "resources_get", { apiVersion: "v1", kind: "Pod", name: "web-0" }, true],
+    ["kubernetes_admin", "resources_get", { apiVersion: "v1", kind: "Pod", name: "web-0" }, false],
     ["ssh", "exec", SSH_EXEC_ARGUMENTS, true],
     ["__proto__", "constructor", {}, true],
   ] as const)("%s/%s with %o expands: %s", (group, name, args, expands) => {

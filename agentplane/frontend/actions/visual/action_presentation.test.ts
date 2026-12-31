@@ -10,6 +10,8 @@ type Example = { group: string; name: string; args: Record<string, string | numb
 const completeCards = new Set([
   "kubernetes_admin.resources_list",
   "kubernetes_admin.pods_get",
+  "kubernetes_admin.resources_get",
+  "kubernetes_admin.pods_log",
   "grocy_sf.products_list",
   "grocy_sf.quantity_units_list",
   "sandbox.create",

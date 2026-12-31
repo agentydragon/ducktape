@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { Code, Text } from "@mantine/core";
 import type * as z from "zod";
 
-import { type ActionPresentation, expandsForDetails } from "../presentation";
+import { type ActionPresentation, expandsForRejectedArguments } from "../presentation";
 import { definePreview, type ArgumentsPreview } from "../entry";
 import { podsLogArguments } from "../../schemas/kubernetes_admin/arguments";
 import { podsLogOptions } from "../../schemas/kubernetes_admin/pods_log";
@@ -32,7 +32,7 @@ const podsLogPreview = definePreview(podsLogArguments, ({ args }) => {
 
 export const podsLogPresentation: ActionPresentation = {
   label: podsLogLabel,
-  pane: { opened: podsLogPreview },
+  pane: { collapsed: podsLogPreview },
   details: {
     arguments: podsLogPreview,
     envelopeResult: kubernetesTextResult(
@@ -42,5 +42,5 @@ export const podsLogPresentation: ActionPresentation = {
     ),
   },
   offersCardDecisionButtons: offersCardDecisionButtonsPodsLog,
-  compactCardExpands: expandsForDetails(podsLogArguments, (args) => args.tail !== undefined),
+  compactCardExpands: expandsForRejectedArguments(podsLogArguments),
 };
