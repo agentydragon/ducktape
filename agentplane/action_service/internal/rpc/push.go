@@ -21,8 +21,7 @@ import (
 )
 
 const (
-	// userAgentMetadata carries the browser's User-Agent as forwarded by the existing gRPC gateway contract.
-	userAgentMetadata = "grpcgateway-user-agent"
+	userAgentMetadata = "x-agentplane-browser-user-agent"
 	// userAgentLimit is how many characters of the User-Agent a subscription keeps.
 	userAgentLimit = 300
 )

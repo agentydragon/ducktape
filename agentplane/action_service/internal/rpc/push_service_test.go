@@ -123,7 +123,7 @@ func TestAnOperatorCanRegisterTheBrowsersUserAgentAndDeleteByEndpoint(t *testing
 	p := servePush(t, serve(t), true)
 	endpoint := "https://push.test/test-browser?test-query=1"
 	agent := strings.Repeat("test-agent/", 30)
-	ctx := metadata.AppendToOutgoingContext(as(t, p.operatorToken), userAgentMetadata, agent)
+	ctx := metadata.AppendToOutgoingContext(as(t, p.operatorToken), "x-agentplane-browser-user-agent", agent)
 	if _, err := p.push.CreatePushSubscription(ctx, &web_push_servicepb.CreatePushSubscriptionRequest{
 		Endpoint: endpoint, P256Dh: "test-p256dh", Auth: "test-auth",
 	}); err != nil {
