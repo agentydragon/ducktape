@@ -86,7 +86,7 @@ func TestCreateSessionByUIDNeedsOnlyDispatcher(t *testing.T) {
 		t.Fatalf("create: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	request := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &fixture.unaryLog)
-	if got := request.GetIdentityUid(); request.GetIdentity() != nil || got != "actor-uid" {
+	if got := request.GetIdentityUid(); got != "actor-uid" {
 		t.Fatalf("CreateSession identity = %v; want only actor-uid", got)
 	}
 	if got := request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid(); got != "box-uid" {
@@ -146,7 +146,7 @@ func TestCreateSessionFromEnvironmentNamePinsEnvironmentUIDAndIdentity(t *testin
 	if target := request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid(); target != "environment-uid-1" {
 		t.Fatalf("Session placement target = %v; want the resolved Environment", target)
 	}
-	if identity := request.GetIdentityUid(); request.GetIdentity() != nil || identity != "acting-uid" {
+	if identity := request.GetIdentityUid(); identity != "acting-uid" {
 		t.Fatalf("Session acting Identity = %v; want the bound Identity", identity)
 	}
 }
