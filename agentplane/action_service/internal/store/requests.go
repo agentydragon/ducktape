@@ -192,7 +192,7 @@ func (r requestRow) mayBeReadBy(principal ReadPrincipal) bool {
 	switch principal := principal.(type) {
 	case Owner:
 		return ownedBy(r.Caller, principal)
-	case OperatorPrincipal, ServiceReaderPrincipal, ServiceSVIDReaderPrincipal:
+	case OperatorPrincipal, ServiceReaderPrincipal, ServiceSVIDReaderPrincipal, AdminIdentityReaderPrincipal:
 		return true
 	default:
 		return false
@@ -649,7 +649,7 @@ func readScope(principal ReadPrincipal) sqlcdb.VersionsParams {
 		if principal.Identity.UID != "" {
 			p.IdentityUID = &principal.Identity.UID
 		}
-	case OperatorPrincipal, ServiceReaderPrincipal, ServiceSVIDReaderPrincipal:
+	case OperatorPrincipal, ServiceReaderPrincipal, ServiceSVIDReaderPrincipal, AdminIdentityReaderPrincipal:
 		p.Unrestricted = true
 	}
 	return p

@@ -11,6 +11,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess/adminrule"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -19,7 +21,8 @@ import (
 // Index is what the Action Service reads of the API server to admit a caller and decide its requests. Its writer is
 // the Informer; readers take the state of one moment.
 type Index struct {
-	Rules *reader.Index[policies.Policy]
+	Rules  *reader.Index[policies.Policy]
+	admins *reader.Index[adminrule.Rule]
 	// Health covers the policy namespace's PolicySets, PolicyBindings and Identities.
 	Health *watchhealth.Health
 	// Identities resolves Identity UIDs to names for display only; authorization
@@ -31,7 +34,10 @@ type Index struct {
 // to list or watch. patternBudget bounds argument_schema policies' regex matches.
 func NewIndex(patternBudget time.Duration) *Index {
 	parse := func(rule *resourcepb.Grant) (policies.Policy, error) { return policies.ParseRule(rule, patternBudget) }
-	return &Index{Rules: reader.NewIndex(func(g *resourcepb.Grant) bool { return g.GetAutoApprove() != nil }, parse), Health: watchhealth.New()}
+	return &Index{
+		Rules:  reader.NewIndex(func(g *resourcepb.Grant) bool { return g.GetAutoApprove() != nil }, parse),
+		admins: adminaccess.NewIndex(), Health: watchhealth.New(),
+	}
 }
 
 // PolicyHealth returns a signal for the next health change and the current availability.
@@ -55,6 +61,11 @@ func (i *Index) AdmitsIdentity(identity auth.Identity) (admitted, available bool
 		return false, true
 	}
 	return true, true
+}
+
+// ActionAdmin reports a current grant to act as an admin on this service.
+func (i *Index) ActionAdmin(identity auth.Identity) bool {
+	return i.Health.Available() && adminaccess.Granted(i.admins, reader.Identity{UID: identity.UID}, resourcepb.AdminAccess_SERVICE_ACTIONS)
 }
 
 // Resolve is the Identity's PolicyBindings in name order, each with how the sets it names stand, and whether the Index
@@ -101,6 +112,7 @@ func New(policy policypb.PolicyServiceClient, index *Index, policyNamespace stri
 		return nil, err
 	}
 	reader.WatchRules(policyWatches, index.Rules)
+	reader.WatchRules(policyWatches, index.admins)
 	return &Informer{watches: watches}, nil
 }
 

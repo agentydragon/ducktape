@@ -30,6 +30,7 @@ import (
 // it cannot, it admits nothing. An implementation logs its refusals.
 type Callers interface {
 	AdmitsIdentity(identity auth.Identity) (admitted, available bool)
+	ActionAdmin(identity auth.Identity) bool
 	PolicyHealth() (changed <-chan struct{}, available bool)
 }
 
@@ -387,16 +388,23 @@ func (g *Gate) authenticateAction(method string, serviceReader bool) func(contex
 				return Admission{}, err
 			}
 		}
+		identity := store.Identity{Name: effective.Name, UID: effective.UID}
+		var principal store.ReadPrincipal = store.IdentityPrincipal{Identity: identity}
+		// The pre-existing Action Service scope is read-only. Keep the effective Identity
+		// in the admitted principal and the Action provenance in the authenticated context.
+		if profile == actionDelegation && actionAdminReads.Has(method) && g.callers.ActionAdmin(effective) {
+			principal = store.AdminIdentityReaderPrincipal{Identity: identity}
+		}
 		return Admission{
-			Attribution: attribution,
-			delegation:  profile,
-			Principal: store.IdentityPrincipal{Identity: store.Identity{
-				Name: effective.Name, UID: effective.UID,
-			}},
-			authContext: admittedContext,
+			Attribution: attribution, delegation: profile, Principal: principal, authContext: admittedContext,
 		}, nil
 	}
 }
+
+var actionAdminReads = sets.New(
+	action_servicepb.ActionService_QueryActionRequests_FullMethodName,
+	action_servicepb.ActionService_ListActionRequestEvents_FullMethodName,
+)
 
 // authenticateOperator resolves the bearer of a call only an operator may make: a workload's token is not
 // reviewed.

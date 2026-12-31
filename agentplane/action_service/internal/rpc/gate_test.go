@@ -14,6 +14,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -417,11 +419,18 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 // with Action provenance, or as itself, which reads every request; either only on the granted method.
 func TestTheServicesOwnActionsReadAsTheRequestsCallerOrEveryRequest(t *testing.T) {
 	s := serveWithGateOptions(t, func(options *grpcgate.Options, namespace policyNamespace) {
-		methods := []string{action_servicepb.ActionService_QueryActionRequests_FullMethodName}
+		methods := []string{
+			action_servicepb.ActionService_QueryActionRequests_FullMethodName,
+			action_servicepb.ActionService_ListActionRequestEvents_FullMethodName,
+			action_servicepb.ActionService_CancelActionRequest_FullMethodName,
+		}
 		rules := make(auth.Methods, len(methods))
-		var err error
-		if rules[methods[0]], err = auth.Services(nil); err != nil {
+		rule, err := auth.Services(nil)
+		if err != nil {
 			t.Fatal(err)
+		}
+		for _, method := range methods {
+			rules[method] = rule
 		}
 		options.ActionDelegation, err = rules.WithServiceDelegation(methods,
 			[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, namespace.identities.View())
@@ -452,6 +461,60 @@ func TestTheServicesOwnActionsReadAsTheRequestsCallerOrEveryRequest(t *testing.T
 	}
 	_, err = s.client.QueryActionRequests(delegated(actionsCertificate, asConnection), &action_servicepb.QueryActionRequestsRequest{})
 	wantCode(t, "the service's own certificate with Connection provenance", err, codes.PermissionDenied)
+
+	policy := s.namespace.identities
+	const adminName = "test-actions-admin"
+	operator, err := policy.Policy().CreateIdentity(t.Context(), &policypb.CreateIdentityRequest{
+		Name: adminName, Description: "test Actions admin",
+		OidcLogin: &resourcepb.OidcLogin{Issuer: "https://login.test.example", Subject: "test-actions-admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminUID := operator.GetIdentity().GetIdentity().GetUid()
+	admin := auth.Identity{Name: adminName, UID: adminUID}
+	manager := policy.Manager()
+	adminSet, err := manager.CreatePolicySet(t.Context(), &policypb.CreatePolicySetRequest{
+		Name: "fixture-actions-admin",
+		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{
+			Permission: &resourcepb.Grant_Admin{Admin: &resourcepb.AdminAccess{Services: []resourcepb.AdminAccess_Service{resourcepb.AdminAccess_SERVICE_ACTIONS}}},
+		}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, err := manager.CreatePolicyBinding(t.Context(), &policypb.CreatePolicyBindingRequest{
+		Name: "fixture-actions-admin",
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: adminUID}}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: adminSet.GetPolicySet().GetIdentity().GetUid()}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually.Eventually(t, "Actions admin grant", func() bool { return s.index.ActionAdmin(admin) })
+	asAdmin := delegated(actionsCertificate, &delegationpb.Delegation{
+		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Uid: adminUID}},
+		Provenance:      action,
+	})
+	all, err := s.client.QueryActionRequests(asAdmin, &action_servicepb.QueryActionRequestsRequest{})
+	if err != nil || !slices.Equal(requestIDs(all.GetActionRequests()), idsOf(owned, others)) {
+		t.Fatalf("administrator query = %v, %v", all, err)
+	}
+	if _, err := s.client.ListActionRequestEvents(asAdmin, &action_servicepb.ListActionRequestEventsRequest{RequestId: others.ID.String()}); err != nil {
+		t.Fatalf("administrator event read: %v", err)
+	}
+	_, err = s.client.CancelActionRequest(asAdmin, &action_servicepb.CancelActionRequestRequest{RequestId: others.ID.String()})
+	wantCode(t, "administrator cannot cancel someone else's request", err, codes.NotFound)
+	if _, err := manager.DeletePolicyBinding(t.Context(), &policypb.DeletePolicyBindingRequest{
+		RecordUid: binding.GetBinding().GetIdentity().GetUid(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	eventually.Eventually(t, "withdrawn Actions admin grant", func() bool { return !s.index.ActionAdmin(admin) })
+	_, err = s.client.QueryActionRequests(asAdmin, &action_servicepb.QueryActionRequestsRequest{})
+	wantCode(t, "administrator who lost its only binding", err, codes.Unauthenticated)
 
 	// An Action Service profile runs the Action as the service itself, which reads every request.
 	queried, err = s.client.QueryActionRequests(as(t, actionsCertificate), &action_servicepb.QueryActionRequestsRequest{})
