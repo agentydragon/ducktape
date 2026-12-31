@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
@@ -42,8 +43,8 @@ func (s *Store) withCodeModeSession(ctx context.Context, op string, owner Owner,
 // ScheduleCodeModeCell persists the inputs under a caller-supplied handle.
 // Retry the same start if the commit outcome is unknown. A different start
 // cannot replace a previously created cell.
-func (s *Store) ScheduleCodeModeCell(ctx context.Context, owner Owner, id string, start *codemodepb.CellStart, catalog json.RawMessage) error {
-	if id == "" || start == nil || !json.Valid(catalog) {
+func (s *Store) ScheduleCodeModeCell(ctx context.Context, owner Owner, id, originIntentID string, start *codemodepb.CellStart, catalog json.RawMessage) error {
+	if id == "" || originIntentID == "" || start == nil || !json.Valid(catalog) {
 		return protocol.ErrInvalid
 	}
 	copy := proto.CloneOf(start)
@@ -56,10 +57,18 @@ func (s *Store) ScheduleCodeModeCell(ctx context.Context, owner Owner, id string
 	if err != nil {
 		return err
 	}
-	return s.withCodeModeSession(ctx, "sampler.code_mode_start", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
-		row, err := q.ReadCodeModeCell(ctx, session, id)
+	return s.transaction(ctx, "sampler.code_mode_start", func(ctx context.Context, tx *sql.Tx) error {
+		if err := fenceOwner(ctx, tx, owner); err != nil {
+			return err
+		}
+		session, err := sessionForConversation(ctx, tx, owner.ConversationID)
+		if err != nil {
+			return err
+		}
+		q := sqlcdb.New(tx)
+		row, err := q.ReadCodeModeCell(ctx, session.ID, id)
 		if err == nil {
-			if row.Collected || row.Expired {
+			if row.Collected || row.Expired || row.OriginIntentID != originIntentID {
 				return errCodeModeCellConflict
 			}
 			var existing codemodepb.CellStart
@@ -73,6 +82,13 @@ func (s *Store) ScheduleCodeModeCell(ctx context.Context, owner Owner, id string
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		origin, err := intentFor(ctx, tx, originIntentID)
+		if err != nil {
+			return err
+		}
+		if origin.Kind != IntentCell || origin.ConversationID != owner.ConversationID {
+			return protocol.ErrPrecondition
 		}
 		// If a concurrent collector removed the catalog after the insert
 		// observed a duplicate, insert it again before referencing it.
@@ -88,7 +104,7 @@ func (s *Store) ScheduleCodeModeCell(ctx context.Context, owner Owner, id string
 			break
 		}
 		rows, err := q.InsertCodeModeStart(ctx, sqlcdb.InsertCodeModeStartParams{
-			SessionID: session, CellID: id, CatalogDigest: copy.CatalogDigest, StartProto: payload,
+			SessionID: session.ID, CellID: id, OriginIntentID: originIntentID, CatalogDigest: copy.CatalogDigest, StartProto: payload,
 		})
 		if err != nil {
 			return err
@@ -423,6 +439,73 @@ func (s *Store) FinishCodeModeToolCall(ctx context.Context, owner Owner, settled
 		}
 		return s.recordEvidence(ctx, tx, conversation, session, settled.IntentID, IntentTool.progressKind(),
 			eventpb.ExecutionProgress_PHASE_RESULT, settled.Evidence)
+	})
+}
+
+// CommitCodeModeNotification queues the stored notify() text and acknowledges
+// the worker in one owner-fenced transaction. Retrying the same event cannot
+// enqueue it twice, including after a Session owner changes.
+func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cellID string, seq int64, maxResultBytes uint64) error {
+	if cellID == "" || seq <= 0 || maxResultBytes == 0 {
+		return protocol.ErrInvalid
+	}
+	return s.transaction(ctx, "sampler.code_mode_notify", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwnerHeader(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		session, err := sessionForConversation(ctx, tx, conversation.ID)
+		if err != nil {
+			return err
+		}
+		q := sqlcdb.New(tx)
+		call, err := q.LockCodeModeToolCall(ctx, session.ID, cellID, seq)
+		if errors.Is(err, sql.ErrNoRows) {
+			return protocol.ErrMissing
+		}
+		if err != nil {
+			return err
+		}
+		var event codemodepb.CellEvent
+		if err := proto.Unmarshal(call.EventProto, &event); err != nil {
+			return fmt.Errorf("decode Code Mode notification: %w", err)
+		}
+		notify := event.GetCall().GetNotify()
+		if notify == nil || call.IntentID != "" {
+			return protocol.ErrPrecondition
+		}
+		if _, err := q.ReadCodeModeCallAnswer(ctx, session.ID, cellID, seq); !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		reply := &codemodepb.CallResult{Result: &codemodepb.CallResult_Committed{Committed: &codemodepb.Committed{}}}
+		text := notify.GetText()
+		switch {
+		case !call.DispatchAllowed:
+			reply.Result = &codemodepb.CallResult_Error{Error: "The Code Mode cell is no longer live."}
+		case strings.TrimSpace(text) == "":
+			// Empty notifications are acknowledged without adding context.
+		case session.ActiveTurn == nil:
+			reply.Result = &codemodepb.CallResult_Error{Error: "Cannot notify without an active turn."}
+		default:
+			if err := checkInterrupt(ctx, tx, owner); err != nil {
+				return err
+			}
+			origin, err := intentFor(ctx, tx, call.OriginIntentID)
+			if err != nil {
+				return err
+			}
+			if origin.ConversationID != conversation.ID || origin.Kind != IntentCell || origin.CallID == "" {
+				return protocol.ErrPrecondition
+			}
+			if err := queueNotification(ctx, tx, conversation.ID, origin.CallID, cellID, text); err != nil {
+				return err
+			}
+		}
+		wire, err := codeModeAnswerWire(cellID, seq, reply, maxResultBytes)
+		if err != nil {
+			return err
+		}
+		return putCodeModeCallAnswer(ctx, q, session.ID, cellID, seq, reply, wire)
 	})
 }
 

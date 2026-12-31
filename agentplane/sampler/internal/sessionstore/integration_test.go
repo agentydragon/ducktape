@@ -1675,7 +1675,7 @@ func TestStoreRecoveryPreservesLinkedCodeModeCall(t *testing.T) {
 			store, session, owner := claimedSession(t)
 			ctx := t.Context()
 			const cellID = "fixture-pool-recovery"
-			if err := store.ScheduleCodeModeCell(ctx, owner, cellID, codeModeFixtureStart(), []byte("[]")); err != nil {
+			if err := store.ScheduleCodeModeCell(ctx, owner, cellID, fixtureCodeModeOrigin(t, store, owner), codeModeFixtureStart(), []byte("[]")); err != nil {
 				t.Fatal(err)
 			}
 			call := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{

@@ -39,8 +39,12 @@ func TestCodeModeWakeupsFollowCommittedRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.ExecContext(t.Context(), `INSERT INTO code_mode_cell(session_id,cell_id,catalog_digest,start_proto)
-		SELECT 'fixture-session','fixture-rolled-back',digest,'' FROM code_mode_catalog`); err != nil {
+	if _, err := tx.ExecContext(t.Context(), `WITH origin AS (
+			INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_proto,result_proto)
+			SELECT gen_random_uuid(),conversation_id,0,'cell','','' FROM sampler_session WHERE id='fixture-session'
+			RETURNING id
+		) INSERT INTO code_mode_cell(session_id,cell_id,origin_intent_id,catalog_digest,start_proto)
+		SELECT 'fixture-session','fixture-rolled-back',origin.id,digest,'' FROM origin CROSS JOIN code_mode_catalog`); err != nil {
 		_ = tx.Rollback()
 		t.Fatal(err)
 	}
@@ -48,8 +52,12 @@ func TestCodeModeWakeupsFollowCommittedRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	postgres.Exec(t, db, `INSERT INTO code_mode_cell(session_id,cell_id,catalog_digest,start_proto)
-		SELECT 'fixture-session','fixture-cell',digest,'' FROM code_mode_catalog`)
+	postgres.Exec(t, db, `WITH origin AS (
+			INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_proto,result_proto)
+			SELECT gen_random_uuid(),conversation_id,0,'cell','','' FROM sampler_session WHERE id='fixture-session'
+			RETURNING id
+		) INSERT INTO code_mode_cell(session_id,cell_id,origin_intent_id,catalog_digest,start_proto)
+		SELECT 'fixture-session','fixture-cell',origin.id,digest,'' FROM origin CROSS JOIN code_mode_catalog`)
 	postgres.Exec(t, db, `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto) VALUES
 		('fixture-session','fixture-cell',1,'output',''),
 		('fixture-session','fixture-cell',2,'call','')`)
@@ -80,8 +88,12 @@ func TestCodeModeCatalogSharedUntilCellsReleaseIt(t *testing.T) {
 		INSERT INTO sampler_conversation(id,api) VALUES (gen_random_uuid(),'responses') RETURNING id
 	) INSERT INTO sampler_session(id,conversation_id,service_spiffe_id,configuration,model,effort,source_id)
 	SELECT 'fixture-other-session',id,'spiffe://agentplane/fixture-sessions','','fixture-model','medium','fixture-source' FROM c`)
-	postgres.Exec(t, db, `INSERT INTO code_mode_cell(session_id,cell_id,catalog_digest,start_proto)
-		SELECT s.id,'fixture-cell',c.digest,'' FROM sampler_session s CROSS JOIN code_mode_catalog c`)
+	postgres.Exec(t, db, `WITH origin AS (
+			INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_proto,result_proto)
+			SELECT gen_random_uuid(),conversation_id,0,'cell','','' FROM sampler_session RETURNING id,conversation_id
+		) INSERT INTO code_mode_cell(session_id,cell_id,origin_intent_id,catalog_digest,start_proto)
+		SELECT s.id,'fixture-cell',o.id,c.digest,'' FROM sampler_session s JOIN origin o USING (conversation_id)
+		CROSS JOIN code_mode_catalog c`)
 	if count := postgres.Count(t, db, `SELECT count(*) FROM code_mode_cell`); count != 2 {
 		t.Fatalf("catalog was not shared by two cells: %d", count)
 	}

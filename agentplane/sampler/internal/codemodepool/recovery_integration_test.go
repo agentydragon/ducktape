@@ -53,7 +53,13 @@ func TestObserverRecoversAnExpiredClaimAndReturnsPartialOutput(t *testing.T) {
 	}
 
 	const cellID = "fixture-lost-while-waiting"
-	if err := ownerStore.ScheduleCodeModeCell(ctx, owner, cellID, &codemodepb.CellStart{
+	var origin string
+	if err := db.QueryRowContext(ctx, `INSERT INTO sampler_intent
+		(id, conversation_id, generation, effect_kind, request_proto, result_proto)
+		VALUES (gen_random_uuid(), $1, $2, 'cell', '', '') RETURNING id`, owner.ConversationID, owner.Generation).Scan(&origin); err != nil {
+		t.Fatal(err)
+	}
+	if err := ownerStore.ScheduleCodeModeCell(ctx, owner, cellID, origin, &codemodepb.CellStart{
 		Source: "text('fixture partial output')",
 		Limits: &codemodepb.CellLimits{
 			HeapBytes: 1024, ExternalBytes: 1024, RunTime: durationpb.New(time.Minute),

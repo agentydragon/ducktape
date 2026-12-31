@@ -8,12 +8,13 @@ ON CONFLICT (digest) DO NOTHING;
 SELECT digest FROM code_mode_catalog WHERE digest = $1 FOR KEY SHARE;
 
 -- name: InsertCodeModeStart :execrows
-INSERT INTO code_mode_cell (session_id, cell_id, catalog_digest, start_proto)
-VALUES (sqlc.arg(session_id), sqlc.arg(cell_id), sqlc.arg(catalog_digest)::text, sqlc.arg(start_proto)::bytea)
+INSERT INTO code_mode_cell (session_id, cell_id, origin_intent_id, catalog_digest, start_proto)
+VALUES (sqlc.arg(session_id), sqlc.arg(cell_id), sqlc.arg(origin_intent_id)::uuid,
+    sqlc.arg(catalog_digest)::text, sqlc.arg(start_proto)::bytea)
 ON CONFLICT (session_id, cell_id) DO NOTHING;
 
 -- name: ReadCodeModeCell :one
-SELECT start_proto, read_event_seq, last_event_seq, (finished_at IS NOT NULL)::bool AS finished,
+SELECT start_proto, origin_intent_id, read_event_seq, last_event_seq, (finished_at IS NOT NULL)::bool AS finished,
     (result_collected_at IS NOT NULL)::bool AS collected, (result_expired_at IS NOT NULL)::bool AS expired
 FROM code_mode_cell WHERE session_id = $1 AND cell_id = $2;
 
@@ -64,7 +65,7 @@ LIMIT $2;
 
 -- name: LockCodeModeToolCall :one
 -- Hold the cell lock until the intent commits so cancellation or finish cannot pass admission.
-SELECT e.event_proto, COALESCE(i.intent_id::text, '')::text AS intent_id,
+SELECT e.event_proto, c.origin_intent_id, COALESCE(i.intent_id::text, '')::text AS intent_id,
     (c.finished_at IS NOT NULL)::bool AS finished,
     (r.seq IS NULL AND NOT c.cancel_requested AND c.finished_at IS NULL
         AND c.lease_holder IS NOT NULL AND c.lease_until > clock_timestamp())::bool AS dispatch_allowed

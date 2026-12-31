@@ -25,6 +25,19 @@ func codeModeFixtureStart() *codemodepb.CellStart {
 	}
 }
 
+// Most store tests start at the cell-layer boundary without a model turn.
+func fixtureCodeModeOrigin(t *testing.T, store *Store, owner Owner) string {
+	t.Helper()
+	var id string
+	if err := store.DB().QueryRowContext(t.Context(), `INSERT INTO sampler_intent
+		(id, conversation_id, generation, effect_kind, request_proto, result_proto)
+		VALUES (gen_random_uuid(), $1, $2, 'cell', '', '') RETURNING id`,
+		owner.ConversationID, owner.Generation).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 func TestCodeModeCursorCommitsWithTheToolAnswer(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	ctx := t.Context()
@@ -53,7 +66,7 @@ func TestCodeModeCursorCommitsWithTheToolAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	const id = "fixture-observed-cell"
-	if err := store.ScheduleCodeModeCell(ctx, owner, id, codeModeFixtureStart(), []byte("[]")); err != nil {
+	if err := store.ScheduleCodeModeCell(ctx, owner, id, intent, codeModeFixtureStart(), []byte("[]")); err != nil {
 		t.Fatal(err)
 	}
 	media := &codemodepb.Image{DataUrl: "data:image/png;base64,AQID", Detail: codemodepb.Image_DETAIL_LOW}
@@ -107,8 +120,16 @@ func TestCodeModeScheduleSharesCatalogAndPreservesFirstStart(t *testing.T) {
 	const id = "fixture-cell"
 	catalog := []byte(`[{"name":"fixture_tool"}]`)
 	start := codeModeFixtureStart()
-	for _, owner := range []Owner{firstOwner, firstOwner, secondOwner} {
-		if err := store.ScheduleCodeModeCell(t.Context(), owner, id, start, catalog); err != nil {
+	firstOrigin := fixtureCodeModeOrigin(t, store, firstOwner)
+	secondOrigin := fixtureCodeModeOrigin(t, store, secondOwner)
+	if err := store.ScheduleCodeModeCell(t.Context(), firstOwner, id, secondOrigin, start, catalog); !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("cross-Session origin was accepted: %v", err)
+	}
+	for _, fixture := range []struct {
+		owner  Owner
+		origin string
+	}{{firstOwner, firstOrigin}, {firstOwner, firstOrigin}, {secondOwner, secondOrigin}} {
+		if err := store.ScheduleCodeModeCell(t.Context(), fixture.owner, id, fixture.origin, start, catalog); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -119,7 +140,7 @@ func TestCodeModeScheduleSharesCatalogAndPreservesFirstStart(t *testing.T) {
 		t.Fatalf("repeated start inserted another cell: %d", got)
 	}
 	start.Source = "changed"
-	if err := store.ScheduleCodeModeCell(t.Context(), firstOwner, id, start, catalog); !errors.Is(err, errCodeModeCellConflict) {
+	if err := store.ScheduleCodeModeCell(t.Context(), firstOwner, id, firstOrigin, start, catalog); !errors.Is(err, errCodeModeCellConflict) {
 		t.Fatalf("different start reused the handle: %v", err)
 	}
 	if err := store.CancelCodeModeCell(t.Context(), firstOwner, id); err != nil {
@@ -144,7 +165,7 @@ func TestCodeModeRecoveryPreservesEventsAndFencesTheOldOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	const id = "fixture-lost-cell"
-	if err := store.ScheduleCodeModeCell(t.Context(), oldOwner, id, codeModeFixtureStart(), []byte("[]")); err != nil {
+	if err := store.ScheduleCodeModeCell(t.Context(), oldOwner, id, fixtureCodeModeOrigin(t, store, oldOwner), codeModeFixtureStart(), []byte("[]")); err != nil {
 		t.Fatal(err)
 	}
 	call := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
@@ -209,7 +230,7 @@ func TestCodeModeToolIntentAllowsOneDispatchAcrossOwnerHandoff(t *testing.T) {
 	const cellID = "fixture-intent-cell"
 	const namespace = "fixture-tools"
 	ctx := t.Context()
-	if err := store.ScheduleCodeModeCell(ctx, owner, cellID, codeModeFixtureStart(), []byte("[]")); err != nil {
+	if err := store.ScheduleCodeModeCell(ctx, owner, cellID, fixtureCodeModeOrigin(t, store, owner), codeModeFixtureStart(), []byte("[]")); err != nil {
 		t.Fatal(err)
 	}
 	call := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
@@ -333,7 +354,7 @@ func TestCodeModeRecoveryAbandonsDispatchedCallsInFinishedCells(t *testing.T) {
 			store, session, owner := claimedSession(t)
 			ctx := t.Context()
 			const cellID = "fixture-interrupted-tool"
-			if err := store.ScheduleCodeModeCell(ctx, owner, cellID, codeModeFixtureStart(), []byte("[]")); err != nil {
+			if err := store.ScheduleCodeModeCell(ctx, owner, cellID, fixtureCodeModeOrigin(t, store, owner), codeModeFixtureStart(), []byte("[]")); err != nil {
 				t.Fatal(err)
 			}
 			call := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
@@ -413,7 +434,7 @@ func TestCodeModeToolResultSurvivesCellCancellationByCurrentOwner(t *testing.T) 
 	store, session, owner := claimedSession(t)
 	ctx := t.Context()
 	const cellID = "fixture-cancelled-tool"
-	if err := store.ScheduleCodeModeCell(ctx, owner, cellID, codeModeFixtureStart(), []byte("[]")); err != nil {
+	if err := store.ScheduleCodeModeCell(ctx, owner, cellID, fixtureCodeModeOrigin(t, store, owner), codeModeFixtureStart(), []byte("[]")); err != nil {
 		t.Fatal(err)
 	}
 	call, err := proto.Marshal(&codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
@@ -476,5 +497,89 @@ func TestCodeModeToolResultSurvivesCellCancellationByCurrentOwner(t *testing.T) 
 	}
 	if pending, err := store.UnansweredCodeModeCalls(ctx, owner, 4); err != nil || len(pending) != 0 {
 		t.Fatalf("settlement left a terminal inbox entry pending: %+v, %v", pending, err)
+	}
+}
+
+func TestCodeModeNotificationQueueAndReplyCommitOnceAcrossHandoff(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	ctx := t.Context()
+	const commandID, callID, notification = "fixture-notify-turn", "fixture-notify-origin", "fixture background notice"
+	admitInput(t, store, session.ID, commandID, "fixture input")
+	if _, err := store.NextCommand(ctx, owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := json.RawMessage(`{"type":"function_call","call_id":"fixture-notify-origin","name":"exec","arguments":"{}"}`)
+	if err := store.Finish(ctx, owner, sampling, testsupport.ResponsesResult(), []json.RawMessage{record}, nil); err != nil {
+		t.Fatal(err)
+	}
+	conversation, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call, err := conversation.Transcript.FindCall(callID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intentID, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentCell, Call: &call}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const cellID = "fixture-cell-handle-without-origin-encoding"
+	if err := store.ScheduleCodeModeCell(ctx, owner, cellID, intentID, codeModeFixtureStart(), []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+
+	event, err := proto.Marshal(&codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
+		Request: &codemodepb.Call_Notify{Notify: &codemodepb.Notify{Text: notification}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `UPDATE code_mode_cell SET claimed_at=clock_timestamp(),
+		supervisor_incarnation=gen_random_uuid(), lease_holder=gen_random_uuid(),
+		lease_until=clock_timestamp()+interval '1 minute', last_event_seq=1 WHERE session_id=$1 AND cell_id=$2`, session.ID, cellID)
+	postgres.Exec(t, store.DB(), `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
+		VALUES ($1,$2,1,'call',$3)`, session.ID, cellID, event)
+	if err := store.CommitCodeModeNotification(ctx, owner, cellID, 1, 1); err == nil {
+		t.Fatal("committed an acknowledgement larger than the result budget")
+	}
+	if count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_notification"); count != 0 {
+		t.Fatal("failed acknowledgement left a queued notification")
+	}
+	if err := store.CommitCodeModeNotification(ctx, owner, cellID, 1, 512); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Release(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	next, err := store.Claim(ctx, session.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CommitCodeModeNotification(ctx, next, cellID, 1, 512); err != nil {
+		t.Fatalf("the new owner did not recognize the committed call: %v", err)
+	}
+	var fenced *LostOwnershipError
+	if err := store.CommitCodeModeNotification(ctx, owner, cellID, 1, 512); !errors.As(err, &fenced) {
+		t.Fatalf("the old owner could still answer: %v", err)
+	}
+	var total, matching int
+	if err := store.DB().QueryRowContext(ctx, `SELECT count(*),
+		count(*) FILTER (WHERE call_id=$1 AND cell_id=$2 AND text=$3)
+		FROM sampler_notification`, callID, cellID, notification).Scan(&total, &matching); err != nil || total != 1 || matching != 1 {
+		t.Fatalf("notifications = %d total, %d matching, %v; want one with the original model call", total, matching, err)
+	}
+	var wire []byte
+	if err := store.DB().QueryRowContext(ctx, `SELECT result_proto FROM code_mode_call_result
+		WHERE session_id=$1 AND cell_id=$2 AND seq=1`, session.ID, cellID).Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	var result codemodepb.CallResult
+	if err := proto.Unmarshal(wire, &result); err != nil || result.GetCommitted() == nil {
+		t.Fatalf("worker acknowledgement = %v, %v; want committed", &result, err)
 	}
 }

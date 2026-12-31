@@ -63,7 +63,13 @@ func TestWorkerSurvivesOwnerHandoffAndNextSupervisorReadsSavedValue(t *testing.T
 	start := func(id, source string) {
 		t.Helper()
 		const catalog = `[{"name":"fixture_gate","tool_name":{"name":"fixture_gate","namespace":null}}]`
-		err := store.ScheduleCodeModeCell(ctx, owner, id, &codemodepb.CellStart{Source: source, Limits: &codemodepb.CellLimits{
+		var origin string
+		if err := db.QueryRowContext(ctx, `INSERT INTO sampler_intent
+			(id, conversation_id, generation, effect_kind, request_proto, result_proto)
+			VALUES (gen_random_uuid(), $1, $2, 'cell', '', '') RETURNING id`, owner.ConversationID, owner.Generation).Scan(&origin); err != nil {
+			t.Fatal(err)
+		}
+		err := store.ScheduleCodeModeCell(ctx, owner, id, origin, &codemodepb.CellStart{Source: source, Limits: &codemodepb.CellLimits{
 			HeapBytes: 32 * 1024 * 1024, ExternalBytes: 1024 * 1024, RunTime: durationpb.New(time.Minute),
 			UnreadOutputBytes: 512, StoreValueBytes: 64, StoreSessionKeys: 4, StoreSessionBytes: 128, CallResultBytes: 512,
 		}}, []byte(catalog))

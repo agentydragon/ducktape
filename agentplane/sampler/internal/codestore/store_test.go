@@ -40,8 +40,11 @@ func seedSession(t testing.TB, db *sql.DB, session string, cells ...string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		postgres.Exec(t, db, `INSERT INTO code_mode_cell(session_id,cell_id,catalog_digest,start_proto)
-			VALUES ($1,$2,$3,$4)`, session, cell, digest, start)
+		postgres.Exec(t, db, `WITH origin AS (
+				INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_proto,result_proto)
+				SELECT gen_random_uuid(),conversation_id,0,'cell','','' FROM sampler_session WHERE id=$1 RETURNING id
+			) INSERT INTO code_mode_cell(session_id,cell_id,origin_intent_id,catalog_digest,start_proto)
+			SELECT $1,$2,id,$3,$4 FROM origin`, session, cell, digest, start)
 	}
 }
 
