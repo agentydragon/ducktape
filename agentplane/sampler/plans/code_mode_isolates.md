@@ -24,14 +24,16 @@ load the ID. Neither needs the old process.
 - "Worker process per session at least sounds like a good _option_ that i think we should probably
   implement"
 - "Btw having multi replica support would be nice"
+- On reaching supervisor replicas: "which operations even need to hit a given replica? The pattern
+  we've been following in other services has been pg notify signalling". The operator then approved
+  replacing direct dialing with the [PostgreSQL protocol](#protocol-rows-and-notifications) below.
 
 ## Goals
 
 - Saved values and committed output survive any change of Sampler owner.
 - Live cells survive a Sampler rollout in placements that run apart from the Sampler.
-- Multiple replicas on both sides. Any Sampler replica that holds a Session's lease can reach any
-  supervisor replica serving that Session's cells. A Session's cells may run on different supervisor
-  replicas, and supervisor replicas scale and drain on their own.
+- Multiple replicas on both sides, with no addressing between them. A Session's cells may run on
+  different supervisor replicas, and supervisor replicas scale and drain on their own.
 - Placement and worker unit are configuration, behind one protocol.
 - Every memory, byte and time limit is a required setting.
 
@@ -69,6 +71,10 @@ Other facts the design builds on:
 
 - The Sampler records intents, provider recipes and conversation controls as binary protos
   ([`intentrecord`](../internal/intentrecord/)), so a cell's tool intents already have a durable home.
+- Any Sampler replica admits a command and sends a payloadless `NOTIFY`; lease owners scan for their own
+  work and other replicas claim unowned Sessions ([README](../README.md)). The shared
+  [`wakeups`](../../postgres/wakeups/hub.go) Hub and [`lease`](../../postgres/lease/lease.go) package
+  carry this pattern across Agentplane.
 - Reflected RPC tools call the target service directly as the Session's Identity: the Sampler's service
   SVID plus a [delegation envelope](../../docs/delegated_authorization.md)
   ([`actions/client.go`](../internal/actions/client.go)). A delegating actor "can assert any live
@@ -86,34 +92,38 @@ Keep the helpers in the [advertised contract](../internal/toolcontract/exec_desc
 `store` and `load` keep their names; their semantics are decision 4.
 
 The Sampler owns the output cursor and applies each `exec` or `wait`'s observation deadline and output
-budget. Cancelling a wait stops observation; terminating a cell sends `Cancel` to the supervisor. This
-covers Codex's `Wait`, `CancelWait` and `YieldObservation` without separate supervisor methods.
+budget. Cancelling a wait stops observation; terminating a cell requests its cancellation in the cell's
+row. This covers Codex's `Wait`, `CancelWait` and `YieldObservation` without separate supervisor methods.
 
-Each cell delegates its calls to one Sampler owner. Leave out Codex's filtered tool subscriptions and
-routing between subscribers, the stdio transport and its capability negotiation, the plugin UI runtime
-and the process-metrics RPC (service metrics cover it). Generic gRPC tools in place of one tool per
-Action are a separate question,
+Each cell's calls go to its Session's current Sampler owner. Leave out Codex's filtered tool
+subscriptions and routing between subscribers, the stdio transport and its capability negotiation, the
+plugin UI runtime and the process-metrics RPC (service metrics cover it). Generic gRPC tools in place of
+one tool per Action are a separate question,
 [`AGENT_GENERIC_RPC_TOOLS`](../../plans/task_dag.md#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
 
 ## Terms
 
-- **Supervisor:** the gRPC server the Sampler dials. It places cells and owns their streams.
-- **Worker:** the OS process that runs isolates. A supervisor runs one or more.
+- **Supervisor:** the process that claims cells from PostgreSQL, runs them on its workers and writes
+  their events.
+- **Worker:** the OS process that runs isolates, always apart from its supervisor. A supervisor runs one
+  or more.
 - **Cell:** one `exec`, in a fresh isolate on its own OS thread inside a worker.
 
 ## Placement is configuration
 
-The [protocol](#sampler-to-supervisor-protocol) is the same wherever the supervisor runs. A required
-Sampler setting names the placement; the Sampler only picks an endpoint per cell.
+Supervisors reach the Sampler only through PostgreSQL, wherever they run, so the
+[protocol](#protocol-rows-and-notifications) does not change with placement and the Sampler addresses no
+supervisor. Placement is a deployment choice. Only per-Session placement needs a Sampler setting, since
+something must start that Session's supervisor.
 
 | Mode        | Supervisor runs                                    | Rolls with         | Worker holds                       | Kubernetes                      |
 | ----------- | -------------------------------------------------- | ------------------ | ---------------------------------- | ------------------------------- |
-| Sidecar     | Beside each Sampler replica, as today              | The Sampler Pod    | No credentials                     | Not needed: a local process     |
+| Sidecar     | Beside each Sampler replica                        | The Sampler Pod    | No credentials                     | Not needed: a local process     |
 | Shared pool | Any number of replicas, each serving many Sessions | Its own image only | No credentials                     | Not needed: any set of hosts    |
 | Per Session | One per Session, started by its first cell         | Its own image only | Optionally that Session's own SVID | Needed for a Pod; not a process |
 
 Only the shared pool and per-Session modes keep live cells through a Sampler rollout. A sidecar still
-keeps saved values and committed output, since those move to PostgreSQL in every mode.
+keeps saved values and committed output, since those are in PostgreSQL in every mode.
 
 **Per Session.** The worker only ever serves one Identity. In the other modes every worker call goes
 back through the Sampler, which holds the delegating authority. A per-Session worker could instead present
@@ -126,6 +136,9 @@ Identity. The costs:
   Identity: Environments already creates Pods or VMs and requests their registrations, and the Sampler
   stays off the Kubernetes API. Without Kubernetes, the mode runs as a local process. (This is the
   draft's suggestion, not a decision.)
+- **Database reach.** A supervisor holding the shared supervisor role could claim any Session's cells,
+  which undoes the boundary. A per-Session supervisor needs a role or row-level security limited to its
+  own Session's rows.
 - **Intent recording.** If the worker dispatches tools itself, the Sampler no longer records an intent
   before dispatch. The worker would have to ask the Sampler to record it first, which keeps a round trip
   and the Sampler in the path.
@@ -137,7 +150,8 @@ Identity. The costs:
 Cells run raw JavaScript: no Node, file system or network
 ([contract](../internal/toolcontract/exec_description.txt)). Codex links V8 with its in-process sandbox
 enabled ([test](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/runtime/mod.rs#L350)).
-The remaining risk is a V8 escape, or a cell exhausting shared memory.
+The remaining risk is a V8 escape, or a cell exhausting shared memory. Workers never run inside the
+supervisor's process, so an escape does not reach its database role.
 
 The boundary that matters is between Sessions, since they can belong to different Identities. Cells in
 one Session deliberately share saved values and reach the same workspace through authorized tools, so
@@ -153,16 +167,22 @@ Like placement, the worker unit is a supervisor setting, and the protocol does n
 
 A worker per Session runs with no network and no credentials, under its own memory limit. A process per
 cell additionally gets only its inputs and a private channel to the supervisor: no sibling processes, no
-shared writable files, with the Sampler's socket kept outside.
+shared writable files, with the supervisor's database connection kept outside.
+
+With a worker per Session, the supervisor already hosting the Session's worker should run its next cell.
+The Sampler copies the supervisor incarnation that ran the Session's previous cell into the new cell's
+row. That supervisor may claim the cell at once; any other claims it only after the claim delay. If the
+preferred supervisor is draining or gone, the cell starts a new worker elsewhere; saved values are in
+PostgreSQL, so nothing moves.
 
 In any worker:
 
-- Bind callbacks to the Session, cell and generation before running JavaScript. A cell can ask for
+- Bind callbacks to the Session, cell and cell lease before running JavaScript. A cell can ask for
   `load("build")` but cannot choose which Session answers.
 - Keep a termination handle outside the cell's OS thread. On cancellation or the drain deadline, settle
   the cell's pending calls and call V8's `terminate_execution()`. A yield only wakes the observer.
-- If a cell does not stop within the cancellation budget, retire the worker. The Sampler reconciles every
-  unfinished cell on it from its last durable events.
+- If a cell does not stop within the cancellation budget, retire the worker and record each unfinished
+  cell on it as `INTERRUPTION_REASON_WORKER_LOST`.
 
 ## Limits
 
@@ -174,53 +194,92 @@ Every limit is a required setting with a validated range, passed to the componen
 | Supervisor    | V8 heap per isolate (ceiling)                                    | V8 heap limit, with a near-limit callback that terminates the cell |
 | Supervisor    | External memory per isolate (`ArrayBuffer`s)                     | The isolate's array buffer allocator                               |
 | Supervisor    | Memory per worker process                                        | cgroup or `RLIMIT_AS`; the Pod limit in Kubernetes modes           |
-| Supervisor    | Live cells per worker and per Session                            | Admission of `Start`                                               |
-| Supervisor    | Events buffered per cell while no Sampler is attached            | Backpressure on the cell                                           |
-| Supervisor    | Bytes per frame and per `Reply`                                  | The gRPC server                                                    |
+| Supervisor    | Live cells per worker and per Session                            | Claiming: a full supervisor claims nothing                         |
+| Supervisor    | Claim delay for a cell another supervisor is preferred for       | Claiming                                                           |
+| Supervisor    | Cell lease duration and renewal interval                         | How long a lost supervisor's cells wait before they are settled    |
+| Supervisor    | Output flush interval; bytes per event row                       | The supervisor's event writes                                      |
 | Supervisor    | Cancellation budget; drain grace                                 | Worker retirement; drain                                           |
-| Sampler       | Heap, output bytes and run time per cell, sent in `Start`        | Supervisor; it rejects a `Start` above its own ceilings            |
-| Sampler       | Bytes per saved value, keys per Session, total bytes per Session | The store write, in the transaction that commits it                |
-| Sampler       | Unread output bytes per cell                                     | Output checkpoints                                                 |
-| Sampler       | Retention of results nobody collected                            | A cleanup of committed results                                     |
+| Sampler       | Heap, unread output bytes and run time per cell, in `CellStart`  | The supervisor; it fails a cell above its own ceilings             |
+| Sampler       | Bytes per call result                                            | The Sampler's result writes                                        |
+| Sampler       | Bytes per saved value, keys per Session, total bytes per Session | The transaction that commits the write                             |
+| Sampler       | Retention of results nobody collected                            | A cleanup of finished cells' rows                                  |
 
 Codex has no per-cell run time limit: a background cell runs until cancelled. A limit keeps one cell
-from holding worker capacity indefinitely.
+from holding worker capacity indefinitely. When a cell's unread output reaches its limit, its output
+helpers block until the Sampler reads.
 
 ## Session store
 
-Saved values live in the Sampler's PostgreSQL database, keyed by Session and key, written only by the
-lease owner and fenced by lease generation. Store each value as the cell's UTF-8 JSON in a `json`
-column, as [Agentplane payload rules](../../AGENTS.md#postgresql-payloads) require for opaque JSON from
-agents. The Sampler returns it without parsing it. A missing key loads as `undefined` and stored JSON
-`null` as `null`. An idle Session needs nothing resident.
+Saved values live in the Sampler's PostgreSQL database, keyed by Session and key. Store each value as the
+cell's UTF-8 JSON in a `json` column, as [Agentplane payload rules](../../AGENTS.md#postgresql-payloads)
+require for opaque JSON from agents. The Sampler and supervisor pass it through unparsed. A missing key
+loads as `undefined` and stored JSON `null` as `null`. An idle Session needs nothing resident.
 
-How cells see each other's writes is decision 4. Under either option, a write takes effect only once
-it commits, interruption after commit cannot undo it, and concurrent writes to a key apply in database
-order. A load followed by a store is not an atomic increment.
+Who writes values, and when cells see each other's writes, is decision 4. Under either option, a write
+takes effect only once it commits, interruption after commit cannot undo it, and concurrent writes to a
+key apply in database order. A load followed by a store is not an atomic increment.
 
-## Sampler to supervisor protocol
+## Protocol: rows and notifications
 
-The Sampler opens one bidirectional [`Run`](../../code_mode/supervisor.proto) stream per cell over mutual
-TLS. It records the placement before sending `Start`. The supervisor deduplicates starts by Session, cell
-and supervisor incarnation, rejects conflicting starts and keeps a tombstone for retired IDs through the
-retry window. A catalog cache miss rejects the start before execution, so the Sampler can resend the full
-catalog. A disconnected stream leaves JavaScript running; only an explicit `Cancel` stops it.
-Model-facing `wait` stays in the Sampler.
+The Sampler and supervisors share tables in the Sampler's database and wake each other with `NOTIFY`, as
+Sampler replicas already do for commands. Committed rows are the authority; a notification only says
+which rows to re-read. Readers subscribe before their first scan, rescan after a listener reconnects
+and periodically, so a missed or coalesced notification strands nothing. Neither side dials the other.
 
-After a handoff, `Attach` must find the original cell. The supervisor checks the new owner's lease
-generation before replacing the old stream, and rejects a stale owner or a different supervisor
-incarnation. It replays events after the Sampler's committed cursor, bounds what it buffers while
-detached, and releases the cell once the Sampler acknowledges `Finished`.
+Only a running isolate lives in one process, so only its supervisor can deliver a call's result to it or
+stop it. Every other operation reads or writes rows any replica can reach: starting a cell, saved values,
+output, `wait` on a finished cell, and recovery after a handoff.
 
-An `Ack` advances the durable cursor. A [`Reply`](../../code_mode/calls.proto) settles one JavaScript
-request. For example, with per-call writes (decision 4, option B):
+| Table                   | Key                                    | Written by                                                  | Holds                                                                                                                                             |
+| ----------------------- | -------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code_mode_cell`        | Session, cell                          | Sampler inserts and cancels; supervisor claims and finishes | [`CellStart`](../../code_mode/cell.proto), the cell lease, the supervisor incarnation, the preferred one, the Sampler's read cursor, cancellation |
+| `code_mode_cell_event`  | Session, cell, `seq` from 1            | Supervisor holding the cell's lease                         | `CellEvent`: output, yield, a call or the final `Finished`                                                                                        |
+| `code_mode_call_result` | Session, cell, `seq` of the call event | The Session's Sampler owner, once                           | [`CallResult`](../../code_mode/calls.proto)                                                                                                       |
+| `code_mode_catalog`     | Session, revision                      | Sampler                                                     | The enabled tools, in a `json` column                                                                                                             |
+| `code_mode_value`       | Session, key                           | Decision 4                                                  | A saved value, in a `json` column                                                                                                                 |
 
-1. Event 12 carries call 3, `store("build", 42)`. The Sampler commits the value, the result for call 3 and
-   cursor 12 together, then dies before replying.
-2. The new owner sends `Attach(committed_through=12)`. The supervisor answers
-   `Attached(pending_call_ids=[3])`. Event 12 needs no replay.
-3. The Sampler returns the recorded `Committed` reply for call 3. Writing again could overwrite a newer
-   value from another cell.
+| Channel                   | Sent with                        | Payload       | Wakes                                                                                  |
+| ------------------------- | -------------------------------- | ------------- | -------------------------------------------------------------------------------------- |
+| `code_mode_cells`         | A new cell row                   | Session ID    | Supervisors with room; a per-Session supervisor follows only its own Session           |
+| `code_mode_cell_activity` | Event rows                       | Session ID    | The Session's lease owner; other Sampler replicas claim the Session if it has no owner |
+| `code_mode_cell_input`    | A result row or a cancel request | Session, cell | The supervisor holding the cell                                                        |
+
+- **Start.** The Sampler records the catalog revision if it is new, then inserts the cell row, both
+  fenced by its Session lease. A supervisor claims a pending cell with `FOR UPDATE SKIP LOCKED` by taking
+  the row's [lease](../../postgres/lease/lease.go), and renews it while the cell runs. Claiming once
+  means a retried start never spawns a second isolate.
+- **Running.** The supervisor buffers output and writes event rows at most once per flush interval, and
+  always before a call, yield or finish. Every write fences on the cell lease. A call is an event row;
+  its result row is keyed by that row's `seq`. An unanswered call counts as Session work, so a Session
+  with no owner is claimed as if it had a pending command.
+- **Finish.** The supervisor writes `Finished` and releases the lease in one transaction.
+- **Supervisor lost.** Its cell leases expire. The Session's owner takes each one, which fences out late
+  writes, and records `INTERRUPTION_REASON_WORKER_LOST` after the last stored event.
+
+For example, cell 7 of a Session owned by Sampler replica A runs on supervisor S:
+
+1. The cell calls `poll_build`. S writes event 9 carrying the call and notifies the Session.
+2. A records the tool intent and calls the tool. In one transaction it writes the result for event 9 and
+   notifies the cell; S settles the cell's pending promise.
+3. A rolls. Replica B takes the Session lease and reads cell 7's rows from the stored cursor. S and the
+   cell notice nothing.
+
+Had A died after recording the intent but before writing the result, B would find event 9 with an intent
+and no result. It reconciles the call or writes `outcome_unknown`; it never dispatches the call twice.
+
+The costs:
+
+- Supervisors hold a database role limited to the Code Mode tables. Workers hold none.
+- Each call makes a round trip through PostgreSQL instead of a stream message.
+- Every notifying transaction takes a server-wide lock through its commit, which keeps the notification
+  queue in commit order and serializes those commits
+  ([report](https://www.postgresql.org/message-id/175222328116.3157497.2260121997954044239@wrigleys.postgresql.org)).
+  Batching output keeps that rate bounded.
+- Output volume lands in the database until the Sampler reads it and the cleanup removes it.
+
+This replaces the earlier draft's gRPC stream per cell. That needed replica discovery, reattachment with
+replay after a handoff, and a buffer for events while no Sampler was attached. Durable rows make all
+three unnecessary.
 
 ## What crosses a handoff
 
@@ -228,60 +287,47 @@ request. For example, with per-call writes (decision 4, option B):
   from saved values. A saved build request proves intent only. If dispatch may have succeeded,
   reconcile by remote ID where possible and report uncertainty otherwise. Never rerun the cell to
   rebuild its state.
-- **At yield or completion**, commit bounded unread output and cell status together before showing the
-  result. A background cell reports completion even with no pending wait. The model's cell ID stays the
-  same across supervisors. The read cursor advances when the matching tool output commits to the
-  conversation; History then owns the delivered output.
-- **On interruption**, leave committed values in place. Return checkpointed unread output as partial,
-  name the uncertain calls and mark the cell interrupted. An external command may still be running.
-  Saved process IDs alone do not restore live process handles; caller-owned processes under the
+- **Output** is in the event rows from the moment the supervisor flushes it. The read cursor advances
+  in the transaction that commits the matching tool output to the conversation; History then owns the
+  delivered output. A background cell reports completion even with no pending wait.
+- **On interruption**, leave committed values in place. Return unread output as partial, name the
+  uncertain calls and mark the cell interrupted. An external command may still be running. Saved process
+  IDs alone do not restore live process handles; caller-owned processes under the
   [unary Executor proposal](../../plans/executor_by_environment.md) could.
 
 ## Drain and recovery
 
-When only the Sampler drains, it commits pending events and releases ownership. The new owner reattaches
-to live cells, including background cells whose turn has ended. A Sampler rollout does not require them
-to finish.
+When a Sampler replica drains, it releases its Session leases as today. Its Sessions' cells keep
+running; the next owner reads their rows from the stored cursors and answers their calls. A Sampler
+rollout does not require them to finish.
 
-When a supervisor drains, its cells get a bounded grace period. A sidecar fits inside the Sampler's
-required `shutdown_drain_timeout` and `shutdown_budget` (staging: 40 s and 55 s inside a 60 s
-termination grace) and stays up through the Sampler's cleanup. At the deadline the supervisor cancels the
-remaining cells and reports them interrupted, keeping time to deliver the final event.
+When a supervisor drains, it stops claiming cells, and its live cells get a bounded grace period. A
+sidecar fits inside the Sampler's required `shutdown_drain_timeout` and `shutdown_budget` (staging: 40 s
+and 55 s inside a 60 s termination grace). At the deadline the supervisor stops the remaining cells,
+writes their `Finished` events and releases their leases.
 
 For example, a cell prints a build ID and then waits on a tool. At the drain deadline the supervisor
-stops the isolate and ends the cell's stream:
+stops the isolate and writes the last row:
 
-```textproto
-event { seq: 8 output { media_type: "text/plain" data: "Build 42 started" } }
-event { seq: 9 call { call_id: 3 invoke_tool { name: "poll_build" arguments_json: "{}" } } }
-event {
-  seq: 10
-  finished {
-    status: STATUS_INTERRUPTED
-    interruption_reason: INTERRUPTION_REASON_DRAIN_DEADLINE
-  }
-}
-```
+| `seq` | `CellEvent`                                                                                       |
+| ----- | ------------------------------------------------------------------------------------------------- |
+| 8     | `output { media_type: "text/plain" data: "Build 42 started" }`                                    |
+| 9     | `call { invoke_tool { name: "poll_build" arguments_json: "{}" } }`                                |
+| 10    | `finished { status: STATUS_INTERRUPTED interruption_reason: INTERRUPTION_REASON_DRAIN_DEADLINE }` |
 
-The Sampler commits event 10 before acknowledging it. The next `wait` returns the unread output marked
-partial, the drain reason and any unresolved tool outcomes. Text an earlier wait already returned is not
-repeated. The cell is not rerun.
-
-A disconnect alone triggers reattachment. If a supervisor disappears before delivering `Finished` and its
-worker is confirmed lost, the Sampler records `INTERRUPTION_REASON_WORKER_LOST` from the last durable
-evidence and fences late writes from the lost generation. A broken stream does not imply a drain
-deadline.
+The next `wait` returns the unread output marked partial, the drain reason and the outcome of the call in
+event 9, unknown if it has no result. Text an earlier wait already returned is not repeated. The cell is
+not rerun.
 
 ### Draining a shared pool
 
-For each new cell, the Sampler picks a ready supervisor with capacity. A draining supervisor accepts no
-new cells, even from Sessions it already serves, but keeps serving waits, cancellation and tool calls for
-its live cells, routed by Session, cell and supervisor generation until their results commit.
+A draining supervisor claims no new cells, even from Sessions it already serves, but keeps running its
+live cells and answering their notifications until they finish or the drain deadline passes.
 
 Cell 7 can finish on a draining supervisor while cell 8 from the same Session starts on a new one. Once
-cell 7's result commits, the old supervisor may exit even if nobody has called `wait(7)`; the Sampler
-answers that wait from storage. Only live cells and uncommitted results hold up a drain, up to its
-deadline. Choosing a supervisor per cell, not per connection, spreads load again as cells finish.
+cell 7's `Finished` row commits, the old supervisor may exit even if nobody has called `wait(7)`; the
+Sampler answers that wait from the rows. Only live cells hold up a drain, up to its deadline. Supervisors
+claim per cell, so load spreads again as cells finish.
 
 ## Open decisions
 
@@ -300,38 +346,39 @@ Each has a recommendation; none is decided.
    authority from the code-mode path but need intent recording redesigned and a registration holder for
    the worker.
 4. **When writes become visible.**
-   - A, like Codex: a cell starts with a snapshot of its Session's values, and its writes commit with its
-     terminal event in one transaction. `store` and `load` stay synchronous. A cancelled or interrupted
-     cell's writes are lost, as today. `Start` carries the snapshot, bounded by the Session's byte limit,
-     and `Finished` carries the writes, so the `Load` and `Store` calls go away.
-   - B, this draft's earlier choice: each `store` returns a promise that settles at commit, so writes
-     survive interruption and other cells see them at once. This changes the advertised helpers, and
-     models trained on Codex call `store` without `await`.
+   - A, like Codex: a cell starts with a snapshot of its Session's values, which the supervisor reads
+     when it claims the cell. `store` and `load` stay synchronous inside the worker. The supervisor
+     commits the cell's writes with its `Finished` event, fenced by the cell lease; a cancelled or
+     interrupted cell's writes are lost, as today. The cell row carries the Session's store limits, and
+     the `Load` and `Store` calls go away.
+   - B, this draft's earlier choice: each `store` is a call the Session's owner commits, and its promise
+     settles at commit, so writes survive interruption and other cells see them at once. This changes
+     the advertised helpers, and models trained on Codex call `store` without `await`. Every `load` also
+     becomes a round trip through PostgreSQL.
 
    **Recommended:** A. It keeps the agent-facing contract, and the build example above behaves the same
    when the cell finishes. Choose B only for a workflow that needs writes from interrupted cells.
 
-5. **Extend Codex's host or own one.** Upstream has the needed pieces but keeps values in memory, has no
-   store delegation, clears heap limits and reports no output checkpoints. Patching it means carrying the
-   patch across every Codex bump. Its runtime crate's entry points are crate-private, so reusing it as a
-   library is a fork in practice. **Recommended:** own the supervisor and worker, using Codex's runtime
-   as the reference for helper behavior.
-6. **Uncollected results.** How long to keep a finished cell's result that no `wait` collected, and what
-   `wait` reports after it expires.
+5. **Extend Codex's host or own one.** Upstream has the needed pieces but keeps values in memory, speaks
+   only stdio or gRPC, has no store delegation, clears heap limits and keeps output only in memory.
+   Patching it means carrying the patch across every Codex bump. Its runtime crate's entry points are
+   crate-private, so reusing it as a library is a fork in practice. **Recommended:** own the supervisor
+   and worker, using Codex's runtime as the reference for helper behavior.
+6. **Uncollected results.** How long to keep a finished cell's rows that no `wait` collected, and what
+   `wait` reports after they expire.
 
 ## Experiments before deciding
 
 Build these on [`internal/acceptance`](../internal/acceptance/), which already kills the host in
 `TestCodeModeHostLossSettlesAndResetsJavaScriptState`.
 
-1. Run the build example. Kill the worker before dispatch, after dispatch, and after completion but
-   before collection. Check saved values, unread output and that nothing dispatches twice. Repeat with
-   two cells writing the same key, under each option of decision 4.
+1. Run the build example. Kill the worker, then the Sampler owner, before dispatch, after dispatch, and
+   after completion but before collection. Check saved values, unread output and that nothing dispatches
+   twice. Repeat with two cells writing the same key, under each option of decision 4.
 2. Measure worker start latency, idle memory and peak memory for a worker per Session against one shared
    worker, at staging's Session count. Use the results to set the limits above.
 3. For each placement, count interruptions per rollout, drain duration and load spread across
-   supervisors. Test fenced reattachment and bounded buffering while the Sampler is detached.
-4. [Codex sends large tool replies on separate streams](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-protocol/src/grpc/codex.code_mode.v1.proto#L27).
-   On our single `Run` stream, throttle a large `Reply` and cancel the same cell mid-transfer. The
-   supervisor must stop the cell within the cancellation budget and the Sampler must collect its terminal
-   status. If cancellation queues behind the payload, move bulk replies to their own stream.
+   supervisors. Test lease expiry fencing a late supervisor write, and backpressure while no Sampler
+   owns the Session.
+4. At staging's call and output rates, measure a call's round trip through PostgreSQL and the commit
+   latency of notifying transactions on the shared database. Set the flush interval from the results.
