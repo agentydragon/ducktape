@@ -236,7 +236,7 @@ func (s *Service) checkRoute(identity *identitypb.Identity, model string) error 
 func (s *Service) sessionCaller(ctx context.Context, permission sessionaccess.Permission) (store.Caller, error) {
 	caller, err := s.caller(ctx)
 	c, ok := caller.(store.IdentityCaller)
-	if err != nil || !ok || c.ServiceAdmin || s.SessionRules == nil || s.PolicyReady == nil || s.PolicyReady() != nil {
+	if err != nil || !ok || s.SessionRules == nil || s.PolicyReady == nil || s.PolicyReady() != nil {
 		return caller, err
 	}
 	self := identityKey(c.Identity)
@@ -306,11 +306,19 @@ func (s *Service) caller(ctx context.Context) (store.Caller, error) {
 		}
 		return store.ServiceCaller{SPIFFEID: identity.Caller.SPIFFEID}, nil
 	case auth.DelegatedServiceIdentityAdmission:
-		caller := store.IdentityCaller{Identity: &identitypb.Identity{Name: identity.EffectiveCaller.Name, Uid: identity.EffectiveCaller.UID}, ServiceAdmin: s.actionAdmin(ctx, identity)}
+		effective := &identitypb.Identity{Name: identity.EffectiveCaller.Name, Uid: identity.EffectiveCaller.UID}
+		var caller store.Caller
 		if identity.DirectTool {
-			caller.Proof = store.IdentityHostDelegation{ActorSPIFFEID: identity.Actor.SPIFFEID}
+			caller = store.IdentityCaller{Identity: effective, Proof: store.IdentityHostDelegation{ActorSPIFFEID: identity.Actor.SPIFFEID}}
 		} else {
-			caller.Proof = store.IdentityServiceDelegation{ActorSPIFFEID: identity.Actor.SPIFFEID, Action: store.ActionCorrelation{RequestID: identity.Provenance.GetAction().GetRequestId(), ExecutionID: identity.Provenance.GetAction().GetExecutionId()}}
+			proof := store.IdentityServiceDelegation{ActorSPIFFEID: identity.Actor.SPIFFEID, Action: store.ActionCorrelation{
+				RequestID: identity.Provenance.GetAction().GetRequestId(), ExecutionID: identity.Provenance.GetAction().GetExecutionId(),
+			}}
+			if s.actionAdmin(ctx, identity) {
+				caller = store.AdminActionCaller{Identity: effective, Proof: proof}
+			} else {
+				caller = store.IdentityCaller{Identity: effective, Proof: proof}
+			}
 		}
 		if err := store.ValidateCaller(caller); err != nil {
 			return nil, status.Error(codes.Unauthenticated, "delegated service attribution is incomplete")
@@ -638,8 +646,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	if err != nil {
 		return nil, err
 	}
-	identityCaller, isIdentityCaller := caller.(store.IdentityCaller)
-	checkCallerPlacement := isIdentityCaller && !identityCaller.ServiceAdmin
+	identityCaller, checkCallerPlacement := caller.(store.IdentityCaller)
+	_, isAdminActionCaller := caller.(store.AdminActionCaller)
+	isIdentityCaller := checkCallerPlacement || isAdminActionCaller
 	current, err := s.environment(ctx, targetUID)
 	if err != nil {
 		return nil, err
