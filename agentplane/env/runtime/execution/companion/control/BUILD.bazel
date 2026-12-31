@@ -14,7 +14,10 @@ package(default_visibility = [
 proto_library(
     name = "control_proto",
     srcs = ["control.proto"],
-    deps = ["//agentplane/env:config_proto"],
+    deps = [
+        "//agentplane/env:config_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
 )
 
 go_proto_library(
@@ -25,12 +28,18 @@ go_proto_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control/controlpb",
     proto = ":control_proto",
-    deps = ["//agentplane/env:config_go_proto"],
+    deps = [
+        "//agentplane/env:config_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+    ],
 )
 
 py_proto_library_with_mypy_stubs(
     name = "control_pb2",
-    deps = [":control_proto"],
+    deps = [
+        ":control_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
 )
 
 py_grpc_service_library(

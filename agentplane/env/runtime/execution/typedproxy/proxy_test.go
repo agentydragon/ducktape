@@ -13,6 +13,7 @@ import (
 
 	pb "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
@@ -32,7 +33,10 @@ func connect(t *testing.T, s pb.ExecutorServer) pb.ExecutorClient {
 
 func nativeBackend(t *testing.T) *native.Server {
 	t.Helper()
-	core := native.New()
+	core, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = core.Close() })
 	return core
 }

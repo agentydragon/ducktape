@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 )
 
 type testManaged struct {
@@ -76,7 +78,7 @@ func TestSlowLauncherDoesNotBlockSessionAndCloseReleasesIt(t *testing.T) {
 		}
 		return &testManaged{exit: make(chan int, 1)}, nil
 	}
-	server, err := NewWithLauncher(nil, launcher, 30*time.Second, 90*time.Second)
+	server, err := NewWithLauncher(limitstest.Native(), launcher, 30*time.Second, 90*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +134,7 @@ func TestReclaimReleaseDoesNotBlockSession(t *testing.T) {
 		}
 		return &testManaged{exit: make(chan int, 1)}, nil
 	}
-	server, err := NewWithLauncher(nil, launcher, 30*time.Second, 90*time.Second)
+	server, err := NewWithLauncher(limitstest.Native(), launcher, 30*time.Second, 90*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +192,7 @@ func TestManagedCommandsKeepSessionAfterWorkloadOOM(t *testing.T) {
 		processes <- p
 		return p, nil
 	}
-	server, err := NewWithLauncher(nil, launcher, 30*time.Second, 90*time.Second)
+	server, err := NewWithLauncher(limitstest.Native(), launcher, 30*time.Second, 90*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

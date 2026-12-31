@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 
 	"github.com/coder/websocket"
 )
 
 func TestFilesystemRPCParity(t *testing.T) {
-	limits := new(envconfig.CodexProtocolLimits)
+	limits := limitstest.Codex()
 	limits.MaxReadDirectoryEntries = new(int32(4))
 	limits.MaxReadFileBytes = new(int32(5))
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -165,12 +165,12 @@ func TestWalkLimitsIncludeSerializedErrors(t *testing.T) {
 	if err := os.Symlink("missing", link); err != nil {
 		t.Fatal(err)
 	}
-	var p params
+	p := params{limits: limitstest.Codex()}
 	p.Options.MaxDepth = 2
 	p.Options.MaxDirectories = 1
 	p.Options.MaxEntries = 2
 	p.Options.FollowDirectorySymlinks = true
-	p.limits = new(envconfig.CodexProtocolLimits)
+	p.limits = limitstest.Codex()
 	p.limits.MaxWalkDepth = new(int32(1))
 	if _, err := walkFiles(root, p); filesystemRPCError(err) != (rpcError{-32600, "filesystem walk limits exceed maximums: depth=1, directories=10000, entries=50000"}) {
 		t.Fatalf("walk validation error = %v", err)
@@ -206,7 +206,7 @@ func TestWalkStopsAtEntryLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var p params
+	p := params{limits: limitstest.Codex()}
 	p.Options.MaxDepth = 1
 	p.Options.MaxDirectories = 1
 	p.Options.MaxEntries = directoryReadBatchSize + 1

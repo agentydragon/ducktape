@@ -31,6 +31,7 @@ pid1_go_test(
     deps = [
         "//agentplane/env:config_go_proto",
         "//agentplane/env/runtime/execution/companion/control:control_go_proto",
+        "//agentplane/env/runtime/execution/testing/limitstest",
         "//agentplane/env/runtime/supervision",
         "@com_github_cosi_project_runtime//pkg/controller/runtime",
         "@com_github_cosi_project_runtime//pkg/resource",

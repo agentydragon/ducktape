@@ -42,6 +42,7 @@ go_test(
     deps = [
         "//agentplane/env:config_go_proto",
         "//agentplane/env/runtime/execution/native",
+        "//agentplane/env/runtime/execution/testing/limitstest",
         "//agentplane/protosettings",
         "@com_github_coder_websocket//:websocket",
         "@io_bazel_rules_go//go/runfiles",
@@ -60,6 +61,7 @@ go_test(
     deps = [
         "//agentplane/env:config_go_proto",
         "//agentplane/env/runtime/execution/native",
+        "//agentplane/env/runtime/execution/testing/limitstest",
         "@com_github_coder_websocket//:websocket",
     ],
 )

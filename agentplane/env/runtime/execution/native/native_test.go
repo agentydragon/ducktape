@@ -14,13 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 )
 
 func TestProcessResumeAndOutput(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	defer server.Close()
 	session, err := server.OpenSession("")
 	if err != nil {
@@ -60,7 +60,7 @@ func TestProcessResumeAndOutput(t *testing.T) {
 }
 
 func TestFileRange(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	defer server.Close()
 	session, _ := server.OpenSession("")
 	path := filepath.Join(t.TempDir(), "file")
@@ -81,7 +81,7 @@ func TestFileRange(t *testing.T) {
 }
 
 func TestPTY(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	defer server.Close()
 	session, err := server.OpenSession("")
 	if err != nil {
@@ -119,7 +119,7 @@ func TestPTY(t *testing.T) {
 }
 
 func TestSessionAttachmentsProtectResources(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	defer server.Close()
 	session, err := server.OpenSession("")
 	if err != nil {
@@ -142,7 +142,7 @@ func TestSessionAttachmentsProtectResources(t *testing.T) {
 }
 
 func TestOutputAndTerminalEventsHaveDistinctSequences(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	defer server.Close()
 	session, _ := server.OpenSession("")
 	cwd := (&url.URL{Scheme: "file", Path: t.TempDir()}).String()
@@ -171,7 +171,7 @@ func TestOutputAndTerminalEventsHaveDistinctSequences(t *testing.T) {
 }
 
 func TestStaleExpiryCannotDeleteRenewedSession(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	defer server.Close()
 	session, _ := server.OpenSession("")
 	server.Detach(session.ID())
@@ -187,7 +187,7 @@ func TestStaleExpiryCannotDeleteRenewedSession(t *testing.T) {
 }
 
 func TestReadCancellationDoesNotKillProcess(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	defer server.Close()
 	session, _ := server.OpenSession("")
 	cwd := (&url.URL{Scheme: "file", Path: t.TempDir()}).String()
@@ -215,7 +215,7 @@ func TestReadCancellationDoesNotKillProcess(t *testing.T) {
 }
 
 func TestReclaimOnlyClosedMatchingProcess(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	defer server.Close()
 	session, _ := server.OpenSession("")
 	cwd := (&url.URL{Scheme: "file", Path: t.TempDir()}).String()
@@ -259,7 +259,8 @@ func TestReclaimOnlyClosedMatchingProcess(t *testing.T) {
 }
 
 func TestSessionProcessLimitRefusesOnlyThatSessionsNextStart(t *testing.T) {
-	limits := &envconfig.NativeExecutionLimits{MaxProcessesPerSession: new(int32(1))}
+	limits := limitstest.Native()
+	limits.MaxProcessesPerSession = new(int32(1))
 	server, err := NewWithLimits(limits)
 	if err != nil {
 		t.Fatal(err)
@@ -281,7 +282,7 @@ func TestSessionProcessLimitRefusesOnlyThatSessionsNextStart(t *testing.T) {
 }
 
 func TestWriteIDAccountingAndCleanup(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	defer server.Close()
 	session, _ := server.OpenSession("")
 	cwd := (&url.URL{Scheme: "file", Path: t.TempDir()}).String()
@@ -304,7 +305,7 @@ func TestWriteIDAccountingAndCleanup(t *testing.T) {
 }
 
 func TestReadReturnsExitWhileDescendantHoldsOutput(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	defer server.Close()
 	session, _ := server.OpenSession("")
 	cwd := (&url.URL{Scheme: "file", Path: t.TempDir()}).String()
@@ -320,7 +321,7 @@ func TestReadReturnsExitWhileDescendantHoldsOutput(t *testing.T) {
 }
 
 func TestSignalExitCode(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	defer server.Close()
 	session, _ := server.OpenSession("")
 	cwd := (&url.URL{Scheme: "file", Path: t.TempDir()}).String()
@@ -340,7 +341,7 @@ func TestSignalExitCode(t *testing.T) {
 
 func TestCloseConcurrentWithExpiration(t *testing.T) {
 	for i := 0; i < 100; i++ {
-		server := New()
+		server := newTestServer(t)
 		session, _ := server.OpenSession("")
 		server.Detach(session.ID())
 		generation := session.expiryGeneration
@@ -354,7 +355,7 @@ func TestCloseConcurrentWithExpiration(t *testing.T) {
 }
 
 func TestFullGlobalBufferReusesOwnRetainedBytes(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	globalOutput := int64(server.limits.GetMaxOutputBytes())
 	server.outputBytes.Store(globalOutput)
 	p := &process{server: server, changed: make(chan struct{}), chunks: []Chunk{{Seq: 1, Stream: "stdout", Data: []byte("old")}}, bytes: 3, next: 2}
@@ -370,7 +371,7 @@ func TestFullGlobalBufferReusesOwnRetainedBytes(t *testing.T) {
 }
 
 func TestExitedLeaderAnchorsGroupUntilSessionCleanup(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	defer server.Close()
 	session, _ := server.OpenSession("")
 	cwd := (&url.URL{Scheme: "file", Path: t.TempDir()}).String()
@@ -425,7 +426,7 @@ func TestExitedLeaderAnchorsGroupUntilSessionCleanup(t *testing.T) {
 }
 
 func TestSessionChangesWakeForProcessStartAndExit(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	defer server.Close()
 	session, _ := server.OpenSession("")
 	changed := session.Changes()
@@ -450,7 +451,7 @@ func TestSessionChangesWakeForProcessStartAndExit(t *testing.T) {
 }
 
 func TestLostChildWaitOwnershipIsFatal(t *testing.T) {
-	server := New()
+	server := newTestServer(t)
 	server.waitChild = func(int, *childSiginfo) error { return syscall.ECHILD }
 	defer server.Close()
 	session, _ := server.OpenSession("")
@@ -478,4 +479,13 @@ func TestLostChildWaitOwnershipIsFatal(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = p.cmd.Wait()
+}
+
+func newTestServer(t *testing.T) *Server {
+	t.Helper()
+	server, err := NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return server
 }

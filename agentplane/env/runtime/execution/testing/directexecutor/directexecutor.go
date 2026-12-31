@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedproxy"
 	"google.golang.org/grpc"
@@ -22,7 +23,10 @@ import (
 // Serve answers Executor calls on listener until ctx ends. incarnationUID is the binding Environments
 // would supply on a Session's first open. options configure the listener's server, such as a test's interceptors.
 func Serve(ctx context.Context, listener net.Listener, incarnationUID string, options ...grpc.ServerOption) error {
-	core := native.New()
+	core, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		return err
+	}
 	defer core.Close()
 	backendListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

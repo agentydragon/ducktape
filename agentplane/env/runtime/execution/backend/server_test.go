@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
+
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"google.golang.org/protobuf/proto"
 
@@ -62,7 +64,8 @@ func TestShellValidateExecutable(t *testing.T) {
 func TestStartOwnedUsesManagedProcessAdmission(t *testing.T) {
 	const endpoint = "ws://127.0.0.1:4501"
 	const binary = "/test/bin/executor"
-	limits := &envconfig.ExecutionLimits{Native: &envconfig.NativeExecutionLimits{MaxSessions: new(int32(3))}}
+	limits := limitstest.Execution()
+	limits.Native.MaxSessions = new(int32(3))
 	wantPrefix := []string{binary, "serve", "--listen", endpoint, "--limits-proto"}
 	wantErr := errors.New("managed admission refused")
 	var observed supervision.ProcessConfig
@@ -126,7 +129,7 @@ func TestStartOwnedIsOwnedAndFencedByProcessController(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := StartOwned(StartConfig{
-		Config: Config{Owner: OwnerSystemd, Placement: PlacementDirect, URL: "ws://127.0.0.1:4501"}, Binary: binary, StateDir: t.TempDir(),
+		Config: Config{Owner: OwnerSystemd, Placement: PlacementDirect, URL: "ws://127.0.0.1:4501", Limits: limitstest.Execution()}, Binary: binary, StateDir: t.TempDir(),
 		LaunchProcess: func(ctx context.Context, config supervision.ProcessConfig) (*supervision.ManagedProcess, error) {
 			return host.Launch(ctx, "execution-service", 42, supervisor, config)
 		},
@@ -322,12 +325,12 @@ func TestOnlyACompanionMayAskForAnEphemeralPort(t *testing.T) {
 }
 
 func TestCommandPassesConfiguredShell(t *testing.T) {
-	got, err := Command("/bin/executor", "ws://127.0.0.1:4501", nil, &Shell{Name: "bash", Path: "/run/current-system/sw/bin/bash"})
+	got, err := Command("/bin/executor", "ws://127.0.0.1:4501", limitstest.Execution(), &Shell{Name: "bash", Path: "/run/current-system/sw/bin/bash"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"/bin/executor", "serve", "--listen", "ws://127.0.0.1:4501", "--shell-name", "bash", "--shell-path", "/run/current-system/sw/bin/bash"}
-	if !slices.Equal(got, want) {
+	if len(got) != len(want)+2 || !slices.Equal(got[:len(want)], want) || got[len(want)] != "--limits-proto" {
 		t.Fatalf("command = %q, want %q", got, want)
 	}
 }

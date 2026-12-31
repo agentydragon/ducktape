@@ -1,6 +1,7 @@
 package configuration
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -14,10 +15,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"go.uber.org/zap/zapcore"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func writeLaunchFixture(t *testing.T, path string, launch *envconfig.Launch) {
@@ -107,12 +111,22 @@ func TestConfigurationRejectsSVIDProxyPortOutsideRange(t *testing.T) {
 	}
 }
 
+func configuredExecutionLimits() json.RawMessage {
+	// Encode the typed fixture as the same YAML-compatible JSON that the chart writes.
+	data, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(limitstest.Execution())
+	if err != nil {
+		panic(err)
+	}
+	return data
+}
+
 func configurationPodExecutor() map[string]any {
 	return map[string]any{
 		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect,
 		"owner":     map[string]any{"companion": map[string]any{"socket": "/run/test/executor.sock"}},
 		"shell":     map[string]string{"name": "bash", "path": "/bin/bash"},
 		"transport": configurationExecutorTransport(),
+		"limits":    configuredExecutionLimits(),
 	}
 }
 
@@ -126,6 +140,7 @@ func configurationVMExecutor(environment map[string]any) {
 		"owner":     map[string]any{"systemd": map[string]any{}},
 		"shell":     map[string]string{"name": "bash", "path": "/run/current-system/sw/bin/bash"},
 		"transport": configurationExecutorTransport(),
+		"limits":    configuredExecutionLimits(),
 	}
 	resources := environment["resources"].(map[string]any)
 	resources["executor"] = map[string]any{"cpu_quota_micros": 100000, "memory_max_bytes": 67108864, "pids_max": 128, "read_bps": 52428800, "write_bps": 20971520, "read_iops": 1000, "write_iops": 500}
@@ -922,44 +937,57 @@ func TestVMExecutionLimits(t *testing.T) {
 	env := configurationSystemdEnvironment()
 	configurationVMExecutor(env)
 	executor := env["executor"].(map[string]any)
-	executor["limits"] = map[string]any{"native": map[string]any{"max_sessions": 3}}
 	value["environment"] = env
-	writeJSONFixture(t, path, value)
+	limits := limitstest.Execution()
+	limits.Native.MaxSessions = new(int32(3))
+	limits.Native.SessionRetention = durationpb.New(90 * time.Second)
+	limits.Native.ProcessRetention = durationpb.New(5 * time.Second)
+	save := func(limits *envconfig.ExecutionLimits) {
+		t.Helper()
+		data, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		executor["limits"] = json.RawMessage(data)
+		writeJSONFixture(t, path, value)
+	}
+	save(limits)
 	config, _, _, err := load(path, launch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if limits := config.ExecutionBackend.Limits.GetNative(); limits.GetMaxSessions() != 3 {
-		t.Fatalf("native limits = %v, want max_sessions=3", limits)
-	}
-	executor["limits"] = map[string]any{"native": map[string]any{"max_sessions": 3, "session_retention": "90s", "process_retention": "5s"}}
-	writeJSONFixture(t, path, value)
-	config, _, _, err = load(path, launch)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if limits := config.ExecutionBackend.Limits.GetNative(); limits.GetMaxSessions() != 3 ||
-		limits.GetSessionRetention().AsDuration() != 90*time.Second || limits.GetProcessRetention().AsDuration() != 5*time.Second {
-		t.Fatalf("native limits = %v, want max_sessions=3, session_retention=90s, process_retention=5s", limits)
+	if got := config.ExecutionBackend.Limits; !proto.Equal(got, limits) {
+		t.Fatalf("execution limits = %v, want %v", got, limits)
 	}
 	for _, invalid := range []struct {
-		native map[string]any
+		name   string
+		change func(*envconfig.ExecutionLimits)
 		rule   string
 	}{
-		{map[string]any{"process_retention": "1.5s"}, "native_execution_limits.process_retention_whole_seconds"},
-		{map[string]any{"session_retention": "0s"}, "duration.gt_lte"},
+		{"fractional retention", func(p *envconfig.ExecutionLimits) {
+			p.Native.ProcessRetention = durationpb.New(1500 * time.Millisecond)
+		}, "native_execution_limits.process_retention_whole_seconds"},
+		{"zero retention", func(p *envconfig.ExecutionLimits) { p.Native.SessionRetention = durationpb.New(0) }, "duration.gt_lte"},
+		{"zero max sessions", func(p *envconfig.ExecutionLimits) { p.Native.MaxSessions = new(int32(0)) }, "int32.gt"},
+		{"missing retention", func(p *envconfig.ExecutionLimits) { p.Native.SessionRetention = nil }, "required"},
+		{"missing codex limit", func(p *envconfig.ExecutionLimits) { p.Codex.MaxOpenFiles = nil }, "required"},
+		{"missing codex block", func(p *envconfig.ExecutionLimits) { p.Codex = nil }, "required"},
 	} {
-		executor["limits"] = map[string]any{"native": invalid.native}
-		writeJSONFixture(t, path, value)
-		_, _, _, err := load(path, launch)
-		if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, invalid.rule) {
-			t.Fatalf("limits %v: rule IDs %v, want %s", invalid.native, rules, invalid.rule)
-		}
+		t.Run(invalid.name, func(t *testing.T) {
+			bad := proto.CloneOf(limits)
+			invalid.change(bad)
+			save(bad)
+			_, _, _, err := load(path, launch)
+			if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, invalid.rule) {
+				t.Fatalf("rule IDs %v, want %s", rules, invalid.rule)
+			}
+		})
 	}
-	executor["limits"] = map[string]any{"native": map[string]any{"max_sessions": 0}}
+	delete(executor, "limits")
 	writeJSONFixture(t, path, value)
-	if _, _, _, err := load(path, launch); err == nil {
-		t.Fatal("accepted invalid limit")
+	_, _, _, err = load(path, launch)
+	if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, "required") {
+		t.Fatalf("missing limits: rule IDs %v, want required", rules)
 	}
 }
 

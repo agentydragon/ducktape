@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
@@ -400,7 +400,8 @@ func TestConfiguredReadinessDeadlineAndCancellationFenceBackend(t *testing.T) {
 }
 
 func TestNativeHealthChecksDoNotConsumeExecutionSessions(t *testing.T) {
-	limits := &envconfig.NativeExecutionLimits{MaxSessions: new(int32(1))}
+	limits := limitstest.Native()
+	limits.MaxSessions = new(int32(1))
 	core, err := native.NewWithLimits(limits)
 	if err != nil {
 		t.Fatal(err)
@@ -520,7 +521,10 @@ func TestAdmissionRejectsInvalidOrStaleScopeBeforeEffect(t *testing.T) {
 		executorpb.RegisterExecutorServer(g, server)
 		return executorpb.NewExecutorClient(grpcserver.ConnectInMemory(t, g))
 	}
-	core := native.New()
+	core, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = core.Close() })
 	proxy, err := typedproxy.New(t.Context(), connect(typedbackend.New(core, nil)), typedproxy.Limits{SendTimeout: 10 * time.Second, MaxOpenConnections: 2, MaxOutstandingCallsPerConnection: 64}, config.admit)
 	if err != nil {

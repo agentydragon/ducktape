@@ -2,7 +2,6 @@
 package native
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -145,10 +144,11 @@ type process struct {
 	stdinDone    chan struct{}
 }
 
-func New() *Server { return newServer(nil) }
-
 // NewWithLimits validates limits before using them for new sessions.
 func NewWithLimits(limits *envconfig.NativeExecutionLimits) (*Server, error) {
+	if limits == nil {
+		return nil, errors.New("native execution limits are required")
+	}
 	if err := protosettings.Validate(limits); err != nil {
 		return nil, err
 	}
@@ -228,7 +228,7 @@ func (s *Server) Detach(id string) {
 	}
 	session.expiryGeneration++
 	generation := session.expiryGeneration
-	session.expiry = time.AfterFunc(cmp.Or(s.limits.GetSessionRetention().AsDuration(), time.Hour), func() { s.expire(id, session, generation) })
+	session.expiry = time.AfterFunc(s.limits.GetSessionRetention().AsDuration(), func() { s.expire(id, session, generation) })
 }
 
 func (s *Server) expire(id string, session *Session, generation uint64) {
@@ -750,7 +750,7 @@ func (p *process) maybeClose() {
 		seq := p.next
 		p.next++
 		p.closedSeq = &seq
-		time.AfterFunc(cmp.Or(p.server.limits.GetProcessRetention().AsDuration(), 30*time.Second), func() { p.session.reclaim(p.id, p) })
+		time.AfterFunc(p.server.limits.GetProcessRetention().AsDuration(), func() { p.session.reclaim(p.id, p) })
 	}
 }
 

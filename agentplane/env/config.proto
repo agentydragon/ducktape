@@ -358,7 +358,7 @@ message Executor {
       ]
     }
   ];
-  ExecutionLimits limits = 6;
+  ExecutionLimits limits = 6 [(buf.validate.field).required = true];
   // Open or opening Executor connections per Runtime.
   int32 max_open_connections = 7 [
     default = 32,
@@ -424,10 +424,10 @@ message ExecutorShell {
   ];
 }
 
-// Overrides of the execution service's limits. Omitted values keep their defaults.
+// Resources and retention budgets for native execution and the Codex shim.
 message ExecutionLimits {
-  NativeExecutionLimits native = 1;
-  CodexProtocolLimits codex = 2;
+  NativeExecutionLimits native = 1 [(buf.validate.field).required = true];
+  CodexProtocolLimits codex = 2 [(buf.validate.field).required = true];
 }
 
 message NativeExecutionLimits {
@@ -435,55 +435,56 @@ message NativeExecutionLimits {
   reserved session_retention_seconds, process_retention_seconds;
 
   int32 max_sessions = 1 [
-    default = 256,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_processes_per_session = 2 [
-    default = 512,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_files_per_session = 3 [
-    default = 128,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_writes_per_process = 4 [
-    default = 4096,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_processes = 5 [
-    default = 1024,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_output_bytes_per_process = 6 [
-    default = 1048576,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_output_bytes = 7 [
-    default = 134217728,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_writes = 8 [
-    default = 65536,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_read_bytes = 9 [
-    default = 1048576,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_stdin_queue_bytes_per_process = 10 [
-    default = 4194304,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_stdin_queue_bytes = 11 [
-    default = 67108864,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_stdin_queue_chunks_per_process = 12 [
-    default = 128,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   // Whole seconds within int32.
   google.protobuf.Duration session_retention = 15 [
+    (buf.validate.field).required = true,
     (buf.validate.field).duration = {
       gt: {}
       lte: {seconds: 2147483647}
@@ -496,6 +497,7 @@ message NativeExecutionLimits {
   ];
   // Whole seconds within int32.
   google.protobuf.Duration process_retention = 16 [
+    (buf.validate.field).required = true,
     (buf.validate.field).duration = {
       gt: {}
       lte: {seconds: 2147483647}
@@ -510,68 +512,68 @@ message NativeExecutionLimits {
 
 message CodexProtocolLimits {
   int32 max_message_bytes = 1 [
-    default = 16777216,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_concurrent_requests = 2 [
-    default = 64,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_open_files = 3 [
-    default = 128,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_buffered_http_bytes = 4 [
-    default = 8388608,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_walk_depth = 5 [
-    default = 64,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_walk_directories = 6 [
-    default = 10000,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_walk_entries = 7 [
-    default = 50000,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   // Minimum size of the empty filesystem-walk response envelope.
   int32 max_walk_response_bytes = 8 [
-    default = 4194304,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gte = 44
   ];
   int32 max_discovery_roots = 9 [
-    default = 128,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_discovery_depth = 10 [
-    default = 6,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_discovery_directories = 11 [
-    default = 2000,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_discovery_entries = 12 [
-    default = 20000,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_discovery_file_bytes = 13 [
-    default = 1048576,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_discovery_bundle_bytes = 14 [
-    default = 16777216,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_read_file_bytes = 15 [
-    default = 536870912,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
   int32 max_read_directory_entries = 16 [
-    default = 50000,
+    (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
 }
