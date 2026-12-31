@@ -175,6 +175,11 @@ from Raw.
 [Notification settings](actions/push/README.md) control whether a browser can show these names
 in a notification.
 
+When a request selects a named operator Identity, its approval card and receipt show the selected
+Identity's UID and link to the Identity when its name resolves. The requester remains separate in the
+audit details. A push for a single named request shows the selected UID and opens the card for review;
+it does not offer notification decision buttons.
+
 ## Changes in progress
 
 Approve and Deny show their own request's decision in progress, and its failure beside them, on

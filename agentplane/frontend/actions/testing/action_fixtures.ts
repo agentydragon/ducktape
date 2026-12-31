@@ -448,7 +448,32 @@ export function mcpLinkages(flags: ReadonlySet<string>): McpServerLinkage[] {
   );
 }
 
+export const NAMED_OPERATOR_IDENTITY = "test-backup-operator";
+
 export function pendingActions(flags: ReadonlySet<string>, previewAction: ActionRequest | null): ActionRequest[] {
+  if (flags.has("namedOperatorAction")) {
+    return [
+      create(ActionRequestSchema, {
+        id: "70000000-0000-4000-8000-000000000009",
+        action: { group: "environments", name: "SuspendEnvironment" },
+        rpcMethod: "/agentplane.environments.v1.EnvironmentService/SuspendEnvironment",
+        arguments: { environmentUid: "ea099318-12c2-4f97-b66f-3c052db9877e" },
+        title: "Suspend the test backup Environment",
+        idempotencyKey: "visual-operator-pending",
+        callerIdentity: { name: "test-maintenance-agent", uid: "identity-test-maintenance-agent" },
+        state: ActionState.DECISION_PENDING,
+        version: 1n,
+        createdAt: timestampAgo(3 * 60_000),
+        updatedAt: timestampAgo(3 * 60_000),
+        executionProfile: {
+          id: "operator",
+          description: "Use the named operator Identity.",
+          mode: ExecutionProfileMode.CALLER_IDENTITY,
+        },
+        actingIdentityUid: `identity-${NAMED_OPERATOR_IDENTITY}`,
+      }),
+    ];
+  }
   const pending = ACTIONS.filter((request) => request.state === ActionState.DECISION_PENDING);
   if (flags.has("profiledAction")) {
     const profiled = clone(ActionRequestSchema, SSH_PENDING_ACTION);

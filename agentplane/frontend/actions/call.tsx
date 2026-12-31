@@ -5,6 +5,7 @@ import { serviceAccountKey } from "../connections/service_accounts";
 import { Disclosure, DisclosureBody } from "../../../util/frontend/disclosure";
 import { TimeAgo } from "../ui/time_ago";
 import { ClampedBlock, lineCount, TEXT_MAX_HEIGHT_REM } from "../../../util/frontend/clamped_block";
+import { IdentityLink } from "../references/links";
 import { JsonBlock } from "../ui/text_block";
 import { RawSwitch } from "../ui/raw_switch";
 import { ActionState, type ActionRequest } from "../../action_service/api/action_service_pb";
@@ -224,7 +225,15 @@ function RenderedCall({
             </Text>
             {principal && (
               <Text size="xs" style={{ overflowWrap: "anywhere" }}>
-                Selected principal · {principal.label}
+                Selected principal ·{" "}
+                {principal.operatorIdentityUid ? (
+                  <>
+                    Operator Identity <IdentityLink uid={principal.operatorIdentityUid} /> · UID{" "}
+                    <Code>{principal.operatorIdentityUid}</Code>
+                  </>
+                ) : (
+                  principal.label
+                )}
               </Text>
             )}
             {principal?.unavailableReason && (

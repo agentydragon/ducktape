@@ -22,6 +22,9 @@ const readDecisions: ReadonlyMap<string, (name: string, input: unknown) => Actio
 
 /** Profiled requests need a recognized read, its complete scope and a verifiable principal. */
 export function notificationDecision(request: ActionRequest): { body?: string } | undefined {
+  // Review a named operator execution in the app, even when its read scope fits in a notification.
+  if (request.actingIdentityUid) return undefined;
+
   const action = actionIdentity(request);
   if (action.presentationContract) return request.executionProfile ? undefined : {};
 

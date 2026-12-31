@@ -19,6 +19,7 @@ import { actionIntegrationSummaryRoutes, actionPreview, type ActionKey } from ".
 export const actionFlags: SceneFlags<
   | "pendingActions"
   | "profiledAction"
+  | "namedOperatorAction"
   | "pendingActionOverflow"
   | "compactPodAction"
   | "gmailDraftHistory"
@@ -80,7 +81,8 @@ export const actionRoutes: Route[] = [
   }),
   rpcRoute(ActionService.method.getActionRequest, (input) => {
     const request =
-      previewAction?.id === input.requestId ? previewAction : ACTIONS.find((item) => item.id === input.requestId);
+      pendingActions(actionFlags, previewAction).find((item) => item.id === input.requestId) ??
+      ACTIONS.find((item) => item.id === input.requestId);
     return request ? { actionRequest: request } : fail(Code.NotFound, "Action request not found");
   }),
   rpcRoute(OperatorActionService.method.decideActionRequest, (input) => {
