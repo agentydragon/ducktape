@@ -1,14 +1,16 @@
 -- name: InsertVolume :execrows
-INSERT INTO environment_volume (uid, purpose, layout, filesystem, storage_class, capacity_bytes, pool_uid, identity_uid)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (uid) DO NOTHING;
+INSERT INTO environment_volume (uid, purpose, layout, filesystem, capacity_bytes, pool_uid, identity_uid)
+VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (uid) DO NOTHING;
 
 -- name: InsertClaim :execrows
 INSERT INTO environment_volume_kubernetes_claim (volume_uid, namespace, name, claim_uid)
 VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING;
 
 -- name: Volume :one
-SELECT v.purpose, v.layout, v.filesystem, v.storage_class, v.capacity_bytes, v.pool_uid, v.identity_uid, c.namespace, c.name, c.claim_uid
-FROM environment_volume v LEFT JOIN environment_volume_kubernetes_claim c ON c.volume_uid = v.uid
+SELECT v.purpose, v.layout, v.filesystem, k.storage_class, v.capacity_bytes, v.pool_uid, v.identity_uid, c.namespace, c.name, c.claim_uid
+FROM environment_volume v
+JOIN storage_pool_kubernetes k ON k.pool_uid = v.pool_uid
+LEFT JOIN environment_volume_kubernetes_claim c ON c.volume_uid = v.uid
 WHERE v.uid = $1 AND NOT v.retired;
 
 -- name: LockVolume :one

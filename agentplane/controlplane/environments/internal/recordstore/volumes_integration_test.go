@@ -38,9 +38,9 @@ func TestVolumePurposeStorageCompatibility(t *testing.T) {
 func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
 	s := openMigrated(t)
 	ctx := t.Context()
-	request := Volume{UID: uuid.New(), PoolUID: testPool(t, s, "piraeus-ssd-local"), IdentityUID: testIdentity, CapacityBytes: 10 << 30, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: environmentapi.VolumeLayout{Type: environmentapi.RawDiskImage, Filesystem: "ext4"}}
+	request := Volume{UID: uuid.New(), PoolUID: testPool(t, s, "test-pool-class"), IdentityUID: testIdentity, CapacityBytes: 10 << 30, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: environmentapi.VolumeLayout{Type: environmentapi.RawDiskImage, Filesystem: "ext4"}}
 	v, err := s.CreateVolume(ctx, request)
-	if err != nil || v.Kubernetes.StorageClass != "piraeus-ssd-local" {
+	if err != nil || v.PoolStorageClass != "test-pool-class" {
 		t.Fatalf("create: %+v %v", v, err)
 	}
 	if got, pin, err := s.Volume(ctx, v.UID); err != nil || got != v || pin != nil {
@@ -67,7 +67,7 @@ func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
 		t.Fatalf("replacement PVC: %v", err)
 	}
 	other = request
-	other.PoolUID = testPool(t, s, "piraeus-ssd-local")
+	other.PoolUID = testPool(t, s, "test-pool-class")
 	if _, err := s.CreateVolume(ctx, other); !errors.Is(err, ErrVolumeConflict) {
 		t.Fatalf("changed pool with the same class: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
 
 func TestVolumeRejectsInconsistentLayout(t *testing.T) {
 	s := openMigrated(t)
-	pool := testPool(t, s, "piraeus-ssd-local")
+	pool := testPool(t, s, "test-pool-class")
 	for _, layout := range []environmentapi.VolumeLayout{{Type: environmentapi.DirectoryTree, Filesystem: "ext4"}, {Type: environmentapi.BlockFilesystem}} {
 		if _, err := s.CreateVolume(t.Context(), Volume{UID: uuid.New(), PoolUID: pool, IdentityUID: testIdentity, CapacityBytes: 10 << 30, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, Layout: layout}); err == nil {
 			t.Fatalf("accepted %+v", layout)
