@@ -258,6 +258,7 @@ data:
         litellm_params:
           model: anthropic/claude-haiku-5-5
           api_key: os.environ/ANTHROPIC_API_KEY
+          num_retries: 0
         model_info:
           mode: chat
           supports_function_calling: true
