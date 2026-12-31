@@ -100,11 +100,10 @@ not evidence of failures in the tested release.
 1. **Use routed Messages.** It uses the existing named deployment and route authorizations,
    retains native Messages data in the fixture, and gives Session grouping and HTTP attempt
    attribution. Keep Anthropic logic, including compaction and continuation, in the Sampler.
-2. **Resolve the beta diff before activation.** Prove a supported constant beta bundle reaches
-   Anthropic from turn one and accepts effort controls without losing cache or thread continuity.
-   If explicitly sending both tokens consistently is accepted, use that stable bundle. Otherwise
-   use a narrowly scoped LiteLLM fix to avoid conditional header injection on this native lane.
-   Do not silently disable effort controls, cache, compaction, or threads to claim parity.
+2. **Send the five betas from the first request.** The pinned proxy test verifies the
+   constant upstream header. A bounded live Haiku sequence accepted the same bundle
+   on thread creation, continuation with an effort change and cache read, and full
+   replay of signed thinking. See the [probe record](../sampler/docs/anthropic_haiku_canary.md#beta-bundle-gate).
 3. **Defer provider error-header relay.** The Sampler still applies its bounded backoff and
    classifies 429/529, but loses Anthropic's retry hint and support correlation on HTTP errors.
 4. **Raw fallback candidate, not a default.** It preserves the bytes and provider error headers.
@@ -126,6 +125,8 @@ not evidence of failures in the tested release.
 | **4. Canary settings.** Offer Haiku via the existing `llm-ingress` connection, retaining its native capabilities and canonical route ID. Update the system overview with the new traffic.                                                                                                                                                         | Verify rendered and deployed pins; exercise delegation denial, streamed tool and thinking replay after restart, compaction/replay, thread refusal, retries and cancellation through ingress. Obtain explicit approval for a bounded provider check of real signatures, cache across effort change, and thread continuation. Find the generation in Langfuse by Session, step and attempt, and check error diagnostics. | Stop offering the route; drain or explicitly switch active Sessions. Restore the previous settings, leave direct access off, and check Flux health, readiness and an existing route. |
 | **5. Expand the settings and docs.** Offer the remaining catalog IDs after checking intended grantees and model retention requirements (including Fable). Update acceptance, continuation, provider recording and operator docs.                                                                                                                  | Apply the same authorization and telemetry checks to the added IDs.                                                                                                                                                                                                                                                                                                                                                    | Restore Haiku-only settings and scope; drain or switch affected Sessions before removing their grant/key access.                                                                     |
 | **6. Remove direct staging plumbing.** Remove the disabled generator flag, direct connection, mount, ESO copy and FQDN rule. Preserve direct API test support unless separately retired. No data rewrite.                                                                                                                                         | Check the deployed pins and verify no settings or callers still use the direct path. Check rendered and live absence of the direct credential and egress.                                                                                                                                                                                                                                                              | Revert cleanup with the restored direct flag still off.                                                                                                                              |
+
+Use the [Haiku canary acceptance procedure](../sampler/docs/anthropic_haiku_canary.md) for step 4.
 
 Cluster policy/ESO manifests reach their first real cluster in staging. Check reconciliation,
 negative authorization and the image/config combination there; a successful render alone
