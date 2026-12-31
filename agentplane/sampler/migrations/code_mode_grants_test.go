@@ -50,8 +50,12 @@ func TestCodeModeSupervisorLoginCanRunACellButCannotModifySamplerState(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	postgres.Exec(t, owner, `INSERT INTO code_mode_cell(session_id,cell_id,catalog_digest,start_proto)
-		SELECT 'fixture-session','fixture-cell',digest,$1 FROM code_mode_catalog`, start)
+	postgres.Exec(t, owner, `WITH origin AS (
+		INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_proto,result_proto)
+		SELECT gen_random_uuid(),conversation_id,0,'cell','','' FROM sampler_session WHERE id='fixture-session'
+		RETURNING id
+	) INSERT INTO code_mode_cell(session_id,cell_id,origin_intent_id,catalog_digest,start_proto)
+		SELECT 'fixture-session','fixture-cell',origin.id,digest,$1 FROM origin CROSS JOIN code_mode_catalog`, start)
 
 	roleURL := postgres.URLWithApplicationName(t, dsn, "fixture-supervisor")
 	roleURL.User = url.UserPassword(role, password)
