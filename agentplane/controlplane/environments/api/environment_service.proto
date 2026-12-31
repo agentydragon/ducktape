@@ -22,14 +22,14 @@ service EnvironmentService {
   rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Create an Environment with an existing acting Identity. Independent storage requires a harness store UID and, if the template declares a workspace, a workspace volume UID. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
+      description: "Create an Environment with an existing acting Identity. Independent storage requires a harness store UID and, if the template declares a workspace, a workspace volume UID. A caller with a create grant can create a Pod Environment for its own Identity. An approved Environments admin Action can name a different workload Identity. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "List one page of Environments to choose a Session target. Called as yourself, you see the Environments bound to your Identity and those your read grants cover. The Action Service profile can see the inventory with an inventory grant. Pass next_page_token as page_token, as the same caller, to continue. Empty pages are valid."
+      description: "List one page of Environments to choose a Session target. Called as yourself, you see the Environments bound to your Identity and those your read grants cover. An approved Environments admin Action can see the full inventory. Pass next_page_token as page_token, as the same caller, to continue. Empty pages are valid."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }

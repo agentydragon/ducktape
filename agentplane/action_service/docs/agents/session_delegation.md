@@ -74,7 +74,7 @@ its dispatch receipt. Inbox access alone does not grant Session control.
 
 ## Need a new Environment?
 
-Request `environments/CreateEnvironment`. An operator reviews it. Supply:
+Call `environments/CreateEnvironment` directly if your create grant covers the requested Pod Environment. Otherwise request named approval. Supply:
 
 - `acting_identity_uid`: the existing workload Identity the new Environment will run as. Ask the
   operator for a workload Identity if you do not have one.
@@ -86,7 +86,7 @@ Request `environments/CreateEnvironment`. An operator reviews it. Supply:
 
 If you request a named operator's approval, set `run_as_identity_uid` in the Action envelope to
 that operator's Identity UID. The operator's grants authorize the creation. Keep the workload UID
-in the `acting_identity_uid` argument: an operator Identity cannot run an Environment. See
+in the `acting_identity_uid` argument: an Identity with a login cannot run an Environment. See
 [choosing an execution profile](/actions/action_lifecycle.md#submit-once) for the operator lookup.
 
 For a VM, use `"kubernetes_vm": {}` instead of `kubernetes_pod`, and create the workspace Volume with layout
@@ -94,13 +94,14 @@ For a VM, use `"kubernetes_vm": {}` instead of `kubernetes_pod`, and create the 
 
 Creation grants nothing. To open a Session there, use `sessions/CreateSession` with that Identity UID. As
 yourself, you need `create` on the Identity and `bind_session` on the Environment. Without those
-grants, ask for the `action_service` profile if the Action allows it, or ask the operator for a grant.
+grants, ask for a grant or request named approval as an Identity with the Sessions admin grant. The
+receiver still checks the target placement and its Identity binding.
 
 ## Change an Environment's Identity or a storage pool
 
 `environments/SetEnvironmentIdentity` and the storage pool writes `environments/CreateStoragePool`,
-`UpdateStoragePool` and `DeleteStoragePool` refuse your own Identity. Request them with the `action_service`
-profile; an operator reviews each one. A pool the deployment declares through the Agentplane Crossplane provider
+`UpdateStoragePool` and `DeleteStoragePool` require an approved Action running as an Identity with the
+Environments admin grant. A pool the deployment declares through the Agentplane Crossplane provider
 returns to its declaration after an update and comes back after a delete. To change one, ask the operator.
 
 ## Discover the tools and an existing target
@@ -118,8 +119,8 @@ Use `get_action` to check the Action's `allowed_profiles` in this deployment. Om
 for an unprofiled Action. Call reflected RPCs directly as yourself using Code Mode, MCP Edge or
 `agentplane rpc`. For their Actions, select an offered profile explicitly. Inspect the options
 with `get_execution_profile`, then pass the chosen ID as `request.execution_profile_id` to
-`request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). For named approval,
-use the [Action submission RPC](/actions/action_lifecycle.md#submit-once). Under the caller profile
+`request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). For named approval, use a tool whose live schema accepts the named UID, or the
+[Action submission RPC](/actions/action_lifecycle.md#submit-once). Under the caller profile
 without a named operator, History checks your Identity even after the Action is approved. Check the
 corresponding rule in `get_action_policy` or `agentplane rpc actions GetActionPolicy '{}'`.
 
@@ -161,26 +162,12 @@ Dispatcher record and retained History can have different coverage: ask the Disp
 `sessions__GetSession` and History with `history__GetSessionSummary`. Report which service and
 Identity you queried before concluding that a Session, Environment or turn is missing.
 
-If the task requires a target outside that view, inspect the live catalog for an Action offering
-service authority. Submit a separate request for the narrowest read that answers the question;
-include the target and the reason for wider access in its title or description. Use the identifiers
-its schema requires. For example, `history/ListSessionTurns` takes a Session UUID without a
-Sandbox lookup. Approval allows the Action to use its service
-principal; the backend still enforces that principal's grants and the request's target and filters.
-
-For a retained thread whose Session UUID you already have, first inspect
-`agentplane rpc actions GetAction '{"groupKey":"history","actionKey":"ListSessionTurns"}'`. If it offers an `action_service` profile with
-ID `action_service`, a scoped request for its newest turns is:
-
-```sh
-agentplane actions submit history/ListSessionTurns --profile action_service \
-  --title 'List the requested Session turns' \
-  --arguments '{"session_id":"11111111-1111-4111-8111-111111111111","limit":20}'
-```
-
-Use the actual Session UUID and describe the purpose of the read for the operator. Follow the
-returned Action request ID; a pending receipt contains no turns. Read the turns you need with
-`history/ReadSessionEvents` under the same profile.
+If the target falls outside your History view, ask for a scoped read as an Identity with the History
+admin grant. For example, request `history/ListSessionTurns` with the exact `session_id` and a
+`limit`, select an offered named caller profile, and set `run_as_identity_uid` in the Action envelope.
+Explain the purpose of the lookup in its title or description. Follow the returned request ID;
+a pending receipt contains no turns. Request `history/ReadSessionEvents` under the same authority
+for the turns you need. See the [Action lifecycle guide](/actions/action_lifecycle.md#submit-once).
 
 Pass a returned `uid` as `environment_uid` to refresh it with `environments__GetEnvironment`
 or run `agentplane environments get --uid UID`.
@@ -235,8 +222,8 @@ Refresh the exact target from discovery with `environments__GetEnvironment`:
 
 When that descriptor reports `resume_eligibility.state` as
 `RESUME_ELIGIBILITY_STATE_AVAILABLE`, copy its current `resume_token` and
-request resume on the same exact target. For a service-profile resume, first get the exact target
-using the same service profile to obtain its current eligibility and token:
+request resume on the same exact target. For a named Action resume, obtain the target eligibility and token under the same Identity that
+will run the Action:
 
 ```json
 {

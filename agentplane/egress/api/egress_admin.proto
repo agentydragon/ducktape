@@ -15,7 +15,7 @@ service EgressAdminService {
   rpc ListDecisions(ListDecisionsRequest) returns (ListDecisionsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "List the egress proxy's retained decisions for one caller, oldest first, within its history window: each outbound request it allowed or denied, with the rule that admitted it or the reason it refused. Use it to find out why a request was blocked."
+      description: "List the egress proxy's retained decisions for one caller, oldest first, within its history window: each outbound request it allowed or denied, with the rule that admitted it or the reason it refused. A direct Identity reads its own decisions. An approved Egress admin Action can read decisions for another subject."
     };
   }
   // The retained window on subscribing, then changes to that window; quiet streams repeat caught_up.

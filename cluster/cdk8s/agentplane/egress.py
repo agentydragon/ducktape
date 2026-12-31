@@ -590,7 +590,8 @@ class Egress(Construct):
             idle_timeout=duration_pb2.Duration(seconds=IDLE_TIMEOUT_SECONDS),
             read_header_timeout=duration_pb2.Duration(seconds=READ_HEADER_TIMEOUT_SECONDS),
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
-            # The egress_admin group's Action Service profile reads every caller's decisions.
+            # Keep by-name admission for the Action Service profile. A delegated Egress admin Action can also
+            # read any caller's decisions.
             admin_grpc_service_callers=[
                 APP_URI,
                 *([ACTIONS_URI] if ExposedServiceKey.EGRESS_ADMIN in env.actions.exposed_services else []),

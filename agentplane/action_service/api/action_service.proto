@@ -77,7 +77,7 @@ service ActionService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Find Action requests, newest first, with their arguments, Decision and Execution. Called as yourself, it finds the requests your Identity submitted; under the Action Service profile, every request. Acting as an Identity with an Actions admin grant also reads every request. Filter by submitting Identity, state, group, Action name, submission time, idempotency key and whether a policy allowed them, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters and order."
+      description: "Find Action requests, newest first, with their arguments, Decision and Execution. Called as yourself, it finds the requests your Identity submitted; under the Action Service profile, every request. An approved Action running as an Identity with the Actions admin grant can also query every request. Filter by submitting Identity, state, group, Action name, submission time, idempotency key and whether a policy allowed them, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters and order."
     };
   }
 
@@ -126,7 +126,7 @@ service ActionService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Read an Action request's retained state changes in sequence order. Call directly for your Identity's requests; another Identity's request returns NOT_FOUND. The Action Service profile can read any request. After recording a page, pass its last sequence as after_sequence."
+      description: "Read an Action request's retained state changes in sequence order. Call directly for your Identity's requests; another Identity's request returns NOT_FOUND. An approved Action running as an Identity with the Actions admin grant can read any request. After recording a page, pass its last sequence as after_sequence."
     };
   }
 
@@ -180,7 +180,7 @@ service ActionService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Check which Actions and arguments an Identity's current bindings auto-approve. Call directly with {} for your own policy. While synced is false, requests need human review. The Action Service profile has no Identity of its own and requires identity_uid."
+      description: "Check which Actions and arguments an Identity's current bindings auto-approve. Call directly with {} for your own policy. While synced is false, requests need human review. Set identity_uid to inspect another Identity. The selector does not change who is calling or their authority."
     };
   }
 
