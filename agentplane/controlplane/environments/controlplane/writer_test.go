@@ -17,7 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
-	"github.com/google/uuid"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -65,8 +65,10 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	environment := &environmentapi.Environment{
 		Namespace: key.Namespace, Name: key.Name, Generation: 1,
 		Spec: environmentapi.EnvironmentSpec{
-			Identity: &environmentapi.IdentityRef{UID: identity.UID},
-			Backend:  backend, HarnessStoreUID: uuid.NewString(), WorkspaceVolumeUID: uuid.NewString(),
+			Identity:           &environmentapi.IdentityRef{UID: identity.UID},
+			Backend:            backend,
+			HarnessStoreUID:    recordstoretesting.Volume(t, stores[0], key.Namespace, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, backend.StateLayout()),
+			WorkspaceVolumeUID: recordstoretesting.Volume(t, stores[0], key.Namespace, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, backend.WorkspaceLayout()),
 		},
 		// Its Volumes are bound, so each pass goes on to the credential.
 		Status: environmentapi.EnvironmentStatus{Volumes: &environmentapi.EnvironmentVolumes{

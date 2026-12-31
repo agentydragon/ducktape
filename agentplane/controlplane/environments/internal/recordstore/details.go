@@ -47,7 +47,7 @@ func projectDetails(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.En
 	}
 	spec, status := s.Spec, s.Status
 	d := &detailspb.RecordDetails{
-		ObjectMetaProto: data, HasResumePolicy: spec.ResumePolicy != nil,
+		TypedColumns: true, ObjectMetaProto: data, HasResumePolicy: spec.ResumePolicy != nil,
 		HarnessStoreUid: spec.HarnessStoreUID, WorkspaceVolumeUid: spec.WorkspaceVolumeUID,
 		OperatingMode: string(status.OperatingMode), SuspendedByIdle: status.SuspendedBy != nil && *status.SuspendedBy == observedstate.SuspendedByIdle,
 	}
@@ -93,20 +93,29 @@ func timestamp(t *time.Time) *metav1.Time {
 	return &v
 }
 
-func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environment, error) {
-	if row.DetailsProto == nil || !row.SpecGeneration.Valid || !row.StopAcknowledged.Valid {
+// children are an Environment's rows in the condition and idle blocker tables, in their recorded order.
+type children struct {
+	conditions []sqlcdb.ReadConditionsRow
+	blockers   []sqlcdb.ReadIdleBlockersRow
+}
+
+func typedEnvironment(row sqlcdb.ReadEnvironmentsRow, rows children) (*environmentapi.Environment, error) {
+	if !row.SpecGeneration.Valid || !row.Quiescing.Valid {
 		return nil, fmt.Errorf("environment %s has incomplete projections", row.UID)
 	}
-	var d detailspb.RecordDetails
-	if err := proto.Unmarshal(row.DetailsProto, &d); err != nil {
-		return nil, err
-	}
 	var s environmentapi.Environment
-	var metadata metav1.ObjectMeta
-	if err := metadata.Unmarshal(d.ObjectMetaProto); err != nil {
-		return nil, err
+	var d *detailspb.RecordDetails
+	if row.DetailsProto != nil {
+		d = &detailspb.RecordDetails{}
+		if err := proto.Unmarshal(row.DetailsProto, d); err != nil {
+			return nil, err
+		}
+		var metadata metav1.ObjectMeta
+		if err := metadata.Unmarshal(d.ObjectMetaProto); err != nil {
+			return nil, err
+		}
+		s.Labels, s.Annotations = metadata.Labels, metadata.Annotations
 	}
-	s.Labels, s.Annotations = metadata.Labels, metadata.Annotations
 	s.UID, s.Name, s.Namespace = types.UID(row.UID), row.Name, row.Namespace
 	s.Revision, s.Generation = row.ResourceVersion, row.SpecGeneration.Int64
 	if t := timestamp(row.CreatedAt); t != nil {
@@ -117,7 +126,6 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 	s.Spec = environmentapi.EnvironmentSpec{
 		Running: row.DesiredRunning.Bool, WakeOnSend: row.WakeOnSend.Bool,
 		WakeGeneration: row.WakeGeneration.Int64, ScopeRuntimeState: row.ScopeRuntimeState.Bool,
-		HarnessStoreUID: d.HarnessStoreUid, WorkspaceVolumeUID: d.WorkspaceVolumeUid,
 	}
 	if row.BackendProto != nil {
 		var spec environmentpb.EnvironmentSpec
@@ -133,14 +141,10 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 	if row.IdleSuspendAfterNs.Valid {
 		s.Spec.IdleSuspendAfter = &metav1.Duration{Duration: time.Duration(row.IdleSuspendAfterNs.Int64)}
 	}
-	if d.HasResumePolicy {
-		s.Spec.ResumePolicy = &environmentapi.ResumePolicy{AllowOwnServiceAccount: row.AllowServiceAccountResume.Bool}
-	}
 	if row.ActingIdentityUID != "" {
 		s.Spec.Identity = &environmentapi.IdentityRef{UID: row.ActingIdentityUID, ClaimID: optionalText(row.ClaimID)}
 	}
 	st := &s.Status
-	st.OperatingMode = environmentapi.OperatingMode(d.OperatingMode)
 	st.IdleSuspendAt = timestamp(row.IdleSuspendAt)
 	st.QuiescedIncarnation = row.QuiescedIncarnationUID
 	if row.IdleHoldGeneration.Valid {
@@ -151,14 +155,6 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 	}
 	if row.QuiesceTargetUID != nil {
 		st.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: *row.QuiesceTargetUID, AttemptedAt: *timestamp(row.QuiesceAttemptedAt)}
-	}
-	switch {
-	case row.StopAcknowledged.Bool:
-		by := observedstate.SuspendedByRequested
-		st.SuspendedBy = &by
-	case d.SuspendedByIdle:
-		by := observedstate.SuspendedByIdle
-		st.SuspendedBy = &by
 	}
 	switch {
 	case row.Quiescing.Bool:
@@ -175,10 +171,69 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 		}
 		st.RunnerCredential = &environmentapi.RunnerCredential{Kind: kind, PodUID: optionalText(row.PodUID), LastVMIUID: optionalText(row.LastVmiUID)}
 	}
+	if d != nil && !d.TypedColumns {
+		return &s, detailFields(&s, d, row)
+	}
+	return &s, columnFields(&s, row, rows)
+}
+
+// columnFields reads the fields that the details proto held from their own columns and rows.
+func columnFields(s *environmentapi.Environment, row sqlcdb.ReadEnvironmentsRow, rows children) error {
+	s.Spec.HarnessStoreUID, s.Spec.WorkspaceVolumeUID = optionalText(row.HarnessStoreUID), optionalText(row.WorkspaceVolumeUID)
+	if row.AllowServiceAccountResume.Bool {
+		s.Spec.ResumePolicy = &environmentapi.ResumePolicy{AllowOwnServiceAccount: true}
+	}
+	st := &s.Status
+	st.OperatingMode = environmentapi.OperatingMode(optionalText(row.OperatingMode))
+	if row.SuspendedBy != nil {
+		st.SuspendedBy = new(observedstate.SuspendedBy(*row.SuspendedBy))
+	}
+	for _, c := range rows.conditions {
+		st.Conditions = append(st.Conditions, metav1.Condition{
+			Type: c.Type, Status: metav1.ConditionStatus(c.Status), ObservedGeneration: c.ObservedGeneration,
+			LastTransitionTime: *timestamp(&c.LastTransitionTime), Reason: c.Reason, Message: c.Message,
+		})
+	}
+	for _, b := range rows.blockers {
+		st.IdleSuspendBlockers = append(st.IdleSuspendBlockers, environmentapi.AutosuspendBlocker{Reason: environmentapi.AutosuspendBlockerReason(b.Reason), SessionID: b.SessionID})
+	}
+	layout := func(layout, filesystem *string) environmentapi.VolumeLayout {
+		return environmentapi.VolumeLayout{Type: environmentapi.VolumeLayoutType(*layout), Filesystem: *filesystem}
+	}
+	if row.StateClaimName != nil || row.WorkspaceClaimName != nil {
+		st.Volumes = &environmentapi.EnvironmentVolumes{}
+	}
+	if row.StateClaimName != nil {
+		st.Volumes.State = &environmentapi.StateBinding{Name: *row.StateClaimName, UID: *row.StateClaimUID, Layout: layout(row.StateLayout, row.StateFilesystem)}
+	}
+	if row.WorkspaceClaimName != nil {
+		st.Volumes.Workspace = &environmentapi.WorkspaceBinding{Name: *row.WorkspaceClaimName, UID: *row.WorkspaceClaimUID, Layout: layout(row.WorkspaceLayout, row.WorkspaceFilesystem)}
+	}
+	return nil
+}
+
+// detailFields reads those fields from a details proto that a writer without the columns wrote.
+// CLEANUP(added 2026-12-31): Remove with the migration that converts every such row to the columns
+// (task DAG ENVIRONMENT_DETAILS_COLUMNS).
+func detailFields(s *environmentapi.Environment, d *detailspb.RecordDetails, row sqlcdb.ReadEnvironmentsRow) error {
+	s.Spec.HarnessStoreUID, s.Spec.WorkspaceVolumeUID = d.HarnessStoreUid, d.WorkspaceVolumeUid
+	if d.HasResumePolicy {
+		s.Spec.ResumePolicy = &environmentapi.ResumePolicy{AllowOwnServiceAccount: row.AllowServiceAccountResume.Bool}
+	}
+	st := &s.Status
+	st.OperatingMode = environmentapi.OperatingMode(d.OperatingMode)
+	switch {
+	case row.StopAcknowledged.Bool:
+		by := observedstate.SuspendedByRequested
+		st.SuspendedBy = &by
+	case d.SuspendedByIdle:
+		by := observedstate.SuspendedByIdle
+		st.SuspendedBy = &by
+	}
 	for _, data := range d.ConditionProto {
 		var c metav1.Condition
 		if err := c.Unmarshal(data); err != nil {
-			return nil, err
+			return err
 		}
 		st.Conditions = append(st.Conditions, c)
 	}
@@ -194,5 +249,5 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 			st.Volumes.Workspace = &environmentapi.WorkspaceBinding{Name: c.Name, UID: c.Uid, Layout: claimLayout(c)}
 		}
 	}
-	return &s, nil
+	return nil
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -141,7 +142,9 @@ func newReconciler(t *testing.T, running bool, setup *corev1.ConfigMap, objects 
 		Namespace: namespace, Name: environmentName, UID: environmentUID, Generation: 1, Revision: "1",
 		Spec: environmentapi.EnvironmentSpec{
 			Running: running, Identity: &environmentapi.IdentityRef{UID: identity.UID},
-			Backend: backend, HarnessStoreUID: "store", WorkspaceVolumeUID: "workspace",
+			Backend:            backend,
+			HarnessStoreUID:    recordstoretesting.Volume(t, rows, namespace, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, backend.StateLayout()),
+			WorkspaceVolumeUID: recordstoretesting.Volume(t, rows, namespace, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, backend.WorkspaceLayout()),
 		},
 		Status: environmentapi.EnvironmentStatus{Volumes: &environmentapi.EnvironmentVolumes{
 			State:     &environmentapi.StateBinding{Name: attachedState, UID: attachedClaimUID, Layout: backend.StateLayout()},

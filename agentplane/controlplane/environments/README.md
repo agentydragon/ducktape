@@ -146,8 +146,11 @@ The controller updates status, removes records after teardown and relists on LIS
 
 ### Typed Environment fields
 
-Get and List read spec, lifecycle, binary details and Runtime assignment together. Incomplete
-or corrupt snapshots fail the read. [Writers](internal/recordstore/writes.go) lock the parent
+Get and List read spec, lifecycle, conditions, idle blockers, Volume bindings, binary details and
+Runtime assignment in one repeatable-read snapshot. Incomplete or corrupt snapshots fail the read.
+Conditions and idle blockers keep their order in `position`. The spec's Volume UIDs reference
+`environment_volume`. Labels and annotations, and every field of a details row an older writer left
+without `typed_columns`, come from the binary details. [Writers](internal/recordstore/writes.go) lock the parent
 before replacing fields. [Dispatcher admission](../session_dispatcher/internal/store/store.go)
 reads the deletion flag in a fresh statement after taking the parent lock. Keep UIDs stable
 across upgrades, including assignment and volume references.

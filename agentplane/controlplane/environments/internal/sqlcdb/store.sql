@@ -11,17 +11,35 @@ SELECT s.uid, s.namespace, s.name, s.resource_version::text AS resource_version,
     l.idle_hold_generation, l.idle_suspend_at, l.incarnation_name,
     l.incarnation_uid AS current_uid, l.quiesced_incarnation_uid, l.quiesce_target_uid,
     l.quiesce_attempted_at, l.stop_acknowledged, l.quiescing, l.teardown_started, l.stopped_confirmed,
+    l.operating_mode, l.suspended_by,
+    e.harness_store_uid, e.workspace_volume_uid,
+    hb.claim_name AS state_claim_name, hb.claim_uid AS state_claim_uid,
+    hb.layout AS state_layout, hb.filesystem AS state_filesystem,
+    wb.claim_name AS workspace_claim_name, wb.claim_uid AS workspace_claim_uid,
+    wb.layout AS workspace_layout, wb.filesystem AS workspace_filesystem,
     c.pod_uid, c.last_vmi_uid, c.is_vm
 FROM environment_record s
 LEFT JOIN runtime_assignment ra ON ra.environment_uid = s.uid
 LEFT JOIN environment_spec e ON e.environment_uid = s.uid
 LEFT JOIN environment_lifecycle l ON l.environment_uid = s.uid
 LEFT JOIN environment_record_details d ON d.environment_uid = s.uid
+LEFT JOIN environment_volume_binding hb ON hb.environment_uid = s.uid AND hb.purpose = 'HarnessStore'
+LEFT JOIN environment_volume_binding wb ON wb.environment_uid = s.uid AND wb.purpose = 'Workspace'
 LEFT JOIN environment_runner_credential c ON c.environment_uid = s.uid
 WHERE s.namespace = sqlc.arg(namespace) AND s.name > sqlc.arg(after_name)
     AND (sqlc.narg(exact_uid)::uuid IS NULL OR s.uid = sqlc.narg(exact_uid))
     AND (sqlc.narg(exact_name)::text IS NULL OR s.name = sqlc.narg(exact_name))
 ORDER BY s.name LIMIT NULLIF(sqlc.arg(page_size)::bigint, 0);
+
+-- name: ReadConditions :many
+SELECT environment_uid, type, status, observed_generation, last_transition_time, reason, message
+FROM environment_condition WHERE environment_uid = ANY(sqlc.arg(environment_uids)::uuid[])
+ORDER BY environment_uid, position;
+
+-- name: ReadIdleBlockers :many
+SELECT environment_uid, reason, session_id
+FROM environment_idle_blocker WHERE environment_uid = ANY(sqlc.arg(environment_uids)::uuid[])
+ORDER BY environment_uid, position;
 
 -- name: TryEnvironmentLock :one
 SELECT pg_try_advisory_xact_lock(hashtextextended(sqlc.arg(lock_key)::text, 0))::boolean;
