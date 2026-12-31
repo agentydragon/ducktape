@@ -16,8 +16,8 @@ KUBERNETES_IDENTITY = "opentofu-sso-providers"
 _IDENTITY_GROUP = "agentplane.m.allegedly.works"
 _IDENTITY_RESOURCE = "identities"
 _IDENTITY_WRITER = "sso-provider-identity-writer"
-_IDENTITY_NAMESPACE = "agentplane-staging"
-_IDENTITY_NAME = "operator-agentydragon"
+STAGING_IDENTITY_NAMESPACE = "agentplane-staging"
+STAGING_IDENTITY_NAME = "operator-agentydragon"
 
 
 def add_identity_access(
@@ -46,15 +46,17 @@ def add_identity_access(
     ).add_subjects(workspace)
 
 
-def add_staging_identity_access(scope: Construct) -> None:
-    """Attach the write grant to the chart that creates the staging namespace."""
+def staging_identity_access_chart(app: App) -> Chart:
+    """Render with the chart that creates the staging namespace."""
+    result = Chart(app, "sso-staging-identity-access", disable_resource_name_hashes=True)
     add_identity_access(
-        scope,
-        namespace=_IDENTITY_NAMESPACE,
-        name=_IDENTITY_NAME,
+        result,
+        namespace=STAGING_IDENTITY_NAMESPACE,
+        name=STAGING_IDENTITY_NAME,
         workspace_namespace=opentofu.NAMESPACE,
         workspace_name=KUBERNETES_IDENTITY,
     )
+    return result
 
 
 def add_identity_admission(scope: Construct, *, namespace: str, name: str, workspace_username: str) -> None:
@@ -144,8 +146,8 @@ def chart(app: App) -> Chart:
     )
     add_identity_admission(
         result,
-        namespace=_IDENTITY_NAMESPACE,
-        name=_IDENTITY_NAME,
+        namespace=STAGING_IDENTITY_NAMESPACE,
+        name=STAGING_IDENTITY_NAME,
         workspace_username=f"system:serviceaccount:{opentofu.NAMESPACE}:{KUBERNETES_IDENTITY}",
     )
     return result
