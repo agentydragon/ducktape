@@ -911,6 +911,7 @@ flowchart LR
     SESSION_RUNTIME_MODEL_DESIGN[Decision, unscheduled: Sessions, harness placement and execution attachments]
     AGENT_AUTHORED_CONVERSATIONS_DESIGN[Decision, unscheduled: conversations agents act on through tools]
     AUTHORED_THREAD_SEARCH[Low priority: search all accessible Threads]
+    THREAD_MESSAGE_WIDGETS[Unscheduled: interactive widgets in Thread messages]
     AUTHORED_THREAD_WINDOWED_STREAM[Unscheduled: stream an authored Thread's window like History]
     WORKER_TO_WORKER_THREADS[Unscheduled: consider Threads for worker-to-worker messages]
     WORKER_TO_WORKER_THREADS -. related .-> AGENT_AUTHORED_CONVERSATIONS_DESIGN
@@ -1243,6 +1244,15 @@ data-preserving transition. Implementation and live migration need separate revi
 the list. Start with text search; consider embeddings only if matching by meaning adds
 value. Verify that a result opens the matching message and that snippets and titles
 respect Thread access, revocation and operator-private titles.
+
+### `THREAD_MESSAGE_WIDGETS` — interactive widgets in Thread messages
+
+**Unscheduled; Rai, 2026-12-31 19:55 UTC:** “it would be nice to have ability for threads to embed
+widgets for little things like buttons, stuff like Claude code ask user message tool or like embed
+for an action that needs approval the agent suggests”. An agent could embed a button, a question
+with choices, or a suggested Action request that a person can approve in place in an authored
+Thread message. Related: [agent-authored conversations](#agent_authored_conversations_design--conversations-agents-act-on-through-tools)
+and [Action surfaces](#action_surfaces_design--where-and-in-what-states-actions-render).
 
 ### `AUTHORED_THREAD_WINDOWED_STREAM` — stream an authored Thread's window like History
 
