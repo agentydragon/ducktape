@@ -62,3 +62,13 @@ rust_prost_library(
     name = "worker_rust_proto",
     proto = ":worker_proto",
 )
+
+rust_prost_library(
+    name = "calls_rust_proto",
+    proto = ":calls_proto",
+)
+
+rust_prost_library(
+    name = "cell_rust_proto",
+    proto = ":cell_proto",
+)

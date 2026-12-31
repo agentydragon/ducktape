@@ -1,0 +1,42 @@
+# The V8 source and Linux x86_64 GNU assets from Codex 0.171.0.
+# https://github.com/openai/codex/releases/tag/rusty-v8-v152.2.0
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_archive(
+    name = "code_mode_rusty_v8",
+    build_file = "//agentplane/code_mode/rust_worker:v8.BUILD.bazel",
+    remote_file_integrity = {"src/codex-v8-binding.rs": "sha256-Pk1f7Nvg+YpgF+adfKglGad/sDLF615M2+zdPi7FGdU="},
+    remote_file_urls = {"src/codex-v8-binding.rs": ["https://github.com/openai/codex/releases/download/rusty-v8-v152.2.0/src_binding_ptrcomp_sandbox_release_x86_64-unknown-linux-gnu.rs"]},
+    sha256 = "b0b188d1f1d851abd78337818a28a15e84f143b082ce966976e9206617684373",
+    strip_prefix = "rusty_v8-90a65f887a0c0f048f3784afbcb320b373c8a2e0",
+    type = "tar.gz",
+    urls = ["https://codeload.github.com/openai-oss-forks/rusty_v8/tar.gz/90a65f887a0c0f048f3784afbcb320b373c8a2e0"],
+)
+
+http_file(
+    name = "code_mode_v8_linux_x86_64_gnu",
+    downloaded_file_path = "librusty_v8.a.gz",
+    sha256 = "b3b490f2aa809eda7f6ac727f851fb00ce8355be72827577cfaac28c7137dbcd",
+    urls = ["https://github.com/openai/codex/releases/download/rusty-v8-v152.2.0/librusty_v8_ptrcomp_sandbox_release_x86_64-unknown-linux-gnu.a.gz"],
+)
+
+# The same source revision used by the release archive. Only its embedder
+# headers are build inputs; no V8 C++ implementation files are compiled.
+http_archive(
+    name = "code_mode_v8_headers",
+    build_file_content = """
+load("@rules_cc//cc:defs.bzl", "cc_library")
+cc_library(
+    name = "headers",
+    hdrs = glob(["include/**/*.h"]),
+    strip_include_prefix = "include",
+    visibility = ["//visibility:public"],
+)
+""",
+    sha256 = "c1ba8e4cf8bc302543fc47805ba443f12607f01d8c26fd10d836321b292f20ad",
+    strip_prefix = "v8-c4ca1eccb90c5464d826b7713dc27178a53b0cfe",
+    type = "tar.gz",
+    urls = ["https://codeload.github.com/denoland/v8/tar.gz/c4ca1eccb90c5464d826b7713dc27178a53b0cfe"],
+)

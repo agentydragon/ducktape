@@ -23,8 +23,8 @@ func fixtureLimits() *codemodepb.SupervisorLimits {
 		CellRenewInterval: durationpb.New(10 * time.Second), RescanInterval: durationpb.New(10 * time.Second),
 		DbOperationTimeout: durationpb.New(time.Second), OutputFlushInterval: durationpb.New(time.Second),
 		CancelBudget: durationpb.New(time.Second), DrainGrace: durationpb.New(time.Minute),
-		WorkerStartTimeout:  durationpb.New(time.Second),
-		MaxOutputBatchBytes: 1024, MaxWorkerMessageBytes: 1024, MaxWorkerPendingRequests: 4,
+		WorkerStartTimeout: durationpb.New(time.Second), WorkerReapTimeout: durationpb.New(time.Second),
+		MaxOutputBatchBytes: 1024, MaxWorkerMessageBytes: 1024, MaxWorkerPendingRequests: 4, MaxWorkerLogBytes: 4096,
 	}
 }
 
@@ -79,7 +79,7 @@ type fakeWorker struct {
 	launched chan *Host
 	stopping chan struct{}
 	done     chan *codemodepb.Finished
-	killed   atomic.Bool
+	killed   chan struct{}
 }
 
 func (f *fakeWorker) Launch(ctx context.Context, host *Host) (Worker, error) {
@@ -92,11 +92,16 @@ func (f *fakeWorker) Launch(ctx context.Context, host *Host) (Worker, error) {
 }
 func (f *fakeWorker) Done() <-chan *codemodepb.Finished { return f.done }
 func (f *fakeWorker) Stop()                             { close(f.stopping) }
-func (f *fakeWorker) Kill()                             { f.killed.Store(true) }
+func (f *fakeWorker) Kill() {
+	select {
+	case f.killed <- struct{}{}:
+	default:
+	}
+}
 
 func makeTestSupervisor() (*Supervisor, *fakeStore, *fakeWorker) {
 	store := &fakeStore{finished: make(chan *codemodepb.Finished, 1)}
-	worker := &fakeWorker{launched: make(chan *Host, 1), stopping: make(chan struct{}), done: make(chan *codemodepb.Finished, 1)}
+	worker := &fakeWorker{launched: make(chan *Host, 1), stopping: make(chan struct{}), done: make(chan *codemodepb.Finished, 1), killed: make(chan struct{}, 1)}
 	return &Supervisor{store: store, launch: worker, wakeup: fakeWakeups{}, limits: fixtureLimits()}, store, worker
 }
 
@@ -173,11 +178,15 @@ func TestWorkerThatDoesNotStopIsKilled(t *testing.T) {
 	}()
 	_ = receive(t, worker.launched)
 	close(force)
+	_ = receive(t, worker.killed)
+	select {
+	case got := <-store.finished:
+		t.Fatalf("finished before the killed worker exited: %v", got)
+	default:
+	}
+	worker.done <- nil
 	if got := receive(t, store.finished); got.GetInterruptionReason() != codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST {
 		t.Fatalf("finished = %v; want worker lost", got)
-	}
-	if !worker.killed.Load() {
-		t.Fatal("supervisor recorded the lost worker before killing it")
 	}
 	_ = receive(t, exited)
 }
@@ -190,6 +199,11 @@ func TestMissingAndUnsafeLimitsAreRefused(t *testing.T) {
 	good.WorkerStartTimeout = nil
 	if err := protovalidate.Validate(good); err == nil {
 		t.Fatal("accepted missing worker launch limit")
+	}
+	missingReap := fixtureLimits()
+	missingReap.WorkerReapTimeout = nil
+	if err := protovalidate.Validate(missingReap); err == nil {
+		t.Fatal("accepted missing worker reap timeout")
 	}
 	unsafe := fixtureLimits()
 	unsafe.WorkerStartTimeout = unsafe.CellLeaseDuration

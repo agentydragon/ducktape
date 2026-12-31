@@ -5,6 +5,8 @@ go_library(
     srcs = [
         "host.go",
         "output_batch.go",
+        "process_launcher_linux.go",
+        "retire.go",
         "supervisor.go",
         "worker_grpc.go",
         "worker_socket_linux.go",
@@ -32,16 +34,23 @@ go_test(
     name = "codesupervisor_test",
     srcs = [
         "output_batch_test.go",
+        "process_launcher_linux_test.go",
         "supervisor_test.go",
         "worker_grpc_linux_test.go",
+    ],
+    data = [
+        "//agentplane/code_mode/rust_worker:code_mode_worker",
+        "//agentplane/code_mode/rust_worker:sandbox_probe",
     ],
     embed = [":codesupervisor"],
     deps = [
         "//agentplane/code_mode:code_mode_go_proto",
         "//agentplane/postgres/lease",
         "//agentplane/sampler/internal/codestore",
+        "//agentplane/sampler/internal/codeworkerfixture",
         "@build_buf_go_protovalidate//:protovalidate",
         "@com_github_google_uuid//:uuid",
+        "@io_bazel_rules_go//go/runfiles",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//credentials/insecure",

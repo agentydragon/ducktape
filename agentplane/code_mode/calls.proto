@@ -17,7 +17,8 @@ message Call {
 }
 
 message InvokeTool {
-  string namespace = 1 [(buf.validate.field).string.min_len = 1];
+  // Built-in tools have no namespace. A present namespace names an Action group.
+  optional string namespace = 1 [(buf.validate.field).string.min_len = 1];
   string name = 2 [(buf.validate.field).string.min_len = 1];
   bytes arguments_json = 3;
 }

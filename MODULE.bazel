@@ -580,6 +580,7 @@ use_repo(crate, "crates")
 # workspace doesn't need to fetch @rules_haskell and build GHC on every
 # `bazel query //...`.
 
+include("//agentplane/code_mode/rust_worker:v8.MODULE.bazel")
 include("//devinfra/bazel:artifacts.MODULE.bazel")
 include("//devinfra/bazel:go.MODULE.bazel")
 

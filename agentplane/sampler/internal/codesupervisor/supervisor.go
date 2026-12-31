@@ -22,8 +22,8 @@ const (
 	inputChannel   = "code_mode_cell_input"
 )
 
-// Launcher starts one process. Launch must return promptly on ctx cancellation
-// and clean up a partial launch before returning an error.
+// Launcher starts one process. On ctx cancellation, Launch kills a partial
+// launch and waits up to the worker reap timeout before returning an error.
 type Launcher interface {
 	Launch(ctx context.Context, host *Host) (Worker, error)
 }
@@ -180,7 +180,13 @@ func (s *Supervisor) runCell(ctx context.Context, force <-chan struct{}, cell *c
 		}
 		return
 	}
-	defer worker.Kill()
+	exited := false
+	defer func() {
+		if !exited {
+			closeHost()
+			killAndReap(worker, s.limits.GetWorkerReapTimeout().AsDuration())
+		}
+	}()
 	renew := time.NewTicker(s.limits.GetCellRenewInterval().AsDuration())
 	defer renew.Stop()
 	rescan := time.NewTicker(s.limits.GetRescanInterval().AsDuration())
@@ -209,6 +215,7 @@ func (s *Supervisor) runCell(ctx context.Context, force <-chan struct{}, cell *c
 		checkInput := false
 		select {
 		case result := <-worker.Done():
+			exited = true
 			if stopping != nil {
 				result = stopping
 			}
@@ -223,7 +230,8 @@ func (s *Supervisor) runCell(ctx context.Context, force <-chan struct{}, cell *c
 		case <-runtime.C:
 			beginStop(failed("cell exceeded its run time limit"))
 		case <-stopDeadline:
-			worker.Kill()
+			killAndReap(worker, s.limits.GetWorkerReapTimeout().AsDuration())
+			exited = true // Retirement has been attempted; do not wait twice.
 			s.finish(ctx, cell, interrupted(codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST))
 			return
 		case <-renew.C:

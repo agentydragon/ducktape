@@ -98,4 +98,14 @@ message SupervisorLimits {
   int32 max_worker_message_bytes = 18 [(buf.validate.field).int32.gte = 128];
   // Number of concurrent worker callbacks, excluding the Commands stream.
   int32 max_worker_pending_requests = 19 [(buf.validate.field).int32.gt = 0];
+  // Wait for exit and callback cleanup after sending SIGKILL.
+  google.protobuf.Duration worker_reap_timeout = 20 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {},
+      lte: {seconds: 31536000}
+    }
+  ];
+  // Combined worker stdout and stderr retained for one structured log record.
+  int32 max_worker_log_bytes = 21 [(buf.validate.field).int32 = {gt: 0, lte: 1048576}];
 }
