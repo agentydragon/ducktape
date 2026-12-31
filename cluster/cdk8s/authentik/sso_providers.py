@@ -30,6 +30,7 @@ def chart(app: App) -> Chart:
                 ),
                 (
                     # keep-sorted start
+                    "agentplane-actions-operator-login",
                     "agentplane-mcp-oauth",
                     "agentplane-oidc",
                     "ai-session-archive-oidc",
