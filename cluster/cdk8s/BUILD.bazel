@@ -119,6 +119,7 @@ py_library(
         "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
         "//cluster/providers/agentplane/internal/policyservice:config_pb2",
         "@pypi//cdk8s",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 
