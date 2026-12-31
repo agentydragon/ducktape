@@ -21,6 +21,10 @@ type observationTable struct {
 	key  string
 }
 
+// Keep each current table before its subscription snapshots. The Runner
+// completes one job before starting the next. SnapshotCommit and SnapshotPR
+// copy the current proto; a new subscription's random UUID can sort behind
+// the snapshot cursor, so current rows must already be repaired by then.
 var observationTables = []observationTable{
 	{"github_commit_current", "app_id,installation_id,repository_id,head_sha,event,entity_key"},
 	{"github_commit_event", "sequence"},

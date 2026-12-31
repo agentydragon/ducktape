@@ -114,6 +114,7 @@ and the `background_migrations` limits. Monitor it in the Observer database:
 ```sql
 SELECT name, pass, rows_done, pass_skipped, finished_at, last_error
 FROM github_observer_background_migration ORDER BY name;
+-- Versions 66 through 72 only:
 SELECT count(*) FROM github_delivery_overlap;
 ```
 
@@ -127,7 +128,9 @@ Estimate the retained share as the sum of `replay` divided by the sum of `rows`.
 Replay-only receipts keep the original bytes and have no derived ref, head or
 provider time. Logs omit payloads.
 
-Goose 70 enqueues nine `_catchup` jobs after the last v65 replica retires.
+Goose 70 enqueues nine `_catchup` jobs at startup. It does not wait for old
+writers to retire. This rollout relies on staging already serving `824c005`
+or a later dual-writing image on every replica.
 These revisit observations and work missed behind the original cursors during
 rollout, including current rows invalidated by an old upsert. Keep both
 representations in service until all 19 jobs finish and the overlap queue drains.
@@ -138,10 +141,11 @@ queue. The binary-only workers read and write protos. Existing columns default
 to JSON null for v69 and v70 callers during the roll. Roll back to v70 only
 while those columns exist.
 
-CLEANUP(added 2026-12-31): verify every replica runs v72 or newer before
-dropping the JSON columns, triggers and overlap queue. Keep the
-mailbox byte contract across releases: the Dispatcher rejects changed payloads
-under an existing event key.
+Goose 73 drops the ten JSON columns and the legacy projection functions.
+Deploy only after every serving replica runs v72 or newer. It rechecks the
+overlap queue before removal. Once applied, roll back only to v72 or newer.
+The Dispatcher rejects changed payloads under an existing event key, so keep
+the mailbox byte contract across releases.
 
 ### Rollback
 
