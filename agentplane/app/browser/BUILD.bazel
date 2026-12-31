@@ -245,6 +245,7 @@ py_test(
     shard_count = 2,
     deps = [
         ":conftest",
+        ":session_browser_helpers",
         "//:conftest",
         "//agentplane/app/testing:history_requests",
         "//agentplane/app/testing:session_browser",

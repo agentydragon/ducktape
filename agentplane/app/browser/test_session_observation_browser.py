@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import pytest_bazel
 from google.protobuf import json_format
-from playwright.async_api import Page, Request, Route, expect
+from playwright.async_api import Page, Route, expect
 
 from agentplane.app.browser.session_browser_helpers import (
     HISTORY,
@@ -264,14 +264,9 @@ async def test_chronological_debug_is_lazy_paged_and_keeps_the_session(
 ) -> None:
     session_browser = review_session_browser
     page, source = session_browser.page, session_browser.source
-    requests: list[Request] = []
-
-    def record_request(request: Request) -> None:
-        requests.append(request)
-
     await freeze_page_clock(page)
     await page.reload()
-    page.on("request", record_request)
+    requests = recording_requests(page)
 
     def event_read_requested_after(cursor: int) -> bool:
         return any(
