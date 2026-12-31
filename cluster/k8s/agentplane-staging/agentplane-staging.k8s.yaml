@@ -7316,7 +7316,18 @@ data:
 
     ## Submit once
 
-    For an Action with multiple profiles, pass `--profile ID`; a sole allowed profile is selected implicitly.
+    Select an allowed profile explicitly for a reflected RPC or any Action with multiple profiles.
+    For the CLI, use `--profile ID`. Other Actions with a sole allowed profile can use it implicitly.
+
+    If the Action offers a caller Identity profile with `allow_named_identity` enabled, you can ask
+    one named operator to approve and run it. Look up the operator's Identity by name with
+    `agentplane rpc policy GetIdentity '{"name":"OPERATOR_IDENTITY_NAME"}'` and copy `identity.identity.uid`
+    from the response. Submit with `agentplane rpc actions SubmitActionRequest @request.json`, setting
+    `execution_profile_id` to the caller profile and `run_as_identity_uid` to that UID in the request
+    envelope. Keep the Action's own `arguments` separate. The named operator must approve; leave
+    `decided_only` unset. For a reflected RPC, name an operator under the caller profile or call the
+    RPC directly as yourself. For a non-reflected Action such as `history_wait/wait_for_turn`, omit
+    `run_as_identity_uid` to use your own Identity under the caller profile.
 
     `agentplane actions submit GROUP/ACTION --title TEXT --arguments JSON` takes `arguments` matching
     the discovered schema (`@FILE` or `-` read them from a file or stdin). Agentplane validates it when the
@@ -7622,13 +7633,18 @@ data:
 
     Request `environments/CreateEnvironment`. An operator reviews it. Supply:
 
-    - `acting_identity_uid`: an Identity that already exists. Creating a new Identity through Actions is
-      not available yet; ask the operator for one.
+    - `acting_identity_uid`: the existing workload Identity the new Environment will run as. Ask the
+      operator for a workload Identity if you do not have one.
     - `spec`: `workspace.volume_uid` and `harness_store_uid`, plus `kubernetes_pod.resources` with
       `requests` and `limits` such as `{"cpu": "2", "memory": "8Gi"}`. Create both Volumes with
       `environments/CreateVolume`, layout `VOLUME_LAYOUT_DIRECTORY_TREE` and `identity_uid` set to the
       `acting_identity_uid`: a Volume attaches only to an Environment of its Identity. Choose the pool with
       `environments__ListStoragePools`.
+
+    If you request a named operator's approval, set `run_as_identity_uid` in the Action envelope to
+    that operator's Identity UID. The operator's grants authorize the creation. Keep the workload UID
+    in the `acting_identity_uid` argument: an operator Identity cannot run an Environment. See
+    [choosing an execution profile](/actions/action_lifecycle.md#submit-once) for the operator lookup.
 
     For a VM, use `"kubernetes_vm": {}` instead of `kubernetes_pod`, and create the workspace Volume with layout
     `VOLUME_LAYOUT_BLOCK_FILESYSTEM`. A VM's size is fixed.
@@ -7657,12 +7673,12 @@ data:
 
     Use `get_action` to check the Action's `allowed_profiles` in this deployment. Omit the profile
     for an unprofiled Action. Call reflected RPCs directly as yourself using Code Mode, MCP Edge or
-    `agentplane rpc`. Their Actions run only under the `action_service` profile, and you must select
-    it explicitly, even though it is the only one listed. `history_wait/wait_for_turn` allows two
-    profiles: inspect them with `get_execution_profile` and pass one as `request.execution_profile_id` to
-    `request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). Under its caller
-    profile, History checks your Identity even after the Action is approved. Check the corresponding
-    rule in `get_action_policy` or `agentplane rpc actions GetActionPolicy '{}'`.
+    `agentplane rpc`. For their Actions, select an offered profile explicitly. Inspect the options
+    with `get_execution_profile`, then pass the chosen ID as `request.execution_profile_id` to
+    `request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). For named approval,
+    use the [Action submission RPC](/actions/action_lifecycle.md#submit-once). Under the caller profile
+    without a named operator, History checks your Identity even after the Action is approved. Check the
+    corresponding rule in `get_action_policy` or `agentplane rpc actions GetActionPolicy '{}'`.
 
     An MCP tool backed by an Action, such as `history_wait__wait_for_turn`, names its pinned profile in
     its description. To select another allowed profile, use generic `request_action` with the profile ID.
@@ -11094,51 +11110,56 @@ data:
         title: Actions
         description: Find past Action requests, with their arguments and results.
         executor:
-          description: Once approved, calls the service as the Action Service, which checks the Action Service's access rather than yours. To act as yourself, call the RPC directly instead.
+          description: Call the service with the authority selected by the Action's execution profile. To act as yourself, call the RPC directly.
           executor_kind: EXECUTOR_KIND_GRPC
           endpoint: actions
           service: agentplane.action_service.ActionService
         available: true
+        caller_profile_id: caller_identity
         service_profile_id: action_service
       egress_admin:
         title: Egress decisions and health
-        description: "Read the egress proxy's health and the requests it allowed or refused: your own, or under the Action Service profile any caller's."
+        description: Read the egress proxy's health and the requests it allowed or refused. The receiver limits results to the selected caller's authority.
         executor:
-          description: Once approved, calls the service as the Action Service, which checks the Action Service's access rather than yours. To act as yourself, call the RPC directly instead.
+          description: Call the service with the authority selected by the Action's execution profile. To act as yourself, call the RPC directly.
           executor_kind: EXECUTOR_KIND_GRPC
           endpoint: egress
           service: agentplane.egress.EgressAdminService
         available: true
+        caller_profile_id: caller_identity
         service_profile_id: action_service
       egress_rules:
         title: Egress rules
         description: "Read the hosts, methods and paths your egress policies let you reach, and your credential placeholders. The Action Service has no egress rules: call this RPC as yourself."
         executor:
-          description: Once approved, calls the service as the Action Service, which checks the Action Service's access rather than yours. To act as yourself, call the RPC directly instead.
+          description: Call the service with the authority selected by the Action's execution profile. To act as yourself, call the RPC directly.
           executor_kind: EXECUTOR_KIND_GRPC
           endpoint: egress
           service: agentplane.egress.EgressRulesService
         available: true
+        caller_profile_id: caller_identity
         service_profile_id: action_service
       environments:
         title: Environments
         description: Find, create, configure, suspend, resume and delete Environments, and manage Volumes and storage pools.
         executor:
-          description: Once approved, calls the service as the Action Service, which checks the Action Service's access rather than yours. To act as yourself, call the RPC directly instead.
+          description: Call the service with the authority selected by the Action's execution profile. To act as yourself, call the RPC directly.
           executor_kind: EXECUTOR_KIND_GRPC
           endpoint: sessions
           service: agentplane.environments.v1.EnvironmentService
         available: true
+        caller_profile_id: caller_identity
         service_profile_id: action_service
       executor:
         title: Executor
         description: Use native gRPC to run processes in an Environment bound to your Identity. No Executor Actions.
         executor:
-          description: Once approved, calls the service as the Action Service, which checks the Action Service's access rather than yours. To act as yourself, call the RPC directly instead.
+          description: Call the service with the authority selected by the Action's execution profile. To act as yourself, call the RPC directly.
           executor_kind: EXECUTOR_KIND_GRPC
           endpoint: sessions
           service: agentplane.executor.Executor
         available: true
+        caller_profile_id: caller_identity
         service_profile_id: action_service
       github:
         title: GitHub MCP
@@ -11314,11 +11335,12 @@ data:
         title: History
         description: Read retained Session turns, summaries, and event pages.
         executor:
-          description: Once approved, calls the service as the Action Service, which checks the Action Service's access rather than yours. To act as yourself, call the RPC directly instead.
+          description: Call the service with the authority selected by the Action's execution profile. To act as yourself, call the RPC directly.
           executor_kind: EXECUTOR_KIND_GRPC
           endpoint: history
           service: agentplane.history_service.HistoryService
         available: true
+        caller_profile_id: caller_identity
         service_profile_id: action_service
       history_wait:
         title: History waits
@@ -11357,13 +11379,14 @@ data:
         available: true
       policy:
         title: Policy
-        description: "Read Identities and policy records. PolicyService refuses an Identity's own writes, grants included: they run only under the Action Service profile."
+        description: Read Identities and policy records. Policy writes require an approved Action with PolicyService authority.
         executor:
-          description: Once approved, calls the service as the Action Service, which checks the Action Service's access rather than yours. To act as yourself, call the RPC directly instead.
+          description: Call the service with the authority selected by the Action's execution profile. To act as yourself, call the RPC directly.
           executor_kind: EXECUTOR_KIND_GRPC
           endpoint: policy
           service: agentplane.policy.v1.PolicyService
         available: true
+        caller_profile_id: caller_identity
         service_profile_id: action_service
       sandbox:
         title: Sandbox
@@ -11389,11 +11412,12 @@ data:
         title: Sessions
         description: Create and control Sessions, their mailboxes and inbox subscriptions. Submit input after creation.
         executor:
-          description: Once approved, calls the service as the Action Service, which checks the Action Service's access rather than yours. To act as yourself, call the RPC directly instead.
+          description: Call the service with the authority selected by the Action's execution profile. To act as yourself, call the RPC directly.
           executor_kind: EXECUTOR_KIND_GRPC
           endpoint: sessions
           service: agentplane.runner_gateway.dispatcher.SessionDispatcherService
         available: true
+        caller_profile_id: caller_identity
         service_profile_id: action_service
       ssh:
         title: SSH
@@ -11443,21 +11467,23 @@ data:
         available: true
       threads:
         title: Threads
-        description: "Read, post and edit authored Thread messages. Threads refuses the Action Service: call these RPCs as yourself."
+        description: Read, post and edit authored Thread messages. Approved Actions can act as a named Threads admin.
         executor:
-          description: Once approved, calls the service as the Action Service, which checks the Action Service's access rather than yours. To act as yourself, call the RPC directly instead.
+          description: Call the service with the authority selected by the Action's execution profile. To act as yourself, call the RPC directly.
           executor_kind: EXECUTOR_KIND_GRPC
           endpoint: threads
           service: agentplane.thread_service.api.threads.ThreadService
         available: true
+        caller_profile_id: caller_identity
         service_profile_id: action_service
     execution_profiles:
       action_service:
         description: Use the Agentplane Action Service workload SVID. Results are limited to the service's grants and the requested scope.
         execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
       caller_identity:
-        description: Delegate the Identity that submitted this Action. Each backend applies its ordinary Identity and resource checks; lists show the resources visible to that Identity.
+        description: Delegate the submitting Identity or name the operator Identity that must approve and run the Action. The receiver applies the delegated Identity's grants.
         execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY
+        allow_named_identity: true
     mcp_servers:
       github:
         server_id: github
