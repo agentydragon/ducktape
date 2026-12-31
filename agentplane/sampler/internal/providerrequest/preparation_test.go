@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -447,5 +448,98 @@ func TestChatModelSwitchUpdatesNewRequestWithoutChangingRetainedRequest(t *testi
 		if err := json.Unmarshal(wire, &body); err != nil || body.Model != tc.model {
 			t.Fatalf("request=%s err=%v, want model %s", wire, err, tc.model)
 		}
+	}
+}
+
+// A compaction request offers the sampling tools so the history that calls them stays valid, selects
+// none of them, and asks for the summary last.
+func TestChatCompactionRequestKeepsToolsSelectsNoneAndAsksLast(t *testing.T) {
+	memory := providertest.MemoryContent{}
+	config := &samplerconfig.Model{
+		Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(),
+		ChatCompaction: &samplerconfig.ChatCompaction{
+			MaxTokens: proto.Int32(100), KeepRecentTokens: proto.Int32(12), SummaryPromptTemplate: proto.String("Write a handoff within {{.KeepRecentTokens}} tokens."),
+			Replacement: &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum(), Template: proto.String("{{.Summary}}")},
+		},
+	}
+	preparation := Preparation{Model: config, SessionEffort: "low"}
+	snapshot := Snapshot{API: samplersettings.API(config)}
+	sampling, err := Prepare(memory, snapshot, preparation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot.PreviousProfileID, snapshot.PreviousFirstID = sampling.ProfileID, sampling.PrefixIDs[0]
+	preparation.Compaction = true
+	compaction, err := Prepare(memory, snapshot, preparation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type chatRequest struct {
+		Tools         json.RawMessage   `json:"tools"`
+		ToolChoice    *string           `json:"tool_choice"`
+		StreamOptions json.RawMessage   `json:"stream_options"`
+		Messages      []json.RawMessage `json:"messages"`
+	}
+	render := func(recipe Recipe) chatRequest {
+		t.Helper()
+		wire, err := Render(memory, samplersettings.API(config), recipe.ProfileID, append(recipe.PrefixIDs, recipe.SuffixIDs...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var request chatRequest
+		if err := json.Unmarshal(wire, &request); err != nil {
+			t.Fatal(err)
+		}
+		return request
+	}
+	sample, compact := render(sampling), render(compaction)
+	if sample.ToolChoice != nil || string(sample.StreamOptions) != `{"include_usage":true}` || !strings.Contains(string(sample.Tools), `"name":"exec"`) {
+		t.Fatalf("sampling request tool_choice=%v stream_options=%s tools=%s", sample.ToolChoice, sample.StreamOptions, sample.Tools)
+	}
+	if compact.ToolChoice == nil || *compact.ToolChoice != "none" || string(compact.Tools) != string(sample.Tools) {
+		t.Fatalf("compaction request tool_choice=%v tools=%s, want none and the sampling tools", compact.ToolChoice, compact.Tools)
+	}
+	var last struct{ Role, Content string }
+	if err := json.Unmarshal(compact.Messages[len(compact.Messages)-1], &last); err != nil || last.Role != "user" || last.Content != "Write a handoff within 12 tokens." {
+		t.Fatalf("compaction request ends with %+v (err=%v), want the summary prompt", last, err)
+	}
+}
+
+// A route switch keeps the retained system prompt and tools, which the retained history was sampled with.
+func TestAnthropicModelSwitchKeepsRetainedSystemAndTools(t *testing.T) {
+	memory := providertest.MemoryContent{}
+	config := &samplerconfig.Model{
+		Api: proto.String("anthropic_messages"), ProviderModel: proto.String("old-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(),
+		AnthropicMessages: &samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)},
+	}
+	retainedInstructions, changedInstructions := "retained fixture instructions", "changed fixture instructions"
+	first, err := Prepare(memory, Snapshot{API: samplersettings.API(config), Instructions: &retainedInstructions}, Preparation{Model: config})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := proto.CloneOf(config)
+	replacement.ProviderModel = proto.String("new-model")
+	replacement.ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum()
+	next, err := Prepare(memory, Snapshot{API: samplersettings.API(config), Instructions: &changedInstructions, PreviousProfileID: first.ProfileID}, Preparation{Model: replacement})
+	if err != nil {
+		t.Fatal(err)
+	}
+	render := func(recipe Recipe) anthropic.Request {
+		t.Helper()
+		wire, err := Render(memory, protocol.APIStyleAnthropicMessages, recipe.ProfileID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var request anthropic.Request
+		if err := json.Unmarshal(wire, &request); err != nil {
+			t.Fatal(err)
+		}
+		return request
+	}
+	before, after := render(first), render(next)
+	if after.Model != "new-model" || !strings.Contains(after.System, retainedInstructions) ||
+		string(wiretest.MustMarshalJSON(t, after.Tools)) != string(wiretest.MustMarshalJSON(t, before.Tools)) {
+		t.Fatalf("switched request model=%q system=%q tools=%s, want the new model with the retained system and tools %s",
+			after.Model, after.System, wiretest.MustMarshalJSON(t, after.Tools), wiretest.MustMarshalJSON(t, before.Tools))
 	}
 }

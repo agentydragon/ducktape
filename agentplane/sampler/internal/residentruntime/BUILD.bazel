@@ -23,6 +23,7 @@ go_test(
     name = "scheduler_test",
     size = "medium",
     srcs = [
+        "chat_completions_runtime_test.go",
         "integration_testmain_test.go",
         "provider_compaction_recovery_test.go",
         "provider_continuation_runtime_test.go",
@@ -32,6 +33,7 @@ go_test(
         "provider_turn_progress_test.go",
         "runtime_lifecycle_test.go",
         "tool_call_runtime_test.go",
+        "turn_changes_runtime_test.go",
     ],
     # rules_go sets -test.timeout to Bazel's 300 s, but TestMain starts Postgres before m.Run
     # arms Go's alarm, so Bazel can kill a hung run before Go prints goroutine stacks. Fire Go's
@@ -46,6 +48,7 @@ go_test(
         "//agentplane/env/api:executor_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/proto:command_go_proto",
+        "//agentplane/proto:event_go_proto",
         "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/api:sampler_admin_go_proto",
         "//agentplane/sampler/api:sampler_go_proto",

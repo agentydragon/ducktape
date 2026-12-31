@@ -621,17 +621,6 @@ class Store:
         return calls
 
 
-async def expire_retry_window(store: Store, command_id: str) -> None:
-    async with store.engine.begin() as connection:
-        await connection.execute(
-            text(
-                "UPDATE sampler_provider_attempt a SET capacity_retry_until=clock_timestamp()-interval '1 second' "
-                "FROM sampler_model_step s WHERE a.step_id=s.step_id AND s.command_id=:command_id AND a.attempt_no=1"
-            ),
-            {"command_id": command_id},
-        )
-
-
 async def end_lease(store: Store, session_id: str) -> None:
     """End the Session's ownership lease now instead of waiting for a dead owner's to run out.
 
