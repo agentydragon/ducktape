@@ -131,7 +131,7 @@ func TestRecipeProtosConvertJSON(t *testing.T) {
 
 	read := func(id string) (request []byte, retryContext, retryEffort sql.NullString) {
 		if err := db.QueryRowContext(t.Context(), `SELECT request_proto, retry_context_id, retry_pending_effort
-			FROM sampler_request_recipe WHERE recipe_id = $1 AND request_json IS NULL`, id).Scan(&request, &retryContext, &retryEffort); err != nil {
+			FROM sampler_request_recipe WHERE recipe_id = $1`, id).Scan(&request, &retryContext, &retryEffort); err != nil {
 			t.Fatal(err)
 		}
 		return request, retryContext, retryEffort
@@ -429,7 +429,7 @@ func TestIntentProtosConvertJSON(t *testing.T) {
 
 	read := func(id string) (request, result []byte) {
 		if err := db.QueryRowContext(t.Context(), `SELECT request_proto, result_proto FROM sampler_intent
-			WHERE id = $1 AND request_json IS NULL AND result_json IS NULL`, id).Scan(&request, &result); err != nil {
+			WHERE id = $1`, id).Scan(&request, &result); err != nil {
 			t.Fatal(err)
 		}
 		return request, result
@@ -495,13 +495,13 @@ func TestInterruptProtosConvertJSON(t *testing.T) {
 	convertProtos(t, db)
 	for i, interrupt := range interrupts {
 		var result []byte
-		if err := db.QueryRowContext(t.Context(), `SELECT result_proto FROM sampler_interrupt WHERE id = $1 AND result_json IS NULL`,
+		if err := db.QueryRowContext(t.Context(), `SELECT result_proto FROM sampler_interrupt WHERE id = $1`,
 			intentID(i)).Scan(&result); err != nil {
 			t.Fatal(err)
 		}
 		expectProto(t, interrupt.name, result, &intentrecord.TurnInterruptResult{}, interrupt.want)
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM sampler_interrupt WHERE id = $1 AND result_json IS NULL AND result_proto IS NULL`, pending) != 1 {
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_interrupt WHERE id = $1 AND result_proto IS NULL`, pending) != 1 {
 		t.Error("settled a pending turn interrupt")
 	}
 }
@@ -524,7 +524,7 @@ func TestIntentProtosRefuseUnknownShapes(t *testing.T) {
 	}
 }
 
-// Replacing a settled intent's result, as the conversion does, notifies nobody; settling one notifies its Session.
+// Replacing a settled intent's result notifies nobody; settling one notifies its Session.
 func TestIntentActivityNotifiesOnResolution(t *testing.T) {
 	dsn := integrationDatabase.Clone(t)
 	db := postgres.Open(t, dsn)
@@ -540,13 +540,13 @@ func TestIntentActivityNotifiesOnResolution(t *testing.T) {
 		postgres.Exec(t, db, `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_proto)
 			VALUES ($1,$2,0,'interrupt','')`, intentID(i), conversation)
 	}
-	postgres.Exec(t, db, `UPDATE sampler_intent SET result_json = '{}' WHERE id = $1`, replaced)
+	postgres.Exec(t, db, `UPDATE sampler_intent SET result_proto = '' WHERE id = $1`, replaced)
 	listener := pq.NewListener(dsn, time.Second, time.Second, nil)
 	defer listener.Close()
 	if err := listener.Listen("central_sampler_activity"); err != nil {
 		t.Fatal(err)
 	}
-	postgres.Exec(t, db, `UPDATE sampler_intent SET result_json = NULL, result_proto = '' WHERE id = $1`, replaced)
+	postgres.Exec(t, db, `UPDATE sampler_intent SET result_proto = '\x08'::bytea WHERE id = $1`, replaced)
 	postgres.Exec(t, db, `UPDATE sampler_intent SET result_proto = '' WHERE id = $1`, settled)
 	// Notifications arrive in commit order, so the first one is the settled intent's.
 	select {
