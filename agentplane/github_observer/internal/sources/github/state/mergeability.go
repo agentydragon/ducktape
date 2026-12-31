@@ -3,13 +3,14 @@ package state
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/storagepb"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
-	githubstoragecodec "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
@@ -179,11 +180,15 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	if err != nil {
 		return err
 	}
-	payload, err := json.Marshal(githubstoragecodec.MergeabilityPayload{
-		Repository: repository, PullRequestNumber: number, BaseRef: snapshot.BaseRef,
-		HeadSHA: snapshot.HeadSHA, BaseSHA: snapshot.BaseSHA, PreviousMergeability: previous,
-		Mergeability: settled, ObservedAt: at, MergeCommit: snapshot.MergeCommit,
-	})
+	value := &storagepb.Mergeability{
+		Repository: &repository, PullRequestNumber: &number, BaseRef: &snapshot.BaseRef,
+		HeadSha: &snapshot.HeadSHA, BaseSha: &snapshot.BaseSHA, PreviousMergeability: new(string(previous)),
+		Mergeability: new(string(settled)), ObservedAt: storagecodec.Timestamp(at),
+	}
+	if proof := snapshot.MergeCommit; proof != nil {
+		value.MergeCommit = &storagepb.MergeCommit{Sha: &proof.SHA, HeadSha: &proof.HeadSHA, BaseSha: &proof.BaseSHA}
+	}
+	wire, payload, err := storagecodec.EncodeObservation(&storagepb.Observation{Value: &storagepb.Observation_Mergeability{Mergeability: value}})
 	if err != nil {
 		return err
 	}
@@ -192,7 +197,7 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 		InstallationID:    int64(access.InstallationID),
 		RepositoryID:      int64(subject.RepositoryID),
 		PullRequestNumber: int64(number),
-		Payload:           payload,
+		Payload:           payload, PayloadProto: wire,
 	}); err != nil {
 		return err
 	}

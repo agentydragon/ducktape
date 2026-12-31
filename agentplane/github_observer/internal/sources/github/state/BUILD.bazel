@@ -15,6 +15,7 @@ go_library(
         "mergeability.go",
         "nudge.go",
         "pr.go",
+        "projection.go",
         "reconcile.go",
         "refresh_health.go",
         "repair_metrics.go",
@@ -23,6 +24,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state",
     deps = [
+        "//agentplane/github_observer:storage_go_proto",
         "//agentplane/github_observer/internal/sources/github/facts",
         "//agentplane/github_observer/internal/sources/github/observation",
         "//agentplane/github_observer/internal/sources/github/publication",
@@ -38,6 +40,7 @@ go_library(
         "@io_opentelemetry_go_otel//:otel",
         "@io_opentelemetry_go_otel//attribute",
         "@io_opentelemetry_go_otel_metric//:metric",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 

@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources"
@@ -98,7 +100,10 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		}
 		delivery.Event.Event = githubmodel.EventName(r.Event)
 		delivery.Event.Action = r.Action
-		delivery.Fact = r.FactJson
+		delivery.Fact, err = storagecodec.ReadFact(r.FactProto, r.FactJson)
+		if err != nil {
+			return nil, err
+		}
 		deliveries = append(deliveries, delivery)
 	}
 

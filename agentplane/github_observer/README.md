@@ -104,6 +104,29 @@ whether a matching push was visible since the previous poll. The counter
 `not_seen_at_poll`, or `unknown` for a first observation or rename. `not_seen_at_poll` is not proof of a lost
 webhook because the delivery may arrive later. No repository, branch or SHA is a metric attribute.
 
+### Binary observation rollout
+
+Goose 66–69 adds the binary columns, converts existing observations and queued work,
+and enqueues `delivery_fact_proto`. The serving Runner uses a separate connection
+and the `background_migrations` limits. Monitor it in the Observer database:
+
+```sql
+SELECT pass, rows_done, pass_skipped, finished_at, last_error
+FROM github_observer_background_migration WHERE name = 'delivery_fact_proto';
+SELECT count(*) FROM github_delivery_overlap;
+```
+
+Old replicas still need JSON and the projection functions. They can add receipts
+even after the Runner finishes. Maintenance drains their positions from the overlap
+queue. A JSON-null receipt is intentionally undeliverable and has no fact proto.
+
+CLEANUP(added 2026-12-31): after the last v65 replica leaves staging, require
+`finished_at` and an empty queue. Repeat the small-table conversion for overlap
+writes (including current rows and snapshots), check that every deliverable row
+has a proto, and retire JSON reads and writes before dropping columns. Keep the
+mailbox byte contract across releases: the Dispatcher rejects changed payloads
+under an existing event key.
+
 ### Rollback
 
 [Baseline 63](migrations/00063_baseline.sql) initializes an empty database.

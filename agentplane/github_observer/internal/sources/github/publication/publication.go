@@ -4,7 +4,6 @@ package publication
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"log/slog"
 	"sync"
 	"time"
@@ -33,13 +32,13 @@ type Revision struct {
 
 // Changes describes facts a transaction may have made readable. Only workers evaluate grants and filters.
 type Changes struct {
-	Subjects  []Subject  `json:"subjects,omitempty"`
-	Revisions []Revision `json:"revisions,omitempty"`
+	Subjects  []Subject
+	Revisions []Revision
 	// Bases also affect PRs whose base is unknown or was invalidated by a racing refresh.
-	Bases []Subject `json:"bases,omitempty"`
-	All   bool      `json:"-"`
+	Bases []Subject
+	All   bool
 	// CIEvent is only a prediction hint. Direct links can make earlier events readable too.
-	CIEvent githubmodel.EventName `json:"-"`
+	CIEvent githubmodel.EventName
 }
 
 func ForSubject(s Subject) Changes { return Changes{Subjects: []Subject{s}} }
@@ -53,17 +52,24 @@ func Publish(ctx context.Context, tx transaction.Tx, appID int64, changes Change
 	if !changes.All && len(changes.Subjects) == 0 && len(changes.Revisions) == 0 && len(changes.Bases) == 0 {
 		return nil
 	}
-	payload, err := json.Marshal(changes)
-	if err != nil {
-		return err
-	}
-	publishRow, err := tx.Queries.Publish(ctx, sqlcdb.PublishParams{
+	params := sqlcdb.PublishParams{
 		GithubAppID: sql.NullInt64{Int64: appID, Valid: true},
-		Changes:     payload,
-		WakeAll:     changes.All,
-		ObservedAt:  now(),
-		CiEvent:     string(changes.CIEvent),
-	})
+		WakeAll:     changes.All, ObservedAt: now(), CiEvent: string(changes.CIEvent),
+	}
+	for _, subject := range changes.Subjects {
+		params.SubjectRepos = append(params.SubjectRepos, subject.RepositoryID)
+		params.SubjectKinds = append(params.SubjectKinds, subject.Kind)
+		params.SubjectKeys = append(params.SubjectKeys, subject.Key)
+	}
+	for _, revision := range changes.Revisions {
+		params.RevisionRepos = append(params.RevisionRepos, revision.RepositoryID)
+		params.RevisionShas = append(params.RevisionShas, revision.SHA)
+	}
+	for _, base := range changes.Bases {
+		params.BaseRepos = append(params.BaseRepos, base.RepositoryID)
+		params.BaseKeys = append(params.BaseKeys, base.Key)
+	}
+	publishRow, err := tx.Queries.Publish(ctx, params)
 	if err != nil {
 		return err
 	}

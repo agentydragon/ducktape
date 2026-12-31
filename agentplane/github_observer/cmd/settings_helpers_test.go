@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/observerconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -27,5 +29,12 @@ func dispatcherPeer(t *testing.T, ca *peertlstesting.CA, address string) *observ
 	return &observerconfig.SessionDispatcher{
 		Target: proto.String(address), RequestTimeout: durationpb.New(5 * time.Second),
 		Tls: peertlstesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.GitHubObserverURI, peertls.SessionDispatcherURI)),
+	}
+}
+
+func runnerSettings() *backgroundconfig.Runner {
+	return &backgroundconfig.Runner{
+		Lease: durationpb.New(time.Minute), LockTimeout: durationpb.New(time.Second),
+		BatchDelay: durationpb.New(0), PassDelay: durationpb.New(0), Poll: durationpb.New(time.Second), MaxRetainedWalBytes: proto.Int64(1 << 30), StatusInterval: durationpb.New(time.Second),
 	}
 }

@@ -21,8 +21,11 @@ const (
 	privateKeyEnv    = settingPrefix + "GITHUB__PRIVATE_KEY=never-print-this-test-private-key"
 )
 
+const migrationFile = `background_migrations: {lease: 60s, lock_timeout: 1s, batch_delay: 0s, pass_delay: 0s, poll: 1s, max_retained_wal_bytes: 1073741824, status_interval: 1s}
+`
+
 // requiredFile is a settings file with every setting that has no default and is not a Secret.
-const requiredFile = `rpc:
+const requiredFile = migrationFile + `rpc:
   listen_address: 0.0.0.0:8080
   spiffe:
     ca_file: /test/ca.pem
@@ -40,7 +43,7 @@ session_dispatcher:
 `
 
 // deploymentFile is the settings file cluster/cdk8s/agentplane/github_observer.py writes, in the keys it sets.
-const deploymentFile = `rpc:
+const deploymentFile = migrationFile + `rpc:
   listen_address: 0.0.0.0:8080
   spiffe:
     ca_file: /test/ca.pem

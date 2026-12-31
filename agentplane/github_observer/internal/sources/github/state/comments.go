@@ -8,6 +8,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/storagepb"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
@@ -107,12 +110,6 @@ func recordCommentWebhook(ctx context.Context, tx transaction.Tx, ingest Ingest)
 	return covered, err
 }
 
-type commentPayload struct {
-	PullRequestNumber int64 `json:"pullRequestNumber"`
-	observation.Comment
-	ObservedAt time.Time `json:"observedAt"`
-}
-
 // CompleteComments publishes only versions that no receipt or earlier poll has
 // covered. A failed page cannot publish a partial list or advance the cursor.
 func (g *State) CompleteComments(ctx context.Context, lease RefreshLease, fence AccessFence, since time.Time, comments []observation.Comment) error {
@@ -127,7 +124,7 @@ func (g *State) CompleteComments(ctx context.Context, lease RefreshLease, fence 
 		if comment.UpdatedAt.Before(since) {
 			continue
 		}
-		payload, err := json.Marshal(commentPayload{number, comment, at})
+		wire, payload, err := storagecodec.EncodeObservation(&storagepb.Observation{Value: &storagepb.Observation_Comment{Comment: storagecodec.Comment(number, comment, at)}})
 		if err != nil {
 			return err
 		}
@@ -135,6 +132,7 @@ func (g *State) CompleteComments(ctx context.Context, lease RefreshLease, fence 
 		params.CommentIds = append(params.CommentIds, comment.ID)
 		params.Times = append(params.Times, comment.UpdatedAt)
 		params.Digests = append(params.Digests, digest[:])
+		params.Protos = append(params.Protos, wire)
 		params.Payloads = append(params.Payloads, string(payload))
 	}
 	var tally repairTally

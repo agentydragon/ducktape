@@ -2,8 +2,11 @@ package github
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/migrations"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
@@ -44,7 +47,7 @@ func (m Maintenance) Cleanup(ctx context.Context) error {
 	return nil
 }
 
-func (m Maintenance) Run(ctx context.Context) error {
+func (m Maintenance) Run(ctx context.Context, migrationDB *sql.DB) error {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -54,6 +57,9 @@ func (m Maintenance) Run(ctx context.Context) error {
 		case <-timer.C:
 		}
 		delay := time.Minute
+		if err := migrations.DrainOverlap(ctx, migrationDB); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "GitHub delivery overlap conversion failed", "error", err)
+		}
 		if err := m.Cleanup(ctx); err != nil {
 			if ctx.Err() != nil {
 				return nil

@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package agentplane.github_observer.storage;
 
+import "google/protobuf/wrappers.proto";
+
 option go_package = "github.com/agentydragon/ducktape/agentplane/github_observer/storagepb";
 
 // SubscriptionCreation is the immutable typed configuration a subscription was created with.
@@ -54,4 +56,436 @@ message Commit {
 message EventFilter {
   string event = 1;
   repeated string actions = 2;
+}
+
+// Normalized observations. The event column identifies the message. Keep field
+// order and presence stable: Dispatcher compares rendered retries byte for byte.
+// Timestamps retain the original RFC3339 precision and offset.
+
+message Reviewer {
+  optional int64 id = 1;
+  optional string login = 2;
+}
+
+message Review {
+  optional int64 pull_request_number = 1;
+  optional int64 id = 2;
+  Reviewer reviewer = 3;
+  optional string state = 4;
+  optional string commit_sha = 5;
+  optional string submitted_at = 6;
+  optional string body = 7;
+  optional string html_url = 8;
+  optional string action = 9;
+  optional string observed_at = 10;
+}
+
+message Lifecycle {
+  optional int64 pull_request_number = 1;
+  optional string state = 2;
+  optional string head_sha = 3;
+  optional string base_ref = 4;
+  optional string action = 5;
+  optional string observed_at = 6;
+}
+
+message CheckRun {
+  optional int64 repository_id = 1;
+  optional string head_sha = 2;
+  optional int64 id = 3;
+  optional int64 app_id = 4;
+  optional string name = 5;
+  optional string status = 6;
+  optional string conclusion = 7;
+  optional string details_url = 8;
+  optional string started_at = 9;
+  optional string completed_at = 10;
+  optional string observed_at = 11;
+}
+
+message CommitStatus {
+  optional int64 repository_id = 1;
+  optional string sha = 2;
+  optional int64 id = 3;
+  optional string context = 4;
+  optional string state = 5;
+  optional string target_url = 6;
+  optional string description = 7;
+  optional string updated_at = 8;
+  optional string observed_at = 9;
+}
+
+message Comment {
+  optional int64 pull_request_number = 1;
+  optional int64 id = 2;
+  Reviewer user = 3;
+  optional string created_at = 4;
+  optional string updated_at = 5;
+  optional string body = 6;
+  optional string html_url = 7;
+  optional string path = 8;
+  optional int64 line = 9;
+  optional int64 original_line = 10;
+  optional int64 start_line = 11;
+  optional int64 original_start_line = 12;
+  optional int64 position = 13;
+  optional int64 original_position = 14;
+  optional string commit_sha = 15;
+  optional string original_commit_sha = 16;
+  optional string diff_hunk = 17;
+  optional string side = 18;
+  optional string start_side = 19;
+  optional string subject_type = 20;
+  optional int64 in_reply_to_id = 21;
+  optional string observed_at = 22;
+}
+
+message MergeCommit {
+  optional string sha = 1;
+  optional string base_sha = 2;
+  optional string head_sha = 3;
+}
+
+message Mergeability {
+  optional string repository = 1;
+  optional int64 pull_request_number = 2;
+  optional string base_ref = 3;
+  optional string head_sha = 4;
+  optional string base_sha = 5;
+  optional string previous_mergeability = 6;
+  optional string mergeability = 7;
+  optional string observed_at = 8;
+  MergeCommit merge_commit = 9;
+}
+
+message BranchHead {
+  optional string kind = 1;
+  optional string repository = 2;
+  optional string branch = 3;
+  google.protobuf.StringValue head_sha = 4;
+  google.protobuf.StringValue previous_head_sha = 5;
+  optional string observed_at = 6;
+  google.protobuf.BoolValue webhook_seen = 7;
+}
+
+message Observation {
+  oneof value {
+    CheckRun check_run = 1;
+    CommitStatus commit_status = 2;
+    Review review = 3;
+    Lifecycle lifecycle = 4;
+    Comment comment = 5;
+    Mergeability mergeability = 6;
+  }
+  // Only for existing mailbox keys with a different historic rendering.
+  bytes replay = 7;
+}
+
+// Work that must survive deletion of the optional signed body.
+message Projection {
+  Repository repository = 1;
+  optional string head_sha = 2;
+  repeated Subject subjects = 3;
+  CheckRun check_run = 4;
+  CommitStatus commit_status = 5;
+  Review review = 6;
+  Lifecycle lifecycle = 7;
+}
+
+message Repository {
+  int64 id = 1;
+  string name = 2;
+}
+
+message Subject {
+  int64 repository_id = 1;
+  string kind = 2;
+  string key = 3;
+}
+
+// When a historic mailbox payload cannot be reproduced (e.g. a lone
+// surrogate or an older field vocabulary), retain its exact replay bytes.
+message StoredFact {
+  Fact fact = 1;
+  bytes replay = 2;
+}
+
+// The compact webhook projection uses GitHub's snake_case field names.
+// Distinguish absent values from explicit false, zero and empty strings.
+
+message Fact {
+  optional string action = 1;
+  FactRepository repository = 2;
+  FactUser sender = 3;
+  FactPullRequest pull_request = 4;
+  FactIssue issue = 5;
+  FactComment comment = 6;
+  FactReview review = 7;
+  FactCheckRun check_run = 8;
+  FactCheckSuite check_suite = 9;
+  FactWorkflowRun workflow_run = 10;
+  FactWorkflowJob workflow_job = 11;
+  optional string sha = 12;
+  optional string name = 13;
+  optional string context = 14;
+  optional string state = 15;
+  optional string description = 16;
+  optional string target_url = 17;
+  optional string created_at = 18;
+  optional string updated_at = 19;
+  repeated FactBranch branches = 20;
+  optional string ref = 21;
+  optional string before = 22;
+  optional string after = 23;
+  optional bool created = 24;
+  optional bool deleted = 25;
+  optional bool forced = 26;
+  optional string compare = 27;
+  FactHeadCommit head_commit = 28;
+  optional string ref_type = 29;
+  FactInstallation installation = 30;
+  repeated FactRepository repositories_added = 31;
+  repeated FactRepository repositories_removed = 32;
+}
+
+message FactRepository {
+  optional int64 id = 1;
+  optional string full_name = 2;
+}
+
+message FactUser {
+  optional int64 id = 1;
+  optional string login = 2;
+  optional string type = 3;
+}
+
+message FactRef {
+  optional string sha = 1;
+  optional string ref = 2;
+  FactRepository repo = 3;
+}
+
+message FactLabel {
+  optional string name = 1;
+  optional string color = 2;
+  optional string description = 3;
+}
+
+message FactPullRequest {
+  optional int64 id = 1;
+  optional int64 number = 2;
+  optional string title = 3;
+  optional string body = 4;
+  optional string state = 5;
+  optional bool locked = 6;
+  optional bool merged = 7;
+  optional string merged_at = 8;
+  optional string closed_at = 9;
+  optional string created_at = 10;
+  optional string updated_at = 11;
+  optional string html_url = 12;
+  optional string diff_url = 13;
+  optional string patch_url = 14;
+  optional int64 commits = 15;
+  optional int64 additions = 16;
+  optional int64 deletions = 17;
+  optional int64 changed_files = 18;
+  FactRef head = 19;
+  FactRef base = 20;
+  FactUser user = 21;
+  repeated FactLabel labels = 22;
+  repeated FactUser assignees = 23;
+}
+
+message FactIssue {
+  optional int64 id = 1;
+  optional int64 number = 2;
+  optional string title = 3;
+  optional string body = 4;
+  optional string state = 5;
+  optional bool locked = 6;
+  optional string created_at = 7;
+  optional string updated_at = 8;
+  optional string closed_at = 9;
+  optional string html_url = 10;
+  FactUser user = 11;
+  repeated FactLabel labels = 12;
+  repeated FactUser assignees = 13;
+  FactLinks pull_request = 14;
+}
+
+message FactLinks {
+  optional string url = 1;
+  optional string html_url = 2;
+  optional string diff_url = 3;
+  optional string patch_url = 4;
+}
+
+message FactComment {
+  optional int64 id = 1;
+  optional string body = 2;
+  optional string html_url = 3;
+  optional string created_at = 4;
+  optional string updated_at = 5;
+  optional string author_association = 6;
+  optional string path = 7;
+  optional int64 line = 8;
+  optional int64 original_line = 9;
+  optional int64 position = 10;
+  optional int64 original_position = 11;
+  optional string commit_id = 12;
+  optional string original_commit_id = 13;
+  optional string diff_hunk = 14;
+  FactUser user = 15;
+}
+
+message FactReview {
+  optional int64 id = 1;
+  optional string body = 2;
+  optional string state = 3;
+  optional string commit_id = 4;
+  optional string submitted_at = 5;
+  optional string html_url = 6;
+  optional string author_association = 7;
+  FactUser user = 8;
+}
+
+message FactRelatedPullRequest {
+  optional int64 number = 1;
+  FactRef head = 2;
+}
+
+message FactCheckRun {
+  optional int64 id = 1;
+  optional string name = 2;
+  optional string head_sha = 3;
+  optional string status = 4;
+  optional string conclusion = 5;
+  optional string details_url = 6;
+  optional string external_id = 7;
+  optional string started_at = 8;
+  optional string completed_at = 9;
+  optional string created_at = 10;
+  optional string updated_at = 11;
+  optional string html_url = 12;
+  FactSuiteRef check_suite = 13;
+  FactApp app = 14;
+  FactOutput output = 15;
+  repeated FactRelatedPullRequest pull_requests = 16;
+}
+
+message FactSuiteRef {
+  optional int64 id = 1;
+  optional string head_branch = 2;
+  optional string head_sha = 3;
+}
+
+message FactApp {
+  optional int64 id = 1;
+  optional string name = 2;
+  optional string slug = 3;
+}
+
+message FactOutput {
+  optional string title = 1;
+  optional string summary = 2;
+  optional string text = 3;
+}
+
+message FactCheckSuite {
+  optional int64 id = 1;
+  optional string head_branch = 2;
+  optional string head_sha = 3;
+  optional string status = 4;
+  optional string conclusion = 5;
+  optional string created_at = 6;
+  optional string updated_at = 7;
+  optional int64 latest_check_runs_count = 8;
+  optional string check_runs_url = 9;
+  optional string url = 10;
+  repeated FactRelatedPullRequest pull_requests = 11;
+}
+
+message FactWorkflowRun {
+  optional int64 id = 1;
+  optional string name = 2;
+  optional string node_id = 3;
+  optional string head_branch = 4;
+  optional string head_sha = 5;
+  optional int64 run_number = 6;
+  optional int64 run_attempt = 7;
+  optional string event = 8;
+  optional string status = 9;
+  optional string conclusion = 10;
+  optional string created_at = 11;
+  optional string updated_at = 12;
+  optional string html_url = 13;
+  optional string jobs_url = 14;
+  optional int64 check_suite_id = 15;
+  optional int64 workflow_id = 16;
+  optional string display_title = 17;
+  FactRepository head_repository = 18;
+  repeated FactRelatedPullRequest pull_requests = 19;
+}
+
+message FactWorkflowJob {
+  optional int64 id = 1;
+  optional int64 run_id = 2;
+  optional string run_url = 3;
+  optional string workflow_name = 4;
+  optional string head_branch = 5;
+  optional string head_sha = 6;
+  optional int64 run_attempt = 7;
+  optional string name = 8;
+  optional string status = 9;
+  optional string conclusion = 10;
+  optional string started_at = 11;
+  optional string completed_at = 12;
+  optional string created_at = 13;
+  repeated FactStep steps = 14;
+  optional string check_run_url = 15;
+  repeated string labels = 16;
+  optional int64 runner_id = 17;
+  optional string runner_name = 18;
+  optional int64 runner_group_id = 19;
+  optional string runner_group_name = 20;
+}
+
+message FactStep {
+  optional int64 number = 1;
+  optional string name = 2;
+  optional string status = 3;
+  optional string conclusion = 4;
+}
+
+message FactBranch {
+  optional string name = 1;
+  FactCommit commit = 2;
+}
+
+message FactCommit {
+  optional string sha = 1;
+  optional string url = 2;
+}
+
+message FactHeadCommit {
+  optional string id = 1;
+  optional string tree_id = 2;
+  optional bool distinct = 3;
+  optional string message = 4;
+  optional string timestamp = 5;
+  optional string url = 6;
+  FactAuthor author = 7;
+  FactAuthor committer = 8;
+}
+
+message FactAuthor {
+  optional string name = 1;
+  optional string username = 2;
+}
+
+message FactInstallation {
+  optional int64 id = 1;
+  optional string repository_selection = 2;
+  FactUser account = 3;
 }

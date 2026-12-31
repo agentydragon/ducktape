@@ -1,11 +1,12 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 package(default_visibility = ["//agentplane/github_observer:__subpackages__"])
 
 go_library(
     name = "storagecodec",
     srcs = [
-        "mergeability.go",
+        "mailbox.go",
+        "observations.go",
         "subscription.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec",
@@ -13,5 +14,18 @@ go_library(
         "//agentplane/github_observer:storage_go_proto",
         "//agentplane/github_observer/internal/sources/github/observation",
         "//agentplane/subscriptions/github/model",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//reflect/protoreflect",
+    ],
+)
+
+go_test(
+    name = "mailbox_test",
+    srcs = ["mailbox_test.go"],
+    embed = [":storagecodec"],
+    deps = [
+        "//agentplane/github_observer:storage_go_proto",
+        "//agentplane/github_observer/internal/sources/github/observation",
     ],
 )

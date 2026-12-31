@@ -30,6 +30,7 @@ go_library(
         "//agentplane/github_observer/internal/sources/github/publication/fanout",
         "//agentplane/github_observer/internal/sources/github/state",
         "//agentplane/github_observer/internal/subscriptionstore",
+        "//agentplane/github_observer/migrations",
         "//agentplane/protosettings",
         "//agentplane/protosettings/backoff",
         "//agentplane/subscriptions/github/model",

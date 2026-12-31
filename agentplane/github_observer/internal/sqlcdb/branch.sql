@@ -9,7 +9,10 @@ UPDATE github_branch_observation SET checked_at = $3
 
 -- name: HasDelivery :one
 SELECT EXISTS (SELECT 1 FROM github_delivery WHERE github_delivery.app_id = $1 AND github_delivery.repository_id = $2 AND github_delivery.installation_id = $3 AND github_delivery.event = 'push'
-            AND github_delivery.received_at >= $4 AND github_legacy_projection(fact_json)->>'ref' = sqlc.arg(ref_name)::text AND github_legacy_projection(fact_json)->>'after' = sqlc.arg(head_sha)::text);
+            AND github_delivery.received_at >= $4 AND
+            ((push_ref = sqlc.arg(ref_name)::text AND push_after = sqlc.arg(head_sha)::text)
+             OR (fact_proto IS NULL AND github_legacy_projection(fact_json)->>'ref' = sqlc.arg(ref_name)::text
+                 AND github_legacy_projection(fact_json)->>'after' = sqlc.arg(head_sha)::text)));
 
 -- name: StoreBranch :exec
 INSERT INTO github_branch_observation

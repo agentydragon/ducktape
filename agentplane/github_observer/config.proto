@@ -7,6 +7,7 @@ package agentplane.github_observer;
 
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/postgres/background/runner.proto";
 import "agentplane/proto/backoff.proto";
 import "agentplane/proto/retention.proto";
 import "buf/validate/validate.proto";
@@ -26,6 +27,7 @@ message Settings {
     expression: "!has(this.source_failure_retry) || !has(this.source_failure_retry.max_attempts)"
   };
 
+  agentplane.postgres.background.Runner background_migrations = 19 [(buf.validate.field).required = true];
   reserved 1, 2, 3;
   reserved namespace, discover_dispatcher_watches, dispatcher_subscriptions;
   int32 source_workers = 4 [

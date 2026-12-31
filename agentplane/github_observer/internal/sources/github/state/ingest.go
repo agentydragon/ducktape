@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
@@ -78,6 +80,14 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 	if !json.Valid(ingest.Fact) {
 		return false, errors.New("GitHub delivery fact is not valid JSON")
 	}
+	fact, wire, err := storagecodec.EncodeFact(ingest.Fact)
+	if err != nil {
+		return false, err
+	}
+	work, err := ingest.Projection.Encode()
+	if err != nil {
+		return false, err
+	}
 	fence := facts.IsInstallationEvent(ingest.Event)
 	if fence {
 		if err := Lock(ctx, tx); err != nil {
@@ -91,6 +101,9 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 	if ingest.HeadSHA != nil && strings.IndexByte(*ingest.HeadSHA, 0) >= 0 {
 		return false, errors.New("GitHub delivery head SHA contains NUL")
 	}
+	// CLEANUP(added 2026-12-31): drop this write and the JSON read below after
+	// the last JSON-only receipt worker is gone. Its encoding/json reader
+	// matches the native Go field names case-insensitively.
 	projection, err := json.Marshal(ingest.Projection)
 	if err != nil {
 		return false, err
@@ -117,7 +130,8 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 		Digest:         ingest.Digest,
 		RawPayload:     rawPayload,
 		Fact:           ingest.Fact,
-		Projection:     projection,
+		Projection:     projection, ProjectionProto: work,
+		FactProto: wire, PushRef: fact.Ref, PushAfter: fact.After, ProviderUpdatedAt: storagecodec.UpdatedAt(ingest.Event, fact),
 	})
 	if err != nil {
 		return false, err
@@ -166,8 +180,16 @@ func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error)
 	if err != nil {
 		return nil, err
 	}
-	d.Fact = nextDeliveryRow.CommentFact
-	if err := json.Unmarshal(nextDeliveryRow.Projection, &d.Projection); err != nil {
+	d.Fact, err = storagecodec.ReadFact(nextDeliveryRow.CommentProto, nextDeliveryRow.CommentFact)
+	if err != nil {
+		return nil, err
+	}
+	if nextDeliveryRow.ProjectionProto == nil {
+		err = json.Unmarshal(nextDeliveryRow.Projection, &d.Projection)
+	} else {
+		err = d.Projection.decode(nextDeliveryRow.ProjectionProto)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if err := applyDelivery(ctx, tx, nextDeliveryRow.DeliveryPosition, d, nextDeliveryRow.ReceivedAt); err != nil {

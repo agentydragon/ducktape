@@ -5,13 +5,14 @@ SELECT pg_advisory_xact_lock($1);
 WITH prior AS (
     SELECT digest FROM github_delivery WHERE github_delivery.app_id = $1 AND github_delivery.delivery_id = $2
 ), inserted AS (
-    INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, raw_body, fact_json)
-    SELECT $1, $2, $3, $4, $5, $6, $7, sqlc.arg(raw_payload)::bytea, sqlc.arg(fact)::json
+    INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, raw_body, fact_json, fact_proto, push_ref, push_after, provider_updated_at)
+    SELECT $1, $2, $3, $4, $5, $6, $7, sqlc.arg(raw_payload)::bytea, sqlc.arg(fact)::json,
+        sqlc.arg(fact_proto)::bytea, sqlc.narg(push_ref)::text, sqlc.narg(push_after)::text, sqlc.narg(provider_updated_at)::timestamptz
     WHERE NOT EXISTS (SELECT FROM prior)
     RETURNING position
 ), queued AS (
-    INSERT INTO github_delivery_work (delivery_position, projection)
-    SELECT position, sqlc.arg(projection)::json FROM inserted
+    INSERT INTO github_delivery_work (delivery_position, projection, projection_proto)
+    SELECT position, sqlc.arg(projection)::json, sqlc.arg(projection_proto)::bytea FROM inserted
 )
 SELECT digest FROM prior
 UNION ALL
@@ -21,8 +22,9 @@ SELECT NULL::bytea AS digest FROM inserted;
 SELECT EXISTS (SELECT 1 FROM github_delivery_work);
 
 -- name: NextDelivery :one
-SELECT w.delivery_position, w.projection, d.app_id, d.installation_id, d.event, d.action, d.received_at,
-    CASE WHEN d.event IN ('issue_comment', 'pull_request_review_comment') THEN convert_to(d.fact_json::text,'UTF8') END::bytea AS comment_fact
+SELECT w.delivery_position, w.projection, w.projection_proto, d.app_id, d.installation_id, d.event, d.action, d.received_at,
+    CASE WHEN d.event IN ('issue_comment', 'pull_request_review_comment') THEN convert_to(d.fact_json::text,'UTF8') END::bytea AS comment_fact,
+    CASE WHEN d.event IN ('issue_comment', 'pull_request_review_comment') THEN d.fact_proto END::bytea AS comment_proto
 FROM (SELECT * FROM github_delivery_work ORDER BY delivery_position LIMIT 1) w
 JOIN github_delivery d ON d.position = w.delivery_position;
 

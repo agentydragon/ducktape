@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/publicrepo"
 
@@ -87,6 +89,15 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("GitHub Observer PostgreSQL unavailable: %w", err)
 	}
 	defer db.Close()
+	migrationDB, err := postgres.Open(ctx, c.databaseURL, 1, 1)
+	if err != nil {
+		return fmt.Errorf("open background migration pool: %w", err)
+	}
+	defer migrationDB.Close()
+	migrationRunner, err := migrations.Background.Runner(migrationDB, background.OptionsFromConfig(s.GetBackgroundMigrations()))
+	if err != nil {
+		return err
+	}
 	poolMetrics, err := observability.RegisterDatabasePoolMetrics(otel.Meter("agentplane/github_observer/database"), "agentplane_github_observer", db.Stats)
 	if err != nil {
 		return fmt.Errorf("initialize database pool metrics: %w", err)
@@ -216,11 +227,15 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return err
 	}
 	defer unsubscribeReceipts()
-	failed := make(chan error, workers+5)
+	failed := make(chan error, workers+6)
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the
 	// deferred cancel ends them, and the wait after it returns once they have released their claims.
 	workContext, stopWorkers := context.WithCancel(context.WithoutCancel(ctx))
-	running := runWorkers(workContext, workers+3, failed, func(ctx context.Context, index int) error {
+	running := runWorkers(workContext, workers+4, failed, func(ctx context.Context, index int) error {
+		if index == workers+3 {
+			migrationRunner.Run(ctx)
+			return nil
+		}
 		if index == workers+2 {
 			return dispatcherProvider.RunProvider(ctx, dispatcher)
 		}
@@ -228,7 +243,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 			return githubFanout.RunReceipts(ctx, receipts)
 		}
 		if index == workers {
-			return maintenance.Run(ctx)
+			return maintenance.Run(ctx, migrationDB)
 		}
 		return sourceWorker.Run(ctx, signals[index])
 	})
