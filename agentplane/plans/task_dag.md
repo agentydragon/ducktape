@@ -40,7 +40,6 @@ flowchart TD
     MCP_POD_WORKSPACE[Decision: scratch or retained workspace first] --> MCP_POD_LAUNCH[Start a workspace-only Pod]
     MCP_POD_LAUNCH --> MCP_POD_MANUAL[Verify launch, command and deletion with approval]
     MCP_PROCESS_ACTIONS[Process Actions on an existing Environment] --> MCP_POD_MANUAL
-    AGENT_EXECUTOR_GRPC[Agents call their Environment's Executor over gRPC, section 13] --> MCP_PROCESS_ACTIONS
     UNARY_EXECUTOR_API_DESIGN[Decision: unary Executor RPCs, section 13] --> MCP_PROCESS_ACTIONS
     MCP_POD_MANUAL --> MCP_POD_AUTO[Enable bounded automatic approval in staging]
     MCP_POD_ADMISSION[Enforce ownership, budgets and expiry] --> MCP_POD_AUTO
@@ -56,11 +55,10 @@ flowchart TD
 - **`MCP_POD_LAUNCH` · blocked on workspace choice.** Boot without a HarnessStore.
   [#28579](https://github.com/agentydragon/ducktape/pull/28579) still needs a workspace Volume.
   For scratch, boot without either and check node accounting for scratch, logs and writable layers.
-- **`MCP_PROCESS_ACTIONS` · blocked on the gRPC route and unary forms.** Start on an existing
-  authorized Environment, named by the request's `environment_uid`
-  ([plan](executor_by_environment.md), step 4). Needs
-  [`AGENT_EXECUTOR_GRPC`](#agent_executor_grpc--agents-call-their-environments-executor-over-grpc) and
-  [`UNARY_EXECUTOR_API_DESIGN`](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs). Reach a detached execution session from another replica, fence calls by incarnation and
+- **`MCP_PROCESS_ACTIONS` · blocked on [unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs).**
+  Start on an existing authorized Environment, named by the request's `environment_uid`.
+  Follow the [process Actions plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
+  Reach the process from another replica, fence calls by incarnation and
   bound output and waits. Require the same authority for start and write. Never replay an
   uncertain effect.
 - **`MCP_POD_MANUAL` · capstone after launch and process Actions.** With manual approval, launch
@@ -2494,9 +2492,7 @@ flowchart LR
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
     RUNTIME_SERVICE_ADDRESSES_DESIGN[Decision, unscheduled: address HarnessHost and Executor apart from their Environment]
     RUNTIME_INCARNATION_FENCE_DESIGN[Decision, unscheduled: keep the Runtime incarnation fence at all]
-    AGENT_EXECUTOR_GRPC[Next: agents call their Environment's Executor over gRPC]
     UNARY_EXECUTOR_API_DESIGN[Decision: unary forms of the streaming Executor RPCs]
-    AGENT_EXECUTOR_GRPC -. central Sampler then drops attachments .-> SESSION_ATTACHMENT_CONTRACT
 ```
 
 ### `DISPATCHER_PERSISTENCE_MODEL_DESIGN` — decide on an immediate-or-fail send
@@ -2678,8 +2674,8 @@ Define inspect, execute and wake permissions separately. Require independent gra
 
 **Planned for central Sampler placement (operator, 2026-12-31 11:07 UTC):** "note the plans for
 attachment removal from sampler placement once we have executor reachable for sessions via grpc /
-actions working", that is after `AGENT_EXECUTOR_GRPC` or `MCP_PROCESS_ACTIONS`
-([plan](executor_by_environment.md), step 5). A central Session's Identity
+actions working". The [native gRPC route](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing)
+meets that prerequisite. A central Session's Identity
 then grants execution in every Environment bound to it, and each call names its Environment
 ([process Actions](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)).
 Today `central_sampler_v1` fixes one `executor_environment_uid` per Session
@@ -2971,21 +2967,17 @@ Do not delete retained runner stores, native conversations or History. Confirm e
 routing to the private store, suspended-queue retry and restart on the deployed images before retiring
 old paths.
 
-### `AGENT_EXECUTOR_GRPC` — agents call their Environment's Executor over gRPC
-
-**Next; operator, 2026-12-31 UTC. Waits for the operator's go.** The proxies route Executor calls by
-`environment_uid`. Enable the Identity Executor route in staging, add Executor to the
-exposed services and prove the bound-Identity check ([plan](executor_by_environment.md), step 2).
-Native gRPC carries `bytes` and streams as they are.
-
-**Exit:** a gRPC client in an Environment starts a process there by `environment_uid` and reads its
-output. Another Identity is refused.
-
 ### `UNARY_EXECUTOR_API_DESIGN` — unary forms of the streaming Executor RPCs
 
 **Decision; operator, 2026-12-31 UTC: "we will need to migrate some stuff to unary rpcs too".** Tools
-can't hold `OpenSession`. The [plan](executor_by_environment.md), step 3, has the proposed surface and
-three open questions. The unary forms target the [native executor](../env/runtime/execution/README.md).
+can't hold the [`OpenSession` stream](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing)
+that supplies the incarnation for later calls. For the [native executor](../env/runtime/execution/README.md),
+choose between a unary detached session and processes owned by the caller's attribution.
+The latter proposal replaces `OpenSession`, `OpenFile` and `CloseFile` with `GetExecutor`,
+`ListProcesses` and `ReleaseProcess`. It requires an idle timeout on `StartProcess` and reads files by path.
+
+Decide whether to use one opaque executor token or two fences, where VM placement gets the
+executor generation, and whether an Identity sees processes started by its Sessions.
 
 **Exit:** a chosen surface and answers to the open questions.
 
