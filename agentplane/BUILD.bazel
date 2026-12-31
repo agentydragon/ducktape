@@ -60,7 +60,7 @@ py_library(
     name = "crd_group",
     srcs = ["crd_group.py"],
     # Also the generators that write RBAC rules, labels and annotations under it, and the cluster
-    # validation that reads the checked-in manifests by apiVersion.
+    # validation that reads the rendered manifests by apiVersion.
     visibility = [
         "//agentplane:__subpackages__",
         "//cluster/cdk8s:__subpackages__",
