@@ -16,6 +16,10 @@ and [`MCP_PROCESS_ACTIONS`](task_dag.md#mcp-pod-milestone).
   just let them exec whatever wherever the env is bound to their identity"
 - "Bytes should only block _json_, not stuff that travels via proto"
 - "we will need to migrate some stuff to unary rpcs too"
+- 11:06: "For central sampler we were planning on getting rid of attachment anyway but we would also
+  need to get rid of session setup scripts."
+- 11:07: "note the plans for attachment removal from sampler placement once we have executor
+  reachable for sessions via grpc / actions working"
 
 ## Two paths
 
@@ -46,9 +50,16 @@ which checks that the caller is the Environment's bound Identity.
 4. **Tools** (`MCP_PROCESS_ACTIONS`). `action` annotations on the unary methods. `rpctool` accepts
    `bytes` as ProtoJSON base64, or text fields carry text. Approval and limits follow
    [process Actions](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
-5. **Central Sessions.** The Sampler names the Environment on each call and executes in any
-   Environment bound to the Session's Identity. Whether attachments then go is
-   [`SESSION_ATTACHMENT_CONTRACT`](task_dag.md#session_attachment_contract--session-to-environment-relationships).
+5. **Central Sessions drop the attachment** (planned by the operator, once Sessions reach
+   Executors over gRPC or Actions: step 2 or 4). The Sampler names the Environment on each call and
+   executes in any Environment bound to the Session's Identity. `central_sampler_v1` stops fixing
+   `executor_environment_uid`, and Session setup scripts go with it: today one runs on the attached
+   executor before the first turn ([Sampler SPEC](../sampler/SPEC.md)). What replaces the attachment's other jobs is
+   [`SESSION_ATTACHMENT_CONTRACT`](task_dag.md#session_attachment_contract--session-to-environment-relationships);
+   setup is [`SESSION_ENVIRONMENT_SETUP_DESIGN`](task_dag.md#session_environment_setup_design--choose-where-setup-belongs).
+   - Open until then (operator: "Tbd"): a central Session created before its Environment is Ready
+     fails setup, which blocks the Session and is never retried. The operator leans towards not
+     admitting that placement rather than retrying setup.
 
 HarnessHost stays behind the Dispatcher. Its calls carry the Dispatcher's placement guard and skip
 its queue, so agents use the Dispatcher's Session RPCs.
