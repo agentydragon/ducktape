@@ -341,7 +341,7 @@ See the facade Deployment in `cluster/cdk8s/tana_mcp/app.py` for a working examp
 
 ## Parked application manifests
 
-These applications remain in Git for possible revival and usually are not actively
+These applications stay in the tree for possible revival and usually are not actively
 reconciled. Their Flux Kustomizations are either retained as suspended declarations with
 the `ducktape.org/parked` annotation or removed from the active root bundle. A teardown
 may keep a narrow cleanup Kustomization active for one reconciliation to prune its inventory.
@@ -358,11 +358,6 @@ applications").
   generator entry and set `suspend=False` on the Flux Kustomization.
 - **[OpenClaw (public-coder-agent)](../parked/public-coder-agent/README.md#resuming)**:
   fully unwired. No PVC remains. Recover from the retained Restic bucket.
-- **postscanmail-mcp**: `cluster/parked/postscanmail-mcp/` — decommissioned; its
-  ducktape-owned source (`x/postscanmail_mcp_server/`) stays live and unparked, only
-  the k8s manifests moved. Its Flux Kustomization is removed from the active bundle;
-  the manifests remain for manual revival. Its Authentik OAuth Terraform resources
-  and CI image publishing are removed, while the source and tests remain available.
 - **kubectl-machine-mcp**: `cluster/parked/kubectl-machine-mcp/` — decommissioned
   with the managed-agent consumers that used it. Its Flux Kustomization is removed
   from the active bundle; manifests remain for manual revival.
@@ -383,19 +378,10 @@ applications").
   entry in `providers.tf` of the same commit).
 - **Firecrawl**: `cluster/parked/firecrawl/` — its namespace, database, and app
   declarations remain in Git.
-- **OpenHands**: `cluster/parked/openhands/` — experimental and not currently used;
-  its namespace, secrets, sandbox, and app declarations remain in Git.
-- **Tandoor**: `cluster/parked/tandoor/` — replaced by Grocy; its three Flux
-  Kustomizations are removed from the active bundle. Namespace, database, and app
-  manifests remain in Git for possible manual revival.
-- **Browsertrix**: `cluster/parked/browsertrix/` — decommissioned; its revival
-  package remains in Git.
 - **ArchiveBox**: `cluster/parked/archivebox/` — decommissioned; its revival
   package remains in Git.
 - **Google Workspace MCP**: `cluster/parked/google-workspace-mcp/` — decommissioned;
   its revival package remains in Git.
-- **egress-proxy-rugged**: `cluster/parked/egress-proxy-rugged/` — decommissioned;
-  its configuration remains in Git.
 - **InvenTree**: decommissioned. [Revival checklist](../parked/inventree/TODO.md) for images, credentials, and Flux owners.
 - **Authelia**: `cluster/parked/authelia/` — decommissioned SSO alternative
   experiment; its Flux Kustomization is removed from the active bundle and manifests
@@ -408,25 +394,7 @@ applications").
   post-relocation (not unblocked by atlas/wyrm2 returning). Keep the RTL-TCP image
   publishing job and Flux image tracking available for revival.
   [Owner decision on SDR](https://github.com/agentydragon/ducktape/pull/18583#issuecomment-7059852738).
-- **manifold-mcp**: `cluster/parked/manifold-mcp/` — decommissioned; third-party npm
-  MCP server (`bmorphism/manifold-mcp-server`). Its OCI build wrapper
-  (`third_party/manifold_mcp_server/`, a nested Bazel module) was deleted; a revival
-  restores it from `f1f1ed6e1b`. Its Flux Kustomization
-  is removed from the active bundle; manifests remain for manual revival. Its API-key
-  Secret had been Reflector-mirrored into an `augur` namespace defined in the separate
-  `gaffer-private` repo; that namespace is now absent, and Manifold deactivated the key,
-  so both encrypted copies are deleted (`cluster/parked/manifold-mcp/api-key.sops.yaml` and
-  `secrets/manifold-api-key.yaml`) with the Deployment envFrom entry and the SOPS creation
-  rule. A revival mints a fresh key and adds both back.
-- **osm-mcp**: `cluster/parked/osm-mcp/` — decommissioned; its Flux Kustomization
-  is removed from the active bundle. The third-party Go MCP server
-  (`github.com/NERVsystems/osmmcp`) build wrapper (`third_party/osmmcp/` and its Go module
-  entries in `devinfra/bazel/go.MODULE.bazel`) was deleted; its image is off the publish
-  roster and not tracked by Flux, and a revival restores the wrapper from `ca1ec04d75`.
-  Already unwired from haku-console's tool config since 2026-07-19
-  (routing-profile bug), so it had no live consumer.
-- **[Codex Nix store experiments](../parked/codex-nix-pod/README.md)**:
-  three manual Pods, never Flux-managed. The later
+- **codex-pod**: the
   [Codex image and deployment](../../x/codex_pod_image/deploy/README.md)
   lost Flux and publishing. Its [parked credentials](../parked/codex-pod/README.md)
   need replacement. Its Forgejo service user,
@@ -452,6 +420,38 @@ applications").
   after a targeted read-only inspection found no Flux inventory, component namespaces,
   matching PVC/PVs, or named zone policies to clean up. The zone package had no active
   Flux owner. No cluster mutation was needed.
+
+### Deleted manifests
+
+Dropped for good, with nothing in the repository using them. Each was `cluster/parked/<name>/` at
+`d37d07b64c`; restore one with `git checkout d37d07b64c -- cluster/parked/<name>`. Pins, storage
+classes and Flux wiring are from the time it was parked.
+
+| Name                                    | Why it went, and what a revival needs                                                                                                                            |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `browsertrix`                           | See below. Also `cluster/charts/browsertrix`, the patched upstream chart.                                                                                        |
+| `codex-nix-{pod,image-pod,pvc-uid-pod}` | Manual experiments with a Nix store in a Pod, never managed by Flux. A fresh volume mounted at `/nix` hides the image's own store.                               |
+| `egress-proxy-rugged`                   | Decommissioned HTTP proxy pinned to the `rugged` node.                                                                                                           |
+| `manifold-mcp`                          | No longer used. Build wrapper `third_party/manifold_mcp_server/`: `f1f1ed6e1b`. Manifold deactivated the API key; create a new one.                              |
+| `openhands`                             | Upstream removed the Kubernetes runtime it relied on ([findings](../../docs/self_hosted_coding_agent_platforms.md#openhands)).                                   |
+| `osm-mcp`                               | Was never set up properly. Build wrapper `third_party/osmmcp/` and its Go module entries: `ca1ec04d75`.                                                          |
+| `postscanmail-mcp`                      | Replaced by Agentplane egress rules. Its [server](../../x/postscanmail_mcp_server/README.md) stays. The Authentik OAuth resources and image publishing are gone. |
+| `tandoor`                               | Replaced by Grocy.                                                                                                                                               |
+
+**Browsertrix** was tried as a private web archive and didn't work for us. It was deployed 2026-08-10
+([#3849](https://github.com/agentydragon/ducktape/pull/3849)), suspended a week later with its Helm upgrade stuck
+([#4246](https://github.com/agentydragon/ducktape/pull/4246)), and its captures, volumes and bucket are deleted
+([#7469](https://github.com/agentydragon/ducktape/pull/7469)). Known reasons:
+
+- No OIDC login ([request](https://github.com/webrecorder/browsertrix/issues/1490),
+  [unmerged PR](https://github.com/webrecorder/browsertrix/pull/1492)), so it needed its own local account behind the
+  Authentik proxy.
+- Heavy Kubernetes wiring: MongoDB, Metacontroller with its own CRDs, a crawler namespace, a Redis per crawl, and Jobs
+  the backend renders from templates ([values we set](https://github.com/agentydragon/ducktape/blob/d37d07b64c/cluster/parked/browsertrix/app/helmrelease.yaml)).
+- Assumptions that forced a [patched chart](https://github.com/agentydragon/ducktape/blob/d37d07b64c/cluster/charts/browsertrix/UPSTREAM.md): controller rights on the namespace's
+  `default` ServiceAccount, a public URL tied to an Ingress, and a storage proxy only for its bundled MinIO.
+
+Replacement search: [#4363](https://github.com/agentydragon/ducktape/issues/4363).
 
 **Wayback cache**: `x/loom/wayback/deploy/` — decommissioned by operator request, but this
 is ducktape-owned code (`x/loom/wayback/cache/`), so its parked Flux declaration stays

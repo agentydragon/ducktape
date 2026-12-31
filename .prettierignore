@@ -38,11 +38,6 @@ agentplane/action_service/sandbox/golden.json
 # The retired Python Action Service generated these MCP tool definitions; the MCP edge embeds them as written.
 agentplane/mcp_edge/internal/mcpserver/tools.json
 
-# Helm chart templates - Go/Jinja templating, not valid YAML
-cluster/charts/**/templates/**
-# Vendored Browsertrix chart contains both Helm and runtime Jinja templates.
-cluster/charts/browsertrix/**
-
 # Specimens committed snapshot code
 props/specimens/*/*/code/**
 

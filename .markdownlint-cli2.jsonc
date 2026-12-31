@@ -10,9 +10,7 @@
   //   markdownlint-cli2 'cluster/**/*.md' 'website/**/*.md'
   "ignores": [
     // Vendored terraform providers
-    "**/.terraform/**",
-    // Vendored upstream chart documentation is kept close to its source.
-    "cluster/charts/browsertrix/**"
+    "**/.terraform/**"
   ],
   // Base rule configuration
   "config": {
