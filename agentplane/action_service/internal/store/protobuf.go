@@ -14,7 +14,6 @@ var policySources = map[string]action_servicepb.PolicySource{
 }
 
 var policyKindProtos = map[PolicyKind]action_servicepb.PolicyKind{
-	PolicyCallerIdentity:             action_servicepb.PolicyKind_POLICY_KIND_CALLER_IDENTITY,
 	PolicyExactActions:               action_servicepb.PolicyKind_POLICY_KIND_EXACT_ACTIONS,
 	PolicyArgumentSchema:             action_servicepb.PolicyKind_POLICY_KIND_ARGUMENT_SCHEMA,
 	PolicyGitHubRepository:           action_servicepb.PolicyKind_POLICY_KIND_GITHUB_REPOSITORY,
