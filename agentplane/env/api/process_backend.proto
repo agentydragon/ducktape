@@ -11,6 +11,9 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/env/api/process
 
 // Only Environments supplies the scope. A public process request cannot carry it.
 service ProcessBackend {
+  rpc GetExecutor(GetExecutorRequest) returns (agentplane.environments.GetExecutorResponse) {
+    option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
+  }
   rpc StartProcess(StartProcessRequest) returns (agentplane.environments.StartProcessResponse) {
     option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
   }
@@ -32,6 +35,11 @@ service ProcessBackend {
   rpc ReleaseProcess(ReleaseProcessRequest) returns (agentplane.environments.ReleaseProcessResponse) {
     option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
   }
+}
+
+message GetExecutorRequest {
+  agentplane.executor.ExecutionScope scope = 1 [(buf.validate.field).required = true];
+  agentplane.environments.GetExecutorRequest request = 2 [(buf.validate.field).required = true];
 }
 
 message StartProcessRequest {

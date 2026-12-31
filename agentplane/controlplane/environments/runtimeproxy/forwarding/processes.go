@@ -12,6 +12,7 @@ import (
 
 func ProcessRules(rule auth.Rule) auth.Methods {
 	return auth.Methods{
+		api.ProcessService_GetExecutor_FullMethodName:      rule,
 		api.ProcessService_StartProcess_FullMethodName:     rule,
 		api.ProcessService_ReadProcess_FullMethodName:      rule,
 		api.ProcessService_WriteProcess_FullMethodName:     rule,
@@ -40,6 +41,14 @@ func (s *processServer) route(ctx context.Context, req proto.Message) (pb.Proces
 		return nil, nil, executionEnvironmentStatus(err)
 	}
 	return pb.NewProcessBackendClient(conn.direct), scope, nil
+}
+
+func (s *processServer) GetExecutor(ctx context.Context, req *api.GetExecutorRequest) (*api.GetExecutorResponse, error) {
+	client, scope, err := s.route(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return client.GetExecutor(ctx, &pb.GetExecutorRequest{Scope: scope, Request: req})
 }
 
 func (s *processServer) StartProcess(ctx context.Context, req *api.StartProcessRequest) (*api.StartProcessResponse, error) {

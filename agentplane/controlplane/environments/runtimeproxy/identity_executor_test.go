@@ -379,7 +379,8 @@ func TestProcessServiceAcrossReplicas(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	destination := f.serveIdentityRuntime(t, first, "test-boot", typedbackend.New(core, nil), &typedbackend.ProcessServer{Native: core})
+	shell := &executorpb.ExecutionShell{Name: "test-shell", Path: "/test/shell"}
+	destination := f.serveIdentityRuntime(t, first, "test-boot", typedbackend.New(core, shell), &typedbackend.ProcessServer{Native: core, Shell: shell})
 	uid := string(f.environment.UID)
 	_, done, _ := runObserver(t, second, destination)
 	awaitConnection(t, second, uid, "test-boot", done)
@@ -423,7 +424,16 @@ func TestProcessServiceAcrossReplicas(t *testing.T) {
 		}
 		foreignCallers = append(foreignCallers, tool(other.Identity))
 	}
+	describe := &process.GetExecutorRequest{EnvironmentUid: uid}
+	info, err := b.GetExecutor(direct, describe)
+	limits := limitstest.Native().GetUnaryProcesses()
+	if err != nil || info.GetShellName() != shell.Name || info.GetShellPath() != shell.Path ||
+		info.GetMaxOutputBytes() != limits.GetMaxOutputBytes() || !proto.Equal(info.GetMaxWait(), limits.GetMaxWait()) ||
+		!proto.Equal(info.GetStartWait(), limits.GetStartWait()) || !proto.Equal(info.GetMaxIdleTimeout(), limits.GetMaxIdleTimeout()) {
+		t.Fatalf("executor: %v, %v", info, err)
+	}
 	for _, foreign := range foreignCallers {
+		_, g := b.GetExecutor(foreign, describe)
 		_, s := b.StartProcess(foreign, start)
 		_, r := b.ReadProcess(foreign, read)
 		_, w := b.WriteProcess(foreign, write)
@@ -431,7 +441,7 @@ func TestProcessServiceAcrossReplicas(t *testing.T) {
 		_, k := b.TerminateProcess(foreign, &process.TerminateProcessRequest{EnvironmentUid: uid, ProcessId: id})
 		_, l := b.ListProcesses(foreign, list)
 		_, d := b.ReleaseProcess(foreign, release)
-		for op, err := range map[string]error{"start": s, "read": r, "write": w, "signal": i, "terminate": k, "list": l, "release": d} {
+		for op, err := range map[string]error{"get": g, "start": s, "read": r, "write": w, "signal": i, "terminate": k, "list": l, "release": d} {
 			if status.Code(err) != codes.PermissionDenied {
 				t.Fatalf("foreign %s: %v", op, err)
 			}

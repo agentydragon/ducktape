@@ -69,6 +69,11 @@ lifetime and a random process identifier. The ID confers no authority.
 An ID from another lifetime returns `FAILED_PRECONDITION` with an `ExecutorRestarted`
 detail. Reconnecting to the same backend keeps the ID valid.
 
+`GetExecutor` reports the native shell name and path, the default start wait and
+the maximum wait, idle timeout and output bytes per response. This read allocates
+no execution session. It neither returns a lifetime token nor reserves the backend
+for a later call.
+
 Process ownership is provisional until Rai decides whether processes should belong to the
 Environment. For now, `native.Processes.owns` matches the admitted attribution kind and
 UID (Identity or Session) for both lookup and listing. Only the in-memory process record
