@@ -137,6 +137,7 @@ func TestDispatcherAdminDelegationControlsOtherIdentitiesSessions(t *testing.T) 
 			dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName,
 			dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName,
 			dispatcherpb.SessionDispatcherService_CreateSubscription_FullMethodName,
+			dispatcherpb.SessionDispatcherService_GetSubscription_FullMethodName,
 		},
 		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, policy.View(),
 	)
@@ -150,6 +151,20 @@ func TestDispatcherAdminDelegationControlsOtherIdentitiesSessions(t *testing.T) 
 	action := grpcmethods.WithActionDelegation(t, t.Context(), login)
 	close := &dispatcherpb.CloseSessionRequest{SessionId: sessionID}
 	reopen := &dispatcherpb.ReopenSessionRequest{SessionId: sessionID}
+	subscribe := &notificationspb.CreateSubscriptionRequest{
+		SessionId: sessionID, IdempotencyKey: "test-watch",
+		Source: &notificationspb.Source{Provider: &notificationspb.Source_Actions{
+			Actions: &notificationspb.ActionsSource{RequestId: uuid.NewString()},
+		}},
+	}
+	ownedSub, err := service.createSubscription(t.Context(), subscribe, testStoreCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	getSub := &dispatcherpb.GetSubscriptionRequest{SessionId: sessionID, SubscriptionId: ownedSub.GetSubscriptionId()}
+	if _, err := client.GetSubscription(action, getSub); status.Code(err) != codes.NotFound {
+		t.Fatalf("ordinary delegated caller read another Identity's subscription: %v", err)
+	}
 	if _, err := client.CloseSession(action, close); status.Code(err) != codes.NotFound {
 		t.Fatalf("other service's admin grant crosses Session ownership: %v", err)
 	}
@@ -159,11 +174,9 @@ func TestDispatcherAdminDelegationControlsOtherIdentitiesSessions(t *testing.T) 
 		t.Fatal(err)
 	}
 	waitForGrant(resourcepb.AdminAccess_SERVICE_SESSIONS, true)
-	subscribe := &notificationspb.CreateSubscriptionRequest{
-		SessionId: sessionID, IdempotencyKey: "test-watch",
-		Source: &notificationspb.Source{Provider: &notificationspb.Source_Actions{
-			Actions: &notificationspb.ActionsSource{RequestId: uuid.NewString()},
-		}},
+	got, err := client.GetSubscription(action, getSub)
+	if err != nil || got.GetSubscription().GetSubscriptionId() != ownedSub.GetSubscriptionId() {
+		t.Fatalf("Dispatcher admin read another Identity's subscription: got %v, err %v", got, err)
 	}
 	if _, err := client.CreateSubscription(action, subscribe); status.Code(err) != codes.NotFound {
 		t.Fatalf("Dispatcher admin created a subscription in another Identity's mailbox: %v", err)

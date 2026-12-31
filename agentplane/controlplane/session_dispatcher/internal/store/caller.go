@@ -37,7 +37,7 @@ func (*IdentityAttribution) isAttribution() {}
 // *ServiceAttribution. Every Session and Dispatch records one.
 type Attribution interface{ isAttribution() }
 
-// Caller is an admitted Dispatcher caller: a ServiceCaller or an IdentityCaller.
+// Caller is a component, an ordinary Identity, or an Identity granted service scope for an Action.
 type Caller interface{ isCaller() }
 
 // IdentityCaller retains the authenticated actor even for operations on another Identity's Sessions.
@@ -47,9 +47,16 @@ type IdentityCaller struct {
 	Identity         *identitypb.Identity
 	// Proof is a workload, Action or tool host proof.
 	Proof IdentityProof
-	// ServiceAdmin gives this operation the service row scope while retaining the verified caller.
-	ServiceAdmin bool
 }
+
+// AdminActionCaller has service row scope for one admitted Action. It retains the effective Identity
+// and the Action correlation instead of attributing a write to the service alone.
+type AdminActionCaller struct {
+	Identity *identitypb.Identity
+	Proof    IdentityServiceDelegation
+}
+
+func (AdminActionCaller) isCaller() {}
 
 // IdentityProof is how a call proved its Identity.
 type IdentityProof interface{ isIdentityProof() }
@@ -65,11 +72,9 @@ func (IdentitySVID) isIdentityProof() {}
 func (IdentityCaller) isCaller() {}
 
 func Privileged(caller Caller) bool {
-	switch c := caller.(type) {
-	case ServiceCaller:
+	switch caller.(type) {
+	case ServiceCaller, AdminActionCaller:
 		return true
-	case IdentityCaller:
-		return c.ServiceAdmin
 	default:
 		return false
 	}
@@ -80,6 +85,8 @@ func callerAttribution(caller Caller) Attribution {
 	switch c := caller.(type) {
 	case ServiceCaller:
 		return &ServiceAttribution{ActorSPIFFEID: c.SPIFFEID}
+	case AdminActionCaller:
+		return &ServiceAttribution{ActorSPIFFEID: c.Proof.ActorSPIFFEID, Identity: c.Identity, Action: &c.Proof.Action}
 	case IdentityCaller:
 		switch proof := c.Proof.(type) {
 		case IdentitySVID:
@@ -104,6 +111,8 @@ func ValidateCaller(caller Caller) error {
 	switch c := caller.(type) {
 	case ServiceCaller:
 		return validateServiceAttribution(&ServiceAttribution{ActorSPIFFEID: c.SPIFFEID})
+	case AdminActionCaller:
+		return validateServiceAttribution(&ServiceAttribution{ActorSPIFFEID: c.Proof.ActorSPIFFEID, Identity: c.Identity, Action: &c.Proof.Action})
 	case IdentityCaller:
 		if c.Identity.GetUid() == "" {
 			return errors.New("Identity caller requires a UID")
@@ -137,12 +146,9 @@ type OwnerScope struct {
 
 func ScopeOf(caller Caller) OwnerScope {
 	switch c := caller.(type) {
-	case ServiceCaller:
+	case ServiceCaller, AdminActionCaller:
 		return OwnerScope{Privileged: true}
 	case IdentityCaller:
-		if c.ServiceAdmin {
-			return OwnerScope{Privileged: true}
-		}
 		var scope OwnerScope
 		for _, owner := range append([]*identitypb.Identity{c.Identity}, c.AdditionalOwners...) {
 			if owner.GetUid() == "" {

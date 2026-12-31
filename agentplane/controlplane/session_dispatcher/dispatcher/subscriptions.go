@@ -176,11 +176,20 @@ func (s *Service) subscriptionTarget(ctx context.Context, sessionID, subscriptio
 }
 
 func (s *Service) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.GetSubscriptionResponse, error) {
-	owner, id, err := s.subscriptionTarget(ctx, r.GetSessionId(), r.GetSubscriptionId())
+	caller, err := s.subscriptionReader(ctx, r.GetSessionId())
 	if err != nil {
 		return nil, err
 	}
-	row, err := s.Store.GetSubscription(ctx, r.SessionId, id, owner)
+	// List and watch redact creation keys for services. Detail reads require an
+	// Identity, which may have been granted admin scope for this Action.
+	if _, bareService := caller.(store.ServiceCaller); bareService {
+		return nil, status.Error(codes.PermissionDenied, "subscription details require an Identity")
+	}
+	id, err := uuid.Parse(r.GetSubscriptionId())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "subscription_id must be a UUID")
+	}
+	row, err := s.Store.GetSubscription(ctx, r.SessionId, id, caller)
 	sub, err := subscriptionResult(row, err)
 	if err != nil {
 		return nil, err

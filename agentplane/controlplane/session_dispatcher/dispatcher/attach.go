@@ -46,7 +46,7 @@ func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *st
 		return zero, nil, err
 	}
 	var identity *identitypb.Identity
-	if c, ok := caller.(store.IdentityCaller); ok && !c.ServiceAdmin {
+	if c, ok := caller.(store.IdentityCaller); ok {
 		identity, err = s.authorizeIdentityPlacement(ctx, c, current)
 		if err != nil {
 			return zero, nil, err
