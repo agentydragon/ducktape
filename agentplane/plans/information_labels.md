@@ -60,18 +60,24 @@ Today removing a set does not remove what its holder already read. Session conte
 
 Workflow walkthroughs with Rai, when he calls for them. Rai, 2026-12-31: “Things that I will want to walk through before actually implementing will probably be something like helping you walk me through some workflows I'd want to run and how they would work, see where there would be friction, etc - later”.
 
+## Design constraint: an additive layer
+
+Rai, 2026-12-31: “it would be nice if it could apply as an additive or flag guarded additional layer or something like that, possibly a set of features - so decisions stay reversible if wrong”.
+
+So labels never change what a grant means. With every switch off, Agentplane decides exactly as it does today. Each feature, such as conflicts, model rules, held messages, pre-approved sets and each judge, has its own required setting in the service that applies it, like the route grants’ `OBSERVE` and `ENFORCE` modes. Turning a feature off stops its effect at once and keeps the facts it recorded, so turning it back on loses nothing. Removing a feature is ordinary code and schema removal, with any table drop in its own PR.
+
 ## Steps, lowest regret first
 
-Steps 1 to 4 add no grant kind and refuse nothing (Rai, 2026-12-31: “For now hold off on adding the grants that don't yet exist”), and each is undone by deleting what it added. Marks can grow from Rai’s grants alone, so they need no pre-approved sets.
+Steps 1 to 4 add no grant kind and refuse nothing (Rai, 2026-12-31: “For now hold off on adding the grants that don't yet exist”). Marks can grow from Rai’s grants alone, so they need no pre-approved sets.
 
-1. **Label catalog.** Each label, the rules and Actions that reveal it, the conflict records, and the routes its data may reach. Text only.
-2. **Exposure report from Git.** The catalog as constants beside [`llm_route_sets.py`](../../cluster/cdk8s/agentplane/llm_route_sets.py), and a report of each Git-declared Identity’s would-be mark, its conflicts and every route it can reach, `inference-*` egress included. No runtime change. Bindings granted through Actions wait for step 3.
-3. **Binding history in PolicyService.** An append-only record of every grant, revoke, expiry and set edit, from which marks are derived. A new table nothing reads yet.
-4. **Observed marks.** Labels on the rules and Actions that reveal data, marks derived from the history, and LLM ingress, the Dispatcher and egress log what they would refuse, as route grants observed before they refused.
-5. **Enforce conflicts and model rules.**
-6. **Held messages, with only Rai deciding**, plus the budget, residue mark and record.
-7. **Pre-approved sets**, independent of 1 to 6. Every policy reader ignores non-active bindings before anything writes one, since a stale reader would treat a pre-approval as a grant.
-8. **Judges:** the declassify judge agent, then the egress write judge.
+1. **Label catalog.** Each label, the rules and Actions that reveal it, the conflict records, and the routes its data may reach. Text only. Off: delete the text.
+2. **Exposure report from Git.** The catalog as constants beside [`llm_route_sets.py`](../../cluster/cdk8s/agentplane/llm_route_sets.py), and a report of each Git-declared Identity’s would-be mark, its conflicts and every route it can reach, `inference-*` egress included. It renders nothing into manifests, so no runtime change. Bindings granted through Actions wait for step 3. Off: delete the constants and the report.
+3. **Binding history in PolicyService.** An append-only record of every grant, revoke, expiry and set edit, from which marks are derived. A new table written beside the existing binding writes, behind a PolicyService setting; nothing reads it yet. Bindings live when it starts are recorded as of that moment, and earlier revokes are lost, so marks can only cover what happened after it starts. Off: stop writing. Removal: drop the table in its own PR.
+4. **Observed marks.** Labels as an optional field on the rules and Actions that reveal data, where absent means no label. Marks derived from the history. LLM ingress, the Dispatcher and egress log what they would refuse, as route grants observed before they refused. Each checking service has an `OFF` or `OBSERVE` setting. Off: set `OFF`. Removal: drop the field, reserving its number.
+5. **Enforce conflicts and model rules.** Two separate `ENFORCE` settings, so either can run alone. Off: back to `OBSERVE`; refusals stop at once, and marks and history stay.
+6. **Held messages, with only Rai deciding**, plus the budget, residue mark and record. A Dispatcher setting; with it off, every message is delivered as today. Off with messages still held needs a choice for those messages, release all or leave them for Rai, made before this ships.
+7. **Pre-approved sets**, independent of 1 to 6. Every policy reader ignores non-active bindings before anything writes one, since a stale reader would treat a pre-approval as a grant. A binding state beside today’s active bindings. Off: stop writing pre-approvals and delete the existing ones, which grant nothing until taken; taken sets stay ordinary bindings.
+8. **Judges:** the declassify judge agent, then the egress write judge. A judge decides only through a grant Rai writes, and the egress judge has its own setting. Off: revoke the judge’s grant, so its held messages fall back to Rai, and turn the egress judge’s setting off.
 
 ## Deferred and out of scope
 
