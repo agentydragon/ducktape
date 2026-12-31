@@ -164,9 +164,9 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	}
 
 	central := &dispatcherpb.CreateSessionRequest{
-		SessionId: uuid.NewString(),
-		Identity:  ownerIdentity,
-		Spec:      sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, snapshot.UID),
+		SessionId:   uuid.NewString(),
+		IdentityUid: new(ownerIdentity.GetUid()),
+		Spec:        sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, snapshot.UID),
 	}
 	centralCreated, err := client.CreateSession(t.Context(), central)
 	if err != nil {

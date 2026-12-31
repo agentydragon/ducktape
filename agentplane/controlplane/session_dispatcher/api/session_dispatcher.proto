@@ -555,15 +555,14 @@ message CreateSessionRequest {
   // CLEANUP(added 2026-12-31): Reserve this field after the UID-only App, CLI and tool catalogs are
   // deployed on staging, including the CLI artifact pin.
   agentplane.proto.Identity identity = 9 [
-    (agentplane.proto.agent_field_description) = "Supply the execution Identity UID even for yourself. The name is optional."
+    (agentplane.proto.action_omit) = true
   ];
   // Supply exactly one of identity_uid or the legacy identity. A UID other than the target's live
   // Identity fails creation (FAILED_PRECONDITION); one other than the retained Identity conflicts
   // with an authorized retry (ALREADY_EXISTS). Naming the Identity does not authorize creation.
   optional string identity_uid = 10 [
     (buf.validate.field).string.uuid = true,
-    (agentplane.proto.agent_field_description) = "Supply the execution Identity UID even for yourself.",
-    (agentplane.proto.action_omit) = true
+    (agentplane.proto.agent_field_description) = "Required. Supply the execution Identity UID even for yourself."
   ];
 }
 

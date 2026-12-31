@@ -315,7 +315,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("creator altered the retained CreateSession request: %v", err)
 	}
 	renamed := proto.CloneOf(createAsOther)
-	renamed.Identity = &identitypb.Identity{Name: ownerIdentity.GetName(), Uid: uuid.NewString()}
+	renamed.IdentityUid = new(uuid.NewString())
 	if _, err := client.CreateSession(actingFor(otherIdentity), renamed); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("creator retried the CreateSession receipt naming another Identity: %v", err)
 	}
@@ -323,7 +323,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("creator received Session ownership from receipt authority: %v", err)
 	}
 	central := &dispatcherpb.CreateSessionRequest{
-		SessionId: uuid.NewString(), Identity: ownerIdentity,
+		SessionId: uuid.NewString(), IdentityUid: new(ownerIdentity.GetUid()),
 		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, ownerEnvironment.UID),
 	}
 	centralCreated, err := client.CreateSession(actingFor(otherIdentity), central)

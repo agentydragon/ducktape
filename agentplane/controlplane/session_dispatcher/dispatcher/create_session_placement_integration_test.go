@@ -22,7 +22,7 @@ func TestCreateSessionRefusesAnInvalidPlacementBeforeRecordingIt(t *testing.T) {
 		}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			request := &dispatcherpb.CreateSessionRequest{SessionId: uuid.NewString(), Identity: runsAs, Spec: spec}
+			request := &dispatcherpb.CreateSessionRequest{SessionId: uuid.NewString(), IdentityUid: new(runsAs.GetUid()), Spec: spec}
 			if _, err := service.CreateSession(ctx, request); status.Code(err) != codes.InvalidArgument {
 				t.Fatalf("CreateSession with placement %v = %v, want InvalidArgument", spec.GetPlacement(), err)
 			}

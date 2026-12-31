@@ -215,7 +215,7 @@ there. With an Environment configure grant, change whether a message resumes it 
 ## MCP call recipe
 
 Replace every `<...>` placeholder with a returned value. Use the selected Environment's `uid`
-in the Session placement and its `identity_uid` in `identity.uid`. Take `configurations` and
+in the Session placement and its `identity_uid` in the Session request. Take `configurations` and
 `workspace.root` from `environments__GetEnvironment`.
 Placeholders are not literal inputs. The UUIDs below are explicit caller-minted examples; mint unique
 IDs for each real Session and input. Omit `reasoning_effort` if the selected configuration offers none.
@@ -255,7 +255,7 @@ the operator before creating or submitting new work. An uncertain resume reply i
 refresh the same target and use only a fresh descriptor's token for another explicit request. Never
 replay an earlier input or execution request.
 
-Always supply `identity.uid` to `sessions__CreateSession`, including your own UID when creating as
+Always supply `identity_uid` to `sessions__CreateSession`, including your own UID when creating as
 yourself. Caller authority requires an explicit Session `create` grant even for self, and
 `bind_session` for placement. Discovery grants neither. To submit work to another Identity's
 Session you also need `control`.
@@ -268,7 +268,7 @@ unique directory below the returned `workspace.root` in `cwd`:
 
 ```json
 {
-  "identity": { "uid": "<identity UID>" },
+  "identity_uid": "<identity UID>",
   "session_id": "11111111-1111-4111-8111-111111111111",
   "spec": {
     "placement": {

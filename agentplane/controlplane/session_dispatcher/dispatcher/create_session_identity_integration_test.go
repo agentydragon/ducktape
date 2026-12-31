@@ -70,17 +70,15 @@ func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
 	if err != nil || !proto.Equal(first.GetSession().GetIdentity(), runsAs) {
 		t.Fatalf("CreateSession = %v, %v; want a Session executing as %v", first, err, runsAs)
 	}
-	retryWithLabel := proto.CloneOf(request)
-	retryWithLabel.Identity.Name = "stale-label"
-	again, err := service.CreateSession(ctx, retryWithLabel)
+	again, err := service.CreateSession(ctx, proto.CloneOf(request))
 	if err != nil || !proto.Equal(first, again) {
-		t.Fatalf("retry with a stale label and the same Identity UID = %v, %v; want the same Session %v", again, err, first)
+		t.Fatalf("retry with the same Identity UID = %v, %v; want the same Session %v", again, err, first)
 	}
 	for name, identity := range map[string]*identitypb.Identity{
 		"same name, different UID": {Name: runsAs.GetName(), Uid: uuid.NewString()},
 	} {
 		retry := proto.CloneOf(request)
-		retry.Identity = identity
+		retry.IdentityUid = new(identity.GetUid())
 		if _, err := service.CreateSession(ctx, retry); status.Code(err) != codes.AlreadyExists {
 			t.Fatalf("retry naming Identity (%s) = %v, want AlreadyExists", name, err)
 		}

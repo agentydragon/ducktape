@@ -1014,7 +1014,7 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	queueStore := testStore(t, 3)
 	service := &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{blocker: "environment_suspended"}, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("configured")}}
 	request := &dispatcherpb.CreateSessionRequest{
-		SessionId: uuid.NewString(), Identity: testExecutionIdentity(),
+		SessionId: uuid.NewString(), IdentityUid: new(testExecutionIdentity().GetUid()),
 		Spec: &sessionpb.SessionSpec{
 			Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, environmentUID),
 			Model:     "test-model", Cwd: "/test",
@@ -1028,10 +1028,9 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 		t.Fatalf("central opening lost its owner or initial executor: %v", opened.GetSession())
 	}
 	retry := proto.CloneOf(request)
-	retry.Identity.Name = ""
 	retried, err := service.CreateSession(ctx, retry)
 	if err != nil {
-		t.Fatalf("retry without the Identity name: %v", err)
+		t.Fatalf("retry with the same Identity UID: %v", err)
 	}
 	if retried.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid() != environmentUID {
 		t.Fatalf("central retry changed placement: %v", retried.GetSession())

@@ -153,7 +153,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 		EnvironmentUid: environmentUID, Harness: sessionpb.Harness_HARNESS_CODEX,
 	}}}}
-	if _, err := client.CreateSession(ctx, &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec, Identity: &identitypb.Identity{Name: queueIdentityName, Uid: queueIdentityUID}}); err != nil {
+	if _, err := client.CreateSession(ctx, &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec, IdentityUid: new(queueIdentityUID)}); err != nil {
 		t.Fatal(err)
 	}
 	queued, err := client.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{SessionId: sessionID, CommandId: commandID, Text: "persisted input"})

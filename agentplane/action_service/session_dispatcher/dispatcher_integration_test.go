@@ -176,7 +176,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 			EnvironmentUid: target.UID, Harness: sessionpb.Harness_HARNESS_CODEX,
 		}}}}
-		created, err := app.CreateSession(t.Context(), &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec, Identity: inventory[target.Name].identity})
+		created, err := app.CreateSession(t.Context(), &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec, IdentityUid: new(inventory[target.Name].identity.GetUid())})
 		if err != nil {
 			t.Fatalf("seed Session through Dispatcher: %v", err)
 		}
