@@ -191,7 +191,6 @@ func TestReflectedActionRefresh(t *testing.T) {
   threads:
     title: t
     description: d
-    caller_profile_id: self
     service_profile_id: svc
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: rpc, endpoint: test-endpoint, service: agentplane.thread_service.api.threads.ThreadService}
 `+testEndpoint, testProfiles())
@@ -378,13 +377,11 @@ func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
   first:
     title: First History
     description: The first mount.
-    caller_profile_id: self
     service_profile_id: svc
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: rpc, endpoint: test-endpoint, service: agentplane.history_service.HistoryService}
   second:
     title: Second History
     description: The second mount.
-    caller_profile_id: self
     service_profile_id: svc
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: rpc, endpoint: test-endpoint, service: agentplane.history_service.HistoryService}
   history_wait:

@@ -274,8 +274,8 @@ message ServicePeer {
 message ActionGroup {
   option (buf.validate.message).cel = {
     id: "action_group.grpc"
-    message: "a grpc group requires service_profile_id, with no per-Action settings or direct_tools"
-    expression: "this.executor.executor_kind != 10 || has(this.service_profile_id) && size(this.direct_tools) == 0"
+    message: "a grpc group requires service_profile_id, with no caller_profile_id, per-Action settings or direct_tools"
+    expression: "this.executor.executor_kind != 10 || has(this.service_profile_id) && !has(this.caller_profile_id) && size(this.direct_tools) == 0"
   };
   option (buf.validate.message).cel = {
     id: "action_group.hidden_direct_tool"
@@ -303,8 +303,7 @@ message ActionGroup {
   reserved 5;
   reserved actions;
   // history_wait offers both profiles. A grpc group offers only its service profile: agents call its RPCs
-  // directly. CLEANUP(added 2026-12-31): grpc groups ignore caller_profile_id until cdk8s stops writing it;
-  //   then refuse it there.
+  // directly.
   string caller_profile_id = 8 [(buf.validate.field).string.min_len = 1];
   string service_profile_id = 9 [(buf.validate.field).string.min_len = 1];
 

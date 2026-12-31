@@ -339,7 +339,7 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	}
 }
 
-func TestAGRPCGroupNamesAnEndpointAServiceAndBothProfiles(t *testing.T) {
+func TestAGRPCGroupNamesAnEndpointAServiceAndOnlyItsServiceProfile(t *testing.T) {
 	const grpcGroup = `execution_profiles:
   self:
     execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY
@@ -361,7 +361,6 @@ action_groups:
   test-threads:
     title: Test threads
     description: Threads on the test backend.
-    caller_profile_id: self
     service_profile_id: broker
     executor:
       executor_kind: EXECUTOR_KIND_GRPC
@@ -378,12 +377,13 @@ action_groups:
 		t.Fatalf("test-threads executor = %+v", binding)
 	}
 	for name, invalid := range map[string]string{
-		"unknown endpoint":   strings.Replace(grpcGroup, "endpoint: test-backend", "endpoint: missing", 1),
-		"no service":         strings.Replace(grpcGroup, "      service: agentplane.thread_service.api.threads.ThreadService\n", "", 1),
-		"no service profile": strings.Replace(grpcGroup, "    service_profile_id: broker\n", "", 1),
-		"swapped profiles":   strings.Replace(strings.Replace(grpcGroup, "caller_profile_id: self", "caller_profile_id: broker", 1), "service_profile_id: broker", "service_profile_id: self", 1),
-		"unused endpoint":    grpcGroup[:strings.Index(grpcGroup, "action_groups:\n")],
-		"foreign caller":     strings.Replace(grpcGroup, peertls.ActionsURI, peertls.AppURI, 1),
+		"unknown endpoint":    strings.Replace(grpcGroup, "endpoint: test-backend", "endpoint: missing", 1),
+		"no service":          strings.Replace(grpcGroup, "      service: agentplane.thread_service.api.threads.ThreadService\n", "", 1),
+		"no service profile":  strings.Replace(grpcGroup, "    service_profile_id: broker\n", "", 1),
+		"caller profile":      strings.Replace(grpcGroup, "    service_profile_id: broker\n", "    caller_profile_id: self\n    service_profile_id: broker\n", 1),
+		"caller-mode profile": strings.Replace(grpcGroup, "service_profile_id: broker", "service_profile_id: self", 1),
+		"unused endpoint":     grpcGroup[:strings.Index(grpcGroup, "action_groups:\n")],
+		"foreign caller":      strings.Replace(grpcGroup, peertls.ActionsURI, peertls.AppURI, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := loadTestConfig(t, requiredFile+invalid); err == nil {
@@ -448,7 +448,6 @@ action_groups:
   test-sessions:
     title: Test Sessions
     description: Sessions on the test backend.
-    caller_profile_id: self
     service_profile_id: broker
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: Calls the test backend., endpoint: test-backend, service: agentplane.runner_gateway.dispatcher.SessionDispatcherService}
 grpc_endpoints:

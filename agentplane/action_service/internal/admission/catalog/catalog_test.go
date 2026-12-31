@@ -129,7 +129,6 @@ func TestServiceBindingIsStrictAndTyped(t *testing.T) {
   test-sessions:
     title: Sessions
     description: Sessions on the test endpoint
-    caller_profile_id: test-caller
     service_profile_id: test-service
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: forward caller identity, endpoint: test-endpoint, service: agentplane.runner_gateway.dispatcher.SessionDispatcherService}
 grpc_endpoints:

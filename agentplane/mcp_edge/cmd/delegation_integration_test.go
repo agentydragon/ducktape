@@ -55,7 +55,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 			group := func(title, endpoint, service string) map[string]any {
 				return map[string]any{
 					"title": title, "description": title + " through caller delegation",
-					"caller_profile_id": callerProfile, "service_profile_id": serviceProfile,
+					"service_profile_id": serviceProfile,
 					"executor": map[string]string{
 						"executor_kind": "EXECUTOR_KIND_GRPC", "description": "Use the selected authority", "endpoint": endpoint, "service": service,
 					},

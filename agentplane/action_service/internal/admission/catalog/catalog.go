@@ -361,11 +361,6 @@ func newGroup(key string, s *actionconfig.ActionGroup) (*Group, error) {
 		Actions:          make(map[string]ActionDefinition),
 		HiddenActions:    make(map[string]struct{}, len(s.GetHiddenActions())),
 	}
-	// CLEANUP(added 2026-12-31): Remove once cdk8s stops writing caller_profile_id on grpc groups, which the
-	//   settings then refuse.
-	if g.Reflected() {
-		g.CallerProfileID = ""
-	}
 	for _, name := range s.GetHiddenActions() {
 		g.HiddenActions[name] = struct{}{}
 	}
