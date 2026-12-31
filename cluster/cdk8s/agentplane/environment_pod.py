@@ -244,6 +244,7 @@ class PodSetup(Construct):
                 supervision="pid1",
                 executor=config_pb2.Executor(
                     transport=self.env.pod_executor_transport,
+                    limits=self.env.pod_execution_limits,
                     shell=config_pb2.ExecutorShell(name="bash", path="/bin/bash"),
                     url=_EXECUTOR_URL,
                     owner=config_pb2.ExecutorOwner(

@@ -46,6 +46,7 @@ from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.app import config_pb2 as app_config
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 from agentplane.env import config_pb2 as env_config
+from agentplane.env.execution_limits import standard_execution_limits
 from agentplane.history_service import config_pb2 as history_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
 from agentplane.llm_ingress import config_pb2
@@ -1093,8 +1094,10 @@ def environment() -> Environment:
         vm_environments=True,
         runtime_deadlines=_RUNTIME_DEADLINES,
         pod_executor_transport=_EXECUTOR_TRANSPORT,
+        pod_execution_limits=standard_execution_limits(),
         vm_resources=STAGING_VM_RESOURCES,
         vm_executor=env_config.Executor(
+            limits=standard_execution_limits(),
             transport=_EXECUTOR_TRANSPORT,
             shell=env_config.ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
             url="ws://127.0.0.1:4501",

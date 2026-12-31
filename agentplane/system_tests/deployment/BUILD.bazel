@@ -294,6 +294,7 @@ py_library(
         "//agentplane/app:public_config_pb2",
         "//agentplane/controlplane/environments/runtimeconfig:catalog_pb2",
         "//agentplane/env:config_pb2",
+        "//agentplane/env:execution_limits",
         "//agentplane/identity/operator:config_pb2",
         "//agentplane/llm_ingress:config_pb2",
         "//agentplane/net/peertls:config",

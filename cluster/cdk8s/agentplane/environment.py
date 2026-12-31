@@ -312,6 +312,7 @@ class Environment:
     runtime_deadlines: env_config.RuntimeDeadlines
     # The Pod executor's transport; VMs supply theirs on vm_executor.transport.
     pod_executor_transport: env_config.ExecutorTransport
+    pod_execution_limits: env_config.ExecutionLimits
     # Deploy compatible readers before enabling providers, then switch clients.
     history_event_block_writes: bool = False
     history_event_block_profile: history_config.EventBlockProfile | None = None
