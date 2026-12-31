@@ -9,10 +9,11 @@ One Execution API lifetime owns one immutable Environment UID and incarnation an
 lifetime inside Environment Runtime. Runtime publishes the typed API after the selected backend's
 readiness check: gRPC health for native, or the WebSocket protocol for Codex. Host asks Runtime
 for in-process readiness. Every
-call carries the destination, incarnation and either a sampler Session ID or the Identity UID
-that Environments authenticated. The attribution kind and value both belong to the handle's
-scope. Equal strings of different kinds cannot share a handle. A foreign destination or stale
-incarnation is rejected before native dispatch. The service cannot adopt another environment or
+call carries the incarnation and either a sampler Session ID or the Identity UID that
+Environments authenticated. The request's `environment_uid` or `scope.destination` names the
+Environment; whichever is set must name this one. The attribution kind and value both belong to the
+handle's scope. Equal strings of different kinds cannot share a handle. A foreign Environment or
+stale incarnation is rejected before native dispatch. The service cannot adopt another environment or
 advance a Runner watch epoch. Callers supply the same scope with each request;
 Environment Runtime owns service health and lifecycle fencing. Gateway
 retains remote authorization and routing. When the expected incarnation is stale, Gateway or

@@ -66,8 +66,8 @@ func New(config Config) (*Adapter, error) {
 }
 
 func (a *Adapter) authorize(ctx context.Context, scope *executorpb.ExecutionScope) error {
-	if scope == nil || scope.Destination == nil || scope.ExpectedIncarnationUid == "" || (scope.GetSessionId() == "" && scope.GetIdentityUid() == "") {
-		return status.Error(codes.InvalidArgument, "execution destination, incarnation and Session are required")
+	if scope == nil || scope.ExpectedIncarnationUid == "" || (scope.GetSessionId() == "" && scope.GetIdentityUid() == "") {
+		return status.Error(codes.InvalidArgument, "execution incarnation and Session are required")
 	}
 	return a.config.Admit(ctx, scope)
 }

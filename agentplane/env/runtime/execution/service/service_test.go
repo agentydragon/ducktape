@@ -653,4 +653,13 @@ func TestExactExecutionDestination(t *testing.T) {
 	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("recreated = %v", err)
 	}
+	// The request's environment_uid now names the Environment; the incarnation still pins it.
+	scope.Destination = nil
+	if err := config.admit(t.Context(), scope); err != nil {
+		t.Fatalf("scope without destination = %v", err)
+	}
+	scope.ExpectedIncarnationUid = "replaced-pod"
+	if err := config.admit(t.Context(), scope); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("scope without destination for another incarnation = %v", err)
+	}
 }

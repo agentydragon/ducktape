@@ -249,7 +249,7 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 // Runtime authenticates the environment owner; Gateway authorizes remote callers. This service
 // checks one immutable incarnation; it cannot adopt or replace a Runtime epoch.
 func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) error {
-	if scope.GetDestination() == nil || (scope.GetSessionId() == "" && scope.GetIdentityUid() == "") ||
+	if (scope.GetSessionId() == "" && scope.GetIdentityUid() == "") ||
 		len(scope.GetSessionId()) > 128 || len(scope.GetIdentityUid()) > 128 {
 		return status.Error(codes.InvalidArgument, "execution scope is incomplete")
 	}
@@ -262,12 +262,15 @@ func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) err
 	return nil
 }
 
-// ValidateScopeBinding checks the request destination and expected incarnation
-// against one Environment. FailedPrecondition means the destination matched but
-// the incarnation differed. Each caller validates shape and proves its authority.
+// ValidateScopeBinding checks the request's expected incarnation, and its destination when set,
+// against one Environment. FailedPrecondition means the Environment matched but the incarnation
+// differed. Each caller validates shape and proves its authority.
 func ValidateScopeBinding(scope *executorpb.ExecutionScope, environmentUID, incarnationUID string) error {
-	destination := scope.GetDestination()
-	if !sessionplacement.ValidExecutor(destination) || destination.GetTarget().GetUid() != environmentUID {
+	// The request's environment_uid, which environmentroute checks, and the incarnation name the
+	// Environment. CLEANUP(added 2026-12-31): delete the destination check when
+	// ExecutionScope.destination is reserved (agentplane/plans/environment_route.md step 5).
+	if destination := scope.GetDestination(); destination != nil &&
+		(!sessionplacement.ValidExecutor(destination) || destination.GetTarget().GetUid() != environmentUID) {
 		return status.Error(codes.PermissionDenied, "execution destination names another Environment")
 	}
 	if scope.GetExpectedIncarnationUid() != incarnationUID {
