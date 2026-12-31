@@ -179,10 +179,6 @@ from model_catalog.catalog import (
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
-_ACTION_SERVICE_PROFILE = "action_service"
-_HISTORY_WAIT = ServiceActionGroupProps(
-    caller_profile_id=_CALLER_IDENTITY_PROFILE, service_profile_id=_ACTION_SERVICE_PROFILE
-)
 _ACTION_EXECUTION_PROFILES = {
     _CALLER_IDENTITY_PROFILE: action_config_pb2.ExecutionProfile(
         execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
@@ -191,14 +187,7 @@ _ACTION_EXECUTION_PROFILES = {
             "Delegate the submitting Identity or name the operator Identity that must approve and run the Action. "
             "The receiver applies the delegated Identity's grants."
         ),
-    ),
-    _ACTION_SERVICE_PROFILE: action_config_pb2.ExecutionProfile(
-        execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
-        description=(
-            "Use the Agentplane Action Service workload SVID. "
-            "Results are limited to the service's grants and the requested scope."
-        ),
-    ),
+    )
 }
 _GITHUB_WEBHOOK_HOSTNAME = "agentplane-notifications-staging.allegedly.works"
 _AUTHENTIK = "https://auth.allegedly.works"
@@ -1101,9 +1090,8 @@ def environment() -> Environment:
                 EgressRule.to_endpoints(cilium.AUTHENTIK_SERVER_LABELS, 9000, server_names=["auth.allegedly.works"]),
             ],
             exposed_services=frozenset(ExposedServiceKey),
-            exposed_service_profile_id=_ACTION_SERVICE_PROFILE,
             exposed_caller_profile_id=_CALLER_IDENTITY_PROFILE,
-            history_wait=_HISTORY_WAIT,
+            history_wait=ServiceActionGroupProps(caller_profile_id=_CALLER_IDENTITY_PROFILE),
         ),
         mcp_edge=McpEdgeProps(
             operator_oidc=_OPERATOR_OIDC,

@@ -348,14 +348,17 @@ def test_staging_peers_and_endpoints_use_the_mounted_workload_credentials(
         assert trust_mount["configMap"]["name"] == "agentplane-workload-ca-bundle"
 
 
-def test_staging_rpc_actions_offer_named_operator_approval(staging_manifests: list[dict[str, Any]]) -> None:
+def test_staging_rpc_actions_only_offer_caller_profile(staging_manifests: list[dict[str, Any]]) -> None:
     settings = mounted_settings.actions(staging_manifests)
     groups = {key: group for key, group in settings["action_groups"].items() if "endpoint" in group["executor"]}
     assert set(groups) == set(ExposedServiceKey) | {actions.HISTORY_WAIT_GROUP}
+    caller_profile_id = one(settings["execution_profiles"])
+    caller_profile = settings["execution_profiles"][caller_profile_id]
+    assert caller_profile["allow_named_identity"] is True
+    assert caller_profile["execution_mode"] == "EXECUTION_PROFILE_MODE_CALLER_IDENTITY"
     for key, group in groups.items():
-        caller = settings["execution_profiles"][group["caller_profile_id"]]
-        assert caller["allow_named_identity"] is True, key
-        assert group["caller_profile_id"] != group["service_profile_id"], key
+        assert group["caller_profile_id"] == caller_profile_id, key
+        assert "service_profile_id" not in group, key
 
 
 def test_direct_tools_do_not_require_service_profile(scratch_app_factory: Callable[[], App]) -> None:
@@ -375,15 +378,14 @@ def test_direct_tools_do_not_require_service_profile(scratch_app_factory: Callab
     assert not set(mounted_settings.actions(docs)["action_groups"]) & set(direct.exposed_services)
 
 
-def test_named_reflected_groups_can_be_selected_without_service_profile(scratch_app: App) -> None:
-    named = replace(staging.ENV.actions, exposed_service_profile_id=None)
-    env = replace(staging.ENV, actions=named)
-    docs = staging.chart(scratch_app, env).to_json()
-    groups = mounted_settings.actions(docs)["action_groups"]
-    assert set(named.exposed_services) <= groups.keys()
-    for key in named.exposed_services:
-        assert groups[key]["caller_profile_id"] == named.exposed_caller_profile_id
-        assert "service_profile_id" not in groups[key]
+def test_staging_keeps_direct_tools_and_native_executor(staging_manifests: list[dict[str, Any]]) -> None:
+    edge = mounted_settings.mcp_edge(staging_manifests)["tool_peers"]
+    sampler = json.loads(mounted_settings.central_sampler_json(staging_manifests))["actions"]["tool_peers"]
+    assert sampler == edge
+    assert {peer["group"] for peer in edge} == set(ExposedServiceKey)
+    runtime_proxy = mounted_settings.environments(staging_manifests)["environment_service"]["runtime_proxy"]
+    assert "identity_executor" in runtime_proxy
+    assert "service_delegation" not in runtime_proxy["identity_executor"]
 
 
 def test_session_delegation_network_caller_requires_the_group() -> None:

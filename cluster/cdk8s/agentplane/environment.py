@@ -209,7 +209,7 @@ class ServiceActionGroupProps:
     combinations it grants no one."""
 
     caller_profile_id: Key
-    service_profile_id: Key
+    service_profile_id: Key | None = None
 
 
 class ExposedServiceKey(StrEnum):
