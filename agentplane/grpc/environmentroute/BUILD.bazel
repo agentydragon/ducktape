@@ -1,0 +1,36 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane:__subpackages__"])
+
+go_library(
+    name = "environmentroute",
+    srcs = ["environmentroute.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/grpc/environmentroute",
+    deps = [
+        "//agentplane/proto:routing_go_proto",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//reflect/protoreflect",
+        "@org_golang_google_protobuf//reflect/protoregistry",
+    ],
+)
+
+go_test(
+    name = "environmentroute_test",
+    srcs = ["environmentroute_test.go"],
+    embed = [":environmentroute"],
+    deps = [
+        "//agentplane/env/api:environment_runtime_go_proto",
+        "//agentplane/env/api:executor_go_proto",
+        "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/proto:session_go_proto",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//health/grpc_health_v1",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//reflect/protoreflect",
+    ],
+)

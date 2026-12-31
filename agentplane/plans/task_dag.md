@@ -2860,10 +2860,10 @@ old paths.
 **In progress (Plan lane, 2026-12-31 UTC; operator's go the same day).** HarnessHost and
 EnvironmentRuntime calls name their Environment in a header; Executor calls name it in
 `ExecutionScope.destination`. Route all three by a request field that an `environment_route` method
-option names, and drop caller routing headers. The [plan](environment_route.md) holds the contract and
-five steps: protos and Runtime, proxies, callers, headers out, scope destination out. No
-prerequisites. The last step waits until no Environment keeps an older Runtime image. Step 2
-unblocks [`AGENT_EXECUTOR_GRPC`](#agent_executor_grpc--agents-call-their-environments-executor-over-grpc).
+option names, and drop caller routing headers. Step 1 landed: the protos, and the Runtime and Central
+Sampler checks. The [plan](environment_route.md) holds the contract and steps 2–5: proxies,
+callers, headers out, scope destination out. No prerequisites. The last step waits until no
+Environment keeps an older Runtime image. Step 2 unblocks [`AGENT_EXECUTOR_GRPC`](#agent_executor_grpc--agents-call-their-environments-executor-over-grpc).
 
 **Exit:** every routed method names its field, and the Runtime Gateway and Environments route by it
 alone. No caller sends `x-agentplane-environment-uid` or `x-agentplane-incarnation-uid`.

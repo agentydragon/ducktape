@@ -6,34 +6,55 @@ package agentplane.harness_host;
 import "agentplane/proto/event_log.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/proto/identity.proto";
+import "agentplane/proto/routing.proto";
 
 // Runtimes in running Environments serve this name; renaming it would break them.
 // buf:lint:ignore SERVICE_SUFFIX
 service HarnessHost {
   // Durably reserve or confirm immutable Session creation configuration, before native readiness.
-  rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
+  rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
+    option (agentplane.proto.environment_route) = {field: "guard.environment_uid"};
+  }
   // Dispatcher-only barrier. Success retires this placement for new admissions.
   // Already admitted work must still be drained before a handoff.
-  rpc FenceSession(FenceSessionRequest) returns (FenceSessionResponse);
+  rpc FenceSession(FenceSessionRequest) returns (FenceSessionResponse) {
+    option (agentplane.proto.environment_route) = {field: "guard.environment_uid"};
+  }
   // Destination-side verification only, with no Session admission.
-  rpc InspectHandoff(InspectHandoffRequest) returns (InspectHandoffResponse);
+  rpc InspectHandoff(InspectHandoffRequest) returns (InspectHandoffResponse) {
+    option (agentplane.proto.environment_route) = {field: "destination_environment_uid"};
+  }
   // Dispatcher-only commit after History transfer. An exact retry observes
   // the existing generation instead of reconstructing another reservation.
-  rpc RestoreHandoff(RestoreHandoffRequest) returns (RestoreHandoffResponse);
+  rpc RestoreHandoff(RestoreHandoffRequest) returns (RestoreHandoffResponse) {
+    option (agentplane.proto.environment_route) = {field: "handoff.destination_environment_uid"};
+  }
   // Command responses acknowledge durable admission; delivery continues after caller disconnect.
   // A command call that fails with INVALID_ARGUMENT, FAILED_PRECONDITION, OUT_OF_RANGE, NOT_FOUND,
   // ALREADY_EXISTS, PERMISSION_DENIED, UNAUTHENTICATED or UNIMPLEMENTED admitted nothing. Proxies
   // forward these codes unchanged, and the Dispatcher fails a command refused on its first attempt.
-  rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse);
-  rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse);
-  rpc ChangeReasoningEffort(ChangeReasoningEffortRequest) returns (ChangeReasoningEffortResponse);
-  rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse);
-  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse) {
+    option (agentplane.proto.environment_route) = {field: "guard.environment_uid"};
+  }
+  rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse) {
+    option (agentplane.proto.environment_route) = {field: "guard.environment_uid"};
+  }
+  rpc ChangeReasoningEffort(ChangeReasoningEffortRequest) returns (ChangeReasoningEffortResponse) {
+    option (agentplane.proto.environment_route) = {field: "guard.environment_uid"};
+  }
+  rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse) {
+    option (agentplane.proto.environment_route) = {field: "guard.environment_uid"};
+  }
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
   // Current-state watch: snapshot upserts, CaughtUp, then changed Session upserts and CaughtUp.
   // Reconnect always starts a fresh snapshot; there is no historical replay or resume token.
   // Reconcile missing Sessions only after the initial CaughtUp. Hosts retain Sessions for the
   // lifetime of a stream; a host that removes one must terminate watches for a fresh snapshot.
-  rpc WatchSessions(WatchSessionsRequest) returns (stream WatchSessionsResponse);
+  rpc WatchSessions(WatchSessionsRequest) returns (stream WatchSessionsResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+  }
 }
 
 message DeliveryGuard {
@@ -135,7 +156,10 @@ message InterruptTurnResponse {
   agentplane.proto.EventEntry admission = 1;
 }
 
-message ListSessionsRequest {}
+message ListSessionsRequest {
+  // Empty at the Central Sampler.
+  string environment_uid = 1;
+}
 
 message ListSessionsResponse {
   repeated Session sessions = 1;
@@ -144,6 +168,8 @@ message ListSessionsResponse {
 message WatchSessionsRequest {
   // Only the Dispatcher activity observer requests private continuation data.
   bool include_continuation = 1;
+  // Empty at the Central Sampler.
+  string environment_uid = 2;
 }
 
 message NativeContinuation {
