@@ -130,6 +130,19 @@ visual("test_actions_sidebar_resize", desktop, async (page, capture) => {
   await capture({ target: page.locator("#app") });
 });
 
+visual("test_sidebar_separates_pending_action_cards", "both", async (page, capture) => {
+  await thread(page, "pendingActions");
+  const section = await sidebar(page);
+  const cards = section.locator(".agentplane-actions-sidebar-request");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.nth(0)).toBeVisible();
+  await expect(cards.nth(1)).toBeVisible();
+  const first = await bounds(cards.nth(0));
+  const second = await bounds(cards.nth(1));
+  expect(second.y - (first.y + first.height)).toBeGreaterThanOrEqual(4);
+  await capture({ target: section, clearHover: true });
+});
+
 visual("test_sidebar_compact_pod_approval", "both", async (page, capture) => {
   await thread(page, "compactPodAction");
   const section = await sidebar(page);
