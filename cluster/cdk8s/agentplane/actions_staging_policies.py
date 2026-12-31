@@ -54,7 +54,7 @@ from cluster.cdk8s.agentplane.egress_staging_credentials import (
 from cluster.cdk8s.agentplane.standing_caller import StandingCaller
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.external_creds import app as external_creds
-from cluster.cdk8s.monitoring import mimir
+from cluster.cdk8s.monitoring import alertmanager_endpoint, mimir
 from cluster.cdk8s.providers.agentplane.identity import Identity
 from cluster.cdk8s.providers.agentplane.policy_binding import git_owned_policy_binding_spec
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule, follow_git_credentials
@@ -158,7 +158,13 @@ COINBASE_POLICY = "coinbase"
 OVH_BILLING_POLICY = "ovh-billing"
 # Keep the deployed PolicySet name. This grants only HTTP reads, independent of Kubernetes RBAC.
 SEAWEEDFS_STATUS_POLICY = "cluster-diagnostics"
+ALERTMANAGER_READS_POLICY = "alertmanager-reads"
 EGRESS_POLICIES = {
+    ALERTMANAGER_READS_POLICY: [
+        Rule.egress(
+            hosts=[alertmanager_endpoint.WEB.fqdn], methods=["GET"], paths=["/api/v2/alerts"], cluster_internal=True
+        )
+    ],
     COINBASE_POLICY: [Rule.egress(hosts=["api.coinbase.com"], methods=["GET"])],
     OVH_BILLING_POLICY: [
         Rule.egress(
@@ -210,6 +216,7 @@ HAKU_SHARED_GITHUB_POLICIES = (GITHUB_CLONE_POLICY, GITHUB_AGENTYDRAGON_AGENT_PO
 _HAKU_CLAUDE_BASE_POLICIES = (
     BASIC_POLICY,
     INFERENCE_EXPERIMENTS_POLICY,
+    ALERTMANAGER_READS_POLICY,
     *HAKU_SHARED_CORE_POLICIES,
     COINBASE_POLICY,
     _GITHUB_DOWNLOADS_POLICY,

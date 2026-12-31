@@ -61,7 +61,7 @@ from cluster.cdk8s.external_secrets.single_secret_store import single_secret_sto
 from cluster.cdk8s.haku import mailbox_endpoint
 from cluster.cdk8s.haku.mailbox import app as mailbox
 from cluster.cdk8s.home_assistant.app import AGENTPLANE_READER_TOKEN
-from cluster.cdk8s.monitoring import mimir
+from cluster.cdk8s.monitoring import alertmanager_endpoint, mimir
 from cluster.cdk8s.plaid_mcp import db as plaid_db
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import Rule, follow_git_credentials
@@ -189,6 +189,7 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
             mailbox.HTTP.egress(),  # _haku_mailbox: application policy excludes management APIs.
             plaid_db.POSTGRES.rw.egress(),  # _postgres_read.
             mimir.GATEWAY.egress(),  # `mimir-reads` (actions_staging_policies.py): credentialless metric reads.
+            alertmanager_endpoint.WEB.egress(),  # `alertmanager-reads`: GET /api/v2/alerts.
             # `cluster-diagnostics` (actions_staging_policies.seaweedfs_status_egress_rules): GET status reads.
             EgressRule.to_endpoints(
                 seaweedfs.MASTER_PODS.cilium, seaweedfs.MASTER.pod_port, seaweedfs.MASTER_METRICS_PORT

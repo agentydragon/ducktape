@@ -751,3 +751,13 @@ py_library(
     srcs = ["alloy_node_collectors.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
 )
+
+py_library(
+    name = "alertmanager_endpoint",
+    srcs = ["alertmanager_endpoint.py"],
+    visibility = ["//cluster/cdk8s/agentplane:__pkg__"],
+    deps = [
+        ":namespace",
+        "//cluster/cdk8s:service_ref",
+    ],
+)

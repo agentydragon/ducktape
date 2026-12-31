@@ -18,6 +18,7 @@ from agentplane.proto import session_pb2
 from cluster.cdk8s import headlamp
 from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref, llm_route_sets
 from cluster.cdk8s.agentplane.actions_staging_policies import (
+    ALERTMANAGER_READS_POLICY,
     COINBASE_POLICY,
     COMMON_GITHUB_READ_SET,
     DUCKTAPE_PR_FAILED_JOBS_SET,
@@ -104,7 +105,11 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
     Every binding starts with the defaults, so it shows all a launch grants: the baseline sets and the shared
     diagnostics account (operator, 2026-11-12).
     """
-    defaults = [*DEFAULT_POLICIES, kubernetes_account_ref.shared_diagnostics(namespace).credential_name]
+    defaults = [
+        *DEFAULT_POLICIES,
+        kubernetes_account_ref.shared_diagnostics(namespace).credential_name,
+        ALERTMANAGER_READS_POLICY,
+    ]
 
     def identity(name: str, uid: UUID, description: str, policy_sets: list[str]) -> PresetIdentity:
         return PresetIdentity(
