@@ -323,3 +323,85 @@ func TestCodeModeToolIntentAllowsOneDispatchAcrossOwnerHandoff(t *testing.T) {
 		t.Fatalf("settlement replaced the recorded evidence: %v", err)
 	}
 }
+
+func TestCodeModeRecoveryAbandonsDispatchedCallsInFinishedCells(t *testing.T) {
+	for _, scenario := range []string{"worker lost", "supervisor drain"} {
+		t.Run(scenario, func(t *testing.T) {
+			store, session, owner := claimedSession(t)
+			ctx := t.Context()
+			const cellID = "fixture-interrupted-tool"
+			if err := store.ScheduleCodeModeCell(ctx, owner, cellID, codeModeFixtureStart(), []byte("[]")); err != nil {
+				t.Fatal(err)
+			}
+			call := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
+				Request: &codemodepb.Call_InvokeTool{InvokeTool: &codemodepb.InvokeTool{
+					Name: "fixture_unanswered_tool", ArgumentsJson: []byte(`{}`),
+				}},
+			}}}
+			wire, err := proto.Marshal(call)
+			if err != nil {
+				t.Fatal(err)
+			}
+			postgres.Exec(t, store.DB(), `UPDATE code_mode_cell SET claimed_at=clock_timestamp(),
+				supervisor_incarnation=gen_random_uuid(), lease_holder=gen_random_uuid(),
+				lease_until=clock_timestamp()+interval '1 minute', last_event_seq=1 WHERE session_id=$1 AND cell_id=$2`, session.ID, cellID)
+			postgres.Exec(t, store.DB(), `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
+				VALUES ($1,$2,1,'call',$3)`, session.ID, cellID, wire)
+			dispatch, err := store.PrepareCodeModeToolCall(ctx, owner, cellID, 1)
+			if err != nil || !dispatch.Dispatch {
+				t.Fatalf("prepare = %+v, %v", dispatch, err)
+			}
+			if n, err := store.RecoverLostCodeModeCells(ctx, owner, 4); err != nil || n != 0 {
+				t.Fatalf("recovery of a live cell = %d, %v", n, err)
+			}
+			if pending, err := store.UnansweredCodeModeCalls(ctx, owner, 4); err != nil || len(pending) != 1 {
+				t.Fatalf("live dispatched call was not left pending: %+v, %v", pending, err)
+			}
+			if err := store.Release(ctx, owner); err != nil {
+				t.Fatal(err)
+			}
+			successor := claim(t, store, session)
+			wantRecovered := 1
+			if scenario == "worker lost" {
+				postgres.Exec(t, store.DB(), `UPDATE code_mode_cell SET lease_until=clock_timestamp()-interval '1 second'
+					WHERE session_id=$1 AND cell_id=$2`, session.ID, cellID)
+			} else {
+				terminal, err := proto.Marshal(&codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Finished{Finished: &codemodepb.Finished{
+					Status: codemodepb.Finished_STATUS_INTERRUPTED, InterruptionReason: codemodepb.Finished_INTERRUPTION_REASON_DRAIN_DEADLINE,
+				}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				postgres.Exec(t, store.DB(), `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
+					VALUES ($1,$2,2,'finished',$3)`, session.ID, cellID, terminal)
+				postgres.Exec(t, store.DB(), `UPDATE code_mode_cell SET lease_holder=NULL, finished_at=clock_timestamp(), last_event_seq=2
+					WHERE session_id=$1 AND cell_id=$2`, session.ID, cellID)
+				wantRecovered = 0
+			}
+			if n, err := store.RecoverLostCodeModeCells(ctx, successor, 4); err != nil || n != wantRecovered {
+				t.Fatalf("terminal cell recovery = %d, %v; want %d", n, err, wantRecovered)
+			}
+			if n, err := store.RecoverLostCodeModeCells(ctx, successor, 4); err != nil || n != 0 {
+				t.Fatalf("repeated recovery = %d, %v", n, err)
+			}
+			if pending, err := store.UnansweredCodeModeCalls(ctx, successor, 4); err != nil || len(pending) != 0 {
+				t.Fatalf("terminal call still pending: %+v, %v", pending, err)
+			}
+			var evidenceWire, replyWire []byte
+			if err := store.DB().QueryRowContext(ctx, `SELECT i.result_proto, r.result_proto
+				FROM code_mode_call_intent l JOIN sampler_intent i ON i.id=l.intent_id
+				JOIN code_mode_call_result r USING (session_id,cell_id,seq)
+				WHERE l.intent_id=$1`, dispatch.IntentID).Scan(&evidenceWire, &replyWire); err != nil {
+				t.Fatal(err)
+			}
+			var evidence intentrecord.ToolResult
+			if err := proto.Unmarshal(evidenceWire, &evidence); err != nil || evidence.GetAbandoned() == nil {
+				t.Fatalf("terminal call evidence = %v, %v; want abandoned", &evidence, err)
+			}
+			var reply codemodepb.CallResult
+			if err := proto.Unmarshal(replyWire, &reply); err != nil || reply.GetOutcomeUnknown() == "" {
+				t.Fatalf("terminal call reply = %v, %v; want unknown outcome", &reply, err)
+			}
+		})
+	}
+}

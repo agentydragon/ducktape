@@ -466,7 +466,9 @@ func putCodeModeCallAnswer(ctx context.Context, q *sqlcdb.Queries, session, id s
 }
 
 // RecoverLostCodeModeCells marks expired claims interrupted. The row lock
-// and final event prevent any later worker write or second execution.
+// and final event prevent any later worker write or second execution. It also
+// abandons up to limit unsettled tool calls from any finished cell, including
+// cells already finished by cancellation or by the supervisor's drain.
 func (s *Store) RecoverLostCodeModeCells(ctx context.Context, owner Owner, limit int32) (int, error) {
 	if limit <= 0 {
 		return 0, protocol.ErrInvalid
@@ -479,27 +481,65 @@ func (s *Store) RecoverLostCodeModeCells(ctx context.Context, owner Owner, limit
 		return 0, err
 	}
 	var recovered int
-	err = s.withCodeModeSession(ctx, "sampler.code_mode_recover", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
-		rows, err := q.LockLostCodeModeCells(ctx, session, limit)
+	err = s.transaction(ctx, "sampler.code_mode_recover", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwnerHeader(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		session, err := sessionForConversation(ctx, tx, conversation.ID)
+		if err != nil {
+			return err
+		}
+		q := sqlcdb.New(tx)
+		rows, err := q.LockLostCodeModeCells(ctx, session.ID, limit)
 		if err != nil {
 			return err
 		}
 		for _, cell := range rows {
 			seq := cell.LastEventSeq + 1
 			if err := q.AppendLostCodeModeCellEvent(ctx, sqlcdb.AppendLostCodeModeCellEventParams{
-				SessionID: session, CellID: cell.CellID, Seq: seq, EventProto: data,
+				SessionID: session.ID, CellID: cell.CellID, Seq: seq, EventProto: data,
 			}); err != nil {
 				return err
 			}
-			if err := q.FinishLostCodeModeCell(ctx, session, cell.CellID, seq); err != nil {
+			if err := q.FinishLostCodeModeCell(ctx, session.ID, cell.CellID, seq); err != nil {
 				return err
 			}
 		}
 		recovered = len(rows)
-		return nil
+		return s.abandonFinishedCodeModeCalls(ctx, tx, conversation, session, limit)
 	})
 	if err != nil {
 		return 0, err
 	}
 	return recovered, nil
+}
+
+// The owner lock serializes this with normal settlement. Only a terminal cell
+// qualifies; a live cell's unconfirmed call still needs an attempt to reconcile.
+func (s *Store) abandonFinishedCodeModeCalls(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, limit int32) error {
+	q := sqlcdb.New(tx)
+	rows, err := q.ListUnsettledCodeModeCallsInFinishedCells(ctx, session.ID, conversation.ID, limit)
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	// This fixed marker closes the durable inbox entry. A finished worker will
+	// not read it, so its reply quota does not prevent this cleanup.
+	reply, err := proto.Marshal(&codemodepb.CallResult{Result: &codemodepb.CallResult_OutcomeUnknown{
+		OutcomeUnknown: "The cell stopped before its tool outcome was confirmed. The call was not replayed.",
+	}})
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if _, err := q.InsertCodeModeCallAnswer(ctx, sqlcdb.InsertCodeModeCallAnswerParams{
+			SessionID: session.ID, CellID: row.CellID, Seq: row.Seq, ResultProto: reply,
+		}); err != nil {
+			return err
+		}
+		if err := s.abandonIntent(ctx, tx, conversation, session, row.IntentID, IntentTool, nil, ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
