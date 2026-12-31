@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/sqlcdb"
@@ -173,6 +174,9 @@ func message(row sqlcdb.Revision, t *pb.Thread) *pb.Message {
 	if row.ByAgent {
 		m.Agent = t.Agent
 	}
+	if row.ActionRequestID != nil && row.ActionExecutionID != nil {
+		m.Action = &delegationpb.ActionProvenance{RequestId: *row.ActionRequestID, ExecutionId: *row.ActionExecutionID}
+	}
 	return m
 }
 
@@ -237,6 +241,8 @@ type Mutation struct {
 	// MessageID is empty on a post, set with Expected on an edit.
 	MessageID string
 	Expected  int64
+	// Action is set for a delegated operator revision only.
+	Action *delegationpb.ActionProvenance
 }
 
 func (s Store) Write(ctx context.Context, p Participant, w Mutation) (*pb.Message, error) {
@@ -255,7 +261,10 @@ func (s Store) Write(ctx context.Context, p Participant, w Mutation) (*pb.Messag
 
 	t := thread(row)
 	// Look up the receipt before checking whether the edit is stale.
-	prior, err := q.MutationReceipt(ctx, w.ThreadID, !p.Operator, w.Key)
+	// App and Action writes cannot replay each other's receipts.
+	prior, err := q.MutationReceipt(ctx, sqlcdb.MutationReceiptParams{
+		ThreadID: w.ThreadID, ByAgent: !p.Operator, RequestKey: w.Key, ActionWrite: w.Action != nil,
+	})
 	if err == nil {
 		if prior.Body != w.Body || prior.Revision-1 != w.Expected || (w.MessageID != "" && prior.MessageID != w.MessageID) {
 			return nil, status.Error(codes.AlreadyExists, "key already used for another mutation")
@@ -287,10 +296,18 @@ func (s Store) Write(ctx context.Context, p Participant, w Mutation) (*pb.Messag
 	if err := q.AdvanceHead(ctx, w.ThreadID); err != nil {
 		return nil, err
 	}
-	rev, err := q.AppendRevision(ctx, sqlcdb.AppendRevisionParams{
+	input := sqlcdb.AppendRevisionParams{
 		ThreadID: w.ThreadID, ChangeNo: t.LastChange + 1, MessageID: w.MessageID, Position: pos,
 		Revision: w.Expected + 1, ByAgent: !p.Operator, RequestKey: w.Key, Body: w.Body,
-	})
+	}
+	if w.Action != nil {
+		input.ActionRequestID = &w.Action.RequestId
+		input.ActionExecutionID = &w.Action.ExecutionId
+	}
+	rev, err := q.AppendRevision(ctx, input)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.AlreadyExists, "key already used by a different write path")
+	}
 	if err != nil {
 		return nil, err
 	}

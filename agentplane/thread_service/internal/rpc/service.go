@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/store"
@@ -98,13 +99,25 @@ func (s *Service) reader(ctx context.Context) (store.Participant, error) {
 	method, _ := grpc.Method(ctx)
 	switch method {
 	case pb.ThreadService_ListThreads_FullMethodName, pb.ThreadService_ReadThread_FullMethodName, pb.ThreadService_ReadThreadMessage_FullMethodName:
-		admitted, _ := auth.Admitted(ctx)
-		if action, ok := admitted.(auth.DelegatedServiceIdentityAdmission); ok &&
-			action.Actor.SPIFFEID == peertls.ActionsURI && action.Provenance.GetAction() != nil {
-			p.AdminRead = s.ActionAdmin(action.EffectiveCaller)
-		}
+		p.AdminRead = s.adminAction(ctx) != nil
 	}
 	return p, nil
+}
+
+func (s *Service) adminAction(ctx context.Context) *delegationpb.ActionProvenance {
+	if s.ActionAdmin == nil {
+		return nil
+	}
+	admitted, err := auth.Admitted(ctx)
+	if err != nil {
+		return nil
+	}
+	action, ok := admitted.(auth.DelegatedServiceIdentityAdmission)
+	if !ok || action.Actor.SPIFFEID != peertls.ActionsURI || action.Provenance.GetAction() == nil ||
+		!s.ActionAdmin(action.EffectiveCaller) {
+		return nil
+	}
+	return action.Provenance.GetAction()
 }
 
 func failure(err error) error {
@@ -223,6 +236,10 @@ func (s *Service) write(ctx context.Context, w store.Mutation) (*pb.Message, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
 	defer cancel()
+	if action := s.adminAction(ctx); action != nil {
+		p.Operator = true
+		w.Action = action
+	}
 	m, err := s.Store.Write(ctx, p, w)
 	return m, failure(err)
 }

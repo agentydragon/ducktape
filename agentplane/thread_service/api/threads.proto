@@ -4,6 +4,7 @@ package agentplane.thread_service.api.threads;
 
 import "agentplane/proto/action.proto";
 import "agentplane/proto/browser_access.proto";
+import "agentplane/proto/delegation.proto";
 import "agentplane/proto/identity.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/empty.proto";
@@ -87,6 +88,8 @@ message Message {
   agentplane.proto.Identity agent = 5;
   string body = 6;
   google.protobuf.Timestamp recorded_at = 7;
+  // The approved Action that recorded this operator revision, when present.
+  agentplane.proto.ActionProvenance action = 8;
 }
 
 message CreateThreadRequest {
