@@ -406,6 +406,7 @@ py_library(
         ":environment",
         ":environment_pod",
         ":environment_service",
+        ":environment_service_grants",
         ":environment_vm",
         ":policy_controller",
         ":runtime_gateway",
@@ -434,6 +435,12 @@ py_library(
         "@pypi//constructs",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
+)
+
+py_library(
+    name = "environment_service_grants",
+    srcs = ["environment_service_grants.py"],
+    deps = ["//agentplane/net/peertls:config"],
 )
 
 # Native tests use their pinned harness's own model catalog.

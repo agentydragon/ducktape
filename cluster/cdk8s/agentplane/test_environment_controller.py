@@ -186,15 +186,112 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert controller_settings.lifecycle_gateway_target
     assert controller_settings.runtime_watch_heartbeat_timeout.ToJsonString() == "30s"
     assert controller_settings.quiesce_timeout.ToJsonString() == "30s"
-    assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI}
-    assert set(receiver.service_managers) == {APP_URI}
-    assert list(receiver.volume_managers) == [ACTIONS_URI]
-    assert list(receiver.direct_creators) == [ACTIONS_URI]
-    assert list(receiver.service_deleters) == [ACTIONS_URI]
-    assert set(receiver.storage_pool_writers) == {CROSSPLANE_PROVIDER_AGENTPLANE_URI, ACTIONS_URI}
-    assert list(receiver.identity_binders) == [ACTIONS_URI]
-    # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
+    prefix = "/agentplane.environments.v1.EnvironmentService/"
+    # Preserve the complete staging authority matrix across the settings cutover.
+    expected = {
+        ACTIONS_URI: {
+            "CreateEnvironment",
+            "CreateStoragePool",
+            "CreateVolume",
+            "DeleteEnvironment",
+            "DeleteStoragePool",
+            "DeleteVolume",
+            "GetEnvironment",
+            "GetEnvironmentByName",
+            "GetEnvironmentIdentityRecord",
+            "GetRuntimeDiagnostics",
+            "GetStoragePool",
+            "GetVolume",
+            "ListEnvironments",
+            "ListStoragePools",
+            "ListVolumes",
+            "ResumeEnvironment",
+            "SetEnvironmentIdentity",
+            "SetEnvironmentIdleSuspend",
+            "SetEnvironmentWakeOnSend",
+            "SuspendEnvironment",
+            "UpdateStoragePool",
+            "WatchEnvironment",
+            "WatchEnvironmentIdentityRecord",
+            "WatchEnvironments",
+        },
+        APP_URI: {
+            "CreateEnvironment",
+            "CreateStoragePool",
+            "CreateVolume",
+            "DeleteEnvironment",
+            "DeleteStoragePool",
+            "DeleteVolume",
+            "GetEnvironment",
+            "GetEnvironmentByName",
+            "GetEnvironmentIdentityRecord",
+            "GetRuntimeDiagnostics",
+            "GetStoragePool",
+            "GetVolume",
+            "ListEnvironments",
+            "ListStoragePools",
+            "ListVolumes",
+            "ResumeEnvironment",
+            "SetEnvironmentIdentity",
+            "SetEnvironmentIdleSuspend",
+            "SetEnvironmentWakeOnSend",
+            "SuspendEnvironment",
+            "UpdateStoragePool",
+            "WatchEnvironment",
+            "WatchEnvironmentIdentityRecord",
+            "WatchEnvironmentResourceSummaries",
+            "WatchEnvironmentResources",
+            "WatchEnvironments",
+            "WatchRuntimeAssignments",
+            "WatchRuntimeDiagnostics",
+            "WatchVolumes",
+        },
+        CROSSPLANE_PROVIDER_AGENTPLANE_URI: {
+            "CreateStoragePool",
+            "DeleteStoragePool",
+            "GetStoragePool",
+            "UpdateStoragePool",
+        },
+        POLICY_CONTROLLER_URI: {
+            "GetEnvironment",
+            "GetEnvironmentByName",
+            "GetEnvironmentIdentityRecord",
+            "GetRuntimeDiagnostics",
+            "ListEnvironments",
+            "WatchEnvironment",
+            "WatchEnvironmentIdentityRecord",
+            "WatchEnvironments",
+        },
+        RUNTIME_PROXY_URI: {"WatchRuntimeAssignments"},
+        SESSIONS_URI: {
+            "GetEnvironment",
+            "GetEnvironmentByName",
+            "GetEnvironmentIdentityRecord",
+            "GetRuntimeDiagnostics",
+            "ListEnvironments",
+            "WakeEnvironment",
+            "WatchEnvironment",
+            "WatchEnvironmentIdentityRecord",
+            "WatchEnvironments",
+        },
+    }
+    assert {caller: set(grant.methods) for caller, grant in receiver.service_caller_methods.callers.items()} == {
+        caller: {prefix + method for method in methods} for caller, methods in expected.items()
+    }
+    assert {field.name for field, _ in receiver.ListFields()}.isdisjoint(
+        {
+            "service_readers",
+            "service_managers",
+            "volume_managers",
+            "direct_creators",
+            "service_deleters",
+            "storage_pool_writers",
+            "identity_binders",
+            "wake_executors",
+        }
+    )
     assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
+    assert set(receiver.wake_service_callers) == {APP_URI, ACTIONS_URI, SESSIONS_URI}
     assert receiver.HasField("service_delegation")
     assert [actor.spiffe_id for actor in receiver.service_delegation.actors] == [ACTIONS_URI]
     assert list(receiver.service_delegation.methods) == [
@@ -278,8 +375,9 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     assert app_certificate["spec"]["uris"] == [peer.tls.client_uri]
     assert peer.tls.client_uri == APP_URI
     receiver = controller_settings.environment_service
-    assert peer.tls.client_uri in receiver.service_readers
-    assert peer.tls.client_uri in receiver.service_managers
+    methods = receiver.service_caller_methods.callers[peer.tls.client_uri].methods
+    assert "/agentplane.environments.v1.EnvironmentService/GetEnvironment" in methods
+    assert "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment" in methods
     assert peer.tls.client_uri in receiver.service_operators
     assert settings.session_dispatcher_tls.server_uri == SESSION_DISPATCHER_URI
     assert settings.session_dispatcher_target == peer.target

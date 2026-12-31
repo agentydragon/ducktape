@@ -31,6 +31,7 @@ from cluster.cdk8s.agentplane import (
     egress,
     environment_pod,
     environment_service,
+    environment_service_grants,
     environment_vm,
     policy_controller,
     runtime_gateway,
@@ -279,16 +280,26 @@ def mount_settings(
     proxy_client = workload_tls.mount_client_certificate(
         scope, container=workload.container, name="environments-runtime-proxy"
     )
+    direct_grants = environment_service_grants.direct_method_grants(
+        readers=authority.service_readers,
+        managers=authority.service_managers,
+        volume_managers=authority.volume_managers,
+        direct_creators=authority.direct_creators,
+        deleters=authority.service_deleters,
+        operators=authority.service_operators,
+        wake_executors=authority.wake_executors,
+        storage_pool_writers=env.storage_pool_writers,
+        identity_binders=env.identity_binders,
+    )
     serving = config_pb2.EnvironmentService(
         policy_namespace=namespace,
-        service_readers=sorted(authority.service_readers),
-        service_managers=sorted(authority.service_managers),
-        volume_managers=sorted(authority.volume_managers),
-        direct_creators=sorted(authority.direct_creators),
-        service_deleters=sorted(authority.service_deleters),
+        service_caller_methods=config_pb2.ServiceCallerMethods(
+            callers={
+                caller: config_pb2.ServiceCallerMethods.Grant(methods=names) for caller, names in direct_grants.items()
+            }
+        ),
         service_operators=sorted(authority.service_operators),
         wake_service_callers=sorted(authority.wake_service_callers),
-        wake_executors=sorted(authority.wake_executors),
         service_delegation=authority.service_delegation,
         runtime_proxy=config_pb2.RuntimeProxy(
             runner_security=proxy_client.mtls(),
@@ -309,8 +320,6 @@ def mount_settings(
             if env.resource_metrics_enabled
             else None
         ),
-        storage_pool_writers=sorted(env.storage_pool_writers),
-        identity_binders=sorted(env.identity_binders),
     )
     environments_settings = config_pb2.Settings(
         environment_service=serving,
