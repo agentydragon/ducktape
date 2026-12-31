@@ -125,8 +125,7 @@ func TestWorkloadModelConfigReadinessWaitsForIdentitySnapshot(t *testing.T) {
 		t.Fatalf("ModelConfig handler calls before snapshot = %d, want zero", got)
 	}
 
-	close(releaseSnapshot)
-	waitForModelConfigHealth(t, healthClient, "", healthpb.HealthCheckResponse_SERVING)
+	releaseIdentitySnapshotAndCheckReadiness(t, healthClient, releaseSnapshot)
 	response, err := modelConfig.GetModelConfig(ctx, request)
 	if err != nil || response.GetTotalContextBudgetTokens() != 8192 {
 		t.Fatalf("Identity-authenticated model config after snapshot = %v, %v; want configured budget", response, err)
@@ -192,26 +191,30 @@ func (s *delayedIdentitySnapshotStream) Recv() (*policypb.WatchIdentitiesRespons
 	}
 }
 
-func waitForModelConfigHealth(
-	t *testing.T,
-	client healthpb.HealthClient,
-	service string,
-	want healthpb.HealthCheckResponse_ServingStatus,
-) {
+// Subscribe before releasing the snapshot so the gated state and the transition are both observed.
+func releaseIdentitySnapshotAndCheckReadiness(t *testing.T, client healthpb.HealthClient, release chan<- struct{}) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	for {
-		response, err := client.Check(ctx, &healthpb.HealthCheckRequest{Service: service})
-		if err == nil && response.GetStatus() == want {
-			return
+	request := &healthpb.HealthCheckRequest{}
+	watch, err := client.Watch(ctx, request)
+	if err != nil {
+		t.Fatalf("watch readiness: %v", err)
+	}
+	check := func(want healthpb.HealthCheckResponse_ServingStatus) {
+		t.Helper()
+		response, err := watch.Recv()
+		if err != nil || response.GetStatus() != want {
+			t.Fatalf("readiness watch = %v, %v; want %v", response.GetStatus(), err, want)
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("health status for %q did not become %v: last response %v, error %v", service, want, response, err)
-		case <-time.After(10 * time.Millisecond):
+		response, err = client.Check(ctx, request)
+		if err != nil || response.GetStatus() != want {
+			t.Fatalf("readiness probe = %v, %v; want %v", response.GetStatus(), err, want)
 		}
 	}
+	check(healthpb.HealthCheckResponse_NOT_SERVING)
+	close(release)
+	check(healthpb.HealthCheckResponse_SERVING)
 }
 
 func assertTCPProbePasses(t *testing.T, address string) {
