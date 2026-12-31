@@ -5,7 +5,10 @@ go_library(
     srcs = ["retention.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/coderetention",
     visibility = ["//agentplane/sampler:__subpackages__"],
-    deps = ["//agentplane/sampler/internal/sqlcdb"],
+    deps = [
+        "//agentplane/postgres",
+        "//agentplane/sampler/internal/sqlcdb",
+    ],
 )
 
 go_test(

@@ -1,6 +1,7 @@
 package coderetention
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"testing"
@@ -64,7 +65,7 @@ func TestExpirationKeepsNewerResultsAndCellIdentity(t *testing.T) {
 		var count int
 		err := postgres.Transaction(t.Context(), db, sql.TxOptions{}, func(tx *sql.Tx) error {
 			var err error
-			count, err = ExpireInTx(t.Context(), tx, "fixture-target", Limits{Age: age, Bytes: bytes, BatchCells: batch})
+			count, err = retireInTx(t.Context(), tx, "fixture-target", Limits{Age: age, Bytes: bytes, BatchCells: batch})
 			return err
 		})
 		if err != nil {
@@ -129,7 +130,7 @@ func TestExpirationKeepsNewerResultsAndCellIdentity(t *testing.T) {
 	}
 }
 
-func TestCollectionWaitsForOutputAndCallSettlement(t *testing.T) {
+func TestSweepDistinguishesDeliveredFromExpired(t *testing.T) {
 	db := testpg.Open(t, database.Clone(t))
 	const session = "fixture-collect"
 	const cell = "fixture-cell"
@@ -149,39 +150,23 @@ func TestCollectionWaitsForOutputAndCallSettlement(t *testing.T) {
 	testpg.Exec(t, db, `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
 		VALUES ($1,$2,1,'call','call'),($1,$2,2,'finished','done')`, session, cell)
 
-	collect := func(want bool) {
+	sweep := func() {
 		t.Helper()
-		if err := postgres.Transaction(t.Context(), db, sql.TxOptions{}, func(tx *sql.Tx) error {
-			got, err := CollectInTx(t.Context(), tx, session, cell)
-			if err == nil && got != want {
-				t.Errorf("collection = %t, want %t", got, want)
-			}
-			return err
-		}); err != nil {
-			t.Fatal(err)
+		_, expired, err := SweepPage(t.Context(), db, "", 1, Limits{Age: time.Minute, Bytes: 1, BatchCells: 1})
+		if err != nil || expired != 0 {
+			t.Fatalf("expired %d delivered results, error = %v", expired, err)
 		}
 	}
-	sweep := func(want int64) {
-		t.Helper()
-		if err := postgres.Transaction(t.Context(), db, sql.TxOptions{}, func(tx *sql.Tx) error {
-			got, err := SweepCatalogsInTx(t.Context(), tx, 1)
-			if err == nil && got != want {
-				t.Errorf("sweep deleted %d catalogs, want %d", got, want)
-			}
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	collect(false)
-	sweep(0)
+	sweep()
 	testpg.Exec(t, db, `UPDATE code_mode_cell SET read_event_seq=2 WHERE session_id=$1 AND cell_id=$2`, session, cell)
-	collect(false)
+	sweep()
+	if n := testpg.Count(t, db, `SELECT count(*) FROM code_mode_cell_event`); n != 2 {
+		t.Fatalf("removed payloads with an unanswered call: %d remain", n)
+	}
 	testpg.Exec(t, db, `INSERT INTO code_mode_call_result(session_id,cell_id,seq,result_proto)
 		VALUES ($1,$2,1,'answer')`, session, cell)
-	collect(true)
-	collect(false)
-	sweep(1)
+	sweep()
+	sweep()
 	if testpg.Count(t, db, `SELECT count(*) FROM code_mode_cell_event`) != 0 ||
 		testpg.Count(t, db, `SELECT count(*) FROM code_mode_call_result`) != 0 {
 		t.Fatal("collection left payloads behind")
@@ -190,4 +175,56 @@ func TestCollectionWaitsForOutputAndCallSettlement(t *testing.T) {
 		AND result_collected_at IS NOT NULL AND start_proto IS NULL AND catalog_digest IS NULL`, session, cell) != 1 {
 		t.Fatal("collection did not preserve the cell handle")
 	}
+}
+
+func TestSweepPageSkipsBusySessionAndReturnsToIt(t *testing.T) {
+	db := testpg.Open(t, database.Clone(t))
+	const busy, idle = "fixture-a-busy", "fixture-b-idle"
+	testpg.Exec(t, db, `INSERT INTO code_mode_catalog(digest,tools)
+		VALUES (encode(sha256(convert_to('[]', 'UTF8')), 'hex'),'[]')`)
+	for _, session := range []string{busy, idle} {
+		testpg.Exec(t, db, `WITH c AS (
+			INSERT INTO sampler_conversation(id,api) VALUES (gen_random_uuid(),'responses') RETURNING id
+		) INSERT INTO sampler_session(id,conversation_id,service_spiffe_id,configuration,model,effort,source_id)
+		SELECT $1,id,'spiffe://agentplane/fixture-sessions','','fixture-model','medium','fixture-source' FROM c`, session)
+		testpg.Exec(t, db, `WITH origin AS (
+			INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_proto,result_proto)
+			SELECT gen_random_uuid(),conversation_id,0,'cell','','' FROM sampler_session WHERE id=$1
+			RETURNING id
+		) INSERT INTO code_mode_cell (session_id,cell_id,origin_intent_id,catalog_digest,start_proto,finished_at)
+		SELECT $1,'fixture-cell',origin.id,digest,'start',clock_timestamp()-interval '1 hour'
+		FROM origin CROSS JOIN code_mode_catalog`, session)
+	}
+
+	lock, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Rollback()
+	if err := lock.QueryRowContext(t.Context(), `SELECT c.id FROM sampler_conversation c
+		JOIN sampler_session s ON s.conversation_id=c.id WHERE s.id=$1 FOR UPDATE OF c`, busy).Scan(new(string)); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	limits := Limits{Age: time.Minute, Bytes: 100, BatchCells: 1}
+	page := func(after, wantNext string, wantExpired int) {
+		t.Helper()
+		next, expired, err := SweepPage(ctx, db, after, 1, limits)
+		if err != nil || next != wantNext || expired != wantExpired {
+			t.Fatalf("sweep after %q returned %q, %d, %v; want %q, %d, nil", after, next, expired, err, wantNext, wantExpired)
+		}
+	}
+	page("", busy, 0)
+	page(busy, idle, 1)
+	page(idle, "", 0)
+	if n := testpg.Count(t, db, `SELECT count(*) FROM code_mode_cell
+		WHERE session_id='fixture-b-idle' AND result_expired_at IS NOT NULL AND start_proto IS NULL`); n != 1 {
+		t.Fatalf("expired idle Session handles = %d, want 1", n)
+	}
+	if err := lock.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	page("", busy, 1)
+	page(busy, "", 0)
 }

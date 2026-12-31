@@ -36,6 +36,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/coderetention"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/exportmetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
@@ -219,6 +220,16 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	defer tlsListener.Close()
 	running, runningCtx := errgroup.WithContext(ctx)
 	running.Go(func() error { return runtime.Run(runningCtx, hub) })
+	if retention := settings.GetCodeModePoolReader().GetResultRetention(); retention != nil {
+		running.Go(func() error {
+			coderetention.Run(runningCtx, db, retention.GetSweepInterval().AsDuration(), settings.DatabaseOperationTimeout(),
+				retention.GetSessionsPerSweep(), coderetention.Limits{
+					Age: retention.GetMaxUncollectedAge().AsDuration(), Bytes: retention.GetUncollectedBytesPerSession(),
+					BatchCells: retention.GetCellsPerSession(),
+				})
+			return nil
+		})
+	}
 	// A batch in flight at shutdown rolls back; another replica resumes after the last committed one.
 	running.Go(func() error {
 		migrationRunner.Run(runningCtx)
