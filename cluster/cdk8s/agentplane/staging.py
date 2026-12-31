@@ -146,6 +146,7 @@ from cluster.cdk8s.agentplane.model_selections import (
 )
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.service_database import Database
+from cluster.cdk8s.agentplane.staging_retained_volumes import add_claude_ai_volume_pair
 from cluster.cdk8s.agentplane.workload_pod import PULL_SECRETS as WORKLOAD_PULL_SECRETS
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.cnpg.health import database_health
@@ -867,6 +868,7 @@ def environment() -> Environment:
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI, ACTIONS_URI}),
         identity_binders=frozenset({ACTIONS_URI}),
         volume_managers=frozenset({ACTIONS_URI}),
+        volume_provisioners=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         direct_creators=frozenset({ACTIONS_URI}),
         service_deleters=frozenset({ACTIONS_URI}),
         native_session_handoff=True,
@@ -1238,6 +1240,12 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 )
             ),
         )
+    add_claude_ai_volume_pair(
+        chart,
+        env.namespace,
+        workspace_bytes=_WORKSPACE_SIZE_GIB * 1024**3,
+        harness_store_bytes=_HARNESS_STORE_SIZE_GIB * 1024**3,
+    )
     # Cluster-scoped and covering every Agentplane namespace; staging is the only environment.
     workload_certificate_admission.add_workload_certificate_admission(
         chart,

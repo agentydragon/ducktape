@@ -338,6 +338,8 @@ class Environment:
     identity_binders: frozenset[str] = frozenset()
     # This grants all four unary Volume RPCs, independently of any Action profile.
     volume_managers: frozenset[str] = frozenset()
+    # Direct access to create and observe retained Volumes, without list or delete.
+    volume_provisioners: frozenset[str] = frozenset()
     # Services trusted to authorize any supplied Volumes before creation.
     direct_creators: frozenset[str] = frozenset()
     service_deleters: frozenset[str] = frozenset()

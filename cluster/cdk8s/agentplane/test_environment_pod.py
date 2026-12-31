@@ -96,6 +96,23 @@ def test_operator_pools_use_uncapped_local_retain_classes(staging_manifests: lis
     }
 
 
+def test_claude_ai_has_two_distinct_retained_volumes(staging_manifests: list[dict[str, Any]]) -> None:
+    names = {"claude-ai-workspace", "claude-ai-harness-store"}
+    pair = {
+        doc["metadata"]["name"]: doc["spec"]["forProvider"]
+        for doc in staging_manifests
+        if workload_kind(doc) == ("agentplane.m.allegedly.works", "Volume")
+        and doc["metadata"]["name"] in names
+        and doc["metadata"]["namespace"] == staging.ENV.namespace
+    }
+    assert set(pair) == names
+    workspace, harness = pair["claude-ai-workspace"], pair["claude-ai-harness-store"]
+    assert workspace["uid"] != harness["uid"]
+    assert {workspace["purpose"], harness["purpose"]} == {"Workspace", "HarnessStore"}
+    assert workspace["identityUid"] == harness["identityUid"]
+    assert workspace["poolUid"] == harness["poolUid"]
+
+
 def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
     staging_manifests: list[dict[str, Any]], staging_runner_pod: dict[str, Any]
 ) -> None:
