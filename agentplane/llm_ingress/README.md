@@ -114,6 +114,9 @@ PolicyBindings of `route_grants.policy_namespace` through PolicyService (`WatchP
   `route grant would refuse call`; an unreadable WebSocket frame ends inspection of that socket.
   Both count `agentplane_llm_ingress_route_refusals_total{reason,enforced}`.
 
+The Session Dispatcher refuses a Session or model change on an ungranted route up front where `route_grant_check` is
+enabled ([SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#llm-route-grants)).
+
 ## Per-model client configuration
 
 The native `agentplane.llm_ingress.v1.ModelConfigService.GetModelConfig` gRPC method exposes the

@@ -197,6 +197,7 @@ async def run_dispatcher(
                 watch_write_timeout=Duration(seconds=5),
                 policy_namespace=policy_controller.namespace,
                 identity_claims="disabled",
+                route_grant_check="disabled",
                 policy_service=policy_controller.peer(runtime_transport.SESSIONS_URI),
                 rpc=rpc_settings,
                 gateway_tls=environment_service.tls_for(

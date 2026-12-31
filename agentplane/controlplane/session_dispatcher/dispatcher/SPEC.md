@@ -269,6 +269,15 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
   (a bind holds a shared gate from register to commit, a sync the exclusive one), so a sync never sweeps a claim whose
   Session has not committed yet. Another replica's uncommitted claim can be swept and is restored by the next sync.
 
+## LLM route grants
+
+With `route_grant_check: enabled`, a fresh `CreateSession` naming `spec.model` and a `ChangeModel` refuse a model the
+Session's execution Identity holds no [LLM route grant](../../../llm_ingress/README.md#route-grants) for with
+`PERMISSION_DENIED`, before anything is recorded; LLM ingress would refuse each of its calls. An empty `spec.model`
+is the harness's default and passes. Until the PolicyService watches are healthy both fail `UNAVAILABLE`. An exact
+`CreateSession` retry is not checked again. `disabled` leaves the check to LLM ingress. Deployment enables it where
+LLM ingress enforces route grants. [Cases](route_grants_integration_test.go).
+
 ## Method scope
 
 - SubmitInput, ChangeModel, ChangeReasoningEffort and InterruptTurn require an existing Dispatcher Session

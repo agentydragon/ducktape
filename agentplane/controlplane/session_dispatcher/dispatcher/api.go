@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/routeaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
@@ -94,12 +95,15 @@ type Service struct {
 	Environments       EnvironmentSnapshotReader
 	EnvironmentRules   *reader.Index[access.Rule]
 	SessionRules       *reader.Index[sessionaccess.Rule]
-	PolicyReady        func() error
-	Hub                *wakeups.Hub
-	WatchLease         time.Duration
-	DispatchLimits     *dispatcherconfig.DispatchLimits
-	WatchWriteTimeout  time.Duration
-	CentralTarget      *dispatcherconfig.CentralSampler
+	// RouteRules holds the LLM route grants CreateSession and ChangeModel check a model against; nil when
+	// `route_grant_check` is disabled.
+	RouteRules        *reader.Index[routeaccess.Rule]
+	PolicyReady       func() error
+	Hub               *wakeups.Hub
+	WatchLease        time.Duration
+	DispatchLimits    *dispatcherconfig.DispatchLimits
+	WatchWriteTimeout time.Duration
+	CentralTarget     *dispatcherconfig.CentralSampler
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
 	MailboxLimits store.MailboxLimits
 	// IdentityNames and EnvironmentNames read a UID's current name from process-local views. Records
@@ -205,6 +209,21 @@ func (s *Service) describeSession(ctx context.Context, row *store.Session) (*dis
 
 func identityKey(id *identitypb.Identity) reader.Identity {
 	return reader.Identity{UID: id.GetUid()}
+}
+
+// checkRoute refuses a model the Session's Identity holds no LLM route grant for, which LLM ingress would refuse
+// on each call. An empty model is the harness's default, which only LLM ingress sees.
+func (s *Service) checkRoute(identity *identitypb.Identity, model string) error {
+	if s.RouteRules == nil || model == "" {
+		return nil
+	}
+	if s.PolicyReady == nil || s.PolicyReady() != nil {
+		return status.Error(codes.Unavailable, "LLM route grants are unavailable")
+	}
+	if !routeaccess.Granted(s.RouteRules, identityKey(identity), model) {
+		return status.Errorf(codes.PermissionDenied, "LLM route %q is not granted to the Session's Identity", model)
+	}
+	return nil
 }
 
 // sessionCaller augments the row filter for this operation only. The caller
@@ -486,6 +505,11 @@ func (s *Service) enqueue(ctx context.Context, commandID, sessionID string, comm
 	if err != nil {
 		return nil, err
 	}
+	if change := command.GetChangeModel(); change != nil {
+		if err := s.checkRoute(session.ExecutionIdentity, change.GetModel()); err != nil {
+			return nil, err
+		}
+	}
 	row, err := s.Store.Enqueue(ctx, sessionID, session.EnvironmentUID, command, caller)
 	if err != nil {
 		return nil, apiError(err)
@@ -614,6 +638,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	}
 	if !store.SameIdentity(named, execution.Identity) {
 		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Environment runs as")
+	}
+	if err := s.checkRoute(execution.Identity, request.GetSpec().GetModel()); err != nil {
+		return nil, err
 	}
 	commit := func(ctx context.Context) (*store.Session, error) {
 		return s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), current.UID, sessionPlacement,

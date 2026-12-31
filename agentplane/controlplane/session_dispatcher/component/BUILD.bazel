@@ -34,6 +34,7 @@ go_library(
         "//agentplane/policy/client/identitycache",
         "//agentplane/policy/client/identityclaims",
         "//agentplane/policy/client/reader",
+        "//agentplane/policy/client/routeaccess",
         "//agentplane/policy/client/sessionaccess",
         "//agentplane/policy/workloadclient/policyservice",
         "//agentplane/postgres",

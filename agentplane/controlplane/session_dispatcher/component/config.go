@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	settingPrefix         = "AGENTPLANE_SESSIONS_"
-	DatabaseURLEnv        = settingPrefix + "DISPATCHER_DATABASE_URL"
-	identityClaimsEnabled = "enabled"
+	settingPrefix          = "AGENTPLANE_SESSIONS_"
+	DatabaseURLEnv         = settingPrefix + "DISPATCHER_DATABASE_URL"
+	identityClaimsEnabled  = "enabled"
+	routeGrantCheckEnabled = "enabled"
 )
 
 // Config is the settings file (config.proto) plus the database URL, which a Secret supplies through

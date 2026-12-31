@@ -21,6 +21,7 @@ const (
 	withoutWakeBudget = databasePool + durationsFile + `background_migrations: {lease: 60s, lock_timeout: 1s, batch_delay: 0s, pass_delay: 0s, poll: 1s, max_retained_wal_bytes: 1073741824, status_interval: 1s}
 policy_namespace: agentplane
 identity_claims: disabled
+route_grant_check: disabled
 gateway_target: 'runtime-gateway.agentplane.svc:8082'
 gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/runtime-proxy, ` + sessionsSVID + `}
 rpc:

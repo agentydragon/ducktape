@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/client/routeaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
@@ -64,6 +65,8 @@ type Policy struct {
 	client   policypb.PolicyServiceClient
 	view     env.PolicyView
 	sessions *reader.Index[sessionaccess.Rule]
+	// routes is nil when `route_grant_check` is disabled.
+	routes *reader.Index[routeaccess.Rule]
 }
 
 // StartPolicy starts one set of read feeds before the two services start.
@@ -84,9 +87,14 @@ func (c Config) StartPolicy(ctx context.Context) (*Policy, func(), error) {
 	}
 	reader.WatchRules(policyWatches, sessionRules)
 	reader.WatchRulesAndReport(policyWatches, dispatchEnvironmentRules, access.Ready)
+	var routeRules *reader.Index[routeaccess.Rule]
+	if s.GetRouteGrantCheck() == routeGrantCheckEnabled {
+		routeRules = routeaccess.NewIndex()
+		reader.WatchRules(policyWatches, routeRules)
+	}
 
 	state := &Policy{
-		client: policyClient, sessions: sessionRules,
+		client: policyClient, sessions: sessionRules, routes: routeRules,
 		view: env.PolicyView{Identities: identities, Rules: dispatchEnvironmentRules, Health: dispatchPolicyHealth},
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -186,6 +194,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		IdentityNames:    identities.LookupUID,
 		EnvironmentNames: catalog.LookupEnvironmentName,
 		SessionRules:     sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
+		RouteRules:    state.routes,
 		CentralTarget: s.GetCentralSampler(), Hub: hub, WatchLease: timing.watchLease,
 		WatchWriteTimeout:  s.GetWatchWriteTimeout().AsDuration(),
 		DispatchLimits:     s.GetDispatchLimits(),
