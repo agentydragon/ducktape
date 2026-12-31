@@ -14,7 +14,7 @@ from playwright.async_api import Page, expect
 
 from agentplane.app.api import app_service_pb2
 from agentplane.app.browser.session_browser_helpers import click_evidence, wait_for_async_function
-from agentplane.app.testing.connect import rpc
+from agentplane.app.testing.connect import rpc_proto
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.session_browser import (
     SessionBrowser,
@@ -409,9 +409,9 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
         )
         async for attempt in assertion_attempts(timeout=30, interval=0.25, reraise=True):
             with attempt:
-                listing = await rpc(session_browser.store.http, "app", "ListDrafts", request)
+                listing = await rpc_proto(session_browser.store.http, "app", "ListDrafts", request)
                 listing.raise_for_status()
-                drafts = json_format.ParseDict(listing.json(), app_service_pb2.ListDraftsResponse())
+                drafts = app_service_pb2.ListDraftsResponse.FromString(listing.content)
                 remaining = {draft.revision_id for draft in drafts.drafts}.intersection(ids)
                 assert not remaining, f"Sent inputs still have saved drafts: {remaining}"
         # No unsent draft remains in the picker, and the local store's last write has settled.
