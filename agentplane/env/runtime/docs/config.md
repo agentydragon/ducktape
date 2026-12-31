@@ -145,11 +145,11 @@ persistence, operation receipts or execution configuration.
   `block_devices`. `console_autologin` defaults to false.
 
 Set `environment.executor.max_open_connections` to a positive integer to limit open and opening
-executor connections per Runtime (default 32). Both native and Codex reject excess opens with
+executor connections per Runtime (default 32). The executor rejects excess opens with
 `ResourceExhausted`. This budget is independent of the native session limit.
 
 Set `environment.executor.max_outstanding_calls_per_connection` to a positive integer to limit
-running and queued calls on each connection (default 64). Both adapters reject excess calls with
+running and queued calls on each connection (default 64). The executor rejects excess calls with
 `ResourceExhausted`. Canceling a caller does not free a slot while its work is still running.
 
 The required `environment.executor.transport` sets Runtime's forwarding limits for held `OpenSession`
@@ -164,25 +164,23 @@ streams. Staging renders:
 }
 ```
 
-All four values are required. The positive send timeouts apply to each initial response and
-subsequent notification. The dial timeout covers the Codex WebSocket handshake. Each Codex
-connection buffers 1–65536 notifications before backpressuring its reader. Larger queues can
-retain more frame data per connection.
+The positive send timeout applies to the initial response and each subsequent frame. Runtime
+accepts but ignores the legacy `implementation` setting and the three `codex_*` transport fields
+until [step 2 of executor retirement](../../../plans/task_dag.md#upstream_codex_executor_retirement--retire-the-upstream-codex-exec-server-backend).
 
 Set `Environment.pod_executor_transport` for Pods and `Environment.vm_executor.transport` for VMs.
 
 Both supervision modes support an optional `executor` with required loopback `url`, `owner` and
 `placement`. The `owner` starts and fences the executor service process. `placement` controls
-where that executor runs native commands. The native implementation also requires `shell` with
+where the executor runs commands. The executor also requires `shell` with
 `name` (`bash`, `sh` or `zsh`) and `path` (an absolute executable path in that environment).
 Staging sets `bash` at `/bin/bash` in the Pod companion and at `/run/current-system/sw/bin/bash`
-in KubeVirt guests. The upstream `codex` implementation discovers its own shell
-and rejects this setting.
+in KubeVirt guests.
 
-| Owner                                 | Required settings                                                                          | Allowed placement                                    |
-| ------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| `{"companion": {"socket": "/run/…"}}` | PID 1 Runtime supervision and an absolute ownership socket to the separate companion PID 1 | `direct`                                             |
-| `{"systemd": {}}`                     | systemd Runtime supervision and the guest's `resources.executor` budget                    | `direct` or `systemd` with the native implementation |
+| Owner                                 | Required settings                                                                          | Allowed placement     |
+| ------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------- |
+| `{"companion": {"socket": "/run/…"}}` | PID 1 Runtime supervision and an absolute ownership socket to the separate companion PID 1 | `direct`              |
+| `{"systemd": {}}`                     | systemd Runtime supervision and the guest's `resources.executor` budget                    | `direct` or `systemd` |
 
 `placement: "direct"` runs commands in the executor process domain. `placement: "systemd"` runs
 native commands in separate transient units under the shared `agentplane-commands.slice`.

@@ -239,14 +239,12 @@ def command(
             supervision="pid1",
             executor=config_pb2.Executor(
                 transport=EXECUTOR_TRANSPORT,
-                shell=config_pb2.ExecutorShell(name="bash", path="/bin/bash")
-                if config.executor_implementation == "native"
-                else None,
+                shell=config_pb2.ExecutorShell(name="bash", path="/bin/bash"),
                 url=config.executor_url,
                 owner=config_pb2.ExecutorOwner(
                     companion=config_pb2.ExecutorOwner.Companion(socket=str(config.executor_socket))
                 ),
-                implementation=config.executor_implementation,
+                implementation="native",
                 placement="direct",
             )
             if config.executor_url is not None

@@ -7,7 +7,6 @@ from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
 import grpc
 import pytest
@@ -19,7 +18,6 @@ from agentplane.env.runtime.execution.companion.control import control_pb2, cont
 from devinfra.oci.oci import load_oci_image
 from testing.container_logs import LoggedContainer
 from third_party.containers import debian_slim
-from util.net import refusing_tcp_endpoint
 
 # The generated gRPC stubs resolve protobuf's own stubs through direct deps.
 # gazelle:include_dep @pypi//protobuf
@@ -81,37 +79,16 @@ def inspect_executor_companion(path: Path) -> ExecutorCompanionStatus:
 
 
 @pytest.fixture
-def executor_implementation() -> Literal["native", "codex"]:
-    """The backend the Runtime asks the companion to start."""
-    return "native"
-
-
-def _reserve_ports() -> tuple[str, int]:
-    """Free loopback ports for the executor URL and health endpoint, released before the companion binds them.
-
-    Another process can take one in between, so this serves only the Codex backend, which takes a URL and cannot
-    inherit a listener.
-    """
-    with refusing_tcp_endpoint() as (host, port), refusing_tcp_endpoint() as (_, health_port):
-        return f"ws://{host}:{port}", health_port
-
-
-@pytest.fixture
-def executor_companion(
-    tmp_path: Path, executor_implementation: Literal["native", "codex"]
-) -> Iterator[ExecutorCompanion]:
+def executor_companion(tmp_path: Path) -> Iterator[ExecutorCompanion]:
     debian_image = load_oci_image(debian_slim.LAYOUT_RLOCATION)
     runfiles_root = Runfiles.CreateOrRaise().root()
     execution_binary = (runfiles_root / launches.EXECUTION_BINARY).resolve()
-    codex_binary = Path(str(runfiles_root / launches.CODEX_BINARY)).resolve()
+    # The Central Sampler gateway test runs the pinned Codex CLI as a tool inside this container.
+    codex_binary = (runfiles_root / launches.CODEX_BINARY).resolve()
     socket_path = tmp_path / "executor.sock"
     # Port 0 makes the companion open and keep both listeners itself, and the native backend inherits the
     # executor's: no other process can take either between choosing and binding.
-    if executor_implementation == "native":
-        listen, health_listen = "ws://127.0.0.1:0", "127.0.0.1:0"
-    else:
-        listen, health_port = _reserve_ports()
-        health_listen = f"127.0.0.1:{health_port}"
+    listen, health_listen = "ws://127.0.0.1:0", "127.0.0.1:0"
     # The task cap counts the threads of both Go services and of a running Go command, and each exited command
     # the native backend keeps unreaped for its process retention (30 s by default). A test can run dozens of
     # commands inside that window.
@@ -132,8 +109,6 @@ def executor_companion(
                     listen,
                     "--binary",
                     "/execution-service",
-                    "--codex-binary",
-                    "/opt/codex/bin/codex",
                     "--health-listen",
                     health_listen,
                 ]

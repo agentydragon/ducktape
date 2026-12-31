@@ -335,22 +335,12 @@ message ResourceLimits {
 
 message Executor {
   option (buf.validate.message).cel = {
-    id: "executor.shell"
-    message: "the native implementation requires an executor shell; Codex takes none"
-    expression: "(this.implementation == 'native') == has(this.shell)"
-  };
-  option (buf.validate.message).cel = {
-    id: "executor.limits"
-    message: "execution limits require the native implementation"
-    expression: "this.implementation == 'native' || !has(this.limits)"
-  };
-  option (buf.validate.message).cel = {
     id: "executor.systemd_placement"
-    message: "systemd executor placement requires a native executor with a systemd owner"
-    expression: "this.placement != 'systemd' || (this.implementation == 'native' && has(this.owner.systemd))"
+    message: "systemd executor placement requires a systemd owner"
+    expression: "this.placement != 'systemd' || has(this.owner.systemd)"
   };
 
-  ExecutorShell shell = 1;
+  ExecutorShell shell = 1 [(buf.validate.field).required = true];
   string url = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "^ws://127\\.0\\.0\\.1:[1-9][0-9]{0,4}$"
@@ -365,22 +355,16 @@ message Executor {
       ]
     }
   ];
-  string implementation = 5 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string = {
-      in: [
-        "native",
-        "codex"
-      ]
-    }
-  ];
+  // CLEANUP(added 2026-12-31): Reserve this field with UPSTREAM_CODEX_EXECUTOR_RETIREMENT
+  // step 2 (agentplane/plans/task_dag.md), after no Environment keeps a Runtime that requires it.
+  string implementation = 5;
   ExecutionLimits limits = 6;
-  // Open or opening adapter connections per Runtime, for both native and Codex.
+  // Open or opening Executor connections per Runtime.
   int32 max_open_connections = 7 [
     default = 32,
     (buf.validate.field).int32.gt = 0
   ];
-  // Admitted calls (including queued work) on each native or Codex connection.
+  // Admitted calls (including queued work) on each connection.
   int32 max_outstanding_calls_per_connection = 8 [
     default = 64,
     (buf.validate.field).int32.gt = 0
@@ -388,7 +372,7 @@ message Executor {
   ExecutorTransport transport = 9 [(buf.validate.field).required = true];
 }
 
-// Runtime-side OpenSession policy. Queue capacity is per Codex connection.
+// Runtime-side OpenSession policy.
 message ExecutorTransport {
   google.protobuf.Duration native_send_timeout = 1 [
     (buf.validate.field).required = true,
@@ -397,27 +381,11 @@ message ExecutorTransport {
       lte: {seconds: 2147483647}
     }
   ];
-  google.protobuf.Duration codex_send_timeout = 2 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).duration = {
-      gt: {}
-      lte: {seconds: 2147483647}
-    }
-  ];
-  google.protobuf.Duration codex_dial_timeout = 3 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).duration = {
-      gt: {}
-      lte: {seconds: 2147483647}
-    }
-  ];
-  int32 codex_notification_queue_capacity = 4 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).int32 = {
-      gt: 0
-      lte: 65536
-    }
-  ];
+  // CLEANUP(added 2026-12-31): Reserve these three fields with UPSTREAM_CODEX_EXECUTOR_RETIREMENT
+  // step 2 (agentplane/plans/task_dag.md), after no Environment keeps a Runtime that requires them.
+  google.protobuf.Duration codex_send_timeout = 2;
+  google.protobuf.Duration codex_dial_timeout = 3;
+  int32 codex_notification_queue_capacity = 4;
 }
 
 // `companion` claims a separate container's executor through its ownership socket; `systemd` starts it in the guest.

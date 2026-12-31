@@ -3,19 +3,15 @@ package service
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
+	"net"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/adapter"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/codexshim"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedproxy"
@@ -23,9 +19,6 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"github.com/coder/websocket"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
@@ -34,13 +27,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-var testTransport = backend.Transport{NativeSendTimeout: 10 * time.Second, CodexSendTimeout: 10 * time.Second, CodexDialTimeout: 20 * time.Second, CodexNotificationQueueCapacity: 4}
+var testTransport = backend.Transport{NativeSendTimeout: 10 * time.Second}
 
 func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 	config := Config{
 		Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
-		Binary: "/bin/codex", WorkingDirectory: "/state", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect,
+		Binary: "/test/bin/executor", WorkingDirectory: "/state", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect,
 	}
 	if err := RunEmbedded(t.Context(), config, func(executorpb.ExecutorServer, context.Context) { t.Error("unowned execution became ready") }); err == nil {
 		t.Fatal("systemd execution accepted without Runtime scope and host")
@@ -92,7 +85,7 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 		{name: "companion fence failure", backendErr: errors.Join(backend.ErrContainerOwnershipLost, errors.New("EOF")), fenceErr: errors.New("fresh idle generation not observed")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			endpoint := testExecutorEndpoint(t, readyShim(t))
+			endpoint := testExecutorEndpoint(t, health.NewServer())
 			stateDir := t.TempDir()
 			config := Config{
 				Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
@@ -148,7 +141,7 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 }
 
 func TestEmbeddedServicePublishesDirectAdapter(t *testing.T) {
-	endpoint := testExecutorEndpoint(t, readyShim(t))
+	endpoint := testExecutorEndpoint(t, health.NewServer())
 	config := Config{
 		Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		IncarnationUID: "test-incarnation", StateDir: t.TempDir(),
@@ -185,15 +178,16 @@ func TestEmbeddedServicePublishesDirectAdapter(t *testing.T) {
 }
 
 func TestEmbeddedBackendLossDuringReadinessKeepsFenceEvidence(t *testing.T) {
-	stall, attempted := stalledProbe()
-	endpoint := testExecutorEndpoint(t, stall)
+	probe := newStalledProbe()
+	endpoint := testExecutorEndpoint(t, probe)
+	attempted := probe.attempted
 	backendDone := make(chan error, 1)
 	stopEntered := make(chan struct{})
 	releaseStop := make(chan struct{})
 	ready := make(chan struct{}, 1)
 	finished := make(chan error, 1)
 	go func() {
-		finished <- runWithReady(t.Context(), Config{Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, Implementation: backend.ImplementationCodex, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
+		finished <- runWithReady(t.Context(), Config{Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
 			return &supervision.Instance{Done: backendDone, Stop: func(context.Context) error {
 				close(stopEntered)
 				<-releaseStop
@@ -241,21 +235,20 @@ func TestConfiguredReadinessControlsEmbeddedBackendProbes(t *testing.T) {
 	)
 	var probes atomic.Int32
 	probeTimes := make(chan time.Time, 8)
-	firstProbe, firstProbeRead := stalledProbe()
-	shim := readyShim(t)
-	endpoint := testExecutorEndpoint(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	firstProbe := newStalledProbe()
+	serving := health.NewServer()
+	endpoint := testExecutorEndpoint(t, healthChecker{check: func(ctx context.Context, req *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
 		probe := probes.Add(1)
 		probeTimes <- time.Now()
 		if probe == 1 {
-			firstProbe.ServeHTTP(writer, request)
-			return
+			return firstProbe.Check(ctx, req)
 		}
-		shim.ServeHTTP(writer, request)
-	}))
+		return serving.Check(ctx, req)
+	}})
 	config := Config{
 		Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
-		ExecutorURL: endpoint, Implementation: backend.ImplementationCodex,
-		Readiness: backend.Readiness{Timeout: 900 * time.Millisecond, ProbeTimeout: probeTimeout, ProbeInterval: probeInterval},
+		ExecutorURL: endpoint,
+		Readiness:   backend.Readiness{Timeout: 900 * time.Millisecond, ProbeTimeout: probeTimeout, ProbeInterval: probeInterval},
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -275,7 +268,7 @@ func TestConfiguredReadinessControlsEmbeddedBackendProbes(t *testing.T) {
 		t.Fatal("backend probe did not start")
 	}
 	select {
-	case <-firstProbeRead:
+	case <-firstProbe.attempted:
 	case err := <-finished:
 		t.Fatalf("service exited before the first probe blocked: %v", err)
 	case <-time.After(time.Second):
@@ -312,13 +305,13 @@ func TestConfiguredReadinessControlsEmbeddedBackendProbes(t *testing.T) {
 
 func TestConfiguredReadinessDeadlineAndCancellationFenceBackend(t *testing.T) {
 	t.Run("deadline", func(t *testing.T) {
-		endpoint := testExecutorEndpoint(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-			writer.WriteHeader(http.StatusServiceUnavailable)
-		}))
+		h := health.NewServer()
+		h.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
+		endpoint := testExecutorEndpoint(t, h)
 		config := Config{
 			Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
-			ExecutorURL: endpoint, Implementation: backend.ImplementationCodex,
-			Readiness: backend.Readiness{Timeout: 150 * time.Millisecond, ProbeTimeout: 80 * time.Millisecond, ProbeInterval: 20 * time.Millisecond},
+			ExecutorURL: endpoint,
+			Readiness:   backend.Readiness{Timeout: 150 * time.Millisecond, ProbeTimeout: 80 * time.Millisecond, ProbeInterval: 20 * time.Millisecond},
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -358,12 +351,13 @@ func TestConfiguredReadinessDeadlineAndCancellationFenceBackend(t *testing.T) {
 	})
 
 	t.Run("caller cancellation", func(t *testing.T) {
-		stall, attempted := stalledProbe()
-		endpoint := testExecutorEndpoint(t, stall)
+		probe := newStalledProbe()
+		endpoint := testExecutorEndpoint(t, probe)
+		attempted := probe.attempted
 		config := Config{
 			Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
-			ExecutorURL: endpoint, Implementation: backend.ImplementationCodex,
-			Readiness: backend.Readiness{Timeout: 5 * time.Second, ProbeTimeout: 4 * time.Second, ProbeInterval: 1 * time.Second},
+			ExecutorURL: endpoint,
+			Readiness:   backend.Readiness{Timeout: 5 * time.Second, ProbeTimeout: 4 * time.Second, ProbeInterval: 1 * time.Second},
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		ready := make(chan struct{}, 1)
@@ -414,7 +408,7 @@ func TestNativeHealthChecksDoNotConsumeExecutionSessions(t *testing.T) {
 	t.Cleanup(func() { _ = core.Close() })
 
 	checks := make(chan struct{}, 4)
-	endpoint := testExecutorEndpoint(t, codexshim.Handler{Server: core}, grpc.UnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	endpoint := testExecutorEndpoint(t, health.NewServer(), grpc.UnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		response, err := handler(ctx, req)
 		if info.FullMethod == healthpb.Health_Check_FullMethodName {
 			checks <- struct{}{}
@@ -427,7 +421,7 @@ func TestNativeHealthChecksDoNotConsumeExecutionSessions(t *testing.T) {
 	ready := make(chan struct{}, 1)
 	finished := make(chan error, 1)
 	go func() {
-		finished <- runWithReady(ctx, Config{Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, Implementation: backend.ImplementationNative, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
+		finished <- runWithReady(ctx, Config{Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
 			return &supervision.Instance{Done: make(chan error), Stop: func(context.Context) error { return nil }}, nil
 		}, func(executorpb.ExecutorServer, context.Context) { ready <- struct{}{} })
 	}()
@@ -438,15 +432,10 @@ func TestNativeHealthChecksDoNotConsumeExecutionSessions(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("native service did not become ready")
 	}
-	// Wait for both startup readiness and the first periodic liveness check.
-	for i := 0; i < 2; i++ {
-		select {
-		case <-checks:
-		case err := <-finished:
-			t.Fatalf("native service exited during health checks: %v", err)
-		case <-time.After(8 * time.Second):
-			t.Fatal("native health check did not arrive")
-		}
+	select {
+	case <-checks:
+	default:
+		t.Fatal("native health check did not arrive before readiness")
 	}
 	session, err := core.OpenSession("")
 	if err != nil {
@@ -465,13 +454,9 @@ func TestNativeHealthChecksDoNotConsumeExecutionSessions(t *testing.T) {
 }
 
 func TestTypedReadinessIsRequiredBeforePublishing(t *testing.T) {
-	// Prove that the WebSocket path is ready while typed health is absent.
-	endpoint := webSocketEndpoint(t, readyShim(t))
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	if err := adapter.ProbeAt(endpoint)(ctx); err != nil {
-		t.Fatalf("WebSocket readiness: %v", err)
-	}
+	h := health.NewServer()
+	h.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
+	endpoint := testExecutorEndpoint(t, h)
 	cfg := Config{Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, ExecutorURL: endpoint, Readiness: backend.Readiness{Timeout: 200 * time.Millisecond, ProbeTimeout: 100 * time.Millisecond, ProbeInterval: 10 * time.Millisecond}}
 	ready := false
 	err := runWithReady(t.Context(), cfg, func(context.Context) (*supervision.Instance, error) {
@@ -482,52 +467,47 @@ func TestTypedReadinessIsRequiredBeforePublishing(t *testing.T) {
 	}
 }
 
-func testExecutorEndpoint(t *testing.T, ws http.Handler, options ...grpc.ServerOption) string {
+func testExecutorEndpoint(t *testing.T, h healthpb.HealthServer, options ...grpc.ServerOption) string {
 	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
 	rpc := grpc.NewServer(options...)
-	h := health.NewServer()
-	h.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(rpc, h)
-	t.Cleanup(rpc.Stop)
-	return webSocketEndpoint(t, h2c.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
-			rpc.ServeHTTP(w, r)
-			return
-		}
-		ws.ServeHTTP(w, r)
-	}), &http2.Server{}))
+	t.Cleanup(func() {
+		rpc.Stop()
+		_ = listener.Close()
+	})
+	go func() { _ = rpc.Serve(listener) }()
+	return "ws://" + listener.Addr().String()
 }
 
-func webSocketEndpoint(t *testing.T, handler http.Handler) string {
-	t.Helper()
-	server := httptest.NewServer(handler)
-	t.Cleanup(server.Close)
-	return "ws" + strings.TrimPrefix(server.URL, "http")
+type stalledProbe struct {
+	healthpb.UnimplementedHealthServer
+	attempted chan struct{}
 }
 
-func readyShim(t *testing.T) http.Handler {
-	t.Helper()
-	core := native.New()
-	t.Cleanup(func() { _ = core.Close() })
-	return codexshim.Handler{Server: core}
+func newStalledProbe() *stalledProbe {
+	return &stalledProbe{attempted: make(chan struct{}, 1)}
 }
 
-// Leave the handshake unanswered until the probe disconnects.
-func stalledProbe() (http.Handler, <-chan struct{}) {
-	attempted := make(chan struct{})
-	var once sync.Once
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		connection, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer connection.CloseNow()
-		if _, _, err := connection.Read(r.Context()); err != nil {
-			return
-		}
-		once.Do(func() { close(attempted) })
-		<-connection.CloseRead(r.Context()).Done()
-	}), attempted
+func (p *stalledProbe) Check(ctx context.Context, _ *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
+	select {
+	case p.attempted <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return nil, status.FromContextError(ctx.Err()).Err()
+}
+
+type healthChecker struct {
+	healthpb.UnimplementedHealthServer
+	check func(context.Context, *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error)
+}
+
+func (h healthChecker) Check(ctx context.Context, request *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
+	return h.check(ctx, request)
 }
 
 func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
@@ -549,78 +529,69 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = proxy.Close() })
-	endpoint := webSocketEndpoint(t, readyShim(t))
-	ws, err := adapter.New(adapter.Config{SendTimeout: 10 * time.Second, DialTimeout: 20 * time.Second, NotificationQueueCapacity: 4, MaxOpenConnections: 2, MaxOutstandingCallsPerConnection: 64, Context: t.Context(), Admit: config.admit, Acquire: func(context.Context) (string, error) { return endpoint, nil }})
-	if err != nil {
-		t.Fatal(err)
+	client := connect(proxy)
+	open := func(candidate *executorpb.ExecutionScope) (*executorpb.OpenSessionResponse, error) {
+		stream, err := client.OpenSession(t.Context(), &executorpb.OpenSessionRequest{RequestId: "open", Scope: candidate})
+		if err != nil {
+			return nil, err
+		}
+		return stream.Recv()
 	}
-	t.Cleanup(func() { _ = ws.Close() })
-	for name, client := range map[string]executorpb.ExecutorClient{"native": connect(proxy), "codex": connect(ws)} {
-		t.Run(name, func(t *testing.T) {
-			open := func(candidate *executorpb.ExecutionScope) (*executorpb.OpenSessionResponse, error) {
-				stream, err := client.OpenSession(t.Context(), &executorpb.OpenSessionRequest{RequestId: "open", Scope: candidate})
-				if err != nil {
-					return nil, err
+	current, err := open(scope)
+	if err != nil || current.GetExecutionSessionId() == "" {
+		t.Fatalf("open current scope: %v, %v", current, err)
+	}
+	metadata := func(ctx context.Context, candidate *executorpb.ExecutionScope) (*executorpb.GetFileMetadataResponse, error) {
+		return client.GetFileMetadata(ctx, &executorpb.GetFileMetadataRequest{RequestId: "metadata", ExecutionSessionId: current.ExecutionSessionId, Scope: candidate, Path: "file:///tmp"})
+	}
+	if info, err := metadata(t.Context(), scope); err != nil || !info.GetIsDirectory() {
+		t.Fatalf("metadata for current scope: %v, %v", info, err)
+	}
+	identity := proto.CloneOf(scope)
+	identity.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: scope.GetSessionId()}
+	if _, err := metadata(t.Context(), identity); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("Identity used a sampler handle with an equal attribution string: %v", err)
+	}
+	asIdentity, err := open(identity)
+	if err != nil || asIdentity.GetExecutionSessionId() == "" {
+		t.Fatalf("open as Identity: %v, %v", asIdentity, err)
+	}
+	if _, err := open(scope); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("third connection with limit 2: %v, want ResourceExhausted", err)
+	}
+	for _, test := range []struct {
+		name   string
+		change func(*executorpb.ExecutionScope)
+		code   codes.Code
+	}{
+		{"namespace", func(s *executorpb.ExecutionScope) { s.Destination.Target.Namespace = "another-namespace" }, codes.PermissionDenied},
+		{"owner", func(s *executorpb.ExecutionScope) {
+			s.Destination.Owner = &identitypb.ServiceAccount{Namespace: "another-namespace", Name: "another-owner"}
+		}, codes.PermissionDenied},
+		{"missing-target", func(s *executorpb.ExecutionScope) { s.Destination.Target = nil }, codes.PermissionDenied},
+		{"environment", func(s *executorpb.ExecutionScope) { s.Destination.Target.Name = "another-environment" }, codes.PermissionDenied},
+		{"uid", func(s *executorpb.ExecutionScope) { s.Destination.Target.Uid = "another-uid" }, codes.PermissionDenied},
+		{"incarnation", func(s *executorpb.ExecutionScope) { s.ExpectedIncarnationUid = "old-incarnation" }, codes.FailedPrecondition},
+		{"missing attribution", func(s *executorpb.ExecutionScope) { s.Attribution = nil }, codes.InvalidArgument},
+		{"identity", func(s *executorpb.ExecutionScope) { s.Attribution = &executorpb.ExecutionScope_IdentityUid{} }, codes.InvalidArgument},
+		{"session", func(s *executorpb.ExecutionScope) { s.Attribution = &executorpb.ExecutionScope_SessionId{} }, codes.InvalidArgument},
+		{"session-too-long", func(s *executorpb.ExecutionScope) {
+			s.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: strings.Repeat("x", 129)}
+		}, codes.InvalidArgument},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			candidate := proto.CloneOf(scope)
+			test.change(candidate)
+			check := func(op string, err error) {
+				t.Helper()
+				if status.Code(err) != test.code || len(status.Convert(err).Details()) != 0 {
+					t.Errorf("%s returned %v, want %s without rebind details", op, err, test.code)
 				}
-				return stream.Recv()
 			}
-			current, err := open(scope)
-			if err != nil || current.GetExecutionSessionId() == "" {
-				t.Fatalf("open current scope: %v, %v", current, err)
-			}
-			metadata := func(ctx context.Context, candidate *executorpb.ExecutionScope) (*executorpb.GetFileMetadataResponse, error) {
-				return client.GetFileMetadata(ctx, &executorpb.GetFileMetadataRequest{RequestId: "metadata", ExecutionSessionId: current.ExecutionSessionId, Scope: candidate, Path: "file:///tmp"})
-			}
-			if info, err := metadata(t.Context(), scope); err != nil || !info.GetIsDirectory() {
-				t.Fatalf("metadata for current scope: %v, %v", info, err)
-			}
-			identity := proto.CloneOf(scope)
-			identity.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: scope.GetSessionId()}
-			if _, err := metadata(t.Context(), identity); status.Code(err) != codes.PermissionDenied {
-				t.Fatalf("Identity used a sampler handle with an equal attribution string: %v", err)
-			}
-			asIdentity, err := open(identity)
-			if err != nil || asIdentity.GetExecutionSessionId() == "" {
-				t.Fatalf("open as Identity: %v, %v", asIdentity, err)
-			}
-			if _, err := open(scope); status.Code(err) != codes.ResourceExhausted {
-				t.Fatalf("third connection with limit 2: %v, want ResourceExhausted", err)
-			}
-			for _, test := range []struct {
-				name   string
-				change func(*executorpb.ExecutionScope)
-				code   codes.Code
-			}{
-				{"namespace", func(s *executorpb.ExecutionScope) { s.Destination.Target.Namespace = "another-namespace" }, codes.PermissionDenied},
-				{"owner", func(s *executorpb.ExecutionScope) {
-					s.Destination.Owner = &identitypb.ServiceAccount{Namespace: "another-namespace", Name: "another-owner"}
-				}, codes.PermissionDenied},
-				{"missing-target", func(s *executorpb.ExecutionScope) { s.Destination.Target = nil }, codes.PermissionDenied},
-				{"environment", func(s *executorpb.ExecutionScope) { s.Destination.Target.Name = "another-environment" }, codes.PermissionDenied},
-				{"uid", func(s *executorpb.ExecutionScope) { s.Destination.Target.Uid = "another-uid" }, codes.PermissionDenied},
-				{"incarnation", func(s *executorpb.ExecutionScope) { s.ExpectedIncarnationUid = "old-incarnation" }, codes.FailedPrecondition},
-				{"missing attribution", func(s *executorpb.ExecutionScope) { s.Attribution = nil }, codes.InvalidArgument},
-				{"identity", func(s *executorpb.ExecutionScope) { s.Attribution = &executorpb.ExecutionScope_IdentityUid{} }, codes.InvalidArgument},
-				{"session", func(s *executorpb.ExecutionScope) { s.Attribution = &executorpb.ExecutionScope_SessionId{} }, codes.InvalidArgument},
-				{"session-too-long", func(s *executorpb.ExecutionScope) {
-					s.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: strings.Repeat("x", 129)}
-				}, codes.InvalidArgument},
-			} {
-				t.Run(test.name, func(t *testing.T) {
-					candidate := proto.CloneOf(scope)
-					test.change(candidate)
-					check := func(op string, err error) {
-						t.Helper()
-						if status.Code(err) != test.code || len(status.Convert(err).Details()) != 0 {
-							t.Errorf("%s returned %v, want %s without rebind details", op, err, test.code)
-						}
-					}
-					_, err := open(candidate)
-					check("open", err)
-					_, err = metadata(t.Context(), candidate)
-					check("metadata", err)
-				})
-			}
+			_, err := open(candidate)
+			check("open", err)
+			_, err = metadata(t.Context(), candidate)
+			check("metadata", err)
 		})
 	}
 }

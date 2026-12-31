@@ -1,4 +1,4 @@
-// Package connectionmetrics reports Runtime OpenSession admission for both executor implementations.
+// Package connectionmetrics reports Runtime OpenSession admission for the executor.
 package connectionmetrics
 
 import (

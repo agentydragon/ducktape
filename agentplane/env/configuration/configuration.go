@@ -124,15 +124,12 @@ func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) (*ba
 	owner, socket := executorOwner(config.GetOwner())
 	out := &backend.Config{
 		Transport: backend.Transport{
-			NativeSendTimeout:              t.GetNativeSendTimeout().AsDuration(),
-			CodexSendTimeout:               t.GetCodexSendTimeout().AsDuration(),
-			CodexDialTimeout:               t.GetCodexDialTimeout().AsDuration(),
-			CodexNotificationQueueCapacity: int(t.GetCodexNotificationQueueCapacity()),
+			NativeSendTimeout: t.GetNativeSendTimeout().AsDuration(),
 		},
 		MaxOpenConnections:               int(config.GetMaxOpenConnections()),
 		MaxOutstandingCallsPerConnection: int(config.GetMaxOutstandingCallsPerConnection()),
 
-		URL: config.GetUrl(), Owner: owner, Implementation: config.GetImplementation(),
+		URL: config.GetUrl(), Owner: owner,
 		Placement: config.GetPlacement(), ContainerSocket: socket,
 	}
 	if shell := config.GetShell(); shell != nil {
