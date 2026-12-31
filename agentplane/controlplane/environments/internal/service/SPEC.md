@@ -47,7 +47,8 @@ binding, not proof that a current or prior runtime used that Identity. PolicySer
   as `NOT_FOUND` when the Identity cannot read the target, otherwise `PERMISSION_DENIED`. A matching
   grant can authorize a resume without granting inventory access.
 - Suspend checks the exact target the same way: an Identity needs a matching `environment` rule with `suspend`.
-  The wake-on-send and idle suspend settings need `configure`. A manager may do all three.
+  The wake-on-send and idle suspend settings need `configure`. A manager may do all three; a service operator
+  may suspend.
   Missing grants are hidden as for resume.
 - General management requires an exact service SVID explicitly listed as a manager.
   Delegation and a read grant never confer general management. The service records the
@@ -394,7 +395,7 @@ Environment Controller remains responsible for startup and readiness.
 Direct service SVIDs have independent, exact-SPIFFE-ID grants through
 `service_readers`, `service_managers`, `direct_creators`, `service_deleters`, `identity_binders`,
 `volume_managers`, `storage_pool_writers` and `service_operators`. Managers and direct creators may create. Service operators may
-explicitly resume, including a requested stop; delegated callers never inherit those roles.
+suspend and explicitly resume, including a requested stop; delegated callers never inherit those roles.
 `service_delegation` admits a service actor for its configured read methods and every
 EnvironmentService Action method, using the live effective Identity. Only reads and
 `ResumeEnvironment`, with the Identity's explicit resume grants, serve a delegated caller; creating,

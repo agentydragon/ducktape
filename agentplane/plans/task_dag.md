@@ -995,14 +995,15 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   settled Pod (09:22 and 09:30 UTC). All four ended `EXECUTION_OUTCOME_UNKNOWN` within ~25-50 ms.
   Read from code, not logs. The Dispatcher's `controlRule`
   ([`server.go`](../controlplane/session_dispatcher/component/server.go)) admits Identity SVIDs
-  and only the App among services. Environments' `suspend` rule
-  ([`methods.go`](../controlplane/environments/internal/service/methods.go)) admits
-  `service_managers`, which staging sets to the App alone
+  and only the App among services. Environments' `configure` rule
+  ([`methods.go`](../controlplane/environments/internal/service/methods.go)), used by
+  `SetEnvironmentWakeOnSend` and `SetEnvironmentIdleSuspend`, admits only `service_managers`,
+  which staging sets to the App alone
   ([`environment_controller.py`](../../cluster/cdk8s/agentplane/environment_controller.py)).
-  `SetEnvironmentWakeOnSend` and `SetEnvironmentIdleSuspend` share that rule. Both rules
-  refuse the Action Service's own principal in the admission interceptor, while create,
-  delete, Volume, Identity-binding, pool and resume writes admit it through their own caller
-  lists. [`actionstatus.Mark`](../grpc/actionstatus/status.go) runs inside admission, so the
+  (`SuspendEnvironment` now also admits `service_operators`, which hold the Action Service.)
+  Both rules refuse the Action Service's own principal in the admission interceptor, while
+  create, delete, Volume, Identity-binding, pool, suspend and resume writes admit it through
+  their own caller lists. [`actionstatus.Mark`](../grpc/actionstatus/status.go) runs inside admission, so the
   refusal has no reply trailer. [`serviceexec`](../action_service/internal/serviceexec/binding.go)
   then reports any unmarked write error as an unknown outcome and drops its code.
   - **Misleading outcome.** "Outcome unknown, never retried" tells the operator a write may
@@ -1012,8 +1013,8 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
     Keep the unknown outcome for transport failures after forwarding.
   - **Grants.** Should these receivers admit the Action Service principal, or should the
     catalog stop offering `action_service` there? Recommend admitting it for
-    Close/ReopenSession and the `suspend` rule. `SubmitInput`, `ResumeEnvironment` and
-    `DeleteEnvironment` already admit it, and these writes do less.
+    Close/ReopenSession and the two Environment settings writes. `SubmitInput`, `SuspendEnvironment`,
+    `ResumeEnvironment` and `DeleteEnvironment` already admit it, and these writes do less.
   - Finding the other offered-but-refused writes belongs with
     [`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs).
 

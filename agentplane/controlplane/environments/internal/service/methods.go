@@ -10,7 +10,8 @@ import (
 )
 
 // Callers grants direct service access at the RPC boundary. Handlers independently
-// check the matching role before returning inventory or making a mutation.
+// check the matching role before returning inventory or making a mutation. Operators
+// may resume and suspend any Environment, but not change its settings.
 type Callers struct {
 	Readers            []string
 	Managers           []string
@@ -52,7 +53,13 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	if err != nil {
 		return nil, fmt.Errorf("environment operators: %w", err)
 	}
-	suspend, err := allowWorkload(c.Managers)
+	suspenders := slices.Concat(c.Managers, c.Operators)
+	slices.Sort(suspenders)
+	suspend, err := allowWorkload(slices.Compact(suspenders))
+	if err != nil {
+		return nil, fmt.Errorf("environment suspenders: %w", err)
+	}
+	configure, err := allowWorkload(c.Managers)
 	if err != nil {
 		return nil, fmt.Errorf("environment managers: %w", err)
 	}
@@ -118,8 +125,8 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:                   wake,
 		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:                suspend,
 		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:                 deleters,
-		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:          suspend,
-		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:         suspend,
+		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:          configure,
+		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:         configure,
 		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:            binders,
 		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                 create,
 		environmentpb.EnvironmentService_CreateStoragePool_FullMethodName:                 poolManagers,
