@@ -71,41 +71,30 @@ func forwardLifecycle[T any](ctx context.Context, p *gatewayLifecycle, f *enviro
 	return response, nil
 }
 
-// ResolveRoute returns the Environment UID a call is for and its optional incarnation fence. The UID is
-// the request field that the method's environment_route option names. While callers move to that
-// field, an unset field falls back to the x-agentplane-environment-uid header; a header that names
-// another Environment is refused.
+// ResolveRoute returns the Environment UID a call is for, which is the request field that the method's
+// environment_route option names, and the optional incarnation fence from the x-agentplane-incarnation-uid
+// header.
 func ResolveRoute(ctx context.Context, request proto.Message) (string, string, error) {
 	method, _ := grpc.Method(ctx)
-	field, routed, err := environmentroute.EnvironmentUID(method, request)
+	uid, routed, err := environmentroute.EnvironmentUID(method, request)
 	if err != nil {
 		return "", "", status.Error(codes.Internal, err.Error())
 	}
 	if !routed {
 		return "", "", status.Errorf(codes.Internal, "%s has no environment_route", method)
 	}
+	if uid == "" {
+		return "", "", status.Errorf(codes.InvalidArgument, "%s request names no Environment in its environment_route field", method)
+	}
 	md, _ := metadata.FromIncomingContext(ctx)
-	environmentUIDs := md.Get(environmentruntimeclient.EnvironmentUIDMetadataKey)
-	if len(environmentUIDs) > 1 || len(environmentUIDs) == 1 && environmentUIDs[0] == "" {
-		return "", "", status.Errorf(codes.InvalidArgument, "%s header must be non-empty and appear at most once", environmentruntimeclient.EnvironmentUIDMetadataKey)
-	}
 	expectedIncarnationUIDs := md.Get(environmentruntimeclient.IncarnationUIDMetadataKey)
-	if len(expectedIncarnationUIDs) > 1 || len(expectedIncarnationUIDs) == 1 && expectedIncarnationUIDs[0] == "" {
-		return "", "", status.Errorf(codes.InvalidArgument, "%s header must be non-empty and appear at most once", environmentruntimeclient.IncarnationUIDMetadataKey)
-	}
-	var expected string
-	if len(expectedIncarnationUIDs) == 1 {
-		expected = expectedIncarnationUIDs[0]
-	}
 	switch {
-	case len(environmentUIDs) == 0 && field == "":
-		return "", "", status.Errorf(codes.InvalidArgument, "the request names no Environment: set its environment_route field or the %s header", environmentruntimeclient.EnvironmentUIDMetadataKey)
-	case len(environmentUIDs) == 0:
-		return field, expected, nil
-	case field == "" || field == environmentUIDs[0]:
-		return environmentUIDs[0], expected, nil
+	case len(expectedIncarnationUIDs) == 0:
+		return uid, "", nil
+	case len(expectedIncarnationUIDs) > 1 || expectedIncarnationUIDs[0] == "":
+		return "", "", status.Errorf(codes.InvalidArgument, "%s header must be non-empty and appear at most once", environmentruntimeclient.IncarnationUIDMetadataKey)
 	default:
-		return "", "", status.Errorf(codes.InvalidArgument, "the request names Environment %q but the %s header names %q", field, environmentruntimeclient.EnvironmentUIDMetadataKey, environmentUIDs[0])
+		return uid, expectedIncarnationUIDs[0], nil
 	}
 }
 

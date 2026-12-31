@@ -1,7 +1,4 @@
 package environmentruntimeclient
 
-const (
-	// EnvironmentUIDMetadataKey names the environment a call through the Environments proxy is for.
-	EnvironmentUIDMetadataKey = "x-agentplane-environment-uid"
-	IncarnationUIDMetadataKey = "x-agentplane-incarnation-uid"
-)
+// IncarnationUIDMetadataKey fences a call through the Environments proxy to one Runtime incarnation.
+const IncarnationUIDMetadataKey = "x-agentplane-incarnation-uid"

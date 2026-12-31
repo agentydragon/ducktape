@@ -14,20 +14,19 @@ Next, agents call the Executor in their own Environment by that same field:
 
 | Service                                   | Routed by                                                       | Read in                                                                                                                                                                           |
 | ----------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| HarnessHost                               | the field, else the `x-agentplane-environment-uid` header       | [`ResolveRoute`](../controlplane/environments/runtimeproxy/forwarding/proxy.go)                                                                                                   |
+| HarnessHost                               | the field                                                       | [`ResolveRoute`](../controlplane/environments/runtimeproxy/forwarding/proxy.go)                                                                                                   |
 | EnvironmentRuntime `GetStatus`, `Quiesce` | same                                                            | [`runtimeproxy/proxy.go`](../controlplane/environments/runtimeproxy/proxy.go)                                                                                                     |
 | Executor                                  | `ExecutionScope.destination`, which the field fills when absent | [`forwarding/executor.go`](../controlplane/environments/runtimeproxy/forwarding/executor.go), [`runtimeproxy/executor.go`](../controlplane/environments/runtimeproxy/executor.go) |
 
 Every routed method already names its field with the option below. The Runtime and the Central
 Sampler refuse a set field that names another Environment
-([`environmentroute`](../grpc/environmentroute/environmentroute.go)). The proxies route by a set
-field and refuse one that disagrees with the header or `scope.destination`.
+([`environmentroute`](../grpc/environmentroute/environmentroute.go)). The proxies route by the field
+and refuse an Executor field that disagrees with `scope.destination`.
 HarnessHost requests carry `guard.environment_uid` on `CreateSession`, `FenceSession`, `SubmitInput`,
 `ChangeModel`, `ChangeReasoningEffort` and `InterruptTurn`; `destination_environment_uid` on
 `InspectHandoff`; `handoff.destination_environment_uid` on `RestoreHandoff`; and `environment_uid` on
-`ListSessions` and `WatchSessions`. Callers set the field and still send the header and
-`scope.destination`. Python Executor tests still send only `scope.destination`, which keeps that path
-covered until step 5.
+`ListSessions` and `WatchSessions`. The Sampler still sends `scope.destination` beside the Executor
+field. Python Executor tests send only `scope.destination`, which keeps that path covered until step 5.
 
 ## Contract
 
@@ -65,8 +64,9 @@ covered until step 5.
 
 Expand, migrate, contract. One PR per step.
 
-4. **Headers out.** Once caller images are pinned, proxies require the field. Delete the header
-   path in `ResolveRoute` and the [header keys](../controlplane/environments/environmentruntimeclient/proxy.go).
+4. **Incarnation header out.** Only Python test clients still send `x-agentplane-incarnation-uid`
+   ([`client.py`](../controlplane/session_dispatcher/client.py)). Move their fence into the request,
+   then delete the last [header key](../controlplane/environments/environmentruntimeclient/proxy.go).
 5. **Scope destination out.** Runtimes accept a scope without `destination` and check a set one.
    Next, the Sampler and the Python Executor tests stop sending it; the proxies fill it for older
    Runtimes. Reserve field 1 and drop that fill

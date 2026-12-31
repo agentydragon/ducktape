@@ -18,7 +18,7 @@ type activityWireHost struct {
 }
 
 func (h *activityWireHost) WatchSessions(request *harnesshostpb.WatchSessionsRequest, stream grpc.ServerStreamingServer[harnesshostpb.WatchSessionsResponse]) error {
-	checkHostMetadata(h.t, stream.Context(), h.environment)
+	checkHostMetadata(h.t, stream.Context())
 	// The Central Sampler serves no Environment and refuses a routed request.
 	var want string
 	if h.environment != nil {

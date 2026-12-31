@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -34,7 +33,6 @@ type harnessHostTarget struct {
 	tls     *peertls.ClientTLS
 	// environmentUID is empty for the Central Sampler, which serves no Environment.
 	environmentUID string
-	metadata       metadata.MD
 }
 
 func (r *HarnessHostClient) proxyTarget(environment EnvironmentSnapshot) (harnessHostTarget, error) {
@@ -45,8 +43,7 @@ func (r *HarnessHostClient) proxyTarget(environment EnvironmentSnapshot) (harnes
 		return harnessHostTarget{}, errors.New("HarnessHost requires Runtime Gateway credentials")
 	}
 	return harnessHostTarget{
-		address: r.GatewayTarget, tls: r.GatewayTLS, environmentUID: environment.UID,
-		metadata: metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, environment.UID), timeout: r.Timeout,
+		address: r.GatewayTarget, tls: r.GatewayTLS, environmentUID: environment.UID, timeout: r.Timeout,
 	}, nil
 }
 
@@ -59,8 +56,8 @@ func (target harnessHostTarget) withClient(ctx context.Context, call func(contex
 		return err
 	}
 	defer conn.Close()
-	// Replace caller metadata. The transport supplies the service credential.
-	return call(metadata.NewOutgoingContext(ctx, target.metadata), harnesshostpb.NewHarnessHostClient(conn))
+	// Drop caller metadata. The transport supplies the service credential.
+	return call(metadata.NewOutgoingContext(ctx, metadata.MD{}), harnesshostpb.NewHarnessHostClient(conn))
 }
 
 func (r *HarnessHostClient) CreateSession(ctx context.Context, environment EnvironmentSnapshot, sessionID string, spec *sessionpb.SessionSpec, setupScript *string, execution store.SessionExecution) error {

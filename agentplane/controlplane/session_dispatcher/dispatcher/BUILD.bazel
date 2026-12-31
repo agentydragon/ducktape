@@ -39,7 +39,6 @@ go_library(
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/client/access",
         "//agentplane/controlplane/environments/client/observedstate",
-        "//agentplane/controlplane/environments/environmentruntimeclient",
         "//agentplane/controlplane/session_dispatcher:config_go_proto",
         "//agentplane/controlplane/session_dispatcher/api:journal_authorization_go_proto",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
