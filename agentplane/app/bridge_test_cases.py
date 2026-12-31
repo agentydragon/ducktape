@@ -11,7 +11,7 @@ import shlex
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_OID, UUID, uuid4, uuid5
 
 import grpc
 import httpx
@@ -257,6 +257,11 @@ async def _next_model_request(model: ScriptedModel) -> Any:
         return await model.request()
 
 
+def _command_id(label: str) -> str:
+    """The Dispatcher takes UUID command IDs; this names one by `label` so a test can refer to it again."""
+    return str(uuid5(NAMESPACE_OID, label))
+
+
 async def _submit_input(
     http: httpx.AsyncClient, session_id: str | UUID, *, command_id: str, text: str
 ) -> httpx.Response:
@@ -277,7 +282,7 @@ async def _open_session_with_seed(
     seed_answer: str,
 ) -> str:
     session_id = str(await _create(http, spec, environment))
-    await _submit_input(http, session_id, command_id="seed-input", text=seed_prompt)
+    await _submit_input(http, session_id, command_id=_command_id("seed-input"), text=seed_prompt)
     request = await _next_model_request(model)
     assert request.user_texts[-1] == seed_prompt
     await model.reply(request, Text(seed_answer))
@@ -286,7 +291,7 @@ async def _open_session_with_seed(
         session_id,
         until="turn_completed",
         matches=lambda entries: _turn_completed_for_command(
-            entries, "seed-input", status=event_pb2.TURN_STATUS_COMPLETED
+            entries, _command_id("seed-input"), status=event_pb2.TURN_STATUS_COMPLETED
         ),
     )
     return session_id
@@ -314,7 +319,7 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
     session_id = await _open_session_with_seed(
         http, model, spec, environment, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
-    await _submit_input(http, session_id, command_id="streaming-input", text="Start a long answer")
+    await _submit_input(http, session_id, command_id=_command_id("streaming-input"), text="Start a long answer")
     request = await _next_model_request(model)
     await model.hold_after_first_delta(request, Text(partial))
     items, chunks = await _wait_for_folded_items(
@@ -325,7 +330,9 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
     item_id = next(row.entity_id for row in items.values() if _folded_body(chunks, row.item.text_ref) == partial)
     assert items[item_id].item.WhichOneof("completion") is None
     turn_id, before = await _interrupt_and_recover(http, runner, environment_runner, session_id, stop_mode)
-    await _submit_input(http, session_id, command_id="stream-recovery-input", text="Continue after recovery")
+    await _submit_input(
+        http, session_id, command_id=_command_id("stream-recovery-input"), text="Continue after recovery"
+    )
     request = await _next_model_request(model)
     recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, session_id, turn_id, before)
     items, chunks = await _wait_for_folded_items(
@@ -354,7 +361,9 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
                 and entry.event.item_completed.text == "STREAM_RECOVERY_DONE"
                 for entry in entries
             )
-            and _turn_completed_for_command(entries, "stream-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED)
+            and _turn_completed_for_command(
+                entries, _command_id("stream-recovery-input"), status=event_pb2.TURN_STATUS_COMPLETED
+            )
         ),
     )
 
@@ -374,16 +383,18 @@ async def _interrupt_and_recover(
             http,
             "dispatcher",
             "InterruptTurn",
-            {"sessionId": str(session_id), "commandId": "interrupt-for-recovery", "turnId": turn_id},
+            {"sessionId": str(session_id), "commandId": _command_id("interrupt-for-recovery"), "turnId": turn_id},
         )
         assert response.status_code == 200, response.text
         assert response.json()["dispatch"]["state"] == "DELIVERY_STATE_QUEUED_IN_DISPATCHER"
         async for attempt in assertion_attempts(timeout=30, interval=0.1):
             with attempt:
-                receipt = await rpc(http, "dispatcher", "GetDispatch", {"commandId": "interrupt-for-recovery"})
+                receipt = await rpc(
+                    http, "dispatcher", "GetDispatch", {"commandId": _command_id("interrupt-for-recovery")}
+                )
                 assert receipt.status_code == 200, receipt.text
                 dispatch = receipt.json()["dispatch"]
-                assert dispatch["commandId"] == "interrupt-for-recovery"
+                assert dispatch["commandId"] == _command_id("interrupt-for-recovery")
                 assert dispatch["sessionId"] == session_id
                 assert dispatch["state"] == "DELIVERY_STATE_RUNNER_ADMITTED", dispatch
     else:
@@ -475,7 +486,9 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
     session_id = await _open_session_with_seed(
         http, model, spec, environment, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
-    await _submit_input(http, session_id, command_id="tool-input", text="Run the blocking side effect once")
+    await _submit_input(
+        http, session_id, command_id=_command_id("tool-input"), text="Run the blocking side effect once"
+    )
     request = await _next_model_request(model)
     await model.reply(request, ShellCall("inflight-tool", command))
     async for attempt in assertion_attempts(timeout=30, interval=0.1):
@@ -500,7 +513,7 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
 
     item_id = incomplete_tools[0].entity_id
     turn_id, before = await _interrupt_and_recover(http, runner, environment_runner, session_id, stop_mode)
-    await _submit_input(http, session_id, command_id="tool-recovery-input", text=recovery_prompt)
+    await _submit_input(http, session_id, command_id=_command_id("tool-recovery-input"), text=recovery_prompt)
     request = await _next_model_request(model)
     recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, session_id, turn_id, before)
     items, chunks = await _wait_for_folded_items(
@@ -529,7 +542,7 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
         session_id,
         until="turn_completed",
         matches=lambda entries: _turn_completed_for_command(
-            entries, "tool-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED
+            entries, _command_id("tool-recovery-input"), status=event_pb2.TURN_STATUS_COMPLETED
         ),
     )
     assert marker.read_text().splitlines() == [token]
@@ -560,7 +573,7 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
     session_id = await _open_session_with_seed(
         http, model, spec, environment, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
-    await _submit_input(http, session_id, command_id="completed-tool-input", text="Run one completed tool")
+    await _submit_input(http, session_id, command_id=_command_id("completed-tool-input"), text="Run one completed tool")
     request = await _next_model_request(model)
     await model.reply(request, ShellCall("completed-tool", command))
     continuation = await _next_model_request(model)
@@ -602,7 +615,7 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
     ]
     assert len(completed_tools) == 1
     assert completed_tools[0].item.tool.succeeded
-    await _submit_input(http, session_id, command_id="completed-tool-recovery-input", text=recovery_prompt)
+    await _submit_input(http, session_id, command_id=_command_id("completed-tool-recovery-input"), text=recovery_prompt)
     request = await _next_model_request(model)
     recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, session_id, turn_id, before)
     async with request._exchange as exchange:
@@ -631,7 +644,7 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
         session_id,
         until="turn_completed",
         matches=lambda entries: _turn_completed_for_command(
-            entries, "completed-tool-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED
+            entries, _command_id("completed-tool-recovery-input"), status=event_pb2.TURN_STATUS_COMPLETED
         ),
     )
     assert marker.read_text().splitlines() == [token]
@@ -663,19 +676,19 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
                 response = await rpc(survivor_http, "app", "GetSessionMetadata", {"sessionId": str(session_id)})
                 assert response.status_code == 200, response.text
 
-        await _submit_input(survivor_http, session_id, command_id="input-1", text="FIRST_REPLICA_TURN")
+        await _submit_input(survivor_http, session_id, command_id=_command_id("input-1"), text="FIRST_REPLICA_TURN")
         await model.reply(await model.request(), Text("FIRST_REPLICA_TURN"))
         first = await _stored_events(
             survivor_http,
             str(session_id),
             until="turn_completed",
             matches=lambda entries: _turn_completed_for_command(
-                entries, "input-1", status=event_pb2.TURN_STATUS_COMPLETED
+                entries, _command_id("input-1"), status=event_pb2.TURN_STATUS_COMPLETED
             ),
         )
 
         await app.process.kill()
-        await _submit_input(survivor_http, session_id, command_id="input-2", text="AFTER_OWNER_EXIT")
+        await _submit_input(survivor_http, session_id, command_id=_command_id("input-2"), text="AFTER_OWNER_EXIT")
         request = await model.request()
         await model.reply(request, Text("AFTER_OWNER_EXIT"))
         seen = await _stored_events(
@@ -683,12 +696,12 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
             str(session_id),
             until="turn_completed",
             matches=lambda entries: _turn_completed_for_command(
-                entries, "input-2", status=event_pb2.TURN_STATUS_COMPLETED
+                entries, _command_id("input-2"), status=event_pb2.TURN_STATUS_COMPLETED
             ),
         )
-        assert _turn_completed_for_command(first, "input-1", status=event_pb2.TURN_STATUS_COMPLETED)
-        assert _turn_completed_for_command(seen, "input-1", status=event_pb2.TURN_STATUS_COMPLETED)
-        assert _turn_completed_for_command(seen, "input-2", status=event_pb2.TURN_STATUS_COMPLETED)
+        assert _turn_completed_for_command(first, _command_id("input-1"), status=event_pb2.TURN_STATUS_COMPLETED)
+        assert _turn_completed_for_command(seen, _command_id("input-1"), status=event_pb2.TURN_STATUS_COMPLETED)
+        assert _turn_completed_for_command(seen, _command_id("input-2"), status=event_pb2.TURN_STATUS_COMPLETED)
         cursors = [entry.cursor for entry in seen]
         assert cursors == sorted(set(cursors))
         assert [
@@ -720,7 +733,9 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
     opened_cursor = runner.journal_cursor(str(session_id))
     assert opened_cursor == 0
     async with history.fence_ingress(session_id):
-        seed_response = await _submit_input(http, session_id, command_id="seed-before-archive", text="SEED")
+        seed_response = await _submit_input(
+            http, session_id, command_id=_command_id("seed-before-archive"), text="SEED"
+        )
         seed = await admitted(
             session_dispatcher, ParseDict(seed_response.json()["dispatch"], session_dispatcher_pb2.Dispatch())
         )
@@ -742,7 +757,9 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
             with attempt:
                 (summary,) = await environment_runner.list_sessions()
                 assert summary.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
-        receipt_response = await _submit_input(http, session_id, command_id="after-archive-lag", text="CONTINUE")
+        receipt_response = await _submit_input(
+            http, session_id, command_id=_command_id("after-archive-lag"), text="CONTINUE"
+        )
         receipt = await admitted(
             session_dispatcher, ParseDict(receipt_response.json()["dispatch"], session_dispatcher_pb2.Dispatch())
         )
@@ -812,8 +829,8 @@ async def _history_until(
             await reader.read_page()
 
 
-def _input(label: str, text: str) -> command_pb2.Command:
-    return command_pb2.Command(command_id=f"{label}-{uuid4()}", submit_input=command_pb2.SubmitInput(text=text))
+def _input(text: str) -> command_pb2.Command:
+    return command_pb2.Command(command_id=str(uuid4()), submit_input=command_pb2.SubmitInput(text=text))
 
 
 async def _submit_history_input(
@@ -874,7 +891,7 @@ async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_ob
     first_reader = SessionEventReader(client, session_id)
     second_reader = SessionEventReader(client, session_id)
 
-    command = _input("test-history-first", "Reply with exactly: HISTORY_FIRST")
+    command = _input("Reply with exactly: HISTORY_FIRST")
     await _submit_history_input(session_dispatcher, session_id, environment, command)
     with pytest.raises(ServiceError) as reused:
         await session_dispatcher.submit_input(str(session_id), command.command_id, "Something else")
@@ -910,7 +927,7 @@ async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_ob
     )
     _same_log(first, replayed)
 
-    next_command = _input("test-history-second", "Reply with exactly: HISTORY_SECOND")
+    next_command = _input("Reply with exactly: HISTORY_SECOND")
     await _submit_history_input(session_dispatcher, session_id, environment, next_command)
     request = await model.request()
     assert request.user_texts[-1] == next_command.submit_input.text
@@ -974,7 +991,7 @@ async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_in
     client = Client(http)
     session_id = await _create(http, spec, environment)
 
-    failing = _input("test-failing-input", "Reply with exactly: MODEL_HTTP_ERROR")
+    failing = _input("Reply with exactly: MODEL_HTTP_ERROR")
     await _submit_history_input(session_dispatcher, session_id, environment, failing)
     for _ in range(3):
         request = await model.request()
@@ -1006,7 +1023,7 @@ async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_in
     )
     _same_log(failed, reloaded)
 
-    follow_up = _input("test-follow-up-input", "Reply with exactly: AFTER_HTTP_ERROR_OK")
+    follow_up = _input("Reply with exactly: AFTER_HTTP_ERROR_OK")
     await _submit_history_input(session_dispatcher, session_id, environment, follow_up)
     request = await model.request()
     assert request.user_texts[-1] == follow_up.submit_input.text
@@ -1046,7 +1063,7 @@ async def test_standing_instructions_reach_only_the_session_that_set_them(
     client = Client(http)
 
     async def check(session_id: UUID, *, has_instruction: bool) -> None:
-        command = _input(str(uuid4()), "In one sentence, explain what a checksum is.")
+        command = _input("In one sentence, explain what a checksum is.")
         await _submit_history_input(session_dispatcher, session_id, environment, command)
         request = await model.request()
         assert command.submit_input.text in request.user_texts
