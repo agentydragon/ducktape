@@ -12,7 +12,11 @@ from python.runfiles import Runfiles
 from agentplane.controlplane.environments.testing.environmentcluster.identity import EnvironmentIdentity
 from agentplane.env import config_pb2
 from agentplane.env.e2e.testing.config import EnvironmentLaunch, NativeLaunch, RunnerTestConfig
-from agentplane.env.execution_limits import standard_execution_limits
+from agentplane.env.execution_limits import (
+    STANDARD_MAX_OPEN_CONNECTIONS,
+    STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION,
+    standard_execution_limits,
+)
 from agentplane.env.native.claude.testing import model as claude_model
 from agentplane.env.native.codex.testing import model as codex_model
 from agentplane.proto import session_pb2
@@ -235,6 +239,8 @@ def command(
             supervision="pid1",
             executor=config_pb2.Executor(
                 limits=standard_execution_limits(),
+                max_open_connections=STANDARD_MAX_OPEN_CONNECTIONS,
+                max_outstanding_calls_per_connection=STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION,
                 transport=EXECUTOR_TRANSPORT,
                 shell=config_pb2.ExecutorShell(name="bash", path="/bin/bash"),
                 url=config.executor_url,

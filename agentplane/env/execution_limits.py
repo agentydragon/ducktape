@@ -4,6 +4,9 @@ from google.protobuf.duration_pb2 import Duration
 
 from agentplane.env import config_pb2
 
+STANDARD_MAX_OPEN_CONNECTIONS = 32
+STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION = 64
+
 
 def standard_execution_limits() -> config_pb2.ExecutionLimits:
     return config_pb2.ExecutionLimits(
