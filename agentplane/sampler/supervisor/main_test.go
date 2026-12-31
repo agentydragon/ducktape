@@ -100,9 +100,14 @@ func TestSupervisorServesHealthAndDrainsOnCancellation(t *testing.T) {
 		})
 	}()
 
-	got, err := healthpb.NewHealthClient(client).Check(ctx, &healthpb.HealthCheckRequest{}, grpc.WaitForReady(true))
+	health := healthpb.NewHealthClient(client)
+	watch, err := health.Watch(ctx, &healthpb.HealthCheckRequest{}, grpc.WaitForReady(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := watch.Recv()
 	if err != nil || got.GetStatus() != healthpb.HealthCheckResponse_SERVING {
-		t.Fatalf("health = %v, %v", got, err)
+		t.Fatalf("health before drain = %v, %v", got, err)
 	}
 	cancel()
 	select {
@@ -111,6 +116,14 @@ func TestSupervisorServesHealthAndDrainsOnCancellation(t *testing.T) {
 		t.Fatal("health server stopped without waiting for the supervisor to drain")
 	case <-ctx.Done():
 		t.Fatal("supervisor did not start draining")
+	}
+	got, err = watch.Recv()
+	if err != nil || got.GetStatus() != healthpb.HealthCheckResponse_NOT_SERVING {
+		t.Fatalf("health transition while draining = %v, %v", got, err)
+	}
+	got, err = health.Check(ctx, &healthpb.HealthCheckRequest{})
+	if err != nil || got.GetStatus() != healthpb.HealthCheckResponse_NOT_SERVING {
+		t.Fatalf("new probe while draining = %v, %v", got, err)
 	}
 	releaseDrain()
 	select {

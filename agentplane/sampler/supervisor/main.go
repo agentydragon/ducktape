@@ -71,13 +71,16 @@ func serve(ctx context.Context, listener net.Listener, supervise func(context.Co
 		}
 		return nil
 	})
+	drained := make(chan struct{})
 	group.Go(func() error {
+		defer close(drained)
 		defer cancel()
 		return supervise(running)
 	})
 	group.Go(func() error {
 		<-running.Done()
 		status.Shutdown()
+		<-drained
 		server.Stop()
 		return nil
 	})
