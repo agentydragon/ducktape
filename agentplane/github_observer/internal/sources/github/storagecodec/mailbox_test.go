@@ -44,7 +44,7 @@ func TestMailboxReplay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := ReadFact(wire, nil); err != nil || string(got) != payload {
+		if got, err := ReadFact(wire); err != nil || string(got) != payload {
 			t.Errorf("replay: %s, %v; want %s", got, err, payload)
 		}
 		if stored.Fact.GetPullRequest() != nil {

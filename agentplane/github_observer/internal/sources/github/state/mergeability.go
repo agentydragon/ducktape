@@ -188,7 +188,7 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 	if proof := snapshot.MergeCommit; proof != nil {
 		value.MergeCommit = &storagepb.MergeCommit{Sha: &proof.SHA, HeadSha: &proof.HeadSHA, BaseSha: &proof.BaseSHA}
 	}
-	wire, payload, err := storagecodec.EncodeObservation(&storagepb.Observation{Value: &storagepb.Observation_Mergeability{Mergeability: value}})
+	wire, err := storagecodec.EncodeObservation(&storagepb.Observation{Value: &storagepb.Observation_Mergeability{Mergeability: value}})
 	if err != nil {
 		return err
 	}
@@ -197,7 +197,7 @@ func (lease RefreshLease) observePullRequest(ctx context.Context, tx transaction
 		InstallationID:    int64(access.InstallationID),
 		RepositoryID:      int64(subject.RepositoryID),
 		PullRequestNumber: int64(number),
-		Payload:           payload, PayloadProto: wire,
+		PayloadProto:      wire,
 	}); err != nil {
 		return err
 	}

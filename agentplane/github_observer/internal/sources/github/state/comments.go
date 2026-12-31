@@ -124,7 +124,7 @@ func (g *State) CompleteComments(ctx context.Context, lease RefreshLease, fence 
 		if comment.UpdatedAt.Before(since) {
 			continue
 		}
-		wire, payload, err := storagecodec.EncodeObservation(&storagepb.Observation{Value: &storagepb.Observation_Comment{Comment: storagecodec.Comment(number, comment, at)}})
+		wire, err := storagecodec.EncodeObservation(&storagepb.Observation{Value: &storagepb.Observation_Comment{Comment: storagecodec.Comment(number, comment, at)}})
 		if err != nil {
 			return err
 		}
@@ -133,7 +133,6 @@ func (g *State) CompleteComments(ctx context.Context, lease RefreshLease, fence 
 		params.Times = append(params.Times, comment.UpdatedAt)
 		params.Digests = append(params.Digests, digest[:])
 		params.Protos = append(params.Protos, wire)
-		params.Payloads = append(params.Payloads, string(payload))
 	}
 	var tally repairTally
 	err := g.completeRefresh(ctx, lease, &fence, func(tx transaction.Tx) error {

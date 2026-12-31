@@ -56,7 +56,7 @@ const (
 // run serves on the configured address, serving health probes and the signed webhook.
 func run(ctx context.Context, c config) error {
 	s := c.settings
-	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
+	if err := migrate.Run(ctx, c.databaseURL, migrations.UpWithOptions(background.OptionsFromConfig(s.GetBackgroundMigrations()))); err != nil {
 		return fmt.Errorf("migrate GitHub Observer database: %w", err)
 	}
 	grpcListener, err := netlistener.Open(s.GetRpc().GetListenAddress())
@@ -243,7 +243,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 			return githubFanout.RunReceipts(ctx, receipts)
 		}
 		if index == workers {
-			return maintenance.Run(ctx, migrationDB)
+			return maintenance.Run(ctx)
 		}
 		return sourceWorker.Run(ctx, signals[index])
 	})

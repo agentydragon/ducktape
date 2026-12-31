@@ -1,6 +1,7 @@
 package fanout
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -221,10 +222,10 @@ func TestGitHubPRReviewDescriptionChangesDoNotAdvanceOrRewriteObservation(t *tes
 	g.pollReviews(t, sub.Subject, []observation.Review{review})
 
 	var firstSequence int64
-	var firstBody, firstLogin string
-	if err := g.db.QueryRowContext(t.Context(), `SELECT last_sequence, payload_json->>'body', payload_json#>>'{reviewer,login}'
+	var firstPayload []byte
+	if err := g.db.QueryRowContext(t.Context(), `SELECT last_sequence, payload_proto
 		FROM github_pr_state_current WHERE app_id = $1 AND repository_id = $2 AND event = 'pull_request_review' AND entity_id = $3`,
-		g.app, g.repository, review.ID).Scan(&firstSequence, &firstBody, &firstLogin); err != nil {
+		g.app, g.repository, review.ID).Scan(&firstSequence, &firstPayload); err != nil {
 		t.Fatal("read first review projection:", err)
 	}
 
@@ -234,15 +235,14 @@ func TestGitHubPRReviewDescriptionChangesDoNotAdvanceOrRewriteObservation(t *tes
 	g.pollReviews(t, sub.Subject, []observation.Review{descriptiveChange})
 
 	var nextSequence int64
-	var nextBody, nextLogin string
-	if err := g.db.QueryRowContext(t.Context(), `SELECT last_sequence, payload_json->>'body', payload_json#>>'{reviewer,login}'
+	var nextPayload []byte
+	if err := g.db.QueryRowContext(t.Context(), `SELECT last_sequence, payload_proto
 		FROM github_pr_state_current WHERE app_id = $1 AND repository_id = $2 AND event = 'pull_request_review' AND entity_id = $3`,
-		g.app, g.repository, review.ID).Scan(&nextSequence, &nextBody, &nextLogin); err != nil {
+		g.app, g.repository, review.ID).Scan(&nextSequence, &nextPayload); err != nil {
 		t.Fatal("read deduplicated review projection:", err)
 	}
-	if nextSequence != firstSequence || nextBody != firstBody || nextLogin != firstLogin {
-		t.Errorf("description-only refresh changed current row: sequence %d->%d, body %q->%q, login %q->%q",
-			firstSequence, nextSequence, firstBody, nextBody, firstLogin, nextLogin)
+	if nextSequence != firstSequence || !bytes.Equal(nextPayload, firstPayload) {
+		t.Errorf("description-only refresh changed current row: sequence %d->%d", firstSequence, nextSequence)
 	}
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_pr_state_event
 		WHERE app_id = $1 AND repository_id = $2 AND event = 'pull_request_review' AND pull_request_number = 7`,

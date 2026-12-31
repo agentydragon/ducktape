@@ -1,9 +1,12 @@
 package fanout
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
@@ -174,8 +177,8 @@ func TestGitHubSnapshotsRequireEveryAccessFenceDimension(t *testing.T) {
 			for i, column := range []string{"app_id", "installation_id", "repository_id"} {
 				// Retain a snapshot with one component outside the current fence. A valid neighboring
 				// snapshot ensures access filtering cannot pass by excluding the entire subscription.
-				postgres.Exec(t, g.db, `INSERT INTO `+table+` (subscription_id, app_id, installation_id, repository_id, event, sequence, payload_json`+extra+`)
-					SELECT subscription_id, app_id, installation_id, repository_id, event, sequence + $2, payload_json`+extra+`
+				postgres.Exec(t, g.db, `INSERT INTO `+table+` (subscription_id, app_id, installation_id, repository_id, event, sequence, payload_proto`+extra+`)
+					SELECT subscription_id, app_id, installation_id, repository_id, event, sequence + $2, payload_proto`+extra+`
 					FROM `+table+` WHERE subscription_id = $1 ORDER BY sequence LIMIT 1`, sub.ID, (i+1)*1000000)
 				postgres.Exec(t, g.db, `UPDATE `+table+` SET `+column+` = `+column+` + 1000000 WHERE subscription_id = $1 AND
 					sequence = (SELECT max(sequence) FROM `+table+` WHERE subscription_id = $1)`, sub.ID)
@@ -282,11 +285,20 @@ func TestCreationSnapshotFiltersAfterChoosingTheLatestAttempt(t *testing.T) {
 	if got := postgres.Count(t, g.db, "SELECT count(*) FROM "+table+" WHERE subscription_id = $1", completed.ID); got != 0 {
 		t.Errorf("completed snapshots = %d, want none during a rerun", got)
 	}
-	var count, id int64
-	if err := g.db.QueryRowContext(t.Context(), "SELECT count(*), min((payload_json->>'id')::bigint) FROM "+table+" WHERE subscription_id = $1", all.ID).Scan(&count, &id); err != nil {
+	var wire []byte
+	if err := g.db.QueryRowContext(t.Context(), "SELECT payload_proto FROM "+table+" WHERE subscription_id = $1", all.ID).Scan(&wire); err != nil {
 		t.Fatal(err)
 	}
-	if count != 1 || id != rerun.ID {
-		t.Errorf("latest attempts = %d, minimum ID = %d, want one with ID %d", count, id, rerun.ID)
+	body, err := storagecodec.ReadObservation(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var run observation.CheckRun
+	if err := json.Unmarshal(body, &run); err != nil {
+		t.Fatal(err)
+	}
+	count := postgres.Count(t, g.db, "SELECT count(*) FROM "+table+" WHERE subscription_id = $1", all.ID)
+	if count != 1 || run.ID != rerun.ID {
+		t.Errorf("latest attempts = %d, ID = %d, want one with ID %d", count, run.ID, rerun.ID)
 	}
 }

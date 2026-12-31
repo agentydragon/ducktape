@@ -63,7 +63,7 @@ func observeGitHubCheckRun(ctx context.Context, tx transaction.Tx, appID, instal
 	}
 	check := storagecodec.CheckRun(run)
 	check.ObservedAt = storagecodec.Timestamp(at)
-	wire, payload, err := storagecodec.EncodeObservation(&storagepb.Observation{Value: &storagepb.Observation_CheckRun{CheckRun: check}})
+	wire, err := storagecodec.EncodeObservation(&storagepb.Observation{Value: &storagepb.Observation_CheckRun{CheckRun: check}})
 	if err != nil {
 		return false, err
 	}
@@ -71,7 +71,7 @@ func observeGitHubCheckRun(ctx context.Context, tx transaction.Tx, appID, instal
 	// action, but do not regress current state or emit it twice.
 	count, err := tx.Queries.AppendCheckRun(ctx, sqlcdb.AppendCheckRunParams{
 		AppID: appID, InstallationID: installationID, RepositoryID: run.RepositoryID, Sha: run.HeadSHA,
-		Event: string(githubmodel.EventCheckRun), EntityKey: strconv.FormatInt(run.ID, 10), Payload: payload, PayloadProto: wire,
+		Event: string(githubmodel.EventCheckRun), EntityKey: strconv.FormatInt(run.ID, 10), PayloadProto: wire,
 		Provider: run.ID, ObservedAt: at, CheckAppID: sql.NullInt64{Int64: run.AppID, Valid: run.AppID != 0},
 		CheckName: []byte(run.Name), CheckStatus: string(run.Status), Conclusion: run.Conclusion, Position: position,
 	})
@@ -86,13 +86,13 @@ func observeGitHubCommitStatus(ctx context.Context, tx transaction.Tx, appID, in
 	}
 	fact := storagecodec.CommitStatus(status)
 	fact.ObservedAt = storagecodec.Timestamp(at)
-	wire, payload, err := storagecodec.EncodeObservation(&storagepb.Observation{Value: &storagepb.Observation_CommitStatus{CommitStatus: fact}})
+	wire, err := storagecodec.EncodeObservation(&storagepb.Observation{Value: &storagepb.Observation_CommitStatus{CommitStatus: fact}})
 	if err != nil {
 		return false, err
 	}
 	count, err := tx.Queries.AppendCommitStatus(ctx, sqlcdb.AppendCommitStatusParams{
 		AppID: appID, InstallationID: installationID, RepositoryID: status.RepositoryID, Sha: status.SHA,
-		Event: string(githubmodel.EventStatus), EntityKey: status.Context, Payload: payload, PayloadProto: wire,
+		Event: string(githubmodel.EventStatus), EntityKey: status.Context, PayloadProto: wire,
 		Provider: status.ID, ObservedAt: at, CommitState: string(status.State),
 	})
 	return count != 0, err

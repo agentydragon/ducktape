@@ -112,25 +112,13 @@ func observationValue(m *storagepb.Observation) (proto.Message, error) {
 	}
 }
 
-// EncodeObservation returns both forms during the mixed-image roll.
-func EncodeObservation(m *storagepb.Observation) ([]byte, []byte, error) {
-	value, err := observationValue(m)
-	if err != nil {
-		return nil, nil, err
-	}
-	payload, err := Mailbox(value)
-	if err != nil {
-		return nil, nil, err
-	}
-	wire, err := proto.Marshal(m)
-	return wire, payload, err
+func EncodeObservation(m *storagepb.Observation) ([]byte, error) {
+	return proto.Marshal(m)
 }
 
-// CLEANUP(added 2026-12-31): remove JSON-only reads and writes once all
-// replicas write protos and the overlap and delivery backfills have drained.
-func ReadObservation(wire, legacy []byte) ([]byte, error) {
+func ReadObservation(wire []byte) ([]byte, error) {
 	if wire == nil {
-		return legacy, nil
+		return nil, nil
 	}
 	var m storagepb.Observation
 	if err := proto.Unmarshal(wire, &m); err != nil {
@@ -235,9 +223,9 @@ func EncodeFact(payload []byte) (*storagepb.StoredFact, []byte, error) {
 	return stored, wire, err
 }
 
-func ReadFact(wire, legacy []byte) ([]byte, error) {
+func ReadFact(wire []byte) ([]byte, error) {
 	if wire == nil {
-		return legacy, nil
+		return nil, nil
 	}
 	var m storagepb.StoredFact
 	if err := proto.Unmarshal(wire, &m); err != nil {

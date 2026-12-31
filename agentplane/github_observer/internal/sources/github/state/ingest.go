@@ -102,13 +102,6 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 	if ingest.HeadSHA != nil && strings.IndexByte(*ingest.HeadSHA, 0) >= 0 {
 		return false, errors.New("GitHub delivery head SHA contains NUL")
 	}
-	// CLEANUP(added 2026-12-31): drop this write and the JSON read below after
-	// the last JSON-only receipt worker is gone. Its encoding/json reader
-	// matches the native Go field names case-insensitively.
-	projection, err := json.Marshal(ingest.Projection)
-	if err != nil {
-		return false, err
-	}
 	var repositoryID *int64
 	if ingest.Repository != nil {
 		repositoryID = &ingest.Repository.ID
@@ -130,8 +123,6 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 		Action:          ingest.Action,
 		Digest:          ingest.Digest,
 		RawPayload:      rawPayload,
-		Fact:            ingest.Fact,
-		Projection:      projection,
 		ProjectionProto: work,
 		FactProto:       wire,
 	}
@@ -191,15 +182,11 @@ func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error)
 	if err != nil {
 		return nil, err
 	}
-	d.Fact, err = storagecodec.ReadFact(nextDeliveryRow.CommentProto, nextDeliveryRow.CommentFact)
+	d.Fact, err = storagecodec.ReadFact(nextDeliveryRow.CommentProto)
 	if err != nil {
 		return nil, err
 	}
-	if nextDeliveryRow.ProjectionProto == nil {
-		err = json.Unmarshal(nextDeliveryRow.Projection, &d.Projection)
-	} else {
-		err = d.Projection.decode(nextDeliveryRow.ProjectionProto)
-	}
+	err = d.Projection.decode(nextDeliveryRow.ProjectionProto)
 	if err != nil {
 		return nil, err
 	}

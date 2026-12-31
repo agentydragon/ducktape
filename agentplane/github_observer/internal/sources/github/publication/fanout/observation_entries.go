@@ -83,7 +83,7 @@ func (r *Recording) readCommitObservations(ctx context.Context, tx transaction.T
 	}
 	var snapshots []githubObservation
 	for _, v := range rows {
-		payload, err := storagecodec.ReadObservation(v.PayloadProto, v.Body)
+		payload, err := storagecodec.ReadObservation(v.PayloadProto)
 		if err != nil {
 			return page{}, err
 		}
@@ -95,7 +95,7 @@ func (r *Recording) readCommitObservations(ctx context.Context, tx transaction.T
 		events, err := tx.Queries.ReadCommitTransitions(ctx, sqlcdb.ReadCommitTransitionsParams{SubscriptionID: r.SubscriptionID, AppID: r.Fence.Key.AppID, InstallationID: r.Fence.Key.InstallationID, RepositoryID: r.Fence.Key.RepositoryID, CheckRuns: selection.CheckRuns, CompletedOnly: selection.CompletedCheckRunsOnly, Statuses: selection.CommitStatuses, Kind: r.Subject.Kind, SubjectKey: r.Subject.Key, AfterSequence: after, PageSize: int32(limit)})
 		var entries []githubObservation
 		for _, v := range events {
-			payload, err := storagecodec.ReadObservation(v.PayloadProto, v.Body)
+			payload, err := storagecodec.ReadObservation(v.PayloadProto)
 			if err != nil {
 				return nil, err
 			}
@@ -116,7 +116,7 @@ func (r *Recording) readPRState(ctx context.Context, tx transaction.Tx, source g
 	}
 	var snapshots []githubObservation
 	for _, v := range rows {
-		payload, err := storagecodec.ReadObservation(v.PayloadProto, v.Body)
+		payload, err := storagecodec.ReadObservation(v.PayloadProto)
 		if err != nil {
 			return page{}, err
 		}
@@ -128,7 +128,7 @@ func (r *Recording) readPRState(ctx context.Context, tx transaction.Tx, source g
 		events, err := tx.Queries.ReadPRTransitions(ctx, sqlcdb.ReadPRTransitionsParams{SubscriptionID: r.SubscriptionID, AppID: r.Fence.Key.AppID, InstallationID: r.Fence.Key.InstallationID, RepositoryID: r.Fence.Key.RepositoryID, Events: selection.Events, ActionEvents: selection.ActionEvents, Actions: selection.Actions, PrNumber: githubstate.PRNumber(r.Subject), AfterSequence: after, PageSize: int32(limit)})
 		var entries []githubObservation
 		for _, v := range events {
-			payload, err := storagecodec.ReadObservation(v.PayloadProto, v.Body)
+			payload, err := storagecodec.ReadObservation(v.PayloadProto)
 			if err != nil {
 				return nil, err
 			}
@@ -143,7 +143,7 @@ func (r *Recording) readComments(ctx context.Context, tx transaction.Tx, names [
 	events, err := tx.Queries.ReadCommentTransitions(ctx, sqlcdb.ReadCommentTransitionsParams{SubscriptionID: r.SubscriptionID, AppID: r.Fence.Key.AppID, InstallationID: r.Fence.Key.InstallationID, RepositoryID: r.Fence.Key.RepositoryID, PrNumber: githubstate.PRNumber(r.Subject), Names: names, Since: commentsSince, PageSize: int32(limit)})
 	var entries []githubObservation
 	for _, v := range events {
-		payload, err := storagecodec.ReadObservation(v.PayloadProto, v.Body)
+		payload, err := storagecodec.ReadObservation(v.PayloadProto)
 		if err != nil {
 			return page{}, err
 		}

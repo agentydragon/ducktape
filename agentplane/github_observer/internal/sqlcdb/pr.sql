@@ -34,15 +34,15 @@ SELECT review_state, poll_through_position,
 
 -- name: InsertPREvent :one
 INSERT INTO github_pr_state_event
-            (app_id, installation_id, repository_id, pull_request_number, event, payload_json, payload_proto, action)
-            VALUES ($1, $2, $3, $4, $5, sqlc.arg(payload)::json, sqlc.arg(payload_proto)::bytea, sqlc.narg(action)) RETURNING sequence;
+            (app_id, installation_id, repository_id, pull_request_number, event, payload_proto, action)
+            VALUES ($1, $2, $3, $4, $5, sqlc.arg(payload_proto)::bytea, sqlc.narg(action)) RETURNING sequence;
 
 -- name: UpsertPRState :one
 INSERT INTO github_pr_state_current
-        (app_id, installation_id, repository_id, pull_request_number, event, entity_id, last_sequence, payload_json, payload_proto, action, pr_state, head_sha, base_ref, reviewer_id, review_state, commit_sha)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.arg(payload)::json, sqlc.arg(payload_proto)::bytea, sqlc.narg(action), sqlc.narg(pr_state), sqlc.narg(head_sha), sqlc.narg(base_ref), sqlc.narg(reviewer_id), sqlc.narg(review_state), sqlc.narg(commit_sha))
+        (app_id, installation_id, repository_id, pull_request_number, event, entity_id, last_sequence, payload_proto, action, pr_state, head_sha, base_ref, reviewer_id, review_state, commit_sha)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.arg(payload_proto)::bytea, sqlc.narg(action), sqlc.narg(pr_state), sqlc.narg(head_sha), sqlc.narg(base_ref), sqlc.narg(reviewer_id), sqlc.narg(review_state), sqlc.narg(commit_sha))
         ON CONFLICT (app_id, installation_id, repository_id, pull_request_number, event, entity_id)
-        DO UPDATE SET last_sequence = EXCLUDED.last_sequence, payload_json = EXCLUDED.payload_json, payload_proto = EXCLUDED.payload_proto,
+        DO UPDATE SET last_sequence = EXCLUDED.last_sequence, payload_proto = EXCLUDED.payload_proto,
             action = EXCLUDED.action, pr_state = EXCLUDED.pr_state, head_sha = EXCLUDED.head_sha, base_ref = EXCLUDED.base_ref, reviewer_id = EXCLUDED.reviewer_id, review_state = EXCLUDED.review_state, commit_sha = EXCLUDED.commit_sha
         RETURNING COALESCE(action, '');
 
