@@ -246,8 +246,8 @@ func TestConfiguredHeadersAndAMountedBearerAreSentOnEveryRequest(t *testing.T) {
 	server.AddTool(&mcp.Tool{Name: "test_tool", InputSchema: objectSchema}, answering(&calls{}, textResult("unused")))
 	u := newUpstream(t, server, nil)
 	bearer := filepath.Join(t.TempDir(), "test-bearer")
-	groups := mcpGroup(t, `{"transport": "streamable-http", "url": "`+u.url()+`", "auth": "static_bearer",
-		"bearer_file": "`+bearer+`", "headers": {"X-Test-Header": "test-value"}}`)
+	groups := mcpGroupWithSettings(t, "mcp_config", `{"streamable_http": {"url": "`+u.url()+`",
+		"static_bearer_file": "`+bearer+`", "headers": {"X-Test-Header": "test-value"}}}`)
 	supervise(t, groups, nil, executorTiming())
 	connectFailed := action_servicepb.McpUnavailableReason_MCP_UNAVAILABLE_REASON_CONNECT_FAILED
 	// The bearer is read for each session, so one mounted after the service started is used.

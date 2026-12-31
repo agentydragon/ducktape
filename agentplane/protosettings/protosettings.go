@@ -55,6 +55,15 @@ func Load(path string, message proto.Message) error {
 
 // Decode reads path into message without checking its rules, for settings completed from another source first.
 func Decode(path string, message proto.Message) error {
+	return decode(path, message, true)
+}
+
+// DecodeStrict reads settings without validating their rules, rejecting unknown fields.
+func DecodeStrict(path string, message proto.Message) error {
+	return decode(path, message, false)
+}
+
+func decode(path string, message proto.Message, discardUnknown bool) error {
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -63,13 +72,15 @@ func Decode(path string, message proto.Message) error {
 	if err := one(contents, &document); err != nil {
 		return err
 	}
-	for _, unknown := range unknownFields(&document, message.ProtoReflect().Descriptor(), "") {
-		slog.Warn("ignoring unknown settings field", "path", path, "field", unknown)
+	if discardUnknown {
+		for _, unknown := range unknownFields(&document, message.ProtoReflect().Descriptor(), "") {
+			slog.Warn("ignoring unknown settings field", "path", path, "field", unknown)
+		}
 	}
 	if null := nullString(&document, message.ProtoReflect().Descriptor(), ""); null != "" {
 		return fmt.Errorf("%w: %s: null is not a string", ErrInvalidSettings, null)
 	}
-	options := protoyaml.UnmarshalOptions{Path: path, DiscardUnknown: true}
+	options := protoyaml.UnmarshalOptions{Path: path, DiscardUnknown: discardUnknown}
 	if err := options.Unmarshal(contents, message); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidSettings, err)
 	}

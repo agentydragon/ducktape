@@ -56,6 +56,34 @@ caller_service_account_namespaces: [test-agentplane]
 
 var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
 
+func TestMCPSettingsRejectAmbiguousBindings(t *testing.T) {
+	const group = requiredFile + `action_groups:
+  test-group:
+    title: Test group
+    description: Test description
+    executor:
+      executor_kind: EXECUTOR_KIND_MCP
+      description: Test executor
+`
+	const http = "      mcp_config: {streamable_http: {url: 'https://mcp.test/mcp', no_auth: {}}}\n"
+	if _, err := loadTestConfig(t, group+http); err != nil {
+		t.Fatal(err)
+	}
+	for name, settings := range map[string]string{
+		"both shapes":     http + "      config: {transport: stdio, command: test-command}\n",
+		"both transports": strings.Replace(http, "streamable_http:", "stdio: {command: test-command}, streamable_http:", 1),
+		"both auth modes": strings.Replace(http, "no_auth: {}", "no_auth: {}, static_bearer_file: /test/bearer", 1),
+		"misspelled key":  strings.Replace(http, "no_auth:", "headerz: {}, no_auth:", 1),
+		"wrong OAuth ID":  strings.Replace(http, "no_auth: {}", "oauth_server_id: test-other-group", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := loadTestConfig(t, group+settings); err == nil {
+				t.Fatal("accepted invalid MCP settings")
+			}
+		})
+	}
+}
+
 func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
 	if err != nil {
