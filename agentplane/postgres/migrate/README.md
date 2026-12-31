@@ -64,7 +64,7 @@ through these versions. Check the service's writer cutovers before upgrading.
 | github_observer    | [63](../../github_observer/migrations/00063_baseline.sql)                 | `notification_service_goose_version`      |
 | history_service    | [53](../../history_service/migrations/00053_baseline.sql)                 | `history_service_goose_version`           |
 | mcp_edge           | [10](../../mcp_edge/migrations/00010_baseline.sql)                        | `mcp_edge_goose_version`                  |
-| policy_controller  | [47](../../policy/migrations/00047_baseline.sql)                          | `policy_controller_goose_version`         |
+| policy_controller  | [54](../../policy/migrations/00054_baseline.sql)                          | `policy_controller_goose_version`         |
 | sampler            | [85](../../sampler/migrations/00085_baseline.sql)                         | `central_sampler_goose_version`           |
 | session_dispatcher | [77](../../controlplane/session_dispatcher/migrations/00077_baseline.sql) | `runner_gateway_dispatcher_goose_version` |
 | thread_service     | [3](../../thread_service/migrations/00003_baseline.sql)                   | `thread_service_goose_version`            |

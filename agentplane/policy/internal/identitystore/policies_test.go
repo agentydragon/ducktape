@@ -5,10 +5,8 @@ import (
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
-	"github.com/agentydragon/ducktape/agentplane/policy/internal/sqlcdb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protowire"
-	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -36,7 +34,7 @@ func TestBindingWritesNeedUIDPins(t *testing.T) {
 		{Kind: Binding, Name: "binding", Proto: bindingOf(&resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}})},
 		identityBinding(),
 	} {
-		if _, err := accepted.checkBinding(); err != nil {
+		if err := accepted.checkBinding(); err != nil {
 			t.Errorf("checkBinding(%v) = %v", accepted.Proto, err)
 		}
 	}
@@ -68,75 +66,23 @@ func TestBindingWritesNeedUIDPins(t *testing.T) {
 	} {
 		record := identityBinding()
 		edit(&record, record.Proto.(*recordspb.PolicyBinding).Spec)
-		if _, err := record.checkBinding(); err == nil {
+		if err := record.checkBinding(); err == nil {
 			t.Errorf("%s: stored %v", name, record.Proto)
 		}
 	}
 }
 
-func TestPolicyBindingReadChecksIdentityUIDProjection(t *testing.T) {
-	uid := uuid.MustParse(identityUID)
-	otherUID := uuid.MustParse(setUID)
-	makeRecord := func(subject *resourcepb.Subject, storedUID uuid.NullUUID) PolicyRecord {
-		return PolicyRecord{
-			Kind: Binding, Name: "binding", UID: uuid.New(), IdentityUID: storedUID,
-			Proto: &recordspb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{Subject: subject}},
-		}
-	}
-	identitySubject := func(raw string) *resourcepb.Subject {
-		return &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: raw}}}
-	}
-	allIdentities := &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}
-	for name, tc := range map[string]struct {
-		record  PolicyRecord
-		wantErr bool
-	}{
-		"identity UIDs agree":        {makeRecord(identitySubject(identityUID), uuid.NullUUID{UUID: uid, Valid: true}), false},
-		"identity UID differs":       {makeRecord(identitySubject(setUID), uuid.NullUUID{UUID: uid, Valid: true}), true},
-		"identity column is missing": {makeRecord(identitySubject(identityUID), uuid.NullUUID{}), true},
-		"allIdentities has no UID":   {makeRecord(allIdentities, uuid.NullUUID{}), false},
-		"allIdentities has a UID":    {makeRecord(allIdentities, uuid.NullUUID{UUID: uid, Valid: true}), true},
-		"no subject has a UID":       {makeRecord(nil, uuid.NullUUID{UUID: otherUID, Valid: true}), true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			wire, err := proto.Marshal(tc.record.Proto)
-			if err != nil {
-				t.Fatal(err)
-			}
-			row := sqlcdb.PolicyObjectsRow{
-				Kind: string(tc.record.Kind), Name: tc.record.Name, UID: tc.record.UID, Revision: 1,
-				IdentityUID: ownerID(tc.record.IdentityUID), Record: wire,
-			}
-			_, err = objectRecord(row)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("objectRecord() error = %v, wantErr %t", err, tc.wantErr)
-			}
-		})
-	}
-}
-
-// A record that still carries a retired owner field must not read as an unowned grant.
+// A record that still carries a retired owner field must not be stored as an unowned grant.
 func TestARetiredOwnerFieldIsRefused(t *testing.T) {
 	owner := protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte(uuid.NewString()))
 	for _, field := range []protowire.Number{3, 7} {
 		record := identityBinding()
-		wire, err := proto.Marshal(record.Proto)
-		if err != nil {
-			t.Fatal(err)
-		}
-		row := sqlcdb.PolicyObjectsRow{Kind: string(record.Kind), Name: record.Name, Record: wire, IdentityUID: ownerID(record.IdentityUID)}
-		if _, err := objectRecord(row); err != nil {
-			t.Fatalf("read without the retired field: %v", err)
+		if err := record.checkMessage(); err != nil {
+			t.Fatalf("refused without the retired field: %v", err)
 		}
 		record.Proto.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, field, protowire.BytesType), owner))
-		if _, err := record.storedProto(); err == nil {
-			t.Errorf("accepted retired field %d on write", field)
-		}
-		if row.Record, err = proto.Marshal(record.Proto); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := objectRecord(row); err == nil {
-			t.Errorf("accepted retired field %d on read", field)
+		if err := record.checkMessage(); err == nil {
+			t.Errorf("accepted retired field %d", field)
 		}
 	}
 }

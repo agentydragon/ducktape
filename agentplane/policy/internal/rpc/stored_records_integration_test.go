@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
-	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/protobuf/encoding/prototext"
@@ -18,10 +17,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// Every write path stores the record proto that holds what PolicyService serves, in both shapes.
+// Every write path stores what PolicyService serves.
 func TestWritesStoreRecordProtos(t *testing.T) {
 	f, want := writeEveryRecordShape(t)
-	checkStoredRecords(t, f.database, want)
 	checkTableRecords(t, f.database, want)
 }
 
@@ -57,7 +55,6 @@ func TestDeletesRemoveTableRows(t *testing.T) {
 	if _, err := f.provider.DeleteEgressCredential(ctx, &policypb.DeleteEgressCredentialRequest{RecordUid: credential.GetRecord().GetIdentity().GetUid()}); err != nil {
 		t.Fatal(err)
 	}
-	checkStoredRecords(t, f.database, nil)
 	checkTableRecords(t, f.database, nil)
 }
 
@@ -128,39 +125,6 @@ func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Messag
 		Generation: 1, Spec: credential.GetRecord().GetSpec(),
 	}
 	return f, want
-}
-
-func checkStoredRecords(t *testing.T, database string, want map[string]proto.Message) {
-	t.Helper()
-	rows, err := postgres.Open(t, database).QueryContext(t.Context(), "SELECT kind, uid, record FROM policy_object")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	seen := 0
-	for rows.Next() {
-		var kind identitystore.PolicyKind
-		var uid string
-		var record []byte
-		if err := rows.Scan(&kind, &uid, &record); err != nil {
-			t.Fatal(err)
-		}
-		expected, ok := want[uid]
-		if !ok {
-			t.Fatalf("unexpected %s %s", kind, uid)
-		}
-		got := expected.ProtoReflect().New().Interface()
-		if err := proto.Unmarshal(record, got); err != nil {
-			t.Fatalf("%s %s record: %v", kind, uid, err)
-		}
-		if !proto.Equal(got, expected) {
-			t.Errorf("%s %s record = %v, want %v", kind, uid, prototext.Format(got), prototext.Format(expected))
-		}
-		seen++
-	}
-	if err := rows.Err(); err != nil || seen != len(want) {
-		t.Fatalf("stored %d of %d records: %v", seen, len(want), err)
-	}
 }
 
 // checkTableRecords rebuilds each record proto from the per-kind tables. Conditions are compared by type, the

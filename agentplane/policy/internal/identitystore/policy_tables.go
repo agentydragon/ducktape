@@ -118,8 +118,8 @@ func (p *PolicyTx) deleteTable(record PolicyRecord) (int64, error) {
 	return 0, fmt.Errorf("delete %s %q: no table", record.Kind, record.Name)
 }
 
-// truncateToMicroseconds keeps a binding's times at the precision PostgreSQL stores, so that both shapes hold
-// the same instant.
+// truncateToMicroseconds keeps a binding's times at the precision PostgreSQL stores, so that the record a write
+// returns is the one that reads back.
 func truncateToMicroseconds(record PolicyRecord) {
 	binding, ok := record.Proto.(*recordspb.PolicyBinding)
 	if !ok {
