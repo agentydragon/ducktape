@@ -3,7 +3,7 @@ import {
   SessionStatus_Admission,
   SessionStatus_RequiredEnvironment,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { ActionIcon, Button, Group, Menu, Modal, Popover, Select, Stack, Text, UnstyledButton } from "@mantine/core";
+import { Button, Group, Menu, Modal, Popover, Select, Stack, Text, UnstyledButton } from "@mantine/core";
 import type { LangfuseSearch, TraceSearch } from "../../app/public_config_pb";
 import { setSessionAdmission } from "./dispatcher_client";
 import { type SessionListItem } from "./inventory";
