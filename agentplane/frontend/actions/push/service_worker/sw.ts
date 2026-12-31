@@ -107,7 +107,9 @@ async function showPending(change: "show" | "retract"): Promise<void> {
     );
     if (revision !== pendingRevision) return;
     const decision = notificationDecision(request);
-    if (!decision) {
+    // A request without a profile has no recorded execution principal. It can still announce
+    // that review is needed, but only a profiled read with complete scope gets decision buttons.
+    if (!decision || !request.executionProfile) {
       const principal = executionPrincipal(request);
       const review = "Open Agentplane to review the selected principal before deciding.";
       const profile = request.executionProfile;
@@ -115,7 +117,9 @@ async function showPending(change: "show" | "retract"): Promise<void> {
         ...options,
         body: profile
           ? `${content.text}\nExecution profile: ${profile.id}. ${principal?.operatorIdentityUid ? `Runs as ${principal.label}.\n` : ""}${review}`
-          : "Open Agentplane to review the full request",
+          : decision
+            ? `${decision.body ?? content.text}\nOpen Agentplane to review the full request.`
+            : "Open Agentplane to review the full request",
         data: { kind: "review", url: detailsUrl(request.id) } satisfies NoticeData,
       });
       return;
@@ -180,6 +184,7 @@ async function decideFromNotice(notice: DecisionNotice, verdict: Verdict): Promi
       current.id === notice.action_id &&
       current.state === ActionState.DECISION_PENDING &&
       current.version === reviewedVersion &&
+      current.executionProfile !== undefined &&
       notificationDecision(current)
     ) {
       await decideActionById(notice.action_id, reviewedVersion, verdict, fetch);

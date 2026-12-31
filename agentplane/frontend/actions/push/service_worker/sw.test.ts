@@ -256,18 +256,19 @@ describe("service worker notifications", () => {
     expect(worker.notices[0]).toMatchObject({ silent: change === "retract" });
   });
 
-  it("renders the generic Action title and body", async () => {
+  it("announces an unprofiled Action for review without offering a decision", async () => {
     const worker = loadWorker();
 
     const notice = await show(worker);
 
     expect({ title: notice.title, body: notice.body }).toMatchInlineSnapshot(`
       {
-        "body": "Invoice 2026-04-18.",
+        "body": "Invoice 2026-04-18.
+      Open Agentplane to review the full request.",
         "title": "Transfer $400 to vendor · finance / transfer",
       }
     `);
-    expect(notice.actions).toHaveLength(2);
+    expect(notice.actions).toBeUndefined();
   });
 
   it("keeps Gmail subjects out of notifications until the browser opts in", async () => {
@@ -279,11 +280,13 @@ describe("service worker notifications", () => {
     });
     const gmail = async () => ({ threads: [{ threadId: "thread-1", subject: "Deployment review" }] });
     const disabled = loadWorker({ pending: [pending], gmail });
-    expect((await show(disabled)).body).toBe("2 threads");
+    expect((await show(disabled)).body).toBe("2 threads\nOpen Agentplane to review the full request.");
     expect(disabled.requests).toHaveLength(1);
 
     const enabled = loadWorker({ pending: [pending], previews: true, gmail });
-    expect((await show(enabled)).body).toBe("Deployment review · +1 thread");
+    expect((await show(enabled)).body).toBe(
+      "Deployment review · +1 thread\nOpen Agentplane to review the full request."
+    );
     expect(enabled.requests[1]?.url).toBe(GET_GMAIL_THREAD_SUMMARIES);
     expect(enabled.requests[1]?.request).toMatchObject({ requestId: pending.id });
   });
@@ -303,12 +306,16 @@ describe("service worker notifications", () => {
       ],
     });
     const enabled = loadWorker({ pending: [pending], previews: true, tana });
-    expect((await show(enabled)).body).toBe("Draft notes → Website project");
+    expect((await show(enabled)).body).toBe(
+      "Draft notes → Website project\nOpen Agentplane to review the full request."
+    );
     expect(enabled.requests[1]?.url).toBe(GET_TANA_NODE_SUMMARIES);
     expect(enabled.requests[1]?.request).toMatchObject({ requestId: pending.id });
 
     const unavailable = loadWorker({ pending: [pending], previews: true });
-    expect((await show(unavailable)).body).toBe("Move the draft into the project.");
+    expect((await show(unavailable)).body).toBe(
+      "Move the draft into the project.\nOpen Agentplane to review the full request."
+    );
   });
 
   it.each([
@@ -387,14 +394,30 @@ describe("service worker notifications", () => {
 
     expect({ title: notice.title, body: notice.body }).toMatchInlineSnapshot(`
       {
-        "body": "$ df -h · Timeout 30 s",
+        "body": "$ df -h · Timeout 30 s
+      Open Agentplane to review the full request.",
         "title": "Check disk space · Run command on deploy@build-01",
       }
     `);
   });
 
-  it("opens the Actions list without deciding when the notification body is clicked", async () => {
-    const worker = loadWorker();
+  function profiledEnvironmentRead(): ActionRequest {
+    const { group, name, rpcMethod, args } = rpcInvocation(environments.getEnvironment, { environmentUid: "env-1" });
+    const request = actionRequest({
+      action: { group, name },
+      rpcMethod,
+      title: "Inspect a test Environment",
+      arguments: args,
+    });
+    request.executionProfile = create(ExecutionProfileSchema, {
+      id: "inventory",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+    });
+    return request;
+  }
+
+  it("opens the Actions list without deciding when a decision notification body is clicked", async () => {
+    const worker = loadWorker({ pending: [profiledEnvironmentRead()] });
     const notice = await show(worker);
     await click(worker, notice.data, "");
     expect(worker.requests).toHaveLength(1);
@@ -405,7 +428,7 @@ describe("service worker notifications", () => {
     ["approve", ProtoVerdict.ALLOW],
     ["deny", ProtoVerdict.DENY],
   ] as const)("rechecks the request and posts the %s decision", async (button, verdict) => {
-    const pending = transferRequest();
+    const pending = profiledEnvironmentRead();
     pending.version = 9007199254740993n;
     const worker = loadWorker({ pending: [pending] });
     const notice = await show(worker);
@@ -427,7 +450,7 @@ describe("service worker notifications", () => {
   });
 
   it.each(["invalid", "2"])("opens request details without deciding on saved version %s", async (version) => {
-    const pending = transferRequest();
+    const pending = profiledEnvironmentRead();
     const worker = loadWorker({ pending: [pending] });
     await click(worker, oldDecision(pending, version), "approve");
     expect(worker.requests).toHaveLength(1);
@@ -437,7 +460,7 @@ describe("service worker notifications", () => {
   });
 
   it("opens details if the Action is no longer pending at the same version", async () => {
-    const pending = transferRequest();
+    const pending = profiledEnvironmentRead();
     const worker = loadWorker({ pending: [pending] });
     const notice = await show(worker);
     pending.state = ActionState.CANCELLED;
@@ -447,7 +470,7 @@ describe("service worker notifications", () => {
   });
 
   it("silently refreshes a remaining Action after another is retracted", async () => {
-    const worker = loadWorker();
+    const worker = loadWorker({ pending: [profiledEnvironmentRead()] });
     const retracted = await show(worker, retract);
     expect(retracted.silent).toBe(true);
     expect(retracted.actions).toHaveLength(2);
@@ -638,6 +661,30 @@ describe("service worker notifications", () => {
 
     await click(worker, notice.data, "approve");
     expect(worker.requests.filter((request) => request.url === DECIDE_ACTION_REQUEST)).toHaveLength(0);
+    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
+  });
+
+  it.each<Omit<Parameters<typeof actionRequest>[0], "title">>([
+    {
+      action: { group: "github", name: "issue_write" },
+      presentationContract: "github.issue_write",
+      arguments: { method: "update", owner: "test-owner", repo: "test-repo", issue_number: 19, state: "closed" },
+    },
+    {
+      action: { group: "kubernetes_admin", name: "events_list" },
+      arguments: { namespace: "test-apps", fieldSelector: "type=Warning" },
+    },
+  ])("opens full review for any old $action.name decision without a recorded principal", async (input) => {
+    const pending = actionRequest({ ...input, title: "Review the test request" });
+    const worker = loadWorker({ pending: [pending] });
+
+    const notice = await show(worker);
+    expect(notice.actions).toBeUndefined();
+    expect(notice.data).toEqual({ kind: "review", url: `/#/actions/${pending.id}` });
+
+    await click(worker, oldDecision(pending), "approve");
+    expect(worker.requests.map(({ url }) => url)).toContain(GET_ACTION_REQUEST);
+    expect(worker.requests.map(({ url }) => url)).not.toContain(DECIDE_ACTION_REQUEST);
     expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
 
