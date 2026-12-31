@@ -72,7 +72,7 @@ func newHandler(db *sql.DB, configure func(*observerconfig.GitHubApp, *observerc
 		configure(settings, retention)
 	}
 	runner := transaction.New(db)
-	return New(settings, retention, testSecret, fanout.New(db, runner, subscriptionstore.New(db, runner), &mailboxtesting.Fake{}))
+	return New(settings, retention, testSecret, fanout.New(db, runner, subscriptionstore.New(db, runner), &mailboxtesting.Fake{}, time.Hour))
 }
 
 // serve is the URL of the route served over HTTP, as the facade serves it.

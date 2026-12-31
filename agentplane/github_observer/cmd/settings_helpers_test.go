@@ -32,6 +32,8 @@ func dispatcherPeer(t *testing.T, ca *peertlstesting.CA, address string) *observ
 	}
 }
 
+func testRedeliveryWindow() *durationpb.Duration { return durationpb.New(time.Hour) }
+
 func runnerSettings() *backgroundconfig.Runner {
 	return &backgroundconfig.Runner{
 		Lease: durationpb.New(time.Minute), LockTimeout: durationpb.New(time.Second),

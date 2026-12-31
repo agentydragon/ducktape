@@ -19,6 +19,16 @@ func (c *Coordinator) CleanupPayloads(ctx context.Context, cutoff time.Time) err
 	})
 }
 
+// ForgetDeliveries ages out identities even if fact cleanup has since been disabled.
+func (c *Coordinator) ForgetDeliveries(ctx context.Context) error {
+	return c.runner.RunNamed(ctx, transaction.OperationCleanup, func(tx transaction.Tx) error {
+		if err := githubstate.LockReceipts(ctx, tx); err != nil {
+			return err
+		}
+		return tx.Queries.ForgetDeliveries(ctx, c.redeliveryWindow.Seconds(), retentionPageSize)
+	})
+}
+
 // Cleanup deletes bounded batches of raw receipts, generated events and obsolete commit facts
 // older than cutoff.
 // Expired transition rows are removed even if no mailbox consumed them. Mailbox entries and current pull-request
@@ -26,9 +36,6 @@ func (c *Coordinator) CleanupPayloads(ctx context.Context, cutoff time.Time) err
 func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
 	return c.runner.RunNamed(ctx, transaction.OperationCleanup, func(tx transaction.Tx) error {
 		if err := githubstate.Lock(ctx, tx); err != nil {
-			return err
-		}
-		if err := tx.Queries.DeleteDeliveries(ctx, cutoff, int32(retentionPageSize)); err != nil {
 			return err
 		}
 		// Each event log has its own sequence and its own page.
@@ -51,6 +58,13 @@ func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
 		}
 		// Old heads cease to be current snapshots once no live PR subscription follows them.
 		// Keep the active head's deduplication facts even when its checks have not changed recently.
-		return tx.Queries.ClearCommits(ctx, sql.NullTime{Time: cutoff, Valid: true}, int32(retentionPageSize))
+		if err := tx.Queries.ClearCommits(ctx, sql.NullTime{Time: cutoff, Valid: true}, int32(retentionPageSize)); err != nil {
+			return err
+		}
+		// Take the receipt lock last to keep ingress waiting only for the move.
+		if err := githubstate.LockReceipts(ctx, tx); err != nil {
+			return err
+		}
+		return tx.Queries.DeleteDeliveries(ctx, c.redeliveryWindow.Seconds(), cutoff, retentionPageSize)
 	})
 }

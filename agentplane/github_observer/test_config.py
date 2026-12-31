@@ -28,6 +28,7 @@ def _svid(server_uri: str, client_uri: str = GITHUB_OBSERVER_URI) -> peertls_con
 def _settings(**overrides: object) -> config_pb2.Settings:
     settings = config_pb2.Settings(
         background_migrations=testing.runner(),
+        redelivery_window=Duration(seconds=3600),
         session_dispatcher=config_pb2.SessionDispatcher(
             target="dispatcher.test:8080", tls=_svid(SESSION_DISPATCHER_URI)
         ),

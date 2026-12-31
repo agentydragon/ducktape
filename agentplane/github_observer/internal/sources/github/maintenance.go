@@ -38,6 +38,9 @@ func (m Maintenance) Cleanup(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := m.Fanout.ForgetDeliveries(ctx); err != nil {
+		return err
+	}
 	if !durations.FactsKeptIndefinitely(m.Retention) {
 		return m.Fanout.Cleanup(ctx, now.Add(-durations.FactRetention(m.Retention)))
 	}

@@ -642,7 +642,7 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 		t.Errorf("wake state after publication failure = %+v, want original %+v", after, before)
 	}
 	postgres.Exec(t, g.db, "ALTER TABLE subscription DISABLE TRIGGER reject_mailbox_publication")
-	restarted := New(g.db, g.runner, g.Store, g.mailbox)
+	restarted := New(g.db, g.runner, g.Store, g.mailbox, testRedeliveryWindow)
 	retryMetrics := observeReceiptQueue(t, restarted)
 	// A new worker must discover the rollback even though it missed the notification.
 	signals := testwakeups.ListenWakeups(t, g.databaseURL, wakeup.WorkChannel)
@@ -823,6 +823,44 @@ func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesMailboxCopies(t *test
 		t.Fatal(err)
 	}
 	g.requireDelivered(t, "copied", "boundary", "recent")
+}
+
+func TestRedeliveryWindowSlidesAcrossFactCleanup(t *testing.T) {
+	g := newGitHubFixture(t)
+	d := g.deliver(t, "issue_comment", onPullRequest(7))
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET received_at = now() - interval '8 days',
+		last_arrival_at = now() - interval '2 hours' WHERE delivery_id = $1`, d.DeliveryID)
+	if g.ingest(t, d) {
+		t.Fatal("live retry queued work")
+	}
+	if err := g.coordinator.Cleanup(t.Context(), time.Now().Add(-7*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if g.deliveries(t) != 0 || g.ingest(t, d) {
+		t.Fatal("retry extended fact retention or cleanup lost the retry")
+	}
+	age := func(hours int) {
+		postgres.Exec(t, g.db, `UPDATE github_expired_delivery SET last_arrival_at = now() - make_interval(hours => $1)
+			WHERE delivery_id = $2`, hours, d.DeliveryID)
+	}
+	age(1)
+	changed := d
+	changed.Digest = []byte("different")
+	if _, err := g.coordinator.Receive(t.Context(), changed); !errors.Is(err, githubstate.ErrDeliveryReused) {
+		t.Fatalf("conflict: %v", err)
+	}
+	if postgres.Count(t, g.db, `SELECT count(*) FROM github_expired_delivery
+		WHERE delivery_id = $1 AND last_arrival_at < now() - interval '30 minutes'`, d.DeliveryID) != 1 {
+		t.Fatal("conflict renewed the identity")
+	}
+	if g.ingest(t, d) || postgres.Count(t, g.db, `SELECT count(*) FROM github_expired_delivery
+		WHERE delivery_id = $1 AND last_arrival_at > now() - interval '1 minute'`, d.DeliveryID) != 1 {
+		t.Fatal("retry did not renew the expired receipt's identity")
+	}
+	age(3)
+	if !g.ingest(t, d) || g.ingest(t, d) {
+		t.Fatal("retry after the window must start a new receipt exactly once, even before maintenance")
+	}
 }
 
 func TestGitHubRetentionBoundsEachDeletionBatch(t *testing.T) {

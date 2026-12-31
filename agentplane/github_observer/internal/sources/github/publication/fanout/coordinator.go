@@ -15,13 +15,14 @@ type Coordinator struct {
 	runner        *transaction.Runner
 	subscriptions *subscriptionstore.Store
 	// mailbox receives the events the Session Dispatcher stores for each Session.
-	mailbox        mailbox.Appender
-	receiptMetrics *receiptMetrics
-	passMetrics    *passMetrics
+	mailbox          mailbox.Appender
+	redeliveryWindow time.Duration
+	receiptMetrics   *receiptMetrics
+	passMetrics      *passMetrics
 }
 
-func New(db *sql.DB, runner *transaction.Runner, subscriptions *subscriptionstore.Store, mailbox mailbox.Appender) *Coordinator {
-	return &Coordinator{db: db, runner: runner, subscriptions: subscriptions, mailbox: mailbox}
+func New(db *sql.DB, runner *transaction.Runner, subscriptions *subscriptionstore.Store, mailbox mailbox.Appender, redeliveryWindow time.Duration) *Coordinator {
+	return &Coordinator{db: db, runner: runner, subscriptions: subscriptions, mailbox: mailbox, redeliveryWindow: redeliveryWindow}
 }
 
 func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
