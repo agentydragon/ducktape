@@ -48,10 +48,15 @@ _AGENTPLANE_ANTIGRAVITY_ROUTES = (
 
 CHATGPT_SUB_ROUTES = tuple(route for route in GPT6_RESPONSES_ROUTES if route != GPT6_2_ASTRA_RESPONSES)
 
+# Whether staging's central sampler offers the direct Anthropic API routes. They call `api.anthropic.com` with a
+# mounted key, so they skip LLM ingress and its LLM route grants. Off (operator, 2026-12-31) until they go through
+# LLM ingress.
+CENTRAL_SAMPLER_DIRECT_ANTHROPIC = False
+
 _COMMON_ROUTES = (*CHATGPT_SUB_ROUTES, *OPENAI_API_ROUTES, *_AGENTPLANE_ANTIGRAVITY_ROUTES)
 STAGING_APP_MODELS = HarnessRoutes(
     central_sampler_chat=BASALT_ROUTES,
     claude=_AGENTPLANE_ANTIGRAVITY_ROUTES,
     codex=_COMMON_ROUTES,
-    central_sampler=(*_COMMON_ROUTES, *ANTHROPIC_API_ROUTES),
+    central_sampler=(*_COMMON_ROUTES, *(ANTHROPIC_API_ROUTES if CENTRAL_SAMPLER_DIRECT_ANTHROPIC else ())),
 )

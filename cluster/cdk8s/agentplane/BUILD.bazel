@@ -1319,6 +1319,7 @@ py_test(
         "//agentplane/net/peertls:config",
         "//agentplane/proto:session_pb2",
         "//agentplane/sampler:config_pb2",
+        "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s/testing:manifests",
         "//model_catalog:catalog",
         "@pypi//cdk8s",

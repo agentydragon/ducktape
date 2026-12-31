@@ -6,7 +6,6 @@ import json
 from dataclasses import replace
 from pathlib import PurePosixPath
 from typing import Any
-from urllib.parse import urlparse
 
 import pytest
 import pytest_bazel
@@ -38,6 +37,7 @@ from cluster.cdk8s.agentplane import (
 )
 from cluster.cdk8s.agentplane.codex_models import codex_auto_compact_tokens
 from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS
+from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.testing.manifests import find_resource
 from model_catalog.catalog import (
     BASALT_CONTEXT_TOKENS,
@@ -151,12 +151,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     qwen = config["models"][BASALT_QWEN4_ABLITERATED.id]
     assert qwen["chat_sampling"].items() >= {"top_p": 0.95, "top_k": 20}.items()
     expected_context_groups = {
-        "anthropic-api-claude5": [
-            "anthropic-api/ant-messages/claude-opus-5-5",
-            "anthropic-api/ant-messages/claude-sonnet-5-5",
-            "anthropic-api/ant-messages/claude-haiku-5-5",
-            "anthropic-api/ant-messages/claude-fable-5-2",
-        ],
         "antigravity-gemini-flash": [
             "antigravity/ant-messages/gemini-3-flash",
             "antigravity/ant-messages/gemini-3.5-flash-lite",
@@ -189,22 +183,11 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         for field in ("cert_file", "key_file"):
             path = PurePosixPath(tls[field])
             assert mounts[path.parent]["secret"]["secretName"] == serving_certificate["spec"]["secretName"]
-    anthropic_connection = config["connections"]["anthropic-api"]
     assert all(
         "credential" not in method
         for connection in config["connections"].values()
         for method in connection["auth"].values()
     )
-    credential = PurePosixPath(anthropic_connection["auth"]["anthropic_api_key"]["credential_file"])
-    mount = one(m for m in container["volumeMounts"] if m["mountPath"] == str(credential.parent))
-    assert mount["readOnly"]
-    assert "subPath" not in mount
-    secret = volumes[mount["name"]]["secret"]
-    assert secret["secretName"] == "agentplane-staging-anthropic-api-key"
-    assert {"key": "api-key", "path": credential.name} in secret["items"]
-    excluded = deployment["metadata"]["annotations"]["secrets.exclude.reloader.stakater.com/reload"].split(",")
-    assert secret["secretName"] in excluded
-    assert database["name"] not in excluded
 
     gateway = mounted_settings.sessions(staging_manifests)
     target = gateway["central_sampler"]
@@ -268,11 +251,50 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         source=central_sampler.NAME,
         port=llm_ingress.service(namespace).pod_port,
     )
-    sampler_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", central_sampler.NAME)["spec"]
+
+
+def test_direct_anthropic_connection_mounts_its_key_and_opens_only_its_host(scratch_chart: Chart) -> None:
+    sampler = staging.ENV.central_sampler
+    assert sampler is not None
+    credential = PurePosixPath("/var/run/secrets/test-anthropic/api-key")
+    configured = replace(
+        sampler,
+        connections={
+            **sampler.connections,
+            "anthropic-api": config_pb2.Connection(
+                base_url="https://api.anthropic.com",
+                auth=config_pb2.Auth(anthropic_api_key=config_pb2.AnthropicApiKeyAuth(credential_file=str(credential))),
+            ),
+        },
+        connection_credentials={
+            "anthropic-api": SecretRef(namespace=staging.ENV.namespace, name="test-anthropic-key").key("api-key")
+        },
+    )
+    central_sampler_workload.CentralSampler(
+        scratch_chart,
+        "sampler",
+        replace(staging.ENV, central_sampler=configured),
+        database_url=EnvValue.from_value("postgresql://test.invalid/sampler"),
+    ).add_platform_resources()
+    manifests = scratch_chart.to_json()
+    deployment = find_resource(manifests, "Deployment", central_sampler.NAME)
+    container = one(deployment["spec"]["template"]["spec"]["containers"])
+    volumes = {volume["name"]: volume for volume in deployment["spec"]["template"]["spec"]["volumes"]}
+    mount = one(m for m in container["volumeMounts"] if m["mountPath"] == str(credential.parent))
+    assert mount["readOnly"]
+    assert "subPath" not in mount
+    secret = volumes[mount["name"]]["secret"]
+    assert secret["secretName"] == "test-anthropic-key"
+    assert {"key": "api-key", "path": credential.name} in secret["items"]
+    # The sampler rereads the key on each request, so a rotated key must not roll the Deployment.
+    excluded = deployment["metadata"]["annotations"]["secrets.exclude.reloader.stakater.com/reload"].split(",")
+    assert excluded == ["test-anthropic-key"]
+    sampler_policy = find_resource(manifests, "CiliumNetworkPolicy", central_sampler.NAME)["spec"]
     anthropic_egress = one(rule for rule in sampler_policy["egress"] if "toFQDNs" in rule)
-    host = urlparse(anthropic_connection["base_url"]).hostname
-    assert anthropic_egress["toFQDNs"] == [{"matchName": host}]
-    assert anthropic_egress["toPorts"] == [{"ports": [{"port": "443", "protocol": "TCP"}], "serverNames": [host]}]
+    assert anthropic_egress["toFQDNs"] == [{"matchName": "api.anthropic.com"}]
+    assert anthropic_egress["toPorts"] == [
+        {"ports": [{"port": "443", "protocol": "TCP"}], "serverNames": ["api.anthropic.com"]}
+    ]
 
 
 def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) -> None:

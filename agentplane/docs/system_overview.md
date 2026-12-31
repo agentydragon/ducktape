@@ -113,7 +113,6 @@ flowchart LR
     alloy[Alloy OTLP receiver]
     sdk_services[[Instrumented Agentplane services]]
     responses[Responses API providers]
-    anthropic[Anthropic Messages API]
     externalPostgres[(External PostgreSQL)]
 
     liveTests -->|HTTPS: operator OIDC ID token only| app
@@ -155,7 +154,6 @@ flowchart LR
     cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
     cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
     sampler -->|Responses HTTPS or WebSocket: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
-    sampler -->|direct Anthropic Messages API| anthropic
     actions -->|Action Pods| k8s
     actions -->|policy watches, workload credential resolution, policy-group writes: Actions SVID mTLS; policy-group reads: typed envelope for delegation| policy
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
@@ -309,8 +307,7 @@ dashed arrows are runner-initiated platform routes.
 The optional central sampler runs as its own Deployment and Service in staging and the
 [k3s acceptance scenarios](../system_tests/README.md#central-sampler), using the shared cdk8s
 construct and its own image. Responses models call LLM ingress with the sampler service SVID over
-mTLS and typed execution Identity/Session delegation; selected Anthropic API models use a dedicated
-mounted key and a host-pinned Cilium egress rule.
+mTLS and typed execution Identity/Session delegation.
 
 ## Session delivery
 
@@ -445,7 +442,6 @@ flowchart LR
     history[History ingress and Session view fold]
     llm[LLM ingress]
     responses[Responses API providers]
-    anthropic[Anthropic Messages API]
     dispatcher -->|HarnessHost gRPC :8083; Sessions service SVID mTLS| sampler
     sampler -->|continuation, commands and ownership leases| db
     db -->|NOTIFY: central_sampler_work| sampler
@@ -459,7 +455,6 @@ flowchart LR
     cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
     cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
     sampler -->|Responses HTTPS or WebSocket: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
-    sampler -->|Anthropic Messages API| anthropic
 ```
 
 The [journal Job](../journal/maintenance/README.md) runs only on operator request.
@@ -469,10 +464,9 @@ Its monitor uses a separate database login. The serving processes do not query M
 The App measures Sampler and History journal storage every five minutes. The System page reads
 the last successful measurement for each store from the App cache.
 
-The staging picker gives direct Anthropic models only to the central sampler, keeping them out of the
-subscription-backed Codex and Claude harnesses. The Anthropic key is copied by ESO from the existing
-LiteLLM-owned secret and mounted only in the sampler container; Cilium pins direct API traffic to
-`api.anthropic.com` and its TLS server name. Responses calls use the LLM ingress HTTPS endpoint with
+Staging leaves the central sampler's direct Anthropic API routes off (`CENTRAL_SAMPLER_DIRECT_ANTHROPIC` in
+[`model_selections.py`](../../cluster/cdk8s/agentplane/model_selections.py)): they would call `api.anthropic.com`
+with a mounted key, outside LLM ingress and its route grants. Responses calls use the LLM ingress HTTPS endpoint with
 the sampler's service SVID over mTLS and typed Identity/Session delegation. A route with the WebSocket transport
 keeps one Responses WebSocket per resident Session through the same endpoint; the ingress relays it to LiteLLM. The ingress authorizes
 the recorded effective Identity; the sampler certificate supplies only the actor proof.

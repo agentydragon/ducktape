@@ -1756,6 +1756,7 @@ flowchart LR
     NOTIFICATION_INGRESS_BOUNDARY[Deferred: public-route security check]
     LLM_ROUTE_GRANT_REVIEW[Unscheduled: revisit the accounts' LLM route sets]
     OPERATOR_APPROVAL_SIGNING[Unscheduled: fewer things can approve an Action as the operator]
+    ANTHROPIC_ROUTES_VIA_LLM_INGRESS[Unscheduled: central sampler's Anthropic API routes through LLM ingress]
 ```
 
 ### `CLAUDE_AI_SA` — review the external caller's actual authority
@@ -1769,8 +1770,22 @@ not ad hoc grants. Test an allowed and denied operation; do not add privileges a
 **Unscheduled; operator, 2026-12-30:** "Let's give them all routes with Todo to consider revisiting".
 The `claude-ai` and `haku-agent` bindings hold all four `llm-routes-*` sets
 ([`llm_route_sets.py`](../../cluster/cdk8s/agentplane/llm_route_sets.py)). Consider narrowing them to
-the routes each actually calls. Route grants do not cover the central sampler's direct Anthropic API
-routes, which skip LLM ingress.
+the routes each actually calls.
+
+### `ANTHROPIC_ROUTES_VIA_LLM_INGRESS` — central sampler's Anthropic API routes through LLM ingress
+
+**Unscheduled, low priority; operator, 2026-12-31:** "let's for now just remove the configurations and
+code that talk directly to anthropic and leave a to-do to remove them. The right thing eventually will be
+to route them through the LLM proxy but it's not high pri, we can do it when I need those LLM options
+next"; "Well do keep anthropic API logic in sampler"; "We can just disable it behind a flag or something".
+`CENTRAL_SAMPLER_DIRECT_ANTHROPIC` in
+[`model_selections.py`](../../cluster/cdk8s/agentplane/model_selections.py) is off, so staging's central
+sampler offers no `ANTHROPIC_API_ROUTES` and holds no Anthropic key. Their calls went straight to
+`api.anthropic.com`, outside LLM ingress and its route grants. To bring them back, send the Sampler's
+`anthropic_messages` routes through LLM ingress (today `config.proto` requires `anthropic_api_key` auth
+for them, and staging's LiteLLM key allows no Anthropic API route). Then remove the flag and what it
+gates: the `anthropic-api` connection, its `ExternalSecret`, and the `api.anthropic.com` egress branch in
+[`central_sampler_workload.py`](../../cluster/cdk8s/agentplane/central_sampler_workload.py).
 
 ### `OPERATOR_APPROVAL_SIGNING` — fewer things can approve an Action as the operator
 
