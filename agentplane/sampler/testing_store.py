@@ -70,11 +70,7 @@ class ProviderCalls:
 
 @dataclass(frozen=True)
 class ProcessSnapshot:
-    id: str
-    conversation_id: str
     status: str
-    buffered_output: bytes
-    conversation_owner: str | None
 
 
 def _loads(value: str | bytes | bytearray | memoryview | None) -> Any:
@@ -275,57 +271,6 @@ class Store:
             ).one()
         return CommandSnapshot(outcome=row.outcome, failure_reason=row.failure_reason)
 
-    async def transcript_items(self, session_id: str) -> list[dict[str, Any]]:
-        """Append-only conversation transcript, retained across compaction."""
-        async with self.engine.connect() as connection:
-            row = (
-                await connection.execute(
-                    text(
-                        "SELECT c.api, c.transcript_context_id FROM sampler_conversation c "
-                        "JOIN sampler_session s ON s.conversation_id=c.id WHERE s.id=:session_id"
-                    ),
-                    {"session_id": session_id},
-                )
-            ).one()
-        if row.transcript_context_id is None:
-            return []
-        return await self._records(row.api, row.transcript_context_id)
-
-    async def active_context(self, session_id: str) -> list[dict[str, Any]]:
-        """The active native model context, exposed as its record list for assertions."""
-        async with self.engine.connect() as connection:
-            row = (
-                await connection.execute(
-                    text(
-                        "SELECT c.api, c.active_context_id, c.transcript_context_id FROM sampler_conversation c "
-                        "JOIN sampler_session s ON s.conversation_id=c.id WHERE s.id=:session_id"
-                    ),
-                    {"session_id": session_id},
-                )
-            ).one()
-        context_id = row.active_context_id or row.transcript_context_id
-        if context_id is None:
-            return []
-        return await self._records(row.api, context_id)
-
-    async def _records(self, api: str, context_id: str) -> list[dict[str, Any]]:
-        ids = (await self._context_record_ids([context_id]))[context_id]
-        await self._prefetch_content(ids)
-        return [self._restore_record(api, content_id) for content_id in ids]
-
-    async def resident_generation(self, session_id: str) -> int | None:
-        async with self.engine.connect() as connection:
-            generation = await connection.scalar(
-                text(
-                    "SELECT c.generation FROM sampler_conversation c "
-                    "JOIN sampler_session s ON s.conversation_id=c.id "
-                    "WHERE s.id=:session_id AND s.active_turn IS NULL "
-                    "AND c.owner IS NOT NULL AND c.lease_until>clock_timestamp()"
-                ),
-                {"session_id": session_id},
-            )
-        return None if generation is None else int(generation)
-
     async def has_live_cell(self, session_id: str) -> bool:
         async with self.engine.connect() as connection:
             found = await connection.scalar(
@@ -342,38 +287,6 @@ class Store:
         """Inspect the intents in a single-Session test after confirming it can continue."""
         assert not (await self.get_session(session_id)).blocked
         return await self.intents()
-
-    async def assert_abandoned_attempts(
-        self, command_id: str, kind: str, intents: list[IntentSnapshot], *, count: int
-    ) -> list[IntentSnapshot]:
-        """One failed provider step accounts for every intent of this kind in the fixture."""
-        async with self.engine.connect() as connection:
-            rows = (
-                await connection.execute(
-                    text(
-                        "SELECT a.intent_id::text AS id, s.kind, a.step_id, a.attempt_no, "
-                        "COALESCE(a.budget_at_retry,s.budget) AS budget, a.predecessor_id::text AS previous_id, "
-                        "a.retry_not_before IS NOT NULL AS scheduled "
-                        "FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) "
-                        "WHERE s.command_id=:command_id ORDER BY a.attempt_no"
-                    ),
-                    {"command_id": command_id},
-                )
-            ).all()
-        attempts = [intent for intent in intents if intent.request.get("kind") == kind]
-        assert len(rows) == len(attempts) == count
-        assert {row.id for row in rows} == {intent.id for intent in attempts}
-        assert all(intent.result is not None and intent.result.HasField("abandoned") for intent in attempts)
-        previous_id = None
-        for number, row in enumerate(rows, start=1):
-            assert row.kind == kind
-            assert row.step_id == rows[0].step_id
-            assert row.attempt_no == number
-            assert row.budget == 3
-            assert row.previous_id == previous_id
-            assert row.scheduled == (number < count)
-            previous_id = row.id
-        return attempts
 
     async def tool_execution_kinds(self, session_id: str, call_id: str) -> set[str]:
         async with self.engine.connect() as connection:
@@ -491,39 +404,13 @@ class Store:
     async def process(self, session_id: int) -> ProcessSnapshot | None:
         """The process the model knows by unified exec `session_id` (unique in this fixture)."""
         async with self.engine.connect() as connection:
-            row = (
+            status = (
                 await connection.execute(
-                    text(
-                        "SELECT p.id, p.conversation_id::text, p.status, p.buffered_output, c.owner::text "
-                        "FROM sampler_process p JOIN sampler_conversation c ON c.id=p.conversation_id "
-                        "WHERE p.model_session_id=:session_id"
-                    ),
+                    text("SELECT status FROM sampler_process WHERE model_session_id=:session_id"),
                     {"session_id": session_id},
                 )
-            ).one_or_none()
-        if row is None:
-            return None
-        return ProcessSnapshot(
-            id=row.id,
-            conversation_id=row.conversation_id,
-            status=row.status,
-            buffered_output=row.buffered_output,
-            conversation_owner=row.owner,
-        )
-
-    async def queued_notifications(self, session_id: str) -> list[str]:
-        async with self.engine.connect() as connection:
-            texts = (
-                await connection.scalars(
-                    text(
-                        "SELECT n.text FROM sampler_notification n "
-                        "JOIN sampler_session s ON s.conversation_id=n.conversation_id "
-                        "WHERE s.id=:session_id ORDER BY n.sequence"
-                    ),
-                    {"session_id": session_id},
-                )
-            ).all()
-        return list(texts)
+            ).scalar_one_or_none()
+        return None if status is None else ProcessSnapshot(status=status)
 
     async def events(self, session_id: str, after: int, *, limit: int = 256) -> list[event_log_pb2.EventEntry]:
         async with self.engine.connect() as connection:

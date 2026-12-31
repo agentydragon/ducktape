@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 )
 
 // provider is a scripted Responses endpoint: each request waits for the test to answer it.
@@ -21,12 +22,63 @@ type provider struct {
 	items     atomic.Int64
 }
 
-// exchange is one provider request the test answers with respond.
+// exchange is one provider request the test answers with respond or hold.
 type exchange struct {
-	// input is the request's input array as the Sampler sent it.
+	provider *provider
+	// body is the request as the Sampler sent it; input is its input array.
+	body  json.RawMessage
 	input json.RawMessage
-	items []responses.Item
-	reply chan []responses.Item
+	items []inputItem
+	reply chan func(w http.ResponseWriter, abandoned <-chan struct{})
+}
+
+// inputItem is a request input item. Output stays raw: the standard dialect sends a tool output as a string.
+type inputItem struct {
+	Type             responses.ItemType `json:"type"`
+	Role             string             `json:"role"`
+	CallID           string             `json:"call_id"`
+	Content          json.RawMessage    `json:"content"`
+	Output           json.RawMessage    `json:"output"`
+	EncryptedContent string             `json:"encrypted_content"`
+}
+
+type outputPart struct {
+	Type     string `json:"type"`
+	Text     string `json:"text"`
+	ImageURL string `json:"image_url"`
+}
+
+// parts reads a tool output as content parts; a string output is one text part.
+func (item inputItem) parts() []outputPart {
+	var text string
+	if json.Unmarshal(item.Output, &text) == nil {
+		return []outputPart{{Type: "input_text", Text: text}}
+	}
+	var parts []outputPart
+	if err := json.Unmarshal(item.Output, &parts); err != nil {
+		panic(fmt.Sprintf("tool output %s is neither a string nor content parts: %v", item.Output, err))
+	}
+	return parts
+}
+
+// text is a message's content string, or its text parts joined; "" for an item without content.
+func (item inputItem) text() string {
+	if len(item.Content) == 0 {
+		return ""
+	}
+	var text string
+	if json.Unmarshal(item.Content, &text) == nil {
+		return text
+	}
+	var parts []outputPart
+	if err := json.Unmarshal(item.Content, &parts); err != nil {
+		panic(fmt.Sprintf("message content %s is neither a string nor content parts: %v", item.Content, err))
+	}
+	var texts []string
+	for _, part := range parts {
+		texts = append(texts, part.Text)
+	}
+	return strings.Join(texts, "\n")
 }
 
 func newProvider(t *testing.T) *provider {
@@ -46,7 +98,7 @@ func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Input json.RawMessage `json:"input"`
 	}
-	exchange := &exchange{reply: make(chan []responses.Item, 1)}
+	exchange := &exchange{provider: p, body: raw, reply: make(chan func(http.ResponseWriter, <-chan struct{}), 1)}
 	if err := json.Unmarshal(raw, &body); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -62,28 +114,29 @@ func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	select {
-	case items := <-exchange.reply:
-		p.stream(w, items)
+	case answer := <-exchange.reply:
+		answer(w, r.Context().Done())
 	case <-r.Context().Done():
 	}
+}
+
+func writeEvent(w http.ResponseWriter, event any) {
+	payload, err := json.Marshal(event)
+	if err != nil {
+		panic(err)
+	}
+	_, _ = fmt.Fprintf(w, "data: %s\n\n", payload)
 }
 
 // stream answers with each item's added and done events, then the response's completion.
 func (p *provider) stream(w http.ResponseWriter, items []responses.Item) {
 	w.Header().Set("Content-Type", "text/event-stream")
-	write := func(event any) {
-		payload, err := json.Marshal(event)
-		if err != nil {
-			panic(err)
-		}
-		_, _ = fmt.Fprintf(w, "data: %s\n\n", payload)
-	}
 	for _, item := range items {
 		item.ID = fmt.Sprintf("test-item-%d", p.items.Add(1))
-		write(responses.Event{Type: responses.EventOutputItemAdded, Item: &item})
-		write(responses.Event{Type: responses.EventOutputItemDone, Item: &item})
+		writeEvent(w, responses.Event{Type: responses.EventOutputItemAdded, Item: &item})
+		writeEvent(w, responses.Event{Type: responses.EventOutputItemDone, Item: &item})
 	}
-	write(map[string]any{"type": responses.EventCompleted, "response": map[string]any{
+	writeEvent(w, map[string]any{"type": responses.EventCompleted, "response": map[string]any{
 		"id": fmt.Sprintf("test-response-%d", p.items.Add(1)), "status": "completed",
 		"usage": map[string]int{"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
 	}})
@@ -102,17 +155,33 @@ func (p *provider) next(t *testing.T) *exchange {
 	}
 }
 
-func (e *exchange) respond(items ...responses.Item) { e.reply <- items }
+func (e *exchange) respond(items ...responses.Item) {
+	e.reply <- func(w http.ResponseWriter, _ <-chan struct{}) { e.provider.stream(w, items) }
+}
+
+// hold streams events without completing the response, until the Sampler abandons the request.
+func (e *exchange) hold(events ...any) {
+	e.reply <- func(w http.ResponseWriter, abandoned <-chan struct{}) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, event := range events {
+			writeEvent(w, event)
+		}
+		w.(http.Flusher).Flush()
+		<-abandoned
+	}
+}
 
 // inputContains reports whether the request input mentions text, as the provider would read it.
 func (e *exchange) inputContains(text string) bool { return strings.Contains(string(e.input), text) }
 
 type toolOutput struct {
 	callID string
+	// parts are the text parts; images are the image parts' URLs.
 	parts  []string
+	images []string
 }
 
-// toolOutputs lists each tool output's call ID and text parts; a cell result leads with its status header.
+// toolOutputs lists each tool output's call ID and parts; a cell result leads with its status header.
 func (e *exchange) toolOutputs() []toolOutput {
 	var outputs []toolOutput
 	for _, item := range e.items {
@@ -120,16 +189,54 @@ func (e *exchange) toolOutputs() []toolOutput {
 			continue
 		}
 		output := toolOutput{callID: item.CallID}
-		for _, part := range item.Output {
-			output.parts = append(output.parts, part.Text)
+		for _, part := range item.parts() {
+			switch part.Type {
+			case "input_text":
+				output.parts = append(output.parts, part.Text)
+			case "input_image":
+				output.images = append(output.images, part.ImageURL)
+			default:
+				panic(fmt.Sprintf("tool output %s has a %q part", item.CallID, part.Type))
+			}
 		}
 		outputs = append(outputs, output)
 	}
 	return outputs
 }
 
+// tools lists the tools the request offers: the standard dialect sends them in the body, lite in its first input item.
+func (e *exchange) tools(t *testing.T) []responses.AdditionalTool {
+	t.Helper()
+	var body struct {
+		Tools []responses.AdditionalTool `json:"tools"`
+		Input []responses.Item           `json:"input"`
+	}
+	if err := json.Unmarshal(e.body, &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Input) > 0 && body.Input[0].Type == responses.ItemAdditionalTools {
+		return append(body.Tools, body.Input[0].Tools...)
+	}
+	return body.Tools
+}
+
+// toolOutput is the only output for callID.
+func (e *exchange) toolOutput(t *testing.T, callID string) toolOutput {
+	t.Helper()
+	var found []toolOutput
+	for _, output := range e.toolOutputs() {
+		if output.callID == callID {
+			found = append(found, output)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("outputs for call %q = %+v, want one", callID, found)
+	}
+	return found[0]
+}
+
 // positions lists the input positions of the items that match.
-func (e *exchange) positions(matches func(responses.Item) bool) []int {
+func (e *exchange) positions(matches func(inputItem) bool) []int {
 	var positions []int
 	for i, item := range e.items {
 		if matches(item) {
@@ -145,18 +252,10 @@ func customToolCall(callID, name, input string) responses.Item {
 
 func functionCall(t *testing.T, callID, name string, arguments any) responses.Item {
 	t.Helper()
-	encoded, err := json.Marshal(arguments)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return responses.Item{Type: responses.ItemFunctionCall, CallID: callID, Name: name, Arguments: string(encoded)}
+	return responses.Item{Type: responses.ItemFunctionCall, CallID: callID, Name: name, Arguments: string(wiretest.MustMarshalJSON(t, arguments))}
 }
 
 func message(t *testing.T, text string) responses.Item {
 	t.Helper()
-	content, err := json.Marshal([]map[string]string{{"type": "output_text", "text": text}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return responses.Item{Type: responses.ItemMessage, Role: responses.RoleAssistant, Content: content}
+	return responses.Item{Type: responses.ItemMessage, Role: responses.RoleAssistant, Content: wiretest.MustMarshalJSON(t, []map[string]string{{"type": "output_text", "text": text}})}
 }

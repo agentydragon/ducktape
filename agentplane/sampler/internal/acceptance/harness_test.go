@@ -15,8 +15,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
@@ -49,25 +51,30 @@ type harness struct {
 	// caller authenticates HarnessHost calls as the Session Dispatcher.
 	caller  context.Context
 	replica *replica
+	// stopExecutor ends the native executor and its processes, as losing the Environment would.
+	stopExecutor func()
 }
 
 // replica is one running Sampler: what cmd/main.go wires, without its listeners and History export.
 type replica struct {
-	host *rpc.HarnessHost
-	stop func()
+	host  *rpc.HarnessHost
+	admin *rpc.SamplerAdmin
+	stop  func()
 }
 
-func newHarness(t *testing.T) *harness {
+// newHarness starts a replica; configure adjusts the settings first.
+func newHarness(t *testing.T, configure ...func(*samplerconfig.Settings)) *harness {
 	t.Helper()
 	dsn := integrationDatabase.Clone(t)
 	provider := newProvider(t)
+	executor, stopExecutor := startExecutor(t)
 	config := testsupport.Settings()
 	config.Connections["provider"].BaseUrl = proto.String(provider.server.URL)
 	config.CodeModeHost = proto.String(runfile(t, codeModeHostRlocation))
 	config.ExecutorCodex = proto.String(runfile(t, codexRlocation))
 	config.Logs = proto.String(t.TempDir())
 	config.Executor = &samplerconfig.Settings_InsecureLocaltestDirectExecutor{
-		InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(startExecutor(t))},
+		InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(executor)},
 	}
 	config.ServiceCallers = []string{peertls.SessionsURI}
 	config.AdminServiceCallers = []string{peertls.SessionsURI}
@@ -75,16 +82,20 @@ func newHarness(t *testing.T) *harness {
 	// A failed case can leave a provider request unanswered; its drain gives up at this deadline.
 	config.ShutdownDrainTimeout = durationpb.New(drainTimeout)
 	config.ShutdownBudget = durationpb.New(drainTimeout + 15*time.Second)
+	for _, adjust := range configure {
+		adjust(config)
+	}
 	settings, err := samplersettings.New(config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := &harness{
-		settings: settings,
-		dsn:      dsn,
-		store:    sessionstore.New(postgres.Open(t, dsn), settings.DatabaseOperationTimeout(), &settings),
-		provider: provider,
-		caller:   transporttesting.PeerContext(t, t.Context(), transporttesting.NewCA(t).Issue(t, peertls.SessionsURI)),
+		settings:     settings,
+		dsn:          dsn,
+		store:        sessionstore.New(postgres.Open(t, dsn), settings.DatabaseOperationTimeout(), &settings),
+		provider:     provider,
+		caller:       transporttesting.PeerContext(t, t.Context(), transporttesting.NewCA(t).Issue(t, peertls.SessionsURI)),
+		stopExecutor: stopExecutor,
 	}
 	h.start(t)
 	return h
@@ -102,8 +113,10 @@ func (h *harness) start(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- runtime.Run(ctx, hub) }()
 	watchStop := make(chan struct{})
+	sampler := rpc.Sampler{Store: store, Runtime: runtime, Settings: h.settings, Wakeups: hub}
 	h.replica = &replica{
-		host: &rpc.HarnessHost{Sampler: rpc.Sampler{Store: store, Runtime: runtime, Settings: h.settings, Wakeups: hub}, WatchStop: watchStop},
+		host:  &rpc.HarnessHost{Sampler: sampler, WatchStop: watchStop},
+		admin: &rpc.SamplerAdmin{Sampler: sampler},
 		// Like SIGTERM: the runtime drains its drivers and closes the code-mode host.
 		stop: sync.OnceFunc(func() {
 			stopping := time.Now()
@@ -128,8 +141,8 @@ func (h *harness) restart(t *testing.T) {
 	h.start(t)
 }
 
-// startExecutor serves the native executor on a loopback listener until the test ends.
-func startExecutor(t *testing.T) string {
+// startExecutor serves the native executor on a loopback listener until stop or the test's end.
+func startExecutor(t *testing.T) (address string, stop func()) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -138,13 +151,14 @@ func startExecutor(t *testing.T) string {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- directexecutor.Serve(ctx, listener, "test-incarnation-uid") }()
-	t.Cleanup(func() {
+	stop = sync.OnceFunc(func() {
 		cancel()
 		if err := <-done; err != nil {
 			t.Errorf("native executor: %v", err)
 		}
 	})
-	return listener.Addr().String()
+	t.Cleanup(stop)
+	return listener.Addr().String(), stop
 }
 
 func runfile(t *testing.T, rlocation string) string {
@@ -176,31 +190,60 @@ func (h *harness) createSession(t *testing.T, cwd string) string {
 	return request.SessionId
 }
 
-func (h *harness) submitInput(t *testing.T, sessionID, commandID, text string) {
+// submitInput admits input and returns its admission.
+func (h *harness) submitInput(t *testing.T, sessionID, commandID, text string) *eventlogpb.EventEntry {
 	t.Helper()
-	if _, err := h.replica.host.SubmitInput(h.caller, &harnesshostpb.SubmitInputRequest{SessionId: sessionID, CommandId: commandID, Text: text}); err != nil {
+	response, err := h.replica.host.SubmitInput(h.caller, &harnesshostpb.SubmitInputRequest{SessionId: sessionID, CommandId: commandID, Text: text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.GetAdmission()
+}
+
+// interrupt admits an interrupt of turnID and returns its admission.
+func (h *harness) interrupt(t *testing.T, sessionID, commandID, turnID string) *eventlogpb.EventEntry {
+	t.Helper()
+	response, err := h.replica.host.InterruptTurn(h.caller, &harnesshostpb.InterruptTurnRequest{SessionId: sessionID, CommandId: commandID, TurnId: turnID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.GetAdmission()
+}
+
+func (h *harness) compact(t *testing.T, sessionID, commandID string) {
+	t.Helper()
+	if _, err := h.replica.admin.Compact(h.caller, &sampleradminpb.CompactRequest{SessionId: sessionID, CommandId: commandID}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// events reads the Session's whole journal.
-func (h *harness) events(t *testing.T, sessionID string) []*eventpb.Event {
+// entries reads the Session's whole journal.
+func (h *harness) entries(t *testing.T, sessionID string) []*eventlogpb.EventEntry {
 	t.Helper()
-	var events []*eventpb.Event
-	var cursor uint64
+	var all []*eventlogpb.EventEntry
 	for {
+		var cursor uint64
+		if len(all) > 0 {
+			cursor = all[len(all)-1].GetCursor()
+		}
 		entries, err := h.store.Events(t.Context(), sessionID, cursor, 256)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(entries) == 0 {
-			return events
+			return all
 		}
-		for _, entry := range entries {
-			events = append(events, entry.GetEvent())
-			cursor = entry.GetCursor()
-		}
+		all = append(all, entries...)
 	}
+}
+
+func (h *harness) events(t *testing.T, sessionID string) []*eventpb.Event {
+	t.Helper()
+	var events []*eventpb.Event
+	for _, entry := range h.entries(t, sessionID) {
+		events = append(events, entry.GetEvent())
+	}
+	return events
 }
 
 // followUntil waits for the first journal event that matches.
@@ -235,9 +278,24 @@ func (h *harness) turnCompleted(t *testing.T, sessionID, commandID string) *even
 
 func (h *harness) assertTurnCompleted(t *testing.T, sessionID, commandID string) {
 	t.Helper()
-	if completed := h.turnCompleted(t, sessionID, commandID); completed.GetStatus() != eventpb.TurnStatus_TURN_STATUS_COMPLETED {
-		t.Fatalf("turn %s = %v, want completed", commandID, completed)
+	h.assertTurnStatus(t, sessionID, commandID, eventpb.TurnStatus_TURN_STATUS_COMPLETED)
+}
+
+func (h *harness) assertTurnStatus(t *testing.T, sessionID, commandID string, want eventpb.TurnStatus) {
+	t.Helper()
+	if completed := h.turnCompleted(t, sessionID, commandID); completed.GetStatus() != want {
+		t.Fatalf("turn %s = %v, want %v", commandID, completed, want)
 	}
+}
+
+// conversationID is the Session's durable conversation.
+func (h *harness) conversationID(t *testing.T, sessionID string) string {
+	t.Helper()
+	state, err := h.store.GetSession(t.Context(), sessionID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state.ConversationID
 }
 
 func (h *harness) commandOutcome(t *testing.T, sessionID, commandID string) samplerpb.CommandOutcome {

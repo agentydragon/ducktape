@@ -192,7 +192,7 @@ The [Pod resume scenario](scenarios/central_sampler.py) verifies that suspension
 resume creates a new Pod with the same workspace, and History records the actual Pod UIDs.
 Run setup, tool execution and retained History checks in
 [the host gateway suite](../sampler/test_gateway_integration.py) and cross-Session interruption in
-[the sampler service suite](../sampler/test_service.py).
+[the Sampler acceptance tests](../sampler/internal/acceptance/interrupt_test.go).
 The [service guide](../sampler/README.md) covers the image and runtime contract.
 
 The [Sampler Gateway integration test](../sampler/test_gateway_integration.py) stops History during
