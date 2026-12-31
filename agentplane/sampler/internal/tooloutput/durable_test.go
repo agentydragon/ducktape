@@ -9,26 +9,22 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 )
 
-func fixtureDurableOutput(kind codemodepb.Output_Kind, data string) *codemodepb.CellEvent {
-	return &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{
-		Kind: kind, Content: &codemodepb.Output_Data{Data: []byte(data)},
-	}}}
+func fixtureDurableOutput(output *codemodepb.Output) *codemodepb.CellEvent {
+	return &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: output}}
 }
 
-func fixtureDurableMedia(kind codemodepb.Output_Kind, media *codemodepb.Media) *codemodepb.CellEvent {
-	return &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{
-		Kind: kind, Content: &codemodepb.Output_Media{Media: media},
-	}}}
+func fixtureDurableText(text string) *codemodepb.CellEvent {
+	return fixtureDurableOutput(&codemodepb.Output{Content: &codemodepb.Output_Text{Text: text}})
 }
 
 func TestDurableOutputReportsInterruptionOnlyWhenItsEventIsRead(t *testing.T) {
 	const cell = "fixture-pool-cell"
 	firstWindow := []*codemodepb.CellEvent{
-		fixtureDurableOutput(codemodepb.Output_KIND_TEXT, "fixture prior output"),
+		fixtureDurableText("fixture prior output"),
 		{Payload: &codemodepb.CellEvent_YieldSignal{YieldSignal: &codemodepb.Yield{}}},
 	}
 	laterWindow := []*codemodepb.CellEvent{
-		fixtureDurableOutput(codemodepb.Output_KIND_TEXT, "fixture unread output"),
+		fixtureDurableText("fixture unread output"),
 		{Payload: &codemodepb.CellEvent_Finished{Finished: &codemodepb.Finished{
 			Status:             codemodepb.Finished_STATUS_INTERRUPTED,
 			InterruptionReason: codemodepb.Finished_INTERRUPTION_REASON_DRAIN_DEADLINE,
@@ -47,15 +43,22 @@ func TestDurableOutputReportsInterruptionOnlyWhenItsEventIsRead(t *testing.T) {
 
 func TestDurableOutputNormalizesMediaAndCanAdvancePastInvalidMedia(t *testing.T) {
 	got, err := RenderDurableCellOutput([]*codemodepb.CellEvent{
-		fixtureDurableMedia(codemodepb.Output_KIND_IMAGE,
-			&codemodepb.Media{DataUrl: "data:image/png;base64,AQID", Detail: codemodepb.Media_DETAIL_ORIGINAL}),
-		fixtureDurableMedia(codemodepb.Output_KIND_AUDIO,
-			&codemodepb.Media{DataUrl: "data:audio/wav;base64,BAUG"}),
-		fixtureDurableMedia(codemodepb.Output_KIND_GENERATED_IMAGE,
-			&codemodepb.Media{DataUrl: "data:image/png;base64,AQID", OutputHint: "fixture hint"}),
-		fixtureDurableMedia(codemodepb.Output_KIND_IMAGE, &codemodepb.Media{DataUrl: "data:image/png;base64,!"}),
-		fixtureDurableOutput(codemodepb.Output_Kind(999), "fixture unknown kind"),
-		fixtureDurableOutput(codemodepb.Output_KIND_TEXT, "fixture later text"),
+		fixtureDurableOutput(&codemodepb.Output{Content: &codemodepb.Output_Image{
+			Image: &codemodepb.Image{DataUrl: "data:image/png;base64,AQID", Detail: codemodepb.Image_DETAIL_ORIGINAL},
+		}}),
+		fixtureDurableOutput(&codemodepb.Output{Content: &codemodepb.Output_Audio{
+			Audio: &codemodepb.Audio{DataUrl: "data:audio/wav;base64,BAUG"},
+		}}),
+		fixtureDurableOutput(&codemodepb.Output{Content: &codemodepb.Output_GeneratedImage{
+			GeneratedImage: &codemodepb.GeneratedImage{
+				Image: &codemodepb.Image{DataUrl: "data:image/png;base64,AQID"}, OutputHint: "fixture hint",
+			},
+		}}),
+		fixtureDurableOutput(&codemodepb.Output{Content: &codemodepb.Output_Image{
+			Image: &codemodepb.Image{DataUrl: "data:image/png;base64,!"},
+		}}),
+		fixtureDurableOutput(&codemodepb.Output{}),
+		fixtureDurableText("fixture later text"),
 	}, "fixture-cell", 1024, 0)
 	if err != nil || len(got) != 8 {
 		t.Fatalf("rendered output = %+v, %v", got, err)

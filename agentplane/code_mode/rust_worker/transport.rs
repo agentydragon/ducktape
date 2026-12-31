@@ -4,9 +4,8 @@ use std::os::unix::net::UnixStream as InheritedStream;
 use std::task::{Context, Poll};
 
 pub use cell_proto::agentplane::code_mode::{
-    Media, Output,
-    media::Detail as MediaDetail,
-    output::{Content as OutputContent, Kind as OutputKind},
+    Audio, GeneratedImage, Image, Output, image::Detail as ImageDetail,
+    output::Content as OutputContent,
 };
 use hyper_util::rt::TokioIo;
 use tokio::net::UnixStream;

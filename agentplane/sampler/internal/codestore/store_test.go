@@ -157,7 +157,7 @@ func TestOutputBackpressureAndFinish(t *testing.T) {
 		t.Fatalf("claim = %+v, %v", cell, err)
 	}
 	output := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{
-		Kind: codemodepb.Output_KIND_TEXT, Content: &codemodepb.Output_Data{Data: []byte("hi")},
+		Content: &codemodepb.Output_Text{Text: "hi"},
 	}}}
 	const maxEventBytes = 1024
 	if _, err := store.Append(t.Context(), cell, []*codemodepb.CellEvent{output, output, output}, maxEventBytes); !errors.Is(err, ErrOutputBackpressure) {
@@ -196,10 +196,10 @@ func TestMediaOutputUsesUnreadBudget(t *testing.T) {
 	if err != nil || cell == nil {
 		t.Fatalf("claim = %+v, %v", cell, err)
 	}
-	media := &codemodepb.Media{DataUrl: "data:image/png;base64,AQID", OutputHint: "fixture hint"}
+	media := &codemodepb.GeneratedImage{Image: &codemodepb.Image{DataUrl: "data:image/png;base64,AQID"}, OutputHint: "fixture hint"}
 	cell.Start.Limits.UnreadOutputBytes = uint64(proto.Size(media))
 	event := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{
-		Kind: codemodepb.Output_KIND_GENERATED_IMAGE, Content: &codemodepb.Output_Media{Media: media},
+		Content: &codemodepb.Output_GeneratedImage{GeneratedImage: media},
 	}}}
 	if _, err := store.Append(t.Context(), cell, []*codemodepb.CellEvent{event}, 1024); err != nil {
 		t.Fatalf("append at the media budget: %v", err)

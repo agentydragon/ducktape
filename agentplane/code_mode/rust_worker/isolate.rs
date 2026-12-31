@@ -5,7 +5,7 @@ use std::sync::mpsc::Receiver;
 
 use serde::Deserialize;
 use tokio::sync::{mpsc, oneshot};
-use transport::{Callback, Media, MediaDetail, Output, OutputContent, OutputKind};
+use transport::{Audio, Callback, GeneratedImage, Image, ImageDetail, Output, OutputContent};
 
 const BOOTSTRAP: &str = include_str!("bootstrap.js");
 
@@ -23,8 +23,14 @@ enum Operation {
     Text {
         data: String,
     },
-    Media {
-        kind: i32,
+    Image {
+        data_url: String,
+        detail: i32,
+    },
+    Audio {
+        data_url: String,
+    },
+    GeneratedImage {
         data_url: String,
         detail: i32,
         #[serde(default)]
@@ -61,23 +67,19 @@ impl From<Operation> for Request {
                 arguments_json: arguments_json.into_bytes(),
             },
             Operation::Notify { text } => Callback::Notify(text),
-            Operation::Text { data } => Callback::Output(Output {
-                kind: OutputKind::Text as i32,
-                content: Some(OutputContent::Data(data.into_bytes())),
-            }),
-            Operation::Media {
-                kind,
+            Operation::Text { data } => output(OutputContent::Text(data)),
+            Operation::Image { data_url, detail } => {
+                output(OutputContent::Image(Image { data_url, detail }))
+            }
+            Operation::Audio { data_url } => output(OutputContent::Audio(Audio { data_url })),
+            Operation::GeneratedImage {
                 data_url,
                 detail,
                 output_hint,
-            } => Callback::Output(Output {
-                kind,
-                content: Some(OutputContent::Media(Media {
-                    data_url,
-                    detail,
-                    output_hint,
-                })),
-            }),
+            } => output(OutputContent::GeneratedImage(GeneratedImage {
+                image: Some(Image { data_url, detail }),
+                output_hint,
+            })),
             Operation::Yield => Callback::Yield,
             Operation::Load { key } => Callback::Load(key),
             Operation::Store { key, value_json } => Callback::Store {
@@ -87,6 +89,12 @@ impl From<Operation> for Request {
             Operation::Timer { millis } => return Self::Timer(millis),
         })
     }
+}
+
+fn output(content: OutputContent) -> Callback {
+    Callback::Output(Output {
+        content: Some(content),
+    })
 }
 
 pub enum ToIsolate {
@@ -139,7 +147,9 @@ fn dispatch(
     let required = matches!(
         op,
         Operation::Text { .. }
-            | Operation::Media { .. }
+            | Operation::Image { .. }
+            | Operation::Audio { .. }
+            | Operation::GeneratedImage { .. }
             | Operation::Yield
             | Operation::Notify { .. }
             | Operation::Store { .. }
@@ -360,23 +370,18 @@ pub fn run(
         v8::Function::new(scope, exit).ok_or_else(|| anyhow::anyhow!("cannot install exit"))?;
     let catalog = v8::String::new(scope, std::str::from_utf8(&input.tools_json)?)
         .ok_or_else(|| anyhow::anyhow!("cannot allocate tool catalog"))?;
-    // The bootstrap uses the Protobuf enum values without declaring a second enum.
-    let output_kinds = serde_json::json!({
-        "image": OutputKind::Image as i32,
-        "audio": OutputKind::Audio as i32,
-        "generatedImage": OutputKind::GeneratedImage as i32,
-        "details": {
-            "": MediaDetail::Unspecified as i32,
-            "auto": MediaDetail::Auto as i32,
-            "low": MediaDetail::Low as i32,
-            "high": MediaDetail::High as i32,
-            "original": MediaDetail::Original as i32,
-        },
+    // The bootstrap uses the protobuf detail values without declaring a second enum.
+    let image_details = serde_json::json!({
+        "": ImageDetail::Unspecified as i32,
+        "auto": ImageDetail::Auto as i32,
+        "low": ImageDetail::Low as i32,
+        "high": ImageDetail::High as i32,
+        "original": ImageDetail::Original as i32,
     });
-    let output_kinds = v8::String::new(scope, &output_kinds.to_string())
-        .ok_or_else(|| anyhow::anyhow!("cannot allocate Code Mode output kinds"))?;
+    let image_details = v8::String::new(scope, &image_details.to_string())
+        .ok_or_else(|| anyhow::anyhow!("cannot allocate Code Mode image details"))?;
     for (name, value) in [
-        ("__ap_output_kinds", output_kinds.into()),
+        ("__ap_image_details", image_details.into()),
         ("__ap_dispatch", dispatch_fn.into()),
         ("__ap_abandon", abandon_fn.into()),
         ("__ap_exit", exit_fn.into()),

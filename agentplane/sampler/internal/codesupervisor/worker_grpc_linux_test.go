@@ -131,7 +131,7 @@ func TestWorkerOutputCreditWaitsForCommit(t *testing.T) {
 	firstAppend := make(chan struct{})
 	commit := make(chan struct{})
 	ctx, rpc, client, _ := setupWorkerRPC(t, rpcStore{appendEvents: func(ctx context.Context, events []*codemodepb.CellEvent) ([]int64, error) {
-		if len(events) != 1 || string(events[0].GetOutput().GetData()) != "fixture" {
+		if len(events) != 1 || events[0].GetOutput().GetText() != "fixture" {
 			return nil, fmt.Errorf("unexpected output: %v", events)
 		}
 		close(firstAppend)
@@ -151,7 +151,7 @@ func TestWorkerOutputCreditWaitsForCommit(t *testing.T) {
 	}
 	acked := make(chan error, 1)
 	go func() {
-		_, err := client.Output(ctx, &codemodepb.OutputRequest{Output: &codemodepb.Output{Kind: codemodepb.Output_KIND_TEXT, Content: &codemodepb.Output_Data{Data: []byte("fixture")}}})
+		_, err := client.Output(ctx, &codemodepb.OutputRequest{Output: &codemodepb.Output{Content: &codemodepb.Output_Text{Text: "fixture"}}})
 		acked <- err
 	}()
 	select {

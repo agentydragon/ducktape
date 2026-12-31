@@ -4,12 +4,12 @@
   const abandon = globalThis.__ap_abandon;
   const exit = globalThis.__ap_exit;
   const catalog = JSON.parse(globalThis.__ap_tools);
-  const outputKinds = JSON.parse(globalThis.__ap_output_kinds);
+  const imageDetails = JSON.parse(globalThis.__ap_image_details);
   delete globalThis.__ap_dispatch;
   delete globalThis.__ap_abandon;
   delete globalThis.__ap_exit;
   delete globalThis.__ap_tools;
-  delete globalThis.__ap_output_kinds;
+  delete globalThis.__ap_image_details;
 
   // Fixed ArrayBuffers use the capped embedder allocator. The V8 page
   // allocator used for resizable/growable backing stores has no such hook.
@@ -33,7 +33,7 @@
     const [, acknowledged] = dispatch(encode({ op, ...payload }));
     acknowledged.catch(() => {});
   };
-  const media = (kind, family, value) => {
+  const media = (op, family, value) => {
     const item = value !== null && typeof value === "object" ? value : {};
     let url = typeof value === "string" ? value : item[family + "_url"];
     if (!url && typeof item.mimeType === "string" && typeof item.data === "string") {
@@ -54,14 +54,14 @@
       throw new TypeError(family + " output requires an inline base64 data URL");
     }
     const detail = family === "image" ? (item.detail ?? item._meta?.["codex/imageDetail"] ?? "") : "";
-    if (typeof detail !== "string" || !Object.hasOwn(outputKinds.details, detail)) {
+    if (typeof detail !== "string" || !Object.hasOwn(imageDetails, detail)) {
       throw new TypeError("invalid image detail");
     }
-    const output_hint = kind === outputKinds.generatedImage ? item.output_hint : undefined;
+    const output_hint = op === "generated_image" ? item.output_hint : undefined;
     if (output_hint !== undefined && typeof output_hint !== "string") {
       throw new TypeError("generated image output_hint must be a string");
     }
-    output("media", { kind, data_url: url, detail: outputKinds.details[detail], output_hint });
+    output(op, { data_url: url, detail: family === "image" ? imageDetails[detail] : undefined, output_hint });
   };
   const describe = (value) => (typeof value === "string" ? value : (encode(value) ?? String(value)));
   const callback = (op, args) => dispatch(encode({ op, ...args }))[1];
@@ -81,9 +81,9 @@
     tools,
     exit,
     text: (value) => output("text", { data: describe(value) }),
-    image: (value) => media(outputKinds.image, "image", value),
-    audio: (value) => media(outputKinds.audio, "audio", value),
-    generatedImage: (value) => media(outputKinds.generatedImage, "image", value),
+    image: (value) => media("image", "image", value),
+    audio: (value) => media("audio", "audio", value),
+    generatedImage: (value) => media("generated_image", "image", value),
     notify: async (value) => callback("notify", { text: describe(value) }),
     load: async (key) => callback("load", { key: String(key) }),
     store: async (key, value) => callback("store", { key: String(key), value_json: encode(value) }),

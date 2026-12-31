@@ -40,7 +40,7 @@ func startRustWorker(t *testing.T, source string) (Worker, <-chan string, contex
 				return nil, fmt.Errorf("unexpected event: %v", event)
 			}
 			select {
-			case output <- string(event.GetOutput().GetData()):
+			case output <- event.GetOutput().GetText():
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}

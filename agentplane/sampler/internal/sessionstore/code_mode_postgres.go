@@ -164,7 +164,7 @@ func commitCodeModeCursor(ctx context.Context, tx *sql.Tx, session string, curso
 		}
 		// Match Code Store's charge: raw text or the serialized media message.
 		output := event.GetOutput()
-		unread -= int64(len(output.GetData()) + proto.Size(output.GetMedia()))
+		unread -= int64(len(output.GetText()) + proto.Size(output.GetImage()) + proto.Size(output.GetAudio()) + proto.Size(output.GetGeneratedImage()))
 	}
 	if unread < 0 {
 		return protocol.ErrPrecondition

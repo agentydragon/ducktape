@@ -191,6 +191,8 @@ loss of in-memory state.
 With the pinned images, also verify that a cancelled cell's active owner can still commit a known
 tool result, while a fenced owner's unresolved result is reported as unknown. Pin the supervisor
 with its bundled worker and the matching Sampler reader for typed media output before activation.
+The serving path must run the lost-cell sweep under the Session owner. Kill the supervisor mid-wait
+and verify a terminal worker-loss event reaches the observer before activating.
 
 The boundary that matters is between Sessions, since they can belong to different Identities. Cells in
 one Session deliberately share saved values and reach the same workspace through authorized tools, so
@@ -346,7 +348,7 @@ stops the isolate and writes the last row:
 
 | `seq` | `CellEvent`                                                                                       |
 | ----- | ------------------------------------------------------------------------------------------------- |
-| 8     | `output { kind: KIND_TEXT data: "Build 42 started" }`                                             |
+| 8     | `output { text: "Build 42 started" }`                                                             |
 | 9     | `call { invoke_tool { name: "poll_build" arguments_json: "{}" } }`                                |
 | 10    | `finished { status: STATUS_INTERRUPTED interruption_reason: INTERRUPTION_REASON_DRAIN_DEADLINE }` |
 
