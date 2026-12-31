@@ -16,7 +16,7 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.dispatcher_transport import dispatcher_peer, forward, native_client
+from agentplane.system_tests.driver.dispatcher_transport import dispatcher_peer, native_client
 from agentplane.system_tests.driver.environment import Backend
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_SVID_SECRET, RUNTIME_PROXY_TEST_READER_SECRET
@@ -77,15 +77,13 @@ async def native_history_client(
 ) -> AsyncIterator[HistoryServiceClient]:
     if credentials is None:
         credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
-    async with (
-        forward(cluster, f"service/{HISTORY_SERVICE}", remote_port=SERVICE_PORT) as target,
-        HistoryServiceClient(
-            target,
-            request_timeout_s=REQUEST_TIMEOUT_SECONDS,
-            channel_credentials=credentials,
-            server_name=f"{HISTORY_SERVICE}.{cluster.namespace}.svc.cluster.local",
-        ) as history,
-    ):
+    target = await cluster.service_target(HISTORY_SERVICE, SERVICE_PORT)
+    async with HistoryServiceClient(
+        target,
+        request_timeout_s=REQUEST_TIMEOUT_SECONDS,
+        channel_credentials=credentials,
+        server_name=f"{HISTORY_SERVICE}.{cluster.namespace}.svc.cluster.local",
+    ) as history:
         yield history
 
 
@@ -160,10 +158,9 @@ async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatf
 async def environment_harness_host(cluster: Cluster) -> AsyncIterator[EnvironmentControlClient]:
     """Open the session reader's authenticated HarnessHost route for exact Environment status."""
     credentials = await service_svid_credentials(cluster, "controlplane-client-workload-tls")
-    async with forward(cluster, "service/runtime-gateway", remote_port=8082) as target:
-        yield EnvironmentControlClient(
-            control_target=target,
-            request_timeout_s=REQUEST_TIMEOUT_SECONDS,
-            channel_credentials=credentials,
-            server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
-        )
+    yield EnvironmentControlClient(
+        control_target=await cluster.service_target("runtime-gateway", 8082),
+        request_timeout_s=REQUEST_TIMEOUT_SECONDS,
+        channel_credentials=credentials,
+        server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
+    )

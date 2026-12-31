@@ -6,7 +6,6 @@ from contextlib import asynccontextmanager
 from agentplane.egress.api import egress_admin_pb2 as pb, egress_admin_pb2_grpc as rpc
 from agentplane.grpc.calls import dial
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.dispatcher_transport import forward
 from agentplane.system_tests.driver.tls import service_svid_credentials
 
 # gazelle:include_dep @pypi//protobuf
@@ -19,12 +18,10 @@ from agentplane.system_tests.driver.tls import service_svid_credentials
 async def watch_client(cluster: Cluster, *, svid_secret: str) -> AsyncIterator[rpc.EgressAdminServiceAsyncStub]:
     """Read decisions over mTLS as the service identity in `svid_secret`."""
     credentials = await service_svid_credentials(cluster, svid_secret)
-    async with (
-        forward(cluster, "service/egress-admin", remote_port=8081) as target,
-        dial(
-            target, channel_credentials=credentials, server_name=f"egress-admin.{cluster.namespace}.svc.cluster.local"
-        ) as channel,
-    ):
+    target = await cluster.service_target("egress-admin", 8081)
+    async with dial(
+        target, channel_credentials=credentials, server_name=f"egress-admin.{cluster.namespace}.svc.cluster.local"
+    ) as channel:
         stub: rpc.EgressAdminServiceAsyncStub = rpc.EgressAdminServiceStub(channel)
         yield stub
 
