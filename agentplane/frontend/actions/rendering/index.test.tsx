@@ -154,19 +154,22 @@ describe("Action presentation slots", () => {
     );
   });
 
-  it("folds pod filters without repeating the operation or namespace", async () => {
+  it("shows Pod selectors before approval without repeating the operation or namespace", async () => {
     const args = {
-      namespace: "prod",
+      namespace: "test-apps",
       fieldSelector: "status.phase=Running",
       labelSelector: "app=web",
     };
     const action = identity("kubernetes_admin", "pods_list_in_namespace");
+    const compact = await mount(appActionRendering.renderPaneCollapsed(action, args));
     const details = await mount(appActionRendering.renderDetailsArguments(action, args));
 
-    expect(appActionRendering.renderPaneCollapsed(action, args)).toBeNull();
-    expect(details.textContent).toContain("field selector status.phase=Running");
-    expect(details.textContent).not.toContain("List pods in namespace");
-    expect(details.textContent).not.toContain("namespace prod");
+    for (const card of [compact, details]) {
+      expect(card.textContent).toContain("field selector status.phase=Running");
+      expect(card.textContent).toContain("label selector app=web");
+      expect(card.textContent).not.toContain("List pods in namespace");
+      expect(card.textContent).not.toContain("test-apps");
+    }
   });
 
   it("uses a human-facing Action label in place of the technical identity", async () => {
