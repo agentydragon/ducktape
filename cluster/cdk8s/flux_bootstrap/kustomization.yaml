@@ -39,7 +39,7 @@ patches:
   # Preferences only, strongest first: `storage.allegedly.works/tier=ssd` (the data-disk media
   # label; on every node that carries it, the same disk backs /var), not a control plane, not a
   # roaming laptop. An offline laptop is tainted out of service after 5 minutes
-  # (cluster/roaming_node_controller), which evicts this pod.
+  # (cluster/controllers/roaming_node_controller), which evicts this pod.
   - target:
       kind: Deployment
       name: source-controller

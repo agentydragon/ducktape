@@ -2,7 +2,7 @@
 
 The pinned CRD comes from the same chart release. Flux applies it separately because Helm
 does not upgrade CRDs in a chart's crds directory. The runner image extends the matching
-upstream release with the cluster's provider mirror. Pin it alongside the chart for coordinated rollout.
+upstream release with the cluster's provider mirror; its tag is an image pin (`write_runner_tag`).
 
 `values` is an untyped dict: Helm values carry no schema for `cdk8s_import` to ingest.
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from cdk8s import ApiObjectMetadata, App, Chart, Include, Yaml
+from cdk8s import ApiObjectMetadata, App, Chart, Include
 from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecInstall,
     HelmReleaseSpecInstallCrds,
@@ -35,11 +35,9 @@ VPA_NAME = f"{NAME}-vpa"
 VPA_OUTPUT_DIR = f"{GENERATED_ROOT}/{VPA_NAME}"
 RUNNER_NAME = "tf-runner"
 RUNNER_IMAGE = "ghcr.io/agentydragon/tf-runner"
-# Component (`write_runner_tag`) patching the generated HelmRelease's runner tag with
-# an $imagepolicy marker, so the all-images ImageUpdateAutomation re-pins it
-# to the newest CI build. The literal below is only the initial value; the
-# Component patch in PINS_DIR wins at kustomize build time.
 PINS_DIR = f"{IMAGE_PINS_ROOT}/tofu-controller-runner-tag"
+_INTERVAL = "15m"
+_RUNNER_TAG_PATCH = "runner-tag.yaml"
 _CRD = "tofu_controller_crd/file/crds.yaml"
 
 
@@ -58,7 +56,7 @@ def chart(app: App) -> Chart:
         repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://flux-iac.github.io/tofu-controller"),
         chart="tofu-controller",
         version="0.17.0",
-        interval="15m",
+        interval=_INTERVAL,
         install=HelmReleaseSpecInstall(
             crds=HelmReleaseSpecInstallCrds.SKIP, remediation=HelmReleaseSpecInstallRemediation(retries=3)
         ),
@@ -69,7 +67,7 @@ def chart(app: App) -> Chart:
             "allowCrossNamespaceRefs": terraform.NAMESPACE != flux.NAMESPACE,
             "runner": {
                 # Upgrade the runner and chart together (cluster/tf_runner/README.md).
-                "image": {"repository": RUNNER_IMAGE, "tag": "devel-20261217181558-76e47e1"},
+                "image": {"repository": RUNNER_IMAGE, "tag": "unset"},
                 "grpc": {"maxMessageSize": 50},  # MB, default 4 — defense against repo growth
                 "serviceAccount": {"annotations": {"eks.amazonaws.com/role-arn": ""}},  # Not needed for on-prem
             },
@@ -93,32 +91,25 @@ def chart(app: App) -> Chart:
 
 
 def write_runner_tag(root: Path) -> None:
+    """Write the Component that sets the HelmRelease's runner tag to the newest CI build."""
+    directory = root / PINS_DIR
     image_pins.write_yaml(
-        root / PINS_DIR / "kustomization.yaml",
+        directory / "kustomization.yaml",
         {
             "apiVersion": "kustomize.config.k8s.io/v1alpha1",
             "kind": "Component",
-            "patches": [
-                {
-                    "target": {
-                        "group": "helm.toolkit.fluxcd.io",
-                        "version": "v2",
-                        "kind": "HelmRelease",
-                        "name": NAME,
-                        "namespace": NAMESPACE,
-                    },
-                    "patch": Yaml.format_objects(
-                        [
-                            {
-                                "apiVersion": "helm.toolkit.fluxcd.io/v2",
-                                "kind": "HelmRelease",
-                                "metadata": {"name": NAME, "namespace": NAMESPACE},
-                                "spec": {"values": {"runner": {"image": {"tag": image_pins.tag(RUNNER_NAME)}}}},
-                            }
-                        ]
-                    ),
-                }
-            ],
+            "patches": [{"path": _RUNNER_TAG_PATCH}],
+        },
+    )
+    # Image automation edits YAML values, so the pin cannot sit in an inline `patch` string. As a file the
+    # patch is validated as a HelmRelease, which requires `interval`.
+    image_pins.write_yaml(
+        directory / _RUNNER_TAG_PATCH,
+        {
+            "apiVersion": "helm.toolkit.fluxcd.io/v2",
+            "kind": "HelmRelease",
+            "metadata": {"name": NAME, "namespace": NAMESPACE},
+            "spec": {"interval": _INTERVAL, "values": {"runner": {"image": {"tag": image_pins.tag(RUNNER_NAME)}}}},
         },
     )
 

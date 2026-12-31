@@ -1,5 +1,5 @@
 """The roaming node controller: marks a roaming laptop node out of service while its kubelet
-is silent (see //cluster/roaming_node_controller). Its RBAC, pull credential and the
+is silent (see //cluster/controllers/roaming_node_controller). Its RBAC, pull credential and the
 CiliumNetworkPolicy confining its egress to the API server.
 
 The image tag is the placeholder "unset"; the `PINS_DIR` Component overrides it
