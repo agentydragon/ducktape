@@ -16,6 +16,7 @@ The [task DAG](task_dag.md) owns status, prerequisites and release decisions. St
 
 - [Identity ownership](identity_ownership.md) and [Kubernetes accounts](identity_and_kubernetes_accounts.md) — binding, lifetime and teardown under the [Identities ADR](../docs/adr_identities.md).
 - [Permissions](permissions.md), [Environment operations](environment_rules.md) and [Session command authority](session_send_authority.md) — grant targets, revocation, inbox sends and outcome visibility.
+- [Information labels](information_labels.md) — candidate, not decided: labels on data, sticky marks on Identities, conflicts, model rules and declassification.
 - [Gaffer contribution](gaffer_private_push.md) — CI and merge policy, dedicated App and rollout. [Current grants](../egress/README.md#staging-contributors).
 - [Egress gateway](../egress/plans/gateway.md) — inference cutover, spend authority, routing and policy enforcement.
 - [Credential destinations](../egress/plans/credential_transport.md) and [relay rename](egress_relay_rename.md) — scheme and port proposal, deferred rollout.
