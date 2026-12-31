@@ -21,7 +21,8 @@ Getting these wrong is destructive or silently corrupting.
 
 ## Bootstrap
 
-- Done = `bazel run //cluster:bootstrap` from committed state → working cluster. Debug
+- Done = `bazel run //cluster:bootstrap` from committed state, plus the
+  [Flux install](docs/bootstrap_dependencies.md#l5-flux-gitops) on an empty cluster → working cluster. Debug
   freely, but every fix lands as committed config, never an imperative patch. SSO is
   required for all in-scope apps.
 - Bootstrap is the only supported method: preflight, targeted applies against

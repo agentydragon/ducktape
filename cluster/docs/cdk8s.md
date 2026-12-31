@@ -151,7 +151,7 @@ comment next to the `depends_on` entry.
 
 `cluster/cdk8s/flux_bootstrap` copies Flux's hand-written bootstrap manifests into
 `cluster/k8s/flux/flux-system` and writes the `kustomization.yaml` that lists them beside the
-central chart. OpenTofu applies the same `gotk-*.yaml` to an empty cluster. `test_flux_build` runs the Flux CLI against the bootstrap
+central chart. An empty cluster gets the same `gotk-*.yaml` [by hand](bootstrap_dependencies.md#l5-flux-gitops). `test_flux_build` runs the Flux CLI against the bootstrap
 Kustomization's configured path and checks that it includes the app graph.
 `cluster/validation` checks dependencies across application owners in the rendered tree.
 

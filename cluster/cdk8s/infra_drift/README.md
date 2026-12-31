@@ -124,10 +124,8 @@ evaluated, in `locals` and in resource arguments alike. So the rule is not
 
 Check the current calls with
 `rg -n '\b(file[a-z0-9]*|templatefile)\s*\(' cluster/terraform/main -g '*.tf'`.
-The [ignore rules](source.gitignore) include the root module, `nebula-mesh.json`,
-the generated Talos cloud-controller-manager HelmRelease, and Flux bootstrap files.
-The rest of `cluster/cdk8s` is read
-by nothing and stays out. `cluster/scripts/configure_game_mitigation.py` also
+The [ignore rules](source.gitignore) include the root module and `nebula-mesh.json`.
+`cluster/cdk8s` is read by nothing and stays out. `cluster/scripts/configure_game_mitigation.py` also
 stays out: it is interpolated into a `local-exec` command string, not read by a
 `file()` call, so nothing opens it at plan time.
 

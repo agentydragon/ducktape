@@ -9,7 +9,6 @@ See <../README.md> for architecture overview, node topology, and networking deta
 
 1. **Proxmox API Token** (`PROXMOX_VE_API_TOKEN` env var, `root@pam`)
 2. **OVH API credentials** (`secrets/ovh-credentials.sops.yaml`)
-3. **GitHub CLI** (`gh auth login`) for Flux GitOps bootstrap
 
 ### Required Access
 
@@ -56,9 +55,13 @@ The bootstrap script executes a multi-phase deployment against a single TF root
 
 ### Phase 3: Full Apply (`tofu apply`)
 
-- Flux Bootstrap → applies committed Flux manifests; the root `ducktape` source
-  reads public GitHub anonymously, then Flux decrypts GitHub App auth for
-  private/write paths
+- Everything the earlier phases did not target, such as the wyrm2 VM
+
+### Flux (by hand, empty cluster only)
+
+Install Flux with the commands in <bootstrap_dependencies.md> § "L5: Flux GitOps". It then
+deploys from the `rendered` branch:
+
 - Core Services → cert-manager, Cilium Gateway API
 - Storage → Piraeus and SeaweedFS
 - Platform → ESO, Authentik
