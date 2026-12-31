@@ -13,13 +13,21 @@ import (
 )
 
 // Background tracks resumable migrations for this database.
-var Background = background.Set{Table: "action_service_background_migration"}
+var Background = background.Set{
+	Table: "action_service_background_migration",
+	Migrations: []background.Migration{
+		background.New("caller_identity_votes", callerIdentityVotes(1000)),
+	},
+}
 
 //go:embed *.sql
 var scripts embed.FS
 
 var schema = migrate.Schema{
 	Files: scripts, Table: "action_service_goose_version",
+	GoMigrations: []*goose.Migration{
+		goose.NewGoMigration(44, &goose.GoFunc{RunTx: Background.Enqueue("caller_identity_votes")}, nil),
+	},
 	// Retain the advisory lock key shared with the retired Alembic migration path.
 	LockID: 0x4143_544E,
 }
