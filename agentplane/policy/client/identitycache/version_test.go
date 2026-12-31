@@ -133,7 +133,7 @@ func TestReconnectWithIdenticalContentDoesNotBumpTheVersion(t *testing.T) {
 	// apply in order, so seeing it means the earlier frames were applied.
 	send(second, opening(identity("fake-agent", "uid-1"), identity("other-agent", "uid-2"))...)
 	send(second, upsert(identity("fake-agent", "uid-1")), upsert(identity("new-agent", "uid-3")))
-	waitFor(t, "the new Identity", func() bool { _, ok, _ := cache.Lookup("new-agent"); return ok })
+	waitForSnapshot(t, cache, "the new Identity", func(view Snapshot) bool { _, ok, _ := view.Lookup("new-agent"); return ok })
 	if after := cache.Snapshot(); after.Version != before.Version+1 {
 		t.Fatalf("version %d, want %d: only the new Identity bumps it", after.Version, before.Version+1)
 	}
@@ -141,7 +141,7 @@ func TestReconnectWithIdenticalContentDoesNotBumpTheVersion(t *testing.T) {
 	close(second)
 	third := open(fake)
 	send(third, opening(identity("fake-agent", "uid-1"))...)
-	waitFor(t, "the changed resync", func() bool { _, ok, _ := cache.Lookup("other-agent"); return !ok })
+	waitForSnapshot(t, cache, "the changed resync", func(view Snapshot) bool { _, ok, err := view.Lookup("other-agent"); return err == nil && !ok })
 	if cache.Snapshot().Version <= before.Version+1 {
 		t.Fatal("an opening with different content did not bump the version")
 	}
@@ -163,8 +163,7 @@ func TestSnapshotIsStaleBeforeTheFirstSnapshotAndAfterGraceAndStaysImmutable(t *
 	}
 	current := cache.Snapshot()
 	close(session)
-	open(fake)
-	waitFor(t, "the break", func() bool { cache.mu.Lock(); defer cache.mu.Unlock(); return !cache.brokenAt.IsZero() })
+	open(fake) // The next watch cannot start until the prior watch has recorded the break.
 	if within := cache.Snapshot(); within.Version != current.Version {
 		t.Fatalf("version moved within grace: %d, want %d", within.Version, current.Version)
 	}

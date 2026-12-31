@@ -3,6 +3,7 @@ package identitycache
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -30,15 +31,20 @@ func opensWhenClosed(opened <-chan struct{}) func(context.Context) error {
 }
 
 func TestGateHealthReportsNotServingUntilTheViewIsCurrent(t *testing.T) {
-	status := health.NewServer()
-	opened := make(chan struct{})
-	stop := GateHealth(t.Context(), status, opensWhenClosed(opened))
-	defer stop()
-	if got := overallStatus(t, status); got != healthpb.HealthCheckResponse_NOT_SERVING {
-		t.Fatalf("before the view is current: %v, want NOT_SERVING", got)
-	}
-	close(opened)
-	waitFor(t, "SERVING", func() bool { return overallStatus(t, status) == healthpb.HealthCheckResponse_SERVING })
+	synctest.Test(t, func(t *testing.T) {
+		status := health.NewServer()
+		opened := make(chan struct{})
+		stop := GateHealth(t.Context(), status, opensWhenClosed(opened))
+		defer stop()
+		if got := overallStatus(t, status); got != healthpb.HealthCheckResponse_NOT_SERVING {
+			t.Fatalf("before the view is current: %v, want NOT_SERVING", got)
+		}
+		close(opened)
+		synctest.Wait()
+		if got := overallStatus(t, status); got != healthpb.HealthCheckResponse_SERVING {
+			t.Fatalf("after the view becomes current: %v, want SERVING", got)
+		}
+	})
 }
 
 func TestAStoppedGateNeverReportsServing(t *testing.T) {
