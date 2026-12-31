@@ -196,3 +196,15 @@ visual("test_profiled_action_requires_full_review", "both", async (page, capture
   for (const name of ["Approve", "Deny"]) await expect(page.getByRole("button", { name, exact: true })).toBeEnabled();
   await capture({ checkpoint: "profiled-action-details", target: page.locator("#app") });
 });
+
+visual("test_named_operator_action_shows_the_selected_identity", "both", async (page, capture) => {
+  await page.evaluate(() => window.approvals.mountNamedOperatorAction());
+  const section = await sidebar(page);
+  await section.getByRole("link", { name: "View details for Suspend the test backup Environment" }).click();
+  const profile = page.getByTestId("action-execution-profile");
+  await expect(profile).toContainText("Selected principal · Operator Identity");
+  await expect(profile.getByRole("link", { name: "test-backup-operator" })).toBeVisible();
+  await expect(profile).toContainText("UID identity-test-backup-operator");
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+  await capture({ target: page.locator("#app") });
+});

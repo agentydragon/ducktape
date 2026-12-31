@@ -67,6 +67,7 @@ agentplane_ts_visual_test(
     deps = [
         "//agentplane/frontend/actions/testing:action_fixtures",
         "//agentplane/frontend/actions/testing:action_routes",
+        "//agentplane/frontend/identities/testing:identities",
         "//agentplane/frontend/testing:visual_app",
     ],
 )

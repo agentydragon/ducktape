@@ -140,6 +140,7 @@ ts_library(
         "//agentplane/action_service/api:action_service_pb",
         "//agentplane/frontend/actions/rendering:dispatch",
         "//agentplane/frontend/connections:service_accounts",
+        "//agentplane/frontend/references:links",
         "//agentplane/frontend/transport:response_fields",
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:raw_switch",

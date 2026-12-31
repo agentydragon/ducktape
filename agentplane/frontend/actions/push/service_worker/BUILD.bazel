@@ -47,6 +47,7 @@ ts_library(
         "//agentplane/action_service/api:web_push_service_pb",
         "//agentplane/frontend/actions:action_client",
         "//agentplane/frontend/actions:notifications",
+        "//agentplane/frontend/actions:presentation",
         "//agentplane/frontend/actions/push:preview_preference",
         "//agentplane/frontend/actions/push:record_names",
     ],
@@ -82,6 +83,7 @@ vitest_test(
         "//agentplane/frontend/actions/testing:rpc_fixtures",
         "//agentplane/frontend/testing:connect_fetch",
         "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:identity_pb",
         "//agentplane/proto:volume_pb",
     ],
 )

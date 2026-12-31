@@ -26,6 +26,7 @@ import {
 } from "../../../../controlplane/environments/api/environment_service_pb";
 import { SessionDispatcherService } from "../../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { HistoryService } from "../../../../history_service/api/history_service_pb";
+import { IdentitySchema } from "../../../../proto/identity_pb";
 import { VolumePurpose } from "../../../../proto/volume_pb";
 
 const environments = EnvironmentService.method;
@@ -533,6 +534,35 @@ describe("service worker notifications", () => {
       expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
     }
   );
+
+  it("shows the named Identity and opens full review for an otherwise quick-approvable read", async () => {
+    const { group, name, rpcMethod, args } = rpcInvocation(environments.getEnvironment, { environmentUid: "uid-1" });
+    const pending = actionRequest({
+      action: { group, name },
+      rpcMethod,
+      title: "Review the test Environment",
+      arguments: args,
+    });
+    pending.caller = undefined;
+    pending.callerIdentity = create(IdentitySchema, { name: "test-agent", uid: "test-agent-uid" });
+    pending.executionProfile = create(ExecutionProfileSchema, {
+      id: "operator",
+      mode: ExecutionProfileMode.CALLER_IDENTITY,
+    });
+    const worker = loadWorker({ pending: [pending] });
+    const previous = await show(worker);
+    expect(previous.actions).toHaveLength(2);
+
+    const operatorUid = "135ba4e5-f2a8-43a3-a73c-ea818b62a718";
+    pending.actingIdentityUid = operatorUid;
+    const notice = await show(worker);
+    expect(notice.body).toContain(`Runs as Operator Identity · UID ${operatorUid}.`);
+    expect(notice.body).not.toContain("test-agent");
+    expect(notice.actions).toBeUndefined();
+    await click(worker, previous.data, "approve");
+    expect(worker.requests.some((request) => request.url === DECIDE_ACTION_REQUEST)).toBe(false);
+    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
+  });
 
   it("requires full review for a resume even without a profile", async () => {
     const { group, name, rpcMethod, args } = rpcInvocation(environments.resumeEnvironment, {

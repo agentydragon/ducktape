@@ -4,6 +4,7 @@ import { ApprovalPushSchema } from "../../../../action_service/api/web_push_serv
 import { decideActionById, getAction, getIntegrationPreviewNames, listActionRequests } from "../../client";
 import { notificationDecision } from "../../notifications/decision";
 import { formatActionNotification, notificationPreviewKind } from "../../notifications";
+import { executionPrincipal } from "../../presentation";
 import { notificationPreviewsEnabled } from "../preview_preference";
 import { recordNames } from "../record_names";
 
@@ -107,11 +108,14 @@ async function showPending(change: "show" | "retract"): Promise<void> {
     if (revision !== pendingRevision) return;
     const decision = notificationDecision(request);
     if (!decision) {
+      const principal = executionPrincipal(request);
+      const review = "Open Agentplane to review the selected principal before deciding.";
+      const profile = request.executionProfile;
       await self.registration.showNotification(content.title, {
         ...options,
-        body: !request.executionProfile
-          ? "Open Agentplane to review the full request"
-          : `${content.text}\nExecution profile: ${request.executionProfile.id}. Open Agentplane to review the selected principal before deciding.`,
+        body: profile
+          ? `${content.text}\nExecution profile: ${profile.id}. ${principal?.operatorIdentityUid ? `Runs as ${principal.label}.\n` : ""}${review}`
+          : "Open Agentplane to review the full request",
         data: { kind: "review", url: detailsUrl(request.id) } satisfies NoticeData,
       });
       return;

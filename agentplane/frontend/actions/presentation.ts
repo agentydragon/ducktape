@@ -90,12 +90,19 @@ export function actionCaller(request: ActionRequest): ActionCaller {
 /** The principal selected by a request's execution profile, when the receipt lets us identify it. */
 export function executionPrincipal(
   request: ActionRequest
-): { label: string; canApprove: boolean; unavailableReason?: string } | undefined {
+): { label: string; canApprove: boolean; unavailableReason?: string; operatorIdentityUid?: string } | undefined {
   const profile = request.executionProfile;
   if (profile === undefined) return undefined;
 
   switch (profile.mode) {
     case ExecutionProfileMode.CALLER_IDENTITY: {
+      if (request.actingIdentityUid) {
+        return {
+          label: `Operator Identity · UID ${request.actingIdentityUid}`,
+          operatorIdentityUid: request.actingIdentityUid,
+          canApprove: true,
+        };
+      }
       const caller = actionCaller(request);
       if (caller.kind === "identity") {
         return {

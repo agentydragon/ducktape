@@ -1,6 +1,13 @@
 import { mountApp, mountIdleSession } from "../../testing/visual_app";
-import { longPendingAction } from "../testing/action_fixtures";
+import { addIdentity } from "../../identities/testing/identities";
+import { longPendingAction, NAMED_OPERATOR_IDENTITY } from "../testing/action_fixtures";
 import { actionFlags } from "../testing/action_routes";
+
+function mountNamedOperatorAction(): void {
+  addIdentity(NAMED_OPERATOR_IDENTITY);
+  actionFlags.set("namedOperatorAction");
+  mountIdleSession();
+}
 
 declare global {
   interface Window {
@@ -9,7 +16,8 @@ declare global {
       mountApp: typeof mountApp;
       actionFlags: typeof actionFlags;
       longPendingAction: typeof longPendingAction;
+      mountNamedOperatorAction: typeof mountNamedOperatorAction;
     };
   }
 }
-window.approvals = { mountIdleSession, mountApp, actionFlags, longPendingAction };
+window.approvals = { mountIdleSession, mountApp, actionFlags, longPendingAction, mountNamedOperatorAction };
