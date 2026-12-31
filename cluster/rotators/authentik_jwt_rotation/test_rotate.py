@@ -1,5 +1,4 @@
 import base64
-import json
 import urllib.parse
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -14,11 +13,7 @@ from pydantic import ValidationError
 from cluster.rotators.authentik_jwt_rotation import rotate
 from cluster.rotators.authentik_jwt_rotation.config import Config, K8sSecretOutput, Probe, Rotation
 from cluster.rotators.authentik_jwt_rotation.rotate import mint_jwt, token_audiences
-
-
-def _make_jwt(claims: dict) -> str:
-    body = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode()
-    return f"header.{body}.sig"
+from cluster.rotators.jwt import make_jwt
 
 
 def _mock_client(handler: Callable[[httpx.Request], httpx.Response]) -> httpx.Client:
@@ -150,7 +145,7 @@ def probed_rotation(tmp_path: Path) -> Rotation:
 
 
 def _stub_mint(monkeypatch):
-    token = _make_jwt(
+    token = make_jwt(
         {"iss": "https://auth.allegedly.works/application/o/alloy-otlp-client-credentials/", "exp": 1_800_000_000}
     )
     monkeypatch.setattr(rotate, "mint_jwt", lambda _client, _rotation: token)
@@ -213,7 +208,7 @@ def test_rotated_outputs_satisfy_the_next_freshness_check(monkeypatch, probed_ro
     else:
         probed_rotation.expected_claims = {"email": "test-user@example.test"}
 
-    token = _make_jwt(claims)
+    token = make_jwt(claims)
     monkeypatch.setattr(rotate, "mint_jwt", lambda _client, _rotation: token)
 
     def write_yaml(*, path: Path, document: dict) -> None:

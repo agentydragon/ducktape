@@ -35,6 +35,7 @@ py_test(
         ":config",
         ":rotate",
         "//:conftest",
+        "//cluster/rotators:jwt",
         "//cluster/rotators:sops",
         "@pypi//certifi",
         "@pypi//httpx",
