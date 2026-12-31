@@ -3492,17 +3492,6 @@ state and routing metadata remain in scope.
 **SAMPLER_RECEIPT_ENCODING** is a separate decision about Action receipts in BoundaryRecord
 evidence. Preserve correlation and fragment ordering during reconstruction.
 
-```mermaid
-flowchart LR
-    ENVIRONMENT_DETAILS_DROP[Blocked: drop the Environment details table]
-```
-
-#### `ENVIRONMENT_DETAILS_DROP` — drop the Environment details table
-
-**Blocked on Goose 59 serving staging** (2026-12-31, thread "Move Environment details into typed columns"): from there no
-writer fills `environment_record_details` or `environment_lifecycle.{stop_acknowledged,deletion_sessions_sealed}`, and no
-reader reads them. Data PR, merged by the operator: drop the table and both columns. **Exit:** staging serves it.
-
 ### Existing Go layout work
 
 Use the [Go reorganization plan](https://agentydragon.github.io/ducktape/agentplane-organization/) for evidence and line-level steps.
