@@ -182,6 +182,26 @@ provider package and its CRD in place. Disable the controller before withdrawing
 writer access or rolling back images. Verify the pool UIDs and existing PVCs
 after recovery. Removing declarations can request pool deletion.
 
+## Retained Volumes
+
+A namespaced `Volume` declares an Environments Volume by its explicit UUID. Give
+it a live Identity UID and a storage pool UID, and choose capacity in bytes,
+purpose (`Workspace` or `HarnessStore`) and layout (`DirectoryTree`,
+`RawDiskImage` or `BlockFilesystem`). All six fields are immutable.
+
+The provider uses `GetVolume` and `CreateVolume`. A matching Volume is observed
+without writing to it; a mismatch, including an owner changed through
+Environments, is reported as drift. A pinned pending claim is ready to attach:
+a storage class can defer binding until the first Pod uses the claim. A lost or
+replaced claim is reported as unavailable and is not replaced.
+
+Removing a declaration leaves both the record and its claim in place. Reapply
+the same UID and parameters to observe it again. Deleting retained data is a
+separate Environments operator action. Before adding declarations, wait for
+the Volume-aware provider image and Established CRD, and grant the provider
+only `CreateVolume` and `GetVolume` in addition to its existing permissions.
+To roll back, remove the declarations before reverting the provider image.
+
 ## Layout and adding a kind
 
 - `apis/v1alpha1/`: one `<kind>_types.go` per kind, in the API group `agentplane.m.allegedly.works`.

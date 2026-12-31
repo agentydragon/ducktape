@@ -16,6 +16,7 @@ go_library(
         "reference_policies.go",
         "register.go",
         "storage_pool_types.go",
+        "volume_types.go",
         "workload_registration_types.go",
     ],
     importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1",
@@ -126,5 +127,13 @@ genrule(
     srcs = [":crds"],
     outs = ["standingworkloadregistrations.agentplane.m.allegedly.works.yaml"],
     cmd = "cp $(location :crds)/agentplane.m.allegedly.works_standingworkloadregistrations.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+genrule(
+    name = "volume_crd",
+    srcs = [":crds"],
+    outs = ["volumes.agentplane.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_volumes.yaml $@",
     visibility = ["//cluster:__subpackages__"],
 )

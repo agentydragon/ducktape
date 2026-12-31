@@ -37,6 +37,7 @@ OPERATOR_CRDS: dict[str, set[str]] = {
         "PolicyBinding.agentplane.m.allegedly.works",
         "EgressCredential.agentplane.m.allegedly.works",
         "StoragePool.agentplane.m.allegedly.works",
+        "Volume.agentplane.m.allegedly.works",
         "StandingWorkloadRegistration.agentplane.m.allegedly.works",
     },
     "crossplane-provider-litellm": {
