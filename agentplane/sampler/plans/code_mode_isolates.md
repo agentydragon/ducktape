@@ -436,3 +436,23 @@ A process per cell therefore adds about 5 ms per `exec` and about 3 MiB per live
 worker. A worker per Session saves those 5 ms on a Session's later cells but holds its 3 MiB while
 idle. Not measured: cgroup and sandbox setup per process, a glibc build or V8 startup snapshot, a cold
 page cache after a deploy, and staging's nodes.
+
+### PostgreSQL baseline, measured 2026-12-31
+
+The [benchmark](../internal/codestore/database_bench_test.go) ran against a disposable PostgreSQL 18
+container on BuildBuddy (six reported CPUs, AMD EPYC). Each case ran 300 operations three times
+([logs](https://app.buildbuddy.io/invocation/427d8bb9-5033-4803-8442-2fe275a429b9)). There was
+one cell and no concurrent writer. A call used two independent connection pools and waited for
+both notifications. The sampler-side answer was a database fixture; there was no tool, intent
+reconciliation, or running worker in the measurement.
+
+| Operation                                      |   Median range |      p95 range |
+| ---------------------------------------------- | -------------: | -------------: |
+| Call through PostgreSQL and both notifications | 10.26–12.00 ms | 11.73–43.01 ms |
+| Output commit, one 1 KiB event                 |   4.39–4.68 ms |   5.22–5.48 ms |
+| Output commit, four 1 KiB events               |   6.78–7.20 ms |   7.66–8.30 ms |
+| Output commit, sixteen 1 KiB events            | 16.69–17.88 ms | 18.73–22.56 ms |
+
+Batching increased output throughput from 0.22–0.23 MB/s to 0.84–0.97 MB/s on this fixture. Use it
+as a baseline for experiment 4. The staging-rate run must include other notifying transactions and
+real tool and output distributions before choosing the deployed flush interval and batch size.
