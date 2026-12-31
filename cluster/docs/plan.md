@@ -54,7 +54,7 @@ Standing decisions and invariants: <decisions.md>.
       directory. Use versioned retention so an empty source cannot replace the last
       usable restore point. A second PVC in the same failure domain is not offsite.
       See <lessons_learned/2026_06_02_seaweedfs_volume_loss_ovh_rename.md> and the
-      <plans/cluster_backups_to_gdrive.md> Restic/Drive design.
+      <../plans/cluster_backups_to_gdrive.md> Restic/Drive design.
 - [ ] **Decide whether observability storage stays on SeaweedFS**. Loki,
       Mimir, and Tempo all lost data in the rename. If those backends are
       supposed to survive node-rotation incidents, they should live on
@@ -122,9 +122,9 @@ Standing decisions and invariants: <decisions.md>.
       Optional DCGM experimental-XID and per-GPU PCIe AER work are tracked in
       `cluster/TODO.md` (see `debug/atlas/gpu_lockup_20260718/followups.md` #4).
 - [ ] Roaming laptops: resume and restrictive-NAT checks, then alert routing cleanup.
-      <plans/roaming_nodes.md>
+      <../plans/roaming_nodes.md>
 - [ ] Finish the file-sync evaluation and choose a storage target before deployment:
-      <plans/file_sync_evaluation.md>.
+      <../plans/file_sync_evaluation.md>.
 - [ ] Enable roaming-tolerant workloads on rugged (`grocy`, `props`/`props-registry`).
       `proxmox-proxy` likely belongs on `optiplex` rather than a roaming laptop —
       decide placement before moving it.
@@ -275,7 +275,7 @@ remaining follow-ups:
 - Revisit `BackendTLSPolicy` for internal HTTPS in light of
   [Cilium issue #31352](https://github.com/cilium/cilium/issues/31352); the kube-api
   proxy currently uses nginx (<lessons_learned/2026_04_25_kubeapi_backend_tls.md>).
-- RWX shared Piraeus storage: <plans/piraeus_production.md>.
+- RWX shared Piraeus storage: <../plans/piraeus_production.md>.
 
 ## Related Documentation
 

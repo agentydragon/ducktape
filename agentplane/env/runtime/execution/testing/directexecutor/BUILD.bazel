@@ -1,0 +1,20 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "directexecutor",
+    testonly = True,
+    srcs = ["directexecutor.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/directexecutor",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/env/api:executor_go_proto",
+        "//agentplane/env/runtime/execution/native",
+        "//agentplane/env/runtime/execution/typedbackend",
+        "//agentplane/env/runtime/execution/typedproxy",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//credentials/insecure",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
+    ],
+)

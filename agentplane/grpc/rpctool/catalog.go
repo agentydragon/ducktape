@@ -159,8 +159,11 @@ func (c *Catalog) Tools() []*Tool {
 
 func (r *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	var args any
-	if json.Unmarshal(raw, &args) != nil || r.input.Validate(args) != nil {
-		return nil, ErrInvalidArguments
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidArguments, err)
+	}
+	if err := r.input.Validate(args); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidArguments, err)
 	}
 	if err := r.Validate(raw); err != nil {
 		return nil, err

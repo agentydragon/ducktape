@@ -18,14 +18,17 @@ in the cluster downloads nothing.
 ## Rollout
 
 `devinfra/ci/image_targets.json` publishes it to `ghcr.io/agentydragon/tf-runner` (GHCR).
-The HelmRelease in [tofu_controller_release.py](../cdk8s/tofu_controller_release.py)
-pins `runner.image` alongside the chart version. Publish the runner based on the new upstream
-release first, then set its published tag alongside the chart version change. Before the
-switch, suspend Terraform reconciliations and wait for in-flight work and old runner pods
-to finish; otherwise a runner with the current TLS secret can be reused across the
-controller restart. After the controller is ready, resume reconciliation and verify a
-Terraform reconciliation using a new runner. Keep the previous matching images available
-for rollback.
+Flux image automation then sets that build's tag on the runner
+([tofu_controller_release.py](../cdk8s/tofu_controller_release.py), `write_runner_tag`), so a
+provider added to the mirror reaches the cluster without a manual step.
+
+**A new upstream version rolls out the same way**, as soon as its image is published. The runner
+must match the controller, so change the upstream base and the chart version in one PR. Before
+merging it, suspend Terraform reconciliations and wait for in-flight work and old runner pods
+to finish; otherwise a runner with the current TLS secret can be reused across the controller
+restart. Once the controller is ready and the runner tag is the new build, resume reconciliation
+and verify a Terraform reconciliation using a new runner. Keep the previous matching images
+available for rollback.
 
 The GHCR packages must be public (<../docs/container-images.md>) so a fresh cluster can pull
 both images before its Forgejo registry credentials exist.

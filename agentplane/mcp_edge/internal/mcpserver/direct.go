@@ -19,6 +19,7 @@ import (
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 )
 
@@ -78,13 +79,12 @@ func (t *tools) registerDirectTools(server *mcp.Server, catalog *pb.ListActionGr
 func (t *tools) registerReflected(server *mcp.Server, options Options) error {
 	local := map[string]bool{}
 	for _, b := range options.Reflected.Bindings() {
-		tool := t.directTool(&pb.ActionGroup{Key: b.Group}, b.Action)
-		tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: b.Read}
+		tool := reflectedTool(b)
 		local[tool.Name] = true
 		err := addDirectTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			delegated, err := options.ToolContext(ctx)
 			if err != nil {
-				return failedResult(ctx, options.Logger, tool.Name, err), nil
+				return failedResult(ctx, options.Logger, tool.Name, toolError(err.Error())), nil
 			}
 			raw := req.Params.Arguments
 			if len(raw) == 0 {
@@ -92,10 +92,7 @@ func (t *tools) registerReflected(server *mcp.Server, options Options) error {
 			}
 			result, err := b.Call(delegated, raw)
 			if err != nil {
-				if status.Code(err) == codes.PermissionDenied {
-					return failedResult(ctx, options.Logger, tool.Name, toolError("Permission denied by the service.")), nil
-				}
-				return failedResult(ctx, options.Logger, tool.Name, err), nil
+				return failedResult(ctx, options.Logger, tool.Name, toolError(b.DescribeFailure(err))), nil
 			}
 			return actionresult.StructuredResult(result)
 		})
@@ -130,6 +127,18 @@ func (t *tools) registerReflected(server *mcp.Server, options Options) error {
 		}
 	})
 	return nil
+}
+
+// reflectedTool is a method the host calls as the agent: the service checks the agent's own access, and no Action
+// or policy is involved.
+func reflectedTool(b *directtools.Binding) *mcp.Tool {
+	return &mcp.Tool{
+		Name:        b.Group + directSeparator + b.Name,
+		Title:       b.GroupTitle + ": " + b.Name,
+		Description: b.Description,
+		InputSchema: toolInputSchema(b.Action),
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: b.Read},
+	}
 }
 
 // addDirectTool converts the SDK's metadata validation panic into a registration error at the boundary where catalog

@@ -25,7 +25,7 @@ updates the taint and label, preserving concurrent edits from the node lifecycle
 controller. The five-minute delay outlasts a suspend/resume or a Nebula
 re-handshake and limits how often a flapping link can evict pods.
 
-[metrics-server](../cdk8s/metrics_server.py) uses
+[metrics-server](../../cdk8s/metrics_server.py) uses
 `--node-selector=roaming.allegedly.works/offline!=true` to stop scraping the absent
 kubelet every 15 seconds. Unlabeled nodes stay eligible. A laptop becomes eligible
 again as soon as the label clears.
@@ -42,7 +42,7 @@ Upstream Kubernetes (checked in the 1.35 source) reacts to the taint as follows:
   taint key (only this key). Without that, a pod deleted on an offline node stays
   Terminating forever. The DaemonSet rolling update counts it as unavailable, which is the
   deadlock in
-  [the promtail incident](../docs/lessons_learned/2026_07_31_promtail_daemonset_roaming_deadlock.md).
+  [the promtail incident](../../docs/lessons_learned/2026_07_31_promtail_daemonset_roaming_deadlock.md).
 - **Taint eviction** deletes every other pod there that does not tolerate the taint. The
   attach-detach controller force-detaches the node's volumes.
 
@@ -64,7 +64,7 @@ writer to replicated storage placed on a laptop would need fencing first.
 ## Running
 
 One replica on the OVH nodes, `Recreate` strategy, no leader election. Deployment:
-`cluster/cdk8s/roaming_node_controller.py`. Tests: `bbr test //cluster/roaming_node_controller/...`.
+`cluster/cdk8s/roaming_node_controller.py`. Tests: `bbr test //cluster/controllers/roaming_node_controller/...`.
 
 ## Compatibility
 

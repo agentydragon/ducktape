@@ -37,6 +37,8 @@ message ToolPeer {
   string group = 4 [(buf.validate.field).required = true];
   reserved 5;
   reserved caller_profile_id;
+  // The group's title, which prefixes each tool's title as it does for the group's Actions.
+  string title = 6 [(buf.validate.field).required = true];
 }
 
 // A service's `policy_service` block: PolicyService over mutual TLS with the service's SVID.

@@ -106,20 +106,6 @@ WHERE (sqlc.arg(unrestricted)::boolean
     OR (caller_identity_uid = sqlc.narg(identity_uid)::text))
 AND id = ANY(sqlc.arg(ids)::uuid[]);
 
--- name: History :many
-SELECT * FROM action_request
-WHERE (sqlc.arg(unrestricted)::boolean
-    OR (caller_namespace = sqlc.narg(namespace)::text AND caller_name = sqlc.narg(account)::text)
-    OR (caller_identity_uid = sqlc.narg(identity_uid)::text))
-AND history_at IS NOT NULL
-AND (NOT sqlc.arg(exclude_auto_allowed)::boolean OR NOT EXISTS (
-    SELECT 1 FROM action_decision d WHERE d.request_id = action_request.id
-        AND d.verdict = 'allow' AND d.operator_issuer IS NULL
-))
-AND (sqlc.narg(cursor_at)::timestamptz IS NULL OR (history_at, id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
-ORDER BY history_at DESC, id DESC
-LIMIT sqlc.arg(page_size)::bigint;
-
 -- name: Events :many
 SELECT sequence, state, at, actor_proto FROM action_event WHERE request_id = sqlc.arg(request_id) AND sequence > sqlc.arg(sequence)
             ORDER BY sequence LIMIT NULLIF(sqlc.arg(page_size)::bigint, 0);

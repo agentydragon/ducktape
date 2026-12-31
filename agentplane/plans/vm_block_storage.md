@@ -2,7 +2,7 @@
 
 The [legacy hold](#retained-legacy-vm) applies separately from
 [fresh VM trials](../controlplane/environments/docs/vm_environments.md#fresh-vm-trial-readiness). Neither
-[Piraeus qualification](../../cluster/docs/plans/piraeus_production.md) nor a
+[Piraeus qualification](../../cluster/plans/piraeus_production.md) nor a
 state layout change gates those trials.
 
 ## Pod placement

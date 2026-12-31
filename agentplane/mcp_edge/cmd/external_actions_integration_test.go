@@ -742,7 +742,8 @@ func withOperator(ctx context.Context, bearer string) context.Context {
 }
 
 func testToolPeer(group, target, uri, service string) *peertlsconfig.ToolPeer {
-	return &peertlsconfig.ToolPeer{Group: &group, Target: &target, ServerUri: &uri, Service: &service}
+	title := "Test " + group
+	return &peertlsconfig.ToolPeer{Group: &group, Title: &title, Target: &target, ServerUri: &uri, Service: &service}
 }
 
 func waitForDirectTool(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string) *mcp.ListToolsResult {

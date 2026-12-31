@@ -13,22 +13,26 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
 type Hosts struct {
 	catalog *rpctool.Catalog
+	titles  map[string]string
 	stop    context.CancelFunc
 	conns   []*grpc.ClientConn
 }
 
 func Open(ctx context.Context, settings []*peertlsconfig.ToolPeer, pin func(string) (credentials.TransportCredentials, error)) (*Hosts, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	h := &Hosts{stop: cancel}
+	h := &Hosts{stop: cancel, titles: make(map[string]string)}
 	var peers []rpctool.Peer
 	for _, target := range settings {
+		h.titles[target.GetGroup()] = target.GetTitle()
 		creds, err := pin(target.GetServerUri())
 		if err != nil {
 			h.Close()
@@ -65,7 +69,9 @@ func (h *Hosts) Close() {
 
 type Binding struct {
 	*rpctool.Tool
-	Action *pb.Action
+	// GroupTitle is the configured title of the binding's group.
+	GroupTitle string
+	Action     *pb.Action
 }
 
 func (h *Hosts) Bindings() []*Binding {
@@ -79,7 +85,7 @@ func (h *Hosts) Bindings() []*Binding {
 			continue
 		}
 		action := &pb.Action{Group: tool.Group, Name: tool.Name, Description: tool.Description, RpcMethod: tool.Path, InputSchema: input}
-		bindings = append(bindings, &Binding{Tool: tool, Action: action})
+		bindings = append(bindings, &Binding{Tool: tool, GroupTitle: h.titles[tool.Group], Action: action})
 	}
 	slices.SortFunc(bindings, func(a, b *Binding) int { return strings.Compare(a.Path, b.Path) })
 	return bindings
@@ -99,4 +105,18 @@ func (b *Binding) Check(group *pb.ActionGroup) error {
 		}
 	}
 	return nil
+}
+
+// DescribeFailure is what the agent reads of a failed call: why its arguments were refused, or the receiver's code and
+// message. A write the receiver did not answer may still have been applied.
+func (b *Binding) DescribeFailure(err error) string {
+	s, ok := status.FromError(err)
+	if !ok || b.Read {
+		return err.Error()
+	}
+	switch s.Code() {
+	case codes.Unknown, codes.DeadlineExceeded, codes.Canceled, codes.Unavailable, codes.Internal, codes.DataLoss:
+		return err.Error() + ". The write may have been applied: read its target before repeating it."
+	}
+	return err.Error()
 }
