@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -19,10 +20,6 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
-
-type providerTurnRequest struct {
-	initialLease time.Time
-}
 
 func writeProviderTurnEvent(w http.ResponseWriter, flusher http.Flusher, event any) error {
 	wire, err := json.Marshal(event)
@@ -36,9 +33,9 @@ func writeProviderTurnEvent(w http.ResponseWriter, flusher http.Flusher, event a
 	return nil
 }
 
-// providerTurnProgressResponse streams semantic deltas every interval. A positive deltaCount ends
-// the response after that many; zero keeps streaming until the runtime cancels the request.
-func providerTurnProgressResponse(w http.ResponseWriter, r *http.Request, interval time.Duration, deltaCount int, lastDeltaSent chan<- time.Time, streamDuration chan<- time.Duration) error {
+// providerTurnProgressResponse emits semantic progress and leaves the response
+// open until the test permits completion or the turn cancels the request.
+func providerTurnProgressResponse(w http.ResponseWriter, r *http.Request, complete <-chan struct{}) error {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		return fmt.Errorf("test HTTP writer %T does not support streaming flush", w)
@@ -49,28 +46,21 @@ func providerTurnProgressResponse(w http.ResponseWriter, r *http.Request, interv
 
 	itemID := "long-progress-message"
 	item := responses.Item{Type: responses.ItemMessage, ID: itemID, Role: "assistant"}
-	startedAt := time.Now()
 	if err := writeProviderTurnEvent(w, flusher, map[string]any{"type": responses.EventOutputItemAdded, "item": item}); err != nil {
 		return err
 	}
-	for index := 0; deltaCount == 0 || index < deltaCount; index++ {
-		if index > 0 {
-			timer := time.NewTimer(interval)
-			select {
-			case <-timer.C:
-			case <-r.Context().Done():
-				timer.Stop()
-				return r.Context().Err()
-			}
-		}
+	for range 8 {
 		if err := writeProviderTurnEvent(w, flusher, map[string]any{
 			"type": "response.output_text.delta", "item_id": itemID, "delta": "progress ",
 		}); err != nil {
 			return err
 		}
 	}
-	lastDeltaSent <- time.Now()
-	streamDuration <- time.Since(startedAt)
+	select {
+	case <-complete:
+	case <-r.Context().Done():
+		return r.Context().Err()
+	}
 	item.Content = json.RawMessage(`[{"type":"output_text","text":"progress progress progress progress progress progress progress progress "}]`)
 	if err := writeProviderTurnEvent(w, flusher, map[string]any{"type": responses.EventOutputItemDone, "item": item}); err != nil {
 		return err
@@ -84,7 +74,7 @@ func providerTurnProgressResponse(w http.ResponseWriter, r *http.Request, interv
 	return nil
 }
 
-func TestRuntimeRenewsProviderAttemptAcrossLongSemanticProgress(t *testing.T) {
+func TestRuntimePersistsProviderProgressBeforeStreamCompletion(t *testing.T) {
 	t.Run("unlimited", func(t *testing.T) { checkRuntimeTurnProgress(t, nil) })
 	t.Run("configured limit", func(t *testing.T) {
 		checkRuntimeTurnProgress(t, durationpb.New(3*time.Second))
@@ -95,35 +85,32 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 	t.Helper()
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)
-	requestObserved := make(chan providerTurnRequest, 1)
-	lastDeltaSent := make(chan time.Time, 1)
-	streamDuration := make(chan time.Duration, 1)
+	initialLease := make(chan time.Time, 1)
+	complete := make(chan struct{})
 	streamStopped := make(chan struct{})
-	// The idle budget measures provider silence and excludes evidence writes, so it only has to
-	// exceed the delta interval, however slow Postgres is under the race detector. With a turn limit,
-	// the stream runs until turn expiry cancels it, and the idle budget outlasts the turn limit
-	// so expiry, not idleness, ends the attempt however long dispatch took.
-	idleSeconds, deltaInterval, deltaCount := 2, 700*time.Millisecond, 8
-	// The handler reads the attempt lease before sending headers; keep that read inside the
-	// header budget, which also bounds the attempt lease the final-lease check is relative to.
-	headerSeconds := 3
-	if turnTimeout != nil {
-		idleSeconds, deltaCount = 10*int(turnTimeout.AsDuration()/time.Second), 0
-	}
+	// The fixture controls progress and completion; the provider silence
+	// deadline is not part of this test.
+	const idleTimeout = time.Minute
 	provider := newMockProviderServer(t, 1, func(w http.ResponseWriter, r *http.Request, request recordedProviderRequest) {
 		if request.Number != 1 {
 			t.Errorf("runtime dispatched more than one provider request")
 			return
 		}
 		defer close(streamStopped)
-		var initialLease time.Time
-		if err := store.DB().QueryRowContext(r.Context(), `SELECT a.lease_until FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
-			WHERE s.command_id=$1 AND s.kind='sampling' AND result_proto IS NULL`, "long-provider-turn").Scan(&initialLease); err != nil {
-			t.Errorf("read initial provider attempt lease: %v", err)
+		var lease time.Time
+		// Give the attempt a live deadline below the progress budget without
+		// waiting for time to pass during the response.
+		if err := store.DB().QueryRowContext(r.Context(), `UPDATE sampler_provider_attempt a
+			SET lease_until=clock_timestamp()+interval '30 seconds'
+			FROM sampler_model_step s, sampler_intent i
+			WHERE a.step_id=s.step_id AND a.intent_id=i.id
+				AND s.command_id=$1 AND s.kind='sampling' AND i.result_proto IS NULL
+			RETURNING a.lease_until`, "long-provider-turn").Scan(&lease); err != nil {
+			t.Errorf("set initial provider attempt lease: %v", err)
 			return
 		}
-		requestObserved <- providerTurnRequest{initialLease: initialLease}
-		if err := providerTurnProgressResponse(w, r, deltaInterval, deltaCount, lastDeltaSent, streamDuration); err != nil && r.Context().Err() == nil {
+		initialLease <- lease
+		if err := providerTurnProgressResponse(w, r, complete); err != nil && r.Context().Err() == nil {
 			t.Errorf("write provider stream: %v", err)
 		}
 	})
@@ -131,8 +118,9 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 	settings := samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{
 		MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second),
 		TurnTimeout:                   turnTimeout,
-		ProviderResponseHeaderTimeout: durationpb.New(time.Duration(headerSeconds) * time.Second),
-		ProviderIdleTimeout:           durationpb.New(time.Duration(idleSeconds) * time.Second),
+		ProviderResponseHeaderTimeout: durationpb.New(15 * time.Second),
+		ProviderBatchEvents:           new(int32(1)),
+		ProviderIdleTimeout:           durationpb.New(idleTimeout),
 		Connections: map[string]*samplerconfig.Connection{
 			"provider": {BaseUrl: proto.String(provider.URL), Auth: testsupport.BearerAuth("fixture-credential")},
 		},
@@ -150,13 +138,9 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 	defer func() { cancel(); waitRuntimeDone(t, done) }()
 	runtime.Wake(session.ID)
 
-	initial := channeltest.ReceiveWithin(t, 10*time.Second, requestObserved, "initial provider request")
-	want := samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED
+	initial := channeltest.ReceiveWithin(t, 10*time.Second, initialLease, "initial provider attempt lease")
 	if turnTimeout != nil {
-		want = samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED
-	}
-	waitProviderCommandOutcome(t, store, session.ID, "long-provider-turn", want)
-	if turnTimeout != nil {
+		waitProviderCommandOutcome(t, store, session.ID, "long-provider-turn", samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED)
 		channeltest.ClosedWithin(t, 5*time.Second, streamStopped, "stream shutdown on turn expiry")
 		var status, failureClass string
 		if err := store.DB().QueryRowContext(t.Context(), `SELECT a.result_status,a.failure_class FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id)
@@ -173,40 +157,34 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 		return
 	}
 
-	last := channeltest.ReceiveWithin(t, 10*time.Second, lastDeltaSent, "last semantic delta")
-	streamed := channeltest.ReceiveWithin(t, 10*time.Second, streamDuration, "provider stream duration")
-	if idle := time.Duration(idleSeconds) * time.Second; streamed <= 2*idle {
-		t.Fatalf("semantic stream duration=%s, want more than two %s idle windows", streamed, idle)
+	eventually.Within(t, 10*time.Second, func() (bool, string) {
+		events, err := store.Events(t.Context(), session.ID, 0, 4096)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deltas := 0
+		for _, entry := range events {
+			if delta := entry.GetEvent().GetTextDelta(); delta != nil && delta.GetItemId() == "long-progress-message" && delta.GetText() != "" {
+				deltas++
+			}
+		}
+		return deltas >= 8, fmt.Sprintf("durable semantic deltas=%d, want all 8 before stream completion", deltas)
+	})
+	var renewed, checkedAt time.Time
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT a.lease_until,clock_timestamp()
+		FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
+		WHERE s.command_id=$1 AND s.kind='sampling' AND i.result_proto IS NULL`, "long-provider-turn").Scan(&renewed, &checkedAt); err != nil {
+		t.Fatal(err)
 	}
+	bucket := storetest.Settings().ProviderProgressLeaseCoalescing()
+	latest := checkedAt.Add(settings.ProviderProgressLease() + bucket)
+	if !renewed.Equal(renewed.Truncate(bucket)) || !renewed.After(initial) || !renewed.After(checkedAt) || !renewed.Before(latest) {
+		t.Fatalf("progress lease=%s, want a live %s boundary later than %s and before %s", renewed, bucket, initial, latest)
+	}
+	close(complete)
+	waitProviderCommandOutcome(t, store, session.ID, "long-provider-turn", samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
 	if got := provider.RequestCount(); got != 1 {
 		t.Fatalf("provider requests=%d, want one", got)
-	}
-	var finalLease, checkedAt time.Time
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT a.lease_until,clock_timestamp()
-		FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) WHERE s.command_id=$1 AND s.kind='sampling'`, "long-provider-turn").Scan(&finalLease, &checkedAt); err != nil {
-		t.Fatal(err)
-	}
-	// The final progress event follows the entire buffered stream. Its lease covers
-	// the idle and RPC budgets, with less than one extra deadline bucket.
-	initialStart := initial.initialLease.Add(-settings.ProviderAttemptLease(settings.Models["fixture-model"]))
-	earliest := initialStart.Add(streamed + settings.ProviderProgressLease())
-	latest := checkedAt.Add(settings.ProviderProgressLease() + 30*time.Second)
-	if !finalLease.Equal(finalLease.Truncate(30*time.Second)) || finalLease.Before(earliest) || !finalLease.Before(latest) || !finalLease.After(checkedAt) {
-		t.Fatalf("final lease=%s, want a live 30s boundary between %s and %s (last delta %s)", finalLease, earliest, latest, last)
-	}
-
-	events, err := store.Events(t.Context(), session.ID, 0, 4096)
-	if err != nil {
-		t.Fatal(err)
-	}
-	deltas := 0
-	for _, entry := range events {
-		if delta := entry.GetEvent().GetTextDelta(); delta != nil && delta.GetItemId() == "long-progress-message" && delta.GetText() != "" {
-			deltas++
-		}
-	}
-	if deltas < 8 {
-		t.Fatalf("durable semantic deltas=%d, want all 8", deltas)
 	}
 	sessionState, err := store.GetSession(t.Context(), session.ID, "")
 	if err != nil || sessionState.Blocked {
