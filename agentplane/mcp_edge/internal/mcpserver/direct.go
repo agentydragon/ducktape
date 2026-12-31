@@ -130,7 +130,7 @@ func reflectedTool(b *directtools.Binding) *mcp.Tool {
 		Name:        b.Group + directSeparator + b.Name,
 		Title:       b.GroupTitle + ": " + b.Name,
 		Description: b.Description,
-		InputSchema: toolInputSchema(b.Action),
+		InputSchema: b.Action.GetInputSchema(),
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: b.Read},
 	}
 }
@@ -240,7 +240,7 @@ func (t *tools) directTool(group *pb.ActionGroup, action *pb.Action) *mcp.Tool {
 	var schema any = map[string]any{"type": "object"}
 	notEnforced := action.GetInputSchemaValidation().GetStatus() == pb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED
 	if !notEnforced && len(action.GetInputSchema().GetFields()) > 0 {
-		schema = toolInputSchema(action)
+		schema = action.GetInputSchema()
 	}
 	description := action.GetDescription()
 	if profileID := action.GetDirectToolProfileId(); profileID != "" {
