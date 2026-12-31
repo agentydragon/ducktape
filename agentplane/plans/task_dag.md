@@ -1550,6 +1550,20 @@ down, caller proof, and the
 [install with no Kubernetes cluster](../docs/principles.md#composable-services-not-a-platform-you-sign-up-for-whole).
 Consider only; no design or build is approved.
 
+**Operator, 2026-12-31 06:45 UTC, on the sidecar's shared listener:** "The sidecar serves a bunch of grpcs that
+are backed by different deployments on one endpoint? Oof. No matter what, this feels ugly. In the very worst case
+the sidecar should be able to just route by hostname or something." That listener (`127.0.0.1:3130`,
+[`platform_routes.py`](../../cluster/cdk8s/agentplane/platform_routes.py)) carries telemetry, model configuration,
+EnvironmentService, History, Policy and Egress rules/admin, selected by gRPC method path; reflection, one method for
+every service, by the `agentplane-reflection-service` header. The sidecar already routes by hostname elsewhere: its
+workload routes ([`workload_routes.py`](../../cluster/cdk8s/agentplane/workload_routes.py)) pick Actions, Sessions,
+LLM ingress and docs by the `HTTPS_PROXY` CONNECT authority. Hostname routing for the rest would mean either a
+workload route per service authority (`EnvironmentReach.PROXY_CONNECT` in
+[`exposed_services.py`](../../cluster/cdk8s/agentplane/exposed_services.py)), CLI URLs and the Runtime's telemetry and
+model-configuration endpoints moved to those authorities, and the reflection header removed; or the local listener
+selecting by `:authority`, with names that resolve to it
+([`PLATFORM_SERVICE_NAMES_DESIGN`](#platform_service_names_design--stable-sidecar-names-for-platform-services)).
+
 ### `ACTION_CONTRACT_COVERAGE` — check native Actions across service and UI boundaries
 
 **Deferred, low priority (2026-12-11).** The generic rendering works well enough for the
