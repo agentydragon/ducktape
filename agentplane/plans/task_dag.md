@@ -52,8 +52,9 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
   and per-call targets, then readers, writers and the contract.
 - [Unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs), then process
   Actions and the [MCP Pod milestone](#mcp-pod-milestone), then moving `claude-ai` off `sandbox/*`. The milestone
-  is still the next concrete goal (2026-12-28): **an agent connected through MCP starts a Pod and runs commands
-  in it under automatic approval.** Keep `sandbox/*` working for `claude-ai` until it has moved.
+  is still the next concrete goal (2026-12-28; reaffirmed 20:40 UTC): **an agent connected through MCP starts a
+  Pod and runs commands in it under automatic approval.** Keep `sandbox/*` working for `claude-ai` until it has
+  moved. The milestone section lists the gaps in order.
 - [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs),
   [agent-facing RPCs](#agent-facing-rpcs) with their [prioritized inventory](agent_rpc_actions.md), and
   [generic gRPC tools](#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
@@ -65,8 +66,15 @@ a judge or, less likely, information labels, or both.
 
 ### MCP Pod milestone
 
-Follow the [staging workflow](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
+Rai, 2026-12-31 20:40 UTC: "the things where you should be able to start an environment and use it as an
+in-agentplane execution things via mcp without that alone needing many if any of my approvals that should still
+be a thing we prioritize if there are still gaps in it, I assume at least execution will need to be exposed over
+mcp". Follow the [staging workflow](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
 The caller runs as itself. Neither a native Session nor a new Identity is required.
+
+Gaps on devel, in order: the workspace decision and a launch without a HarnessStore; the unary Executor decision
+and process Actions, since no Executor RPC is callable over MCP yet; the manual proof; a staging grant with budget
+and lifetime limits; MCP calls running as the caller's own Identity; then automatic approval.
 
 ```mermaid
 flowchart TD
@@ -76,6 +84,7 @@ flowchart TD
     UNARY_EXECUTOR_API_DESIGN[Decision: unary Executor RPCs, section 13] --> MCP_PROCESS_ACTIONS
     MCP_POD_MANUAL --> MCP_POD_AUTO[Enable bounded automatic approval in staging]
     MCP_POD_ADMISSION[Enforce ownership, budgets and expiry] --> MCP_POD_AUTO
+    NAMED_IDENTITY_ACTIONS[Actions run as the named Identity] -. caller's own grant .-> MCP_POD_AUTO
     COMPUTE_POOLS[Unscheduled: pool CPU and memory capacity]
     MCP_POD_AUTO --> MCP_POD_MIGRATION[Move claude-ai]
     ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
@@ -84,11 +93,15 @@ flowchart TD
 ```
 
 - **`MCP_POD_WORKSPACE` · operator decision.** Start with disposable scratch or retain a checkout
-  across Pods? Recommend scratch first to avoid Volume grants. Decide how to prevent suspension
-  from silently losing files. Retained workspaces require ownership checks and storage caps.
-- **`MCP_POD_LAUNCH` · blocked on workspace choice.** Boot without a HarnessStore.
-  [#28579](https://github.com/agentydragon/ducktape/pull/28579) still needs a workspace Volume.
-  For scratch, boot without either and check node accounting for scratch, logs and writable layers.
+  across Pods? A grant-backed create ([#29733](https://github.com/agentydragon/ducktape/pull/29733))
+  already launches from two existing free Volumes of the caller's Identity and keeps them on delete,
+  but cannot allocate Volumes. **Recommendation:** retained Volumes first, which an operator creates
+  once per Identity; scratch later. Scratch needs a new spec field and loses files on suspend, so it
+  would have to refuse idle suspend and wake.
+- **`MCP_POD_LAUNCH` · blocked on workspace choice.** Boot without a HarnessStore: a grant-backed
+  launch still takes one, and stale draft [#28579](https://github.com/agentydragon/ducktape/pull/28579)
+  drops it but still needs a workspace Volume. For scratch, boot without either and check node
+  accounting for scratch, logs and writable layers.
 - **`MCP_PROCESS_ACTIONS` · blocked on [unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs).**
   Start on an existing authorized Environment, named by the request's `environment_uid`.
   Follow the [process Actions plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
@@ -103,6 +116,7 @@ flowchart TD
   [#29734](https://github.com/agentydragon/ducktape/pull/29734)).
   The create grant matches the caller and the Environment's bound Identity by UID. A peer with
   the same role must not launch as the owner, read the owner's Pod readiness, execute there or delete it.
+  PolicyService accepts both operations since #29733; no staging PolicySet grants them yet.
   Staging grants and a lifetime limit await operator decisions; the operator thinks lifetimes
   "might need design" (2026-12-31). CPU and memory capacity is `COMPUTE_POOLS`.
 - **`COMPUTE_POOLS` · unscheduled.** Running Environments would draw CPU and memory from a
@@ -110,8 +124,11 @@ flowchart TD
   Decide what happens when a suspended Environment tries to resume into a full pool.
   Disk remains governed by storage pools.
 - **`MCP_POD_AUTO` · blocked on manual proof and admission, including budgets and expiry.**
-  With operator approval for the staging grant, repeat the workflow, inspect automatic approval
-  receipts and verify peer denial.
+  An MCP call reaches Environments as an Action, and #29733 notes that named reflected Actions don't
+  run as the requesting agent. So the caller's own create grant applies once its Actions run as its
+  own Identity ([`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)).
+  With operator approval for the staging grant and an `auto_approve` grant for these Actions, repeat
+  the workflow, inspect automatic approval receipts and verify peer denial.
 - **`MCP_POD_MIGRATION` · blocked on automatic approval, recovery and storage.** Observe
   `claude-ai` create, execute, inspect, list and dispose on the new path.
 - **`MCP_SANDBOX_RETIRE` · blocked on migration.** Remove the `sandbox` group, its executor
