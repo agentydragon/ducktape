@@ -111,7 +111,7 @@ export const sessionsPresentationGroup: ReturnType<typeof rpcPresentationGroup> 
               : undefined;
         return (
           <Stack gap="xs">
-            {args.identity && <IdentityLink uid={args.identity.uid} recordedName={args.identity.name} size="sm" />}
+            {args.identityUid && <IdentityLink uid={args.identityUid} size="sm" />}
             {environmentUid && <EnvironmentLink uid={environmentUid} size="sm" />}
             {args.spec && <SessionSetup spec={args.spec} setupScript={args.setupScript} />}
           </Stack>
