@@ -15,6 +15,10 @@ export const sessionDispatcherClient: Client<typeof SessionDispatcherService> = 
 
 type InventoryHandlers<T> = FrameHandlers<T> & { onOpen: (snapshot: boolean) => void };
 
+export function isRejectedDispatcherWatchToken(reason: unknown): boolean {
+  return reason instanceof ConnectError && (reason.code === Code.OutOfRange || reason.code === Code.InvalidArgument);
+}
+
 function followInventory<T extends WatchSessionsResponse | WatchHistoricalSessionsResponse>(
   watch: (request: { resumeToken: string }, options: CallOptions) => AsyncIterable<T>,
   handlers: InventoryHandlers<T>,
@@ -35,7 +39,7 @@ function followInventory<T extends WatchSessionsResponse | WatchHistoricalSessio
       token = replaceOnRenewal && frame.frame.case === "reconnectRequired" ? "" : frame.resumeToken;
     },
     onError: (reason) => {
-      if (reason instanceof ConnectError && reason.code === Code.InvalidArgument) token = "";
+      if (token && isRejectedDispatcherWatchToken(reason)) token = "";
       handlers.onError?.(reason);
     },
   });

@@ -8,7 +8,7 @@ import {
 } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { displayableError } from "../../transport/client";
 import { followConnect } from "../../transport/connect";
-import { sessionDispatcherClient } from "../../transport/session_dispatcher_client";
+import { isRejectedDispatcherWatchToken, sessionDispatcherClient } from "../../transport/session_dispatcher_client";
 import type { StreamConnection } from "../../transport/stream_reader";
 import { batchGetDispatches } from "../dispatcher_client";
 
@@ -116,6 +116,9 @@ export function watchDispatchWorkset(sessionId: string, publish: (view: WorksetV
     (options) => sessionDispatcherClient.watchDispatches({ worksetSessionId: sessionId, resumeToken: token }, options),
     {
       initialFrameTimeoutMs: INITIAL_WORKSET_TIMEOUT_MS,
+      onError: (reason) => {
+        if (token && isRejectedDispatcherWatchToken(reason)) token = "";
+      },
       onFrame: (frame) => {
         if (!frame.resumeToken) throw new Error("Dispatcher omitted the watch checkpoint");
         if (frame.frame.case !== "workset") throw new Error("Dispatcher omitted the Session workset");

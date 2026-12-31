@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { DeliveryState, DispatchSchema } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { followConnect } from "../../transport/connect";
 import type { StreamConnection } from "../../transport/stream_reader";
-import { sessionDispatcherClient } from "../../transport/session_dispatcher_client";
+import { isRejectedDispatcherWatchToken, sessionDispatcherClient } from "../../transport/session_dispatcher_client";
 import { canonicalDispatchCommandIds, type LocalCommands } from "./local_commands";
 
 const INITIAL_CATCH_UP_TIMEOUT_MS = 60_000;
@@ -101,6 +101,13 @@ function watchBatch(
       initialFrameReady: ({ frame }) => frame.case === "caughtUp",
       onOpen: () => {
         held = new Set();
+      },
+      onError: (reason) => {
+        if (resumeToken === null || !isRejectedDispatcherWatchToken(reason)) return;
+        const rejectedToken = resumeToken;
+        resumeToken = null;
+        snapshotPending = true;
+        void store.discardDispatchWatchResumeToken(sessionId, asked, rejectedToken);
       },
       onFrame: async ({ frame, resumeToken: checkpoint }) => {
         try {

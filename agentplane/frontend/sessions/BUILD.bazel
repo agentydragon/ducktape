@@ -145,6 +145,7 @@ agentplane_vitest_test(
         ":dispatch_workset",
         ":local_commands",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/fake-indexeddb",
         "//:node_modules/vitest",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",

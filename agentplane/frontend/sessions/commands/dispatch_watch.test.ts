@@ -2,6 +2,7 @@
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { Code } from "@connectrpc/connect";
 import { afterEach, beforeEach, expect, it, type Mock, vi } from "vitest";
 
 import { CommandSchema, type Command } from "../../../proto/command_pb";
@@ -203,6 +204,42 @@ it.each([false, true])("times out before the initial checkpoint with partial row
   expect(retry.signal?.aborted).toBe(false);
   expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live");
   expect(stateOf(store, "a")).toBe(DeliveryState.QUEUED_IN_DISPATCHER);
+});
+
+it.each([Code.InvalidArgument, Code.OutOfRange])(
+  "reopens a receipt watch without its rejected token (%s)",
+  async (code) => {
+    const store = await restoredStore(SESSION);
+    await queued(store, "a");
+    await store.saveDispatchWatchResumeToken(SESSION, ["a"], "test-ahead");
+    stop = watchDispatches(store, SESSION, ["a"]);
+    await settle();
+    const [first] = fetchMock.served;
+    expect(first.request.resumeToken).toBe("test-ahead");
+    first.refuse(code, "test rejected checkpoint");
+    await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBeNull());
+    expect((await restoredStore(SESSION)).dispatchWatchResumeToken(SESSION, ["a"])).toBeNull();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const fresh = fetchMock.served[1];
+    expect(fresh.request.resumeToken).toBe("");
+    fresh.send(caughtUp("test-fresh"));
+    await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("test-fresh"));
+    expect(stateOf(store, "a")).toBe(DeliveryState.UNKNOWN);
+  }
+);
+
+it("reopens the workset without a rejected token", async () => {
+  stop = watchDispatchWorkset(SESSION, () => undefined);
+  await settle();
+  const [first] = fetchMock.served;
+  first.send({
+    frame: { case: "workset", value: { sessionId: SESSION, activeLimit: 1, recentPerCategoryLimit: 1 } },
+    resumeToken: "test-ahead-workset",
+  });
+  await settle();
+  first.refuse(Code.OutOfRange, "test rejected workset checkpoint");
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(fetchMock.served[1].request.resumeToken).toBe("");
 });
 
 // A lease renewal's clean close is an outage like any other; the topbar's grace keeps a prompt one off the screen.
