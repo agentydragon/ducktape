@@ -103,6 +103,19 @@ func TestSignedBodyRetainsOpaqueBytesUntilExpiry(t *testing.T) {
 	}
 }
 
+func TestUnmodelledFactSurvivesIngestAndRedelivery(t *testing.T) {
+	g := newGitHubFixture(t)
+	d := g.delivery("pull_request", withAction("opened"), onPullRequest(7))
+	d.Fact = []byte(`{"ref":"test","after":"test","pull_request":{"updated_at":"2026-01-01T00:00:00Z","number":1.5}}`)
+	if !g.ingest(t, d) || g.ingest(t, d) {
+		t.Fatal("expected one receipt across redelivery")
+	}
+	if postgres.Count(t, g.db, `SELECT count(*) FROM github_delivery WHERE delivery_id=$1 AND fact_proto IS NOT NULL
+ AND push_ref IS NULL AND push_after IS NULL AND provider_updated_at IS NULL`, d.DeliveryID) != 1 {
+		t.Fatal("partial fact published derived columns")
+	}
+}
+
 func TestRedeliveryStoresNothingAndReusedIDIsRefused(t *testing.T) {
 	g := newGitHubFixture(t)
 	first := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7))

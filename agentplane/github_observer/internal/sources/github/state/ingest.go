@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -80,7 +81,7 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 	if !json.Valid(ingest.Fact) {
 		return false, errors.New("GitHub delivery fact is not valid JSON")
 	}
-	fact, wire, err := storagecodec.EncodeFact(ingest.Fact)
+	stored, wire, err := storagecodec.EncodeFact(ingest.Fact)
 	if err != nil {
 		return false, err
 	}
@@ -120,19 +121,26 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 	// Take the statement snapshot after acquiring receiptLock so a waiting
 	// redelivery sees the previous commit. Only a new receipt can produce work.
 	// Keep the signed body opaque, including fields outside the projection.
-	priorDigest, err := tx.Queries.Receive(ctx, sqlcdb.ReceiveParams{
-		AppID:          int64(ingest.AppID),
-		DeliveryID:     ingest.DeliveryID,
-		InstallationID: int64(ingest.InstallationID),
-		RepositoryID:   repositoryID,
-		Event:          ingest.Event,
-		Action:         ingest.Action,
-		Digest:         ingest.Digest,
-		RawPayload:     rawPayload,
-		Fact:           ingest.Fact,
-		Projection:     projection, ProjectionProto: work,
-		FactProto: wire, PushRef: fact.Ref, PushAfter: fact.After, ProviderUpdatedAt: storagecodec.UpdatedAt(ingest.Event, fact),
-	})
+	params := sqlcdb.ReceiveParams{
+		AppID:           int64(ingest.AppID),
+		DeliveryID:      ingest.DeliveryID,
+		InstallationID:  int64(ingest.InstallationID),
+		RepositoryID:    repositoryID,
+		Event:           ingest.Event,
+		Action:          ingest.Action,
+		Digest:          ingest.Digest,
+		RawPayload:      rawPayload,
+		Fact:            ingest.Fact,
+		Projection:      projection,
+		ProjectionProto: work,
+		FactProto:       wire,
+	}
+	if fact := stored.Fact; fact != nil {
+		params.PushRef = fact.Ref
+		params.PushAfter = fact.After
+		params.ProviderUpdatedAt = storagecodec.UpdatedAt(ingest.Event, fact)
+	}
+	priorDigest, err := tx.Queries.Receive(ctx, params)
 	if err != nil {
 		return false, err
 	}
@@ -141,6 +149,9 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest) (bool, err
 			return false, ErrDeliveryReused
 		}
 		return false, nil
+	}
+	if stored.Fact == nil {
+		slog.WarnContext(ctx, "Retained replay-only GitHub fact", "event", ingest.Event)
 	}
 	// Revocation must fence cached grants and in-flight refreshes before HTTP 202.
 	if fence {

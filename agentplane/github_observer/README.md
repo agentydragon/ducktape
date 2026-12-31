@@ -106,13 +106,14 @@ webhook because the delivery may arrive later. No repository, branch or SHA is a
 
 ### Binary observation rollout
 
-Goose 66–69 adds the binary columns, converts existing observations and queued work,
-and enqueues `delivery_fact_proto`. The serving Runner uses a separate connection
+Goose 66–69 adds the binary columns and enqueues ten jobs. The serving Runner
+converts observations and work in pages of 128 primary keys, then delivery
+facts in pages of 256 positions. It uses a separate connection
 and the `background_migrations` limits. Monitor it in the Observer database:
 
 ```sql
-SELECT pass, rows_done, pass_skipped, finished_at, last_error
-FROM github_observer_background_migration WHERE name = 'delivery_fact_proto';
+SELECT name, pass, rows_done, pass_skipped, finished_at, last_error
+FROM github_observer_background_migration ORDER BY name;
 SELECT count(*) FROM github_delivery_overlap;
 ```
 
@@ -120,10 +121,19 @@ Old replicas still need JSON and the projection functions. They can add receipts
 even after the Runner finishes. Maintenance drains their positions from the overlap
 queue. A JSON-null receipt is intentionally undeliverable and has no fact proto.
 
+The `GitHub fact backfill batch` log reports `rows`, `replay` (facts retaining
+exact mailbox bytes) and `replay_only` (the subset that failed typed decoding).
+Estimate the retained share as the sum of `replay` divided by the sum of `rows`.
+Replay-only receipts keep the original bytes and have no derived ref, head or
+provider time. Logs omit payloads.
+
 CLEANUP(added 2026-12-31): after the last v65 replica leaves staging, require
-`finished_at` and an empty queue. Repeat the small-table conversion for overlap
-writes (including current rows and snapshots), check that every deliverable row
-has a proto, and retire JSON reads and writes before dropping columns. Keep the
+all ten jobs finished and an empty overlap queue. Old writers can leave rows
+behind the other nine cursors during a roll or rollback. Before dropping JSON,
+enqueue a separate background catch-up scan for `payload_proto IS NULL` on
+observations (including current rows and snapshots; exclude null comment payloads)
+and `projection_proto IS NULL` on work. Require that scan to finish, verify
+coverage and retire JSON reads and writes before removing columns. Keep the
 mailbox byte contract across releases: the Dispatcher rejects changed payloads
 under an existing event key.
 

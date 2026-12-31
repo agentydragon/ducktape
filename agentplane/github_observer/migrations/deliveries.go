@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -13,11 +14,6 @@ import (
 )
 
 const deliveryMigration = "delivery_fact_proto"
-
-var Background = background.Set{
-	Table:      "github_observer_background_migration",
-	Migrations: []background.Migration{background.New(deliveryMigration, deliveryBatch)},
-}
 
 func deliveryBatch(ctx context.Context, tx *sql.Tx, after *int64) (background.Step[int64], error) {
 	// Page before filtering. A pass over already converted rows is still bounded.
@@ -53,6 +49,7 @@ func convertDeliveries(ctx context.Context, tx *sql.Tx, page string, after *int6
 	}
 	var positions, processed pq.Int64Array
 	var wires pq.ByteaArray
+	var replay, replayOnly int
 	var refs, heads, times []sql.NullString
 	for rows.Next() {
 		var position int64
@@ -74,19 +71,28 @@ func convertDeliveries(ctx context.Context, tx *sql.Tx, page string, after *int6
 		if !pending {
 			continue
 		}
-		fact, wire, err := storagecodec.EncodeFact(payload)
+		stored, wire, err := storagecodec.EncodeFact(payload)
 		if err != nil {
 			rows.Close()
 			return step, fmt.Errorf("decode delivery %d: %w", position, err)
 		}
 		positions = append(positions, position)
 		wires = append(wires, wire)
-		refs = append(refs, sql.NullString{String: fact.GetRef(), Valid: fact.Ref != nil})
-		heads = append(heads, sql.NullString{String: fact.GetAfter(), Valid: fact.After != nil})
-		var updated sql.NullString
-		if at := storagecodec.UpdatedAt(event, fact); at != nil {
-			updated = sql.NullString{String: *storagecodec.Timestamp(*at), Valid: true}
+		if stored.Replay != nil {
+			replay++
 		}
+		var ref, head, updated sql.NullString
+		if fact := stored.Fact; fact != nil {
+			ref = sql.NullString{String: fact.GetRef(), Valid: fact.Ref != nil}
+			head = sql.NullString{String: fact.GetAfter(), Valid: fact.After != nil}
+			if at := storagecodec.UpdatedAt(event, fact); at != nil {
+				updated = sql.NullString{String: *storagecodec.Timestamp(*at), Valid: true}
+			}
+		} else {
+			replayOnly++
+		}
+		refs = append(refs, ref)
+		heads = append(heads, head)
 		times = append(times, updated)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
@@ -104,6 +110,7 @@ func convertDeliveries(ctx context.Context, tx *sql.Tx, page string, after *int6
 		if err != nil {
 			return step, err
 		}
+		slog.InfoContext(ctx, "GitHub fact backfill batch", "overlap", overlap, "rows", step.Rows, "replay", replay, "replay_only", replayOnly)
 	}
 	if len(processed) > 0 {
 		_, err = tx.ExecContext(ctx, "DELETE FROM github_delivery_overlap WHERE position = ANY($1)", processed)

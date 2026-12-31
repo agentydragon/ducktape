@@ -1,7 +1,8 @@
 -- +goose Up
 -- CLEANUP(added 2026-12-31): after the last JSON writer is gone, the
--- delivery pass is finished and the overlap queue is empty, finish small
--- rows written during the roll and remove the JSON columns and triggers.
+-- ten jobs finished and the overlap queue is empty, run a background
+-- catch-up scan for payload_proto IS NULL (non-null payloads only) and
+-- projection_proto IS NULL before dropping JSON columns and triggers.
 ALTER TABLE github_commit_event ADD COLUMN payload_proto bytea;
 ALTER TABLE github_commit_current ADD COLUMN payload_proto bytea;
 ALTER TABLE github_commit_subscription_snapshot ADD COLUMN payload_proto bytea;

@@ -27,5 +27,6 @@ go_test(
     deps = [
         "//agentplane/github_observer:storage_go_proto",
         "//agentplane/github_observer/internal/sources/github/observation",
+        "@org_golang_google_protobuf//proto",
     ],
 )

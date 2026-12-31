@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -168,7 +169,10 @@ func MigrateObservation(event string, legacy []byte) ([]byte, error) {
 		return nil, err
 	}
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(legacy, value); err != nil {
-		return nil, err
+		// A historic json document can contain escapes that a proto string
+		// cannot represent. Never persist partially decoded fields.
+		slog.Warn("Retaining replay-only GitHub observation", "event", event)
+		return proto.Marshal(&storagepb.Observation{Replay: legacy})
 	}
 	rendered, err := Mailbox(value)
 	if err != nil {
@@ -206,36 +210,29 @@ func UpdatedAt(event string, f *storagepb.Fact) *time.Time {
 	return &at
 }
 
-func EncodeFact(payload []byte) (*storagepb.Fact, []byte, error) {
+// EncodeFact accepts the valid JSON documents retained by the webhook
+// projector, including provider fields that changed type. A partial decode
+// must never supply the push or provider-time columns.
+func EncodeFact(payload []byte) (*storagepb.StoredFact, []byte, error) {
 	f := &storagepb.Fact{}
-	stored := &storagepb.StoredFact{Fact: f}
+	stored := &storagepb.StoredFact{}
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(payload, f); err != nil {
-		// PostgreSQL json and the projector preserve unpaired surrogate
-		// escapes. Decode them as Go strings only for typed fields; the
-		// immutable mailbox bytes below retain the original escape.
-		var obj map[string]any
-		decoder := json.NewDecoder(bytes.NewReader(payload))
-		decoder.UseNumber()
-		if decodeErr := decoder.Decode(&obj); decodeErr != nil {
-			return nil, nil, decodeErr
+		if !json.Valid(payload) {
+			return nil, nil, err
 		}
-		normalized, marshalErr := json.Marshal(obj)
-		if marshalErr != nil {
-			return nil, nil, marshalErr
-		}
-		if decodeErr := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(normalized, f); decodeErr != nil {
-			return nil, nil, decodeErr
-		}
-	}
-	rendered, err := Mailbox(f)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !bytes.Equal(payload, rendered) {
 		stored.Replay = payload
+	} else {
+		stored.Fact = f
+		rendered, err := Mailbox(f)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !bytes.Equal(payload, rendered) {
+			stored.Replay = payload
+		}
 	}
 	wire, err := proto.Marshal(stored)
-	return f, wire, err
+	return stored, wire, err
 }
 
 func ReadFact(wire, legacy []byte) ([]byte, error) {

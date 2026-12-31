@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/storagepb"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestWebhookProviderTime(t *testing.T) {
@@ -22,11 +23,11 @@ func TestWebhookProviderTime(t *testing.T) {
 		if key != "" {
 			payload = fmt.Sprintf(`{%q:%s,"updated_at":"2025-01-01T00:00:00Z"}`, key, payload)
 		}
-		fact, _, err := EncodeFact([]byte(payload))
+		stored, _, err := EncodeFact([]byte(payload))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := UpdatedAt(event, fact); got == nil || !got.Equal(want) {
+		if got := UpdatedAt(event, stored.Fact); got == nil || !got.Equal(want) {
 			t.Errorf("%s: got %v", event, got)
 		}
 	}
@@ -39,15 +40,15 @@ func TestMailboxReplay(t *testing.T) {
 		`{"check_run":{"id":9007199254740993,"name":"a\u0000b\ud800"}}`,
 		`{"workflow_job":{"labels":["test"],"steps":[{"name":"test","number":1}]}}`,
 	} {
-		fact, wire, err := EncodeFact([]byte(payload))
+		stored, wire, err := EncodeFact([]byte(payload))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got, err := ReadFact(wire, nil); err != nil || string(got) != payload {
 			t.Errorf("replay: %s, %v; want %s", got, err, payload)
 		}
-		if fact.PullRequest != nil {
-			if got, err := Mailbox(fact); err != nil || string(got) != payload {
+		if stored.Fact.GetPullRequest() != nil {
+			if got, err := Mailbox(stored.Fact); err != nil || string(got) != payload {
 				t.Errorf("render: %s, %v; want %s", got, err, payload)
 			}
 		}
@@ -103,5 +104,30 @@ func TestCommentObservationUsesLowerCamelJSONFields(t *testing.T) {
 	want := `{"pullRequestNumber":7,"id":1,"createdAt":"2026-10-27T10:00:00Z","updatedAt":"2026-10-27T10:00:00Z","body":"inline","htmlUrl":"https://example.test/comment/1","path":"main.go","line":3,"originalLine":2,"commitSha":"abc","originalCommitSha":"def","observedAt":"2026-10-27T10:00:00Z"}`
 	if string(encoded) != want {
 		t.Errorf("got %s, want %s", encoded, want)
+	}
+}
+
+func TestReplayOnlyWhenTypedDecodeFails(t *testing.T) {
+	const comment = `{"body":"a\ud800b"}`
+	wire, err := MigrateObservation("issue_comment", []byte(comment))
+	var obs storagepb.Observation
+	if err != nil {
+		t.Errorf("migrate comment: %v", err)
+	} else if err := proto.Unmarshal(wire, &obs); err != nil || obs.Value != nil || string(obs.Replay) != comment {
+		t.Errorf("expected replay-only comment, got %v, %v", &obs, err)
+	}
+	for _, payload := range []string{
+		`{"check_run":{"id":1,"pull_requests":{}}}`,
+		`{"pull_request":{"number":1.5}}`,
+	} {
+		_, wire, err := EncodeFact([]byte(payload))
+		if err != nil {
+			t.Errorf("encode %s: %v", payload, err)
+			continue
+		}
+		var stored storagepb.StoredFact
+		if err := proto.Unmarshal(wire, &stored); err != nil || stored.Fact != nil || string(stored.Replay) != payload {
+			t.Errorf("expected replay-only fact, got %v, %v", &stored, err)
+		}
 	}
 }
