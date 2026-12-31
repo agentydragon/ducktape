@@ -107,7 +107,7 @@ async def start_runtime(
                         status = await remote.runner_unary(
                             environment.destination,
                             lambda stub: stub.GetStatus,
-                            session_pb2.GetStatusRequest(),
+                            session_pb2.GetStatusRequest(environment_uid=environment.uid),
                             expected_incarnation_uid=incarnation_uid,
                         )
                     except ServiceError as error:
@@ -183,7 +183,7 @@ async def _wait_for_session_status(
             status = await runtime_client.runner_unary(
                 environment.destination,
                 lambda stub: stub.GetStatus,
-                session_pb2.GetStatusRequest(),
+                session_pb2.GetStatusRequest(environment_uid=environment.uid),
                 expected_incarnation_uid=incarnation_uid,
             )
             assert status.environment_runtime_boot_id == boot_id, status
@@ -280,7 +280,11 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
         )
         await _wait_for_file(gate / "entered", delayed_id, task=delayed_call)
 
-        await controller.runner_unary(environment.destination, lambda stub: stub.Quiesce, session_pb2.QuiesceRequest())
+        await controller.runner_unary(
+            environment.destination,
+            lambda stub: stub.Quiesce,
+            session_pb2.QuiesceRequest(environment_uid=environment.uid),
+        )
         await wait_for_quiesced()
 
         sealed = await _history_page(history_service, session_id)
