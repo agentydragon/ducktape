@@ -175,8 +175,9 @@ def rpc_services(services: Iterable[ExposedService], *, platform_listener: str) 
 
     `platform_listener` is the sidecar platform listener's URL as the CLI reaches it."""
     return cli_config_pb2.RpcServices(
-        services={
-            service.key: cli_config_pb2.RpcService(
+        services=[
+            cli_config_pb2.RpcService(
+                name=service.key,
                 service=service.service,
                 url=(
                     platform_listener
@@ -186,7 +187,7 @@ def rpc_services(services: Iterable[ExposedService], *, platform_listener: str) 
             )
             for service in services
             if service.environment_reach is not None
-        }
+        ]
     )
 
 

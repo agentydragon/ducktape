@@ -387,11 +387,11 @@ def test_cli_lists_only_services_its_environment_reaches(staging_manifests: list
     ):
         services = json.loads(listed[exposed_services.RPC_SERVICES_ENV])["services"]
         assert services
-        for name, entry in services.items():
+        for entry in services:
             if entry["url"] == listener:
-                assert f"/{entry['service']}/" in routed, name
+                assert f"/{entry['service']}/" in routed, entry["name"]
             else:
-                assert entry["url"].removeprefix("http://") in passthrough, name
+                assert entry["url"].removeprefix("http://") in passthrough, entry["name"]
 
 
 def test_github_policy_admits_the_write_verbs_a_pr_lifecycle_needs(staging_manifests: list[dict[str, Any]]) -> None:

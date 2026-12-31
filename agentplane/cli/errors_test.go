@@ -303,10 +303,16 @@ func TestServiceListIsReadBeforeAnyRPC(t *testing.T) {
 	}{
 		"unset":         {"", invocation.ExitUsage},
 		"not ProtoJSON": {"sessions=" + refusing, invocation.ExitUsage},
-		"no URL":        {`{"services":{"sessions":{"service":"` + testServices["sessions"] + `"}}}`, invocation.ExitUsage},
+		"no URL":        {`{"services":[{"name":"sessions","service":"` + testServices["sessions"] + `"}]}`, invocation.ExitUsage},
+		// A list, so the CLI rather than the encoding refuses a name listed twice.
+		"a name listed twice": {
+			`{"services":[{"name":"sessions","service":"` + testServices["sessions"] + `","url":"` + refusing + `"},` +
+				`{"name":"sessions","service":"` + testServices["sessions"] + `","url":"` + refusing + `"}]}`,
+			invocation.ExitUsage,
+		},
 		// Environments keep the CLI they started with while the deployment adds fields.
 		"a field from a newer deployment": {
-			`{"services":{"sessions":{"service":"` + testServices["sessions"] + `","url":"` + refusing + `","addedLater":true}}}`,
+			`{"services":[{"name":"sessions","service":"` + testServices["sessions"] + `","url":"` + refusing + `","addedLater":true}]}`,
 			invocation.ExitTransient,
 		},
 	}

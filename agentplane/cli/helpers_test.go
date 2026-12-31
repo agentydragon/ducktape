@@ -91,10 +91,10 @@ func listService(env map[string]string, name, url string) map[string]string {
 			panic(err)
 		}
 	}
-	if services.Services == nil {
-		services.Services = map[string]*cliconfig.RpcService{}
-	}
-	services.Services[name] = &cliconfig.RpcService{Service: proto.String(testServices[name]), Url: proto.String(url)}
+	services.Services = slices.DeleteFunc(services.Services, func(entry *cliconfig.RpcService) bool { return entry.GetName() == name })
+	services.Services = append(services.Services, &cliconfig.RpcService{
+		Name: proto.String(name), Service: proto.String(testServices[name]), Url: proto.String(url),
+	})
 	encoded, err := protojson.Marshal(services)
 	if err != nil {
 		panic(err)

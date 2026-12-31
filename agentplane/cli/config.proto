@@ -9,15 +9,25 @@ import "buf/validate/validate.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/cli/cliconfig";
 
-// Keyed by the name `agentplane rpc` takes, such as `sessions`. AGENTPLANE_<NAME>_CREDENTIAL, with the name upper-cased,
-// holds an optional bearer credential for that entry.
+// A list rather than a map keyed by name: for a map of messages in a message with no other message field, protoc's
+// Python stub generator (v37) writes `_Any` without importing it, and mypy rejects the stub.
 message RpcServices {
-  map<string, RpcService> services = 1 [(buf.validate.field).map.keys.string.pattern = "^[a-z][a-z0-9_]*$"];
+  repeated RpcService services = 1 [(buf.validate.field).cel = {
+    id: "rpc_services.unique_names"
+    message: "each name is listed once"
+    expression: "this.map(s, s.name).unique()"
+  }];
 }
 
 message RpcService {
+  // The name `agentplane rpc` takes, such as `sessions`. AGENTPLANE_<NAME>_CREDENTIAL, with the name upper-cased, holds
+  // an optional bearer credential for this entry.
+  string name = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^[a-z][a-z0-9_]*$"
+  ];
   // The full proto service name, such as agentplane.policy.v1.PolicyService.
-  string service = 1 [(buf.validate.field).required = true];
+  string service = 2 [(buf.validate.field).required = true];
   // An http or https origin with no path, query, fragment or credentials.
-  string url = 2 [(buf.validate.field).required = true];
+  string url = 3 [(buf.validate.field).required = true];
 }

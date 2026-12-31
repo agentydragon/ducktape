@@ -84,7 +84,11 @@ func (a *Invocation) rpcServices() (map[string]*cliconfig.RpcService, error) {
 	if err := protovalidate.Validate(&services); err != nil {
 		return nil, UsageFailure("%s: %v", RPCServicesVariable, err)
 	}
-	return services.GetServices(), nil
+	listed := make(map[string]*cliconfig.RpcService, len(services.GetServices()))
+	for _, entry := range services.GetServices() {
+		listed[entry.GetName()] = entry
+	}
+	return listed, nil
 }
 
 // ConnectRPCService connects to the listed entry `name` and returns the proto service it serves.

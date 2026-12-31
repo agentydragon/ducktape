@@ -27,7 +27,7 @@ const rootHelp = `agentplane calls the Action Service, Session Dispatcher and Hi
 The environments group reads the EnvironmentService discovery API. It adds no authority and keeps
 no state. The guide command reads the shared docs service (AGENTPLANE_DOCS_URL). Every other command
 calls a service listed in AGENTPLANE_RPC_SERVICES, ProtoJSON of agentplane.cli.config.RpcServices:
-{"services":{"sessions":{"service":"FULL_PROTO_NAME","url":"http://HOST:PORT"},...}}. When
+{"services":[{"name":"sessions","service":"FULL_PROTO_NAME","url":"http://HOST:PORT"},...]}. When
 AGENTPLANE_<NAME>_CREDENTIAL is set for an entry, the CLI sends it as bearer metadata. A command fails
 alone with exit 2 when its service is not listed.
 

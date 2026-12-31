@@ -14,9 +14,9 @@ RPC_SERVICES_ENV = "AGENTPLANE_RPC_SERVICES"
 def rpc_services_env(services: Mapping[str, tuple[ServiceDescriptor, str]]) -> dict[str, str]:
     """`services` maps each name `agentplane rpc` takes to the service it lists and that service's URL."""
     listed = config_pb2.RpcServices(
-        services={
-            name: config_pb2.RpcService(service=descriptor.full_name, url=url)
+        services=[
+            config_pb2.RpcService(name=name, service=descriptor.full_name, url=url)
             for name, (descriptor, url) in services.items()
-        }
+        ]
     )
     return {RPC_SERVICES_ENV: MessageToJson(listed, indent=None)}

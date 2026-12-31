@@ -46,7 +46,7 @@ def agent_cli_environment() -> dict[str, str]:
     (agentplane/cli/SPEC.md), with fake values."""
     return {
         "AGENTPLANE_RPC_SERVICES": (
-            '{"services":{"actions":{"service":"agentplane.action_service.ActionService","url":"http://actions.test:8080"}}}'
+            '{"services":[{"name":"actions","service":"agentplane.action_service.ActionService","url":"http://actions.test:8080"}]}'
         ),
         "AGENTPLANE_ACTIONS_CREDENTIAL": "test-actions-bearer",
         "AGENTPLANE_SESSION_ID": "test-session",
