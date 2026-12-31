@@ -2620,12 +2620,12 @@ data:
       - haku-sandbox
     tls_passthrough_targets:
       - egress-admin.agentplane-staging.svc.cluster.local:8081
-      - history-service.agentplane-staging.svc.cluster.local:8080
-      - llm-ingress.agentplane-staging.svc.cluster.local:8080
       - controlplane.agentplane-staging.svc.cluster.local:8080
+      - history-service.agentplane-staging.svc.cluster.local:8080
       - actions.agentplane-staging.svc.cluster.local:8080
-      - docs.agentplane-staging.svc.cluster.local:8443
       - policy-controller.agentplane-staging.svc.cluster.local:8083
+      - llm-ingress.agentplane-staging.svc.cluster.local:8080
+      - docs.agentplane-staging.svc.cluster.local:8443
     feature_gates:
       git_smart_http: true
     postgres:
@@ -10015,31 +10015,7 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: egress
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8081"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: egress
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8081"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
             app.kubernetes.io/name: llm-ingress
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8080"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: history-service
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
@@ -10055,11 +10031,35 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
+            app.kubernetes.io/name: history-service
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
             app.kubernetes.io/name: policy-controller
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
             - port: "8083"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: egress
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: egress
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8081"
               protocol: TCP
   endpointSelector:
     matchLabels:
@@ -10082,6 +10082,82 @@ spec:
       toPorts:
         - ports:
             - port: "4317"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: platform-route-model-config
+  namespace: agentplane-staging
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: llm-ingress
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: agentplane-environment-runtime
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: platform-route-environments
+  namespace: agentplane-staging
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: controlplane
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: agentplane-environment-runtime
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: platform-route-history
+  namespace: agentplane-staging
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: history-service
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: agentplane-environment-runtime
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: platform-route-policy
+  namespace: agentplane-staging
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: policy-controller
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: agentplane-environment-runtime
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8083"
               protocol: TCP
 ---
 apiVersion: cilium.io/v2
@@ -10120,82 +10196,6 @@ spec:
       toPorts:
         - ports:
             - port: "8081"
-              protocol: TCP
----
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: platform-route-model-config
-  namespace: agentplane-staging
-spec:
-  endpointSelector:
-    matchLabels:
-      app.kubernetes.io/name: llm-ingress
-  ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: agentplane-environment-runtime
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8080"
-              protocol: TCP
----
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: platform-route-history
-  namespace: agentplane-staging
-spec:
-  endpointSelector:
-    matchLabels:
-      app.kubernetes.io/name: history-service
-  ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: agentplane-environment-runtime
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8080"
-              protocol: TCP
----
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: platform-route-environments
-  namespace: agentplane-staging
-spec:
-  endpointSelector:
-    matchLabels:
-      app.kubernetes.io/name: controlplane
-  ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: agentplane-environment-runtime
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8080"
-              protocol: TCP
----
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: platform-route-policy
-  namespace: agentplane-staging
-spec:
-  endpointSelector:
-    matchLabels:
-      app.kubernetes.io/name: policy-controller
-  ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: agentplane-environment-runtime
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8083"
               protocol: TCP
 ---
 apiVersion: cert-manager.io/v1
