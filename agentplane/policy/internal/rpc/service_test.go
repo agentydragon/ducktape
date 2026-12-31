@@ -1226,6 +1226,57 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 	}
 }
 
+func TestWorkloadReadsPolicyRecordsAsItsIdentity(t *testing.T) {
+	subject := &identitySeed{Identity: auth.Identity{Name: "test-reading-agent"}}
+	_, _, state := newTestService(t, nil, nil, subject)
+	record := &registration.Registration{
+		Namespace: "test-workloads", Name: "test-reader", Holder: testStandingHolder,
+		Subject: registration.Identity{Name: subject.Name, UID: types.UID(subject.UID)},
+		Status:  registration.Status{CredentialID: "0123456789abcdef0123456789abcdef"},
+	}
+	seedRegistration(t, state.policies, record)
+	uri := registrationURI(t, *record)
+	serve := func(t *testing.T, resolution bool) policypb.PolicyServiceClient {
+		t.Helper()
+		server, err := New("test-policies", []string{"test-workloads"}, nil, []string{peertls.AppURI}, []string{peertls.AppURI}, []string{peertls.AppURI}, nil, state.policies)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resolution {
+			if err := server.ConfigureWorkloadResolution(map[string][]string{peertls.EgressProxyURI: {"test-workloads"}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		methods, err := server.Methods()
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(s *grpc.Server) {
+			policypb.RegisterPolicyServiceServer(s, server)
+		}, uri)
+		return policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, uri))
+	}
+
+	workload := serve(t, true)
+	got, err := workload.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Uid: subject.UID})
+	wantCode(t, "GetIdentity", err, codes.OK)
+	if got.GetIdentity().GetIdentity().GetName() != subject.Name {
+		t.Fatalf("GetIdentity answered %v", got)
+	}
+	_, err = workload.ListPolicySetNames(testContext(t), &policypb.ListPolicySetNamesRequest{})
+	wantCode(t, "ListPolicySetNames", err, codes.OK)
+	_, err = workload.GetEgressCredential(testContext(t), &policypb.GetEgressCredentialRequest{Name: "test-absent-credential"})
+	wantCode(t, "GetEgressCredential", err, codes.NotFound)
+	// Workload callers write nothing and resolve no other workload.
+	_, err = workload.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "test-created-identity"})
+	wantCode(t, "CreateIdentity", err, codes.Unauthenticated)
+	_, err = workload.ResolveWorkloadCredential(testContext(t), &policypb.ResolveWorkloadCredentialRequest{Uri: uri})
+	wantCode(t, "ResolveWorkloadCredential", err, codes.Unauthenticated)
+
+	_, err = serve(t, false).GetIdentity(testContext(t), &policypb.GetIdentityRequest{Uid: subject.UID})
+	wantCode(t, "GetIdentity without workload resolution", err, codes.Unauthenticated)
+}
+
 func TestIssuerMintsAndCollectsRegistrations(t *testing.T) {
 	const namespace = "fake-workloads"
 	subject := &identitySeed{Name: "agent"}

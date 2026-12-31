@@ -150,13 +150,16 @@ func (*Service) NeedLeaderElection() bool { return false }
 
 var (
 	readerServiceMethods = []string{
-		policypb.PolicyService_GetPolicySet_FullMethodName,
-		policypb.PolicyService_GetPolicyBinding_FullMethodName,
 		policypb.PolicyService_WatchPolicyBindings_FullMethodName,
 		policypb.PolicyService_WatchPolicySets_FullMethodName,
+		policypb.PolicyService_WatchIdentities_FullMethodName,
+	}
+	// Reader services and Environment workloads, as their Identity, read these records.
+	recordReadMethods = []string{
+		policypb.PolicyService_GetPolicySet_FullMethodName,
+		policypb.PolicyService_GetPolicyBinding_FullMethodName,
 		policypb.PolicyService_ListPolicySetNames_FullMethodName,
 		policypb.PolicyService_ResolvePolicySetReferences_FullMethodName,
-		policypb.PolicyService_WatchIdentities_FullMethodName,
 		policypb.PolicyService_GetIdentity_FullMethodName,
 	}
 	writerServiceMethods = []string{
@@ -194,8 +197,33 @@ var conditionTypes = map[string][]string{
 	peertls.SessionsURI:              {"EnvironmentReady"},
 }
 
+// ServicesOrWorkloads admits callers and, once workload resolution is configured, Environment workloads as their
+// Identity.
+func (s *Service) ServicesOrWorkloads(callers []string) (auth.Rule, error) {
+	if s.workloadResolver == nil {
+		return auth.Services(callers)
+	}
+	svids, err := auth.NewSVIDResolverWithRecords(s.workloadResolver)
+	if err != nil {
+		return auth.Rule{}, err
+	}
+	return auth.AnySubject(svids).AllowServiceCallers(callers)
+}
+
 func (s *Service) Methods() (auth.Methods, error) {
 	reader, err := auth.Services(s.readerServiceIDs)
+	if err != nil {
+		return nil, err
+	}
+	manager, err := auth.Services(s.policyManagerServices)
+	if err != nil {
+		return nil, err
+	}
+	recordReader, err := s.ServicesOrWorkloads(s.readerServiceIDs)
+	if err != nil {
+		return nil, err
+	}
+	definitionReader, err := s.ServicesOrWorkloads(s.policyManagerServices)
 	if err != nil {
 		return nil, err
 	}
@@ -245,6 +273,9 @@ func (s *Service) Methods() (auth.Methods, error) {
 	for _, method := range readerServiceMethods {
 		methods[method] = reader
 	}
+	for _, method := range recordReadMethods {
+		methods[method] = recordReader
+	}
 	for _, method := range writerServiceMethods {
 		methods[method] = writer
 	}
@@ -256,10 +287,6 @@ func (s *Service) Methods() (auth.Methods, error) {
 		if len(conditionTypes[id]) != 0 {
 			reporters = append(reporters, id)
 		}
-	}
-	manager, err := auth.Services(s.policyManagerServices)
-	if err != nil {
-		return nil, err
 	}
 	reporter, err := auth.Services(reporters)
 	if err != nil {
@@ -277,21 +304,22 @@ func (s *Service) Methods() (auth.Methods, error) {
 		return nil, err
 	}
 	methods[policypb.PolicyService_WatchEgressCredentials_FullMethodName] = credentialReader
-	methods[policypb.PolicyService_GetEgressCredential_FullMethodName] = manager
+	methods[policypb.PolicyService_GetEgressCredential_FullMethodName] = definitionReader
 	methods[policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName] = reporter
 	return methods, nil
 }
 
 var errEnvironmentEvidenceUnavailable = status.Error(codes.Unavailable, "live Environment evidence is unavailable")
 
-// requireRecordReader admits a reader service or a delegated Identity, which may read every policy record: they hold
-// no secret values.
+// requireRecordReader admits a reader service or an Identity, delegated or calling from its workload, which may read
+// every policy record: they hold no secret values.
 func (s *Service) requireRecordReader(ctx context.Context) error {
 	admitted, err := auth.Admitted(ctx)
 	if err != nil {
 		return err
 	}
-	if _, ok := admitted.(auth.DelegatedServiceIdentityAdmission); ok {
+	switch admitted.(type) {
+	case auth.DelegatedServiceIdentityAdmission, auth.IdentityAdmission:
 		return nil
 	}
 	return s.requireReader(ctx)
