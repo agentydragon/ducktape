@@ -85,7 +85,11 @@ func TestDecisionInputsSatisfyValidationContract(t *testing.T) {
 			if err := json.Unmarshal(vector.Input, &wire); err != nil {
 				t.Fatal(err)
 			}
-			err := DecisionInput(wire).Validate()
+			input := DecisionInput{
+				Verdict: wire.Verdict, ExpectedVersion: wire.ExpectedVersion,
+				IdempotencyKey: wire.IdempotencyKey, DecisionNote: wire.DecisionNote,
+			}
+			err := input.Validate()
 			if vector.Valid != (err == nil) || err != nil && !errors.Is(err, ErrInvalid) {
 				t.Errorf("valid input = %v, Validate = %v", vector.Valid, err)
 			}

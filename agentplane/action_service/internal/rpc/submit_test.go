@@ -13,12 +13,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/identity/operator/testissuer"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
+	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -174,6 +180,76 @@ grpc_endpoints:
 	wantCode(t, "service profile without a policy", err, codes.PermissionDenied)
 }
 
+func TestReflectedActionWorkloadCannotSelectItsOwnIdentity(t *testing.T) {
+	settings, err := settingstest.Settings(`action_groups:
+  sessions:
+    title: Test service
+    description: A reflected test service
+    executor: {executor_kind: EXECUTOR_KIND_GRPC, description: Test service, endpoint: test-service, service: agentplane.thread_service.api.threads.ThreadService}
+    caller_profile_id: caller
+    service_profile_id: service
+grpc_endpoints:
+  test-service:
+    target: test-service:8080
+    request_timeout: 5s
+    tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/threads", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
+`, map[string]*actionconfig.ExecutionProfile{
+		"caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Uses caller authority"), AllowNamedIdentity: new(true)},
+		"service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Uses service authority")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	configured, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	post, err := catalog.GeneratedInput("Post a test message", "Post", false, json.RawMessage(`{"type":"object"}`), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post.RPCMethod = "/test.Service/post"
+	post.AllowedProfiles = []string{"caller", "service"}
+	configured.Update("sessions", func(g *catalog.Group) {
+		g.Discover = func(context.Context) (map[string]catalog.ActionDefinition, error) {
+			actions := map[string]catalog.ActionDefinition{"post": post}
+			configured.Update("sessions", func(g *catalog.Group) { g.ObservedActions = actions })
+			return actions, nil
+		}
+	})
+	s := serveWith(t, configured)
+	grant := exactActions("sessions", "post")
+	grant.GetAutoApprove().ExecutionProfileId = new("caller")
+	s.bind(t, grant)
+	request := envelope(t, "test-reflected-self", "sessions", "post", map[string]any{})
+	request.ExecutionProfileId = new("caller")
+	request.ActingIdentityUid = &s.caller.Identity.UID
+	request.DecidedOnly = true
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "workload cannot use its own UID on a reflected Action", err, codes.InvalidArgument)
+	if got := s.listByKey(t, callerCertificate, request.GetIdempotencyKey()); len(got) != 0 {
+		t.Fatalf("refused self submission consumed its key: %v", got)
+	}
+	operator, err := s.namespace.identities.Policy().CreateIdentity(t.Context(), &policypb.CreateIdentityRequest{
+		Name: "test-reflected-operator", Description: "test operator",
+		OidcLogin: &resourcepb.OidcLogin{Issuer: s.issuer.URL, Subject: testissuer.Subject},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := operator.GetIdentity().GetIdentity().GetUid()
+	eventually.Eventually(t, "the watched operator login", func() bool {
+		_, found, err := s.index.OperatorForIdentity(uid)
+		return err == nil && found
+	})
+	request.ActingIdentityUid = &uid
+	request.DecidedOnly = false
+	receipt, err := s.submitAs(t, s.operatorToken, request)
+	if err != nil || receipt.GetCallerIdentity().GetUid() != uid || receipt.ActingIdentityUid != nil {
+		t.Fatalf("the matching operator can submit as self: %v, %v", receipt, err)
+	}
+}
+
 func TestPolicyMatchesTheResolvedProfileAndArguments(t *testing.T) {
 	const serviceDescription = "Use service\x00authority."
 	settings, err := settingstest.ActionGroups(`
@@ -266,6 +342,97 @@ sessions:
 	implicit, err := s.submitAs(t, callerCertificate, envelope(t, "sole-profile", "sessions", "single", map[string]any{}))
 	if err != nil || implicit.GetState() != allowed || implicit.GetExecutionProfile().GetId() != "caller" {
 		t.Fatalf("single profile submission = %v, %v", implicit, err)
+	}
+}
+
+func TestNamedIdentityActionsNeedTheMatchingOperatorEvenWithAutoApproval(t *testing.T) {
+	settings, err := settingstest.ActionGroups(`
+sessions:
+  title: Session controls
+  description: Queued Session changes
+  executor: {executor_kind: EXECUTOR_KIND_MCP, description: Test executor}
+`, map[string]*actionconfig.ExecutionProfile{
+		"caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use Identity authority"), AllowNamedIdentity: new(true)},
+		"service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Use service authority")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	configured, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	offerTool(t, configured, "sessions", "change", "Choose an authority", "{}")
+	configured.Update("sessions", func(group *catalog.Group) {
+		action := group.Actions["change"]
+		action.AllowedProfiles = []string{"caller", "service"}
+		group.Actions["change"] = action
+	})
+	s := serveWith(t, configured)
+	s.bind(t, exactActions("sessions", "change"))
+	policy := s.namespace.identities
+	minted, err := policy.Policy().CreateIdentity(t.Context(), &policypb.CreateIdentityRequest{
+		Name: "test-named-operator", Description: "test operator",
+		OidcLogin: &resourcepb.OidcLogin{Issuer: s.issuer.URL, Subject: testissuer.Subject},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := minted.GetIdentity().GetIdentity().GetUid()
+	eventually.Eventually(t, "the watched operator login", func() bool {
+		_, found, err := s.index.OperatorForIdentity(uid)
+		return err == nil && found
+	})
+	request := envelope(t, "test-named", "sessions", "change", map[string]any{})
+	request.ActingIdentityUid = &uid
+	request.ExecutionProfileId = new("service")
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "service profile with a named Identity", err, codes.InvalidArgument)
+	request.ExecutionProfileId = new("caller")
+	request.DecidedOnly = true
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "decided-only with a different Identity", err, codes.PermissionDenied)
+	if got := s.listByKey(t, callerCertificate, request.GetIdempotencyKey()); len(got) != 0 {
+		t.Fatalf("refused submission consumed its key: %v", got)
+	}
+	request.DecidedOnly = false
+	received, err := s.submitAs(t, callerCertificate, request)
+	if err != nil || received.GetState() != pending || received.GetActingIdentityUid() != uid || received.GetCallerIdentity().GetUid() != s.caller.Identity.UID {
+		t.Fatalf("named submission: %v, %v", received, err)
+	}
+	decision := &operator_action_servicepb.DecideActionRequestRequest{
+		RequestId: received.GetId(), Verdict: allow, ExpectedVersion: received.GetVersion(), IdempotencyKey: "test-named-decision",
+	}
+	wrong := s.issuer.Token(t, map[string]any{"sub": "test-other-operator"})
+	_, err = s.decideAs(t, wrong, decision)
+	wantCode(t, "approval by a different operator", err, codes.PermissionDenied)
+	approved, err := s.decideAs(t, s.operatorToken, decision)
+	if err != nil || approved.GetState() != allowed {
+		t.Fatalf("matching operator approval: %v, %v", approved, err)
+	}
+	requestID := uuid.MustParse(received.GetId())
+	claim, err := s.store.ClaimExecution(t.Context(), requestID, "test-executor", time.Minute, func(action store.ActionIdentity) bool { return true })
+	if err != nil || claim == nil {
+		t.Fatalf("claim approved execution: %v, %v", claim, err)
+	}
+	payload, err := s.store.MarkRunning(t.Context(), requestID)
+	if err != nil || payload.ActingIdentityUID == nil || *payload.ActingIdentityUID != uid {
+		t.Fatalf("worker execution payload = %+v, %v", payload, err)
+	}
+	request.IdempotencyKey = "test-named-denial"
+	second, err := s.submitAs(t, callerCertificate, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision.RequestId, decision.ExpectedVersion, decision.Verdict, decision.IdempotencyKey = second.GetId(), second.GetVersion(), deny, "test-named-denial"
+	if denied, err := s.decideAs(t, wrong, decision); err != nil || denied.GetState() != action_servicepb.ActionState_ACTION_STATE_DENIED {
+		t.Fatalf("another operator can deny: %v, %v", denied, err)
+	}
+	request.IdempotencyKey = "test-operator-self"
+	request.ActingIdentityUid = nil
+	self, err := s.submitAs(t, s.operatorToken, request)
+	if err != nil || self.GetCallerIdentity().GetUid() != uid || self.ActingIdentityUid != nil {
+		t.Fatalf("operator's default Identity: %v, %v", self, err)
 	}
 }
 

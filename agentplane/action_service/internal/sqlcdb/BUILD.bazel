@@ -5,6 +5,7 @@ sqlc_go_library(
     name = "sqlcdb",
     # database/sql scans SQL NULL into []byte but not json.RawMessage.
     column_types = {
+        "action_request.acting_identity_uid": "*string",
         "action_request.history_at": "*time.Time",
         "action_execution.started_at": "*time.Time",
         "action_execution.lease_expires_at": "*time.Time",

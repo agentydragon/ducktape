@@ -20,7 +20,7 @@ func TestWaitAfterLosesNoChangeUnderConcurrentWriters(t *testing.T) {
 		t.Fatal(err)
 	}
 	// What the stream applier does for one frame; concurrent callers stand in for interleaved bumps.
-	write := func(edit func(map[string]auth.Identity)) { cache.apply(true, nil, edit) }
+	write := func(edit func(map[string]identityRecord)) { cache.apply(true, nil, edit) }
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -59,18 +59,20 @@ func TestWaitAfterLosesNoChangeUnderConcurrentWriters(t *testing.T) {
 		group.Go(func() {
 			for n := range names {
 				name := fmt.Sprintf("agent-%d-%d", writer, n)
-				write(func(view map[string]auth.Identity) { view[name] = auth.Identity{Name: name, UID: "uid-" + name} })
+				write(func(view map[string]identityRecord) {
+					view[name] = identityRecord{Identity: auth.Identity{Name: name, UID: "uid-" + name}}
+				})
 			}
 			for n := 1; n < names; n += 2 {
 				name := fmt.Sprintf("agent-%d-%d", writer, n)
-				write(func(view map[string]auth.Identity) { delete(view, name) })
+				write(func(view map[string]identityRecord) { delete(view, name) })
 			}
 		})
 	}
 	group.Wait()
 	// The last write: waiters stop once they see it, which must be the final version.
-	write(func(view map[string]auth.Identity) {
-		view["last-write"] = auth.Identity{Name: "last-write", UID: "uid-last"}
+	write(func(view map[string]identityRecord) {
+		view["last-write"] = identityRecord{Identity: auth.Identity{Name: "last-write", UID: "uid-last"}}
 	})
 
 	final := cache.Snapshot()

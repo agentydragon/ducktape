@@ -28,6 +28,14 @@ import (
 // than the grace ago.
 var ErrStale = errors.New("identity view is not current")
 
+// OIDCLogin identifies an operator login in its issuer's namespace.
+type OIDCLogin struct{ Issuer, Subject string }
+
+type identityRecord struct {
+	auth.Identity
+	login OIDCLogin
+}
+
 type Cache struct {
 	policy policypb.PolicyServiceClient
 	grace  time.Duration
@@ -36,7 +44,7 @@ type Cache struct {
 	mu sync.Mutex
 	// byUID is replaced, never edited, once published, so a Snapshot can share it.
 	// It is the only stored index: keyed by UID, never by name.
-	byUID  map[string]auth.Identity
+	byUID  map[string]identityRecord
 	synced bool
 	// brokenAt is when the last stream that had completed a snapshot ended; zero while that stream is live.
 	brokenAt time.Time
@@ -54,7 +62,7 @@ type Cache struct {
 // comparable across processes. The zero Snapshot is stale.
 type Snapshot struct {
 	Version uint64
-	byUID   map[string]auth.Identity
+	byUID   map[string]identityRecord
 	current bool
 }
 
@@ -66,7 +74,7 @@ func (s Snapshot) Lookup(name string) (auth.Identity, bool, error) {
 	}
 	for _, identity := range s.byUID {
 		if identity.Name == name {
-			return identity, true, nil
+			return identity.Identity, true, nil
 		}
 	}
 	return auth.Identity{}, false, nil
@@ -78,7 +86,37 @@ func (s Snapshot) LookupUID(uid string) (auth.Identity, bool, error) {
 		return auth.Identity{}, false, ErrStale
 	}
 	identity, ok := s.byUID[uid]
-	return identity, ok, nil
+	return identity.Identity, ok, nil
+}
+
+// OIDCLoginFor returns a declared operator login from this current snapshot.
+func (s Snapshot) OIDCLoginFor(uid string) (OIDCLogin, bool, error) {
+	if !s.current {
+		return OIDCLogin{}, false, ErrStale
+	}
+	record, found := s.byUID[uid]
+	return record.login, found && record.login.Issuer != "" && record.login.Subject != "", nil
+}
+
+// LookupOIDCLogin resolves an authenticated issuer and subject to a live Identity.
+func (s Snapshot) LookupOIDCLogin(login OIDCLogin) (auth.Identity, bool, error) {
+	if !s.current {
+		return auth.Identity{}, false, ErrStale
+	}
+	if login.Issuer == "" || login.Subject == "" {
+		return auth.Identity{}, false, nil
+	}
+	var match auth.Identity
+	for _, row := range s.byUID {
+		if row.login != login {
+			continue
+		}
+		if match.UID != "" {
+			return auth.Identity{}, false, errors.New("identity view has duplicate OIDC login")
+		}
+		match = row.Identity
+	}
+	return match, match.UID != "", nil
 }
 
 func (c *Cache) LookupUID(uid string) (auth.Identity, bool, error) {
@@ -104,7 +142,12 @@ func (s Snapshot) List() ([]auth.Identity, error) {
 	if !s.current {
 		return nil, ErrStale
 	}
-	return slices.SortedFunc(maps.Values(s.byUID), func(a, b auth.Identity) int { return cmp.Compare(a.Name, b.Name) }), nil
+	identities := make([]auth.Identity, 0, len(s.byUID))
+	for _, row := range s.byUID {
+		identities = append(identities, row.Identity)
+	}
+	slices.SortFunc(identities, func(a, b auth.Identity) int { return cmp.Compare(a.Name, b.Name) })
+	return identities, nil
 }
 
 // Observation is a condition on one Identity incarnation that WaitFor awaits.
@@ -149,7 +192,7 @@ func New(policy policypb.PolicyServiceClient, grace time.Duration) (*Cache, erro
 	if policy == nil || grace < 0 {
 		return nil, errors.New("identitycache: PolicyService client and a non-negative grace are required")
 	}
-	return &Cache{policy: policy, grace: grace, now: time.Now, byUID: map[string]auth.Identity{}, version: 1, changed: make(chan struct{})}, nil
+	return &Cache{policy: policy, grace: grace, now: time.Now, byUID: map[string]identityRecord{}, version: 1, changed: make(chan struct{})}, nil
 }
 
 // Snapshot returns the view's current state in O(1).
@@ -212,7 +255,7 @@ func (c *Cache) refreshLocked() {
 // publishLocked installs identities and the present currency as the view, bumping the version and waking waiters
 // only if the pair (current, identities) differs from the last published one. Called with mu held, and with a map
 // nobody edits afterwards.
-func (c *Cache) publishLocked(byUID map[string]auth.Identity) {
+func (c *Cache) publishLocked(byUID map[string]identityRecord) {
 	current := c.currentLocked()
 	if current == c.publishedCurrent && maps.Equal(byUID, c.byUID) {
 		return
@@ -313,7 +356,7 @@ func (c *Cache) follow(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	pending := map[string]auth.Identity{}
+	pending := map[string]identityRecord{}
 	synced := false
 	defer func() {
 		if synced {
@@ -346,9 +389,9 @@ func (c *Cache) follow(ctx context.Context) (bool, error) {
 			c.mu.Unlock()
 			synced = true
 		case *policypb.WatchIdentitiesResponse_Upsert:
-			c.apply(synced, pending, func(view map[string]auth.Identity) { put(view, frame.Upsert) })
+			c.apply(synced, pending, func(view map[string]identityRecord) { put(view, frame.Upsert) })
 		case *policypb.WatchIdentitiesResponse_Removed:
-			c.apply(synced, pending, func(view map[string]auth.Identity) { remove(view, frame.Removed) })
+			c.apply(synced, pending, func(view map[string]identityRecord) { remove(view, frame.Removed) })
 		default:
 			return synced, errors.New("identitycache: unknown WatchIdentities frame")
 		}
@@ -356,7 +399,7 @@ func (c *Cache) follow(ctx context.Context) (bool, error) {
 }
 
 // apply edits a copy of the live view once this stream's snapshot completed, else the snapshot being assembled.
-func (c *Cache) apply(synced bool, pending map[string]auth.Identity, edit func(map[string]auth.Identity)) {
+func (c *Cache) apply(synced bool, pending map[string]identityRecord, edit func(map[string]identityRecord)) {
 	if !synced {
 		edit(pending)
 		return
@@ -369,7 +412,7 @@ func (c *Cache) apply(synced bool, pending map[string]auth.Identity, edit func(m
 	c.publishLocked(edited)
 }
 
-func put(view map[string]auth.Identity, identity *policypb.Identity) {
+func put(view map[string]identityRecord, identity *policypb.Identity) {
 	meta := identity.GetIdentity()
 	if meta.GetUid() == "" {
 		return
@@ -381,9 +424,13 @@ func put(view map[string]auth.Identity, identity *policypb.Identity) {
 			delete(view, uid)
 		}
 	}
-	view[meta.GetUid()] = auth.Identity{Name: meta.GetName(), UID: meta.GetUid()}
+	login := identity.GetSpec().GetOidcLogin()
+	view[meta.GetUid()] = identityRecord{
+		Identity: auth.Identity{Name: meta.GetName(), UID: meta.GetUid()},
+		login:    OIDCLogin{Issuer: login.GetIssuer(), Subject: login.GetSubject()},
+	}
 }
 
-func remove(view map[string]auth.Identity, removed *policypb.PolicyResourceIdentity) {
+func remove(view map[string]identityRecord, removed *policypb.PolicyResourceIdentity) {
 	delete(view, removed.GetUid())
 }

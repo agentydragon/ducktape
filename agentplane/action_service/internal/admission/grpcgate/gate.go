@@ -31,6 +31,8 @@ import (
 type Callers interface {
 	AdmitsIdentity(identity auth.Identity) (admitted, available bool)
 	ActionAdmin(identity auth.Identity) bool
+	IdentityForOperator(issuer, subject string) (auth.Identity, bool, error)
+	OperatorForIdentity(uid string) (store.OperatorPrincipal, bool, error)
 	PolicyHealth() (changed <-chan struct{}, available bool)
 }
 
@@ -157,6 +159,16 @@ func New(options Options) *Gate {
 		draining:             draining, drain: drain,
 	}
 	return g
+}
+
+// IdentityForOperator maps a verified operator login to its live Identity.
+func (g *Gate) IdentityForOperator(operator store.OperatorPrincipal) (auth.Identity, bool, error) {
+	return g.callers.IdentityForOperator(operator.Issuer, operator.Subject)
+}
+
+// OperatorForIdentity reads the login declared on a named Identity.
+func (g *Gate) OperatorForIdentity(uid string) (store.OperatorPrincipal, bool, error) {
+	return g.callers.OperatorForIdentity(uid)
 }
 
 // Drain refuses every call from now on and ends the open watches.
