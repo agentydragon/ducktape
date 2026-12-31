@@ -1,6 +1,6 @@
 # Keeping Code Mode state across Sampler rollouts
 
-**Draft proposal; nothing is built.** Decision node:
+**Implementation plan.** Decision node:
 [`CODE_MODE_HOST_DESIGN`](../../plans/task_dag.md#code_mode_host_design--keep-codexs-code-mode-host-or-own-one).
 Let a Session move between Sampler replicas with its saved values and unread results intact, and give
 running JavaScript a bounded chance to finish. When a rollout does interrupt a cell, the next owner must
@@ -33,6 +33,8 @@ load the ID. Neither needs the old process.
   After the measurement, on a decision card: "Process per cell".
 - When `store()` writes become durable, on a decision card: "Each store commits at once". Then:
   "store/load should be done by the code mode supervisor".
+- At 11:05 UTC: "read and store should be async cause it's db reads/writes". Both JavaScript helpers return
+  promises.
 - Whether per-Session placement follows the pool, on a decision card: "Keep it as an unscheduled option".
 - On keeping results no `wait` collected: "how about a policy like time + max bytes, configurable?"
   Then: "leave a todo to consider having a similar consistent policy with store/load and maybe making
@@ -185,10 +187,17 @@ A process per cell is built (decision 1). The protocol would not change with ano
 | Worker per Session | Sessions, so Identities           | About 3 MiB per idle Session until reaped; reaping and claim preference                    |
 | Process per cell   | Every cell, even within a Session | About 5 ms more per `exec` and 3 MiB more per live cell than a shared worker; nothing idle |
 
-Each cell's worker runs with no network and no credentials, under its own cgroup memory limit. It gets
-only its inputs and a private channel to the supervisor: no sibling processes, no shared writable files,
-with the supervisor's database connection kept outside. Any supervisor can claim any cell, since no
-worker outlives its cell.
+Each worker receives only its inputs and a private channel to the supervisor. It receives no
+credentials, inherited network descriptors or shared writable files. The supervisor keeps its database
+connection outside the worker. An unprivileged pool or sidecar worker uses `no_new_privs` and a
+seccomp filter that denies network sockets. Together with a restricted filesystem, this does not
+require creating network namespaces or mounting a cgroup hierarchy in the Pod.
+
+In pool and sidecar Pods, each isolate has explicit V8 heap and ArrayBuffer bounds. The Kubernetes
+memory limit is an aggregate backstop and does not give each worker a hard RSS limit. A supervisor
+run on a host with a delegated cgroup subtree can bound each worker's whole process independently.
+Without such delegation it needs an aggregate memory limit as well. Per-Session placement remains
+unscheduled. Any supervisor can claim any cell, since no worker outlives its cell.
 
 In each worker:
 
@@ -208,7 +217,7 @@ Every limit is a required setting with a validated range, passed to the componen
 | ------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Supervisor    | V8 heap per isolate (ceiling)                                    | V8 heap limit, with a near-limit callback that terminates the cell |
 | Supervisor    | External memory per isolate (`ArrayBuffer`s)                     | The isolate's array buffer allocator                               |
-| Supervisor    | Memory per worker process                                        | A cgroup limit; the Pod limit in Kubernetes modes                  |
+| Supervisor    | Memory per worker process, when cgroups are delegated            | Worker cgroup; in ordinary Pods, the aggregate Kubernetes limit    |
 | Supervisor    | Live cells per supervisor and per Session                        | Claiming: a full supervisor claims nothing                         |
 | Supervisor    | Cell lease duration and renewal interval                         | How long a lost supervisor's cells wait before they are settled    |
 | Supervisor    | Output flush interval; bytes per event row                       | The supervisor's event writes                                      |
@@ -249,30 +258,10 @@ both.
 
 ## Protocol: rows and notifications
 
-The Sampler and supervisors share tables in the Sampler's database and wake each other with `NOTIFY`, as
-Sampler replicas already do for commands. Committed rows are the authority; a notification only says
-which rows to re-read. Readers subscribe before their first scan, rescan after a listener reconnects
-and periodically, so a missed or coalesced notification strands nothing. Neither side dials the other.
+The [Code Mode storage protocol](../docs/code_mode_storage.md) defines the shared tables and
+notification channels. The runtime uses them as follows.
 
-Only a running isolate lives in one process, so only its supervisor can deliver a call's result to it or
-stop it. Every other operation reads or writes rows any replica can reach: starting a cell, saved values,
-output, `wait` on a finished cell, and recovery after a handoff.
-
-| Table                   | Key                                    | Written by                                                  | Holds                                                                                                                          |
-| ----------------------- | -------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `code_mode_cell`        | Session, cell                          | Sampler inserts and cancels; supervisor claims and finishes | [`CellStart`](../../code_mode/cell.proto), the cell lease, the supervisor incarnation, the Sampler's read cursor, cancellation |
-| `code_mode_cell_event`  | Session, cell, `seq` from 1            | Supervisor holding the cell's lease                         | `CellEvent`: output, yield, a call or the final `Finished`                                                                     |
-| `code_mode_call_result` | Session, cell, `seq` of the call event | The Session's Sampler owner, once                           | [`CallResult`](../../code_mode/calls.proto)                                                                                    |
-| `code_mode_catalog`     | Session, revision                      | Sampler                                                     | The enabled tools, in a `json` column                                                                                          |
-| `code_mode_value`       | Session, key                           | Supervisor running a cell, fenced by its lease              | A saved value, in a `json` column                                                                                              |
-
-| Channel                   | Sent with                        | Payload       | Wakes                                                                                  |
-| ------------------------- | -------------------------------- | ------------- | -------------------------------------------------------------------------------------- |
-| `code_mode_cells`         | A new cell row                   | Session ID    | Supervisors with room; a per-Session supervisor follows only its own Session           |
-| `code_mode_cell_activity` | Event rows                       | Session ID    | The Session's lease owner; other Sampler replicas claim the Session if it has no owner |
-| `code_mode_cell_input`    | A result row or a cancel request | Session, cell | The supervisor holding the cell                                                        |
-
-- **Start.** The Sampler records the catalog revision if it is new, then inserts the cell row, both
+- **Start.** The Sampler records the catalog by its content digest if it is new, then inserts the cell row, both
   fenced by its Session lease. A supervisor claims a pending cell with `FOR UPDATE SKIP LOCKED` by taking
   the row's [lease](../../postgres/lease/lease.go), and renews it while the cell runs. Claiming once
   means a retried start never spawns a second isolate.
@@ -357,14 +346,30 @@ cell 7's `Finished` row commits, the old supervisor may exit even if nobody has 
 Sampler answers that wait from the rows. Only live cells hold up a drain, up to its deadline. Supervisors
 claim per cell, so load spreads again as cells finish.
 
+## Staging cutover
+
+Add a typed Sampler `code_mode_backend` setting with `codex_stdio` and `postgres_pool` choices.
+First deploy an image that supports both backends with staging still selecting `codex_stdio`. That
+image must route existing cell handles and recover pending calls using the backend that issued the
+handle, independently of which backend the setting selects for new cells. Only then deploy the pool
+with tested limits and the supervisor's restricted database role, and switch new `exec` calls to
+`postgres_pool` by changing the setting. Revert that setting to roll back; keep the pool and its
+database grants until PostgreSQL cells have settled, so their handles and results remain usable.
+
+Allow legacy cells the existing Sampler drain opportunity before terminating a replica. Any still
+live when their legacy host is lost receive the existing host-loss result. Legacy in-memory saved
+values cannot move into PostgreSQL. Announce that one-time reset before switching. Keep the pinned
+Codex host and its image layer through the rollback window. Remove both in the last PR, after staging
+has run the pool successfully and no rollback config or running image still needs the old host.
+
 ## Open decisions
 
 Decision 3 waits until per-Session placement is scheduled. Decision 7 is an unscheduled to-do.
 
 1. **Which worker units to build.** **Decided:** a process per cell, with no shared worker mode. Every
    cell already starts from a fresh isolate and PostgreSQL holds all state, so a worker per Session would
-   only save about 5 ms per `exec`, at the cost of idle memory, reaping and claim preference. Still to
-   confirm: that cgroup and sandbox setup per process stays in that range (experiment 2).
+   only save about 5 ms per `exec`, at the cost of idle memory, reaping and claim preference. Measure
+   the chosen process-per-cell worker with its isolation enabled (check 2).
 2. **Which placements to build.** **Decided:** the shared pool first; it alone keeps live cells through
    Sampler rollouts with no new Kubernetes coupling. The sidecar needs no code of its own: it is a pool
    supervisor run in the Sampler Pod. Per-Session placement stays an unscheduled option for the Identity
@@ -393,17 +398,17 @@ Decision 3 waits until per-Session placement is scheduled. Decision 7 is an unsc
    one summary of the cancelled sources to its mailbox. The Sampler owns Code Mode state, so it
    would have to learn of the close and add its own note.
 
-## Experiments before deciding
+## Acceptance checks and measurements
 
-Build these on [`internal/acceptance`](../internal/acceptance/), which already kills the host in
+Build the behavioral acceptance checks on [`internal/acceptance`](../internal/acceptance/), which already kills the host in
 `TestCodeModeHostLossSettlesAndResetsJavaScriptState`.
 
 1. Run the build example. Kill the worker, then the Sampler owner, before dispatch, after dispatch, and
    after completion but before collection. Check saved values, unread output and that nothing dispatches
    twice. Repeat with two cells writing the same key, and with an un-awaited `store`.
-2. Measure worker start latency, idle memory and peak memory for each worker unit at staging's Session
-   count. The first pass is below. Still to measure: cgroup and sandbox setup per process, and our own
-   build of the worker. Use the results to set the limits above.
+2. Measure start latency, idle supervisor memory and peak memory for our process-per-cell worker at
+   staging's Session and live-cell counts, with the isolation available in the target placement
+   enabled. Use the Codex measurements below as a reference and set the limits from our measurements.
 3. For each placement, count interruptions per rollout, drain duration and load spread across
    supervisors. Test lease expiry fencing a late supervisor write, and backpressure while no Sampler
    owns the Session.

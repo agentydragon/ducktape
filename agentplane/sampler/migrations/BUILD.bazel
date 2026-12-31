@@ -39,6 +39,7 @@ go_test(
     size = "medium",
     srcs = [
         "baseline_integration_test.go",
+        "code_mode_test.go",
         "conversation_state_test.go",
         "intent_protos_test.go",
         "session_identity_uids_test.go",
