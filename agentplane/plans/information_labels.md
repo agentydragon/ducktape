@@ -46,6 +46,23 @@ Today removing a set does not remove what its holder already read. Session conte
 - **Moving a Session or Environment to another Identity** brings its context, log and files. Y’s mark gains X’s labels. Before anything switches: X’s mark plus Y’s must hold no conflict pair, and Y’s conflicting pre-approvals are withdrawn; where X’s labels require routes from a list, Y’s LLM route grant and every open Session of Y must lie within it; if Y holds anything X does not, the moved context gains authority, so the move needs Rai each time; and the mark is per Identity, so moving into an Identity that runs other agents marks all of them. A hosted Session moves only with its Environment.
 - **Delegation keeps marks clean through fresh Identities.** Since marks only grow, one agent that touched “kryptonite” should not taint every later delegation (Rai, 2026-12-29); a sub-agent or team would “start from roughly a like fresh identity”. A worker’s brief is mail, so it carries the orchestrator’s labels unless it is declassified as above. Without that check, briefs would launder marks. An orchestrator holds pre-approvals it only passes on without taking them, so its own mark stays clean.
 
+## Workflow: a private agent’s task in a public repo
+
+Open. Rai, 2026-12-31: “how it would work if I have a personal agent that has a lot of my private info and I want to give it a task that involves e.g. pushing into a public repo. I guess one option might be having it make a separate agent that can talk to GitHub but not read my private data and have it send the task brief over the channel that judges and declassifies”. His reason: “that requires inventing fewer different LEGO shapes”, and it is “at least as the first main thing I'd probably go for”.
+
+1. Personal agent P, whose mark holds private labels, gets a worker Identity W with GitHub access to the repo and no private sets. Today `CreateIdentity` makes W with Rai approving; on P’s own it needs the management grant.
+2. P sends W the brief. W may not hold P’s labels, so the Dispatcher holds it until a judge or Rai releases it unlabeled, or refuses it.
+3. W does the task and pushes. W holds no labels, so its GitHub writes declassify nothing.
+4. W mails its result to P, which gains W’s labels: none.
+
+This uses worker Identities, held messages (step 6) and the declassify judge (step 8), and needs no egress write judge. Proposed: the egress write judge waits until a walkthrough shows this route too slow or awkward.
+
+Friction to test in the walkthrough:
+
+- Every follow-up brief goes through the decider again.
+- W cannot be given private context, so a task that needs some stalls or comes back to P.
+- How many briefs could be made only of public references, such as a repo, an issue and file paths, and so pass mechanically without a decider.
+
 ## Where staging stands
 
 - LLM route grants exist and refuse: LLM ingress since 2026-12-30 ([#29254](https://github.com/agentydragon/ducktape/pull/29254)), the Dispatcher at Session creation and model changes ([#29532](https://github.com/agentydragon/ducktape/pull/29532)). Model rules would add a check of the mark to these.
@@ -77,7 +94,7 @@ Steps 1 to 4 add no grant kind and refuse nothing (Rai, 2026-12-31: “For now h
 5. **Enforce conflicts and model rules.** Two separate `ENFORCE` settings, so either can run alone. Off: back to `OBSERVE`; refusals stop at once, and marks and history stay.
 6. **Held messages, with only Rai deciding**, plus the budget, residue mark and record. A Dispatcher setting; with it off, every message is delivered as today. Off with messages still held needs a choice for those messages, release all or leave them for Rai, made before this ships.
 7. **Pre-approved sets**, independent of 1 to 6. Every policy reader ignores non-active bindings before anything writes one, since a stale reader would treat a pre-approval as a grant. A binding state beside today’s active bindings. Off: stop writing pre-approvals and delete the existing ones, which grant nothing until taken; taken sets stay ordinary bindings.
-8. **Judges:** the declassify judge agent, then the egress write judge. A judge decides only through a grant Rai writes, and the egress judge has its own setting. Off: revoke the judge’s grant, so its held messages fall back to Rai, and turn the egress judge’s setting off.
+8. **Judges:** the declassify judge agent, then the egress write judge if a walkthrough calls for it. A judge decides only through a grant Rai writes, and the egress judge has its own setting. Off: revoke the judge’s grant, so its held messages fall back to Rai, and turn the egress judge’s setting off.
 
 ## Deferred and out of scope
 
