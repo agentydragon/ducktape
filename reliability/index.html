@@ -60,7 +60,7 @@
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
       const evidenceSha =
-        "52df28624a3a98d850bb87c002e2564594905784d4803752a13bfdb3e276e189";
+        "85d0051d55727720cda17775d1cc287cb141282775651034c3397959f9ee3bbf";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -147,14 +147,13 @@
           style=${{ overflowWrap: "anywhere" }}
         >
           <${Stack} gap="xl">
-            ${header("CI reliability", `From 23 to 29 December, ${t.recovered} of ${n(t.heads)} PR heads (${share(t.recovered, t.heads)}%) failed a required check and then passed it on the same commit. The last report found ${e.previous.recovered} of ${n(e.previous.heads)} (${share(e.previous.recovered, e.previous.heads)}%) for 21 to 27 December. Bazel's automatic retry hides more. It rescued at least one test in ${t.pr_runs_retried} of ${n(t.pr_runs)} PR test runs (${share(t.pr_runs_retried, t.pr_runs)}%), and in ${share(e.daily.at(-1).pr_runs_retried, e.daily.at(-1).pr_runs)}% on 29 December.`)}
+            ${header("CI reliability", `From 24 to 30 December, ${t.recovered} of ${n(t.heads)} PR heads (${share(t.recovered, t.heads)}%) failed a required check and then passed it on the same commit. The last report found ${e.previous.recovered} of ${n(e.previous.heads)} (${share(e.previous.recovered, e.previous.heads)}%) for 23 to 29 December. No commit needed such a rerun on 30 December. Bazel's automatic retry hides more. It rescued at least one test in ${t.pr_runs_retried} of ${n(t.pr_runs)} PR test runs (${share(t.pr_runs_retried, t.pr_runs)}%), against ${share(e.previous.pr_runs_retried, e.previous.pr_runs)}% in the last report. On 30 December it was ${share(e.daily.at(-1).pr_runs_retried, e.daily.at(-1).pr_runs)}%.`)}
             <section>
               <${Title} order=${2}>PR test runs rescued by the retry<//>
               <${Text} my="sm"
                 >Share of each day's PR test runs in which a test failed and
                 then passed on Bazel's one retry. UTC. This count covers every
-                CI run. The last report sampled 70 heads, so the two are not
-                comparable.<//
+                CI run. The last two reports share six of the seven days.<//
               >
               <${BarChart}
                 h=${260}
@@ -209,8 +208,14 @@
             <section>
               <${Title} order=${2}>Why checks were rerun<//>
               <${Text} my="sm"
-                >${`Schema downloads caused ${e.kubeconform.heads} of the ${t.recovered} recoveries. One more head hit the same error twice and never went green. `}${pr(e.kubeconform.pr)}${" retries those downloads. Its checks are green, and it has been open since 29 December."}
-                ${" "}Merging it is the largest available gain for reruns.<//
+                >${`Schema downloads caused ${e.kubeconform.heads} of the ${t.recovered} recoveries, and they have stopped. `}${pr(29425)}${` removed the check that downloaded schemas on 30 December. A Bazel test with pinned schemas replaced it and needs no network. Before that, download errors failed ${e.kubeconform.failed_jobs.pr} lint jobs on PRs and ${e.kubeconform.failed_jobs.push} on pushes from 24 to 29 December, the last on 29 December at 21:28 UTC. None of the ${e.kubeconform.lint_jobs_after.pr + e.kubeconform.lint_jobs_after.push} lint jobs since the change failed this way. `}${pr(28812)}${" is closed and no longer needed. The last report recommended it."}<//
+              >
+              <${Text} mb="sm"
+                >One test still downloads during CI.
+                ${" "}<${Code}>//cluster/validation:test_cluster_integration</${Code}>${" failed once on 30 December when it fetched a release from github.com. "}${pr(27434)}
+                would store those files in the repository. It has been open
+                since 23 December and needs an update to current
+                ${" "}<${Code}>devel</${Code}>.<//
               >
               ${table(
                 ["Cause", nowrap("Count"), "Failed jobs", "State"],
@@ -221,7 +226,9 @@
                     >${rs.map((r) => html`<span key=${r.run}>${job(r)}</span>`)}<//
                   >`,
                   {
-                    "Schema download": html`<span>${pr(28812)} open</span>`,
+                    "Schema download": html`<span
+                      >Stopped. Downloads removed in ${pr(29425)}</span
+                    >`,
                     "Attic upload": "All on 26 December. No retry planned.",
                     "BuildBuddy log stream lost": "Open",
                     "History watch lease": html`<span
@@ -262,52 +269,39 @@
                 }),
                 900,
               )}
-              <${Text} mt="sm"
-                >Most of the live failures with a named trigger are tests that
-                hit a 5 s limit. Hitting the limit is a symptom, not a cause.
-                PRs #29275 and #29277 would have raised the limits and were
-                closed: a longer limit needs evidence of what was running, and
-                that it would have finished. In both App failures where the text
-                did appear, the server had already sent the Session history. In
-                one, the browser then spent about 3 s laying out the messages.
-                In the other, about 4.6 s passed before they were ready to lay
-                out, and I have not shown why. Separately, 8 of the 19 App
-                failures logged a stall of 0.8 s to 7 s in the test process that
-                also serves the page's requests. The trials below used longer
-                limits. They do not show why the tests were slow.<//
+              <${Title} order=${3} mt="lg">Runtime gateway shutdown<//>
+              <${Text} my="sm"
+                >The outage test failed because of a product bug. When the
+                gateway stopped, it dropped its Runtime connections before the
+                calls in progress had finished. A shell read arriving then was
+                refused, and the Sampler treats a refusal as final. The agent
+                saw a failed command instead of a short pause.
+                ${" "}${pr(29650)} keeps the connections until those calls end.
+                Its new test passes in 20 of 20 runs with the change
+                (${inv(e.gateway.test_with)}) and fails in 20 of 20 without it
+                (${inv(e.gateway.test_without)}).
+                ${` All ${e.gateway.outage_runs} outage test runs passed with the change (`}${inv(e.gateway.outage_with)}).
+                They also all passed without it on the same day
+                (${inv(e.gateway.outage_without)}), so only more CI runs can
+                show that the flake is gone.<//
               >
-              ${table(
-                ["Trial", "Limit", "Failed runs", "Run"],
-                [
-                  [
-                    "Four frontend specs, 20 runs each",
-                    "5 s",
-                    `${e.trials.vitest.before} of ${e.trials.vitest.runs}`,
-                    inv(e.trials.vitest.before_invocation),
-                  ],
-                  [
-                    "Same specs",
-                    "30 s",
-                    `${e.trials.vitest.after} of ${e.trials.vitest.runs}`,
-                    inv(e.trials.vitest.after_invocation),
-                  ],
-                  ...e.trials.browser.rows.map((r) => [
-                    r.what,
-                    r.limit,
-                    r.failed,
-                    inv(r.invocation),
-                  ]),
-                ],
-                640,
-              )}
+              <${Title} order=${3} mt="lg">Browser waits<//>
+              <${Text} my="sm"
+                >${`On 30 December ${e.browser.day} tests ran into a 5 s browser wait. Three were in the same App test, all before `}${pr(29328)}${` took the Python proxy out of those tests at 15:45 UTC. No App browser test has failed this way since, although ${e.browser.runs_after} more CI test runs followed. The other two were frontend visual tests. `}${pr(29398)}${" would record what stalls there. It is open and belongs to another thread."}<//
+              >
+              <${Text}
+                >No PR here raises a time limit. That needs evidence of what was
+                running when the timer fired, and that it would have
+                finished.<//
+              >
             </section>
             <section id="fixes">
               <${Title} order=${2}>Did earlier fixes hold?<//>
               <${Text} my="sm"
                 >No failure came back after its fix merged. The exposure is
-                short: about a day for most. The last column counts all CI test
-                runs after the merge. Some ran older branches, and not all ran
-                the affected test.<//
+                still short: one to three days. The last column counts all CI
+                test runs after the merge. Some ran older branches, and not all
+                ran the affected test.<//
               >
               ${table(
                 [
@@ -342,9 +336,7 @@
               <${Text} my="sm"
                 >A head is a distinct PR commit with a check first created in
                 the window, trusted forks included. Check results come from the
-                GitHub API this time, where the last report used CDviz webhooks.
-                For the five shared days it finds the same 13 recovered heads
-                plus one on 24 December, and 1% to 17% more heads a day.<//
+                GitHub API.<//
               >
               <${Text}
                 >A test counts as rescued when Bazel reports it as flaky: it

@@ -60,7 +60,7 @@
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
       const evidenceSha =
-        "4db8e3fe6900574e2879bd84db58b3e32b308d31e8f03f3468e389c0745321b8";
+        "2d055429a46334a47e8009fae8e853ebffe4edb1eebf77bd798e99efbcf4e2ca";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -142,6 +142,8 @@
       function Report() {
         const t = e.pr_reviews.total;
         const a = e.after_fixes;
+        const x = e.returned;
+        const [prior, last] = e.pr_reviews.daily.slice(-2);
         const pct = (n, of) => Math.round((100 * n) / of);
         return html`<${Container}
           component="main"
@@ -152,7 +154,7 @@
           <${Stack} gap="xl">
             ${header(
               "Visual reliability",
-              `From 23 to 29 December, ${pct(t.any, t.reviews)}% of PR visual reviews (${t.any} of ${t.reviews}) showed a change in a test that is known to drift. All nine PRs that address the causes merged on 30 December, after this window. In the first three hours after the last merge, none of ${a.compared} comparable reviews showed unexplained drift. That is early evidence, and the 3 January sweep is the next full check.`,
+              `The nine fixes worked at first, then a new cause appeared the same day. On 30 December ${pct(last.any, last.reviews)}% of PR visual reviews (${last.any} of ${last.reviews}) showed a likely false change, down from ${pct(prior.any, prior.reviews)}% on 29 December. Since 20:14 UTC that evening, two screenshots have shown a random ID and changed in ${x.after.affected} of ${x.after.compared} reviews. A fix for them is open.`,
             )}
             <section>
               <${Title} order=${2}>PR reviews with a likely false diff<//>
@@ -190,17 +192,23 @@
               >
             </section>
             <section>
+              <${Title} order=${2}>Two screenshots drift again<//>
+              <${Text} my="sm"
+                >${pr(x.cause_pr)}${` changed what the app calls a deleted Environment, on 30 December at 20:14 UTC. It now shows the first eight characters of the Environment's ID, because the name is gone. Tests get a new random ID in every run, so these two screenshots differ every time. They changed in ${x.after.affected} of the ${x.after.compared} reviews with screenshots from then until 31 December, 12:55 UTC.`}<//
+              >
+              <${Stack} gap="xs"
+                >${x.tests.map((t) => html`<${Code} key=${t}>${t}<//>`)}<//
+              >
+              <${Text} my="sm"
+                >${pr(x.fix_pr)}${` writes a fixed ID into the page just before the capture. The two images were the same in all ${x.fix_runs.runs} runs with it (`}${inv(x.fix_runs.invocation)}).
+                The change to the app itself is intended and stays.<//
+              >
+            </section>
+            <section>
               <${Title} order=${2}>After the nine fixes<//>
               <${Text} my="sm"
-                >${`From 10:00 to 13:00 UTC on 30 December, ${a.reviews} PRs had a new or updated review. ${a.compared} of them had screenshots to compare, ${a.screenshots_compared.toLocaleString("en")} in all. ${a.lone_changed} screenshots were the kind of small change that used to mean drift. Every one appears only in five PRs: `}
-                ${a.changed_in.map((n, i) => html`<span key=${n}>${i ? ", " : ""}${pr(n)}</span>`)}.
-                They change the page title bar and count badges, or carry those
-                changes. Where two PRs carry the same change, their new images
-                are identical.<//
-              >
-              <${Text}
-                >Three hours is a short sample. The next daily passes will
-                repeat this check.<//
+                >${`From 30 December, 13:00 UTC to 31 December, 12:55 UTC, ${a.reviews} PRs had a new or updated review. ${a.compared} had screenshots to compare, ${a.screenshots_compared.toLocaleString("en")} in all. Apart from the two above, ${a.lone_changed} small changes appeared, in ${a.changed_in.length} PRs. One of them was drift: the title bar link of a Thread moved 8 pixels while the Thread was being marked read, in `}${pr(29298)}${" and "}${pr(29310)}.
+                ${" "}${pr(29315)}${" stopped the movement on 30 December, and it has not been seen since. The rest belong to PRs that change count badges, title bars, Threads and policy screens. PRs that only carry those changes show identical images."}<//
               >
             </section>
             <section>
@@ -237,8 +245,8 @@
                 900,
               )}
               <${Text} mt="sm"
-                >All nine have landed, so the next two weekly sweeps should list
-                none of these tests. If one returns, reopen its cause.<//
+                >The next weekly sweep is on 3 January. It should list none of
+                these tests. If one returns, reopen its cause.<//
               >
             </section>
             <section>
