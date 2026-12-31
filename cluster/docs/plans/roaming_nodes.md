@@ -1,7 +1,7 @@
 # Roaming worker follow-ups
 
 [Worker setup and scheduling](../roaming_laptop_worker.md).
-[Offline behavior and fencing constraints](../../roaming_node_controller/README.md).
+[Offline behavior and fencing constraints](../../controllers/roaming_node_controller/README.md).
 
 ## Validate real reconnects
 

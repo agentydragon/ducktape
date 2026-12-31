@@ -8,7 +8,7 @@ go_library(
         "main.go",
         "reconciler.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/cluster/roaming_node_controller",
+    importpath = "github.com/agentydragon/ducktape/cluster/controllers/roaming_node_controller",
     visibility = ["//visibility:private"],
     deps = [
         "@com_github_go_logr_logr//:logr",
