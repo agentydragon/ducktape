@@ -7,11 +7,18 @@ WITH expired AS (
 UPDATE github_delivery d SET raw_body = NULL FROM expired e WHERE d.position = e.position;
 
 -- name: DeleteDeliveries :exec
-DELETE FROM github_delivery WHERE position IN (
-    SELECT position FROM github_delivery WHERE github_delivery.received_at < $1
-    AND NOT EXISTS (SELECT 1 FROM github_delivery_work WHERE delivery_position = github_delivery.position)
-    ORDER BY received_at, position LIMIT $2
-);
+WITH expired AS (
+    DELETE FROM github_delivery WHERE position IN (
+        SELECT position FROM github_delivery WHERE github_delivery.received_at < $1
+        AND NOT EXISTS (SELECT 1 FROM github_delivery_work WHERE delivery_position = github_delivery.position)
+        ORDER BY received_at, position LIMIT $2
+    )
+    RETURNING app_id, delivery_id, digest
+)
+INSERT INTO github_expired_delivery (app_id, delivery_id, digest)
+SELECT app_id, delivery_id, digest FROM expired
+-- An older replica can accept an expired ID again. Keep the first digest.
+ON CONFLICT (app_id, delivery_id) DO NOTHING;
 
 -- name: ClearObservations :exec
 DELETE FROM github_subscription_observation WHERE (subscription_id, event, sequence) IN (

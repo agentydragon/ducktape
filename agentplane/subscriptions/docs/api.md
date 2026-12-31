@@ -128,8 +128,8 @@ remain in the mailbox. A changed identity requires explicit subscription recreat
 `POST /v1/webhooks/github` authenticates GitHub deliveries with `X-Hub-Signature-256`, not a
 workload SVID. It requires a UUID `X-GitHub-Delivery`, `X-GitHub-Event`, and a signature over the
 exact request body. Successful acceptance returns HTTP 202 with `accepted: true` and `duplicate`.
-An identical retained App/delivery-ID retry returns `duplicate: true`; conflicting content under
-the same retained ID returns 409. A signed ping returns 202 without storing a receipt.
+An identical App/delivery-ID retry returns `duplicate: true`; conflicting content under
+the same ID returns 409. A signed ping returns 202 without storing a receipt.
 
 Invalid signatures return 401; invalid delivery IDs, malformed or unsupported events return 400;
 oversized bodies return 413. A bounded queue may wait briefly for capacity before reading the body.
@@ -153,12 +153,10 @@ including an action filter such as `completed`. A job has no authoritative PR-nu
 PR matches use observed head associations rather than inferring a PR from its branch name.
 Delivered job facts contain the accepted job/run IDs, steps, status and conclusion.
 
-GitHub subscriptions consider accepted deliveries after their creation boundary. Catch-up,
-late PR/commit association matching and delivery-ID deduplication are bounded by the configured
-[fact retention](../../github_observer/README.md#github-event-retention). A receipt that expires before
-matching is no longer available for catch-up. After receipt cleanup, ingress accepts a redelivery
-as new. If the Session mailbox already contains the same event key, the Dispatcher still checks
-the payload against the stored entry and deduplicates an identical replay.
+GitHub subscriptions consider accepted deliveries after their creation boundary. The configured
+[fact retention](../../github_observer/README.md#github-event-retention) bounds catch-up and late
+PR/commit association matching. Cleanup keeps the App ID, delivery ID and digest indefinitely.
+Redelivering an expired receipt cannot restore it for catch-up or trigger a new notification.
 
 Webhook `payload` contains the [event-specific fields](agents/github.md#follow-github-activity)
 selected by the [projection](../../github_observer/internal/sources/github/facts/project.go).

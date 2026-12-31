@@ -82,6 +82,8 @@ func TestBaselineRejectsPreCutoverHistory(t *testing.T) {
 	if err := Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
+	// Model a database stopped at 72, not a gap below later applied migrations.
+	postgres.Exec(t, db, "DELETE FROM notification_service_goose_version WHERE version_id > 73")
 	postgres.Exec(t, db, "UPDATE notification_service_goose_version SET version_id=72 WHERE version_id=73")
 	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "migration history") {
 		t.Fatalf("Up error = %v", err)

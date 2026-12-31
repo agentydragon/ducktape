@@ -804,9 +804,20 @@ func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesMailboxCopies(t *test
 		t.Fatal(err)
 	}
 	g.requireDelivered(t, "copied", "boundary", "recent")
-	// Raw IDs/digests expire too. Redelivery is new to ingress, but not to a mailbox holding it.
-	if !g.ingest(t, delivered) {
-		t.Fatal("expired ID was still deduplicated")
+	// Ingress must recognize even a receipt that never reached a mailbox.
+	if g.ingest(t, missed) || g.ingest(t, delivered) {
+		t.Fatal("redelivery recreated an expired receipt")
+	}
+	changed := missed
+	digest := sha256.Sum256([]byte("other content"))
+	changed.Digest = digest[:]
+	if _, err := g.coordinator.Receive(t.Context(), changed); !errors.Is(err, githubstate.ErrDeliveryReused) {
+		t.Fatalf("reusing an expired delivery ID: %v, want ErrDeliveryReused", err)
+	}
+	other := missed
+	other.AppID++
+	if !g.ingest(t, other) {
+		t.Fatal("expired ID prevented a delivery for another App")
 	}
 	if err := g.record(t, claim, g.prepare(t, sub)); err != nil {
 		t.Fatal(err)

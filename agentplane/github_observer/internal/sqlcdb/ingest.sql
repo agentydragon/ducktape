@@ -2,8 +2,14 @@
 SELECT pg_advisory_xact_lock($1);
 
 -- name: Receive :one
-WITH prior AS (
+-- One snapshot sees the identity on either side of a concurrent cleanup.
+WITH expired AS (
+    SELECT digest FROM github_expired_delivery e WHERE e.app_id = $1 AND e.delivery_id = $2
+), prior AS (
+    SELECT digest FROM expired
+    UNION ALL
     SELECT digest FROM github_delivery WHERE github_delivery.app_id = $1 AND github_delivery.delivery_id = $2
+    AND NOT EXISTS (SELECT FROM expired)
 ), inserted AS (
     INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, raw_body, fact_proto, push_ref, push_after, provider_updated_at)
     SELECT $1, $2, $3, $4, $5, $6, $7, sqlc.arg(raw_payload)::bytea,
