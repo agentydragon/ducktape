@@ -523,7 +523,7 @@ func TestAdminActionsRefuseDelegatedIdentityAndBindersOnlyRebind(t *testing.T) {
 	}
 
 	binder := serviceContext(t, peertls.ActionsURI)
-	if _, err := rpc.SetEnvironmentWakeOnSend(binder, &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: environmentUID, WakeOnSend: true}); status.Code(err) != codes.PermissionDenied {
+	if _, err := rpc.DeleteEnvironment(binder, &environmentpb.DeleteEnvironmentRequest{EnvironmentUid: environmentUID}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("Identity binder gained general management: %v", err)
 	}
 	if _, err := rpc.SetEnvironmentIdentity(binder, rebind); err != nil {
@@ -1016,11 +1016,17 @@ func TestOnlyActionsCanConfigureWithoutManagerRole(t *testing.T) {
 	if _, err := rpc.SetEnvironmentIdleSuspend(operator, idle); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("other operator gained idle suspend access: %v", err)
 	}
+	if _, err := rpc.ListStoragePools(operator, &environmentpb.ListStoragePoolsRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("other operator gained pool listing: %v", err)
+	}
 	if _, err := rpc.SetEnvironmentWakeOnSend(actions, wake); err != nil {
 		t.Fatalf("Actions wake-on-send: %v", err)
 	}
 	if _, err := rpc.SetEnvironmentIdleSuspend(actions, idle); err != nil {
 		t.Fatalf("Actions idle suspend: %v", err)
+	}
+	if _, err := rpc.ListStoragePools(actions, &environmentpb.ListStoragePoolsRequest{}); err != nil {
+		t.Fatalf("Actions pool listing: %v", err)
 	}
 	spec := objects.environment(t, environmentName).Spec
 	if !spec.WakeOnSend || spec.IdleSuspendAfter == nil || spec.IdleSuspendAfter.Duration != 2*time.Hour {
