@@ -395,7 +395,9 @@ def _static_bearer_group(
         executor=action_config_pb2.Executor(
             executor_kind=executor_kind_pb2.EXECUTOR_KIND_MCP,
             description=executor_description,
-            config={"transport": "streamable-http", "url": url, "auth": "static_bearer", "bearer_file": mount.path},
+            mcp_config=action_config_pb2.McpExecutorConfig(
+                streamable_http=action_config_pb2.McpStreamableHttpConfig(url=url, static_bearer_file=mount.path)
+            ),
             presentation_binding_id=presentation_binding_id,
             presentation_contracts=presentation_contracts,
         ),
@@ -574,17 +576,17 @@ _ACTION_GROUPS = {
         executor=action_config_pb2.Executor(
             executor_kind=executor_kind_pb2.EXECUTOR_KIND_MCP,
             description="GitHub MCP executed with the linked operator GitHub account.",
-            config={
-                "transport": "streamable-http",
-                "url": _GITHUB_MCP_URL,
-                "server_id": "github",
-                "auth": "oauth",
-                # Actions (get_job_logs, actions_get, actions_list, ...) is not in GitHub
-                # MCP's default toolset catalog. `_REPOSITORY_SCOPED_ACTIONS` in
-                # actions_staging_policies.py already expects these tools; without this
-                # header the server never advertises them.
-                "headers": {"X-MCP-Toolsets": "default,actions"},
-            },
+            mcp_config=action_config_pb2.McpExecutorConfig(
+                streamable_http=action_config_pb2.McpStreamableHttpConfig(
+                    url=_GITHUB_MCP_URL,
+                    oauth_server_id="github",
+                    # Actions (get_job_logs, actions_get, actions_list, ...) is not in GitHub
+                    # MCP's default toolset catalog. `_REPOSITORY_SCOPED_ACTIONS` in
+                    # actions_staging_policies.py already expects these tools; without this
+                    # header the server never advertises them.
+                    headers={"X-MCP-Toolsets": "default,actions"},
+                )
+            ),
             presentation_binding_id="staging-github",
             presentation_contracts=_GITHUB_PRESENTATION_CONTRACTS,
         ),
@@ -599,12 +601,11 @@ _ACTION_GROUPS = {
         executor=action_config_pb2.Executor(
             executor_kind=executor_kind_pb2.EXECUTOR_KIND_MCP,
             description="kubectl-passthrough-mcp, run as the linked operator's Kubernetes identity.",
-            config={
-                "transport": "streamable-http",
-                "url": _KUBERNETES_MCP_SERVICE_URL,
-                "server_id": "kubernetes_admin",
-                "auth": "oauth",
-            },
+            mcp_config=action_config_pb2.McpExecutorConfig(
+                streamable_http=action_config_pb2.McpStreamableHttpConfig(
+                    url=_KUBERNETES_MCP_SERVICE_URL, oauth_server_id="kubernetes_admin"
+                )
+            ),
             presentation_binding_id="staging-kubernetes-admin",
             presentation_contracts={"pods_exec": "shell.pods_exec"},
         ),
@@ -616,7 +617,11 @@ _ACTION_GROUPS = {
         executor=action_config_pb2.Executor(
             executor_kind=executor_kind_pb2.EXECUTOR_KIND_MCP,
             description="Grocy SF MCP executed with the linked operator Grocy account.",
-            config={"transport": "streamable-http", "url": _GROCY_SF_MCP_URL, "server_id": "grocy_sf", "auth": "oauth"},
+            mcp_config=action_config_pb2.McpExecutorConfig(
+                streamable_http=action_config_pb2.McpStreamableHttpConfig(
+                    url=_GROCY_SF_MCP_URL, oauth_server_id="grocy_sf"
+                )
+            ),
             presentation_binding_id="staging-grocy-sf",
             presentation_contracts=_GROCY_PRESENTATION_CONTRACTS,
         ),
