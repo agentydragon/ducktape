@@ -339,9 +339,25 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 				t.Fatalf("rules from Identity binding: %v", policies)
 			}
 
+			// The workload reads health and its own Identity's decisions; the streams stay with services.
 			adminClient := egressadminpb.NewEgressAdminServiceClient(conn)
-			if _, err := adminClient.GetHealth(t.Context(), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {
-				t.Fatalf("workload SVID admin access: %v, want Unauthenticated", err)
+			if _, err := adminClient.GetHealth(t.Context(), &egressadminpb.GetHealthRequest{}); err != nil {
+				t.Fatalf("workload SVID GetHealth: %v", err)
+			}
+			own := &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_IdentityUid{IdentityUid: workloads.agent.UID}}
+			if _, err := adminClient.ListDecisions(t.Context(), &egressadminpb.ListDecisionsRequest{Filter: own}); err != nil {
+				t.Fatalf("workload SVID ListDecisions of its own Identity: %v", err)
+			}
+			other := &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_IdentityUid{IdentityUid: "test-other-identity-uid"}}
+			if _, err := adminClient.ListDecisions(t.Context(), &egressadminpb.ListDecisionsRequest{Filter: other}); status.Code(err) != codes.PermissionDenied {
+				t.Fatalf("workload SVID ListDecisions of another Identity: %v, want PermissionDenied", err)
+			}
+			watch, err := adminClient.WatchDecisions(t.Context(), &egressadminpb.WatchDecisionsRequest{Filter: own})
+			if err == nil {
+				_, err = watch.Recv()
+			}
+			if status.Code(err) != codes.Unauthenticated {
+				t.Fatalf("workload SVID WatchDecisions: %v, want Unauthenticated", err)
 			}
 			withToken := metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+testToken)
 			if _, err := adminClient.GetHealth(withToken, &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {

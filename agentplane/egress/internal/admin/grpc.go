@@ -79,17 +79,22 @@ type ServiceOptions struct {
 	Credentials   *policy.Index
 }
 
-// Methods admits exact service peers to EgressAdmin's read methods.
-func Methods(serviceCallers []string) (auth.Methods, error) {
-	rule, err := auth.Services(serviceCallers)
+// Methods admits exact service peers to EgressAdmin's read methods, and workloads, as their Identity, to the unary
+// ones.
+func Methods(serviceCallers []string, workloads auth.SubjectResolver) (auth.Methods, error) {
+	services, err := auth.Services(serviceCallers)
+	if err != nil {
+		return nil, err
+	}
+	unary, err := auth.AnySubject(workloads).AllowServiceCallers(serviceCallers)
 	if err != nil {
 		return nil, err
 	}
 	return auth.Methods{
-		egressadminpb.EgressAdminService_ListDecisions_FullMethodName:    rule,
-		egressadminpb.EgressAdminService_WatchDecisions_FullMethodName:   rule,
-		egressadminpb.EgressAdminService_GetHealth_FullMethodName:        rule,
-		egressadminpb.EgressAdminService_WatchCredentials_FullMethodName: rule,
+		egressadminpb.EgressAdminService_ListDecisions_FullMethodName:    unary,
+		egressadminpb.EgressAdminService_WatchDecisions_FullMethodName:   services,
+		egressadminpb.EgressAdminService_GetHealth_FullMethodName:        unary,
+		egressadminpb.EgressAdminService_WatchCredentials_FullMethodName: services,
 	}, nil
 }
 
@@ -292,23 +297,28 @@ func windowChange(previous, current []*egressadminpb.Decision) windowUpdate {
 	return update
 }
 
-// requireReadable admits a service peer to every subject's decisions and a delegated Identity to its own.
+// requireReadable admits a service peer to every subject's decisions and an Identity, delegated or calling from its
+// workload, to its own.
 func requireReadable(ctx context.Context, subject decision.Subject) error {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return err
 	}
+	var uid string
 	switch caller := admission.(type) {
 	case auth.ServiceAdmission:
 		return nil
 	case auth.DelegatedServiceIdentityAdmission:
-		if own, ok := subject.(decision.Identity); ok && own.UID == caller.EffectiveCaller.UID {
-			return nil
-		}
-		return status.Error(codes.PermissionDenied, "an Identity reads only its own decisions")
+		uid = caller.EffectiveCaller.UID
+	case auth.IdentityAdmission:
+		uid = caller.Caller.Identity.UID
 	default:
 		return status.Error(codes.PermissionDenied, "decisions caller is not admitted")
 	}
+	if own, ok := subject.(decision.Identity); ok && own.UID == uid {
+		return nil
+	}
+	return status.Error(codes.PermissionDenied, "an Identity reads only its own decisions")
 }
 
 // subjectOf is the decisions' subject the filter selects; nil selects the refusals that never

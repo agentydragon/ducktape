@@ -144,7 +144,7 @@ func run(c config) error {
 			return fmt.Errorf("configure PolicyService delegation: %w", err)
 		}
 	}
-	if methods[discovery.Method], err = auth.Services(auth.ReflectionCallers(s.GetServiceDelegation(), peertls.ActionsURI)); err != nil {
+	if methods[discovery.Method], err = api.ServicesOrWorkloads(auth.ReflectionCallers(s.GetServiceDelegation(), peertls.ActionsURI)); err != nil {
 		return err
 	}
 	serverOptions := methods.ServerOptions(0)

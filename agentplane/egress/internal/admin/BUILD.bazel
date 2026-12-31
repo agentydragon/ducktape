@@ -51,6 +51,7 @@ go_test(
         "//agentplane/egress/internal/history",
         "//agentplane/egress/internal/policy",
         "//agentplane/egress/resources",
+        "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/policy/client/reader",
         "//agentplane/policy/client/resolution",

@@ -13,6 +13,7 @@ import (
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_adminpb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
@@ -88,10 +89,24 @@ func followOnTicks(ticks <-chan []uuid.UUID, settled chan<- struct{}) fakeChange
 	}
 }
 
+// noWorkload refuses every workload caller, as the proxy's authenticator refuses a caller without a live SVID.
+type noWorkload struct{}
+
+func (noWorkload) ResolveSubject(context.Context) (auth.Subject, error) {
+	return nil, status.Error(codes.Unauthenticated, "no workload SVID")
+}
+
+// workload is the Identity every certificate-free caller resolves to.
+type workload struct{ uid string }
+
+func (w workload) ResolveSubject(context.Context) (auth.Subject, error) {
+	return auth.IdentityPrincipal{Identity: auth.Identity{Name: "test-agent", UID: w.uid}}, nil
+}
+
 func serveGRPC(t *testing.T, options ServiceOptions) (egressadminpb.EgressAdminServiceClient, *Service) {
 	t.Helper()
 	service := NewService(options)
-	methods, err := Methods([]string{peertls.AppURI})
+	methods, err := Methods([]string{peertls.AppURI}, noWorkload{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +131,7 @@ var unauthenticated = &egressadminpb.DecisionFilter{Scope: &egressadminpb.Decisi
 }}
 
 func TestEveryRPCAdmitsOnlyAllowedCallers(t *testing.T) {
-	methods, err := Methods([]string{peertls.AppURI})
+	methods, err := Methods([]string{peertls.AppURI}, noWorkload{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,6 +214,48 @@ func TestListDecisionsReadsTheSelectedSubject(t *testing.T) {
 	if len(store.asked) != 3 || store.asked[0] != subject || store.asked[1] != nil ||
 		store.asked[2] != (decision.Identity{UID: "identity-uid"}) {
 		t.Fatalf("asked for %v", store.asked)
+	}
+}
+
+func TestAWorkloadReadsItsOwnDecisionsAndHealth(t *testing.T) {
+	const own = "test-own-identity-uid"
+	methods, err := Methods([]string{peertls.AppURI}, workload{uid: own})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &fakeDecisions{}
+	service := NewService(ServiceOptions{Decisions: store})
+	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.EgressProxyURI, methods, func(server *grpc.Server) {
+		egressadminpb.RegisterEgressAdminServiceServer(server, service)
+	}, peertls.AppURI)
+	client := egressadminpb.NewEgressAdminServiceClient(connection)
+	ctx := grpcmethods.Caller(t.Context(), "")
+
+	if _, err := client.ListDecisions(ctx, &egressadminpb.ListDecisionsRequest{Filter: ofExactIdentity(own)}); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.asked) != 1 || store.asked[0] != (decision.Identity{UID: own}) {
+		t.Fatalf("asked for %v", store.asked)
+	}
+	for _, filter := range []*egressadminpb.DecisionFilter{ofExactIdentity("test-other-identity-uid"), ofSubject("test-namespace", "test-workload"), unauthenticated} {
+		_, err := client.ListDecisions(ctx, &egressadminpb.ListDecisionsRequest{Filter: filter})
+		if status.Code(err) != codes.PermissionDenied {
+			t.Errorf("ListDecisions(%v): %v, want PermissionDenied", filter, err)
+		}
+	}
+
+	// Health is admitted; the streams stay with the configured services.
+	stub := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.EgressProxyURI, methods, func(server *grpc.Server) {
+		egressadminpb.RegisterEgressAdminServiceServer(server, egressadminpb.UnimplementedEgressAdminServiceServer{})
+	}, peertls.AppURI)
+	for _, method := range grpcmethods.Of(egressadminpb.EgressAdminService_ServiceDesc) {
+		want := codes.Unimplemented
+		if strings.HasPrefix(method.Name, "/agentplane.egress.EgressAdminService/Watch") {
+			want = codes.Unauthenticated
+		}
+		if got := status.Code(method.Call(ctx, stub)); got != want {
+			t.Errorf("%s: %v, want %v", method.Name, got, want)
+		}
 	}
 }
 
