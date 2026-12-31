@@ -25,6 +25,8 @@ def chart(app: App) -> Chart:
         "workspace",
         name=NAME,
         provider_config_name=WORKSPACE_NAME,
+        # Creating a named workspace initializes PG state before the provider runs tofu state list.
+        external_name=NAME,
         management_policies=["Observe", "Create", "Update"],
         kubernetes_identity=sso_providers.KUBERNETES_IDENTITY,
         variables=IdentityVariables(
