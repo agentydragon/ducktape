@@ -124,6 +124,7 @@ async def test_approved_service_actions_configure_environment_and_list_pools(clu
             )
             receipt = json_format.Parse(printed, action_service_pb2.ActionRequest())
             assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, (action, printed)
+            assert "rpc_error" not in receipt.execution.result.struct_value.fields, (action, printed)
 
         current = await clients.environment.get_environment(view)
         assert current.configuration.wake_on_send

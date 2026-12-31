@@ -161,6 +161,7 @@ agentplane rpc environments GetStoragePool '{"name":"builds"}'
 Pass `nextAfterUid` as `afterUid` for another page. The rule grants no Volume
 access, mutation or keyed create recovery. A delegated call needs a separate
 actor grant for that RPC and checks the effective Identity's read permission.
+The Action Service may list pools through an approved Action.
 
 A manager selects a UID from `ListStoragePools`. Every explicit `CreateVolume`
 requires `poolUid`. Retry with the original request. Read the original pool UID

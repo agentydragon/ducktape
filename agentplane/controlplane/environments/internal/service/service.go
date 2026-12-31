@@ -60,6 +60,7 @@ type Service struct {
 	serviceReaders         sets.Set[string]
 	serviceManagers        sets.Set[string]
 	settingsWriters        sets.Set[string]
+	poolListers            sets.Set[string]
 	suspenders             sets.Set[string]
 	volumeManagers         sets.Set[string]
 	directCreators         sets.Set[string]
@@ -92,6 +93,7 @@ func New(
 	if err != nil {
 		return nil, err
 	}
+	managersAndActions := options.ServiceManagers.Union(sets.New(peertls.ActionsURI))
 	return &Service{
 		assignmentInterval: options.assignmentInterval,
 		watchWriteTimeout:  options.WatchWriteTimeout,
@@ -107,7 +109,8 @@ func New(
 		minimumIdleSuspend:     options.MinimumIdleSuspendAfter,
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
-		settingsWriters:        options.ServiceManagers.Union(sets.New(peertls.ActionsURI)),
+		settingsWriters:        managersAndActions,
+		poolListers:            managersAndActions,
 		suspenders:             options.ServiceManagers.Union(options.Operators),
 		volumeManagers:         options.VolumeManagers,
 		directCreators:         options.DirectCreators,
