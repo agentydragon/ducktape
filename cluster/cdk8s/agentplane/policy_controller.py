@@ -29,7 +29,7 @@ from agentplane.policy import config_pb2
 from agentplane.policy.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, environment_service, workload_tls
-from cluster.cdk8s.agentplane.environment import Environment
+from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.cert_manager.cluster_ca import WORKLOAD_ISSUER
 from cluster.cdk8s.config_format import yaml_config
@@ -95,7 +95,8 @@ class PolicyController(Construct):
         grpc_tls_service = tls_service(namespace)
         provider = () if crossplane_provider_agentplane is None else (CROSSPLANE_PROVIDER_AGENTPLANE_URI,)
         # The policy Action group's Action Service profile writes; PolicyService refuses its delegated callers' writes.
-        action_writer = () if env.actions.policy is None else (ACTIONS_URI,)
+        offered = ExposedServiceKey.POLICY in env.actions.exposed_services
+        action_writer = (ACTIONS_URI,) if offered else ()
         settings = config_pb2.Settings(
             policy_namespace=namespace,
             kubernetes=config_pb2.Kubernetes(
@@ -154,7 +155,7 @@ class PolicyController(Construct):
             service_delegation=delegation_pb2.ServiceDelegation(
                 direct_tools=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
             )
-            if env.actions.policy is not None
+            if offered
             else None,
         )
         self.crossplane_provider_agentplane = crossplane_provider_agentplane

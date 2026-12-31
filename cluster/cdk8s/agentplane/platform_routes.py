@@ -1,10 +1,11 @@
 """The Agentplane services runners call over the egress sidecar's shared platform listener
-(`PlatformRoutes` in agentplane/egress/sidecar/config.proto). From this one list come:
+(`PlatformRoutes` in agentplane/egress/sidecar/config.proto): model configuration, telemetry, and the exposed services
+whose `environment_reach` is a platform route. From this one list come:
 - the sidecar's routes and the runner's endpoint flags in the runner templates;
 - the network rules on both ends.
 
-The sidecar presents its SVID to Rules, egress decisions, model configuration, History, Environments and
-PolicyService through the central proxy. Telemetry remains a direct unauthenticated route.
+The sidecar presents its SVID to model configuration and the exposed services through the central proxy. Telemetry
+remains a direct unauthenticated route.
 """
 
 from __future__ import annotations
@@ -13,11 +14,14 @@ from dataclasses import dataclass
 
 from cdk8s import ApiObjectMetadata
 from constructs import Construct
+from more_itertools import one
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.egress.sidecar.config_pb2 import PlatformRoute, PlatformRoutes, RouteTransport
-from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, POLICY_CONTROLLER_URI
-from cluster.cdk8s.agentplane import egress, environment_service, history_service, llm_ingress, policy_controller
+from agentplane.net.peertls.config import LLM_INGRESS_URI
+from cluster.cdk8s.agentplane import llm_ingress
+from cluster.cdk8s.agentplane.environment import ExposedServiceKey
+from cluster.cdk8s.agentplane.exposed_services import EnvironmentReach, ExposedService, exposed_services
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, ServiceRef
@@ -31,22 +35,19 @@ class Route:
     service_prefixes: tuple[str, ...]
 
 
-def egress_rules(namespace: str) -> Route:
+def _exposed(service: ExposedService) -> Route:
     return Route(
-        "egress-rules",
-        egress.admin(namespace),
-        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=EGRESS_PROXY_URI)),
-        ("/agentplane.egress.EgressRulesService/",),
+        service.key.replace("_", "-"),
+        service.endpoint.service,
+        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=service.endpoint.server_uri)),
+        (f"/{service.service}/",),
     )
 
 
-def egress_admin(namespace: str) -> Route:
-    """The caller's own egress decisions and the proxy's health."""
-    return Route(
-        "egress-admin",
-        egress.admin(namespace),
-        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=EGRESS_PROXY_URI)),
-        ("/agentplane.egress.EgressAdminService/",),
+def egress_rules(namespace: str) -> Route:
+    """The one route a command sandbox's or public-coder's sidecar carries."""
+    return _exposed(
+        one(service for service in exposed_services(namespace) if service.key is ExposedServiceKey.EGRESS_RULES)
     )
 
 
@@ -56,33 +57,6 @@ def model_config(namespace: str) -> Route:
         llm_ingress.service(namespace),
         RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=LLM_INGRESS_URI)),
         ("/agentplane.llm_ingress.v1.ModelConfigService/",),
-    )
-
-
-def history_grpc(namespace: str) -> Route:
-    return Route(
-        "history",
-        history_service.service(namespace),
-        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=HISTORY_SERVICE_URI)),
-        ("/agentplane.history_service.HistoryService/",),
-    )
-
-
-def environments_grpc(namespace: str) -> Route:
-    return Route(
-        "environments",
-        environment_service.peer(namespace),
-        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=environment_service.server_uri())),
-        ("/agentplane.environments.v1.EnvironmentService/",),
-    )
-
-
-def policy_grpc(namespace: str) -> Route:
-    return Route(
-        "policy",
-        policy_controller.tls_service(namespace),
-        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=POLICY_CONTROLLER_URI)),
-        ("/agentplane.policy.v1.PolicyService/",),
     )
 
 
@@ -103,12 +77,12 @@ def telemetry_route() -> Route:
 def runner_routes(namespace: str) -> tuple[Route, ...]:
     return (
         telemetry_route(),
-        egress_rules(namespace),
-        egress_admin(namespace),
         model_config(namespace),
-        history_grpc(namespace),
-        environments_grpc(namespace),
-        policy_grpc(namespace),
+        *(
+            _exposed(service)
+            for service in exposed_services(namespace)
+            if service.environment_reach is EnvironmentReach.PLATFORM_ROUTE
+        ),
     )
 
 

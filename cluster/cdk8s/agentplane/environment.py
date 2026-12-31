@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from urllib.parse import urlsplit
 
 from cdk8s import Duration
@@ -211,6 +212,19 @@ class ServiceActionGroupProps:
     service_profile_id: Key
 
 
+class ExposedServiceKey(StrEnum):
+    """An exposed service's Action group key and MCP tool prefix (`exposed_services.py`)."""
+
+    ENVIRONMENTS = "environments"
+    SESSIONS = "sessions"
+    HISTORY = "history"
+    THREADS = "threads"
+    ACTIONS = "actions"
+    POLICY = "policy"
+    EGRESS_RULES = "egress_rules"
+    EGRESS_ADMIN = "egress_admin"
+
+
 @dataclass(frozen=True)
 class ActionsProps:
     """This environment's Actions settings and secret wiring."""
@@ -235,16 +249,18 @@ class ActionsProps:
     # CiliumNetworkPolicy egress rules appended after the shared DNS/kube-apiserver/
     # postgres rules: this environment's OIDC provider, MCP servers, ...
     extra_egress: Sequence[CiliumNetworkPolicySpecEgress] = field(default_factory=tuple)
-    # Each service-backed group is independently optional.
-    environments: ServiceActionGroupProps | None = None
-    sessions: ServiceActionGroupProps | None = None
-    history: ServiceActionGroupProps | None = None
+    # The exposed services agents may call here as direct tools and as Action groups, and the profiles those groups
+    # offer. Their receivers admit direct tools and the Action Service only for these.
+    exposed_services: frozenset[ExposedServiceKey] = frozenset()
+    exposed_service_profiles: ServiceActionGroupProps | None = None
     history_wait: ServiceActionGroupProps | None = None
-    threads: ServiceActionGroupProps | None = None
-    actions: ServiceActionGroupProps | None = None
-    policy: ServiceActionGroupProps | None = None
-    egress_rules: ServiceActionGroupProps | None = None
-    egress_admin: ServiceActionGroupProps | None = None
+
+    def __post_init__(self) -> None:
+        if bool(self.exposed_services) != (self.exposed_service_profiles is not None):
+            raise ValueError(
+                "exposed_service_profiles is set exactly when exposed_services is not empty: "
+                f"{self.exposed_services=}, {self.exposed_service_profiles=}"
+            )
 
 
 @dataclass(frozen=True)

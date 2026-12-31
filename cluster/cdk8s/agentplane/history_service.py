@@ -33,7 +33,7 @@ from cluster.cdk8s.agentplane import (
     session_dispatcher,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.environment import Environment
+from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gitlab import image_automation
@@ -97,7 +97,7 @@ class HistoryService(Construct):
         )
         service_delegation = (
             delegation_pb2.ServiceDelegation(
-                direct_tools=env.actions.history is not None,
+                direct_tools=ExposedServiceKey.HISTORY in env.actions.exposed_services,
                 actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
                 methods=_HISTORY_READ_METHODS,
             )

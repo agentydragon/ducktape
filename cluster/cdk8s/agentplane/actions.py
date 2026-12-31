@@ -27,34 +27,22 @@ from google.protobuf import duration_pb2
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
 from agentplane.action_service import config_pb2
-from agentplane.action_service.api import executor_kind_pb2
-from agentplane.action_service.catalog import SERVICE_BY_GROUP
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
-    EGRESS_PROXY_URI,
     GITHUB_OBSERVER_URI,
-    HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
     POLICY_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
-    THREADS_URI,
 )
 from agentplane.proto import database_pool_pb2
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import (
-    central_sampler,
-    database,
-    github_observer,
-    policy_controller,
-    threads,
-    workload_tls,
-)
-from cluster.cdk8s.agentplane.environment import Environment, ServiceActionGroupProps
+from cluster.cdk8s.agentplane import central_sampler, database, github_observer, policy_controller, workload_tls
+from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
@@ -72,27 +60,9 @@ _ACTIONS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-action-service"
 
 # Where the Action Service reads linked upstream MCP client credentials from the OAuth Secret.
 MCP_OAUTH_DIR = "/etc/agentplane-mcp"
-ENVIRONMENTS_GROUP = "environments"
-SESSIONS_GROUP = "sessions"
-HISTORY_GROUP = "history"
 HISTORY_WAIT_GROUP = "history_wait"
-THREADS_GROUP = "threads"
-ACTIONS_GROUP = "actions"
-POLICY_GROUP = "policy"
-EGRESS_RULES_GROUP = "egress_rules"
-EGRESS_ADMIN_GROUP = "egress_admin"
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
-# grpc_endpoints keys: the Deployments that serve the service groups.
-_SESSIONS_ENDPOINT = "sessions"
-_HISTORY_ENDPOINT = "history"
-_THREADS_ENDPOINT = "threads"
-_POLICY_ENDPOINT = "policy"
-_EGRESS_ENDPOINT = "egress"
-# The Action Service itself.
-_ACTIONS_ENDPOINT = "actions"
-# Bounds each call as the caller or as the Action Service, including a 30-second History wait.
-_ENDPOINT_TIMEOUT_SECONDS = 40
 CONFIG_FILE_ENV = "AGENTPLANE_ACTIONS_CONFIG_FILE"
 DATABASE_URL_ENV = "AGENTPLANE_ACTIONS_DATABASE_URL"
 WEB_PUSH_PRIVATE_KEY_ENV = "AGENTPLANE_ACTIONS_WEB_PUSH__PRIVATE_KEY_PEM"
@@ -100,7 +70,7 @@ _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
 _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
 
 
-def _peer(service: ServiceRef, server_uri: str, timeout_seconds: int) -> config_pb2.ServicePeer:
+def service_peer(service: ServiceRef, server_uri: str, timeout_seconds: int) -> config_pb2.ServicePeer:
     """`service`, called with the Action Service SVID."""
     return config_pb2.ServicePeer(
         target=service.authority,
@@ -119,43 +89,24 @@ def subscription_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
     return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
 
 
-def configured_service_action_groups(env: Environment) -> dict[str, ServiceActionGroupProps]:
-    """Enabled service-backed Action groups in their stable config order."""
-    return {
-        group: group_props
-        for group, group_props in (
-            (ENVIRONMENTS_GROUP, env.actions.environments),
-            (SESSIONS_GROUP, env.actions.sessions),
-            (HISTORY_GROUP, env.actions.history),
-            (HISTORY_WAIT_GROUP, env.actions.history_wait),
-            (THREADS_GROUP, env.actions.threads),
-            (ACTIONS_GROUP, env.actions.actions),
-            (POLICY_GROUP, env.actions.policy),
-            (EGRESS_RULES_GROUP, env.actions.egress_rules),
-            (EGRESS_ADMIN_GROUP, env.actions.egress_admin),
-        )
-        if group_props is not None
-    }
-
-
 def session_dispatcher_delegation_enabled(env: Environment) -> bool:
     """Whether the Dispatcher accepts forwarded caller Identity from the Action Service."""
-    return env.actions.sessions is not None
+    return ExposedServiceKey.SESSIONS in env.actions.exposed_services
 
 
 def history_service_delegation_enabled(env: Environment) -> bool:
     """Whether History accepts forwarded caller Identity from the Action Service."""
-    return env.actions.history is not None or env.actions.history_wait is not None
+    return ExposedServiceKey.HISTORY in env.actions.exposed_services or env.actions.history_wait is not None
 
 
 def environment_service_delegation_enabled(env: Environment) -> bool:
     """Whether the Environment Service accepts forwarded caller Identity from the Action Service."""
-    return env.actions.environments is not None or env.actions.sessions is not None
+    return bool({ExposedServiceKey.ENVIRONMENTS, ExposedServiceKey.SESSIONS} & env.actions.exposed_services)
 
 
 def egress_service_delegation_enabled(env: Environment) -> bool:
     """Whether the egress proxy's admin API accepts forwarded caller Identity from the Action Service."""
-    return env.actions.egress_rules is not None or env.actions.egress_admin is not None
+    return bool({ExposedServiceKey.EGRESS_RULES, ExposedServiceKey.EGRESS_ADMIN} & env.actions.exposed_services)
 
 
 def history_service_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
@@ -163,147 +114,6 @@ def history_service_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
     if not history_service_delegation_enabled(env):
         return {}
     return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
-
-
-# Title, description and endpoint of each service-backed group.
-_SERVICE_GROUPS = {
-    ENVIRONMENTS_GROUP: (
-        "Environments",
-        "Find, create, configure, suspend, resume and delete Environments, and manage Volumes and storage pools.",
-        _SESSIONS_ENDPOINT,
-    ),
-    SESSIONS_GROUP: (
-        "Sessions",
-        "Create and control Sessions, their mailboxes and inbox subscriptions. Submit input after creation.",
-        _SESSIONS_ENDPOINT,
-    ),
-    THREADS_GROUP: (
-        "Threads",
-        "Read, post and edit authored Thread messages. Threads refuses the Action Service: call these RPCs as yourself.",
-        _THREADS_ENDPOINT,
-    ),
-    HISTORY_GROUP: ("History", "Read retained Session turns, summaries, and event pages.", _HISTORY_ENDPOINT),
-    HISTORY_WAIT_GROUP: (
-        "History waits",
-        "Wait for a turn to complete in a Session's retained History using each Action's selected authority.",
-        _HISTORY_ENDPOINT,
-    ),
-    ACTIONS_GROUP: ("Actions", "Find past Action requests, with their arguments and results.", _ACTIONS_ENDPOINT),
-    POLICY_GROUP: (
-        "Policy",
-        "Read Identities and policy records. PolicyService refuses an Identity's own writes, grants included: "
-        "they run only under the Action Service profile.",
-        _POLICY_ENDPOINT,
-    ),
-    EGRESS_RULES_GROUP: (
-        "Egress rules",
-        "Read the hosts, methods and paths your egress policies let you reach, and your credential placeholders. "
-        "The Action Service has no egress rules: call this RPC as yourself.",
-        _EGRESS_ENDPOINT,
-    ),
-    EGRESS_ADMIN_GROUP: (
-        "Egress decisions and health",
-        "Read the egress proxy's health and the requests it allowed or refused: your own, "
-        "or under the Action Service profile any caller's.",
-        _EGRESS_ENDPOINT,
-    ),
-}
-
-
-def _endpoints(
-    env: Environment, history: ServiceRef, dispatcher: ServiceRef, egress: ServiceRef
-) -> dict[str, tuple[ServiceRef, str]]:
-    return {
-        _SESSIONS_ENDPOINT: (dispatcher, SESSION_DISPATCHER_URI),
-        _HISTORY_ENDPOINT: (history, HISTORY_SERVICE_URI),
-        _THREADS_ENDPOINT: (threads.service(env.namespace), THREADS_URI),
-        _ACTIONS_ENDPOINT: (service(env.namespace), ACTIONS_URI),
-        _POLICY_ENDPOINT: (policy_controller.tls_service(env.namespace), POLICY_CONTROLLER_URI),
-        _EGRESS_ENDPOINT: (egress, EGRESS_PROXY_URI),
-    }
-
-
-def configure_tools(
-    scope: Construct, env: Environment, history: ServiceRef, dispatcher: ServiceRef, egress: ServiceRef
-) -> tuple[peertls_config_pb2.ToolPeer, ...]:
-    """Pin both hosts to the same services and caller profiles as Actions."""
-    endpoints = _endpoints(env, history, dispatcher, egress)
-    groups = configured_service_action_groups(env)
-    peers = []
-    used: set[str] = set()
-    for key, props in groups.items():
-        if key == HISTORY_WAIT_GROUP:
-            continue
-        title, _, endpoint = _SERVICE_GROUPS[key]
-        target, uri = endpoints[endpoint]
-        peers.append(
-            peertls_config_pb2.ToolPeer(
-                group=key,
-                title=title,
-                service=SERVICE_BY_GROUP[key],
-                target=target.authority,
-                server_uri=uri,
-                caller_profile_id=props.caller_profile_id,
-            )
-        )
-        if endpoint != _ACTIONS_ENDPOINT:
-            used.add(endpoint)
-    clients = {"mcp-edge": Pods.for_app(namespace=env.namespace, name="mcp-edge")}
-    if env.central_sampler is not None and env.central_sampler.actions is not None:
-        clients[central_sampler.NAME] = central_sampler.pods(env.namespace)
-    for endpoint in sorted(used):
-        target, _ = endpoints[endpoint]
-        name = f"rpc-tool-{endpoint}"
-        NetworkPolicy(
-            scope,
-            name,
-            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-            endpoint_selector=target.pods.selector,
-            ingress=[pods.admit(target.pod_port) for pods in clients.values()],
-        )
-    if used:
-        for client, pods in clients.items():
-            name = f"rpc-tool-client-{client}"
-            NetworkPolicy(
-                scope,
-                name,
-                metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-                endpoint_selector=pods.selector,
-                egress=[endpoints[key][0].egress() for key in sorted(used)],
-            )
-    return tuple(peers)
-
-
-def _service_action_groups(groups: Mapping[str, ServiceActionGroupProps]) -> dict[str, config_pb2.ActionGroup]:
-    """A grpc group offers its Actions only under the Action Service profile; History waits offer both profiles."""
-    result = {}
-    for group_key, group_props in groups.items():
-        title, group_description, endpoint = _SERVICE_GROUPS[group_key]
-        result[group_key] = config_pb2.ActionGroup(
-            title=title,
-            description=group_description,
-            executor=(
-                config_pb2.Executor(
-                    executor_kind=executor_kind_pb2.EXECUTOR_KIND_HISTORY_WAIT,
-                    description="Waits under the authority selected for the Action. See its allowed execution profiles.",
-                    endpoint=endpoint,
-                )
-                if group_key == HISTORY_WAIT_GROUP
-                else config_pb2.Executor(
-                    executor_kind=executor_kind_pb2.EXECUTOR_KIND_GRPC,
-                    description=(
-                        "Once approved, calls the service as the Action Service, which checks the Action Service's "
-                        "access rather than yours. To act as yourself, call the RPC directly instead."
-                    ),
-                    endpoint=endpoint,
-                    service=SERVICE_BY_GROUP[group_key],
-                )
-            ),
-            available=True,
-            caller_profile_id=group_props.caller_profile_id,
-            service_profile_id=group_props.service_profile_id,
-        )
-    return result
 
 
 def mcp_oauth_secret(namespace: str) -> SecretRef:
@@ -328,6 +138,8 @@ class Actions(Construct):
         history: ServiceRef,
         dispatcher: ServiceRef,
         egress: ServiceRef,
+        service_action_groups: Mapping[str, config_pb2.ActionGroup],
+        grpc_endpoints: Mapping[str, config_pb2.ServicePeer],
         connect_github_observer: bool = True,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
@@ -335,9 +147,9 @@ class Actions(Construct):
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
-        """`dispatcher` receives subscribed Action events. `history` and `dispatcher` also serve the configured
-        service groups; `dispatcher` serves the Environment Service too. `egress` is the egress proxy's admin API,
-        which serves the egress groups."""
+        """`dispatcher` receives subscribed Action events. `service_action_groups` and the `grpc_endpoints` they name
+        come from `exposed_services.py`; the network policy reaches `history`, `dispatcher` and `egress`, the egress
+        proxy's admin API, as those groups need."""
         super().__init__(scope, id)
         self.env = env
         self.database_url = database_url
@@ -354,8 +166,6 @@ class Actions(Construct):
         self.mcp_oauth = mcp_oauth_secret(env.namespace)
 
         props = env.actions
-        service_groups = _service_action_groups(configured_service_action_groups(env))
-        endpoints = _endpoints(env, history, dispatcher, egress)
         web_push = (
             config_pb2.WebPush(
                 subject=props.web_push.subject,
@@ -403,7 +213,7 @@ class Actions(Construct):
                     policy_recovery_wait=duration_pb2.Duration(seconds=5),
                     watch_write_timeout=duration_pb2.Duration(seconds=5),
                     operator_oidc=props.operator_oidc,
-                    action_groups={**props.action_groups, **service_groups},
+                    action_groups={**props.action_groups, **service_action_groups},
                     execution_profiles=props.execution_profiles,
                     mcp_servers=props.mcp_servers,
                     mcp_client_metadata=props.mcp_client_metadata,
@@ -417,20 +227,19 @@ class Actions(Construct):
                     ),
                     web_push=web_push,
                     github_observer=(
-                        _peer(github_observer.service(env.namespace), GITHUB_OBSERVER_URI, _PEER_TIMEOUT_SECONDS)
+                        service_peer(github_observer.service(env.namespace), GITHUB_OBSERVER_URI, _PEER_TIMEOUT_SECONDS)
                         if connect_github_observer
                         else None
                     ),
-                    subscription_dispatcher=_peer(self.dispatcher, SESSION_DISPATCHER_URI, _PEER_TIMEOUT_SECONDS),
-                    grpc_endpoints={
-                        endpoint: _peer(*endpoints[endpoint], _ENDPOINT_TIMEOUT_SECONDS)
-                        for endpoint in sorted({group.executor.endpoint for group in service_groups.values()})
-                    },
+                    subscription_dispatcher=service_peer(
+                        self.dispatcher, SESSION_DISPATCHER_URI, _PEER_TIMEOUT_SECONDS
+                    ),
+                    grpc_endpoints=grpc_endpoints,
                     # Lets this service's own executor call its API as the requesting Identity.
                     service_delegation=delegation_pb2.ServiceDelegation(
                         actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
                     )
-                    if props.actions is not None
+                    if ExposedServiceKey.ACTIONS in props.exposed_services
                     else None,
                 )
             ),
@@ -612,7 +421,7 @@ class Actions(Construct):
     def _add_network_policy(self) -> None:
         namespace = self.env.namespace
         # The actions group calls this service's own API, on any replica.
-        calls_itself = self.env.actions.actions is not None
+        calls_itself = ExposedServiceKey.ACTIONS in self.env.actions.exposed_services
         NetworkPolicy(
             self,
             "networkpolicy",

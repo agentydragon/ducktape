@@ -323,6 +323,7 @@ py_library(
         "//cluster/cdk8s/agentplane:environment_guest",
         "//cluster/cdk8s/agentplane:environment_pod",
         "//cluster/cdk8s/agentplane:environment_vm",
+        "//cluster/cdk8s/agentplane:exposed_services",
         "//cluster/cdk8s/agentplane:github_observer",
         "//cluster/cdk8s/agentplane:history_service",
         "//cluster/cdk8s/agentplane:kubernetes_accounts",

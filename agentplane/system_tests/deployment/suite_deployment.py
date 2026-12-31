@@ -14,7 +14,7 @@ from agentplane.system_tests.deployment.rendered_fixture import (
     RenderedFixture,
     SelectedModelIds,
 )
-from cluster.cdk8s.agentplane.environment import EnvironmentOwnership
+from cluster.cdk8s.agentplane.environment import EnvironmentOwnership, ExposedServiceKey
 from cluster.cdk8s.agentplane.service_database import Database
 
 # Crash suites wait for a killed controller's Environment claims to expire; the deployed 120 s claim only adds
@@ -68,7 +68,11 @@ def render(
     )
     if not include_history:
         # The Pod platform suite uses real sandbox Actions and Dispatcher reads without launching a Session.
-        action_props = replace(action_props, sessions=None, history=None, history_wait=None)
+        action_props = replace(
+            action_props,
+            exposed_services=action_props.exposed_services - {ExposedServiceKey.SESSIONS, ExposedServiceKey.HISTORY},
+            history_wait=None,
+        )
     env = fixture_chart.environment(
         runtime=runtime,
         routes=routes,
