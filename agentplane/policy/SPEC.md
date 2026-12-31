@@ -156,6 +156,11 @@ Service's SVID. The service still identifies the caller as the delegated Identit
 covers `agentplane.egress.EgressAdminService` and `agentplane.egress.EgressRulesService`.
 `EgressRulesService.GetRules` already returns the caller Identity's own rules.
 
+For Threads, `admin {threads}` gives an Action the operator's scope on the admitted
+methods: list and read Threads, post as the operator participant, and edit only messages
+authored by that participant. The revision records its Action provenance. Lifecycle RPCs
+remain governed by their App-only rules.
+
 ## Identity records
 
 The [Identity store](internal/identitystore/identities.go) assigns each Identity a UUID. Deletion

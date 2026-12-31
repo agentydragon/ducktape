@@ -3,6 +3,10 @@ load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
 
 sqlc_go_library(
     name = "sqlcdb",
+    column_types = {
+        "revision.action_execution_id": "*string",
+        "revision.action_request_id": "*string",
+    },
     # The RPC boundary validates UUIDs and exposes their canonical strings.
     db_types = {"uuid": "string"},
     schema = "//agentplane/thread_service/migrations:sql",

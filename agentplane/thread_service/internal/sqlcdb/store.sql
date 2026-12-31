@@ -67,14 +67,17 @@ WHERE thread_id = sqlc.arg(thread_id) AND change_no <= sqlc.arg(head)
 ORDER BY change_no LIMIT sqlc.arg(page_size);
 
 -- name: MutationReceipt :one
-SELECT * FROM revision WHERE thread_id = $1 AND by_agent = $2 AND request_key = $3;
+SELECT * FROM revision
+WHERE thread_id = sqlc.arg(thread_id) AND by_agent = sqlc.arg(by_agent) AND request_key = sqlc.arg(request_key)
+  AND (action_request_id IS NOT NULL) = sqlc.arg(action_write)::boolean;
 
 -- name: AdvanceHead :exec
 UPDATE thread SET last_change = last_change + 1 WHERE thread_id = $1;
 
 -- name: AppendRevision :one
-INSERT INTO revision (thread_id, change_no, message_id, position, revision, by_agent, request_key, body)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO revision (thread_id, change_no, message_id, position, revision, by_agent, request_key, body, action_request_id, action_execution_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+ON CONFLICT (thread_id, by_agent, request_key) DO NOTHING
 RETURNING *;
 
 -- name: SetThreadClosed :exec

@@ -8,6 +8,7 @@ go_library(
     deps = [
         "//agentplane/identity/auth",
         "//agentplane/postgres",
+        "//agentplane/proto:delegation_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/thread_service/api:threads_go_proto",
         "//agentplane/thread_service/internal/sqlcdb",

@@ -19,7 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func TestThreadsAdminActionReadsButDoesNotAuthorForeignThread(t *testing.T) {
+func TestThreadsAdminActionReadsOperatorOnlyThread(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	db, err := postgres.Open(ctx, database.URL, 4, 2)
@@ -63,10 +63,6 @@ func TestThreadsAdminActionReadsButDoesNotAuthorForeignThread(t *testing.T) {
 	}
 	if _, err := actions.ReadThreadMessage(asOther, read); status.Code(err) != codes.NotFound {
 		t.Fatalf("ungranted delegated reader: %v", err)
-	}
-	post.IdempotencyKey = "test-admin-post"
-	if _, err := actions.PostThreadMessage(asAdmin, post); status.Code(err) != codes.NotFound {
-		t.Fatalf("admin Action wrote a Thread it did not belong to: %v", err)
 	}
 	granted.Store(false)
 	if _, err := actions.ReadThreadMessage(asAdmin, read); status.Code(err) != codes.NotFound {
