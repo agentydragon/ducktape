@@ -57,11 +57,17 @@ Open. Rai, 2026-12-31: “how it would work if I have a personal agent that has 
 
 This uses worker Identities, held messages (step 6) and the declassify judge (step 8), and needs no egress write judge. Proposed: the egress write judge waits until a walkthrough shows this route too slow or awkward.
 
+**Variant: a judged channel into a clean Environment.** An option Rai is considering, not a decision. Rai, 2026-12-31: “I guess one could potentially also do something like judge judging a channel where the channel is how the agent talks to a container in which it has e.g. GitHub access. Where it could deny commands and such, refuse to allow info through if it's classified, or close the channel”. P drives an Environment E bound to W directly, with no second agent, and a judge sits on that channel.
+
+- Built from: [Executor over gRPC](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization), enabled on staging, which runs processes only in an Environment bound to the caller’s own Identity and refuses any other with `PERMISSION_DENIED`. Missing: a grant letting P call Executor on W’s Environment, a new grant kind, and a decider on the calls that carry P’s data in, `StartProcess` (command line and environment) and `WriteProcess` (stdin). Closing the channel is the decider refusing from then on, or Rai revoking the grant. What comes back through `ReadProcess` and `ReadFile` carries W’s labels: none.
+- Against the worker route: P keeps its own context, so no second agent has to work without it. But every command and stdin write is a decision rather than one brief per task. Each is short and structured, which may be easier to judge than free text but is far more frequent. It adds two shapes, the cross-Identity Executor grant and a decider in the Executor path, where the worker route reuses mail and held messages.
+
 Friction to test in the walkthrough:
 
 - Every follow-up brief goes through the decider again.
 - W cannot be given private context, so a task that needs some stalls or comes back to P.
 - How many briefs could be made only of public references, such as a repo, an issue and file paths, and so pass mechanically without a decider.
+- For the variant: how many commands per task reach the decider, and how slow that is.
 
 ## Where staging stands
 
