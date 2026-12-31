@@ -22,15 +22,15 @@ func TestOutputBatchBuffersAndOrdersCall(t *testing.T) {
 		}
 		return []int64{7, 8, 9}, nil
 	}
-	first := &codemodepb.Output{Data: []byte("hi")}
+	first := &codemodepb.Output{Content: &codemodepb.Output_Data{Data: []byte("hi")}}
 	if err := b.QueueOutput(first); err != nil {
 		t.Fatal(err)
 	}
-	first.Data[0] = 'x'
-	if err := b.QueueOutput(&codemodepb.Output{Data: []byte("ya")}); err != nil {
+	first.GetData()[0] = 'x'
+	if err := b.QueueOutput(&codemodepb.Output{Content: &codemodepb.Output_Data{Data: []byte("ya")}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.QueueOutput(&codemodepb.Output{Data: []byte("!")}); !errors.Is(err, ErrBatchFull) {
+	if err := b.QueueOutput(&codemodepb.Output{Content: &codemodepb.Output_Data{Data: []byte("!")}}); !errors.Is(err, ErrBatchFull) {
 		t.Fatalf("full batch accepted a third output: %v", err)
 	}
 	if writes != 0 {
@@ -59,7 +59,7 @@ func TestOutputBatchDoesNotReplayAmbiguousWrites(t *testing.T) {
 		writes++
 		return nil, ambiguous
 	}
-	if err := b.QueueOutput(&codemodepb.Output{Data: []byte("hi")}); err != nil {
+	if err := b.QueueOutput(&codemodepb.Output{Content: &codemodepb.Output_Data{Data: []byte("hi")}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Flush(); !errors.Is(err, ambiguous) {

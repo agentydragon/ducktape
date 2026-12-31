@@ -102,7 +102,7 @@ async fn run(
                 FromIsolate::Request { id, request } => {
                     let client = client.clone();
                     let mut prior_output = ordered_output.clone();
-                    let next_output = if matches!(&request, Request::Callback(Callback::Output {..} | Callback::Yield)) {
+                    let next_output = if matches!(&request, Request::Callback(Callback::Output(_) | Callback::Yield)) {
                         let (finished, pending) = watch::channel(false);
                         ordered_output = Some(pending);
                         Some(finished)

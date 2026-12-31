@@ -44,7 +44,7 @@ func (b *OutputBatch) QueueOutput(output *codemodepb.Output) error {
 	}
 	event := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: output}}
 	wire := uint64(proto.Size(event))
-	raw := uint64(len(output.GetData()))
+	raw := codestore.UnreadOutputBytes(output)
 	if wire > b.maxEventBytes {
 		return errors.New("Code Mode output exceeds the event byte limit")
 	}

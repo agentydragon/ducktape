@@ -162,7 +162,9 @@ func commitCodeModeCursor(ctx context.Context, tx *sql.Tx, session string, curso
 		if err := proto.Unmarshal(row.EventProto, &event); err != nil {
 			return fmt.Errorf("decode observed Code Mode event: %w", err)
 		}
-		unread -= int64(len(event.GetOutput().GetData()))
+		// Match Code Store's charge: raw text or the serialized media message.
+		output := event.GetOutput()
+		unread -= int64(len(output.GetData()) + proto.Size(output.GetMedia()))
 	}
 	if unread < 0 {
 		return protocol.ErrPrecondition

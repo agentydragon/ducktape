@@ -14,10 +14,7 @@ pub enum Callback {
         arguments_json: Vec<u8>,
     },
     Notify(String),
-    Output {
-        kind: i32,
-        data: Vec<u8>,
-    },
+    Output(Output),
     Yield,
     Load(String),
     Store {
@@ -44,10 +41,10 @@ pub async fn send(mut client: Client, callback: Callback) -> anyhow::Result<Opti
             .await
         }
         Callback::Notify(text) => call(&mut client, call::Request::Notify(Notify { text })).await,
-        Callback::Output { kind, data } => {
+        Callback::Output(output) => {
             client
                 .output(OutputRequest {
-                    output: Some(Output { kind, data }),
+                    output: Some(output),
                 })
                 .await?;
             Ok(None)

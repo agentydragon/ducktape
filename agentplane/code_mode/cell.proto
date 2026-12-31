@@ -59,10 +59,27 @@ message Output {
     KIND_AUDIO = 3;
     KIND_GENERATED_IMAGE = 4;
   }
-  // Text is UTF-8. Media is a normalized JSON object with a data URL and
-  // optional image detail and generated-image output hint.
-  bytes data = 2;
   Kind kind = 3;
+  oneof content {
+    // UTF-8 for KIND_TEXT.
+    bytes data = 2;
+    Media media = 4;
+  }
+}
+
+message Media {
+  enum Detail {
+    DETAIL_UNSPECIFIED = 0;
+    DETAIL_AUTO = 1;
+    DETAIL_LOW = 2;
+    DETAIL_HIGH = 3;
+    DETAIL_ORIGINAL = 4;
+  }
+  // Inline base64 image or audio data URL, normalized by the worker.
+  string data_url = 1;
+  Detail detail = 2;
+  // Used only for generated images.
+  string output_hint = 3;
 }
 
 // Wake the current observer without terminating the isolate.

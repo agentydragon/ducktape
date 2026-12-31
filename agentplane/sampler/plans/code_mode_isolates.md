@@ -188,6 +188,9 @@ Before activating the pool, verify that a Sampler owner handoff keeps an unresol
 intent available to the successor under the same ID without redispatching it or reporting
 loss of the live cell or its saved values. Legacy host recovery must continue to report actual
 loss of in-memory state.
+With the pinned images, also verify that a cancelled cell's active owner can still commit a known
+tool result, while a fenced owner's unresolved result is reported as unknown. Pin the supervisor
+with its bundled worker and the matching Sampler reader for typed media output before activation.
 
 The boundary that matters is between Sessions, since they can belong to different Identities. Cells in
 one Session deliberately share saved values and reach the same workspace through authorized tools, so

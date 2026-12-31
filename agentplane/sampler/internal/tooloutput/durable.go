@@ -58,11 +58,11 @@ func RenderDurableCellOutput(events []*codemodepb.CellEvent, cellHandle string, 
 }
 
 func durableOutput(output *codemodepb.Output) []protocol.ContentPart {
-	data, kind := output.GetData(), output.GetKind()
+	kind := output.GetKind()
 	var family string
 	switch kind {
 	case codemodepb.Output_KIND_TEXT:
-		return []protocol.ContentPart{{Type: "input_text", Text: string(data)}}
+		return []protocol.ContentPart{{Type: "input_text", Text: string(output.GetData())}}
 	case codemodepb.Output_KIND_IMAGE, codemodepb.Output_KIND_GENERATED_IMAGE:
 		family = "image"
 	case codemodepb.Output_KIND_AUDIO:
@@ -71,30 +71,22 @@ func durableOutput(output *codemodepb.Output) []protocol.ContentPart {
 		slog.Warn("omitting unsupported Code Mode output", "kind", kind.String())
 		return []protocol.ContentPart{{Type: "input_text", Text: "[Unsupported Code Mode output omitted.]"}}
 	}
-	var media durableMediaInput
-	if err := json.Unmarshal(data, &media); err == nil {
-		if part, ok := media.part(family); ok {
-			items := []protocol.ContentPart{part}
-			if kind == codemodepb.Output_KIND_GENERATED_IMAGE && media.OutputHint != "" {
-				items = append(items, protocol.ContentPart{Type: "input_text", Text: media.OutputHint})
-			}
-			return items
+	media := output.GetMedia()
+	if part, ok := durableMediaPart(media, family); ok {
+		items := []protocol.ContentPart{part}
+		if kind == codemodepb.Output_KIND_GENERATED_IMAGE && media.GetOutputHint() != "" {
+			items = append(items, protocol.ContentPart{Type: "input_text", Text: media.GetOutputHint()})
 		}
+		return items
 	}
 	// Malformed retained events must not stall the conversation or expose their contents in logs.
-	slog.Warn("omitting invalid Code Mode media output", "kind", kind.String(), "bytes", len(data))
+	slog.Warn("omitting invalid Code Mode media output", "kind", kind.String())
 	return []protocol.ContentPart{{Type: "input_text", Text: "[Invalid Code Mode " + family + " output omitted.]"}}
 }
 
-// The worker normalizes its supported JS inputs before queuing an output event.
-type durableMediaInput struct {
-	URL        string `json:"url"`
-	Detail     string `json:"detail"`
-	OutputHint string `json:"output_hint"`
-}
-
-func (m durableMediaInput) part(family string) (protocol.ContentPart, bool) {
-	head, body, ok := strings.Cut(m.URL, ",")
+func durableMediaPart(media *codemodepb.Media, family string) (protocol.ContentPart, bool) {
+	url := media.GetDataUrl()
+	head, body, ok := strings.Cut(url, ",")
 	prefix := "data:" + family + "/"
 	if !ok || body == "" || !strings.HasPrefix(head, prefix) || !strings.HasSuffix(head, ";base64") ||
 		len(head) <= len(prefix)+len(";base64") || strings.ContainsAny(head, " \r\n\t") || strings.ContainsAny(body, " \r\n\t") {
@@ -108,12 +100,18 @@ func (m durableMediaInput) part(family string) (protocol.ContentPart, bool) {
 		return protocol.ContentPart{}, false
 	}
 	kind := "input_" + family
-	fields := map[string]string{"type": kind, family + "_url": m.URL}
+	fields := map[string]string{"type": kind, family + "_url": url}
 	if family == "image" {
-		switch m.Detail {
-		case "":
-		case "auto", "low", "high", "original":
-			fields["detail"] = m.Detail
+		switch media.GetDetail() {
+		case codemodepb.Media_DETAIL_UNSPECIFIED:
+		case codemodepb.Media_DETAIL_AUTO:
+			fields["detail"] = "auto"
+		case codemodepb.Media_DETAIL_LOW:
+			fields["detail"] = "low"
+		case codemodepb.Media_DETAIL_HIGH:
+			fields["detail"] = "high"
+		case codemodepb.Media_DETAIL_ORIGINAL:
+			fields["detail"] = "original"
 		default:
 			return protocol.ContentPart{}, false
 		}

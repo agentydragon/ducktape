@@ -29,8 +29,8 @@
   Object.defineProperty(globalThis, "WebAssembly", { value: undefined, writable: false, configurable: false });
 
   const encode = JSON.stringify.bind(JSON);
-  const output = (kind, data) => {
-    const [, acknowledged] = dispatch(encode({ op: "output", kind, data }));
+  const output = (op, payload) => {
+    const [, acknowledged] = dispatch(encode({ op, ...payload }));
     acknowledged.catch(() => {});
   };
   const media = (kind, family, value) => {
@@ -53,15 +53,15 @@
     ) {
       throw new TypeError(family + " output requires an inline base64 data URL");
     }
-    const detail = family === "image" ? (item.detail ?? item._meta?.["codex/imageDetail"]) : undefined;
-    if (detail !== undefined && detail !== "" && !["auto", "low", "high", "original"].includes(detail)) {
+    const detail = family === "image" ? (item.detail ?? item._meta?.["codex/imageDetail"] ?? "") : "";
+    if (typeof detail !== "string" || !Object.hasOwn(outputKinds.details, detail)) {
       throw new TypeError("invalid image detail");
     }
     const output_hint = kind === outputKinds.generatedImage ? item.output_hint : undefined;
     if (output_hint !== undefined && typeof output_hint !== "string") {
       throw new TypeError("generated image output_hint must be a string");
     }
-    return encode({ url, detail: detail || undefined, output_hint });
+    output("media", { kind, data_url: url, detail: outputKinds.details[detail], output_hint });
   };
   const describe = (value) => (typeof value === "string" ? value : (encode(value) ?? String(value)));
   const callback = (op, args) => dispatch(encode({ op, ...args }))[1];
@@ -80,10 +80,10 @@
     ALL_TOOLS: catalog,
     tools,
     exit,
-    text: (value) => output(outputKinds.text, describe(value)),
-    image: (value) => output(outputKinds.image, media(outputKinds.image, "image", value)),
-    audio: (value) => output(outputKinds.audio, media(outputKinds.audio, "audio", value)),
-    generatedImage: (value) => output(outputKinds.generatedImage, media(outputKinds.generatedImage, "image", value)),
+    text: (value) => output("text", { data: describe(value) }),
+    image: (value) => media(outputKinds.image, "image", value),
+    audio: (value) => media(outputKinds.audio, "audio", value),
+    generatedImage: (value) => media(outputKinds.generatedImage, "image", value),
     notify: async (value) => callback("notify", { text: describe(value) }),
     load: async (key) => callback("load", { key: String(key) }),
     store: async (key, value) => callback("store", { key: String(key), value_json: encode(value) }),
