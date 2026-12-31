@@ -535,8 +535,6 @@ spec:
               value: agentplane-credential-public-coder-matrix
             - name: AGENTPLANE_RPC_SERVICES
               value: '{"services":[{"name":"egress_rules","service":"agentplane.egress.EgressRulesService","url":"http://127.0.0.1:3130"}]}'
-            - name: AGENTPLANE_EGRESS_GRPC_URL
-              value: http://127.0.0.1:3130
             - name: NODE_USE_ENV_PROXY
               value: "1"
             - name: HTTP_PROXY
