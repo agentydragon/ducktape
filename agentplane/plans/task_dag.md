@@ -3389,7 +3389,7 @@ flowchart LR
 
 #### `ENVIRONMENT_DETAILS_COLUMNS` — Environment details read from columns only
 
-**In flight (2026-12-31, thread "Move Environment details into typed columns"):** release 1 (Goose 56) adds
+**In flight (2026-12-31, thread "Move Environment details into typed columns"):** release 1 (Goose 58) adds
 typed columns for what `environment_record_details.details_proto` held. Writers fill both and mark the details row
 `typed_columns`; readers take marked rows from the columns, unmarked ones from the proto. Labels and annotations
 have no writer or reader and stay in the proto until removed. **Hold:** start once release 1 serves staging.
