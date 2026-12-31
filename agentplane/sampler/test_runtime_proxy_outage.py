@@ -327,7 +327,10 @@ async def test_live_read_resumes_across_runtime_proxy_outage(
 async def test_outage_past_resume_budget_reports_unknown_outcome(
     environment: EnvironmentCluster, gateway_stack: GatewayStack, tmp_path: Path
 ) -> None:
-    """An outage longer than the resume budget fails the read as uncertain; the next call resumes the session."""
+    """A crash outage longer than the resume budget fails the in-flight read as uncertain; the next call resumes.
+
+    A rolling proxy would finish the in-flight read first and so leave nothing uncertain.
+    """
     stack = gateway_stack
     proxy = stack.environments.runtime_proxy
     assert proxy is not None
@@ -343,7 +346,7 @@ async def test_outage_past_resume_budget_reports_unknown_outcome(
                 settled_read = await anext(entry async for entry in entries if _answered(entry, "read"))
             await _assert_history_active_through(stack, live.session_id, settled_read.cursor)
 
-        await proxy.restart(while_stopped=while_stopped)
+        await proxy.crash(while_stopped=while_stopped)
         ((exchange, read),) = settled
         assert "Script failed" in read, read
         assert "executor session resume retry budget exhausted" in read, read

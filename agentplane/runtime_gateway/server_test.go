@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -12,13 +13,21 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
+	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -280,6 +289,123 @@ func TestStalledEnvironmentsDialRetries(t *testing.T) {
 			t.Fatalf("expected redial after configured timeout and backoff, got %d attempts", dials.Load())
 		}
 	})
+}
+
+// oneRuntime assigns the gateway a single serving Runtime.
+type oneRuntime struct {
+	environmentpb.UnimplementedEnvironmentServiceServer
+	assignment *environmentpb.RuntimeAssignment
+}
+
+func (o oneRuntime) WatchRuntimeAssignments(_ *environmentpb.WatchRuntimeAssignmentsRequest, stream grpc.ServerStreamingServer[environmentpb.WatchRuntimeAssignmentsResponse]) error {
+	for _, frame := range []*environmentpb.WatchRuntimeAssignmentsResponse{
+		{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Upsert{Upsert: o.assignment}},
+		{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}},
+	} {
+		if err := stream.Send(frame); err != nil {
+			return err
+		}
+	}
+	<-stream.Context().Done()
+	return nil
+}
+
+// slowReadRuntime answers a process read only once release closes.
+type slowReadRuntime struct {
+	environmentruntimepb.UnimplementedEnvironmentRuntimeServer
+	executorpb.UnimplementedExecutorServer
+	reading, release chan struct{}
+}
+
+func (r slowReadRuntime) WatchState(request *environmentruntimepb.WatchStateRequest, stream grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse]) error {
+	if err := stream.Send(&environmentruntimepb.WatchStateResponse{
+		EnvironmentUid: request.EnvironmentUid, IncarnationUid: request.IncarnationUid, EnvironmentRuntimeBootId: "boot",
+	}); err != nil {
+		return err
+	}
+	<-stream.Context().Done()
+	return nil
+}
+
+func (r slowReadRuntime) ReadProcess(ctx context.Context, _ *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+	close(r.reading)
+	select {
+	case <-r.release:
+		return &executorpb.ReadProcessResponse{NextSeq: 7}, nil
+	case <-ctx.Done():
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+}
+
+func TestShutdownFinishesCallsInFlight(t *testing.T) {
+	const runtimeURI = "spiffe://agentplane/test/box/test-peer"
+	ca := peertlstesting.NewCA(t)
+	serve := func(uri string, register func(*grpc.Server)) string {
+		credentials, err := ca.Issue(t, uri).ServerCredentials(peertls.RuntimeProxyURI)
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := grpc.NewServer(grpc.Creds(credentials))
+		register(server)
+		return grpcserver.Serve(t, server)
+	}
+	runtime := slowReadRuntime{reading: make(chan struct{}), release: make(chan struct{})}
+	runtimeAddress, err := netip.ParseAddrPort(serve(runtimeURI, func(server *grpc.Server) {
+		environmentruntimepb.RegisterEnvironmentRuntimeServer(server, runtime)
+		executorpb.RegisterExecutorServer(server, runtime)
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := gatewayWithCertificates(t, ca)
+	config.EnvironmentsTarget = proto.String(serve(peertls.EnvironmentControllerURI, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, oneRuntime{assignment: &environmentpb.RuntimeAssignment{
+			EnvironmentUid: "box-uid", EnvironmentName: "box", IncarnationUid: "pod", ExpectedPeerUri: runtimeURI,
+			Host: runtimeAddress.Addr().String(), Port: uint32(runtimeAddress.Port()), AcceptedBootId: "boot", Generation: 1,
+			Admission: environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING,
+		}})
+	}))
+	listener, inherited := listenertest.InheritedTCP(t)
+	config.Rpc.ListenAddress = &inherited
+	config.MetricsBindAddress, config.HealthProbeBindAddress = proto.String("127.0.0.1:0"), proto.String("127.0.0.1:0")
+	gateway, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := grpcserver.StartService(t, 30*time.Second, gateway.Start)
+	conn := ca.Connect(t, listener.Addr().String(), peertls.CentralSamplerURI, peertls.RuntimeProxyURI)
+	service.WaitServing(t, conn)
+	eventually.Eventually(t, "the gateway to connect to the Runtime", func() bool {
+		_, connected, _ := gateway.observer.Stats()
+		return connected == 1
+	})
+
+	read := make(chan error, 1)
+	go func() {
+		_, err := executorpb.NewExecutorClient(conn).ReadProcess(t.Context(), &executorpb.ReadProcessRequest{
+			EnvironmentUid: "box-uid", ExecutionSessionId: "session", RequestId: "read", ProcessId: "process", MaxBytes: 1,
+			Scope: &executorpb.ExecutionScope{
+				ExpectedIncarnationUid: "pod", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
+			},
+		})
+		read <- err
+	}()
+	channeltest.ClosedWithin(t, 10*time.Second, runtime.reading, "read at the Runtime")
+	stopped := make(chan error, 1)
+	go func() { stopped <- service.Stop() }()
+	// The connection leaves READY once the stopping gateway has told it to send no more calls.
+	leaving, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if !conn.WaitForStateChange(leaving, connectivity.Ready) {
+		t.Fatal("gateway did not start draining its connections")
+	}
+	close(runtime.release)
+	if err := channeltest.ReceiveWithin(t, 10*time.Second, read, "read in flight"); err != nil {
+		t.Fatalf("read in flight at shutdown: %v", err)
+	}
+	if err := channeltest.ReceiveWithin(t, 10*time.Second, stopped, "gateway stop"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestStalledHTTPPeer(t *testing.T) {
