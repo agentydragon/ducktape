@@ -13071,6 +13071,34 @@ spec:
     kubernetes:
       storageClass: piraeus-ssd-local
 ---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: Volume
+metadata:
+  name: claude-ai-workspace
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    capacityBytes: 53687091200
+    identityUid: 799af340-62cf-4068-bb8f-ea9e251c7772
+    layout: DirectoryTree
+    poolUid: c86c0430-222e-46ed-9362-72897f68952e
+    purpose: Workspace
+    uid: 1f036243-3a86-490f-b1a0-b92f89b0d62b
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: Volume
+metadata:
+  name: claude-ai-harness-store
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    capacityBytes: 5368709120
+    identityUid: 799af340-62cf-4068-bb8f-ea9e251c7772
+    layout: DirectoryTree
+    poolUid: c86c0430-222e-46ed-9362-72897f68952e
+    purpose: HarnessStore
+    uid: f86460fb-cf25-4f13-8cdf-81fd07de9425
+---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:

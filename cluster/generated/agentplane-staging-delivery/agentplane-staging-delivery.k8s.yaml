@@ -669,8 +669,10 @@ data:
           spiffe://agentplane/crossplane-provider-agentplane:
             methods:
               - /agentplane.environments.v1.EnvironmentService/CreateStoragePool
+              - /agentplane.environments.v1.EnvironmentService/CreateVolume
               - /agentplane.environments.v1.EnvironmentService/DeleteStoragePool
               - /agentplane.environments.v1.EnvironmentService/GetStoragePool
+              - /agentplane.environments.v1.EnvironmentService/GetVolume
               - /agentplane.environments.v1.EnvironmentService/UpdateStoragePool
           spiffe://agentplane/policy-controller:
             methods:
