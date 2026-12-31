@@ -11,13 +11,12 @@ import httpx
 import jwt
 import pytest
 import pytest_bazel
-from google.protobuf.json_format import ParseDict
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentplane.action_service.api import action_service_pb2
-from agentplane.app.testing.connect import rpc
-from agentplane.app.testing.connect_stream import results, rpc_stream
+from agentplane.app.testing.connect import rpc, rpc_proto
+from agentplane.app.testing.connect_stream import data_frames, rpc_stream
 from agentplane.app.testing.fake_action_service import (
     FakeActionService,
     action_federation_config,
@@ -104,7 +103,7 @@ async def federation_review(
 
 async def _query_action_requests(review: FederationReview) -> httpx.Response:
     async with review.browser() as browser:
-        return await rpc(
+        return await rpc_proto(
             browser,
             "actions",
             "QueryActionRequests",
@@ -130,7 +129,10 @@ async def test_action_facade_exchanges_a_signed_login_and_builds_the_rpc(federat
     assert review.provider.client_assertions == []
 
     async with httpx.AsyncClient(base_url=review.app.url, headers={"Origin": review.app.url}) as anonymous:
-        assert (await rpc(anonymous, "actions", "QueryActionRequests")).status_code == 401
+        response = await rpc_proto(
+            anonymous, "actions", "QueryActionRequests", action_service_pb2.QueryActionRequestsRequest()
+        )
+        assert response.status_code == 401
 
     response = await _query_action_requests(review)
 
@@ -214,18 +216,18 @@ async def test_action_policy_watch_uses_generated_facade(federation_review: Fede
     expected_policy.identity.uid = ACTION_POLICY_IDENTITY_UID
     async with (
         review.browser() as browser,
-        rpc_stream(browser, "actions", "WatchActionPolicy", expected_request) as response,
+        rpc_stream(browser, "actions", "WatchActionPolicy", expected_request, binary=True) as response,
     ):
         assert response.status_code == 200
-        frames = results(response)
-        initial = ParseDict(await anext(frames), action_service_pb2.WatchActionPolicyResponse())
+        frames = data_frames(response)
+        initial = action_service_pb2.WatchActionPolicyResponse.FromString(await anext(frames))
         assert initial.action_policy == expected_policy
         changed = action_service_pb2.WatchActionPolicyResponse()
         changed.CopyFrom(initial)
         changed.action_policy.synced = False
         await review.service.policy_watch_frames.put(changed)
         async with asyncio.timeout(10):
-            frame = ParseDict(await anext(frames), action_service_pb2.WatchActionPolicyResponse())
+            frame = action_service_pb2.WatchActionPolicyResponse.FromString(await anext(frames))
         assert frame == changed
         calls = [call for call in review.service.calls if call.method == "WatchActionPolicy"]
         assert len(calls) == 1
