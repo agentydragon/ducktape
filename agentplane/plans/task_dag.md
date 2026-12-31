@@ -1387,6 +1387,8 @@ on hosted harnesses, and implementation nodes for both.
 
 **In progress (operator request 2026-12-18).** Check [thread continuation](../sampler/plans/incremental_input.md#anthropic-message-threads)
 with effort controls and diagnostics. Keep on-demand compaction, ending threading at first compaction.
+The [Haiku rollout](../sampler/docs/anthropic_haiku_canary.md) established no-tool continuation,
+cache reuse after an inline effort change, and acceptance of full replay with signed thinking.
 
 **Exit.** Compare the request bytes for a streamed tool exchange with full history and with only the
 new messages. Check signed thinking, tool pairing and a full resend when the provider loses the
@@ -1419,9 +1421,11 @@ moves it, else record the result here and choose between option 2 and closing.
 ### `SAMPLER_LANGFUSE_COVERAGE_DESIGN` — trace the Sampler calls LiteLLM does not
 
 **Decision, unscheduled (operator, 2026-12-19).** Which [coverage gaps](../sampler/docs/provider_continuation.md#websocket-path)
-must close? Direct Anthropic calls lack generations. WebSocket turns lack step and attempt IDs.
-Consider routing Anthropic through LLM ingress and LiteLLM, [Sampler export](../sampler/plans/anthropic.md#optional-langfuse-export)
-(possibly per route), or both. No recommendation yet.
+must close? Staging Haiku now uses LiteLLM through LLM ingress; finding the live generation
+with its verified Identity, Session, step and attempt in Langfuse is still open. Direct Anthropic
+calls, where enabled, lack generations. WebSocket turns lack step and attempt IDs.
+Consider wider ingress coverage, [Sampler export](../sampler/plans/anthropic.md#optional-langfuse-export)
+(possibly per route), or both.
 
 **Exit.** A chosen approach and what each route's generations carry, or a recorded reason to leave
 the gaps.
@@ -1844,7 +1848,7 @@ flowchart LR
     OPERATOR_APPROVAL_SIGNING[Unscheduled: fewer things can approve an Action as the operator]
     ACTION_REQUEST_CHAINS[Unscheduled: approve a chain or group of Actions together]
     ACTION_SURFACES_DESIGN -. where group cards render .-> ACTION_REQUEST_CHAINS
-    ANTHROPIC_ROUTES_VIA_LLM_INGRESS[Unscheduled: central sampler's Anthropic API routes through LLM ingress]
+    ANTHROPIC_ROUTES_VIA_LLM_INGRESS[Haiku canary in staging: finish verification before deciding expansion]
 ```
 
 ### `CLAUDE_AI_SA` — review the external caller's actual authority
@@ -1862,18 +1866,16 @@ the routes each actually calls.
 
 ### `ANTHROPIC_ROUTES_VIA_LLM_INGRESS` — central sampler's Anthropic API routes through LLM ingress
 
-**Unscheduled, low priority; operator, 2026-12-31:** "let's for now just remove the configurations and
-code that talk directly to anthropic and leave a to-do to remove them. The right thing eventually will be
-to route them through the LLM proxy but it's not high pri, we can do it when I need those LLM options
-next"; "Well do keep anthropic API logic in sampler"; "We can just disable it behind a flag or something".
-`CENTRAL_SAMPLER_DIRECT_ANTHROPIC` in
-[`model_selections.py`](../../cluster/cdk8s/agentplane/model_selections.py) is off, so staging's central
-sampler offers no `ANTHROPIC_API_ROUTES` and holds no Anthropic key. Their calls went straight to
-`api.anthropic.com`, outside LLM ingress and its route grants. To bring them back, send the Sampler's
-`anthropic_messages` routes through LLM ingress (today `config.proto` requires `anthropic_api_key` auth
-for them, and staging's LiteLLM key allows no Anthropic API route). Then remove the flag and what it
-gates: the `anthropic-api` connection, its `ExternalSecret`, and the `api.anthropic.com` egress branch in
-[`central_sampler_workload.py`](../../cluster/cdk8s/agentplane/central_sampler_workload.py).
+**Haiku canary in staging (2026-12-31).** The central Sampler offers
+`anthropic-api/ant-messages/claude-haiku-5-5` through the native Messages adapter and the
+`llm-ingress` connection. The staging LiteLLM key admits Haiku only among the organization API
+routes, and the canary grant is scoped to `public-coder`. The direct staging flag in
+[`model_selections.py`](../../cluster/cdk8s/agentplane/model_selections.py) remains off.
+
+**Remaining canary checks.** Verify ingress denies an Identity without the route grant, and find the
+live Langfuse generations by the attribution in the [acceptance procedure](../sampler/docs/anthropic_haiku_canary.md).
+The [rollout plan](anthropic_messages_via_litellm.md#proposed-pr-and-rollout-order) keeps catalog
+expansion and removal of the disabled direct staging plumbing as separate, unscheduled decisions.
 
 ### `OPERATOR_APPROVAL_SIGNING` — fewer things can approve an Action as the operator
 

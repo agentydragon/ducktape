@@ -27,10 +27,13 @@ owns delegation and attribution. Record a use with a fake-upstream test or a rea
 
 ## Anthropic message threads
 
-Run [`TestLiveAnthropicThreadSendsOnlyNewMessages`](../internal/acceptance/live_anthropic_test.go).
-Check that a continue accepts `diagnostics` and a leading per-message effort system control.
-Inspect retained requests for the first new message and any full resend. The
-[Messages replay probe](../x/context_compatibility/README.md#claude-messages) omits `thread`.
+The [Haiku canary checks](../docs/anthropic_haiku_canary.md) cover no-tool continuation with
+`diagnostics` and an inline effort change: a request that omitted the earlier messages recalled
+the label and reused the prompt cache. Full replay with the original signed thinking also
+worked when the caller explicitly omitted `thread`.
 
-Compare bytes for a streamed tool exchange against full history. Check signed thinking,
-tool pairing and a full resend on thread loss. Preserve [unthreaded compaction](../docs/provider_continuation.md#anthropic-message-threads).
+[`TestLiveAnthropicThreadSendsOnlyNewMessages`](../internal/acceptance/live_anthropic_test.go)
+exercises a Sampler tool turn and continued recall after an effort change. Still compare request
+bytes for a streamed tool exchange against full history, verify signed thinking and tool pairing,
+and check the actual full resend when the provider loses the thread. Preserve
+[unthreaded compaction](../docs/provider_continuation.md#anthropic-message-threads).
