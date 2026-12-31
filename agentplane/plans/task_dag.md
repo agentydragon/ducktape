@@ -2536,6 +2536,17 @@ Adopt [Dispatcher-owned desired attachments](https://github.com/agentydragon/duc
 [targets and defaults](session_environment_model.md#explicit-optional-attachments).
 Define inspect, execute and wake permissions separately. Require independent grants for attached targets and subscribed sources. Keep native placement distinct.
 
+**Operator direction, 2026-12-31, not decided:** "this will I expect eventually become the way
+central sampler sessions will talk to environments, and we might be able to just delete their
+concept if session-env attachment for central sessions, just let them exec whatever wherever the env
+is bound to their identity". Then a central Session's Identity would grant execution in every
+Environment bound to it, and each call would name its Environment
+([process Actions](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)).
+Today `central_sampler_v1` fixes one `executor_environment_uid` per Session
+([Sampler SPEC](../sampler/SPEC.md)). Without it, something else must supply four things: a default
+target when the Identity has several Environments, the Session's setup script, waking the
+Environment at creation, and the Session's Environment in the App and History.
+
 Draft alongside `SESSION_IDENTITY_CONTRACT`. Require agreement before
 implementation. Review zero, one and several targets, setup, desired versus
 observed revisions, denial, concurrent detach, retry, replacement, unavailable
