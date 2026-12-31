@@ -32,7 +32,7 @@ func (g *Server) RuntimeStatus(ctx context.Context, target *identitypb.Environme
 	if !connection.Matches(target, incarnationUID) {
 		return nil, status.Error(codes.Unavailable, "Runtime connection belongs to another incarnation")
 	}
-	snapshot, err := connection.Runtime.GetStatus(ctx, &sessionpb.GetStatusRequest{})
+	snapshot, err := connection.Runtime.GetStatus(ctx, &sessionpb.GetStatusRequest{EnvironmentUid: target.Uid})
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, status.FromContextError(ctx.Err()).Err()

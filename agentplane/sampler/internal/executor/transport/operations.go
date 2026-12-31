@@ -272,36 +272,37 @@ func (e *Transport) finishNested(ctx context.Context, intent string, result *exe
 	return e.journal.FinishExecutorIntent(journalCtx, intent, result)
 }
 
-// intentRequest fills request's scope and execution session and wraps it for the journal. Its request ID is the
-// journaled intent's ID, which setRequestID fills once the intent is recorded.
+// intentRequest fills request's scope, execution session and routed Environment UID and wraps it for the journal.
+// Its request ID is the journaled intent's ID, which setRequestID fills once the intent is recorded.
 func intentRequest(request proto.Message, scope *executorpb.ExecutionScope, sessionID string) (journaled *executorintent.Request, setRequestID func(string)) {
+	environmentUID := scope.GetDestination().GetTarget().GetUid()
 	switch r := request.(type) {
 	case *executorpb.StartProcessRequest:
-		r.Scope, r.ExecutionSessionId = scope, sessionID
+		r.Scope, r.ExecutionSessionId, r.EnvironmentUid = scope, sessionID, environmentUID
 		return &executorintent.Request{Operation: &executorintent.Request_StartProcess{StartProcess: r}}, func(id string) { r.RequestId = id }
 	case *executorpb.ReadProcessRequest:
-		r.Scope, r.ExecutionSessionId = scope, sessionID
+		r.Scope, r.ExecutionSessionId, r.EnvironmentUid = scope, sessionID, environmentUID
 		return &executorintent.Request{Operation: &executorintent.Request_ReadProcess{ReadProcess: r}}, func(id string) { r.RequestId = id }
 	case *executorpb.WriteProcessRequest:
-		r.Scope, r.ExecutionSessionId = scope, sessionID
+		r.Scope, r.ExecutionSessionId, r.EnvironmentUid = scope, sessionID, environmentUID
 		return &executorintent.Request{Operation: &executorintent.Request_WriteProcess{WriteProcess: r}}, func(id string) { r.RequestId = id }
 	case *executorpb.SignalProcessRequest:
-		r.Scope, r.ExecutionSessionId = scope, sessionID
+		r.Scope, r.ExecutionSessionId, r.EnvironmentUid = scope, sessionID, environmentUID
 		return &executorintent.Request{Operation: &executorintent.Request_SignalProcess{SignalProcess: r}}, func(id string) { r.RequestId = id }
 	case *executorpb.TerminateProcessRequest:
-		r.Scope, r.ExecutionSessionId = scope, sessionID
+		r.Scope, r.ExecutionSessionId, r.EnvironmentUid = scope, sessionID, environmentUID
 		return &executorintent.Request{Operation: &executorintent.Request_TerminateProcess{TerminateProcess: r}}, func(id string) { r.RequestId = id }
 	case *executorpb.GetFileMetadataRequest:
-		r.Scope, r.ExecutionSessionId = scope, sessionID
+		r.Scope, r.ExecutionSessionId, r.EnvironmentUid = scope, sessionID, environmentUID
 		return &executorintent.Request{Operation: &executorintent.Request_GetFileMetadata{GetFileMetadata: r}}, func(id string) { r.RequestId = id }
 	case *executorpb.OpenFileRequest:
-		r.Scope, r.ExecutionSessionId = scope, sessionID
+		r.Scope, r.ExecutionSessionId, r.EnvironmentUid = scope, sessionID, environmentUID
 		return &executorintent.Request{Operation: &executorintent.Request_OpenFile{OpenFile: r}}, func(id string) { r.RequestId = id }
 	case *executorpb.ReadFileRequest:
-		r.Scope, r.ExecutionSessionId = scope, sessionID
+		r.Scope, r.ExecutionSessionId, r.EnvironmentUid = scope, sessionID, environmentUID
 		return &executorintent.Request{Operation: &executorintent.Request_ReadFile{ReadFile: r}}, func(id string) { r.RequestId = id }
 	case *executorpb.CloseFileRequest:
-		r.Scope, r.ExecutionSessionId = scope, sessionID
+		r.Scope, r.ExecutionSessionId, r.EnvironmentUid = scope, sessionID, environmentUID
 		return &executorintent.Request{Operation: &executorintent.Request_CloseFile{CloseFile: r}}, func(id string) { r.RequestId = id }
 	default:
 		panic(fmt.Sprintf("unsupported typed execution request %T", request))

@@ -63,7 +63,7 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 	scope := executionScopeFromContext(ctx, e.ScopeSnapshot())
 	handshakeCtx, cancelHandshake := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancelHandshake()
-	open := &executorpb.OpenSessionRequest{Scope: scope, ResumeSessionId: resume}
+	open := &executorpb.OpenSessionRequest{Scope: scope, ResumeSessionId: resume, EnvironmentUid: scope.GetDestination().GetTarget().GetUid()}
 	journaled := &executorintent.Request{Operation: &executorintent.Request_OpenSession{OpenSession: open}}
 	if rebind, ok := incarnationRebindFromContext(ctx); ok {
 		journaled.RebindFromIncarnationUid = rebind.previousUID
