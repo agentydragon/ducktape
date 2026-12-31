@@ -19,7 +19,8 @@ func TestCloseFileMarksUnknownHandle(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	session, err := core.OpenSession("")
+	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-identity"}}
+	session, err := core.OpenAttributedSession(attribution(scope), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,13 +30,13 @@ func TestCloseFileMarksUnknownHandle(t *testing.T) {
 	}
 	server := New(core, nil)
 	ctx := context.Background()
-	opened, err := server.OpenFile(ctx, &pb.OpenFileRequest{ExecutionSessionId: session.ID(), RequestId: "open", HandleId: "test-handle", Path: (&url.URL{Scheme: "file", Path: path}).String()})
+	opened, err := server.OpenFile(ctx, &pb.OpenFileRequest{Scope: scope, ExecutionSessionId: session.ID(), RequestId: "open", HandleId: "test-handle", Path: (&url.URL{Scheme: "file", Path: path}).String()})
 	if err != nil || opened.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
 		t.Fatalf("open file = %v, %v", opened, err)
 	}
 	closeHandle := func() *pb.ExecutionStatus {
 		t.Helper()
-		response, err := server.CloseFile(ctx, &pb.CloseFileRequest{ExecutionSessionId: session.ID(), RequestId: "close", HandleId: "test-handle"})
+		response, err := server.CloseFile(ctx, &pb.CloseFileRequest{Scope: scope, ExecutionSessionId: session.ID(), RequestId: "close", HandleId: "test-handle"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,12 +56,13 @@ func TestStartRejectsDefaultExcludes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	session, err := core.OpenSession("")
+	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-identity"}}
+	session, err := core.OpenAttributedSession(attribution(scope), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	response, err := New(core, nil).StartProcess(t.Context(), &pb.StartProcessRequest{
-		ExecutionSessionId: session.ID(), ProcessId: "p", Argv: []string{"/bin/true"}, Cwd: "file:///tmp",
+		Scope: scope, ExecutionSessionId: session.ID(), ProcessId: "p", Argv: []string{"/bin/true"}, Cwd: "file:///tmp",
 		EnvironmentPolicy: &pb.ExecutionEnvironmentPolicy{Inherit: "none", IgnoreDefaultExcludes: false},
 	})
 	if err != nil || response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_REJECTED || !strings.Contains(response.GetStatus().GetMessage(), "ignore_default_excludes") {

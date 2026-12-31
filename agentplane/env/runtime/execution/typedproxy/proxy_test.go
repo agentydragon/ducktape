@@ -107,6 +107,46 @@ func active(p *Proxy) bool {
 	return p.opening > 0 || len(p.sessions) > 0
 }
 
+type observeDetach struct {
+	pb.ExecutorServer
+	detached chan struct{}
+}
+
+func (b *observeDetach) OpenSession(req *pb.OpenSessionRequest, stream pb.Executor_OpenSessionServer) error {
+	if req.GetResumeSessionId() == "" {
+		defer close(b.detached)
+	}
+	return b.ExecutorServer.OpenSession(req, stream)
+}
+
+func TestDetachedSessionKeepsAttribution(t *testing.T) {
+	core := nativeBackend(t)
+	backend := &observeDetach{ExecutorServer: typedbackend.New(core, nil), detached: make(chan struct{})}
+	owner := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "test-owner"}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	_, opened := openSession(t, ctx, connect(t, backend), owner)
+	id := opened.ExecutionSessionId
+	cancel()
+	channeltest.ClosedWithin(t, time.Second, backend.detached, "native backend detach")
+
+	client := connect(t, testProxy(t, backend))
+	for _, other := range []*pb.ExecutionScope{
+		{Attribution: &pb.ExecutionScope_SessionId{SessionId: "test-other"}},
+		{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-owner"}},
+	} {
+		if err := resume(t.Context(), client, other, id, "foreign"); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("foreign resume: %v, want PERMISSION_DENIED", err)
+		}
+	}
+	if _, err := core.OpenSession(id); !errors.Is(err, native.ErrUnknownSession) {
+		t.Fatalf("unattributed resume: %v, want unknown session", err)
+	}
+	if err := resume(t.Context(), client, owner, id, "same-owner"); err != nil {
+		t.Fatalf("owner resume: %v", err)
+	}
+}
+
 func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
 	core := nativeBackend(t)
 	backend := connect(t, typedbackend.New(core, &pb.ExecutionShell{Name: "sh", Path: "/bin/sh"}))
@@ -284,7 +324,7 @@ func TestResumeClosesPreviousConnectionFiles(t *testing.T) {
 			openFile(t, client, scope, id, "handle", sampleFile(t))
 			if tc.released {
 				// The proxy still tracks the handle when the backend releases it independently.
-				session, err := core.Session(id)
+				session, err := core.Session(native.Attribution{SessionID: scope.GetSessionId()}, id)
 				if err != nil {
 					t.Fatal(err)
 				}
