@@ -136,8 +136,9 @@ authenticated caller. In `action_service` mode Actions uses its workload SVID.
 Invoke reflected RPCs as yourself through Code Mode, MCP Edge or the CLI. The receiver checks
 your Identity directly. To request execution as a different operator Identity, get its live
 UID with `agentplane rpc policy GetIdentity '{"name":"<identity-name>"}'`. Submit that UID
-as `acting_identity_uid` on an enabled caller Identity profile. It belongs in the request
-envelope and is separate from the submitting Identity and the Action arguments. The request
+as `run_as_identity_uid` on an enabled caller Identity profile. It belongs in the request
+envelope and is separate from the submitting Identity and the Action arguments. The Environments API's
+`acting_identity_uid` Action argument still selects what Identity the Environment runs as. The request
 always waits for a human decision; `decided_only` refuses it without creating a request.
 Only the operator login declared on the named Identity can approve it, though any operator
 can deny it. A workload submitting a reflected Action on the caller profile must name a different

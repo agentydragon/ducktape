@@ -96,10 +96,10 @@ export function executionPrincipal(
 
   switch (profile.mode) {
     case ExecutionProfileMode.CALLER_IDENTITY: {
-      if (request.actingIdentityUid) {
+      if (request.runAsIdentityUid) {
         return {
-          label: `Operator Identity · UID ${request.actingIdentityUid}`,
-          operatorIdentityUid: request.actingIdentityUid,
+          label: `Operator Identity · UID ${request.runAsIdentityUid}`,
+          operatorIdentityUid: request.runAsIdentityUid,
           canApprove: true,
         };
       }

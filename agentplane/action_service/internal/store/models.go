@@ -205,8 +205,8 @@ type ActionRequestInput struct {
 	IdempotencyKey string
 	Action         ActionIdentity
 	// ExecutionProfile is nil for unprofiled Actions and a non-secret snapshot for profiled Actions.
-	ExecutionProfile  *action_servicepb.ExecutionProfile
-	ActingIdentityUID *string
+	ExecutionProfile *action_servicepb.ExecutionProfile
+	RunAsIdentityUID *string
 	// Arguments is a JSON object.
 	Arguments   json.RawMessage
 	Title       string
@@ -292,8 +292,8 @@ type ActionRequest struct {
 	IdempotencyKey        string
 	Action                ActionIdentity
 	// ExecutionProfile is nil for unprofiled Actions and otherwise pins the selected authority context.
-	ExecutionProfile  *action_servicepb.ExecutionProfile
-	ActingIdentityUID *string
+	ExecutionProfile *action_servicepb.ExecutionProfile
+	RunAsIdentityUID *string
 	// Arguments is a JSON object, as submitted.
 	Arguments   json.RawMessage
 	Title       string
@@ -394,10 +394,10 @@ type ExecutionRequest struct {
 	RPCMethod string
 	RequestID uuid.UUID
 	// ExecutionID is the UUID of the durable action_execution row, not its lease token.
-	ExecutionID       uuid.UUID
-	Action            ActionIdentity
-	ExecutionProfile  *action_servicepb.ExecutionProfile
-	ActingIdentityUID *string
+	ExecutionID      uuid.UUID
+	Action           ActionIdentity
+	ExecutionProfile *action_servicepb.ExecutionProfile
+	RunAsIdentityUID *string
 	// Arguments is a JSON object.
 	Arguments json.RawMessage
 	Caller    Caller

@@ -470,7 +470,7 @@ export function pendingActions(flags: ReadonlySet<string>, previewAction: Action
           description: "Use the named operator Identity.",
           mode: ExecutionProfileMode.CALLER_IDENTITY,
         },
-        actingIdentityUid: `identity-${NAMED_OPERATOR_IDENTITY}`,
+        runAsIdentityUid: `identity-${NAMED_OPERATOR_IDENTITY}`,
       }),
     ];
   }
