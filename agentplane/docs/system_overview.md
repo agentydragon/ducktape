@@ -35,8 +35,8 @@ target Environment's bound Identity. Managed Session calls use the separately li
 `sessions` entry through central CONNECT to `controlplane:8080`.
 
 Clients verify `spiffe://agentplane/session-dispatcher` for both services. OpenTelemetry retains the service names
-`runner-gateway` and `sandbox-controller`; the standalone gateway uses `runtime-gateway`. The controller's metrics scrape targets the
-`environments` Service on port `8080`.
+`runner-gateway` and `sandbox-controller`; the standalone gateway uses `runtime-gateway`. The
+`environments-metrics:8084` Service exposes controller metrics from the control plane Pods.
 
 ```mermaid
 flowchart LR
