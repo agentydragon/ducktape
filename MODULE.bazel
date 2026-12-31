@@ -486,6 +486,8 @@ bazel_dep(name = "rules_rust", version = "0.75.0")
 # Generates Prost messages and Tonic clients/servers from the shared proto_library graph.
 bazel_dep(name = "rules_rust_prost", version = "0.75.0")
 
+register_toolchains("//devinfra/rust/proto:prost_toolchain")
+
 # — rust toolchains —
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
@@ -559,6 +561,14 @@ crate.annotation(
     patch_args = ["-p1"],
     patches = ["//third_party/multiversion_macros:deterministic_cfg.patch"],
     version = "0.8.1",
+)
+crate.annotation(
+    crate = "protoc-gen-prost",
+    gen_binaries = ["protoc-gen-prost"],
+)
+crate.annotation(
+    crate = "protoc-gen-tonic",
+    gen_binaries = ["protoc-gen-tonic"],
 )
 
 # expose the generated repo (↑ name="crates")
