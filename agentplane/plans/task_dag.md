@@ -2422,7 +2422,7 @@ flowchart LR
     RUNTIME_SERVICE_ADDRESSES_DESIGN[Decision, unscheduled: address HarnessHost and Executor apart from their Environment]
     ENVIRONMENT_ROUTE_FIELD -. related routing key .-> RUNTIME_SERVICE_ADDRESSES_DESIGN
     RUNTIME_INCARNATION_FENCE_DESIGN[Decision, unscheduled: keep the Runtime incarnation fence at all]
-    ENVIRONMENT_ROUTE_FIELD -. moves the fence into requests .-> RUNTIME_INCARNATION_FENCE_DESIGN
+    ENVIRONMENT_ROUTE_FIELD -. moved the fence into requests .-> RUNTIME_INCARNATION_FENCE_DESIGN
     AGENT_EXECUTOR_GRPC[Next: agents call their Environment's Executor over gRPC]
     UNARY_EXECUTOR_API_DESIGN[Decision: unary forms of the streaming Executor RPCs]
     UPSTREAM_CODEX_EXECUTOR_RETIREMENT[Decided, needs go: retire the upstream Codex exec-server backend]
@@ -2893,9 +2893,9 @@ old paths.
 **In progress (Plan lane, 2026-12-31 UTC; operator's go the same day).** Route HarnessHost,
 EnvironmentRuntime and Executor calls by a request field that an `environment_route` method option
 names, and drop caller routing headers. Landed: the protos, the Runtime and Central Sampler
-checks, proxies that route by the field alone, and callers that set it. The [plan](environment_route.md)
-holds the contract and steps 4–5: the tests' incarnation header out, scope destination out. The last step waits until no
-Environment keeps an older Runtime image. Step 2 unblocked
+checks, proxies that route by the field alone, callers that set it, and the tests' incarnation fence
+as a request field. The [plan](environment_route.md) holds the contract and step 5: scope destination
+out. Its last part waits until no Environment keeps an older Runtime image. Step 2 unblocked
 [`AGENT_EXECUTOR_GRPC`](#agent_executor_grpc--agents-call-their-environments-executor-over-grpc).
 
 **Exit:** every routed method names its field, and the Runtime Gateway and Environments route by it
@@ -2970,10 +2970,10 @@ a native Session, the Central Sampler and an execution-only Environment.
 ### `RUNTIME_INCARNATION_FENCE_DESIGN` — keep the Runtime incarnation fence at all
 
 **Decision, unscheduled; operator, 2026-12-31 08:12 UTC:** "let's do the field for now, and leave a
-todo to consider whether that fencing is even useful". `ENVIRONMENT_ROUTE_FIELD` step 4 moves the
-fence from the `x-agentplane-incarnation-uid` header into an `expected_incarnation_uid` field on
-`ListSessionsRequest` and `GetStatusRequest`. The proxies answer `ABORTED` when the Environment runs
-another incarnation.
+todo to consider whether that fencing is even useful". The fence is the `expected_incarnation_uid`
+field on `ListSessionsRequest` and `GetStatusRequest`, named by the `environment_route` option's
+`expected_incarnation_field`. The proxies answer `ABORTED` when the Environment runs another
+incarnation.
 
 - Only Python tests set it: the Gateway continuity test, `x/native_contracts/test_quiesce_cutoff.py`
   and the `suspend_resume`, `vm_environment_oom` and `central_sampler` system-test drivers. They wait

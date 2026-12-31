@@ -36,8 +36,8 @@ The proxy returns `INVALID_ARGUMENT` when the field is unset and `NOT_FOUND` whe
 that UID. It checks the local inventory or assignment snapshot for a matching ready workload and
 callable local connection. Unavailable routing returns `UNAVAILABLE`.
 
-Callers can also supply one non-empty `x-agentplane-incarnation-uid`. An empty or duplicate
-value returns `INVALID_ARGUMENT`. After validating the destination, a changed incarnation
+`ListSessions` and `GetStatus` callers can also set `expected_incarnation_uid`, the field that the
+option's `expected_incarnation_field` names. After validating the destination, a changed incarnation
 returns `ABORTED` before forwarding. Executor carries destination and incarnation in its
 [typed request](../../../env/runtime/execution/SPEC.md#ownership-and-admission); the proxy routes on the
 destination's environment UID. A set `environment_uid` fills an absent destination; one that names

@@ -169,6 +169,8 @@ message Sealed {
 // Live introspection only. Process identifiers never become command destinations.
 message GetStatusRequest {
   string environment_uid = 1;
+  // Optional Runtime incarnation fence that the proxies check.
+  string expected_incarnation_uid = 2;
 }
 
 message GetStatusResponse {

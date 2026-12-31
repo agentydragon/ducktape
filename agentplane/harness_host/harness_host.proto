@@ -46,7 +46,10 @@ service HarnessHost {
     option (agentplane.proto.environment_route) = {field: "guard.environment_uid"};
   }
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse) {
-    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+    option (agentplane.proto.environment_route) = {
+      field: "environment_uid"
+      expected_incarnation_field: "expected_incarnation_uid"
+    };
   }
   // Current-state watch: snapshot upserts, CaughtUp, then changed Session upserts and CaughtUp.
   // Reconnect always starts a fresh snapshot; there is no historical replay or resume token.
@@ -159,6 +162,8 @@ message InterruptTurnResponse {
 message ListSessionsRequest {
   // Empty at the Central Sampler.
   string environment_uid = 1;
+  // Optional Runtime incarnation fence that the proxies check.
+  string expected_incarnation_uid = 2;
 }
 
 message ListSessionsResponse {
