@@ -13783,6 +13783,23 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
+  name: alertmanager-reads
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - http:
+          clusterInternal: true
+          hosts:
+            - monitoring-alertmanager.monitoring.svc.cluster.local
+          methods:
+            - GET
+          paths:
+            - /api/v2/alerts
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
   name: cluster-diagnostics
   namespace: agentplane-staging
 spec:
@@ -16010,6 +16027,7 @@ spec:
       - name: basic
       - name: inference-experiments
       - name: k8s-account-shared-diagnostics
+      - name: alertmanager-reads
       - name: packages
       - name: github-agentydragon-agent
       - name: github-clone
@@ -16037,6 +16055,8 @@ spec:
     identity:
       resolve: Always
     policySets:
+      alertmanager-reads:
+        resolve: Always
       basic:
         resolve: Always
       buildbuddy:
@@ -16118,6 +16138,7 @@ spec:
       - name: basic
       - name: inference-experiments
       - name: k8s-account-shared-diagnostics
+      - name: alertmanager-reads
       - name: finance-agent-haku
       - name: haku-gitlab
       - name: packages
@@ -16157,6 +16178,8 @@ spec:
       activitywatch-read:
         resolve: Always
       aiquota-read:
+        resolve: Always
+      alertmanager-reads:
         resolve: Always
       basic:
         resolve: Always
@@ -16253,6 +16276,7 @@ spec:
       - name: basic
       - name: inference-experiments
       - name: k8s-account-shared-diagnostics
+      - name: alertmanager-reads
       - name: packages
       - name: aiquota-read
       - name: finance-agent-agentplane
@@ -16283,6 +16307,8 @@ spec:
       resolve: Always
     policySets:
       aiquota-read:
+        resolve: Always
+      alertmanager-reads:
         resolve: Always
       basic:
         resolve: Always
@@ -18035,6 +18061,7 @@ spec:
     policySetRefs:
       - name: basic
       - name: inference-experiments
+      - name: alertmanager-reads
       - name: finance-agent-haku
       - name: haku-gitlab
       - name: packages
@@ -18076,6 +18103,8 @@ spec:
       activitywatch-read:
         resolve: Always
       aiquota-read:
+        resolve: Always
+      alertmanager-reads:
         resolve: Always
       basic:
         resolve: Always
@@ -18260,6 +18289,7 @@ spec:
     policySetRefs:
       - name: basic
       - name: inference-experiments
+      - name: alertmanager-reads
       - name: finance-agent-haku
       - name: haku-gitlab
       - name: packages
@@ -18301,6 +18331,8 @@ spec:
       activitywatch-read:
         resolve: Always
       aiquota-read:
+        resolve: Always
+      alertmanager-reads:
         resolve: Always
       basic:
         resolve: Always
@@ -20581,6 +20613,15 @@ spec:
       toPorts:
         - ports:
             - port: "8080"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            alertmanager: monitoring
+            app.kubernetes.io/name: alertmanager
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "9093"
               protocol: TCP
     - toEndpoints:
         - matchLabels:
