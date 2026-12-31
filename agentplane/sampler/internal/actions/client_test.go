@@ -48,7 +48,7 @@ type actionsService struct {
 	queryKeys      []string
 	watchCalls     int
 	watchRetry     bool
-	watchStarted   chan struct{}
+	watchDeadline  chan bool
 	releaseWatch   chan struct{}
 	recoverWait    <-chan struct{}
 	recoverEntered chan struct{}
@@ -176,9 +176,10 @@ func (s *actionsService) WatchActionRequest(request *action_servicepb.WatchActio
 	if s.watchRetry && call == 1 {
 		return status.Error(codes.Unavailable, "transient watch interruption")
 	}
-	if s.watchStarted != nil {
+	if s.watchDeadline != nil {
+		_, hasDeadline := stream.Context().Deadline()
 		select {
-		case s.watchStarted <- struct{}{}:
+		case s.watchDeadline <- hasDeadline:
 		default:
 		}
 	}
@@ -284,11 +285,12 @@ func TestSessionBindsClonedIdentityAndRecoversWithoutResubmitting(t *testing.T) 
 
 func TestAwaitRetriesWatchAndDoesNotApplyUnaryTimeout(t *testing.T) {
 	service := &actionsService{
-		watchRetry:   true,
-		watchStarted: make(chan struct{}, 1),
-		releaseWatch: make(chan struct{}),
+		watchRetry:    true,
+		watchDeadline: make(chan bool, 1),
+		releaseWatch:  make(chan struct{}),
 	}
-	client := newTestClient(t, service, 150*time.Millisecond)
+	client := newTestClient(t, service, time.Second)
+	client.awaitRetryDelay = time.Millisecond
 	defer client.Close()
 	session, err := client.Bind(testSessionID, &identitypb.Identity{Name: "sampler-user", Uid: "identity-incarnation-1"})
 	if err != nil {
@@ -304,9 +306,10 @@ func TestAwaitRetriesWatchAndDoesNotApplyUnaryTimeout(t *testing.T) {
 		request, err := session.Await(context.Background(), "018f4e32-6632-7e7f-83dd-7f90ccf84f69")
 		awaited <- awaitResult{request: request, err: err}
 	}()
-	channeltest.ReceiveWithin(t, 3*time.Second, service.watchStarted, "watch reconnect after transient failure")
-	// The stream remains open after rpcTimeout while unary Recover calls still complete on the connection.
-	time.Sleep(2 * 150 * time.Millisecond)
+	if channeltest.ReceiveWithin(t, 3*time.Second, service.watchDeadline, "watch reconnect after transient failure") {
+		t.Fatal("reconnected watch has a deadline despite the unbounded caller context")
+	}
+	// Keep the watch open until a Recover call completes on the same connection.
 	if _, err := session.Recover(context.Background(), "key"); err != nil {
 		t.Fatalf("Recover during a pending watch: %v", err)
 	}
