@@ -24,19 +24,19 @@ const (
 	resourceTargetNotFound = environmentpb.ResourceStatus_RESOURCE_STATUS_NOT_FOUND
 )
 
-func checkResourceCaller(ctx context.Context) error {
+func (s *Service) checkResourceCaller(ctx context.Context) error {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return err
 	}
-	if peer, ok := admission.(auth.ServiceAdmission); !ok || peer.Caller.SPIFFEID != peertls.AppURI {
+	if peer, ok := admission.(auth.ServiceAdmission); !ok || (!s.useMethodGrants && peer.Caller.SPIFFEID != peertls.AppURI) {
 		return status.Error(codes.PermissionDenied, "resource diagnostics require the App service peer")
 	}
 	return nil
 }
 
 func (s *Service) environmentResources(ctx context.Context, request *environmentpb.WatchEnvironmentResourcesRequest) (*environmentpb.WatchEnvironmentResourcesResponse, error) {
-	if err := checkResourceCaller(ctx); err != nil {
+	if err := s.checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
 	target, err := s.requestTarget(ctx, request)
@@ -61,7 +61,7 @@ func (s *Service) environmentResources(ctx context.Context, request *environment
 }
 
 func (s *Service) environmentResourceSummaries(ctx context.Context, request *environmentpb.WatchEnvironmentResourceSummariesRequest) (*environmentpb.WatchEnvironmentResourceSummariesResponse, error) {
-	if err := checkResourceCaller(ctx); err != nil {
+	if err := s.checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
 	uids := request.GetEnvironmentUids()

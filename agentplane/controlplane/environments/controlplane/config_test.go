@@ -190,6 +190,51 @@ const environmentServiceSettings = `environment_service:
     methods: [/agentplane.environments.v1.EnvironmentService/ResumeEnvironment]
 `
 
+func TestLoadServiceCallerMethods(t *testing.T) {
+	const (
+		caller = peertls.SystemTestRuntimeProxyReaderURI
+		method = "/agentplane.environments.v1.EnvironmentService/GetEnvironment"
+		legacy = "  service_readers: [spiffe://agentplane/app]\n  service_managers: [spiffe://agentplane/app]\n"
+	)
+	settings := strings.Replace(environmentServiceSettings, legacy, "", 1) +
+		"  wake_service_callers: [" + caller + "]\n"
+	mapSettings := "  service_caller_methods:\n    callers:\n      " + caller + ":\n        methods: [" + method + "]\n"
+	for _, test := range []struct {
+		name, data, wantError string
+	}{
+		{name: "named method with lifecycle settings", data: mapSettings},
+		{name: "empty map", data: "  service_caller_methods: {}\n"},
+		{name: "unknown RPC", data: strings.Replace(mapSettings, method, method+"Typo", 1), wantError: "unknown EnvironmentService RPC"},
+		{name: "mixed formats", data: mapSettings + legacy, wantError: "cannot be combined with legacy RPC caller lists"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv(configFileEnv, settingsFile(t, baseSettings+settings+test.data))
+			config, err := LoadControlPlaneConfig(testDatabaseURL)
+			if test.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantError) {
+					t.Fatalf("LoadControlPlaneConfig() = %v, want %q", err, test.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			service := config.settings.GetEnvironmentService()
+			if service.GetServiceCallerMethods() == nil || len(service.GetServiceOperators()) != 1 ||
+				len(service.GetWakeServiceCallers()) != 1 || service.GetWakeServiceCallers()[0] != caller {
+				t.Fatal("direct grants and lifecycle settings must be independently present")
+			}
+			got := service.GetServiceCallerMethods().GetCallers()[caller].GetMethods()
+			if test.data == mapSettings && (len(got) != 1 || got[0] != method) {
+				t.Fatalf("parsed methods = %v, want [%s]", got, method)
+			}
+			if test.data != mapSettings && len(service.GetServiceCallerMethods().GetCallers()) != 0 {
+				t.Fatal("an explicit empty mapping must not acquire legacy grants")
+			}
+		})
+	}
+}
+
 // A pass renews the claim when it starts; the claim must outlast that pass and the next one.
 func TestEnvironmentOwnershipOutlastsTwoWriterPasses(t *testing.T) {
 	for _, tc := range []struct {

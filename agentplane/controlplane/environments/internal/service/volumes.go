@@ -37,7 +37,7 @@ func (s *Service) unaryVolumeManager(ctx context.Context) error {
 		return err
 	}
 	caller, ok := a.(auth.ServiceAdmission)
-	if !ok || (!s.serviceManagers.Has(caller.Caller.SPIFFEID) && !s.volumeManagers.Has(caller.Caller.SPIFFEID)) {
+	if !ok || (!s.useMethodGrants && !s.serviceManagers.Has(caller.Caller.SPIFFEID) && !s.volumeManagers.Has(caller.Caller.SPIFFEID)) {
 		return status.Error(codes.PermissionDenied, "volume manager required")
 	}
 	return nil
@@ -49,7 +49,7 @@ func (s *Service) volumeManager(ctx context.Context) error {
 		return err
 	}
 	caller, ok := a.(auth.ServiceAdmission)
-	if !ok || !s.serviceManagers.Has(caller.Caller.SPIFFEID) {
+	if !ok || (!s.useMethodGrants && !s.serviceManagers.Has(caller.Caller.SPIFFEID)) {
 		return status.Error(codes.PermissionDenied, "environment manager required")
 	}
 	return nil

@@ -27,6 +27,11 @@ import (
 // Notifications as its only wake service caller; App and Sessions may connect.
 func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, objects lifecycleObjects) environmentpb.EnvironmentServiceClient {
 	t.Helper()
+	return wakeExecutorClientWithMethodGrants(t, policy, objects, false)
+}
+
+func wakeExecutorClientWithMethodGrants(t *testing.T, policy *policyservicetesting.Fixture, objects lifecycleObjects, useMethodGrants bool) environmentpb.EnvironmentServiceClient {
+	t.Helper()
 	identities := policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: testNamespace, Objects: objects.objects, Records: objects.records(), Identities: identities,
@@ -35,19 +40,52 @@ func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, obje
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := environmentservice.Callers{WakeExecutors: []string{peertls.SessionsURI}}.Methods(nil)
+	var methods auth.Methods
+	options := environmentservice.Options{
+		Claims: environmentclaims.Disabled(), Records: objects.rows, MinimumIdleSuspendAfter: time.Minute,
+		UseMethodGrants: useMethodGrants,
+	}
+	if useMethodGrants {
+		methods, err = (environmentservice.DirectServiceMethods{
+			peertls.SessionsURI: {environmentpb.EnvironmentService_WakeEnvironment_FullMethodName},
+		}).Methods(nil)
+	} else {
+		methods, err = (environmentservice.Callers{WakeExecutors: []string{peertls.SessionsURI}}).Methods(nil)
+		options.WakeExecutors = sets.New(peertls.SessionsURI)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	apiService, err := environmentservice.New(testNamespace, objects.objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
-		Claims: environmentclaims.Disabled(), WakeExecutors: sets.New(peertls.SessionsURI), Records: objects.rows, MinimumIdleSuspendAfter: time.Minute,
-	})
+	apiService, err := environmentservice.New(testNamespace, objects.objects, identities, runtimeconfig.Catalog{}, manager, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return environmentpb.NewEnvironmentServiceClient(grpcmethods.ServeTLS(t, peertls.EnvironmentControllerURI, methods, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, apiService)
-	}, peertls.SessionsURI, peertls.AppURI))
+	}, peertls.SessionsURI, peertls.AppURI, peertls.GitHubObserverURI))
+}
+
+func TestWakeMethodGrantDoesNotGrantRequesterEligibility(t *testing.T) {
+	objects := testIdentityObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 4), executionUID)
+	policy, _ := newExecutionIdentity(t, objects)
+	client := wakeExecutorClientWithMethodGrants(t, policy, objects, true)
+	request := wakeRequest(4, serviceRequester(peertls.GitHubObserverURI))
+	if _, err := client.WakeEnvironment(directContext(t, peertls.GitHubObserverURI), request); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("an eligible requester must not acquire the WakeEnvironment RPC: %v", err)
+	}
+	executor := directContext(t, peertls.SessionsURI)
+	refused, err := client.WakeEnvironment(executor, wakeRequest(4, serviceRequester(peertls.SessionsURI)))
+	if err != nil {
+		t.Fatalf("wake for the unlisted executor as requester: %v", err)
+	}
+	if current := objects.environment(t); refused.GetWake().GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED ||
+		refused.GetWake().GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED || current.Spec.WakeGeneration != 4 {
+		t.Fatalf("the executor's method grant gave it wake eligibility: reply=%v generation=%d", refused, current.Spec.WakeGeneration)
+	}
+	wake, err := client.WakeEnvironment(executor, request)
+	if err != nil || wake.GetWake().GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED || wake.GetWake().GetTargetGeneration() != 5 {
+		t.Fatalf("the authorized executor could not wake for an eligible requester: %v, %v", wake, err)
+	}
 }
 
 // wakeRequest asks to advance the test Environment past expected for requester.

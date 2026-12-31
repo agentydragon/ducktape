@@ -21,12 +21,13 @@ import (
 const runtimeAssignmentPage = 64
 
 // checkRuntimeAssignmentCaller keeps workload identities and delegated service calls out of this diagnostic API.
-func checkRuntimeAssignmentCaller(ctx context.Context) error {
+func (s *Service) checkRuntimeAssignmentCaller(ctx context.Context) error {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return err
 	}
-	if caller, ok := admission.(auth.ServiceAdmission); !ok || caller.Caller.SPIFFEID != peertls.AppURI && caller.Caller.SPIFFEID != peertls.RuntimeProxyURI {
+	if caller, ok := admission.(auth.ServiceAdmission); !ok ||
+		(!s.useMethodGrants && caller.Caller.SPIFFEID != peertls.AppURI && caller.Caller.SPIFFEID != peertls.RuntimeProxyURI) {
 		return status.Error(codes.PermissionDenied, "Runtime assignments require the App or Runtime proxy service peer")
 	}
 	return nil
@@ -58,7 +59,7 @@ func runtimeAssignment(environment *environmentapi.Environment) (*environmentpb.
 // reader takes that as proof its view is current.
 func (s *Service) WatchRuntimeAssignments(_ *environmentpb.WatchRuntimeAssignmentsRequest, stream grpc.ServerStreamingServer[environmentpb.WatchRuntimeAssignmentsResponse]) error {
 	ctx := stream.Context()
-	if err := checkRuntimeAssignmentCaller(ctx); err != nil {
+	if err := s.checkRuntimeAssignmentCaller(ctx); err != nil {
 		return err
 	}
 	interval := s.assignmentInterval

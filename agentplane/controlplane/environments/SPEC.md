@@ -25,7 +25,13 @@ Environment ownership. Each Environment has one reconciler. Inventory comes from
 
 Explicit resume and the public `WakeEnvironment` RPC have no budget dependency. Standalone wake executors reserve by generation. Embedded [Dispatcher wake](../session_dispatcher/dispatcher/wake/manager.go) commits the debit with the guarded generation change after policy checks. A missing or deleting target costs no budget. A version conflict rolls back the debit.
 
-The [shared listener](../README.md) authenticates workload and exact-role service SVIDs without TokenReview. Configure per-method roles and typed delegation. `storage_pool_writers` lists the service SVIDs allowed to write storage pools, and `identity_binders` those allowed to call `SetEnvironmentIdentity`. API access grants no additional Runtime control authority.
+The [shared listener](../README.md) authenticates workload and service SVIDs without TokenReview.
+`service_caller_methods.callers` maps exact service SPIFFE IDs to fully qualified EnvironmentService RPC names.
+Unknown method names fail startup. An empty map grants no direct service calls. When omitted, the legacy RPC caller
+lists still apply; the two formats cannot be combined. `service_delegation` independently preserves the effective
+Identity and its grants. `wake_service_callers` controls who can request automatic wake, and `service_operators`
+controls special explicit resume authority. Neither is an RPC grant in map mode. API access grants no additional
+Runtime control authority.
 
 Readiness depends on the bound listener, synchronized policy watches and a LISTEN round trip. It is independent of Environment ownership, reconciliation and Runtime readiness. Liveness stays independent of those watches. Listener failure stops the process. Shutdown withdraws health and allows [five seconds for RPCs to drain](../../grpc/graceful/stop.go). Reconnect interrupted watches and reconcile uncertain mutations before retrying.
 
