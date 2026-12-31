@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -81,7 +82,7 @@ func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identi
 		t.Fatal(err)
 	}
 	records := openRecords(t, cloneDatabase(t))
-	peers := serve(t, namespace, records, nil, []string{ownerURI}, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, peertesting.NewCA(t), workloadResolution{})
+	peers := serve(t, namespace, records, nil, []string{ownerURI}, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, peertesting.NewCA(t), workloadResolution{}, false)
 	return peers[ownerURI]
 }
 
@@ -96,7 +97,7 @@ type workloadResolution struct {
 // serve serves PolicyService; environments, when not nil, answers its Environment checks.
 func serve(
 	t *testing.T, namespace string, records *identitystore.Store, environments policyrpc.EnvironmentReader,
-	writers []string, claimOwners map[string]policyrpc.ClaimOwnerKind, ca *peertesting.CA, lookup workloadResolution,
+	writers []string, claimOwners map[string]policyrpc.ClaimOwnerKind, ca *peertesting.CA, lookup workloadResolution, actionDelegation bool,
 ) map[string]identitycache.Peer {
 	t.Helper()
 	readers := slices.Clone(writers)
@@ -126,6 +127,13 @@ func serve(
 	methods, err := service.Methods()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if actionDelegation {
+		methods, err = methods.WithServiceDelegation(auth.ActionMethods(&policypb.PolicyService_ServiceDesc),
+			[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, service)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	serverSVID := ca.Issue(t, peertls.PolicyControllerURI)
 	credentials, err := listener.ServerCredentialsWithServices(&listenerconfig.Listener{

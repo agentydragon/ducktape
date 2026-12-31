@@ -86,7 +86,8 @@ type served struct {
 	namespace policyNamespace
 	index     *informer.Index
 	// routes are the Executors submissions are admitted against, and the ones runWorker runs.
-	routes routes
+	routes       routes
+	workerRoutes worker.Executors
 	// databaseURL reaches the database.
 	databaseURL string
 	client      action_servicepb.ActionServiceClient
@@ -228,7 +229,7 @@ func (s *served) submissions(t *testing.T) Submissions {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Submissions{Executors: s.routes, Provider: policies.NewProvider(visibility)}
+	return Submissions{Executors: s, Provider: policies.NewProvider(visibility)}
 }
 
 // serveWithPolicy serves the API over real TLS, reading policy from the supplied index.
@@ -373,11 +374,18 @@ func wantCode(t *testing.T, what string, err error, code codes.Code) {
 	}
 }
 
+func (s *served) Route(action store.ActionIdentity) (worker.Executor, bool) {
+	if s.workerRoutes != nil {
+		return s.workerRoutes.Route(action)
+	}
+	return s.routes.Route(action)
+}
+
 // runWorker dispatches the allowed requests to the routes' executor until the test ends.
 func (s *served) runWorker(t *testing.T) {
 	t.Helper()
 	dispatches := testwakeups.ListenWakeups(t, s.databaseURL, store.DispatchChannel)[store.DispatchChannel]
-	dispatcher, err := worker.New(s.store, s.routes, worker.DefaultTiming())
+	dispatcher, err := worker.New(s.store, s, worker.DefaultTiming())
 	if err != nil {
 		t.Fatal(err)
 	}
