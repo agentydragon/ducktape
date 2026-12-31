@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { Code, Text } from "@mantine/core";
 import * as z from "zod";
 
-import type { ActionPresentation } from "../presentation";
+import { type ActionPresentation, expandsForRejectedArguments } from "../presentation";
 import { defineCallPreview, definePreview, type ArgumentsPreview, type CallPreview } from "../entry";
 import type { ResultPreview } from "../result_entry";
 
@@ -11,7 +11,7 @@ import { kubernetesTarget } from "../../schemas/kubernetes_admin/target";
 
 const resourcesDeleteResult = z.literal("Resource deleted successfully");
 
-// The label names the whole target; the opened card adds the API version and any grace period.
+// The API version and any requested grace period are visible before deciding.
 export function offersCardDecisionButtonsResourcesDelete(args: unknown): boolean {
   return resourcesDeleteArguments.safeParse(args).success;
 }
@@ -25,12 +25,6 @@ function Delete({ args }: { args: z.infer<typeof resourcesDeleteArguments> }): J
   );
 }
 
-function DeleteSummary({ args }: { args: z.infer<typeof resourcesDeleteArguments> }): JSX.Element | null {
-  return args.gracePeriodSeconds === undefined ? null : (
-    <Text size="sm">Request a {args.gracePeriodSeconds}s grace period</Text>
-  );
-}
-
 function DeleteLabel({ args }: { args: z.infer<typeof resourcesDeleteArguments> }): JSX.Element {
   return (
     <Text size="sm" fw={600}>
@@ -40,7 +34,6 @@ function DeleteLabel({ args }: { args: z.infer<typeof resourcesDeleteArguments> 
 }
 
 export const resourcesDeleteLabel: ArgumentsPreview = definePreview(resourcesDeleteArguments, DeleteLabel);
-export const resourcesDeleteSummary: ArgumentsPreview = definePreview(resourcesDeleteArguments, DeleteSummary);
 export const resourcesDeletePane: ArgumentsPreview = definePreview(resourcesDeleteArguments, Delete);
 export const resourcesDeleteCall: CallPreview = defineCallPreview(
   resourcesDeleteArguments,
@@ -57,8 +50,9 @@ export const resourcesDeletePresentation: ActionPresentation = {
   outcome: (value) =>
     resourcesDeleteResult.safeParse(value).success ? { label: "Deletion accepted", failed: false } : undefined,
   label: resourcesDeleteLabel,
-  pane: { collapsed: resourcesDeleteSummary, opened: resourcesDeletePane },
+  pane: { collapsed: resourcesDeletePane },
   call: resourcesDeleteCall,
   details: { arguments: resourcesDeletePane, result: resourcesDeleteResultPreview },
   offersCardDecisionButtons: offersCardDecisionButtonsResourcesDelete,
+  compactCardExpands: expandsForRejectedArguments(resourcesDeleteArguments),
 };

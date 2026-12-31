@@ -12,6 +12,7 @@ const completeCards = new Set([
   "kubernetes_admin.pods_get",
   "grocy_sf.products_list",
   "grocy_sf.quantity_units_list",
+  "kubernetes_admin.resources_delete",
   "sandbox.create",
   "sandbox.get",
   "sandbox.dispose",
@@ -135,7 +136,7 @@ const layouts: (Example & { id: string; visible: string[]; overview: string })[]
     name: "resources_delete",
     args: { apiVersion: "v1", kind: "Pod", name: "web-0", namespace: "apps", gracePeriodSeconds: 0 },
     visible: ["Use API version v1", "request a 0s grace period"],
-    overview: "Request a 0s grace period",
+    overview: "request a 0s grace period",
     id: "resource-delete-grace-period",
   },
   {

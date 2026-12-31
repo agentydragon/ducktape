@@ -293,7 +293,7 @@ describe("Action presentation slots", () => {
     expect((await mount(appActionRendering.renderActionLabel(action, args))).textContent).toContain(
       "Delete PersistentVolume test-volume"
     );
-    expect((await mount(appActionRendering.renderPaneOpened(action, args))).textContent).toContain(
+    expect((await mount(appActionRendering.renderPaneCollapsed(action, args))).textContent).toContain(
       "Use API version v1"
     );
     expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(true);
@@ -337,8 +337,8 @@ describe("Action presentation slots", () => {
         gracePeriodSeconds: 0,
       })
     );
-    expect(deletion.textContent).toContain("Request a 0s grace period");
-    expect(deletion.textContent).not.toContain("Use API version v1");
+    expect(deletion.textContent).toContain("request a 0s grace period");
+    expect(deletion.textContent).toContain("Use API version v1");
     expect(deletion.textContent).not.toContain("apps/web-0");
   });
 

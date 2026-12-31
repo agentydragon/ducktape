@@ -78,6 +78,10 @@ presentations("kubernetes_admin", [
   {
     name: "resources_delete",
     arguments: { apiVersion: "v1", kind: "Pod", name: "web-0", namespace: "apps", gracePeriodSeconds: 0 },
+    approval: "compact",
+    compactCardExpands: false,
+    compact: ["Delete Pod apps/web-0", "Use API version v1", "request a 0s grace period"],
+    pendingText: ["Delete Pod apps/web-0", "Use API version v1", "request a 0s grace period"],
     result: "Resource deleted successfully",
     resultText: "Deletion accepted",
   },
