@@ -1,21 +1,10 @@
 {
-  "source_devel_commit": "5ae3f9ba72cbfec93b024cfb9cce0d777dd99cee",
-  "window_utc": ["2026-12-23T00:00:00Z", "2026-12-30T00:00:00Z"],
-  "previous_report_commit": "53f2ecc2c88876ee32e930fd84028988ac0d7dc2",
+  "source_devel_commit": "72d0794c57c140d3c782ab243fe215ae0a53eb5f",
+  "window_utc": ["2026-12-24T00:00:00Z", "2026-12-31T00:00:00Z"],
+  "previous_report_commit": "2f955f78f2c5d56c18c872aafe2f499cb42e18ec",
   "pr_reviews": {
-    "definition": "Latest visual review of each PR, by UTC day of its last update. A review counts for a cause when a known drifting test changed and at most 4 screenshots of its target changed. Real UI changes to those screens are not separated out.",
+    "definition": "Latest visual review of each PR, by UTC day of its last update. A review counts for a cause when a known drifting test changed and at most 4 screenshots of its target changed. Real UI changes to those screens are not separated out. 24 to 29 December are the counts published in the previous report. 30 December was read on 31 December at 13:00 UTC, so PRs updated again since then count on their later day.",
     "daily": [
-      {
-        "day": "2026-12-23",
-        "reviews": 49,
-        "unpublished": 2,
-        "any": 29,
-        "session_browser": 16,
-        "pending_state": 12,
-        "random_uuid": 0,
-        "action_card_raster": 8,
-        "grafana_panels": 0
-      },
       {
         "day": "2026-12-24",
         "reviews": 78,
@@ -81,16 +70,27 @@
         "random_uuid": 56,
         "action_card_raster": 26,
         "grafana_panels": 2
+      },
+      {
+        "day": "2026-12-30",
+        "reviews": 191,
+        "unpublished": 8,
+        "any": 58,
+        "session_browser": 55,
+        "pending_state": 14,
+        "random_uuid": 7,
+        "action_card_raster": 7,
+        "grafana_panels": 0
       }
     ],
     "total": {
-      "reviews": 681,
-      "unpublished": 35,
-      "any": 543,
-      "session_browser": 485,
-      "pending_state": 161,
-      "random_uuid": 87,
-      "action_card_raster": 87,
+      "reviews": 823,
+      "unpublished": 41,
+      "any": 572,
+      "session_browser": 524,
+      "pending_state": 163,
+      "random_uuid": 94,
+      "action_card_raster": 86,
       "grafana_panels": 16
     }
   },
@@ -279,15 +279,50 @@
     }
   ],
   "after_fixes": {
-    "definition": "Latest review of each PR updated in the period, against devel baselines. Lone: at most 4 screenshots of a target changed.",
-    "since_utc": "2026-12-30T10:00:00Z",
-    "until_utc": "2026-12-30T13:00:00Z",
-    "reviews": 41,
-    "published": 39,
-    "compared": 34,
-    "screenshots_compared": 48969,
-    "lone_changed": 28,
+    "definition": "Latest review of each PR updated in the period, against devel baselines. Lone: at most 4 screenshots of a target changed. The two returned tests are counted separately.",
+    "since_utc": "2026-12-30T13:00:00Z",
+    "until_utc": "2026-12-31T12:55:00Z",
+    "reviews": 178,
+    "compared": 164,
+    "screenshots_compared": 167605,
+    "lone_changed": 102,
     "unexplained": 0,
-    "changed_in": [29238, 29257, 29259, 29262, 29273]
+    "title_bar_drift": {
+      "prs": [29298, 29310],
+      "fix_pr": 29315
+    },
+    "changed_in": [
+      29273, 29298, 29310, 29315, 29350, 29385, 29394, 29396, 29398, 29401,
+      29443, 29444, 29446, 29460, 29464
+    ]
+  },
+  "returned": {
+    "cause_pr": 29385,
+    "merged": "2026-12-30T20:14:43Z",
+    "fix_pr": 29660,
+    "tests": [
+      "test_archived_session_page_survives_deleted_environment_and_reload",
+      "test_transferred_commands_show_unknown_and_queued_delivery_after_reload"
+    ],
+    "before": {
+      "since_utc": "2026-12-30T13:00:00Z",
+      "until_utc": "2026-12-30T20:14:43Z",
+      "reviews": 48,
+      "compared": 47,
+      "screenshots_compared": 63281,
+      "affected": 1
+    },
+    "after": {
+      "since_utc": "2026-12-30T20:14:43Z",
+      "until_utc": "2026-12-31T12:55:00Z",
+      "reviews": 130,
+      "compared": 117,
+      "screenshots_compared": 104324,
+      "affected": 97
+    },
+    "fix_runs": {
+      "runs": 10,
+      "invocation": "8e13995e-88ee-4b5c-ae55-c2292f9d1894"
+    }
   }
 }

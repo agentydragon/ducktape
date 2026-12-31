@@ -1,13 +1,15 @@
 {
   "repository": "agentydragon/ducktape",
-  "source_devel_commit": "5ae3f9ba72cbfec93b024cfb9cce0d777dd99cee",
-  "window_utc": ["2026-12-23T00:00:00Z", "2026-12-30T00:00:00Z"],
+  "source_devel_commit": "72d0794c57c140d3c782ab243fe215ae0a53eb5f",
+  "window_utc": ["2026-12-24T00:00:00Z", "2026-12-31T00:00:00Z"],
   "previous": {
-    "commit": "12c6bbbd20a29388981a8fb032e0aca3ef341fbd",
-    "window": ["2026-12-21", "2026-12-27"],
-    "heads": 2252,
-    "red": 180,
-    "recovered": 15
+    "commit": "bf5ec8cd932b53210872244250d192e2be518293",
+    "window": ["2026-12-23", "2026-12-29"],
+    "heads": 2804,
+    "red": 274,
+    "recovered": 18,
+    "pr_runs": 2225,
+    "pr_runs_retried": 123
   },
   "definitions": {
     "head": "Distinct PR head SHA with a required workflow run first created in the window; trusted forks included.",
@@ -16,27 +18,16 @@
     "failure": "One failed test shard attempt that passed on Bazel's retry in the same invocation, deduplicated by its log blob because concurrent invocations share executions."
   },
   "totals": {
-    "heads": 2804,
-    "red": 274,
+    "heads": 3198,
+    "red": 296,
     "recovered": 18,
-    "pr_runs": 2225,
-    "pr_runs_retried": 123,
-    "push_runs": 841,
-    "push_runs_retried": 27,
-    "failures": 162
+    "pr_runs": 2597,
+    "pr_runs_retried": 134,
+    "push_runs": 924,
+    "push_runs_retried": 29,
+    "failures": 169
   },
   "daily": [
-    {
-      "day": "2026-12-23",
-      "heads": 178,
-      "red": 11,
-      "recovered": 0,
-      "pr_runs": 146,
-      "pr_runs_retried": 9,
-      "push_runs": 65,
-      "push_runs_retried": 3,
-      "failures": 16
-    },
     {
       "day": "2026-12-24",
       "heads": 338,
@@ -102,6 +93,17 @@
       "push_runs": 102,
       "push_runs_retried": 7,
       "failures": 49
+    },
+    {
+      "day": "2026-12-30",
+      "heads": 572,
+      "red": 33,
+      "recovered": 0,
+      "pr_runs": 518,
+      "pr_runs_retried": 20,
+      "push_runs": 148,
+      "push_runs_retried": 5,
+      "failures": 23
     }
   ],
   "recoveries": [
@@ -268,54 +270,53 @@
       "cause": "Schema download"
     }
   ],
-  "unrecovered_schema": [52085057183],
   "causes": [
     {
       "cause": "other",
-      "n": 92,
-      "first": "2026-12-23",
-      "last": "2026-12-29",
+      "n": 86,
+      "first": "2026-12-24",
+      "last": "2026-12-30",
       "daily": {
-        "2026-12-23": 13,
-        "2026-12-24": 20,
+        "2026-12-24": 16,
         "2026-12-25": 4,
         "2026-12-26": 2,
-        "2026-12-27": 17,
+        "2026-12-27": 15,
         "2026-12-28": 16,
-        "2026-12-29": 20
+        "2026-12-29": 20,
+        "2026-12-30": 13
       },
-      "example": "519a9f7e-0ab0-549b-ae4e-c21e886b58ff",
+      "example": "a7bae355-ae69-5bc3-9a76-79581ba0dd63",
       "targets": [
-        ["//agentplane/app/browser:test_thread_browser", 7],
         ["//agentplane/app/browser:test_session_browser", 7],
-        ["//agentplane/x/native_contracts:test_quiesce_cutoff", 5],
-        ["//agentplane/app/frontend:visual_history_layout", 4],
-        ["//agentplane/system_tests/suites:test_pod", 4],
-        ["//agentplane/app/browser:test_thread_window_browser", 3]
+        ["//agentplane/app/browser:test_thread_browser", 5],
+        ["//agentplane/system_tests/suites:test_pod", 5],
+        ["//agentplane/system_tests/suites:test_vm", 4],
+        ["//agentplane/controlplane/session_dispatcher:test_grpc_native", 3],
+        ["//agentplane/sampler:test_gateway_integration", 3]
       ]
     },
     {
       "cause": "Browser 5 s wait",
-      "n": 21,
-      "first": "2026-12-23",
-      "last": "2026-12-29",
+      "n": 24,
+      "first": "2026-12-24",
+      "last": "2026-12-30",
       "daily": {
-        "2026-12-23": 2,
         "2026-12-24": 6,
         "2026-12-25": 2,
         "2026-12-26": 1,
         "2026-12-27": 0,
         "2026-12-28": 3,
-        "2026-12-29": 7
+        "2026-12-29": 7,
+        "2026-12-30": 5
       },
-      "example": "771368db-67dc-5153-b2ea-86dd3f298620",
+      "example": "fb75dcf9-d840-5a92-9133-8feead981e86",
       "targets": [
-        ["//agentplane/app/browser:test_thread_browser", 14],
+        ["//agentplane/app/browser:test_thread_browser", 12],
+        ["//agentplane/app/browser:test_session_cache_browser", 4],
         ["//agentplane/app/browser:test_session_browser", 3],
         ["//agentplane/app/browser:test_session_navigation_browser", 1],
         ["//agentplane/frontend/connections/visual:visual_connections_test", 1],
-        ["//agentplane/frontend/composer/visual:visual_composer_test", 1],
-        ["//agentplane/app/browser:test_session_cache_browser", 1]
+        ["//agentplane/frontend/composer/visual:visual_composer_test", 1]
       ]
     },
     {
@@ -324,22 +325,22 @@
       "first": "2026-12-25",
       "last": "2026-12-29",
       "daily": {
-        "2026-12-23": 0,
         "2026-12-24": 0,
         "2026-12-25": 3,
         "2026-12-26": 0,
         "2026-12-27": 0,
         "2026-12-28": 1,
-        "2026-12-29": 6
+        "2026-12-29": 6,
+        "2026-12-30": 0
       },
-      "example": "35019838-4dc0-59d3-b052-4b27ac722d63",
+      "example": "5a8f7610-3b41-5222-b4a9-d418669a6785",
       "targets": [
         ["//agentplane/app/frontend/sessions:page_test", 2],
         ["//agentplane/frontend/shell:sidebar_test", 2],
         ["//agentplane/frontend/environments:list_test", 2],
         ["//agentplane/app/frontend/shell:sidebar_test", 1],
         ["//agentplane/frontend/sandboxes:list_test", 1],
-        ["//agentplane/frontend/actions:history_test", 1]
+        ["//agentplane/frontend/sessions:page_test", 1]
       ]
     },
     {
@@ -348,20 +349,20 @@
       "first": "2026-12-27",
       "last": "2026-12-29",
       "daily": {
-        "2026-12-23": 0,
         "2026-12-24": 0,
         "2026-12-25": 0,
         "2026-12-26": 0,
         "2026-12-27": 2,
         "2026-12-28": 3,
-        "2026-12-29": 2
+        "2026-12-29": 2,
+        "2026-12-30": 0
       },
-      "example": "0d6497f9-1af3-58c1-9331-c58857ec505e",
+      "example": "9b4e49f2-bdf5-5735-afcd-14ff7e340000",
       "targets": [
-        ["//agentplane/policy/internal/rpc:rpc_test", 2],
         ["//agentplane/egress/internal/proxy:proxy_test", 2],
-        ["//agentplane/action_service/cmd:no_kube_startup_test", 1],
+        ["//agentplane/policy/internal/rpc:rpc_test", 2],
         ["//agentplane/mcp_edge/internal/connections:integration_test", 1],
+        ["//agentplane/action_service/cmd:no_kube_startup_test", 1],
         ["//agentplane/github_observer/cmd:no_kube_startup_test", 1]
       ]
     },
@@ -371,15 +372,15 @@
       "first": "2026-12-24",
       "last": "2026-12-29",
       "daily": {
-        "2026-12-23": 0,
         "2026-12-24": 4,
         "2026-12-25": 0,
         "2026-12-26": 0,
         "2026-12-27": 0,
         "2026-12-28": 1,
-        "2026-12-29": 1
+        "2026-12-29": 1,
+        "2026-12-30": 0
       },
-      "example": "d5c924fd-deb9-5262-87a3-9f1698d7129e",
+      "example": "06367132-4e1e-5c91-b729-499964c7f1c6",
       "targets": [
         ["//agentplane/app/browser:test_thread_browser", 4],
         ["//agentplane/app/browser:test_session_browser", 2]
@@ -391,16 +392,50 @@
       "first": "2026-12-28",
       "last": "2026-12-29",
       "daily": {
-        "2026-12-23": 0,
         "2026-12-24": 0,
         "2026-12-25": 0,
         "2026-12-26": 0,
         "2026-12-27": 0,
         "2026-12-28": 1,
-        "2026-12-29": 5
+        "2026-12-29": 5,
+        "2026-12-30": 0
       },
-      "example": "5d7463c1-5158-5f72-8d41-ed9df8db8761",
+      "example": "bf579510-831e-5f8a-94a2-3d0dc83229a0",
       "targets": [["//agentplane/history_service/cmd:integration_test", 6]]
+    },
+    {
+      "cause": "Quiesce cutoff",
+      "n": 5,
+      "first": "2026-12-24",
+      "last": "2026-12-30",
+      "daily": {
+        "2026-12-24": 4,
+        "2026-12-25": 0,
+        "2026-12-26": 0,
+        "2026-12-27": 0,
+        "2026-12-28": 0,
+        "2026-12-29": 0,
+        "2026-12-30": 1
+      },
+      "example": "a83ccde9-00b9-501b-ba16-d05ee44255de",
+      "targets": [["//agentplane/x/native_contracts:test_quiesce_cutoff", 5]]
+    },
+    {
+      "cause": "Runtime proxy outage",
+      "n": 5,
+      "first": "2026-12-26",
+      "last": "2026-12-30",
+      "daily": {
+        "2026-12-24": 0,
+        "2026-12-25": 0,
+        "2026-12-26": 1,
+        "2026-12-27": 0,
+        "2026-12-28": 0,
+        "2026-12-29": 2,
+        "2026-12-30": 2
+      },
+      "example": "8aee3b64-fb74-5a3d-bbd4-f8141d2379f3",
+      "targets": [["//agentplane/sampler:test_runtime_proxy_outage", 5]]
     },
     {
       "cause": "Pod Dispatcher roll",
@@ -408,15 +443,15 @@
       "first": "2026-12-24",
       "last": "2026-12-27",
       "daily": {
-        "2026-12-23": 0,
         "2026-12-24": 1,
         "2026-12-25": 0,
         "2026-12-26": 1,
         "2026-12-27": 2,
         "2026-12-28": 0,
-        "2026-12-29": 0
+        "2026-12-29": 0,
+        "2026-12-30": 0
       },
-      "example": "d41d5c0c-61f7-5ead-b234-eb79d72f7e95",
+      "example": "c2f58f75-5842-5ca8-be6e-7ff8246fb1ac",
       "targets": [["//agentplane/system_tests/suites:test_pod", 4]]
     },
     {
@@ -425,55 +460,62 @@
       "first": "2026-12-24",
       "last": "2026-12-29",
       "daily": {
-        "2026-12-23": 0,
         "2026-12-24": 1,
         "2026-12-25": 0,
         "2026-12-26": 1,
         "2026-12-27": 0,
         "2026-12-28": 1,
-        "2026-12-29": 1
+        "2026-12-29": 1,
+        "2026-12-30": 0
       },
-      "example": "e4631867-68af-5729-979b-09224fc3e33c",
+      "example": "d7d57e29-3da5-50f2-9d6c-b74e5d7aae54",
       "targets": [
         ["//agentplane/system_tests/suites:test_pod", 1],
         ["//agentplane/env/e2e/testing:failure_journal_test", 1],
-        ["//cluster/cdk8s/monitoring:test_grafana_instance", 1],
-        ["//cluster/cdk8s/agentplane:test_model_selections", 1]
+        ["//cluster/cdk8s/agentplane:test_model_selections", 1],
+        ["//cluster/cdk8s/monitoring:test_grafana_instance", 1]
       ]
     },
     {
-      "cause": "Pod launcher scenario",
-      "n": 3,
-      "first": "2026-12-23",
-      "last": "2026-12-28",
+      "cause": "Page load over 15 s",
+      "n": 4,
+      "first": "2026-12-29",
+      "last": "2026-12-30",
       "daily": {
-        "2026-12-23": 1,
         "2026-12-24": 0,
         "2026-12-25": 0,
         "2026-12-26": 0,
         "2026-12-27": 0,
-        "2026-12-28": 2,
-        "2026-12-29": 0
+        "2026-12-28": 0,
+        "2026-12-29": 3,
+        "2026-12-30": 1
       },
-      "example": "7fcd5266-8a93-5ea9-90cf-e158c9b5c843",
-      "targets": [["//agentplane/system_tests/suites:test_pod", 3]]
+      "example": "a3d632e4-d0ea-57c7-8a6e-d83b4d201e47",
+      "targets": [
+        ["//agentplane/frontend/composer/visual:visual_composer_test", 2],
+        [
+          "//agentplane/frontend/environments/visual:visual_environment_identity_test",
+          1
+        ],
+        ["//agentplane/frontend/shell/visual:visual_navigation_test", 1]
+      ]
     },
     {
-      "cause": "Runtime proxy outage",
+      "cause": "Environment removal wait",
       "n": 3,
-      "first": "2026-12-26",
-      "last": "2026-12-29",
+      "first": "2026-12-27",
+      "last": "2026-12-30",
       "daily": {
-        "2026-12-23": 0,
         "2026-12-24": 0,
         "2026-12-25": 0,
-        "2026-12-26": 1,
-        "2026-12-27": 0,
+        "2026-12-26": 0,
+        "2026-12-27": 2,
         "2026-12-28": 0,
-        "2026-12-29": 2
+        "2026-12-29": 0,
+        "2026-12-30": 1
       },
-      "example": "6c726870-762a-5096-8bba-5710f312bad6",
-      "targets": [["//agentplane/sampler:test_runtime_proxy_outage", 3]]
+      "example": "dcf4c64f-4766-52b3-bf2b-c6e26c5afd27",
+      "targets": [["//agentplane/history_service/testing:test_managed_cli", 3]]
     },
     {
       "cause": "K3s API refused",
@@ -481,13 +523,13 @@
       "first": "2026-12-28",
       "last": "2026-12-29",
       "daily": {
-        "2026-12-23": 0,
         "2026-12-24": 0,
         "2026-12-25": 0,
         "2026-12-26": 0,
         "2026-12-27": 0,
         "2026-12-28": 1,
-        "2026-12-29": 2
+        "2026-12-29": 2,
+        "2026-12-30": 0
       },
       "example": "375c742d-1946-5b55-88f2-02d1a098a83c",
       "targets": [
@@ -496,27 +538,21 @@
       ]
     },
     {
-      "cause": "Page load over 15 s",
-      "n": 3,
-      "first": "2026-12-29",
-      "last": "2026-12-29",
+      "cause": "Pod launcher scenario",
+      "n": 2,
+      "first": "2026-12-28",
+      "last": "2026-12-28",
       "daily": {
-        "2026-12-23": 0,
         "2026-12-24": 0,
         "2026-12-25": 0,
         "2026-12-26": 0,
         "2026-12-27": 0,
-        "2026-12-28": 0,
-        "2026-12-29": 3
+        "2026-12-28": 2,
+        "2026-12-29": 0,
+        "2026-12-30": 0
       },
-      "example": "e44e36db-cebc-55ed-8a8e-32c1be1619a1",
-      "targets": [
-        ["//agentplane/frontend/composer/visual:visual_composer_test", 2],
-        [
-          "//agentplane/frontend/environments/visual:visual_environment_identity_test",
-          1
-        ]
-      ]
+      "example": "3a25949f-a894-5ab9-bb9b-dd04008028a8",
+      "targets": [["//agentplane/system_tests/suites:test_pod", 2]]
     }
   ],
   "fixes": [
@@ -524,9 +560,9 @@
       "pr": 28741,
       "merged": "2026-12-28T20:05:06Z",
       "what": "Pod launcher scenario deleted",
-      "before": 3,
+      "before": 2,
       "after": 0,
-      "runs_after": 689,
+      "runs_after": 1355,
       "last": "2026-12-28T17:35:32.042Z"
     },
     {
@@ -535,7 +571,7 @@
       "what": "Browser tests wait for Send before pressing Enter",
       "before": 6,
       "after": 0,
-      "runs_after": 519,
+      "runs_after": 1185,
       "last": "2026-12-29T00:30:55.944Z"
     },
     {
@@ -544,7 +580,7 @@
       "what": "PostgreSQL tests load a pinned helper image",
       "before": 7,
       "after": 0,
-      "runs_after": 461,
+      "runs_after": 1127,
       "last": "2026-12-29T00:49:54.173Z"
     },
     {
@@ -553,7 +589,7 @@
       "what": "Sidebar test waits for its selection",
       "before": 3,
       "after": 0,
-      "runs_after": 439,
+      "runs_after": 1105,
       "last": "2026-12-28T18:45:31.534Z"
     },
     {
@@ -562,152 +598,20 @@
       "what": "History watch renews when its lease interrupts a read",
       "before": 6,
       "after": 0,
-      "runs_after": 392,
-      "last": "2026-12-29T03:01:18.166Z"
+      "runs_after": 1058,
+      "last": "2026-12-29T03:01:18.164Z"
+    },
+    {
+      "pr": 29312,
+      "merged": "2026-12-30T18:15:41Z",
+      "what": "Runtime readiness waits retry a timed-out attempt",
+      "before": 1,
+      "after": 0,
+      "runs_after": 238,
+      "last": "2026-12-30T14:01:28.745Z"
     }
   ],
   "failures": [
-    {
-      "at": "2026-12-23T00:04:57.578Z",
-      "invocation": "39205b1d-06c8-536d-900c-73e3cd053e56",
-      "label": "//agentplane/x/native_contracts:test_quiesce_cutoff",
-      "cases": ["test_routed_interrupt_cannot_cross_quiesce_history_seal"],
-      "cause": "other",
-      "event": "pull_request_target"
-    },
-    {
-      "at": "2026-12-23T10:39:07.512Z",
-      "invocation": "ef5f5479-d986-5f2d-9226-92424141a8c2",
-      "label": "//agentplane/egress:test_proxy",
-      "cases": [
-        "test_two_process_replicas_diverge_fail_closed_and_share_decisions"
-      ],
-      "cause": "other",
-      "event": "pull_request"
-    },
-    {
-      "at": "2026-12-23T18:53:04.167Z",
-      "invocation": "2532c0b1-b4ca-59ff-a5f1-1d8a598b6041",
-      "label": "//agentplane/app/browser:test_thread_browser",
-      "cases": ["test_reload_repairs_incomplete_saved_window"],
-      "cause": "other",
-      "event": "push"
-    },
-    {
-      "at": "2026-12-23T18:53:04.167Z",
-      "invocation": "2532c0b1-b4ca-59ff-a5f1-1d8a598b6041",
-      "label": "//agentplane/app/browser:test_thread_browser",
-      "cases": [
-        "test_settled_command_reason_survives_leaving_the_tail_and_reload[failed]"
-      ],
-      "cause": "Browser 5 s wait",
-      "event": "push"
-    },
-    {
-      "at": "2026-12-23T19:09:03.024Z",
-      "invocation": "a335a8b0-693f-59c2-8bf8-d8a04ad63647",
-      "label": "//agentplane/system_tests/suites:test_pod",
-      "cases": [
-        "test_pod_scenarios[test_a_launcher_drives_only_the_sandbox_it_launched]"
-      ],
-      "cause": "Pod launcher scenario",
-      "event": "push"
-    },
-    {
-      "at": "2026-12-23T21:03:56.947Z",
-      "invocation": "0bae16be-3c88-5b73-ac7b-48600756dae2",
-      "label": "//agentplane/app/browser:test_thread_browser",
-      "cases": ["test_cross_tab_logout_clears_history_but_preserves_drafts"],
-      "cause": "Browser 5 s wait",
-      "event": "pull_request"
-    },
-    {
-      "at": "2026-12-23T21:42:02.261Z",
-      "invocation": "90c19554-04f3-58eb-a74c-4963714f9c75",
-      "label": "//agentplane/app/frontend:visual_history_layout",
-      "cases": [
-        "test_opening_a_call_and_its_output_keeps_it_collapsible_while_reading[desktop-following]"
-      ],
-      "cause": "other",
-      "event": "pull_request"
-    },
-    {
-      "at": "2026-12-23T22:15:52.619Z",
-      "invocation": "c8233d52-4945-556f-81e1-db54744234b7",
-      "label": "//finance/augur:visual_test",
-      "cases": ["test_product_cash_runway"],
-      "cause": "other",
-      "event": "pull_request"
-    },
-    {
-      "at": "2026-12-23T22:17:52.821Z",
-      "invocation": "c8233d52-4945-556f-81e1-db54744234b7",
-      "label": "//agentplane/app/browser:test_thread_browser",
-      "cases": [],
-      "cause": "other",
-      "event": "pull_request"
-    },
-    {
-      "at": "2026-12-23T22:18:43.517Z",
-      "invocation": "b6327368-e093-5b96-a77c-d22ff0d2f0da",
-      "label": "//finance/augur:visual_test",
-      "cases": ["test_product_cash_runway"],
-      "cause": "other",
-      "event": "pull_request"
-    },
-    {
-      "at": "2026-12-23T22:20:48.261Z",
-      "invocation": "8fe1b8e8-c692-5674-bfa3-942f3b0ef16e",
-      "label": "//props/agents/critic_dev:test_e2e",
-      "cases": [],
-      "cause": "other",
-      "event": "pull_request"
-    },
-    {
-      "at": "2026-12-23T22:23:37.074Z",
-      "invocation": "8fe1b8e8-c692-5674-bfa3-942f3b0ef16e",
-      "label": "//platform_sessions/frontend:browser_test",
-      "cases": [],
-      "cause": "other",
-      "event": "pull_request"
-    },
-    {
-      "at": "2026-12-23T22:23:37.285Z",
-      "invocation": "8fe1b8e8-c692-5674-bfa3-942f3b0ef16e",
-      "label": "//agentplane/app/frontend:visual_history_layout",
-      "cases": [
-        "test_opening_a_call_and_its_output_keeps_it_collapsible_while_reading[desktop-following]"
-      ],
-      "cause": "other",
-      "event": "pull_request"
-    },
-    {
-      "at": "2026-12-23T23:18:57.504Z",
-      "invocation": "b29c5a1f-f45a-5546-8f35-cba9ceb1b58c",
-      "label": "//agentplane/app/browser:test_thread_window_browser",
-      "cases": [],
-      "cause": "other",
-      "event": "pull_request_target"
-    },
-    {
-      "at": "2026-12-23T23:21:43.876Z",
-      "invocation": "b29c5a1f-f45a-5546-8f35-cba9ceb1b58c",
-      "label": "//agentplane/system_tests/suites:test_dispatcher_crash",
-      "cases": [
-        "test_peer_recovers_queued_command_before_runtime_starts",
-        "test_replica_dies_after_runtime_admission_and_peer_recovers_session"
-      ],
-      "cause": "other",
-      "event": "pull_request_target"
-    },
-    {
-      "at": "2026-12-23T23:34:10.571Z",
-      "invocation": "65845600-a4d7-53d1-a3f7-6f60f9ac04e9",
-      "label": "//agentplane/app/browser:test_thread_window_browser",
-      "cases": [],
-      "cause": "other",
-      "event": "push"
-    },
     {
       "at": "2026-12-24T00:18:39.257Z",
       "invocation": "0700866a-1156-5803-aacc-70c024a14c53",
@@ -743,7 +647,7 @@
       "invocation": "14a20d62-e50b-5454-88e2-7ba3c9d86193",
       "label": "//agentplane/x/native_contracts:test_quiesce_cutoff",
       "cases": ["test_routed_interrupt_cannot_cross_quiesce_history_seal"],
-      "cause": "other",
+      "cause": "Quiesce cutoff",
       "event": "pull_request_target"
     },
     {
@@ -819,7 +723,7 @@
       "invocation": "d882fbb9-4983-5307-a00e-0eb2d0ccd5e8",
       "label": "//agentplane/x/native_contracts:test_quiesce_cutoff",
       "cases": ["test_routed_interrupt_cannot_cross_quiesce_history_seal"],
-      "cause": "other",
+      "cause": "Quiesce cutoff",
       "event": "pull_request"
     },
     {
@@ -918,7 +822,7 @@
       "invocation": "0abb1946-fb18-5429-83f3-17e5febeadf4",
       "label": "//agentplane/x/native_contracts:test_quiesce_cutoff",
       "cases": ["test_routed_interrupt_cannot_cross_quiesce_history_seal"],
-      "cause": "other",
+      "cause": "Quiesce cutoff",
       "event": "pull_request"
     },
     {
@@ -936,7 +840,7 @@
       "invocation": "656e6155-3958-5627-afb0-0b28b9dda997",
       "label": "//agentplane/x/native_contracts:test_quiesce_cutoff",
       "cases": ["test_routed_interrupt_cannot_cross_quiesce_history_seal"],
-      "cause": "other",
+      "cause": "Quiesce cutoff",
       "event": "pull_request"
     },
     {
@@ -1158,8 +1062,8 @@
       "event": "pull_request"
     },
     {
-      "at": "2026-12-27T06:28:23.594Z",
-      "invocation": "d41d5c0c-61f7-5ead-b234-eb79d72f7e95",
+      "at": "2026-12-27T06:28:23.552Z",
+      "invocation": "3fae2446-7422-5655-b8ae-e8995ccf3b73",
       "label": "//agentplane/system_tests/suites:test_pod",
       "cases": [
         "test_pod_scenarios[test_a_live_session_continues_through_a_dispatcher_roll]",
@@ -1212,7 +1116,7 @@
       "invocation": "045e3e89-4845-5512-aa38-0a9af7dcad0c",
       "label": "//agentplane/history_service/testing:test_managed_cli",
       "cases": ["test_session_history_is_scoped_to_the_workload_identity_uid"],
-      "cause": "other",
+      "cause": "Environment removal wait",
       "event": "pull_request_target"
     },
     {
@@ -1236,7 +1140,7 @@
       "invocation": "0beaf040-70e7-5d64-b8b3-b2ecc9b6ba63",
       "label": "//agentplane/history_service/testing:test_managed_cli",
       "cases": ["test_session_history_is_scoped_to_the_workload_identity_uid"],
-      "cause": "other",
+      "cause": "Environment removal wait",
       "event": "pull_request_target"
     },
     {
@@ -1326,16 +1230,16 @@
       "event": "pull_request_target"
     },
     {
-      "at": "2026-12-27T22:47:23.476Z",
-      "invocation": "6fd86d1c-4e7e-59e7-a3b0-a1e74881e7be",
+      "at": "2026-12-27T22:47:23.475Z",
+      "invocation": "941f416e-a044-505e-8c01-abb6e13a910b",
       "label": "//agentplane/action_service/cmd:no_kube_startup_test",
       "cases": [],
       "cause": "Postgres helper image pull",
       "event": "pull_request"
     },
     {
-      "at": "2026-12-27T22:57:54.113Z",
-      "invocation": "de9ce31a-d54e-5b82-9b49-3ddff6206f20",
+      "at": "2026-12-27T22:57:54.106Z",
+      "invocation": "5e87e52c-416b-5897-b7b6-fec7522d3c4a",
       "label": "//agentplane/system_tests/suites:test_dispatcher",
       "cases": ["test_controller_succession_preserves_runtime"],
       "cause": "other",
@@ -1419,24 +1323,24 @@
       "event": "pull_request_target"
     },
     {
-      "at": "2026-12-28T16:49:09.881Z",
-      "invocation": "41a21cdc-62cf-504d-b8f3-6fd1762aacfd",
+      "at": "2026-12-28T16:49:09.834Z",
+      "invocation": "48d9f105-a1fd-50b7-a198-c3db59b8b334",
       "label": "//agentplane/system_tests/suites/mcp:test_services_central",
       "cases": [
         "test_pod_central_sampler_exec_resumes_after_sandbox_suspend_resume"
       ],
       "cause": "K3s API refused",
-      "event": "push"
+      "event": "pull_request_target"
     },
     {
-      "at": "2026-12-28T16:49:49.312Z",
-      "invocation": "41a21cdc-62cf-504d-b8f3-6fd1762aacfd",
+      "at": "2026-12-28T16:49:49.260Z",
+      "invocation": "48d9f105-a1fd-50b7-a198-c3db59b8b334",
       "label": "//agentplane/history_service/fold:test_recording",
       "cases": [
         "test_every_row_is_numbered_densely_in_thread_order_and_never_renumbered"
       ],
       "cause": "other",
-      "event": "push"
+      "event": "pull_request_target"
     },
     {
       "at": "2026-12-28T17:00:54.331Z",
@@ -1449,19 +1353,19 @@
       "event": "pull_request_target"
     },
     {
+      "at": "2026-12-28T17:02:29.129Z",
+      "invocation": "ca839bbb-df03-5dd6-a9eb-6003be938a95",
+      "label": "//cluster/cdk8s/agentplane:test_model_selections",
+      "cases": [],
+      "cause": "No log",
+      "event": "pull_request_target"
+    },
+    {
       "at": "2026-12-28T17:35:00.200Z",
       "invocation": "e4631867-68af-5729-979b-09224fc3e33c",
       "label": "//agentplane/app/browser:test_thread_browser",
       "cases": ["test_cross_tab_logout_clears_history_but_preserves_drafts"],
       "cause": "Browser 5 s wait",
-      "event": "pull_request_target"
-    },
-    {
-      "at": "2026-12-28T17:35:13.161Z",
-      "invocation": "e4631867-68af-5729-979b-09224fc3e33c",
-      "label": "//cluster/cdk8s/agentplane:test_model_selections",
-      "cases": [],
-      "cause": "No log",
       "event": "pull_request_target"
     },
     {
@@ -1636,6 +1540,16 @@
       "event": "pull_request"
     },
     {
+      "at": "2026-12-29T00:37:05.442Z",
+      "invocation": "278f9729-a611-5834-b026-8b09f5656a2c",
+      "label": "//agentplane/app/browser:test_session_browser",
+      "cases": [
+        "test_failed_turn_preserves_confirmed_input_and_allows_another_turn[desktop-normal]"
+      ],
+      "cause": "other",
+      "event": "pull_request_target"
+    },
+    {
       "at": "2026-12-29T00:39:05.391Z",
       "invocation": "61935c88-607e-5b4b-8be2-890dbafd006c",
       "label": "//agentplane/app/browser:test_session_browser",
@@ -1644,16 +1558,6 @@
       ],
       "cause": "other",
       "event": "pull_request"
-    },
-    {
-      "at": "2026-12-29T00:39:20.088Z",
-      "invocation": "071ba56b-b272-5d22-a0d9-a4d435cf37e1",
-      "label": "//agentplane/app/browser:test_session_browser",
-      "cases": [
-        "test_failed_turn_preserves_confirmed_input_and_allows_another_turn[desktop-normal]"
-      ],
-      "cause": "other",
-      "event": "push"
     },
     {
       "at": "2026-12-29T00:39:52.024Z",
@@ -1754,12 +1658,12 @@
       "event": "pull_request"
     },
     {
-      "at": "2026-12-29T01:09:35.300Z",
-      "invocation": "da0b45ed-2e50-5eb2-8206-c7befa7e83b3",
+      "at": "2026-12-29T01:09:34.745Z",
+      "invocation": "34feeaf0-6726-5b38-bfe0-44c4a67e0ff1",
       "label": "//agentplane/egress:test_proxy",
       "cases": [],
       "cause": "other",
-      "event": "pull_request"
+      "event": "pull_request_target"
     },
     {
       "at": "2026-12-29T01:12:17.609Z",
@@ -1830,12 +1734,12 @@
       "event": "pull_request_target"
     },
     {
-      "at": "2026-12-29T03:01:18.166Z",
-      "invocation": "0df21e06-c62b-5788-9a6b-6b0453f579a2",
+      "at": "2026-12-29T03:01:18.164Z",
+      "invocation": "bf579510-831e-5f8a-94a2-3d0dc83229a0",
       "label": "//agentplane/history_service/cmd:integration_test",
       "cases": ["TestAWatchRenewsAtTheConfiguredLease"],
       "cause": "History watch lease",
-      "event": "push"
+      "event": "pull_request_target"
     },
     {
       "at": "2026-12-29T03:04:07.875Z",
@@ -2018,45 +1922,229 @@
       ],
       "cause": "other",
       "event": "push"
+    },
+    {
+      "at": "2026-12-30T00:14:58.964Z",
+      "invocation": "a3d632e4-d0ea-57c7-8a6e-d83b4d201e47",
+      "label": "//agentplane/frontend/shell/visual:visual_navigation_test",
+      "cases": [],
+      "cause": "Page load over 15 s",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T08:27:27.554Z",
+      "invocation": "7175d6e7-4ab5-5dbf-9218-ca28428c7998",
+      "label": "//agentplane/app:test_bridge_codex",
+      "cases": [
+        "test_tool_recovery_reports_context_without_repeating_side_effects[codex-kill]"
+      ],
+      "cause": "other",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T09:50:13.954Z",
+      "invocation": "2e3d4cdd-88d5-58fc-a629-67f435ad48e0",
+      "label": "//cluster/cdk8s/monitoring/dashboards:agentplane_postgres_dashboard_visual_test",
+      "cases": ["test_postgres_dashboard_visual"],
+      "cause": "other",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T10:08:20.575Z",
+      "invocation": "a68ff96e-bf6f-505d-bd95-21b5becefe31",
+      "label": "//agentplane/system_tests/suites:test_dispatcher_crash",
+      "cases": [
+        "test_replica_dies_after_runtime_admission_and_peer_recovers_session"
+      ],
+      "cause": "other",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T11:04:45.013Z",
+      "invocation": "4a14fc1e-ab32-5596-be12-1754f1bdf025",
+      "label": "//agentplane/app/browser:test_session_cache_browser",
+      "cases": ["test_cross_tab_logout_clears_history_but_preserves_drafts"],
+      "cause": "Browser 5 s wait",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T11:04:50.450Z",
+      "invocation": "96e15b69-7779-592c-802f-483059275584",
+      "label": "//agentplane/app/browser:test_session_cache_browser",
+      "cases": ["test_cross_tab_logout_clears_history_but_preserves_drafts"],
+      "cause": "Browser 5 s wait",
+      "event": "pull_request_target"
+    },
+    {
+      "at": "2026-12-30T11:18:57.954Z",
+      "invocation": "b4f9ee8f-d041-50bb-8124-e7996bf34a89",
+      "label": "//agentplane/app/browser:test_session_cache_browser",
+      "cases": ["test_cross_tab_logout_clears_history_but_preserves_drafts"],
+      "cause": "Browser 5 s wait",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T14:01:28.745Z",
+      "invocation": "a83ccde9-00b9-501b-ba16-d05ee44255de",
+      "label": "//agentplane/x/native_contracts:test_quiesce_cutoff",
+      "cases": ["test_routed_interrupt_cannot_cross_quiesce_history_seal"],
+      "cause": "Quiesce cutoff",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T14:02:57.430Z",
+      "invocation": "31fc436b-665e-5084-a209-96c0a8d00cbc",
+      "label": "//agentplane/sampler:test_runtime_proxy_outage",
+      "cases": ["test_outage_past_resume_budget_reports_unknown_outcome[3]"],
+      "cause": "Runtime proxy outage",
+      "event": "pull_request_target"
+    },
+    {
+      "at": "2026-12-30T15:14:31.085Z",
+      "invocation": "26f9696d-ec43-53e8-838a-6e4920f92041",
+      "label": "//agentplane/system_tests/suites/mcp:test_services_central",
+      "cases": [
+        "test_pod_central_sampler_exec_resumes_after_environment_suspend_resume"
+      ],
+      "cause": "other",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T15:15:33.785Z",
+      "invocation": "2111868f-08f2-5a7b-9857-75a98f58075b",
+      "label": "//agentplane/env/runtime/session:session_test",
+      "cases": ["test_go_suite[1]"],
+      "cause": "other",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T15:43:38.185Z",
+      "invocation": "67d7f3d6-d5d5-5e77-b8ef-a40dc674f582",
+      "label": "//agentplane/app:test_live",
+      "cases": [],
+      "cause": "other",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T15:44:05.128Z",
+      "invocation": "4248d7f9-27d1-5ba2-b60b-f125731143c6",
+      "label": "//agentplane/app:test_live",
+      "cases": [
+        "test_generated_egress_watch_streams_decisions_with_the_app_svid"
+      ],
+      "cause": "other",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T17:56:35.873Z",
+      "invocation": "e054401d-9081-5ed6-81ad-3d4c9dafef8d",
+      "label": "//agentplane/frontend/sessions/visual:visual_command_delivery_test",
+      "cases": [],
+      "cause": "Browser 5 s wait",
+      "event": "push"
+    },
+    {
+      "at": "2026-12-30T18:24:02.595Z",
+      "invocation": "4c1cea4d-6509-51b3-b6ce-5c74ee67b77d",
+      "label": "//agentplane/env/e2e:test_turns",
+      "cases": [
+        "test_claude_inputs_during_a_tool_are_confirmed_from_the_started_cohort[1]"
+      ],
+      "cause": "other",
+      "event": "push"
+    },
+    {
+      "at": "2026-12-30T18:45:01.288Z",
+      "invocation": "ae6fbf6c-69d6-5acd-a142-562114be404e",
+      "label": "//agentplane/env/e2e:test_turns",
+      "cases": [
+        "test_claude_inputs_during_a_tool_are_confirmed_from_the_started_cohort[1]"
+      ],
+      "cause": "other",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T19:27:42.210Z",
+      "invocation": "dd98e095-4956-5faa-b3e1-a9e2f6ba136d",
+      "label": "//agentplane/system_tests/suites:test_pod",
+      "cases": [
+        "test_pod_scenarios[test_the_model_call_goes_through_the_proxy_and_a_live_policy_grant_takes_effect]",
+        "test_pod_scenarios[test_operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control]",
+        "test_pod_scenarios[test_a_preset_launches_an_initialized_editable_codex_session]",
+        "test_pod_scenarios[test_an_identity_drives_a_session_it_was_granted]",
+        "test_pod_scenarios[test_two_harness_sessions_keep_their_context_after_environment_suspend_resume]"
+      ],
+      "cause": "other",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T19:47:39.609Z",
+      "invocation": "0c00992f-8c9c-585e-ab23-3d5203d63a28",
+      "label": "//agentplane/system_tests/suites:test_vm",
+      "cases": ["test_vm_scenarios[codex]"],
+      "cause": "other",
+      "event": "pull_request_target"
+    },
+    {
+      "at": "2026-12-30T20:20:23.951Z",
+      "invocation": "fb75dcf9-d840-5a92-9133-8feead981e86",
+      "label": "//agentplane/frontend/threads/visual:visual_authored_threads_test",
+      "cases": [],
+      "cause": "Browser 5 s wait",
+      "event": "pull_request_target"
+    },
+    {
+      "at": "2026-12-30T21:06:39.520Z",
+      "invocation": "dcf4c64f-4766-52b3-bf2b-c6e26c5afd27",
+      "label": "//agentplane/history_service/testing:test_managed_cli",
+      "cases": ["test_session_history_is_scoped_to_the_workload_identity_uid"],
+      "cause": "Environment removal wait",
+      "event": "push"
+    },
+    {
+      "at": "2026-12-30T21:22:16.460Z",
+      "invocation": "8aee3b64-fb74-5a3d-bbd4-f8141d2379f3",
+      "label": "//agentplane/sampler:test_runtime_proxy_outage",
+      "cases": ["test_outage_past_resume_budget_reports_unknown_outcome[3]"],
+      "cause": "Runtime proxy outage",
+      "event": "pull_request"
+    },
+    {
+      "at": "2026-12-30T21:28:07.808Z",
+      "invocation": "9d161e91-d6db-50e4-9cb3-3700d30885b5",
+      "label": "//agentplane/app/browser:test_session_delivery_browser",
+      "cases": [
+        "test_transferred_commands_show_unknown_and_queued_delivery_after_reload"
+      ],
+      "cause": "other",
+      "event": "push"
+    },
+    {
+      "at": "2026-12-30T21:52:24.964Z",
+      "invocation": "a7bae355-ae69-5bc3-9a76-79581ba0dd63",
+      "label": "//cluster/validation:test_cluster_integration",
+      "cases": [
+        "test_flux_configmaps_and_secrets_have_namespaces",
+        "test_no_dependency_errors",
+        "test_controller_resources_have_health_checks",
+        "test_external_credential_ownership",
+        "test_external_secret_store_wiring",
+        "test_staging_environment_setups_use_pinned_images[pod.json]"
+      ],
+      "cause": "other",
+      "event": "push"
     }
   ],
   "merges": {
-    "merged": 1508,
+    "merged": 1727,
     "failing_gate": 0,
-    "unobserved": [28818, 17013, 27426, 27427, 27429]
-  },
-  "trials": {
-    "vitest": {
-      "pr": 29275,
-      "runs": 80,
-      "before": 3,
-      "after": 0,
-      "before_invocation": "ab27916a-094f-4480-a17d-99abc434858c",
-      "after_invocation": "463729c6-3e50-4847-92af-cf47d5709c5a"
-    },
-    "browser": {
-      "pr": 29277,
-      "rows": [
-        {
-          "what": "Session cache browser test, 20 runs",
-          "limit": "5 s",
-          "failed": "0 of 20",
-          "invocation": "725d7d4e-ff2e-435c-b4f5-c407cb685369"
-        },
-        {
-          "what": "All eight App browser targets, 4 runs of each shard",
-          "limit": "30 s",
-          "failed": "0 of 40",
-          "invocation": "e8aa2f41-bf87-4d90-9da3-7918b7ff2881"
-        }
-      ]
-    }
+    "unobserved": [29397, 29348, 28818, 17013, 27537, 27541, 27534]
   },
   "cause_notes": {
     "Browser 5 s wait": {
-      "why": "The expected text had not appeared after 5 s. I read the Playwright traces of six App failures. In two, the text appeared soon after. In four it had not appeared when the recording ended, so they are not shown to be slow rather than broken.",
-      "state": "Open",
-      "prs": []
+      "why": "The expected text had not appeared after 5 s. See \u201cBrowser waits\u201d below.",
+      "state": "App tests: none seen since 30 Dec, 15:45 UTC. Visual tests: open",
+      "prs": [29328, 29398]
     },
     "Vitest 5 s limit": {
       "why": "Vitest stops a test after 5 s of wall-clock time. These tests record nothing about what they were doing at that moment, so the cause is not known.",
@@ -2089,9 +2177,9 @@
       "prs": [28741]
     },
     "Runtime proxy outage": {
-      "why": "While the proxy restarts, the read fails at once with \u201ccontrol route unavailable\u201d instead of resuming. I have not shown whether the test or the sampler is at fault.",
-      "state": "Open",
-      "prs": []
+      "why": "The gateway dropped its connections before calls in progress had finished.",
+      "state": "Candidate fix merged 31 Dec",
+      "prs": [29650]
     },
     "K3s API refused": {
       "why": "The test cluster's API server refused connections. Cause not known.",
@@ -2099,7 +2187,7 @@
       "prs": []
     },
     "Page load over 15 s": {
-      "why": "Opening a page took longer than 15 s in frontend visual tests. All three were on 29 December.",
+      "why": "Opening a page took longer than 15 s in frontend visual tests. The first was on 29 December.",
       "state": "Open",
       "prs": []
     },
@@ -2112,11 +2200,48 @@
       "why": "Spread over many tests. Most failed once or twice. They are listed in the evidence without a cause.",
       "state": "Open",
       "prs": []
+    },
+    "Environment removal wait": {
+      "why": "A test waited 60 s for an Environment to be removed. The controller kept reconciling it and never began the removal. Its log was discarded, so the reason is unknown.",
+      "state": "Open. The log is kept since 31 Dec",
+      "prs": [29651]
+    },
+    "Quiesce cutoff": {
+      "why": "Four failures on 24 December were in older versions of the test. The one on 30 December was a 2 s status deadline in setup.",
+      "state": "Not seen since the 30 Dec change",
+      "prs": [29312]
     }
   },
   "kubeconform": {
-    "pr": 28812,
+    "removed_by": 29425,
+    "removed_at": "2026-12-30T21:40:47Z",
     "heads": 10,
-    "unrecovered": 1
+    "failed_jobs": {
+      "pr": 18,
+      "push": 114
+    },
+    "failed_jobs_window": ["2026-12-24", "2026-12-29"],
+    "last_failure": "2026-12-29T21:28Z",
+    "lint_jobs_after": {
+      "pr": 338,
+      "push": 169
+    },
+    "remaining_download": {
+      "test": "//cluster/validation:test_cluster_integration",
+      "at": "2026-12-30T21:52Z",
+      "pr": 27434
+    }
+  },
+  "gateway": {
+    "pr": 29650,
+    "test_with": "f3837e2f-150a-48d3-ae55-447fbbb0725e",
+    "test_without": "d842aaf3-cd38-44a4-b6a2-25f27a62c768",
+    "outage_with": "a50ff245-0a8f-4657-9dad-524a31c28b05",
+    "outage_without": "cf8eb5bf-87e6-4e50-aaff-0ecb6e5feba1",
+    "outage_runs": 160
+  },
+  "browser": {
+    "day": 5,
+    "runs_after": 288
   }
 }
