@@ -3,13 +3,17 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library")
 go_library(
     name = "storetest",
     testonly = True,
-    srcs = ["store.go"],
+    srcs = [
+        "state.go",
+        "store.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest",
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
         "//agentplane/net/peertls",
         "//agentplane/proto:command_go_proto",
         "//agentplane/sampler:config_go_proto",
+        "//agentplane/sampler/internal/executionstate",
         "//agentplane/sampler/internal/executorintent",
         "//agentplane/sampler/internal/intentrecord",
         "//agentplane/sampler/internal/sessionconfig",
