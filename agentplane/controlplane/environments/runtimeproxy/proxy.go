@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 type environmentRuntimeProxy struct {
@@ -17,8 +18,8 @@ type environmentRuntimeProxy struct {
 	server *Server
 }
 
-func (g *Server) connection(ctx context.Context, allowSuspending bool) (*forwarding.Connection, error) {
-	uid, expected, err := forwarding.RoutingHeaders(ctx)
+func (g *Server) connection(ctx context.Context, request proto.Message, allowSuspending bool) (*forwarding.Connection, error) {
+	uid, expected, err := forwarding.ResolveRoute(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +46,7 @@ func (g *Server) connection(ctx context.Context, allowSuspending bool) (*forward
 }
 
 func (p *environmentRuntimeProxy) GetStatus(ctx context.Context, request *sessionpb.GetStatusRequest) (*sessionpb.GetStatusResponse, error) {
-	connection, err := p.server.connection(ctx, false)
+	connection, err := p.server.connection(ctx, request, false)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +56,7 @@ func (p *environmentRuntimeProxy) GetStatus(ctx context.Context, request *sessio
 func (p *environmentRuntimeProxy) Quiesce(ctx context.Context, request *sessionpb.QuiesceRequest) (*sessionpb.QuiesceResponse, error) {
 	// The controller may have published Quiescing while this Server still caches the preceding
 	// SuspendPending phase. Only this controller-authorized control call can use that phase.
-	connection, err := p.server.connection(ctx, true)
+	connection, err := p.server.connection(ctx, request, true)
 	if err != nil {
 		return nil, err
 	}

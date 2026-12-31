@@ -2418,7 +2418,6 @@ flowchart LR
     ENVIRONMENT_ROUTE_FIELD -. related routing key .-> RUNTIME_SERVICE_ADDRESSES_DESIGN
     AGENT_EXECUTOR_GRPC[Next: agents call their Environment's Executor over gRPC]
     UNARY_EXECUTOR_API_DESIGN[Decision: unary forms of the streaming Executor RPCs]
-    ENVIRONMENT_ROUTE_FIELD --> AGENT_EXECUTOR_GRPC
     AGENT_EXECUTOR_GRPC -. central Sessions could drop attachments .-> SESSION_ATTACHMENT_CONTRACT
 ```
 
@@ -2885,10 +2884,11 @@ old paths.
 **In progress (Plan lane, 2026-12-31 UTC; operator's go the same day).** HarnessHost and
 EnvironmentRuntime calls name their Environment in a header; Executor calls name it in
 `ExecutionScope.destination`. Route all three by a request field that an `environment_route` method
-option names, and drop caller routing headers. Step 1 landed: the protos, and the Runtime and Central
-Sampler checks. The [plan](environment_route.md) holds the contract and steps 2–5: proxies,
-callers, headers out, scope destination out. No prerequisites. The last step waits until no
-Environment keeps an older Runtime image. Step 2 unblocks [`AGENT_EXECUTOR_GRPC`](#agent_executor_grpc--agents-call-their-environments-executor-over-grpc).
+option names, and drop caller routing headers. Steps 1 and 2 landed: the protos, the Runtime and Central
+Sampler checks, and proxies that route by the field. The [plan](environment_route.md) holds the
+contract and steps 3–5: callers, headers out, scope destination out. No prerequisites. The last step waits until no
+Environment keeps an older Runtime image. Step 2 unblocked
+[`AGENT_EXECUTOR_GRPC`](#agent_executor_grpc--agents-call-their-environments-executor-over-grpc).
 
 **Exit:** every routed method names its field, and the Runtime Gateway and Environments route by it
 alone. No caller sends `x-agentplane-environment-uid` or `x-agentplane-incarnation-uid`.
@@ -2897,8 +2897,8 @@ alone. No caller sends `x-agentplane-environment-uid` or `x-agentplane-incarnati
 
 ### `AGENT_EXECUTOR_GRPC` — agents call their Environment's Executor over gRPC
 
-**Next after routing; operator, 2026-12-31 UTC. Waits for the operator's go.** Blocked on
-`ENVIRONMENT_ROUTE_FIELD` step 2. Enable the Identity Executor route in staging, add Executor to the
+**Next after routing; operator, 2026-12-31 UTC. Waits for the operator's go.** The proxies route
+Executor calls by `environment_uid` (`ENVIRONMENT_ROUTE_FIELD` step 2). Enable the Identity Executor route in staging, add Executor to the
 exposed services and prove the bound-Identity check ([plan](executor_by_environment.md), step 2).
 Native gRPC carries `bytes` and streams as they are.
 

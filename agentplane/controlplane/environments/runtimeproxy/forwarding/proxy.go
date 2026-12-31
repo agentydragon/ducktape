@@ -5,9 +5,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/environmentroute"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 type gatewayLifecycle struct {
@@ -68,12 +71,23 @@ func forwardLifecycle[T any](ctx context.Context, p *gatewayLifecycle, f *enviro
 	return response, nil
 }
 
-// RoutingHeaders requires a single Environment UID and at most one incarnation fence.
-func RoutingHeaders(ctx context.Context) (string, string, error) {
+// ResolveRoute returns the Environment UID a call is for and its optional incarnation fence. The UID is
+// the request field that the method's environment_route option names. While callers move to that
+// field, an unset field falls back to the x-agentplane-environment-uid header; a header that names
+// another Environment is refused.
+func ResolveRoute(ctx context.Context, request proto.Message) (string, string, error) {
+	method, _ := grpc.Method(ctx)
+	field, routed, err := environmentroute.EnvironmentUID(method, request)
+	if err != nil {
+		return "", "", status.Error(codes.Internal, err.Error())
+	}
+	if !routed {
+		return "", "", status.Errorf(codes.Internal, "%s has no environment_route", method)
+	}
 	md, _ := metadata.FromIncomingContext(ctx)
 	environmentUIDs := md.Get(environmentruntimeclient.EnvironmentUIDMetadataKey)
-	if len(environmentUIDs) != 1 || environmentUIDs[0] == "" {
-		return "", "", status.Errorf(codes.InvalidArgument, "exactly one non-empty %s header is required", environmentruntimeclient.EnvironmentUIDMetadataKey)
+	if len(environmentUIDs) > 1 || len(environmentUIDs) == 1 && environmentUIDs[0] == "" {
+		return "", "", status.Errorf(codes.InvalidArgument, "%s header must be non-empty and appear at most once", environmentruntimeclient.EnvironmentUIDMetadataKey)
 	}
 	expectedIncarnationUIDs := md.Get(environmentruntimeclient.IncarnationUIDMetadataKey)
 	if len(expectedIncarnationUIDs) > 1 || len(expectedIncarnationUIDs) == 1 && expectedIncarnationUIDs[0] == "" {
@@ -83,11 +97,20 @@ func RoutingHeaders(ctx context.Context) (string, string, error) {
 	if len(expectedIncarnationUIDs) == 1 {
 		expected = expectedIncarnationUIDs[0]
 	}
-	return environmentUIDs[0], expected, nil
+	switch {
+	case len(environmentUIDs) == 0 && field == "":
+		return "", "", status.Errorf(codes.InvalidArgument, "the request names no Environment: set its environment_route field or the %s header", environmentruntimeclient.EnvironmentUIDMetadataKey)
+	case len(environmentUIDs) == 0:
+		return field, expected, nil
+	case field == "" || field == environmentUIDs[0]:
+		return environmentUIDs[0], expected, nil
+	default:
+		return "", "", status.Errorf(codes.InvalidArgument, "the request names Environment %q but the %s header names %q", field, environmentruntimeclient.EnvironmentUIDMetadataKey, environmentUIDs[0])
+	}
 }
 
-func (g *Gateway) connection(ctx context.Context) (*Connection, error) {
-	uid, expected, err := RoutingHeaders(ctx)
+func (g *Gateway) connection(ctx context.Context, request proto.Message) (*Connection, error) {
+	uid, expected, err := ResolveRoute(ctx, request)
 	if err != nil {
 		return nil, err
 	}

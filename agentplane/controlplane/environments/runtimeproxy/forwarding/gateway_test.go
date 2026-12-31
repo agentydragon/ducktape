@@ -249,3 +249,34 @@ func TestCallOnEndedConnectionReportsTheEnd(t *testing.T) {
 		t.Fatalf("call on an ended connection = %v, want the connection's end (Aborted)", err)
 	}
 }
+
+func TestRoutedScopeFillsAndChecksTheDestination(t *testing.T) {
+	destination := &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: "routed-environment"}}
+	for _, test := range []struct {
+		name    string
+		request *executorpb.StartProcessRequest
+		want    *identitypb.EnvironmentDestination
+		code    codes.Code
+	}{
+		{name: "field only", request: &executorpb.StartProcessRequest{EnvironmentUid: "routed-environment", Scope: &executorpb.ExecutionScope{}}, want: destination},
+		{name: "matching field", request: &executorpb.StartProcessRequest{EnvironmentUid: "routed-environment", Scope: &executorpb.ExecutionScope{Destination: destination}}, want: destination},
+		{name: "destination only", request: &executorpb.StartProcessRequest{Scope: &executorpb.ExecutionScope{Destination: destination}}, want: destination},
+		{name: "field names another Environment", request: &executorpb.StartProcessRequest{
+			EnvironmentUid: "another-environment", Scope: &executorpb.ExecutionScope{Destination: destination},
+		}, code: codes.InvalidArgument},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			original := proto.CloneOf(test.request)
+			routed, err := routedScope(test.request)
+			if status.Code(err) != test.code {
+				t.Fatalf("routedScope = %v, want %s", err, test.code)
+			}
+			if err == nil && !proto.Equal(routed.GetScope().GetDestination(), test.want) {
+				t.Fatalf("routed destination = %v, want %v", routed.GetScope().GetDestination(), test.want)
+			}
+			if !proto.Equal(test.request, original) {
+				t.Fatalf("routedScope changed the caller's request to %v", test.request)
+			}
+		})
+	}
+}

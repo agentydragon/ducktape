@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -80,12 +81,39 @@ func incarnationChanged(environmentUID, incarnationUID string) error {
 	return changed.Err()
 }
 
-func forwardExecution[Request interface {
+type routedRequest interface {
+	proto.Message
+	GetEnvironmentUid() string
 	GetScope() *executorpb.ExecutionScope
-}, Response any](
+}
+
+// routedScope routes request by its environment_uid when set. Runtimes still require scope.destination,
+// so a set environment_uid fills an absent destination and must match a present one.
+// CLEANUP(added 2026-12-31): Stop filling scope.destination once no Environment runs a Runtime that
+// requires it (ENVIRONMENT_ROUTE_FIELD step 5 in agentplane/plans/environment_route.md).
+func routedScope[Request routedRequest](request Request) (Request, error) {
+	uid, scope := request.GetEnvironmentUid(), request.GetScope()
+	destination := scope.GetDestination().GetTarget().GetUid()
+	switch {
+	case uid == "" || uid == destination || scope == nil:
+		return request, nil
+	case scope.GetDestination() == nil:
+		request = proto.CloneOf(request)
+		request.GetScope().Destination = &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: uid}}
+		return request, nil
+	default:
+		return request, status.Errorf(codes.InvalidArgument, "environment_uid %q does not match the scope destination %q", uid, destination)
+	}
+}
+
+func forwardExecution[Request routedRequest, Response any](
 	s *executorServer, ctx context.Context, request Request,
 	call func(executorpb.ExecutorClient, context.Context, Request, ...grpc.CallOption) (*Response, error),
 ) (*Response, error) {
+	request, err := routedScope(request)
+	if err != nil {
+		return nil, err
+	}
 	callCtx, connection, stop, err := s.executionConnection(ctx, request.GetScope(), false)
 	if err != nil {
 		return nil, err
@@ -103,6 +131,10 @@ func (s *executorServer) OpenSession(
 ) error {
 	if request.GetResumeSessionId() != "" && request.GetScope().GetExpectedIncarnationUid() == "" {
 		return status.Error(codes.InvalidArgument, "resuming an execution session requires its expected incarnation")
+	}
+	request, err := routedScope(request)
+	if err != nil {
+		return err
 	}
 	ctx, connection, stop, err := s.executionConnection(stream.Context(), request.GetScope(), true)
 	if err != nil {
