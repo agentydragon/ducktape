@@ -28,11 +28,13 @@ type HarnessHostClient struct {
 
 // A resolved host owns the transport for both commands and activity watches.
 type harnessHostTarget struct {
-	guard    *harnesshostpb.DeliveryGuard
-	timeout  time.Duration
-	address  string
-	tls      *peertls.ClientTLS
-	metadata metadata.MD
+	guard   *harnesshostpb.DeliveryGuard
+	timeout time.Duration
+	address string
+	tls     *peertls.ClientTLS
+	// environmentUID is empty for the Central Sampler, which serves no Environment.
+	environmentUID string
+	metadata       metadata.MD
 }
 
 func (r *HarnessHostClient) proxyTarget(environment EnvironmentSnapshot) (harnessHostTarget, error) {
@@ -43,7 +45,7 @@ func (r *HarnessHostClient) proxyTarget(environment EnvironmentSnapshot) (harnes
 		return harnessHostTarget{}, errors.New("HarnessHost requires Runtime Gateway credentials")
 	}
 	return harnessHostTarget{
-		address: r.GatewayTarget, tls: r.GatewayTLS,
+		address: r.GatewayTarget, tls: r.GatewayTLS, environmentUID: environment.UID,
 		metadata: metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, environment.UID), timeout: r.Timeout,
 	}, nil
 }

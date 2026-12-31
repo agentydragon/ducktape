@@ -764,6 +764,9 @@ func TestFirstOpenBindsReturnedIncarnationAndFencesResume(t *testing.T) {
 	calls := 0
 	client.OnOpenSession = func(ctx context.Context, request *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
 		calls++
+		if request.GetEnvironmentUid() != "environment-uid" {
+			t.Fatalf("open not routed to the scope's Environment: %v", request)
+		}
 		if calls == 1 {
 			if request.Scope.GetExpectedIncarnationUid() != "" || request.ResumeSessionId != nil {
 				t.Fatalf("first open carried a fence: %v", request)

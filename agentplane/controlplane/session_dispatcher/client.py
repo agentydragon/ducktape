@@ -115,7 +115,7 @@ class EnvironmentControlClient:
         response = await self.harness_host_unary(
             destination,
             lambda host: host.ListSessions,
-            harness_host_pb2.ListSessionsRequest(),
+            harness_host_pb2.ListSessionsRequest(environment_uid=destination.target.uid),
             expected_incarnation_uid=expected_incarnation_uid,
         )
         return list(response.sessions)
@@ -141,5 +141,7 @@ class EnvironmentRunner:
 
     async def status(self) -> session_pb2.GetStatusResponse:
         return await self.control.runner_unary(
-            self.destination, lambda stub: stub.GetStatus, session_pb2.GetStatusRequest()
+            self.destination,
+            lambda stub: stub.GetStatus,
+            session_pb2.GetStatusRequest(environment_uid=self.destination.target.uid),
         )

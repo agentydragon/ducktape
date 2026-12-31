@@ -25,7 +25,9 @@ field and refuse one that disagrees with the header or `scope.destination`.
 HarnessHost requests carry `guard.environment_uid` on `CreateSession`, `FenceSession`, `SubmitInput`,
 `ChangeModel`, `ChangeReasoningEffort` and `InterruptTurn`; `destination_environment_uid` on
 `InspectHandoff`; `handoff.destination_environment_uid` on `RestoreHandoff`; and `environment_uid` on
-`ListSessions` and `WatchSessions`, which callers don't set yet.
+`ListSessions` and `WatchSessions`. Callers set the field and still send the header and
+`scope.destination`. Python Executor tests still send only `scope.destination`, which keeps that path
+covered until step 5.
 
 ## Contract
 
@@ -63,9 +65,6 @@ HarnessHost requests carry `guard.environment_uid` on `CreateSession`, `FenceSes
 
 Expand, migrate, contract. One PR per step.
 
-3. **Callers.** The Dispatcher ([`runtime_client.go`](../controlplane/session_dispatcher/dispatcher/runtime_client.go))
-   sets the List and Watch fields. The Sampler sets Executor's. EnvironmentRuntime callers
-   (`runtime_proxy.readers`, `controller_callers`) set theirs. Python test clients follow.
 4. **Headers out.** Once caller images are pinned, proxies require the field. Delete the header
    path in `ResolveRoute` and the [header keys](../controlplane/environments/environmentruntimeclient/proxy.go).
 5. **Scope destination out.** Runtimes still require `scope.destination`

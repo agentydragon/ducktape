@@ -28,17 +28,17 @@ func (c *CentralActivityClient) WatchActivity(ctx context.Context, apply func(*h
 
 func (target harnessHostTarget) watchActivity(ctx context.Context, apply func(*harnesshostpb.WatchSessionsResponse) error) error {
 	return target.withClient(ctx, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
-		return consumeActivity(ctx, client, target.timeout, apply)
+		return consumeActivity(ctx, client, target.environmentUID, target.timeout, apply)
 	})
 }
 
-func consumeActivity(ctx context.Context, client harnesshostpb.HarnessHostClient, timeout time.Duration, apply func(*harnesshostpb.WatchSessionsResponse) error) error {
+func consumeActivity(ctx context.Context, client harnesshostpb.HarnessHostClient, environmentUID string, timeout time.Duration, apply func(*harnesshostpb.WatchSessionsResponse) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// Only connection establishment and headers have a deadline; the event stream stays live.
 	headerTimeout := time.AfterFunc(timeout, cancel)
 	defer headerTimeout.Stop()
-	stream, err := client.WatchSessions(ctx, &harnesshostpb.WatchSessionsRequest{IncludeContinuation: true})
+	stream, err := client.WatchSessions(ctx, &harnesshostpb.WatchSessionsRequest{IncludeContinuation: true, EnvironmentUid: environmentUID})
 	if err != nil {
 		return err
 	}

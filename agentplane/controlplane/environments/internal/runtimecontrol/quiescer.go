@@ -76,7 +76,7 @@ func (g *LifecycleGateway) Quiesce(ctx context.Context, environment *environment
 	if attempt := environment.Status.QuiesceAttempt; attempt == nil || attempt.RunnerPodUID != a.IncarnationUID {
 		return controller.QuiesceResult{}, status.Error(codes.FailedPrecondition, "no matching quiesce attempt")
 	}
-	request := &sessionpb.QuiesceRequest{}
+	request := &sessionpb.QuiesceRequest{EnvironmentUid: string(environment.UID)}
 	if idle != nil {
 		request.IfIdleSince = timestamppb.New(*idle)
 	}
