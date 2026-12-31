@@ -976,6 +976,34 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
 - **`SESSION_HANDOFF_TARGET_LOSS` — decision before retargeting.** If the reserved destination
   is permanently lost, keep the reservation or allow an explicit recovery to another host?
   Keep retargeting disabled until the old writer can be fenced and the transferred state verified.
+- **`CENTRAL_SETUP_BEFORE_READY` — don't block a Session whose setup never started.** Staging,
+  2026-12-31: a central Session created ~1 min after its Environment, before the Pod was Ready.
+  The Dispatcher reported `REQUIRED_ENVIRONMENT_AVAILABLE` and `WAKE_STATE_NOT_NEEDED`. Setup's
+  first executor call, `EnsureSession` in
+  [`prepareWorkspace`](../sampler/internal/executor/executor.go), got `Unavailable` "Environment
+  Runtime control route is unavailable" before any process started.
+  [`settleSetup`](../sampler/internal/sessionstore/execution.go) then recorded
+  `SETUP_STATE_INTERRUPTED` and blocked the queue for good: the first input failed "session is
+  blocked", and the same spec succeeded in a new Session once the Environment was Ready. Keep
+  never replaying a setup that may have started its script. A definite refusal before the setup
+  process starts has no effect to replay: wait for readiness or retry it. Exit: a test where the
+  executor refuses until the Environment is Ready; setup runs once and the first input is
+  delivered; a failure after the process starts still blocks.
+- **`ACTION_CLOSE_SESSION_PROFILE` — decision: `sessions/CloseSession` under `action_service`.**
+  Staging, 2026-12-31: approved twice, both executions ended `EXECUTION_OUTCOME_UNKNOWN` in
+  ~50 ms, and the Session stayed `ADMISSION_OPEN`. Read from code, not logs: the Dispatcher's
+  `controlRule` ([`server.go`](../controlplane/session_dispatcher/component/server.go)) admits
+  Identity SVIDs and only the App among services, so the auth interceptor refuses the Action
+  Service's own principal. [`actionstatus.Mark`](../grpc/actionstatus/status.go) runs inside
+  authentication, so the refusal has no reply trailer, and
+  [`serviceexec`](../action_service/internal/serviceexec/binding.go) turns any unmarked write
+  error into an unknown outcome without its code. Questions: should Close/ReopenSession admit
+  the Action Service principal, like the Dispatcher methods its `dispatcherRule` covers, or
+  should the catalog stop offering the profile there? Recommend admitting it: `SubmitInput`
+  already runs under that profile, and closing does less. Should a refusal from the target's
+  own interceptors, which never reached a handler, reach the caller as its code? Recommend
+  yes: no effect can have happened. Checks for the other reflected write Actions belong with
+  [`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs).
 
 ### `SERVICE_CALLER_METHOD_MAP` — one map of callers to RPCs
 
