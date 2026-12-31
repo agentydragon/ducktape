@@ -29,20 +29,25 @@ Dispatcher delivery Leases coordinate queue delivery independently of proxy conn
 
 ## Destination and deadline
 
-EnvironmentRuntime and HarnessHost callers name the environment in the request field that the
-method's `environment_route` option names ([`routing.proto`](../../../proto/routing.proto)).
+HarnessHost, EnvironmentRuntime and Executor callers name the Environment in the request field
+selected by the method's `environment_route` option ([`routing.proto`](../../../proto/routing.proto)).
+The proxies decode the request and read that field through [`environmentroute`](../../../grpc/environmentroute/);
+they return `INVALID_ARGUMENT` for a missing UID. Environments returns `NOT_FOUND` for an unknown
+UID; the Runtime Gateway requires a callable assignment and returns `UNAVAILABLE` when none is
+available. Actions expose the Environment UID as an ordinary request argument.
 
-The proxy returns `INVALID_ARGUMENT` when the field is unset and `NOT_FOUND` when no environment has
-that UID. It checks the local inventory or assignment snapshot for a matching ready workload and
-callable local connection. Unavailable routing returns `UNAVAILABLE`.
+Executor uses the top-level `environment_uid` for routing and checks the explicit incarnation in
+`scope.expected_incarnation_uid` (see [Executor routing](#executor-routing)). `ListSessions` and
+`GetStatus` may also set the incarnation fence named by the method option's
+`expected_incarnation_field`. After validating the destination, the proxy returns `ABORTED` if that
+optional fence differs from the current incarnation.
 
-`ListSessions` and `GetStatus` callers can also set `expected_incarnation_uid`, the field that the
-option's `expected_incarnation_field` names. After validating the destination, a changed incarnation
-returns `ABORTED` before forwarding. Executor carries destination and incarnation in its
-[typed request](../../../env/runtime/execution/SPEC.md#ownership-and-admission); the proxy routes on the
-destination's environment UID. A set `environment_uid` fills an absent destination; one that names
-another environment than the destination returns `INVALID_ARGUMENT`.
-Forwarded calls retain the caller's deadline.
+Runtime rejects a set route that names another Environment. Central Sampler requires the route
+field to be empty; Dispatcher selects Runtime Gateway or Central Sampler from Session placement.
+Runtime and Central Sampler refuse an expected incarnation without an Environment UID on methods
+that name an `expected_incarnation_field`. Only the proxy writes the last-hop
+`agentplane-{environment-uid,incarnation-uid,environment-runtime-boot-id}` headers, from the verified
+Runtime connection. Callers do not send these headers. Forwarded calls retain the caller's deadline.
 
 ## Environment Runtime proxy authorization
 

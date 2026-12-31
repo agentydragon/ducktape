@@ -86,14 +86,13 @@ func (r *Runtime) registerExecutionCallLocked(cancel context.CancelFunc, release
 }
 
 func validateExecutionScope(scope *executorpb.ExecutionScope, environment *envconfig.EnvironmentIdentity, environmentUID, incarnationUID string) error {
-	if (scope.GetSessionId() == "" && scope.GetIdentityUid() == "") || scope.GetExpectedIncarnationUid() == "" ||
-		(scope.GetDestination() != nil && scope.GetDestination().GetTarget() == nil) {
+	if (scope.GetSessionId() == "" && scope.GetIdentityUid() == "") || scope.GetExpectedIncarnationUid() == "" {
 		return status.Error(codes.InvalidArgument, "execution scope is incomplete")
 	}
 	if environmentUID != environment.GetUid() {
 		return status.Error(codes.PermissionDenied, "execution destination names another Environment")
 	}
-	err := service.ValidateScopeBinding(scope, environment.GetUid(), incarnationUID)
+	err := service.ValidateScopeIncarnation(scope, incarnationUID)
 	if status.Code(err) != codes.FailedPrecondition || incarnationUID == "" {
 		return err
 	}

@@ -14,7 +14,6 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -110,10 +109,10 @@ func TestIdentityExecutor(t *testing.T) {
 	// A stale display name matches B. Only A holds the bound UID.
 	bind(auth.Identity{Name: b.Identity.Name, UID: a.Identity.UID})
 	f.serveIdentityRuntime(t, g, "first-boot")
-	target := &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)}}
+	uid := string(f.environment.UID)
 	open := func(ctx context.Context) *executorpb.StartProcessRequest {
 		t.Helper()
-		stream, err := client.OpenSession(ctx, &executorpb.OpenSessionRequest{Scope: &executorpb.ExecutionScope{Destination: target}, RequestId: "open"})
+		stream, err := client.OpenSession(ctx, &executorpb.OpenSessionRequest{EnvironmentUid: uid, Scope: &executorpb.ExecutionScope{}, RequestId: "open"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -121,7 +120,7 @@ func TestIdentityExecutor(t *testing.T) {
 		if err != nil || first.GetIncarnationUid() != string(f.pod.UID) || first.GetExecutionSessionId() == "" {
 			t.Fatalf("open: %v, %v", first, err)
 		}
-		return &executorpb.StartProcessRequest{Scope: &executorpb.ExecutionScope{Destination: target, ExpectedIncarnationUid: first.IncarnationUid}, ExecutionSessionId: first.ExecutionSessionId, RequestId: "start", ProcessId: "build", Argv: []string{"./build.sh"}}
+		return &executorpb.StartProcessRequest{EnvironmentUid: uid, Scope: &executorpb.ExecutionScope{ExpectedIncarnationUid: first.IncarnationUid}, ExecutionSessionId: first.ExecutionSessionId, RequestId: "start", ProcessId: "build", Argv: []string{"./build.sh"}}
 	}
 	start := func(ctx context.Context, request *executorpb.StartProcessRequest, want codes.Code) {
 		t.Helper()
@@ -137,19 +136,16 @@ func TestIdentityExecutor(t *testing.T) {
 	command.Scope.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: a.Identity.UID}
 	start(delegated, command, codes.InvalidArgument)
 	command.Scope.Attribution = nil
-	legacy := proto.CloneOf(command)
-	legacy.Scope.Destination = &identitypb.EnvironmentDestination{
-		Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)},
-		Owner:  &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.environment.Name},
-	}
-	start(direct, legacy, codes.InvalidArgument)
+	missing := proto.CloneOf(command)
+	missing.EnvironmentUid = ""
+	start(direct, missing, codes.InvalidArgument)
 	queued := open(delegated)
 	start(delegated, queued, codes.OK)
 	start(grpcmethods.Caller(ctx, b.URI), command, codes.PermissionDenied)
 	start(grpcmethods.WithActionDelegation(t, actor, b.Identity), command, codes.PermissionDenied)
 	start(actor, command, codes.PermissionDenied)
 	start(grpcmethods.WithActionDelegation(t, grpcmethods.Caller(ctx, peertls.CentralSamplerURI), a.Identity), command, codes.PermissionDenied)
-	if _, err := client.ReadProcess(delegated, &executorpb.ReadProcessRequest{Scope: command.Scope}); status.Code(err) != codes.PermissionDenied {
+	if _, err := client.ReadProcess(delegated, &executorpb.ReadProcessRequest{EnvironmentUid: uid, Scope: command.Scope}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted delegated method: %v", err)
 	}
 	for caller, want := range map[context.Context]codes.Code{direct: codes.Unauthenticated, delegated: codes.PermissionDenied} {

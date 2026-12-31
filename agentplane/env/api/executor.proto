@@ -2,12 +2,12 @@ syntax = "proto3";
 // The published wire identity is stable across source/package relocation.
 package agentplane.executor;
 
-import "agentplane/proto/identity.proto";
 import "agentplane/proto/routing.proto";
 
 // The Gateway authorizes and resolves this scope; the execution owner checks its current incarnation.
 message ExecutionScope {
-  agentplane.proto.EnvironmentDestination destination = 1;
+  reserved 1;
+  reserved "destination";
   // Omission is allowed only for a fresh OpenSession through Environments, which binds the
   // request to its verified Runtime connection and returns that incarnation in the first response.
   string expected_incarnation_uid = 2;

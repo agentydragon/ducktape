@@ -9,8 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
@@ -75,10 +73,8 @@ func TestUnauthorizedExecutorCallerCannotReadEnvironmentFailureState(t *testing.
 	g := f.newServer(t)
 	connection := grpcmethods.Serve(t, serverMethods(t, g), registerStandIns)
 	stream, err := executorpb.NewExecutorClient(connection).OpenSession(bearing(t, ""), &executorpb.OpenSessionRequest{
+		EnvironmentUid: string(f.environment.UID),
 		Scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.EnvironmentDestination{
-				Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)},
-			},
 			ExpectedIncarnationUid: string(f.pod.UID), Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
 		},
 	})

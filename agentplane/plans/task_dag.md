@@ -2463,11 +2463,8 @@ flowchart LR
     RUNNER_STORE_SESSION_IDENTITY --> RUNNER_IDENTITY_LEGACY_CLEANUP
     HARNESS_IDENTITY_DESIGN --> RUNNER_STORE_SESSION_IDENTITY
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
-    ENVIRONMENT_ROUTE_FIELD[In progress: route Runtime calls by a request field]
     RUNTIME_SERVICE_ADDRESSES_DESIGN[Decision, unscheduled: address HarnessHost and Executor apart from their Environment]
-    ENVIRONMENT_ROUTE_FIELD -. related routing key .-> RUNTIME_SERVICE_ADDRESSES_DESIGN
     RUNTIME_INCARNATION_FENCE_DESIGN[Decision, unscheduled: keep the Runtime incarnation fence at all]
-    ENVIRONMENT_ROUTE_FIELD -. moved the fence into requests .-> RUNTIME_INCARNATION_FENCE_DESIGN
     AGENT_EXECUTOR_GRPC[Next: agents call their Environment's Executor over gRPC]
     UNARY_EXECUTOR_API_DESIGN[Decision: unary forms of the streaming Executor RPCs]
     UPSTREAM_CODEX_EXECUTOR_RETIREMENT[Step 1 landed: retire the upstream Codex exec-server settings]
@@ -2933,26 +2930,10 @@ Do not delete retained runner stores, native conversations or History. Confirm e
 routing to the private store, suspended-queue retry and restart on the deployed images before retiring
 old paths.
 
-### `ENVIRONMENT_ROUTE_FIELD` — route Runtime calls by a request field
-
-**In progress (Plan lane, 2026-12-31 UTC; operator's go the same day).** Route HarnessHost,
-EnvironmentRuntime and Executor calls by a request field that an `environment_route` method option
-names, and drop caller routing headers. Landed: the protos, the Runtime and Central Sampler
-checks, proxies that route by the field alone, callers that set it, the tests' incarnation fence
-as a request field, and Executor callers that send no `scope.destination`. The [plan](environment_route.md)
-holds the contract and the last step: reserve `scope.destination` once no Environment keeps an older
-Runtime image. Step 2 unblocked
-[`AGENT_EXECUTOR_GRPC`](#agent_executor_grpc--agents-call-their-environments-executor-over-grpc).
-
-**Exit:** every routed method names its field, and the Runtime Gateway and Environments route by it
-alone. No caller sends `x-agentplane-environment-uid` or `x-agentplane-incarnation-uid`.
-`ExecutionScope.destination` is reserved. The contract is in the
-[Runtime proxy SPEC](../controlplane/environments/runtimeproxy/SPEC.md#destination-and-deadline).
-
 ### `AGENT_EXECUTOR_GRPC` — agents call their Environment's Executor over gRPC
 
-**Next after routing; operator, 2026-12-31 UTC. Waits for the operator's go.** The proxies route
-Executor calls by `environment_uid` (`ENVIRONMENT_ROUTE_FIELD` step 2). Enable the Identity Executor route in staging, add Executor to the
+**Next; operator, 2026-12-31 UTC. Waits for the operator's go.** The proxies route Executor calls by
+`environment_uid`. Enable the Identity Executor route in staging, add Executor to the
 exposed services and prove the bound-Identity check ([plan](executor_by_environment.md), step 2).
 Native gRPC carries `bytes` and streams as they are.
 
@@ -2998,8 +2979,8 @@ serves HarnessHost without one.
   connection, the Identity check against the Environment's binding
   ([Runtime proxy authorization](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)),
   incarnation fences and autosuspend accounting.
-- `ENVIRONMENT_ROUTE_FIELD` doesn't wait for this. Separate addresses would add a route kind or
-  option, but proxies would still read the address from the request.
+- Separate addresses would add a route kind or option, but proxies would still read the address
+  from the request.
 
 Related: [`SESSION_RUNTIME_MODEL_DESIGN`](#session_runtime_model_design--sessions-harness-placement-and-execution-attachments).
 
