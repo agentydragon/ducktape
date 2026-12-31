@@ -123,7 +123,7 @@ incarnation and boot-ID fencing still apply; that metadata is not an authenticat
 Environment Controller provisioning continues to require cert-manager-issued credentials in every
 cluster/k3s stack. Environment Runtime control has no bearer credential. Its History endpoint
 takes either a `bearer` or an `svid`; `cluster/cdk8s/agentplane/environment_pod.py` renders the
-`svid` form with a sidecar `proxy_address`, while `cluster/k8s` staging selects that same SVID route,
+`svid` form with a sidecar `proxy_address`, and staging selects that same SVID route,
 so an Environment dials History through the sidecar over TLS with no bearer.
 
 The control listener serves the standard gRPC health API and reports `SERVING` once local Environment Runtime

@@ -141,7 +141,7 @@ keep a cluster case only for the part of the contract that crosses these boundar
   PostgreSQL, and a loopback MCP tool. The `test_pod` Session delegation case covers native harness CLI calls
   through PolicySet grants. The App process suite tests operator decisions.
 
-- [`test_bridge.py`](../app/test_bridge.py) checks concurrent typed History readers,
+- [`bridge_test_cases.py`](../app/bridge_test_cases.py), run once per harness, checks concurrent typed History readers,
   cursor resume, command identity, and turns that complete without a reader. These cases use the App
   process fixture and a real Runtime with envtest, outside k3s. History can settle
   streamed deltas, so readers apply reported corrections and compare the retained archive.
