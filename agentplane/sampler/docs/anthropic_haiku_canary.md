@@ -33,7 +33,8 @@ cache reuse, not a bound on how much thinking the model does.
   The staging model picker is shared: it lists Haiku for every Identity, but the canary
   is intended only for `public-coder`. The Dispatcher refuses explicit Session creation
   and model changes for ungranted execution Identities; ingress also refuses their
-  inference calls. Check the denial of an ungranted caller before making paid calls.
+  inference calls. See the [rollout plan](../../plans/anthropic_messages_via_litellm.md#remaining-staging-canary-checks)
+  for the live acceptance gates.
 - Leave the direct flag off. If the canary fails after rollout, stop offering the
   route, drain or switch affected Sessions, and restore the previous settings.
   Check Flux health, Sampler readiness and an existing route.
@@ -70,10 +71,8 @@ At 16,000 input tokens and 512 output tokens per request, four requests cost an
 estimated $0.009024 at $0.125/M cache-write input and $0.50/M output, rounded up
 to $0.01. The body and output limits are operational bounds, not a provider spend cap.
 
-Record each response's usage and correlation IDs. Confirm the Environment calls
-in Langfuse under their verified Identity, and a canary Sampler generation under
-the verified Identity, Session, step, and attempt. The Environment request has
-no Sampler Session or attempt. The fake-upstream and Sampler tests cover signed
+Record each response's usage and correlation IDs. An Environment request has no Sampler
+Session or attempt. The fake-upstream and Sampler tests cover signed
 compaction/replay, thread refusal, retry boundaries, and cancellation; a normal
 live turn does not exercise those failure paths.
 
@@ -91,17 +90,13 @@ ephemeral cache, with no retries.
 | **Total**                                                                   | **3 calls**                    |        **197** |     **708** |    **600** | **208** |
 
 The compaction response reported its token counts under `usage.iterations`. These Environment
-calls verify the provider path. To confirm retention of compaction and the next turn across
-a Sampler restart, a disposable staging Session needs a bounded compaction trigger.
-Staging has no manual compaction caller configured; Haiku's automatic threshold is 900,000 tokens.
+calls verified the provider path through staging ingress.
 
 One earlier ordinary Sampler turn recorded the `llm-ingress` route in retained History:
 Session `789a5aa1-758a-4e51-9ab1-12056abcedb7`, step
 `19ded7dd-2e61-4ec6-a123-5cc460410d00`, attempt 1, Anthropic request
 `req_011CiaFXRm9UKhtqZxYEueWM`. That call used 4 uncached input tokens, 11,472 cache-write
-tokens, 0 cache-read tokens, and 6 output tokens. Use this run to check Langfuse Session, step,
-attempt and verified Identity attribution without another provider call.
+tokens, 0 cache-read tokens, and 6 output tokens.
 
-Live Langfuse lookup and live denial from a separate, ungranted Identity are still open.
 The [automated checks](https://app.buildbuddy.io/invocation/cf217bb9-6644-4572-b865-94e2af482f6c)
 verified delegated attribution and denial before an upstream dispatch with a fake upstream.
