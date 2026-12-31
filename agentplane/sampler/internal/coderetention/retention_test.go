@@ -40,11 +40,15 @@ func TestExpirationKeepsNewerResultsAndCellIdentity(t *testing.T) {
 		{"fixture-target", "fixture-collected", 10, true},
 		{"fixture-other", "fixture-old-other", 10, false},
 	} {
-		testpg.Exec(t, db, `INSERT INTO code_mode_cell
-			(session_id,cell_id,catalog_digest,start_proto,finished_at,last_event_seq,result_collected_at)
-		SELECT $1,$2,CASE WHEN NOT $4 THEN digest END,CASE WHEN NOT $4 THEN '12'::bytea END,
+		testpg.Exec(t, db, `WITH origin AS (
+			INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_proto,result_proto)
+			SELECT gen_random_uuid(),conversation_id,0,'cell','','' FROM sampler_session WHERE id=$1
+			RETURNING id
+		) INSERT INTO code_mode_cell
+			(session_id,cell_id,origin_intent_id,catalog_digest,start_proto,finished_at,last_event_seq,result_collected_at)
+		SELECT $1,$2,origin.id,CASE WHEN NOT $4 THEN digest END,CASE WHEN NOT $4 THEN '12'::bytea END,
 			clock_timestamp()-make_interval(hours => $3),1,CASE WHEN $4 THEN clock_timestamp() END
-		FROM code_mode_catalog`, cell.session, cell.id, cell.hours, cell.collected)
+		FROM origin CROSS JOIN code_mode_catalog`, cell.session, cell.id, cell.hours, cell.collected)
 		if cell.collected {
 			continue
 		}
@@ -135,9 +139,13 @@ func TestCollectionWaitsForOutputAndCallSettlement(t *testing.T) {
 	SELECT $1,id,'spiffe://agentplane/fixture-sessions','','fixture-model','medium','fixture-source' FROM c`, session)
 	testpg.Exec(t, db, `INSERT INTO code_mode_catalog(digest,tools)
 		VALUES (encode(sha256(convert_to('[]', 'UTF8')), 'hex'),'[]')`)
-	testpg.Exec(t, db, `INSERT INTO code_mode_cell
-		(session_id,cell_id,catalog_digest,start_proto,finished_at,last_event_seq)
-		SELECT $1,$2,digest,'start',clock_timestamp(),2 FROM code_mode_catalog`, session, cell)
+	testpg.Exec(t, db, `WITH origin AS (
+			INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_proto,result_proto)
+			SELECT gen_random_uuid(),conversation_id,0,'cell','','' FROM sampler_session WHERE id=$1
+			RETURNING id
+		) INSERT INTO code_mode_cell
+		(session_id,cell_id,origin_intent_id,catalog_digest,start_proto,finished_at,last_event_seq)
+		SELECT $1,$2,origin.id,digest,'start',clock_timestamp(),2 FROM origin CROSS JOIN code_mode_catalog`, session, cell)
 	testpg.Exec(t, db, `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
 		VALUES ($1,$2,1,'call','call'),($1,$2,2,'finished','done')`, session, cell)
 
