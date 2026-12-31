@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package agentplane.code_mode;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+// Required limits for a shared-pool supervisor regardless of its placement.
+message SupervisorLimits {
+  option (buf.validate.message).cel = {
+    id: "supervisor_limits.renew_before_expiry"
+    message: "cell_renew_interval plus db_operation_timeout must be shorter than cell_lease_duration"
+    expression: "this.cell_renew_interval + this.db_operation_timeout < this.cell_lease_duration"
+  };
+  option (buf.validate.message).cel = {
+    id: "supervisor_limits.start_before_expiry"
+    message: "the worker startup, initial DB operations and first renewal must fit in the cell lease"
+    expression: "this.worker_start_timeout + this.cell_renew_interval + this.db_operation_timeout + this.db_operation_timeout < this.cell_lease_duration"
+  };
+
+  int32 max_live_cells = 1 [(buf.validate.field).int32 = {gt: 0}];
+  int32 max_live_cells_per_session = 2 [(buf.validate.field).int32 = {gt: 0}];
+  int32 claim_scan_sessions = 3 [(buf.validate.field).int32 = {gt: 0}];
+  uint64 cell_max_heap_bytes = 4 [(buf.validate.field).uint64 = {gt: 0, lte: 9223372036854775807}];
+  uint64 cell_max_external_bytes = 5 [(buf.validate.field).uint64 = {gt: 0, lte: 9223372036854775807}];
+  uint64 cell_max_unread_output_bytes = 6 [(buf.validate.field).uint64 = {gt: 0, lte: 9223372036854775807}];
+  uint64 max_event_bytes = 7 [(buf.validate.field).uint64 = {gte: 128, lte: 9223372036854775807}];
+  google.protobuf.Duration cell_max_run_time = 8 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {},
+      lte: {seconds: 31536000}
+    }
+  ];
+  google.protobuf.Duration cell_lease_duration = 9 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {},
+      lte: {seconds: 31536000}
+    }
+  ];
+  google.protobuf.Duration cell_renew_interval = 10 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {},
+      lte: {seconds: 31536000}
+    }
+  ];
+  google.protobuf.Duration rescan_interval = 11 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {},
+      lte: {seconds: 31536000}
+    }
+  ];
+  google.protobuf.Duration db_operation_timeout = 12 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {},
+      lte: {seconds: 31536000}
+    }
+  ];
+  google.protobuf.Duration output_flush_interval = 13 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {},
+      lte: {seconds: 31536000}
+    }
+  ];
+  google.protobuf.Duration cancel_budget = 14 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {},
+      lte: {seconds: 31536000}
+    }
+  ];
+  google.protobuf.Duration drain_grace = 15 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {},
+      lte: {seconds: 31536000}
+    }
+  ];
+  google.protobuf.Duration worker_start_timeout = 16 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {},
+      lte: {seconds: 31536000}
+    }
+  ];
+}

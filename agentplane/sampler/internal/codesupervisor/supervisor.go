@@ -1,0 +1,296 @@
+// Package codesupervisor schedules cells and owns their leases. The worker
+// runs the JavaScript; this package owns database access and process retirement.
+package codesupervisor
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"buf.build/go/protovalidate"
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
+	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
+	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	pendingChannel = "code_mode_cells"
+	inputChannel   = "code_mode_cell_input"
+)
+
+// Launcher starts one process. Launch must return promptly on ctx cancellation
+// and clean up a partial launch before returning an error.
+type Launcher interface {
+	Launch(ctx context.Context, host *Host) (Worker, error)
+}
+
+// Worker controls one launched process. Stop requests graceful termination.
+// Kill terminates the process and is safe to repeat, including after exit.
+// Neither method waits for the process to exit. Done
+// delivers one result after exit and after pending requests have settled.
+type Worker interface {
+	Done() <-chan *codemodepb.Finished
+	Stop()
+	Kill()
+}
+
+type repository interface {
+	cells
+	Claim(context.Context, uuid.UUID, int64, int32, time.Duration) (*codestore.Cell, error)
+	Renew(context.Context, *codestore.Cell, time.Duration) error
+	CancelRequested(context.Context, *codestore.Cell) (bool, error)
+	Finish(context.Context, *codestore.Cell, *codemodepb.Finished, uint64) error
+}
+
+type wakeupSource interface {
+	Subscribe(channels ...string) (<-chan struct{}, func(), error)
+	SubscribeKey(channel string, keys ...string) (<-chan struct{}, func(), error)
+}
+
+type Supervisor struct {
+	store  repository
+	wakeup wakeupSource
+	launch Launcher
+	limits *codemodepb.SupervisorLimits
+}
+
+func New(store *codestore.Store, hub *wakeups.Hub, launch Launcher, limits *codemodepb.SupervisorLimits) (*Supervisor, error) {
+	if store == nil || hub == nil || launch == nil {
+		return nil, errors.New("Code Mode supervisor requires a store, PostgreSQL listener, and launcher")
+	}
+	if limits == nil {
+		return nil, errors.New("Code Mode supervisor requires limits")
+	}
+	if err := protovalidate.Validate(limits); err != nil {
+		return nil, err
+	}
+	return &Supervisor{store: store, wakeup: hub, launch: launch, limits: proto.CloneOf(limits)}, nil
+}
+
+// Run claims cells until ctx is cancelled. The hub must already be listening
+// on both Code Mode channels. Active workers retain their DB access during the
+// configured drain; after it, they get the cancellation budget to stop.
+func (s *Supervisor) Run(ctx context.Context) error {
+	wake, stop, err := s.wakeup.Subscribe(pendingChannel)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	life, cancelLife := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelLife()
+	force := make(chan struct{})
+	rescan := time.NewTicker(s.limits.GetRescanInterval().AsDuration())
+	defer rescan.Stop()
+	incarnation := uuid.New()
+	done := make(chan struct{}, s.limits.GetMaxLiveCells())
+	active := 0
+	for ctx.Err() == nil {
+		for active < int(s.limits.GetMaxLiveCells()) && ctx.Err() == nil {
+			op, end := s.dbContext(ctx)
+			cell, err := s.store.Claim(op, incarnation, int64(s.limits.GetMaxLiveCellsPerSession()),
+				s.limits.GetClaimScanSessions(), s.limits.GetCellLeaseDuration().AsDuration())
+			end()
+			if err != nil {
+				if ctx.Err() == nil {
+					slog.Warn("Code Mode supervisor could not claim a cell")
+				}
+				break
+			}
+			if cell == nil {
+				break
+			}
+			active++
+			go func() {
+				s.runCell(life, force, cell)
+				done <- struct{}{}
+			}()
+		}
+		select {
+		case <-ctx.Done():
+		case <-wake:
+		case <-rescan.C:
+		case <-done:
+			active--
+		}
+	}
+	grace := time.NewTimer(s.limits.GetDrainGrace().AsDuration())
+	defer grace.Stop()
+	deadline := grace.C
+	for active > 0 {
+		select {
+		case <-deadline:
+			close(force)
+			deadline = nil
+		case <-done:
+			active--
+		}
+	}
+	return nil
+}
+
+func (s *Supervisor) runCell(ctx context.Context, force <-chan struct{}, cell *codestore.Cell) {
+	if s.rejectStart(cell) {
+		s.finish(ctx, cell, failed("invalid cell start or limits exceed supervisor ceilings"))
+		return
+	}
+	input, stop, err := s.wakeup.SubscribeKey(inputChannel, cell.InputKey)
+	if err != nil {
+		s.finish(ctx, cell, failed("could not subscribe to cell input"))
+		return
+	}
+	defer stop()
+	if cancelled, err := s.cancelRequested(ctx, cell); err != nil {
+		return // No worker started; the Session owner settles an expired claim.
+	} else if cancelled {
+		s.finish(ctx, cell, cancelledCell())
+		return
+	}
+	select {
+	case <-force:
+		s.finish(ctx, cell, interrupted(codemodepb.Finished_INTERRUPTION_REASON_DRAIN_DEADLINE))
+		return
+	default:
+	}
+
+	host, closeHost := newHost(ctx, s.store, s.wakeup, cell, s.limits)
+	defer closeHost()
+	startCtx, cancelStart := context.WithTimeout(ctx, s.limits.GetWorkerStartTimeout().AsDuration())
+	startWatchDone := make(chan struct{})
+	go func() {
+		defer close(startWatchDone)
+		select {
+		case <-force:
+			cancelStart()
+		case <-startCtx.Done():
+		}
+	}()
+	worker, err := s.launch.Launch(startCtx, host)
+	cancelStart()
+	<-startWatchDone
+	if err != nil {
+		select {
+		case <-force:
+			s.finish(ctx, cell, interrupted(codemodepb.Finished_INTERRUPTION_REASON_DRAIN_DEADLINE))
+		default:
+			s.finish(ctx, cell, failed("worker launch failed"))
+		}
+		return
+	}
+	defer worker.Kill()
+	renew := time.NewTicker(s.limits.GetCellRenewInterval().AsDuration())
+	defer renew.Stop()
+	rescan := time.NewTicker(s.limits.GetRescanInterval().AsDuration())
+	defer rescan.Stop()
+	runtime := time.NewTimer(cell.Start.GetLimits().GetRunTime().AsDuration())
+	defer runtime.Stop()
+
+	var stopping *codemodepb.Finished
+	var stopDeadline <-chan time.Time
+	var timer *time.Timer
+	beginStop := func(result *codemodepb.Finished) {
+		if stopping == nil {
+			stopping = result
+			closeHost()
+			worker.Stop()
+			timer = time.NewTimer(s.limits.GetCancelBudget().AsDuration())
+			stopDeadline = timer.C
+		}
+	}
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	for {
+		checkInput := false
+		select {
+		case result := <-worker.Done():
+			if stopping != nil {
+				result = stopping
+			}
+			if result.GetStatus() == codemodepb.Finished_STATUS_UNSPECIFIED {
+				result = interrupted(codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST)
+			}
+			s.finish(ctx, cell, result)
+			return
+		case <-force:
+			force = nil
+			beginStop(interrupted(codemodepb.Finished_INTERRUPTION_REASON_DRAIN_DEADLINE))
+		case <-runtime.C:
+			beginStop(failed("cell exceeded its run time limit"))
+		case <-stopDeadline:
+			worker.Kill()
+			s.finish(ctx, cell, interrupted(codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST))
+			return
+		case <-renew.C:
+			op, cancel := s.dbContext(ctx)
+			err := s.store.Renew(op, cell, s.limits.GetCellLeaseDuration().AsDuration())
+			cancel()
+			if err != nil {
+				// Without a renewed lease we cannot keep running effects.
+				return
+			}
+		case <-input:
+			checkInput = true
+		case <-rescan.C:
+			checkInput = true
+		}
+		if checkInput && stopping == nil {
+			cancelled, err := s.cancelRequested(ctx, cell)
+			if errors.Is(err, lease.ErrLost) {
+				return
+			}
+			if cancelled {
+				beginStop(cancelledCell())
+			}
+		}
+	}
+}
+
+func (s *Supervisor) rejectStart(cell *codestore.Cell) bool {
+	limits := cell.Start.GetLimits()
+	return cell.InvalidStart || protovalidate.Validate(cell.Start) != nil ||
+		limits.GetHeapBytes() > s.limits.GetCellMaxHeapBytes() ||
+		limits.GetExternalBytes() > s.limits.GetCellMaxExternalBytes() ||
+		limits.GetUnreadOutputBytes() > s.limits.GetCellMaxUnreadOutputBytes() ||
+		limits.GetRunTime().AsDuration() > s.limits.GetCellMaxRunTime().AsDuration()
+}
+
+func (s *Supervisor) dbContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, s.limits.GetDbOperationTimeout().AsDuration())
+}
+
+func (s *Supervisor) cancelRequested(ctx context.Context, cell *codestore.Cell) (bool, error) {
+	op, cancel := s.dbContext(ctx)
+	defer cancel()
+	return s.store.CancelRequested(op, cell)
+}
+
+func (s *Supervisor) finish(ctx context.Context, cell *codestore.Cell, result *codemodepb.Finished) {
+	event := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Finished{Finished: result}}
+	if uint64(proto.Size(event)) > s.limits.GetMaxEventBytes() {
+		result = proto.CloneOf(result)
+		result.Error = "cell error exceeded configured event size"
+	}
+	op, cancel := s.dbContext(ctx)
+	defer cancel()
+	if err := s.store.Finish(op, cell, result, s.limits.GetMaxEventBytes()); err != nil && !errors.Is(err, lease.ErrLost) {
+		slog.Warn("Code Mode supervisor could not finish a cell")
+	}
+}
+
+func failed(message string) *codemodepb.Finished {
+	return &codemodepb.Finished{Status: codemodepb.Finished_STATUS_FAILED, Error: message}
+}
+
+func cancelledCell() *codemodepb.Finished {
+	return &codemodepb.Finished{Status: codemodepb.Finished_STATUS_CANCELLED}
+}
+
+func interrupted(reason codemodepb.Finished_InterruptionReason) *codemodepb.Finished {
+	return &codemodepb.Finished{Status: codemodepb.Finished_STATUS_INTERRUPTED, InterruptionReason: reason}
+}
