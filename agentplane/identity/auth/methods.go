@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -168,6 +169,8 @@ func (m Methods) UnaryInterceptor(admissionTimeout time.Duration) grpc.UnaryServ
 	return func(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		admitted, err := m.admit(ctx, info.FullMethod, admissionTimeout)
 		if err != nil {
+			// No handler ran, so the refusal is a definite reply, not a possibly lost write.
+			actionstatus.MarkError(ctx, err)
 			return nil, err
 		}
 		return handler(admitted, request)

@@ -43,7 +43,9 @@ verified TLS without application credentials.
 [`methods.go`](methods.go) admits calls in one interceptor. `Methods` maps each full RPC name to
 its `Rule` and refuses any unlisted method before resolving credentials
 ([gRPC services](../../docs/grpc_services.md#authentication)). `Public` is reserved for the standard
-health service through `HealthMethods`.
+health service through `HealthMethods`. A unary refusal carries the
+[`actionstatus`](../../grpc/actionstatus/status.go) mark: no handler ran, so an Action reports the
+refusal's code instead of an unknown outcome.
 
 `AnySubject` with an `SVIDResolver` admits authenticated workload Identities as `IdentityAdmission`.
 `Services` admits only verified client SVIDs in an exact service allowlist and returns

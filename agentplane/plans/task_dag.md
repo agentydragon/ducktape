@@ -1003,14 +1003,7 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   (`SuspendEnvironment` now also admits `service_operators`, which hold the Action Service.)
   Both rules refuse the Action Service's own principal in the admission interceptor, while
   create, delete, Volume, Identity-binding, pool, suspend and resume writes admit it through
-  their own caller lists. [`actionstatus.Mark`](../grpc/actionstatus/status.go) runs inside admission, so the
-  refusal has no reply trailer. [`serviceexec`](../action_service/internal/serviceexec/binding.go)
-  then reports any unmarked write error as an unknown outcome and drops its code.
-  - **Misleading outcome.** "Outcome unknown, never retried" tells the operator a write may
-    have run. This one never reached a handler, so the operator reconciles and re-approves for
-    nothing. Recommend that the receiver's own admission refusals reach the caller as their
-    code, by marking them or running `Mark` outside admission: no effect can have happened.
-    Keep the unknown outcome for transport failures after forwarding.
+  their own caller lists.
   - **Grants.** Should these receivers admit the Action Service principal, or should the
     catalog stop offering `action_service` there? Recommend admitting it for
     Close/ReopenSession and the two Environment settings writes. `SubmitInput`, `SuspendEnvironment`,

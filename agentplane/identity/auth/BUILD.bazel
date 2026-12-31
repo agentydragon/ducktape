@@ -18,6 +18,7 @@ go_library(
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/canonicaluuid",
+        "//agentplane/grpc/actionstatus",
         "//agentplane/identity/auth:delegation_go_proto",
         "//agentplane/identity/credentials/resolver",
         "//agentplane/net/peertls",
@@ -56,6 +57,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         ":listener_go_proto",
+        "//agentplane/grpc/actionstatus",
         "//agentplane/identity/auth/listener",
         "//agentplane/identity/auth/testing",
         "//agentplane/identity/credentials/registration",
