@@ -14,14 +14,18 @@ from dataclasses import dataclass
 
 from cdk8s import ApiObjectMetadata
 from constructs import Construct
-from more_itertools import one
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.egress.sidecar.config_pb2 import PlatformRoute, PlatformRoutes, RouteTransport
 from agentplane.net.peertls.config import LLM_INGRESS_URI
 from cluster.cdk8s.agentplane import llm_ingress
 from cluster.cdk8s.agentplane.environment import ExposedServiceKey
-from cluster.cdk8s.agentplane.exposed_services import EnvironmentReach, ExposedService, exposed_services
+from cluster.cdk8s.agentplane.exposed_services import (
+    EnvironmentReach,
+    ExposedService,
+    exposed_service,
+    exposed_services,
+)
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, ServiceRef
@@ -46,9 +50,7 @@ def _exposed(service: ExposedService) -> Route:
 
 def egress_rules(namespace: str) -> Route:
     """The one route a command sandbox's or public-coder's sidecar carries."""
-    return _exposed(
-        one(service for service in exposed_services(namespace) if service.key is ExposedServiceKey.EGRESS_RULES)
-    )
+    return _exposed(exposed_service(namespace, ExposedServiceKey.EGRESS_RULES))
 
 
 def model_config(namespace: str) -> Route:

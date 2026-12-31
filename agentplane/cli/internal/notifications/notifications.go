@@ -22,7 +22,7 @@ import (
 )
 
 const notificationsHelp = `All notification commands call
-the Session Dispatcher, which owns every Session's inbox (AGENTPLANE_SESSIONS_URL; optional AGENTPLANE_SESSIONS_CREDENTIAL bearer).
+the Session Dispatcher, which owns every Session's inbox (its SessionDispatcherService entry in AGENTPLANE_RPC_SERVICES).
 
 Subscriptions deliver notices to a Session inbox, so a long wait costs no turn; send puts a message in
 another Session's inbox. Inbox reads are non-destructive; acknowledgement advances the handled prefix.

@@ -12,6 +12,7 @@ from google.protobuf.json_format import MessageToDict, Parse
 
 from agentplane.action_service.api import action_service_pb2
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import create_and_wait
 from agentplane.env.native.codex.testing.responses_sse import CustomToolCall, FunctionCall, Message, response_stream
 from agentplane.env.native.testing.model_endpoint import ModelExchange
@@ -25,6 +26,7 @@ from agentplane.sampler.gateway_stack import GatewayStack
 from agentplane.sampler.parent_actions_fixture import workload_actions
 from agentplane.sampler.testing import Request
 from agentplane.system_tests.driver.action_cli import CALLER_PROFILE, submission
+from agentplane.testing.cli_services import rpc_services_env
 
 pytest_plugins = ("agentplane.sampler.gateway_stack",)
 
@@ -106,16 +108,20 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 assert instructions in json.dumps(exchange.request.body)
                 await exchange.send(*response_stream([Message(answer)], model="test-model").events)
 
+        cli_environment = rpc_services_env(
+            {
+                "actions": (action_service_pb2.DESCRIPTOR.services_by_name["ActionService"], actions.origin),
+                "sessions": (
+                    session_dispatcher_pb2.DESCRIPTOR.services_by_name["SessionDispatcherService"],
+                    actions.sessions,
+                ),
+                "history": (history_service_pb2.DESCRIPTOR.services_by_name["HistoryService"], actions.history),
+            }
+        )
+
         async def run_cli(*arguments: str) -> str:
             command = shlex.join(
-                [
-                    "env",
-                    f"AGENTPLANE_ACTIONS_URL={actions.origin}",
-                    f"AGENTPLANE_SESSIONS_URL={actions.sessions}",
-                    f"AGENTPLANE_HISTORY_URL={actions.history}",
-                    str(actions.cli),
-                    *arguments,
-                ]
+                ["env", *(f"{name}={value}" for name, value in cli_environment.items()), str(actions.cli), *arguments]
             )
             command_id = str(uuid4())
             prompt = f"Run this CLI command: {command_id}"

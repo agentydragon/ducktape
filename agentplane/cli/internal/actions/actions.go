@@ -14,7 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-const actionsHelp = `Live commands call the generated ActionService client (AGENTPLANE_ACTIONS_URL; optional AGENTPLANE_ACTIONS_CREDENTIAL bearer).
+const actionsHelp = `Live commands call the ActionService entry in AGENTPLANE_RPC_SERVICES.
 
 Read agentplane guide /actions/index.md for Action workflows.
 
@@ -33,7 +33,7 @@ func (a *commands) actionsCommand() *cobra.Command {
 }
 
 func (a *commands) actionCommand(run func(context.Context, action_servicepb.ActionServiceClient, []string) error) func(*cobra.Command, []string) error {
-	return invocation.GRPCCommand(a.Invocation, "ACTIONS", action_servicepb.NewActionServiceClient, run)
+	return invocation.GRPCCommand(a.Invocation, action_servicepb.ActionService_ServiceDesc.ServiceName, action_servicepb.NewActionServiceClient, run)
 }
 
 func catalog(ctx context.Context, client action_servicepb.ActionServiceClient) ([]*action_servicepb.ActionGroup, error) {

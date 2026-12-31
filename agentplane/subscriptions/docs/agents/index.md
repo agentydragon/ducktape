@@ -2,7 +2,7 @@
 
 > Follow Session status, Actions and GitHub activity, including current pull-request conflict snapshots for joining subscribers and later mergeability transitions, and exchange messages with other agents through durable Session inboxes. Notices arrive as user messages and start a new turn when your harness is idle.
 
-All `agentplane notifications` commands call the Session Dispatcher at `AGENTPLANE_SESSIONS_URL`.
+All `agentplane notifications` commands call the Session Dispatcher, the `sessions` entry of `AGENTPLANE_RPC_SERVICES`.
 The Environment authenticates with its Runner SVID. The Dispatcher owns subscriptions and inboxes;
 providers decide whether to accept a subscription and publish events. Reads do not acknowledge;
 acknowledgement covers every entry through the cursor across all subscriptions in that inbox.

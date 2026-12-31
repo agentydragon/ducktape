@@ -1,21 +1,24 @@
 """The annotated gRPC services agents call directly as themselves, and as Actions under the Action Service profile.
 
 From this one list come the Action Service's grpc groups and endpoints, the MCP Edge and Central Sampler tool peers
-and their network rules, the Environment sidecar's platform routes and the central proxy's passthrough targets. An
-environment offers a subset (`ActionsProps.exposed_services`), and its receivers admit direct tools and the Action
-Service by the same keys.
+and their network rules, the Environment sidecar's platform routes, the central proxy's passthrough targets and the
+`agentplane` CLI's `AGENTPLANE_RPC_SERVICES`. An environment offers a subset as tools and Actions
+(`ActionsProps.exposed_services`), and its receivers admit direct tools and the Action Service by the same keys.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum, auto
 
 from cdk8s import ApiObjectMetadata
 from constructs import Construct
+from more_itertools import one
 
 from agentplane.action_service import config_pb2
 from agentplane.action_service.api import action_service_pb2, executor_kind_pb2
+from agentplane.cli import config_pb2 as cli_config_pb2  # collides with the Action Service's config_pb2
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.egress.api import egress_admin_pb2, egress_rules_pb2
@@ -46,6 +49,8 @@ from cluster.cdk8s.service_ref import Pods, ServiceRef
 
 # Bounds each call as the caller or as the Action Service, including a 30-second History wait.
 _ENDPOINT_TIMEOUT_SECONDS = 40
+# The `agentplane` CLI's service list, ProtoJSON of `rpc_services`. The CLI reads it as `invocation.RPCServicesVariable`.
+RPC_SERVICES_ENV = "AGENTPLANE_RPC_SERVICES"
 
 
 class EnvironmentReach(Enum):
@@ -158,6 +163,38 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             egress_admin,
             EnvironmentReach.PLATFORM_ROUTE,
         ),
+    )
+
+
+def exposed_service(namespace: str, key: ExposedServiceKey) -> ExposedService:
+    return one(service for service in exposed_services(namespace) if service.key is key)
+
+
+def rpc_services(services: Iterable[ExposedService], *, platform_listener: str) -> cli_config_pb2.RpcServices:
+    """The `agentplane` CLI's list of `services` it can reach from an Environment, under their keys.
+
+    `platform_listener` is the sidecar platform listener's URL as the CLI reaches it."""
+    return cli_config_pb2.RpcServices(
+        services=[
+            cli_config_pb2.RpcService(
+                name=service.key,
+                service=service.service,
+                url=(
+                    platform_listener
+                    if service.environment_reach is EnvironmentReach.PLATFORM_ROUTE
+                    else f"http://{service.endpoint.service.authority}"
+                ),
+            )
+            for service in services
+            if service.environment_reach is not None
+        ]
+    )
+
+
+def egress_rules_rpc_services(namespace: str, *, platform_listener: str) -> cli_config_pb2.RpcServices:
+    """The CLI's list beside a sidecar that carries only `platform_routes.egress_rules`."""
+    return rpc_services(
+        (exposed_service(namespace, ExposedServiceKey.EGRESS_RULES),), platform_listener=platform_listener
     )
 
 

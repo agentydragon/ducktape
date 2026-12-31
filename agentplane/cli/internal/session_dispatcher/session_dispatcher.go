@@ -17,7 +17,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-const dispatcherHelp = `Calls the SessionDispatcher gRPC API (AGENTPLANE_SESSIONS_URL; optional AGENTPLANE_SESSIONS_CREDENTIAL bearer).
+const dispatcherHelp = `Calls the SessionDispatcherService entry in AGENTPLANE_RPC_SERVICES.
 These commands operate on existing Environments and use the Dispatcher's caller authorization.
 For combined Dispatcher and History reads, use agentplane guide /actions/session_delegation.md.`
 
@@ -27,7 +27,7 @@ func (a *commands) dispatcherCommand() *cobra.Command {
 }
 
 func (a *commands) sessionCommand(run func(context.Context, dispatcherpb.SessionDispatcherServiceClient, []string) error) func(*cobra.Command, []string) error {
-	return invocation.GRPCCommand(a.Invocation, "SESSIONS", dispatcherpb.NewSessionDispatcherServiceClient, run)
+	return invocation.GRPCCommand(a.Invocation, dispatcherpb.SessionDispatcherService_ServiceDesc.ServiceName, dispatcherpb.NewSessionDispatcherServiceClient, run)
 }
 
 func (a *commands) createSessionCommand() *cobra.Command {
@@ -142,7 +142,7 @@ The command prints the Session resource and materialization status reported by D
 }
 
 func (a *commands) discoverEnvironmentUID(ctx context.Context, name, identityUID string) (string, error) {
-	connection, err := a.ConnectGRPC("ENVIRONMENTS")
+	connection, err := a.ConnectGRPC(environmentpb.EnvironmentService_ServiceDesc.ServiceName)
 	if err != nil {
 		return "", err
 	}

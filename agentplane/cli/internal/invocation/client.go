@@ -3,16 +3,24 @@ package invocation
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
+	"maps"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
+	"buf.build/go/protovalidate"
+	"github.com/agentydragon/ducktape/agentplane/cli/cliconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // parseServiceURL validates a configured service endpoint without including its credential in errors.
@@ -60,22 +68,83 @@ func (c bearerCredential) GetRequestMetadata(context.Context, ...string) (map[st
 
 func (bearerCredential) RequireTransportSecurity() bool { return false }
 
-// ConnectGRPC opens a connection to the configured service. The caller closes it. Managed endpoints
-// go through the credential-holding sidecar. With HTTPS_PROXY, grpc-go can use CONNECT for an HTTP origin.
-func (a *Invocation) ConnectGRPC(group string) (*grpc.ClientConn, error) {
-	urlVariable, credentialVariable := "AGENTPLANE_"+group+"_URL", "AGENTPLANE_"+group+"_CREDENTIAL"
-	base, credential := a.getenv(urlVariable), a.getenv(credentialVariable)
-	if base == "" {
-		return nil, UsageFailure("%s not set", urlVariable)
+// RPCServicesVariable holds the services the CLI calls: an agentplane.cli.config.RpcServices in ProtoJSON.
+const RPCServicesVariable = "AGENTPLANE_RPC_SERVICES"
+
+// rpcServices reads the configured list. It ignores fields a newer deployment adds.
+func (a *Invocation) rpcServices() (map[string]*cliconfig.RpcService, error) {
+	raw := a.getenv(RPCServicesVariable)
+	if raw == "" {
+		return nil, UsageFailure("%s not set", RPCServicesVariable)
 	}
-	parsed, err := parseServiceURL(base, urlVariable)
+	var services cliconfig.RpcServices
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(raw), &services); err != nil {
+		return nil, UsageFailure("%s is not RpcServices ProtoJSON: %v", RPCServicesVariable, err)
+	}
+	if err := protovalidate.Validate(&services); err != nil {
+		return nil, UsageFailure("%s: %v", RPCServicesVariable, err)
+	}
+	listed := make(map[string]*cliconfig.RpcService, len(services.GetServices()))
+	for _, entry := range services.GetServices() {
+		listed[entry.GetName()] = entry
+	}
+	return listed, nil
+}
+
+// ConnectRPCService connects to the listed entry `name` and returns the proto service it serves.
+func (a *Invocation) ConnectRPCService(name string) (*grpc.ClientConn, protoreflect.FullName, error) {
+	services, err := a.rpcServices()
+	if err != nil {
+		return nil, "", err
+	}
+	entry, ok := services[name]
+	if !ok {
+		return nil, "", UsageFailure("%s lists no %q; it lists %s", RPCServicesVariable, name, strings.Join(slices.Sorted(maps.Keys(services)), ", "))
+	}
+	service := protoreflect.FullName(entry.GetService())
+	if !service.IsValid() {
+		return nil, "", UsageFailure("%s %q names an invalid service %q", RPCServicesVariable, name, entry.GetService())
+	}
+	connection, err := a.connect(name, entry)
+	return connection, service, err
+}
+
+// ConnectGRPC connects to the one listed entry serving `service`, a full proto service name.
+func (a *Invocation) ConnectGRPC(service string) (*grpc.ClientConn, error) {
+	services, err := a.rpcServices()
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for name, entry := range services {
+		if entry.GetService() == service {
+			names = append(names, name)
+		}
+	}
+	switch len(names) {
+	case 0:
+		return nil, UsageFailure("%s lists no %s", RPCServicesVariable, service)
+	case 1:
+		return a.connect(names[0], services[names[0]])
+	default:
+		slices.Sort(names)
+		return nil, UsageFailure("%s lists %s under several names: %s", RPCServicesVariable, service, strings.Join(names, ", "))
+	}
+}
+
+// connect opens a connection to one entry. The caller closes it. Managed endpoints go through the
+// credential-holding sidecar. With HTTPS_PROXY, grpc-go can use CONNECT for an HTTP origin.
+func (a *Invocation) connect(name string, entry *cliconfig.RpcService) (*grpc.ClientConn, error) {
+	urlSetting := fmt.Sprintf("%s %q url", RPCServicesVariable, name)
+	credential := a.getenv("AGENTPLANE_" + strings.ToUpper(name) + "_CREDENTIAL")
+	parsed, err := parseServiceURL(entry.GetUrl(), urlSetting)
 	if err != nil {
 		return nil, err
 	}
 	if parsed.Path != "" && parsed.Path != "/" {
-		return nil, UsageFailure("%s must not include a path", urlVariable)
+		return nil, UsageFailure("%s must not include a path", urlSetting)
 	}
-	target, err := grpcTarget(parsed, urlVariable)
+	target, err := grpcTarget(parsed, urlSetting)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +152,7 @@ func (a *Invocation) ConnectGRPC(group string) (*grpc.ClientConn, error) {
 	if parsed.Scheme == "https" {
 		transportCredentials = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12, ServerName: parsed.Hostname()})
 	}
-	if group == "ENVIRONMENTS" {
+	if entry.GetService() == environmentpb.EnvironmentService_ServiceDesc.ServiceName {
 		config := peertls.ClientTLS{
 			ServerURI: peertls.EnvironmentControllerURI,
 			CAFile:    a.getenv("AGENTPLANE_ENVIRONMENTS_CA_FILE"),
@@ -111,7 +180,7 @@ func (a *Invocation) ConnectGRPC(group string) (*grpc.ClientConn, error) {
 	}
 	connection, err := grpc.NewClient(target, options...)
 	if err != nil {
-		return nil, UsageFailure("%s is not a valid gRPC endpoint", urlVariable)
+		return nil, UsageFailure("%s is not a valid gRPC endpoint", urlSetting)
 	}
 	return connection, nil
 }

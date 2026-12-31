@@ -20,9 +20,9 @@ from external_secrets_crds.io.external_secrets import (
 
 from agentplane.egress.resources import placeholder_of
 from cluster.cdk8s import namespaces
-from cluster.cdk8s.agentplane import egress, platform_routes
+from cluster.cdk8s.agentplane import egress, exposed_services, platform_routes
 from cluster.cdk8s.clickhouse import client
-from cluster.cdk8s.config_format import json_config
+from cluster.cdk8s.config_format import compact_json_config, json_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.generation import config_map_chart, write_charts
@@ -171,6 +171,15 @@ def _openclaw_container() -> k8s.Container:
             # placeholder: Agentplane egress replaces it with the real controller-owned password only
             # on the Matrix login endpoint.
             _env("MATRIX_PASSWORD", placeholder_of(public_coder_egress.MATRIX_CREDENTIAL)),
+            _env(
+                exposed_services.RPC_SERVICES_ENV,
+                compact_json_config(
+                    exposed_services.egress_rules_rpc_services(
+                        public_coder_egress.GATEWAY.pods.namespace, platform_listener=platform_routes.listener_url()
+                    )
+                ),
+            ),
+            # CLEANUP(added 2026-12-31): Remove with `platform_instructions.agent_cli_environment`'s URLs.
             _env("AGENTPLANE_EGRESS_GRPC_URL", platform_routes.listener_url()),
             # Node does not honour proxy environment variables by default.
             _env("NODE_USE_ENV_PROXY", "1"),

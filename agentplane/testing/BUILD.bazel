@@ -281,3 +281,12 @@ py_library(
     ],
     deps = ["@pypi//tenacity"],
 )
+
+py_library(
+    name = "cli_services",
+    srcs = ["cli_services.py"],
+    deps = [
+        "//agentplane/cli:config_pb2",
+        "@pypi//protobuf",
+    ],
+)

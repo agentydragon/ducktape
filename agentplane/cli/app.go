@@ -25,9 +25,11 @@ func (a *app) execute(args []string) int { return a.Execute(a.root(), args) }
 
 const rootHelp = `agentplane calls the Action Service, Session Dispatcher and History Service APIs. Notifications and egress rules use gRPC through local sidecar routes.
 The environments group reads the EnvironmentService discovery API. It adds no authority and keeps
-no state. The guide command reads the shared docs service (AGENTPLANE_DOCS_URL). Each live group reads its AGENTPLANE_*_URL; when a
-AGENTPLANE_*_CREDENTIAL is configured, the CLI sends it as bearer metadata. A group fails alone with
-exit 2 when its URL is missing.
+no state. The guide command reads the shared docs service (AGENTPLANE_DOCS_URL). Every other command
+calls a service listed in AGENTPLANE_RPC_SERVICES, ProtoJSON of agentplane.cli.config.RpcServices:
+{"services":[{"name":"sessions","service":"FULL_PROTO_NAME","url":"http://HOST:PORT"},...]}. When
+AGENTPLANE_<NAME>_CREDENTIAL is set for an entry, the CLI sends it as bearer metadata. A command fails
+alone with exit 2 when its service is not listed.
 
 With --json stdout is the service's own JSON, unmodified: one value, or one per line for a list. Text
 is for reading, not parsing. stdout is the answer and stderr the diagnostics; after exit 1-5

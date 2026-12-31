@@ -20,7 +20,7 @@ service reader scope.
 The receiver never looks up Actions or stores its credentials. Watch and follow leases still require a new
 admission when the client reconnects.
 
-Managed Pod and VM CLI environments set `AGENTPLANE_HISTORY_URL` to the shared local
+Managed Pod and VM CLI environments list `history` in `AGENTPLANE_RPC_SERVICES` at the shared local
 platform gRPC listener, `http://<local gateway>:3130`. The listener routes History RPCs through an
 mTLS CONNECT to the History Service; the sidecar presents the Environment workload SVID, and this
 service scopes the read to the Identity UID in that credential. No projected History token

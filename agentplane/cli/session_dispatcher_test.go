@@ -79,7 +79,7 @@ func sessionCreateEndpoint(t *testing.T, fixture *createSessionFixture) string {
 
 func TestCreateSessionByUIDNeedsOnlyDispatcher(t *testing.T) {
 	fixture := &createSessionFixture{}
-	env := map[string]string{"AGENTPLANE_SESSIONS_URL": sessionCreateEndpoint(t, fixture)}
+	env := listService(map[string]string{}, "sessions", sessionCreateEndpoint(t, fixture))
 	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
 		"--environment-uid", "box-uid", "--identity-uid", "actor-uid", "--spec", `{"placement":{"environmentHosted":{"harness":"HARNESS_CODEX"}}}`)
 	if code != 0 || !strings.Contains(stdout, "box-uid") {
@@ -98,7 +98,7 @@ func TestCreateSessionRejectsAmbiguousSelectorsBeforeWriting(t *testing.T) {
 	sessions := &createSessionFixture{}
 	environments := &environmentFixture{}
 	env := environmentVars(environmentEndpoint(t, environments))
-	env["AGENTPLANE_SESSIONS_URL"] = sessionCreateEndpoint(t, sessions)
+	listService(env, "sessions", sessionCreateEndpoint(t, sessions))
 	const spec = `{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"original"}}}`
 	for _, flags := range [][]string{
 		{"--identity", "actor", "--spec", spec},
@@ -121,7 +121,7 @@ func TestCreateSessionRejectsAmbiguousSelectorsBeforeWriting(t *testing.T) {
 func TestCreateSessionRejectsDiscoveredIdentityMismatch(t *testing.T) {
 	env := environmentVars(environmentEndpoint(t, &environmentFixture{actingIdentity: &identitypb.Identity{Uid: "other"}}))
 	sessions := &createSessionFixture{}
-	env["AGENTPLANE_SESSIONS_URL"] = sessionCreateEndpoint(t, sessions)
+	listService(env, "sessions", sessionCreateEndpoint(t, sessions))
 	code, out, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
 		"--environment", "environment-one", "--identity-uid", "actor-uid", "--spec", `{"placement":{"centralSamplerV1":{}}}`)
 	if code != invocation.ExitRefused || out != "" || !strings.Contains(stderr, "other") || len(received[*dispatcherpb.CreateSessionRequest](&sessions.unaryLog)) != 0 {
@@ -133,7 +133,7 @@ func TestCreateSessionFromEnvironmentNamePinsEnvironmentUIDAndIdentity(t *testin
 	environments := &environmentFixture{actingIdentity: &identitypb.Identity{Name: "workspace-agent", Uid: "acting-uid"}}
 	sessions := &createSessionFixture{}
 	env := environmentVars(environmentEndpoint(t, environments))
-	env["AGENTPLANE_SESSIONS_URL"] = sessionCreateEndpoint(t, sessions)
+	listService(env, "sessions", sessionCreateEndpoint(t, sessions))
 	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
 		"--environment", "environment-one", "--identity-uid", "acting-uid", "--spec", `{"placement":{"environmentHosted":{"harness":"HARNESS_CODEX"}}}`)
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "environment-uid-1") || !strings.Contains(stdout, "acting-uid") {
@@ -153,7 +153,7 @@ func TestCreateSessionFromEnvironmentNamePinsEnvironmentUIDAndIdentity(t *testin
 
 func TestCreateSessionNeverFollowsNameForAPinnedPlacement(t *testing.T) {
 	sessions := &createSessionFixture{createErr: status.Error(codes.NotFound, "environment not found")}
-	env := map[string]string{"AGENTPLANE_SESSIONS_URL": sessionCreateEndpoint(t, sessions)}
+	env := listService(map[string]string{}, "sessions", sessionCreateEndpoint(t, sessions))
 	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
 		"--environment", "different", "--identity-uid", "acting-uid", "--spec", `{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"old-uid"}}}`)
 	if code != invocation.ExitUsage || !strings.Contains(stderr, "omit --environment") {
@@ -174,7 +174,7 @@ func TestCreateSessionRefusesAnUnpinnedActingIdentity(t *testing.T) {
 	environments := &environmentFixture{actingIdentity: &identitypb.Identity{Name: "workspace-agent"}}
 	sessions := &createSessionFixture{}
 	env := environmentVars(environmentEndpoint(t, environments))
-	env["AGENTPLANE_SESSIONS_URL"] = sessionCreateEndpoint(t, sessions)
+	listService(env, "sessions", sessionCreateEndpoint(t, sessions))
 	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
 		"--environment", "environment-one", "--spec", `{"placement":{"centralSamplerV1":{}}}`)
 	if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, "identity-uid") {
@@ -189,7 +189,7 @@ func TestCreateSessionReportsOriginalPinsWhenDispatcherRefuses(t *testing.T) {
 	environments := &environmentFixture{actingIdentity: &identitypb.Identity{Name: "workspace-agent", Uid: "original-identity"}}
 	sessions := &createSessionFixture{createErr: status.Error(codes.FailedPrecondition, "environment identity changed")}
 	env := environmentVars(environmentEndpoint(t, environments))
-	env["AGENTPLANE_SESSIONS_URL"] = sessionCreateEndpoint(t, sessions)
+	listService(env, "sessions", sessionCreateEndpoint(t, sessions))
 	code, stdout, stderr := invoke(env, "--json", "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
 		"--environment", "environment-one", "--identity-uid", "original-identity", "--spec", `{"placement":{"centralSamplerV1":{}}}`)
 	if code != invocation.ExitRefused || stdout != "" || !strings.Contains(stderr, "environment-uid-1") || !strings.Contains(stderr, "original-identity") {
@@ -209,7 +209,7 @@ func TestReflectedDispatcher(t *testing.T) {
 	if err := discovery.Register(server, &dispatcherpb.SessionDispatcherService_ServiceDesc); err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{"AGENTPLANE_SESSIONS_URL": "http://" + grpcserver.Serve(t, server)}
+	env := listService(map[string]string{}, "sessions", "http://"+grpcserver.Serve(t, server))
 	for _, args := range [][]string{{"WatchSessions", "{}"}, {"ListSessions", `{"unknown":1}`}} {
 		code, out, _ := invoke(env, append([]string{"rpc", "sessions"}, args...)...)
 		if code != invocation.ExitUsage || out != "" {

@@ -18,9 +18,10 @@ from constructs import Construct
 
 from agentplane.egress.sidecar.config_pb2 import ProxyAuth, ProxyTransport
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import egress, platform_routes, workload_pod
+from cluster.cdk8s.agentplane import egress, exposed_services, platform_routes, workload_pod
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.cert_manager import cluster_ca
+from cluster.cdk8s.config_format import compact_json_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
@@ -179,6 +180,15 @@ def workload(
             env,
             [
                 *workload_pod.proxy_environment(),
+                k8s.EnvVar(
+                    name=exposed_services.RPC_SERVICES_ENV,
+                    value=compact_json_config(
+                        exposed_services.egress_rules_rpc_services(
+                            env.namespace, platform_listener=platform_routes.listener_url()
+                        )
+                    ),
+                ),
+                # CLEANUP(added 2026-12-31): Remove with `platform_instructions.agent_cli_environment`'s URLs.
                 k8s.EnvVar(name="AGENTPLANE_EGRESS_GRPC_URL", value=platform_routes.listener_url()),
             ],
         ),

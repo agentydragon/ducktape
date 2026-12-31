@@ -12,12 +12,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/cli/cliconfig"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_rulespb"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -68,20 +74,48 @@ func invoke(env map[string]string, args ...string) (int, string, string) {
 	return code, c.stdout.String(), c.stderr.String()
 }
 
+// testServices are the services tests list, under the names staging gives them.
+var testServices = map[string]string{
+	"actions":      action_servicepb.ActionService_ServiceDesc.ServiceName,
+	"egress_rules": egressrulespb.EgressRulesService_ServiceDesc.ServiceName,
+	"environments": environmentpb.EnvironmentService_ServiceDesc.ServiceName,
+	"history":      historypb.HistoryService_ServiceDesc.ServiceName,
+	"sessions":     dispatcherpb.SessionDispatcherService_ServiceDesc.ServiceName,
+}
+
+// listService lists testServices[name] at url in env's service list, keeping the entries already there, and returns env.
+func listService(env map[string]string, name, url string) map[string]string {
+	services := &cliconfig.RpcServices{}
+	if raw := env[invocation.RPCServicesVariable]; raw != "" {
+		if err := protojson.Unmarshal([]byte(raw), services); err != nil {
+			panic(err)
+		}
+	}
+	services.Services = slices.DeleteFunc(services.Services, func(entry *cliconfig.RpcService) bool { return entry.GetName() == name })
+	services.Services = append(services.Services, &cliconfig.RpcService{
+		Name: proto.String(name), Service: proto.String(testServices[name]), Url: proto.String(url),
+	})
+	encoded, err := protojson.Marshal(services)
+	if err != nil {
+		panic(err)
+	}
+	env[invocation.RPCServicesVariable] = string(encoded)
+	return env
+}
+
 func actionsEnv(baseURL string) map[string]string {
-	return map[string]string{"AGENTPLANE_ACTIONS_URL": baseURL, "AGENTPLANE_ACTIONS_CREDENTIAL": testCredential}
+	return listService(map[string]string{"AGENTPLANE_ACTIONS_CREDENTIAL": testCredential}, "actions", baseURL)
 }
 
 func notificationsEnv(baseURL string) map[string]string {
-	return map[string]string{
-		"AGENTPLANE_SESSIONS_URL":        baseURL,
+	return listService(map[string]string{
 		"AGENTPLANE_SESSIONS_CREDENTIAL": testCredential,
 		"AGENTPLANE_SESSION_ID":          "test-session",
-	}
+	}, "sessions", baseURL)
 }
 
 func egressEnv(baseURL string) map[string]string {
-	return map[string]string{"AGENTPLANE_EGRESS_GRPC_URL": baseURL, "AGENTPLANE_EGRESS_GRPC_CREDENTIAL": testCredential}
+	return listService(map[string]string{"AGENTPLANE_EGRESS_RULES_CREDENTIAL": testCredential}, "egress_rules", baseURL)
 }
 
 func decodeObject(t *testing.T, text string) map[string]any {

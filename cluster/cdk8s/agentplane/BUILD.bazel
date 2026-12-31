@@ -526,10 +526,12 @@ py_library(
     deps = [
         ":egress",
         ":environment",
+        ":exposed_services",
         ":platform_routes",
         ":workload_pod",
         "//agentplane/egress/sidecar:config_pb2",
         "//cluster/cdk8s:cilium",
+        "//cluster/cdk8s:config_format",
         "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s/gitlab:image_automation",
@@ -647,9 +649,13 @@ py_library(
         ":actions",
         ":docs",
         ":environment",
+        ":exposed_services",
         ":platform_routes",
         ":session_dispatcher",
+        "//agentplane/cli:config_pb2",
         "//agentplane/session_instructions:platform_instructions",
+        "//cluster/cdk8s:config_format",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 
@@ -1279,6 +1285,7 @@ py_test(
         ":conftest",
         ":egress",
         ":environment_service",
+        ":exposed_services",
         ":github_observer",
         ":history_service",
         ":kubernetes_account_ref",
@@ -1795,7 +1802,10 @@ py_test(
 py_library(
     name = "exposed_services",
     srcs = ["exposed_services.py"],
-    visibility = ["//agentplane/system_tests/deployment:__pkg__"],
+    visibility = [
+        "//agentplane/system_tests/deployment:__pkg__",
+        "//cluster/cdk8s/public_coder:__pkg__",
+    ],
     deps = [
         ":actions",
         ":central_sampler",
@@ -1808,6 +1818,7 @@ py_library(
         "//agentplane/action_service:config_pb2",
         "//agentplane/action_service/api:action_service_pb2",
         "//agentplane/action_service/api:executor_kind_pb2",
+        "//agentplane/cli:config_pb2",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/egress/api:egress_admin_pb2",
@@ -1821,6 +1832,7 @@ py_library(
         "//cluster/cdk8s/providers/cilium:network_policy",
         "@pypi//cdk8s",
         "@pypi//constructs",
+        "@pypi//more_itertools",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
@@ -1841,7 +1853,6 @@ py_library(
         "//cluster/cdk8s/providers/cilium:network_policy",
         "@pypi//cdk8s",
         "@pypi//constructs",
-        "@pypi//more_itertools",
         "@pypi//protobuf",
     ],
 )

@@ -13,11 +13,13 @@ from python.runfiles import Runfiles
 from agentplane.egress.sidecar.config_pb2 import PlatformRoute, RouteTransport
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.env.e2e.testing.history_ingress import history_ingress
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI
 from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI
 from agentplane.proto import event_log_pb2, event_pb2, identity_pb2, session_pb2
+from agentplane.testing.cli_services import rpc_services_env
 from agentplane.testing.tls import issue_workload_leaf, server_tls_context
 
 # gazelle:include_dep :fixtures
@@ -101,7 +103,14 @@ async def test_session_history_is_scoped_to_the_workload_identity_uid(
                         "ReadSessionEvents",
                         json.dumps({"sessionId": str(session), "limit": 100}),
                     ],
-                    env={"AGENTPLANE_HISTORY_URL": f"http://{listener.host}:{listener.port}"},
+                    env=rpc_services_env(
+                        {
+                            "history": (
+                                history_service_pb2.DESCRIPTOR.services_by_name["HistoryService"],
+                                f"http://{listener.host}:{listener.port}",
+                            )
+                        }
+                    ),
                     capture_output=True,
                     text=True,
                     timeout=15,

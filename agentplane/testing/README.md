@@ -18,6 +18,7 @@ here or in the owning service's `testing/`.
 
 - [`retry.py`](retry.py) provides fixed-interval polling for failed assertions or any exception. Callers choose the timeout and interval.
 - [`connect_proxy.py`](connect_proxy.py) accepts one exact CONNECT authority and forwards to a fixed loopback port. The proxy listener can require TLS.
+- [`cli_services.py`](cli_services.py): `rpc_services_env` lists services in `AGENTPLANE_RPC_SERVICES` for tests that run the `agentplane` CLI.
 - [`postgres_url.py`](postgres_url.py) renders a SQLAlchemy test database URL for Go clients of the local PostgreSQL container.
 - [`go_process.py`](go_process.py) waits for gRPC `SERVING` or HTTP readiness. Shutdown expects exit 0 after
   `TERM` and dumps goroutines with `SIGQUIT` on overrun. For outages use `paused()` to resume the same process,

@@ -1,0 +1,33 @@
+// The services the agentplane CLI calls, rendered by deployments into AGENTPLANE_RPC_SERVICES as ProtoJSON.
+// Renaming or removing a field breaks Environments still running an older CLI: add the new field, move writers, then
+// remove the old one.
+edition = "2023";
+
+package agentplane.cli.config;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/cli/cliconfig";
+
+// A list rather than a map keyed by name: for a map of messages in a message with no other message field, protoc's
+// Python stub generator (v37) writes `_Any` without importing it, and mypy rejects the stub.
+message RpcServices {
+  repeated RpcService services = 1 [(buf.validate.field).cel = {
+    id: "rpc_services.unique_names"
+    message: "each name is listed once"
+    expression: "this.map(s, s.name).unique()"
+  }];
+}
+
+message RpcService {
+  // The name `agentplane rpc` takes, such as `sessions`. AGENTPLANE_<NAME>_CREDENTIAL, with the name upper-cased, holds
+  // an optional bearer credential for this entry.
+  string name = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^[a-z][a-z0-9_]*$"
+  ];
+  // The full proto service name, such as agentplane.policy.v1.PolicyService.
+  string service = 2 [(buf.validate.field).required = true];
+  // An http or https origin with no path, query, fragment or credentials.
+  string url = 3 [(buf.validate.field).required = true];
+}

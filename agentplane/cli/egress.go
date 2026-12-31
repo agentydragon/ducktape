@@ -11,7 +11,7 @@ import (
 
 func (a *app) egressCommand() *cobra.Command {
 	return invocation.Group("egress", "Read this account's effective egress rules",
-		"Calls the Egress rules API (AGENTPLANE_EGRESS_GRPC_URL, AGENTPLANE_EGRESS_GRPC_CREDENTIAL).",
+		"Calls the EgressRulesService entry in AGENTPLANE_RPC_SERVICES.",
 		&cobra.Command{
 			Use:   "rules",
 			Short: "Show the egress rules that apply to this account",
@@ -20,7 +20,7 @@ egress policies allow. A rule with a credential also says where to send its plac
 do yourself: the proxy swaps in the real value only where the placeholder is presented. Select a rule from
 the output, for example with jq; the proxy alone decides what matches a call.`,
 			Args: cobra.NoArgs,
-			RunE: invocation.GRPCCommand(a.Invocation, "EGRESS_GRPC", egressrulespb.NewEgressRulesServiceClient, func(ctx context.Context, client egressrulespb.EgressRulesServiceClient, _ []string) error {
+			RunE: invocation.GRPCCommand(a.Invocation, egressrulespb.EgressRulesService_ServiceDesc.ServiceName, egressrulespb.NewEgressRulesServiceClient, func(ctx context.Context, client egressrulespb.EgressRulesServiceClient, _ []string) error {
 				response, err := client.GetRules(ctx, &egressrulespb.GetRulesRequest{})
 				if err != nil {
 					return invocation.GRPCFailure(ctx, err)

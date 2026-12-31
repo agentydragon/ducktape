@@ -20,7 +20,7 @@ const maxEnvironmentPage = 100
 func (a *commands) environmentsCommand() *cobra.Command {
 	return invocation.Group("environments", "Discover existing environments this account may use",
 		`Discovers Environments and refreshes exact Environment identities for the authenticated caller.
-Uses AGENTPLANE_ENVIRONMENTS_URL and its optional AGENTPLANE_ENVIRONMENTS_CREDENTIAL bearer.
+Calls the EnvironmentService entry in AGENTPLANE_RPC_SERVICES.
 For manager commands use https and configure AGENTPLANE_ENVIRONMENTS_CA_FILE,
 AGENTPLANE_ENVIRONMENTS_CERT_FILE, AGENTPLANE_ENVIRONMENTS_KEY_FILE and
 AGENTPLANE_ENVIRONMENTS_CLIENT_URI instead of a bearer credential.
@@ -106,7 +106,7 @@ func resumeFailure(ctx context.Context, err error) error {
 }
 
 func (a *commands) environmentCommand(run func(context.Context, environmentpb.EnvironmentServiceClient, []string) error) func(*cobra.Command, []string) error {
-	return invocation.GRPCCommand(a.Invocation, "ENVIRONMENTS", environmentpb.NewEnvironmentServiceClient, run)
+	return invocation.GRPCCommand(a.Invocation, environmentpb.EnvironmentService_ServiceDesc.ServiceName, environmentpb.NewEnvironmentServiceClient, run)
 }
 
 func (a *commands) getEnvironmentCommand() *cobra.Command {

@@ -12,7 +12,7 @@ import (
 
 // mailboxCall runs a command against the Session Dispatcher, which owns every Session's mailbox.
 func (a *commands) mailboxCall(run func(context.Context, dispatcherpb.SessionDispatcherServiceClient, []string) error) func(*cobra.Command, []string) error {
-	return invocation.GRPCCommand(a.Invocation, "SESSIONS", dispatcherpb.NewSessionDispatcherServiceClient, run)
+	return invocation.GRPCCommand(a.Invocation, dispatcherpb.SessionDispatcherService_ServiceDesc.ServiceName, dispatcherpb.NewSessionDispatcherServiceClient, run)
 }
 
 func (a *commands) sendCommand() *cobra.Command {
