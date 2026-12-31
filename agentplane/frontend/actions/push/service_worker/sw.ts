@@ -1,14 +1,11 @@
+import { fromBinary } from "@bufbuild/protobuf";
 import { ActionState, Verdict, type ActionRequest } from "../../../../action_service/api/action_service_pb";
+import { ApprovalPushSchema } from "../../../../action_service/api/web_push_service_pb";
 import { decideActionById, getAction, getIntegrationPreviewNames, listActionRequests } from "../../client";
 import { notificationDecision } from "../../notifications/decision";
 import { formatActionNotification, notificationPreviewKind } from "../../notifications";
 import { notificationPreviewsEnabled } from "../preview_preference";
 import { recordNames } from "../record_names";
-
-// A push only invalidates the pending list. Clicks use the version shown by this worker.
-interface PushMessage {
-  kind: "show" | "retract";
-}
 
 interface DecisionNotice {
   kind: "show";
@@ -67,9 +64,11 @@ async function dismissFromWatch(): Promise<void> {
 
 self.addEventListener("message", (event) => {
   if (event.data === "agentplane-actions-empty") event.waitUntil(dismissFromWatch());
+  // CLEANUP(added 2026-12-31): Remove the rollout probe once the staging sender no longer sends JSON.
+  if (event.data === "agentplane-approval-push-format") event.ports[0]?.postMessage("protobuf-v1");
 });
 
-async function showPending(message: PushMessage): Promise<void> {
+async function showPending(change: "show" | "retract"): Promise<void> {
   // Push services can deliver pushes late, out of order, or collapsed, so the message only says
   // that something changed. Current authority decides what is shown; an expired session gets a
   // generic notification that deep-links to reauthentication, never decision buttons.
@@ -78,9 +77,9 @@ async function showPending(message: PushMessage): Promise<void> {
   if (revision !== pendingRevision) return;
   const options: NotificationOptions = {
     tag: PENDING_TAG,
-    requireInteraction: pending !== null || message.kind === "show",
-    silent: message.kind === "retract",
-    renotify: message.kind === "show",
+    requireInteraction: pending !== null || change === "show",
+    silent: change === "retract",
+    renotify: change === "show",
   };
   if (pending === null) {
     await self.registration.showNotification("Agentplane", {
@@ -150,9 +149,22 @@ async function integrationPreviewNames(
   return names && (await notificationPreviewsEnabled()) ? names : undefined;
 }
 
+async function handlePush(data: PushMessageData): Promise<void> {
+  const bytes = new Uint8Array(data.arrayBuffer());
+  // CLEANUP(added 2026-12-31): Drop JSON after all staging Action Service replicas and rollback images send protobuf
+  // and JSON queued before the last legacy send has expired. Legacy json.Marshal starts its payload with '{'.
+  if (bytes[0] === 0x7b) {
+    const legacy = data.json() as { kind?: unknown };
+    if (legacy.kind === "show" || legacy.kind === "retract") return showPending(legacy.kind);
+    throw new Error("Unrecognized JSON approval push");
+  }
+  const change = fromBinary(ApprovalPushSchema, bytes).change.case;
+  if (change === undefined) throw new Error("Approval push has no change");
+  return showPending(change);
+}
+
 self.addEventListener("push", (event) => {
-  if (!event.data) return;
-  event.waitUntil(showPending(event.data.json() as PushMessage));
+  if (event.data) event.waitUntil(handlePush(event.data));
 });
 
 async function decideFromNotice(notice: DecisionNotice, verdict: Verdict): Promise<void> {
