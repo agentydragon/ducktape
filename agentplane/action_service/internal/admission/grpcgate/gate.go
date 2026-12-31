@@ -538,10 +538,8 @@ func (g *Gate) UnaryInterceptor(ctx context.Context, request any, info *grpc.Una
 	response, err := handler(admittedContext, request)
 	if err != nil {
 		failure := g.failure(admittedContext, err)
-		// An ownership refusal is a definitive reply, not an uncertain write.
-		if info.FullMethod == action_servicepb.ActionService_CancelActionRequest_FullMethodName && errors.Is(err, store.ErrNotFound) {
-			actionstatus.MarkError(admittedContext, failure)
-		}
+		// Mark the status sent to the caller, which can differ from the handler's error.
+		actionstatus.MarkError(admittedContext, failure)
 		return nil, failure
 	}
 	return response, nil
