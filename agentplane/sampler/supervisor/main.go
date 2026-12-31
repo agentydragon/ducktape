@@ -2,19 +2,28 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
+	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codesupervisor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/supervisor/supervisorconfig"
+	"golang.org/x/sync/errgroup"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
 const (
@@ -33,6 +42,48 @@ func loadSettings(path string) (*supervisorconfig.Settings, error) {
 	return settings, nil
 }
 
+func openDatabase(ctx context.Context, databaseURL string, maxOpen, maxIdle int) (*sql.DB, error) {
+	normalized := postgres.DriverURL(databaseURL)
+	_, err := url.Parse(normalized)
+	if err != nil || (!strings.HasPrefix(normalized, "postgres://") && !strings.HasPrefix(normalized, "postgresql://")) {
+		// URL parse errors can include the password. Connection errors are still useful.
+		return nil, errors.New("invalid supervisor database URL: expected a PostgreSQL URL")
+	}
+	db, err := postgres.Open(ctx, normalized, maxOpen, maxIdle)
+	if err != nil {
+		return nil, fmt.Errorf("connect supervisor database: %w", err)
+	}
+	return db, nil
+}
+
+// serve exposes the standard gRPC health service while the supervisor runs.
+// Cancel the supervisor on a listener failure so it can still drain its workers.
+func serve(ctx context.Context, listener net.Listener, supervise func(context.Context) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	server := grpc.NewServer()
+	status := health.NewServer()
+	healthpb.RegisterHealthServer(server, status)
+	group, running := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		if err := server.Serve(listener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			return fmt.Errorf("serve supervisor health: %w", err)
+		}
+		return nil
+	})
+	group.Go(func() error {
+		defer cancel()
+		return supervise(running)
+	})
+	group.Go(func() error {
+		<-running.Done()
+		status.Shutdown()
+		server.Stop()
+		return nil
+	})
+	return group.Wait()
+}
+
 func run(ctx context.Context, settings *supervisorconfig.Settings, databaseURL string) error {
 	launcher, err := codesupervisor.NewProcessLauncher(settings.GetWorkerPath())
 	if err != nil {
@@ -47,15 +98,14 @@ func run(ctx context.Context, settings *supervisorconfig.Settings, databaseURL s
 	startup, cancel := context.WithTimeout(ctx, settings.GetStartupTimeout().AsDuration())
 	defer cancel()
 	maxOpen, maxIdle := postgres.PoolLimits(settings.GetDatabasePool())
-	db, err := postgres.Open(startup, databaseURL, maxOpen, maxIdle)
+	db, err := openDatabase(startup, databaseURL, maxOpen, maxIdle)
 	if err != nil {
-		// Driver errors can carry the connection string.
-		return fmt.Errorf("connect supervisor database: %T", err)
+		return err
 	}
 	defer db.Close()
 	hub, err := codesupervisor.Listen(startup, databaseURL)
 	if err != nil {
-		return fmt.Errorf("start supervisor database listener: %T", err)
+		return fmt.Errorf("start supervisor database listener: %w", err)
 	}
 	defer hub.Close()
 	cancel()
@@ -63,13 +113,19 @@ func run(ctx context.Context, settings *supervisorconfig.Settings, databaseURL s
 	if err != nil {
 		return err
 	}
-	slog.Info("Code Mode supervisor is listening for cells")
-	// Run drains the workers after ctx is cancelled. Keep the pool and listener
-	// open until Run returns so live cells can still commit and finish.
-	return supervisor.Run(ctx)
+	healthListener, err := netlistener.Open(settings.GetHealthListen())
+	if err != nil {
+		return fmt.Errorf("open supervisor health listener: %w", err)
+	}
+	defer healthListener.Close()
+	slog.Info("Code Mode supervisor is listening for cells", "health_address", healthListener.Addr())
+	// Keep the database pool and notification listener open until the workers
+	// finish draining so live cells can still commit and finish.
+	return serve(ctx, healthListener, supervisor.Run)
 }
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	path := flag.String("config", os.Getenv(configEnv), "Code Mode supervisor settings path")
 	flag.Parse()
 	if *path == "" || flag.NArg() != 0 {

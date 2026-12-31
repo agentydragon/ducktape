@@ -32,10 +32,15 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/supervisor",
     deps = [
         ":config_go_proto",
+        "//agentplane/net/listener",
         "//agentplane/postgres",
         "//agentplane/protosettings",
         "//agentplane/sampler/internal/codestore",
         "//agentplane/sampler/internal/codesupervisor",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//health",
+        "@org_golang_google_grpc//health/grpc_health_v1",
+        "@org_golang_x_sync//errgroup",
     ],
 )
 
@@ -56,5 +61,10 @@ go_test(
     target_compatible_with = [
         "@platforms//cpu:x86_64",
         "@platforms//os:linux",
+    ],
+    deps = [
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//credentials/insecure",
+        "@org_golang_google_grpc//health/grpc_health_v1",
     ],
 )

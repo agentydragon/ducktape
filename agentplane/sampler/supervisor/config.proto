@@ -17,4 +17,6 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).duration = {gt: {}, lte: {seconds: 31536000}}
   ];
+  // gRPC health-only plaintext listener. There is no default.
+  string health_listen = 5 [(buf.validate.field).string.pattern = "\\S"];
 }
