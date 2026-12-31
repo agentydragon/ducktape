@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from litellm.proxy import proxy_server
 
 from cluster.cdk8s.litellm.config import main_proxy_config
-from model_catalog.catalog import HAIKU_5_5_API
+from model_catalog.catalog import ANTHROPIC_API_ROUTES, HAIKU_5_5_API
 from testing.asgi import serve_app_in_loop
 
 # The Sampler includes both effort tokens on the ingress path from the first request.
@@ -23,17 +23,16 @@ _BETAS = (
     "per-turn-control-2026-07-01",
     "thinking-binding-controls-2026-08-01",
 )
-_PRIMARY = "fixture-anthropic-primary"
-_OTHER = "fixture-anthropic-other"
 _MASTER_KEY = "sk-fixture-proxy"
 _UPSTREAM_KEY = "sk-fixture-upstream"
 
 
 async def test_sampler_attempt_has_one_upstream_dispatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config = main_proxy_config()
-    [entry] = [item for item in config["model_list"] if item["model_name"] == HAIKU_5_5_API.id]
-    params = entry["litellm_params"]
-    model = params["model"].removeprefix("anthropic/")
+    model = HAIKU_5_5_API.model.id
+    api_route_ids = {route.id for route in ANTHROPIC_API_ROUTES}
+    entries = [item for item in config["model_list"] if item["model_name"] in api_route_ids]
+    assert {item["model_name"] for item in entries} == api_route_ids
     upstream = FastAPI()
     seen: list[tuple[dict[str, str], dict[str, object]]] = []
     usage = {"input_tokens": 7, "output_tokens": 1}
@@ -84,13 +83,11 @@ async def test_sampler_attempt_has_one_upstream_dispatch(tmp_path: Path, monkeyp
         return StreamingResponse(chunks(), media_type="text/event-stream")
 
     async with serve_app_in_loop(upstream) as origin:
-        params.update(api_base=origin, api_key=_UPSTREAM_KEY)
-        # Rename the test deployment only. Keep the router defaults and the generated
-        # per-model policy so a change to their interaction is visible at the wire.
-        config["model_list"] = [
-            {**entry, "model_name": _PRIMARY},
-            {"model_name": _OTHER, "litellm_params": {**params, "model": "anthropic/fixture-alternate"}},
-        ]
+        # Keep canonical route IDs and the router settings intact. A fallback or retry
+        # policy keyed to the Haiku ID must reach this fixture, not a renamed group.
+        for entry in entries:
+            entry["litellm_params"].update(api_base=origin, api_key=_UPSTREAM_KEY)
+        config["model_list"] = entries
         config["litellm_settings"].update(callbacks=[], custom_provider_map=[])
         path = tmp_path / "litellm.yaml"
         path.write_text(json.dumps(config))
@@ -114,7 +111,7 @@ async def test_sampler_attempt_has_one_upstream_dispatch(tmp_path: Path, monkeyp
             ):
                 messages: list[dict[str, object]] = [{"role": "user", "content": case}]
                 body: dict[str, object] = {
-                    "model": _PRIMARY,
+                    "model": HAIKU_5_5_API.id,
                     "max_tokens": 512,
                     "stream": True,
                     "thinking": {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "error"}},
