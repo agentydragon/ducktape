@@ -122,3 +122,18 @@ visual("test_environment_delete_identity_cleanup_waits_for_controller", desktop,
   await expect(dialog.getByRole("button", { name: "Retry identity deletion" })).toBeEnabled();
   await capture({ target: dialog });
 });
+
+for (const [route, label, parent] of [
+  ["/identities/referenced-identity", "Back to Identities", "/identities"],
+  ["/environments/suspended-environment", "Back to Environments", "/environments"],
+] as const) {
+  visual("test_arrow_only_back_" + parent.slice(1), "both", async (page, capture) => {
+    await mount(page, route);
+    const back = page.getByRole("button", { name: label, exact: true });
+    await expect(back).toBeVisible();
+    await expect(back).toHaveText("");
+    await capture({ target: page.locator(".agentplane-topbar") });
+    await back.click();
+    await expect(page).toHaveURL(new RegExp("#" + parent + "$"));
+  });
+}

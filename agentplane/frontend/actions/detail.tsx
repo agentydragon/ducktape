@@ -1,6 +1,6 @@
-import { Alert, Button, Group, Stack, Text, Title } from "@mantine/core";
+import { Alert, Group, Stack, Text, Title } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import { IconArrowLeft } from "../ui/icons";
+import { BackButton } from "../ui/back_button";
 import { type JSX, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
@@ -92,9 +92,16 @@ export function ActionRequestDetail({
   return (
     <Stack>
       <Group align="center" gap="sm">
-        <Button variant="subtle" size="sm" leftSection={<IconArrowLeft />} onClick={goBack}>
-          Back
-        </Button>
+        <BackButton
+          label={
+            onDone !== undefined
+              ? "Back to the workspace"
+              : returnTo !== null
+                ? "Back to the previous page"
+                : "Back to Actions"
+          }
+          onClick={goBack}
+        />
         <Title order={1} size="h4">
           Action details
         </Title>

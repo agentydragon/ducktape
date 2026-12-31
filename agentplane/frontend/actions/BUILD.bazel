@@ -264,7 +264,7 @@ ts_library(
         "//agentplane/action_service/api:executor_kind_pb",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:stream_status",
-        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:back_button",
         "//agentplane/frontend/ui:placeholder",
     ],
 )
