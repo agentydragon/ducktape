@@ -1,0 +1,25 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "coderetention",
+    srcs = ["retention.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/coderetention",
+    visibility = ["//agentplane/sampler:__subpackages__"],
+    deps = [
+        "//agentplane/postgres",
+        "//agentplane/sampler/internal/sqlcdb",
+    ],
+)
+
+go_test(
+    name = "coderetention_test",
+    size = "medium",
+    srcs = ["retention_test.go"],
+    embed = [":coderetention"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/postgres",
+        "//agentplane/sampler/migrations",
+        "//agentplane/testing/postgres",
+    ],
+)

@@ -339,6 +339,31 @@ message CodeModePoolReaderLimits {
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
+  // Absent until the deployment enables pruning of durable cell results.
+  CodeModeResultRetention result_retention = 3;
+}
+
+message CodeModeResultRetention {
+  google.protobuf.Duration max_uncollected_age = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  int64 uncollected_bytes_per_session = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int64.gt = 0
+  ];
+  google.protobuf.Duration sweep_interval = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  int32 sessions_per_sweep = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 cells_per_session = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
 }
 
 // Yield ceilings use the tool protocol's integral milliseconds.

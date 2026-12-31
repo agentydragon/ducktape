@@ -45,6 +45,7 @@ go_library(
         "//agentplane/sampler/historyexport",
         "//agentplane/sampler/internal/actions",
         "//agentplane/sampler/internal/codemode",
+        "//agentplane/sampler/internal/coderetention",
         "//agentplane/sampler/internal/exportmetrics",
         "//agentplane/sampler/internal/residentruntime",
         "//agentplane/sampler/internal/residentruntime/session",
