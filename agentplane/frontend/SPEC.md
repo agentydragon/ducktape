@@ -158,6 +158,13 @@ callable under its usual Action policy, but its arguments are not checked agains
 
 ## Action previews
 
+A compact Action card shows what the Action does, what it acts on, and the few arguments most
+likely to change the decision, such as the query in a search. Refs and commitishes, label or field
+selectors, filters, pagination, limits, and page sizes stay in full details. The compact card may
+shorten a long query, path, or title with an ellipsis instead of wrapping it. An operator can
+always open full details to see omitted arguments and complete values. Omitting or shortening
+these details does not remove Approve and Deny from a read that already supports inline decisions.
+
 A formatted shell preview shows the interpreter and its options above the script. Arguments after
 the script are counted on the compact card and can be opened separately, with their shell names
 starting at `$0`. Raw retains the complete recorded call.
