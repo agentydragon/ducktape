@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -478,88 +477,32 @@ async def test_the_environment_is_busy_while_a_turn_runs_and_idle_after_it_ends(
     await control.wait_for_idleness(idle=True)
 
 
-async def _interrupt_and_reconcile(session: SessionFollow) -> event_pb2.ConversationReconciled:
-    turn_id = events.of_kind(session.seen, "turn_started")[-1].event.turn_started.turn_id
-    await session.interrupt_turn("interrupt-thinking", turn_id)
-    done = await session.until(events.turn_completed)
-    assert done.event.turn_completed.status == event_pb2.TURN_STATUS_INTERRUPTED
-    return (await session.until(events.is_kind("conversation_reconciled"))).event.conversation_reconciled
-
-
-async def _reasoning_replayed_next_turn(session: SessionFollow, model: ScriptedModel) -> list[str]:
-    """Run a turn after the interrupt; the reasoning its model request carries from the one before."""
-    await session.submit_input("input-2", "Reply with exactly: AFTER_INTERRUPT_OK")
-    request = await model.request()
-    await model.reply(request, Text("AFTER_INTERRUPT_OK"))
-    await session.until(events.turn_completed)
-    return request.reasoning_texts
-
-
-def _dispositions(reconciled: event_pb2.ConversationReconciled) -> dict[str, event_pb2.RecoveryDisposition]:
-    return {item.item_id: item.disposition for item in reconciled.items}
-
-
-def _is_streamed(words: str) -> Callable[[event_log_pb2.EventEntry], bool]:
-    return lambda entry: events.kind(entry) == "text_delta" and entry.event.text_delta.text == words
-
-
-@pytest.mark.parametrize("harness", [session_pb2.HARNESS_CLAUDE])
-async def test_claude_interrupt_right_after_thinking_reports_it_absent_and_does_not_replay_it(
-    driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
-) -> None:
-    """Claude keeps a thinking block only beside another block of its message, which the interrupt
-    came too early to write; `env/native/claude/test_turns.py` pins that on the real binary."""
-    session = await driver.attach("interrupt-thinking-1", spec=spec)
-    await session.submit_input("input-1", "Think, then answer.")
-    await model.hold_through(
-        await model.request(),
-        [Reasoning("DROPPED_THOUGHT"), Text("NEVER_SENT")],
-        lambda event: event.kind == "content_block_stop",
-    )
-    await session.until(events.is_kind("item_completed"))
-
-    reconciled = await _interrupt_and_reconcile(session)
-
-    (thought,) = events.items(session.seen, event_pb2.ITEM_KIND_REASONING)
-    assert _dispositions(reconciled) == {thought: event_pb2.RECOVERY_DISPOSITION_ABSENT}
-    assert await _reasoning_replayed_next_turn(session, model) == []
-
-
-@pytest.mark.parametrize("harness", [session_pb2.HARNESS_CLAUDE])
-async def test_claude_interrupt_after_thinking_and_some_text_keeps_the_thinking(
-    driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
-) -> None:
-    session = await driver.attach("interrupt-thinking-2", spec=spec)
-    await session.submit_input("input-1", "Think, then answer.")
-    await model.hold_through(
-        await model.request(),
-        [Reasoning("KEPT_THOUGHT"), Text("PARTIAL_ANSWER")],
-        lambda event: event.kind == "text_delta",
-    )
-    await session.until(_is_streamed("PARTIAL_ANSWER"))
-
-    reconciled = await _interrupt_and_reconcile(session)
-
-    (thought,) = events.items(session.seen, event_pb2.ITEM_KIND_REASONING)
-    assert _dispositions(reconciled)[thought] == event_pb2.RECOVERY_DISPOSITION_RETAINED
-    assert await _reasoning_replayed_next_turn(session, model) == ["KEPT_THOUGHT"]
-
-
 @pytest.mark.parametrize("harness", [session_pb2.HARNESS_CLAUDE])
 async def test_claude_interrupt_after_thinking_and_a_tool_call_keeps_the_thinking(
     driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
 ) -> None:
-    session = await driver.attach("interrupt-thinking-3", spec=spec)
+    """The Runtime's verdict on the interrupted turn's thinking matches what Claude sends next.
+    `env/runtime/internal/harnesses/claude/history_test.go` covers the other message shapes."""
+    session = await driver.attach("interrupt-thinking-1", spec=spec)
     await session.submit_input("input-1", "Think, then run the shell.")
     # Only shell builtins: the harness's tool environment has no external commands.
     await model.reply(await model.request(), Reasoning("KEPT_THOUGHT"), ShellCall("call_test_1", "while :; do :; done"))
     await session.until(events.is_kind("tool_arguments"))
 
-    reconciled = await _interrupt_and_reconcile(session)
-
+    turn_id = events.of_kind(session.seen, "turn_started")[-1].event.turn_started.turn_id
+    await session.interrupt_turn("interrupt-thinking", turn_id)
+    done = await session.until(events.turn_completed)
+    assert done.event.turn_completed.status == event_pb2.TURN_STATUS_INTERRUPTED
+    reconciled = (await session.until(events.is_kind("conversation_reconciled"))).event.conversation_reconciled
     (thought,) = events.items(session.seen, event_pb2.ITEM_KIND_REASONING)
-    assert _dispositions(reconciled)[thought] == event_pb2.RECOVERY_DISPOSITION_RETAINED
-    assert await _reasoning_replayed_next_turn(session, model) == ["KEPT_THOUGHT"]
+    dispositions = {item.item_id: item.disposition for item in reconciled.items}
+    assert dispositions[thought] == event_pb2.RECOVERY_DISPOSITION_RETAINED
+
+    await session.submit_input("input-2", "Reply with exactly: AFTER_INTERRUPT_OK")
+    request = await model.request()
+    await model.reply(request, Text("AFTER_INTERRUPT_OK"))
+    await session.until(events.turn_completed)
+    assert request.reasoning_texts == ["KEPT_THOUGHT"]
 
 
 if __name__ == "__main__":
