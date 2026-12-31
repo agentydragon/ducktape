@@ -1,7 +1,6 @@
 package codexappserver
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -40,25 +39,22 @@ type RequestAdmission func(context.Context, func(context.Context) error) error
 
 // Readiness contains the independently configurable app-server startup windows.
 type Readiness struct {
-	ExecServerDependencyTimeout time.Duration
-	StartupTimeout              time.Duration
-	InitializeTimeout           time.Duration
+	ExecutorDependencyTimeout time.Duration
+	StartupTimeout            time.Duration
+	InitializeTimeout         time.Duration
 }
 
-// Resolve supplies defaults for omitted windows and rejects invalid direct Go configuration.
-func (r Readiness) Resolve() (Readiness, error) {
+// Validate rejects incomplete or invalid Codex startup windows.
+func (r Readiness) Validate() error {
 	switch {
-	case r.ExecServerDependencyTimeout < 0:
-		return Readiness{}, errors.New("Codex exec-server dependency timeout must be positive")
-	case r.StartupTimeout < 0:
-		return Readiness{}, errors.New("Codex app-server startup timeout must be positive")
-	case r.InitializeTimeout < 0:
-		return Readiness{}, errors.New("Codex app-server initialize timeout must be positive")
+	case r.ExecutorDependencyTimeout <= 0:
+		return errors.New("Codex executor dependency timeout must be positive")
+	case r.StartupTimeout <= 0:
+		return errors.New("Codex app-server startup timeout must be positive")
+	case r.InitializeTimeout <= 0:
+		return errors.New("Codex app-server initialize timeout must be positive")
 	}
-	r.ExecServerDependencyTimeout = cmp.Or(r.ExecServerDependencyTimeout, 30*time.Second)
-	r.StartupTimeout = cmp.Or(r.StartupTimeout, 90*time.Second)
-	r.InitializeTimeout = cmp.Or(r.InitializeTimeout, 60*time.Second)
-	return r, nil
+	return nil
 }
 
 type Dependencies struct {
@@ -144,11 +140,9 @@ func NewHost(launch harness.LaunchConfig, deps Dependencies) (*Host, error) {
 	if deps.Context == nil || deps.State == nil || deps.Workers == nil || deps.Processes == nil || deps.Supervisor == nil || deps.StateDir == "" || deps.RequestAdmission == nil || deps.Admission == nil || deps.OnError == nil {
 		return nil, errors.New("Codex app-server host dependencies are incomplete")
 	}
-	readiness, err := deps.Readiness.Resolve()
-	if err != nil {
+	if err := deps.Readiness.Validate(); err != nil {
 		return nil, err
 	}
-	deps.Readiness = readiness
 	return &Host{deps: deps, launch: launch, store: filepath.Join(deps.StateDir, "codex"), changed: make(chan struct{})}, nil
 }
 

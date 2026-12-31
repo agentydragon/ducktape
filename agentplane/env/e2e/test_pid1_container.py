@@ -21,6 +21,7 @@ from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.gateway import Gateway
 from agentplane.env.e2e.testing.pid1_diagnostics import WaitEvidence
 from agentplane.env.e2e.testing.process_fixtures import wait_for_exit
+from agentplane.env.execution_limits import standard_codex_readiness
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.api import session_ingress_pb2, session_ingress_pb2_grpc
 from agentplane.proto import session_pb2
@@ -205,6 +206,7 @@ async def test_production_runner_selects_pid1(
             values={"PATH": "/bin:/usr/bin", "HOME": "/proof/state", "OPENAI_API_KEY": "test-key"}
         ),
         codex=config_pb2.Codex(binary="/bin/false", base_url="http://127.0.0.1:8082/v1", token_env="OPENAI_API_KEY"),
+        codex_readiness=standard_codex_readiness(),
         environment=config_pb2.Environment(supervision="pid1"),
     )
     launches.write_configuration(tmp_path / "environment-runtime.json", config)
@@ -274,6 +276,7 @@ async def test_production_pid1_embedded_host_reaps_setup(
             values={"PATH": "/bin:/usr/bin", "HOME": "/proof/state", "OPENAI_API_KEY": "test-key"}
         ),
         codex=config_pb2.Codex(binary="/bin/false", base_url="http://127.0.0.1:8082/v1", token_env="OPENAI_API_KEY"),
+        codex_readiness=standard_codex_readiness(),
         environment=config_pb2.Environment(supervision="pid1"),
     )
     launches.write_configuration(tmp_path / "environment-runtime.json", config)

@@ -29,7 +29,7 @@ func TestCancellationDuringStartOwnedRequiresJoinedFenceProof(t *testing.T) {
 				defer cancel()
 				entered, canceled, releaseFence := make(chan struct{}), make(chan struct{}), make(chan struct{})
 				start := backend.StartOwned(backend.StartConfig{
-					Binary: "test-execution-service", Config: backend.Config{URL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect, Limits: limitstest.Execution(), Shell: &backend.Shell{Name: "sh", Path: "/bin/sh"}},
+					Binary: "test-execution-service", Config: backend.Config{URL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect, Limits: limitstest.Execution(), Shutdown: testShutdown, Shell: &backend.Shell{Name: "sh", Path: "/bin/sh"}},
 					LaunchProcess: func(ctx context.Context, _ supervision.ProcessConfig) (*supervision.ManagedProcess, error) {
 						close(entered)
 						<-ctx.Done()
@@ -40,7 +40,7 @@ func TestCancellationDuringStartOwnedRequiresJoinedFenceProof(t *testing.T) {
 				})
 				finished := make(chan error, 1)
 				go func() {
-					finished <- runWithReady(ctx, Config{}, start, func(executorpb.ExecutorServer, context.Context) { t.Error("interrupted launch published an executor") })
+					finished <- runWithReady(ctx, Config{Readiness: testReadiness, Health: testHealth, Shutdown: testShutdown}, start, func(executorpb.ExecutorServer, context.Context) { t.Error("interrupted launch published an executor") })
 				}()
 				select {
 				case <-entered:

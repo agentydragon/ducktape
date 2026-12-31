@@ -26,7 +26,7 @@ func (r *Runtime) executionFenceJoinTimeout() time.Duration {
 	if r.config.ExecutionBackend == nil {
 		return executionFenceJoinAllowance
 	}
-	return addExecutionDurationsSaturating(r.config.ExecutionBackend.Shutdown.Resolve().FenceTimeout, executionFenceJoinAllowance)
+	return addExecutionDurationsSaturating(r.config.ExecutionBackend.Shutdown.FenceTimeout, executionFenceJoinAllowance)
 }
 
 // ErrFencedStartup marks an interrupted embedded start whose service lifetime

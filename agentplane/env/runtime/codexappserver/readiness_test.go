@@ -71,7 +71,7 @@ func codexHealthRuntime(t *testing.T, timeout time.Duration) (*fixture, *executi
 		host.launch.Binary = codexAppServerTestBinary(t, marker)
 		host.deps.ExecServerURL = "ws://127.0.0.1:4599"
 		host.deps.ExecutionReady = health.executionReady
-		host.deps.Readiness.ExecServerDependencyTimeout = timeout
+		host.deps.Readiness.ExecutorDependencyTimeout = timeout
 	})
 	health.host = f
 	return f, health, marker

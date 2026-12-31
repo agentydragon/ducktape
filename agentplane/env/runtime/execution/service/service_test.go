@@ -28,37 +28,43 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-var testTransport = backend.Transport{NativeSendTimeout: 10 * time.Second}
+var (
+	testTransport = backend.Transport{NativeSendTimeout: 10 * time.Second}
+	testShutdown  = backend.ShutdownPolicy{FenceTimeout: 45 * time.Second, StopGrace: 2 * time.Second}
+	testHealth    = backend.HealthPolicy{FailureWindow: 8 * time.Second, ProbeTimeout: 3 * time.Second}
+	testReadiness = backend.Readiness{Timeout: 20 * time.Second, ProbeTimeout: 2 * time.Second, ProbeInterval: 100 * time.Millisecond}
+)
 
 func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 	config := Config{
-		Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+		Health: testHealth, Shutdown: testShutdown, Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
-		Binary: "/test/bin/executor", WorkingDirectory: "/state", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect,
+		Binary: "/test/bin/executor", WorkingDirectory: "/state", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect, Readiness: testReadiness,
 	}
 	if err := RunEmbedded(t.Context(), config, func(executorpb.ExecutorServer, context.Context) { t.Error("unowned execution became ready") }); err == nil {
 		t.Fatal("systemd execution accepted without Runtime scope and host")
 	}
 }
 
-func TestExecutionConfigResolvesCompatibleReadinessDefaultsAndRejectsInvalidWindows(t *testing.T) {
+func TestExecutionConfigRequiresPositiveReadinessWindows(t *testing.T) {
 	config := Config{
-		Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+		Health: testHealth, Shutdown: testShutdown, Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
-		ContainerSocket: "/run/executor.sock", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
+		ContainerSocket: "/run/executor.sock", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect, Readiness: testReadiness,
 	}
 	resolved, err := config.Resolve()
 	if err != nil {
-		t.Fatalf("resolve embedded config defaults: %v", err)
+		t.Fatalf("resolve configured readiness: %v", err)
 	}
-	want := backend.Readiness{Timeout: 20 * time.Second, ProbeTimeout: 2 * time.Second, ProbeInterval: 100 * time.Millisecond}
+	want := testReadiness
 	if resolved.Readiness != want {
-		t.Fatalf("resolved readiness = %+v, want compatible defaults %+v", resolved.Readiness, want)
+		t.Fatalf("resolved readiness = %+v, want configured windows %+v", resolved.Readiness, want)
 	}
 	for _, test := range []struct {
 		name      string
 		readiness backend.Readiness
 	}{
+		{name: "missing", readiness: backend.Readiness{}},
 		{name: "timeout", readiness: backend.Readiness{Timeout: -time.Millisecond}},
 		{name: "probe timeout", readiness: backend.Readiness{ProbeTimeout: -time.Millisecond}},
 		{name: "probe interval", readiness: backend.Readiness{ProbeInterval: -time.Millisecond}},
@@ -67,7 +73,7 @@ func TestExecutionConfigResolvesCompatibleReadinessDefaultsAndRejectsInvalidWind
 			invalid := config
 			invalid.Readiness = test.readiness
 			if _, err := invalid.Resolve(); err == nil {
-				t.Fatal("resolved negative readiness duration")
+				t.Fatal("accepted missing or negative readiness duration")
 			}
 		})
 	}
@@ -89,9 +95,9 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 			endpoint := testExecutorEndpoint(t, health.NewServer())
 			stateDir := t.TempDir()
 			config := Config{
-				Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+				Health: testHealth, Shutdown: testShutdown, Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 				IncarnationUID: "test-incarnation", StateDir: stateDir,
-				ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"), ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
+				ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"), ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect, Readiness: testReadiness,
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -144,9 +150,9 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 func TestEmbeddedServicePublishesDirectAdapter(t *testing.T) {
 	endpoint := testExecutorEndpoint(t, health.NewServer())
 	config := Config{
-		Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+		Health: testHealth, Shutdown: testShutdown, Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		IncarnationUID: "test-incarnation", StateDir: t.TempDir(),
-		ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect, ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"),
+		ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect, ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"), Readiness: testReadiness,
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -188,7 +194,7 @@ func TestEmbeddedBackendLossDuringReadinessKeepsFenceEvidence(t *testing.T) {
 	ready := make(chan struct{}, 1)
 	finished := make(chan error, 1)
 	go func() {
-		finished <- runWithReady(t.Context(), Config{Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
+		finished <- runWithReady(t.Context(), Config{Health: testHealth, Shutdown: testShutdown, Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, ExecutorURL: endpoint, Readiness: testReadiness}, func(context.Context) (*supervision.Instance, error) {
 			return &supervision.Instance{Done: backendDone, Stop: func(context.Context) error {
 				close(stopEntered)
 				<-releaseStop
@@ -247,7 +253,7 @@ func TestConfiguredReadinessControlsEmbeddedBackendProbes(t *testing.T) {
 		return serving.Check(ctx, req)
 	}})
 	config := Config{
-		Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+		Health: testHealth, Shutdown: testShutdown, Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		ExecutorURL: endpoint,
 		Readiness:   backend.Readiness{Timeout: 900 * time.Millisecond, ProbeTimeout: probeTimeout, ProbeInterval: probeInterval},
 	}
@@ -310,7 +316,7 @@ func TestConfiguredReadinessDeadlineAndCancellationFenceBackend(t *testing.T) {
 		h.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 		endpoint := testExecutorEndpoint(t, h)
 		config := Config{
-			Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+			Health: testHealth, Shutdown: testShutdown, Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 			ExecutorURL: endpoint,
 			Readiness:   backend.Readiness{Timeout: 150 * time.Millisecond, ProbeTimeout: 80 * time.Millisecond, ProbeInterval: 20 * time.Millisecond},
 		}
@@ -356,7 +362,7 @@ func TestConfiguredReadinessDeadlineAndCancellationFenceBackend(t *testing.T) {
 		endpoint := testExecutorEndpoint(t, probe)
 		attempted := probe.attempted
 		config := Config{
-			Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+			Health: testHealth, Shutdown: testShutdown, Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 			ExecutorURL: endpoint,
 			Readiness:   backend.Readiness{Timeout: 5 * time.Second, ProbeTimeout: 4 * time.Second, ProbeInterval: 1 * time.Second},
 		}
@@ -422,7 +428,7 @@ func TestNativeHealthChecksDoNotConsumeExecutionSessions(t *testing.T) {
 	ready := make(chan struct{}, 1)
 	finished := make(chan error, 1)
 	go func() {
-		finished <- runWithReady(ctx, Config{Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
+		finished <- runWithReady(ctx, Config{Health: testHealth, Shutdown: testShutdown, Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, ExecutorURL: endpoint, Readiness: testReadiness}, func(context.Context) (*supervision.Instance, error) {
 			return &supervision.Instance{Done: make(chan error), Stop: func(context.Context) error { return nil }}, nil
 		}, func(executorpb.ExecutorServer, context.Context) { ready <- struct{}{} })
 	}()
@@ -458,7 +464,7 @@ func TestTypedReadinessIsRequiredBeforePublishing(t *testing.T) {
 	h := health.NewServer()
 	h.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	endpoint := testExecutorEndpoint(t, h)
-	cfg := Config{Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, ExecutorURL: endpoint, Readiness: backend.Readiness{Timeout: 200 * time.Millisecond, ProbeTimeout: 100 * time.Millisecond, ProbeInterval: 10 * time.Millisecond}}
+	cfg := Config{Health: testHealth, Shutdown: testShutdown, Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, ExecutorURL: endpoint, Readiness: backend.Readiness{Timeout: 200 * time.Millisecond, ProbeTimeout: 100 * time.Millisecond, ProbeInterval: 10 * time.Millisecond}}
 	ready := false
 	err := runWithReady(t.Context(), cfg, func(context.Context) (*supervision.Instance, error) {
 		return &supervision.Instance{Done: make(chan error), Stop: func(context.Context) error { return nil }}, nil

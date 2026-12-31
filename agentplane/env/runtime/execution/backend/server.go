@@ -1,7 +1,6 @@
 package backend
 
 import (
-	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -40,10 +39,11 @@ func HealthPolicyFromProto(config *envconfig.ExecutorHealth) HealthPolicy {
 	return HealthPolicy{FailureWindow: config.GetFailureWindow().AsDuration(), ProbeTimeout: config.GetProbeTimeout().AsDuration()}
 }
 
-func (p HealthPolicy) Resolve() HealthPolicy {
-	// CLEANUP(added 2026-12-31): Remove when the Pod and VM Runtime ConfigMaps and test writers supply executor.health.
-	// The former three-failure threshold sampled at 0, 5, and 10 seconds from the first failed probe.
-	return HealthPolicy{FailureWindow: cmp.Or(p.FailureWindow, 2*healthInterval), ProbeTimeout: cmp.Or(p.ProbeTimeout, 3*time.Second)}
+func (p HealthPolicy) Validate() error {
+	if p.ProbeTimeout <= 0 || p.FailureWindow <= 0 {
+		return errors.New("executor health probe timeout and failure window must be positive")
+	}
+	return nil
 }
 
 // ShutdownPolicy bounds process stop and the proof of a completed fence.
@@ -53,11 +53,6 @@ type ShutdownPolicy struct {
 
 func ShutdownPolicyFromProto(config *envconfig.ExecutorShutdown) ShutdownPolicy {
 	return ShutdownPolicy{FenceTimeout: config.GetFenceTimeout().AsDuration(), StopGrace: config.GetStopGrace().AsDuration()}
-}
-
-func (p ShutdownPolicy) Resolve() ShutdownPolicy {
-	// CLEANUP(added 2026-12-31): Remove when the Pod and VM Runtime ConfigMaps and test writers supply executor.shutdown.
-	return ShutdownPolicy{FenceTimeout: cmp.Or(p.FenceTimeout, 90*time.Second), StopGrace: cmp.Or(p.StopGrace, 5*time.Second)}
 }
 
 func (p ShutdownPolicy) Validate() error {
@@ -74,10 +69,6 @@ func (p ShutdownPolicy) Companion() ShutdownPolicy {
 	return p
 }
 
-func (p ShutdownPolicy) Proto() *envconfig.ExecutorShutdown {
-	return &envconfig.ExecutorShutdown{FenceTimeout: durationpb.New(p.FenceTimeout), StopGrace: durationpb.New(p.StopGrace)}
-}
-
 type (
 	Start func(context.Context) (*supervision.Instance, error)
 	Probe func(context.Context) error
@@ -90,20 +81,19 @@ type Readiness struct {
 	ProbeInterval time.Duration
 }
 
-// Resolve supplies defaults for omitted windows and rejects invalid direct Go configuration.
-func (r Readiness) Resolve() (Readiness, error) {
+// Validate rejects incomplete or invalid readiness timings.
+func (r Readiness) Validate() error {
 	switch {
-	case r.Timeout < 0:
-		return Readiness{}, errors.New("execution backend readiness timeout must be positive")
-	case r.ProbeTimeout < 0:
-		return Readiness{}, errors.New("execution backend readiness probe timeout must be positive")
-	case r.ProbeInterval < 0:
-		return Readiness{}, errors.New("execution backend readiness probe interval must be positive")
+	case r.Timeout <= 0:
+		return errors.New("execution backend readiness timeout must be positive")
+	case r.ProbeTimeout <= 0:
+		return errors.New("execution backend readiness probe timeout must be positive")
+	case r.ProbeInterval <= 0:
+		return errors.New("execution backend readiness probe interval must be positive")
+	case r.ProbeTimeout > r.Timeout:
+		return errors.New("execution backend readiness probe timeout must not exceed ready timeout")
 	}
-	r.Timeout = cmp.Or(r.Timeout, 20*time.Second)
-	r.ProbeTimeout = cmp.Or(r.ProbeTimeout, 2*time.Second)
-	r.ProbeInterval = cmp.Or(r.ProbeInterval, 100*time.Millisecond)
-	return r, nil
+	return nil
 }
 
 // ErrExecutionBackendLost marks an established executor that stopped or became
@@ -202,10 +192,13 @@ func (c Config) Validate(harnessLauncher *supervision.SystemdLauncher) error {
 	if err := ValidateURL(c.URL); err != nil {
 		return err
 	}
-	if _, err := c.Readiness.Resolve(); err != nil {
+	if err := c.Readiness.Validate(); err != nil {
 		return err
 	}
-	if err := c.Shutdown.Resolve().Validate(); err != nil {
+	if err := c.Health.Validate(); err != nil {
+		return err
+	}
+	if err := c.Shutdown.Validate(); err != nil {
 		return err
 	}
 	switch c.Owner {
@@ -288,7 +281,10 @@ func StartOwned(config StartConfig) Start {
 		for _, name := range []string{"OPENAI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_BASE_URL", "CODEX_HOME"} {
 			delete(env, name)
 		}
-		shutdown := config.Config.Shutdown.Resolve()
+		shutdown := config.Config.Shutdown
+		if err := shutdown.Validate(); err != nil {
+			return nil, err
+		}
 		switch config.Config.Owner {
 		case OwnerCompanion:
 			return claimContainer(ctx, config.Config.ContainerSocket, env, config.Config.Limits, config.Config.Shell, shutdown.Companion())
@@ -525,7 +521,10 @@ func claimContainer(ctx context.Context, socket string, env map[string]string, l
 	// The handshake is bounded by ctx; the established stream lives until Stop.
 	leaseCtx, cancelLease := context.WithCancel(context.Background())
 	stopHandshake := context.AfterFunc(ctx, cancelLease)
-	request := &controlpb.ClaimRequest{Environment: env, Limits: limits, Shutdown: shutdown.Proto()}
+	request := &controlpb.ClaimRequest{
+		Environment: env, Limits: limits,
+		Shutdown: &controlpb.CompanionShutdown{FenceTimeout: durationpb.New(shutdown.FenceTimeout), StopGrace: durationpb.New(shutdown.StopGrace)},
+	}
 	if shell != nil {
 		request.ShellName, request.ShellPath = shell.Name, shell.Path
 	}

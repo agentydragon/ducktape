@@ -4,6 +4,7 @@ package agentplane.env.runtime.execution.companion.control;
 
 import "agentplane/env/config.proto";
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control/controlpb";
 
@@ -38,7 +39,25 @@ message ClaimRequest {
   string shell_path = 5 [(buf.validate.field).required = true];
   agentplane.env.ExecutionLimits limits = 6 [(buf.validate.field).required = true];
   // Runtime sends the effective in-container deadline (a third of its overall fence timeout).
-  agentplane.env.ExecutorShutdown shutdown = 7;
+  CompanionShutdown shutdown = 7 [(buf.validate.field).required = true];
+}
+
+// These wire fields carry the already-derived subset of Runtime's fence budget.
+message CompanionShutdown {
+  option (buf.validate.message).cel = {
+    id: "companion_shutdown.stop_grace"
+    message: "stop_grace must be shorter than the companion fence_timeout"
+    expression: "!has(this.stop_grace) || !has(this.fence_timeout) || this.stop_grace < this.fence_timeout"
+  };
+
+  google.protobuf.Duration fence_timeout = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
+  ];
+  google.protobuf.Duration stop_grace = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
+  ];
 }
 
 message ClaimResponse {

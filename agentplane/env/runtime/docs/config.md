@@ -72,35 +72,22 @@ Session hosted by this Environment Runtime. It takes effect at app-server initia
 restart Environment Runtime after changing it. When disabled, initialization opts out of
 that notification at Codex, before any frame reaches the Session journal or History.
 
-`codex_readiness` accepts these optional positive Durations. Omitted fields keep the listed
-defaults; each window is configured independently.
+Whenever Codex is configured, `codex_readiness` must set `app_server_start_timeout`,
+`app_server_initialize_timeout`, and `executor_dependency_timeout` as positive Durations.
+The dependency wait does not restart when a failed executor is fenced and replaced, so deployments
+that need to tolerate that failure must allow time for a successor.
 
-| Field                            | Default |
-| -------------------------------- | ------: |
-| `exec_server_ready_timeout`      |   `20s` |
-| `exec_server_probe_timeout`      |    `2s` |
-| `exec_server_probe_interval`     | `100ms` |
-| `exec_server_dependency_timeout` |   `30s` |
-| `app_server_start_timeout`       |   `90s` |
-| `app_server_initialize_timeout`  |   `60s` |
+An Executor requires these three policy blocks:
 
-During the settings migration, `environment.executor.readiness` takes precedence over the three
-native probe fields above. Its fields are `ready_timeout`, `probe_timeout`, and `probe_interval`.
-In `codex_readiness`, `executor_dependency_timeout` takes precedence over
-`exec_server_dependency_timeout`. The dependency wait does not restart when a failed executor is
-fenced and replaced, so deployments that need to tolerate that failure must allow time for a successor.
-
-`environment.executor.health` sets `probe_timeout` and `failure_window`. Runtime samples on a fixed
-five-second cadence. It reports a lost backend when consecutive failed probes span the configured
-window, measured from the first failed probe's scheduled start. A successful probe clears the streak.
-Omitting the block during migration preserves the previous three-failure threshold (a ten-second span)
-and three-second probe timeout.
-
-`environment.executor.shutdown` sets `fence_timeout` and `stop_grace`. The Runtime waits up to the
-fence timeout for proof that the process domain is empty. For a Pod, it passes one third of that
-budget to the companion and retains the remainder for observing the result or namespace teardown.
-Stop grace must be shorter than the companion budget. Omitted values during migration preserve the
-90-second overall fence timeout and five-second stop grace.
+- `readiness`: `ready_timeout`, `probe_timeout`, and `probe_interval` configure startup probing.
+- `health`: Runtime samples on a fixed five-second cadence and bounds each sample with
+  `probe_timeout`. It reports a lost backend when consecutive failed probes span
+  `failure_window`, measured from the first failed probe's scheduled start. A successful probe
+  clears the streak.
+- `shutdown`: `fence_timeout` is the Runtime deadline for proving the process domain is empty.
+  Runtime hands a Pod companion one third of that budget, retaining the remainder for observing
+  the result or tearing down the namespace. `stop_grace` must be shorter than the companion
+  budget.
 
 `control` always serves the Environment Runtime protocol. Its required `security` sets exactly one of `mtls` (TLS
 paths) or `insecure`; there is no default. Cluster and k3s

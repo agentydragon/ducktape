@@ -28,6 +28,12 @@ message Configuration {
     expression: "!has(this.ingress.svid) || has(this.control.security.mtls)"
   };
 
+  option (buf.validate.message).cel = {
+    id: "configuration.codex_readiness"
+    message: "Codex requires codex_readiness"
+    expression: "!has(this.codex) || has(this.codex_readiness)"
+  };
+
   int32 version = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).int32.const = 3
@@ -185,22 +191,25 @@ message Codex {
   bool turn_diff_notifications = 5;
 }
 
-// Codex startup windows; omitted values keep the Environment Runtime defaults.
+// Codex app-server startup and its wait for a configured executor.
 message CodexReadiness {
-  reserved 1 to 6;
+  reserved 1 to 10;
   reserved exec_server_ready_timeout_ms, exec_server_probe_timeout_ms, exec_server_probe_interval_ms,
-    exec_server_dependency_timeout_ms, app_server_start_timeout_ms, app_server_initialize_timeout_ms;
+    exec_server_dependency_timeout_ms, app_server_start_timeout_ms, app_server_initialize_timeout_ms,
+    exec_server_ready_timeout, exec_server_probe_timeout, exec_server_probe_interval, exec_server_dependency_timeout;
 
-  // CLEANUP(added 2026-12-31): After the Pod and VM Runtime ConfigMaps and test
-  // launch writers use the new policy, reserve fields 7–10, require all three
-  // Codex startup windows, and remove the Codex app-server readiness defaults.
-  google.protobuf.Duration exec_server_ready_timeout = 7 [(buf.validate.field).duration.gt = {}];
-  google.protobuf.Duration exec_server_probe_timeout = 8 [(buf.validate.field).duration.gt = {}];
-  google.protobuf.Duration exec_server_probe_interval = 9 [(buf.validate.field).duration.gt = {}];
-  google.protobuf.Duration exec_server_dependency_timeout = 10 [(buf.validate.field).duration.gt = {}];
-  google.protobuf.Duration app_server_start_timeout = 11 [(buf.validate.field).duration.gt = {}];
-  google.protobuf.Duration app_server_initialize_timeout = 12 [(buf.validate.field).duration.gt = {}];
-  google.protobuf.Duration executor_dependency_timeout = 13 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration app_server_start_timeout = 11 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
+  ];
+  google.protobuf.Duration app_server_initialize_timeout = 12 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
+  ];
+  google.protobuf.Duration executor_dependency_timeout = 13 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
+  ];
 }
 
 // `pid1` supervises as a container's PID 1; `systemd` as a VM guest's systemd service, which alone takes the VM fields.
@@ -374,14 +383,18 @@ message Executor {
     (buf.validate.field).int32.gt = 0
   ];
   ExecutorTransport transport = 9 [(buf.validate.field).required = true];
-  // CLEANUP(added 2026-12-31): Require these blocks once the Pod and VM Runtime
-  // ConfigMaps and test launch writers supply them.
-  ExecutorReadiness readiness = 10;
-  ExecutorHealth health = 11;
-  ExecutorShutdown shutdown = 12;
+  ExecutorReadiness readiness = 10 [(buf.validate.field).required = true];
+  ExecutorHealth health = 11 [(buf.validate.field).required = true];
+  ExecutorShutdown shutdown = 12 [(buf.validate.field).required = true];
 }
 
 message ExecutorReadiness {
+  option (buf.validate.message).cel = {
+    id: "executor_readiness.probe_timeout"
+    message: "probe_timeout must not exceed ready_timeout"
+    expression: "!has(this.probe_timeout) || !has(this.ready_timeout) || this.probe_timeout <= this.ready_timeout"
+  };
+
   google.protobuf.Duration ready_timeout = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
@@ -408,6 +421,13 @@ message ExecutorHealth {
 }
 
 message ExecutorShutdown {
+  // The companion gets fence_timeout / 3 rounded down to a whole nanosecond.
+  option (buf.validate.message).cel = {
+    id: "executor_shutdown.stop_grace"
+    message: "stop_grace must be less than one third of fence_timeout"
+    expression: "!has(this.stop_grace) || !has(this.fence_timeout) || this.stop_grace + this.stop_grace + this.stop_grace + duration('3ns') <= this.fence_timeout"
+  };
+
   google.protobuf.Duration fence_timeout = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
