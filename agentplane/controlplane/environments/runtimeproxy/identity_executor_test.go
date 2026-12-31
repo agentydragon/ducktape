@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
@@ -213,7 +214,10 @@ func TestNativeExecutorRoutes(t *testing.T) {
 	if err := f.rows.WriteSpec(t.Context(), f.environment); err != nil {
 		t.Fatal(err)
 	}
-	core := native.New()
+	core, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = core.Close() })
 	destination := f.serveIdentityRuntime(t, g, "native-boot", typedbackend.New(core, nil))
 	uid := string(f.environment.UID)
