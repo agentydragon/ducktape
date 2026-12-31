@@ -8,12 +8,26 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import PolicyBinding
+from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
+    PolicyBinding,
+    PolicyBindingSpec,
+    PolicyBindingSpecForProvider,
+    PolicyBindingSpecForProviderPolicySetRefs,
+    PolicyBindingSpecForProviderSubject,
+    PolicyBindingSpecForProviderSubjectIdentity,
+    PolicyBindingSpecReferencePolicies,
+    PolicyBindingSpecReferencePoliciesIdentity,
+    PolicyBindingSpecReferencePoliciesIdentityResolve,
+    PolicyBindingSpecReferencePoliciesPolicySets,
+    PolicyBindingSpecReferencePoliciesPolicySetsResolve,
+)
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySet,
     PolicySetSpec,
     PolicySetSpecForProvider,
     PolicySetSpecForProviderGrants,
+    PolicySetSpecForProviderGrantsAdmin,
+    PolicySetSpecForProviderGrantsAdminServices,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import Role, RoleBinding, RolePolicyRule, Secret, ServiceAccount
@@ -53,6 +67,7 @@ from cluster.cdk8s.agentplane.egress_staging_credentials import (
 )
 from cluster.cdk8s.agentplane.standing_caller import StandingCaller
 from cluster.cdk8s.api_resource import custom_resource
+from cluster.cdk8s.authentik.sso_providers import STAGING_IDENTITY_NAME
 from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.monitoring import alertmanager_endpoint, mimir
 from cluster.cdk8s.providers.agentplane.identity import Identity
@@ -64,6 +79,7 @@ from cluster.cdk8s.seaweedfs import cluster as seaweedfs_cluster, endpoints as s
 _NAMESPACE = "agentplane-staging"
 # Exported: launch presets (staging_config.py) bind these by name.
 GITHUB_READS_SET = "github-reads"
+OPERATOR_ADMIN_SET = "operator-admin"
 SANDBOX_SELF_SET = "sandbox-self"
 HOME_ASSISTANT_READS_SET = "home-assistant-reads"
 GMAIL_READS_SET = "gmail-reads"
@@ -477,8 +493,59 @@ def _reader(
     )
 
 
+def _add_operator_admin(scope: Construct) -> None:
+    policy_name = OPERATOR_ADMIN_SET
+    services = PolicySetSpecForProviderGrantsAdminServices
+    _policy_set(
+        scope,
+        policy_name,
+        description="Service-wide grants for Actions approved by the staging operator.",
+        rules=[
+            PolicySetSpecForProviderGrants(
+                admin=PolicySetSpecForProviderGrantsAdmin(
+                    services=[
+                        services.SERVICE_UNDERSCORE_ACTIONS,
+                        services.SERVICE_UNDERSCORE_EGRESS,
+                        services.SERVICE_UNDERSCORE_ENVIRONMENTS,
+                        services.SERVICE_UNDERSCORE_HISTORY,
+                        services.SERVICE_UNDERSCORE_POLICY,
+                        services.SERVICE_UNDERSCORE_SESSIONS,
+                        services.SERVICE_UNDERSCORE_THREADS,
+                    ]
+                )
+            )
+        ],
+    )
+    # Pin the Identity incarnation. The grant must not follow a same-named successor.
+    # PolicyService also requires the target Identity to carry an OIDC login.
+    PolicyBinding(
+        scope,
+        f"policybinding-{policy_name}",
+        metadata=ApiObjectMetadata(name=policy_name, namespace=_NAMESPACE),
+        spec=PolicyBindingSpec(
+            for_provider=PolicyBindingSpecForProvider(
+                subject=PolicyBindingSpecForProviderSubject(
+                    identity=PolicyBindingSpecForProviderSubjectIdentity(name=STAGING_IDENTITY_NAME)
+                ),
+                policy_set_refs=[PolicyBindingSpecForProviderPolicySetRefs(name=policy_name)],
+            ),
+            reference_policies=PolicyBindingSpecReferencePolicies(
+                identity=PolicyBindingSpecReferencePoliciesIdentity(
+                    resolve=PolicyBindingSpecReferencePoliciesIdentityResolve.IF_NOT_PRESENT
+                ),
+                policy_sets={
+                    policy_name: PolicyBindingSpecReferencePoliciesPolicySets(
+                        resolve=PolicyBindingSpecReferencePoliciesPolicySetsResolve.ALWAYS
+                    )
+                },
+            ),
+        ),
+    )
+
+
 def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_gitlab_ci: Identity) -> None:
-    """Render Haku's standing workload Identities and caller grants."""
+    """Render staging Identities and the policies bound to them."""
+    _add_operator_admin(scope)
     # The principal a Connection enrolled from the Claude.ai MCP connector acts as, picked by
     # the operator at OAuth consent, and the Identity its boxes run as. The reviewed Identity
     # binding grants auto-approval; this ServiceAccount has no Action-caller label.

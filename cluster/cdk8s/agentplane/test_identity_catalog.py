@@ -8,7 +8,9 @@ import pytest_bazel
 from more_itertools import one
 
 from cluster.cdk8s.agentplane import kubernetes_account_ref, mounted_settings, staging
+from cluster.cdk8s.agentplane.actions_staging_policies import OPERATOR_ADMIN_SET
 from cluster.cdk8s.agentplane.egress import BASIC_POLICY, KUBERNETES_HOST
+from cluster.cdk8s.authentik.sso_providers import STAGING_IDENTITY_NAME
 
 _RBAC_GROUP = "rbac.authorization.k8s.io"
 
@@ -101,9 +103,32 @@ def test_only_reviewed_sets_apply_to_all_identities(staging_manifests: list[dict
             assert policy["spec"]["forProvider"]["grants"] == expected[name]
             continue
         assert set(subject) == {"identity"}, binding["metadata"]["name"]
+        if binding["metadata"]["name"] == OPERATOR_ADMIN_SET:
+            # This recipient is created by the separate Authentik Workspace.
+            assert subject == {"identity": {"name": STAGING_IDENTITY_NAME}}
+            assert binding["spec"]["referencePolicies"]["identity"] == {"resolve": "IfNotPresent"}
+            continue
         assert (binding["metadata"]["namespace"], subject["identity"]["name"]) in identities, binding["metadata"]
         assert binding["spec"]["referencePolicies"]["identity"] == {"resolve": "Always"}, binding["metadata"]
     assert sorted(shared) == sorted(expected)
+
+
+def test_only_the_operator_binding_references_admin_grants(staging_manifests: list[dict[str, Any]]) -> None:
+    admin_sets = {
+        (doc["metadata"]["namespace"], doc["metadata"]["name"])
+        for doc in _of(staging_manifests, "PolicySet")
+        if any("admin" in grant for grant in doc["spec"]["forProvider"]["grants"])
+    }
+    assert admin_sets == {(staging.ENV.namespace, OPERATOR_ADMIN_SET)}
+    holders = [
+        (doc["metadata"]["namespace"], doc["metadata"]["name"])
+        for doc in _of(staging_manifests, "PolicyBinding")
+        if any(
+            (doc["metadata"]["namespace"], ref["name"]) in admin_sets
+            for ref in doc["spec"]["forProvider"]["policySetRefs"]
+        )
+    ]
+    assert holders == [(staging.ENV.namespace, OPERATOR_ADMIN_SET)]
 
 
 def test_policy_sets_follow_only_rendered_credentials(staging_manifests: list[dict[str, Any]]) -> None:
