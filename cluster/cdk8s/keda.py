@@ -18,7 +18,7 @@ from flux_helm.io.fluxcd.toolkit.helm import (
 
 from cluster.cdk8s import namespaces, node_scheduling
 from cluster.cdk8s.config_format import yaml_config
-from cluster.cdk8s.helm import helm_release, https_helm_repository
+from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
 from cluster.cdk8s.vpa_policy import (
@@ -86,6 +86,9 @@ def _auto_vpa_patch(name: str, resources: dict[str, dict[str, str]]) -> HelmRele
     )
 
 
+_CHART = ChartPin(repository="https://kedacore.github.io/charts", chart="keda", version="2.21.1")
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     operator_resources = _resources(cpu_request="50m", memory_request="128Mi", cpu_limit="250m", memory_limit="256Mi")
@@ -111,9 +114,9 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://kedacore.github.io/charts"),
-        chart="keda",
-        version="2.21.1",
+        repository=https_helm_repository(chart, NAME, NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="15m",
         chart_interval="12h",
         install=HelmReleaseSpecInstall(

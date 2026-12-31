@@ -18,7 +18,13 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from cluster.cdk8s import namespaces, node_scheduling
 from cluster.cdk8s.cert_manager.config import LETSENCRYPT_ISSUER
 from cluster.cdk8s.cert_manager.environment import NAMESPACE
-from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, helm_repository_source_ref, https_helm_repository
+from cluster.cdk8s.helm import (
+    RETRY_FAILED_INSTALL,
+    ChartPin,
+    helm_release,
+    helm_repository_source_ref,
+    https_helm_repository,
+)
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -192,6 +198,9 @@ def _service_monitor(chart: Chart, name: str, service: ServiceRef) -> None:
     )
 
 
+_CHART = ChartPin(repository="https://charts.jetstack.io", chart="cert-manager", version="v1.22.0")
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(
@@ -229,11 +238,9 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(
-            chart, _REPOSITORY_NAME, _REPOSITORY_NAMESPACE, url="https://charts.jetstack.io"
-        ),
-        chart="cert-manager",
-        version="v1.22.0",
+        repository=https_helm_repository(chart, _REPOSITORY_NAME, _REPOSITORY_NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="30m",
         chart_interval="12h",
         install=RETRY_FAILED_INSTALL,

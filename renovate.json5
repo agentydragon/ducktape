@@ -43,6 +43,28 @@
       depTypeTemplate: "cdk8s_image",
     },
     {
+      // Helm charts the cluster generator pins as `ChartPin(repository=..., chart=...,
+      // version=...)` literals (cluster/cdk8s/helm.py). A chart index over HTTPS:
+      customType: "regex",
+      managerFilePatterns: ["/^cluster\\/cdk8s\\/.+\\.py$/"],
+      matchStrings: [
+        'ChartPin\\(\\s*repository="(?<registryUrl>https://[^"]+)",\\s*chart="(?<depName>[^"]+)",\\s*version="(?<currentValue>[^"]+)"',
+      ],
+      datasourceTemplate: "helm",
+      depTypeTemplate: "cdk8s_chart",
+    },
+    {
+      // ...and a chart in an OCI registry, which is an image at <repository>/<chart>.
+      customType: "regex",
+      managerFilePatterns: ["/^cluster\\/cdk8s\\/.+\\.py$/"],
+      matchStrings: [
+        'ChartPin\\(\\s*repository="oci://(?<repository>[^"]+)",\\s*chart="(?<depName>[^"]+)",\\s*version="(?<currentValue>[^"]+)"',
+      ],
+      packageNameTemplate: "{{{repository}}}/{{{depName}}}",
+      datasourceTemplate: "docker",
+      depTypeTemplate: "cdk8s_chart",
+    },
+    {
       // rules_tf keeps its hermetic provider mirror in a nonstandard MODULE.bazel map.
       customType: "regex",
       managerFilePatterns: ["/^MODULE\\.bazel$/"],
@@ -116,8 +138,8 @@
       minimumReleaseAge: "3 days",
     },
     {
-      description: "Keep cluster generator image updates isolated",
-      matchDepTypes: ["cdk8s_image"],
+      description: "Keep cluster generator image and chart updates isolated",
+      matchDepTypes: ["cdk8s_image", "cdk8s_chart"],
       matchUpdateTypes: ["major", "minor", "pin", "pinDigest", "digest"],
       groupName: null,
       automerge: false,

@@ -19,7 +19,7 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthCh
 from cluster.cdk8s import goldilocks, node_scheduling, piraeus_storage
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.helm import helm_release, https_helm_repository
+from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
 from cluster.cdk8s.ntfy import app as ntfy
@@ -477,21 +477,20 @@ def _values() -> dict[str, object]:
     }
 
 
+_CHART = ChartPin(
+    repository="https://prometheus-community.github.io/helm-charts", chart="kube-prometheus-stack", version="94.4.1"
+)
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     release = helm_release(
         chart,
         "kube-prometheus-stack",
         NAMESPACE,
-        repository=https_helm_repository(
-            chart,
-            _HELM_REPOSITORY,
-            "flux-system",
-            url="https://prometheus-community.github.io/helm-charts",
-            interval="12h",
-        ),
-        chart="kube-prometheus-stack",
-        version="94.4.1",
+        repository=https_helm_repository(chart, _HELM_REPOSITORY, "flux-system", url=_CHART.repository, interval="12h"),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="30m",
         chart_interval="12h",
         timeout="10m",  # Prometheus stack upgrades can be slow

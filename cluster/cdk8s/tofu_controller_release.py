@@ -23,7 +23,7 @@ from flux_imagerepository_crds.io.fluxcd.toolkit.image import ImageRepository, I
 from python.runfiles import Runfiles
 
 from cluster.cdk8s import flux, image_pins, terraform
-from cluster.cdk8s.helm import helm_release, https_helm_repository
+from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.image_automation import newest_ci_tag_policy
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.vpa.policy import requests_only_vpa
@@ -41,6 +41,9 @@ _RUNNER_TAG_PATCH = "runner-tag.yaml"
 _CRD = "tofu_controller_crd/file/crds.yaml"
 
 
+_CHART = ChartPin(repository="https://flux-iac.github.io/tofu-controller", chart="tofu-controller", version="0.17.0")
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     # Bazel runfiles expose data files through symlinks, while cdk8s's local-file loader checks
@@ -53,9 +56,9 @@ def chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://flux-iac.github.io/tofu-controller"),
-        chart="tofu-controller",
-        version="0.17.0",
+        repository=https_helm_repository(chart, NAME, NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval=_INTERVAL,
         install=HelmReleaseSpecInstall(
             crds=HelmReleaseSpecInstallCrds.SKIP, remediation=HelmReleaseSpecInstallRemediation(retries=3)

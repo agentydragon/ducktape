@@ -20,7 +20,7 @@ from redis_operator_redisreplication_crds.in_.opstreelabs.redis.redis import (
 )
 
 from cluster.cdk8s import disruption_budget, namespaces, node_scheduling, piraeus_storage
-from cluster.cdk8s.helm import helm_release, https_helm_repository
+from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.redis_operator.replication import RedisReplication
@@ -41,6 +41,9 @@ _RECREATE_ANNOTATIONS = {
 }
 
 
+_CHART = ChartPin(repository="https://ot-container-kit.github.io/helm-charts", chart="redis-operator", version="0.27.0")
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(
@@ -54,11 +57,9 @@ def chart(app: App) -> Chart:
         chart,
         _RELEASE,
         NAMESPACE,
-        repository=https_helm_repository(
-            chart, "ot-helm", "flux-system", url="https://ot-container-kit.github.io/helm-charts"
-        ),
-        chart=_RELEASE,
-        version="0.27.0",
+        repository=https_helm_repository(chart, "ot-helm", "flux-system", url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="30m",
         install=HelmReleaseSpecInstall(
             crds=HelmReleaseSpecInstallCrds.CREATE_REPLACE, remediation=HelmReleaseSpecInstallRemediation(retries=3)

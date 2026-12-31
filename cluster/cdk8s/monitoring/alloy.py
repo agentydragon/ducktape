@@ -25,7 +25,7 @@ from cluster.cdk8s.agentplane import telemetry
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.helm import helm_release
+from cluster.cdk8s.helm import ChartPin, helm_release
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.monitoring import (
     alloy_endpoints as endpoints,
@@ -45,7 +45,7 @@ from cluster.cdk8s.vpa_policy import ContainerPolicy, ControlledValues
 OUTPUT_DIR = f"{GENERATED_ROOT}/monitoring/alloy"
 # One Alloy for every release. Chart 1.17.0's appVersion; keep `alloy_config` in
 # devinfra/bazel/oci.MODULE.bazel on the same digest so the config tests run the deployed image.
-_CHART_VERSION = "1.17.0"
+_CHART = ChartPin(repository="https://grafana.github.io/helm-charts", chart="alloy", version="1.17.0")
 _IMAGE_DIGEST = "sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74"  # v1.23.0
 _IMAGE = f"docker.io/grafana/alloy:v1.23.0@{_IMAGE_DIGEST}"
 # Alloy's own HTTP server: /metrics, /-/ready and the UI.
@@ -301,9 +301,9 @@ def chart(app: App) -> Chart:
             chart,
             name,
             NAMESPACE,
-            repository=grafana_helmrepository.SOURCE_REF,
-            chart="alloy",
-            version=_CHART_VERSION,
+            repository=grafana_helmrepository.source_ref_for(_CHART),
+            chart=_CHART.chart,
+            version=_CHART.version,
             interval="30m",
             chart_interval="12h",
             values={**values, "image": {"digest": _IMAGE_DIGEST}, "serviceMonitor": {"enabled": True}},

@@ -13,7 +13,7 @@ from cluster.cdk8s.agentplane import egress
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, health_checks
 from cluster.cdk8s.gitlab.app import WEB
 from cluster.cdk8s.haku_gitlab_ci import egress_gateway, runner_config
-from cluster.cdk8s.helm import helm_release, https_helm_repository
+from cluster.cdk8s.helm import ChartPin, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
@@ -168,6 +168,9 @@ def _add_network_policies(chart: Chart) -> None:
     )
 
 
+_CHART = ChartPin(repository="https://charts.gitlab.io", chart="gitlab-runner", version="0.95.1")
+
+
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(
@@ -187,9 +190,9 @@ def chart(app: App) -> Chart:
         chart,
         _MANAGER,
         NAMESPACE,
-        repository=https_helm_repository(chart, "gitlab-runner", NAMESPACE, url="https://charts.gitlab.io"),
-        chart="gitlab-runner",
-        version="0.95.1",
+        repository=https_helm_repository(chart, "gitlab-runner", NAMESPACE, url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="15m",
         timeout="10m",
         values={

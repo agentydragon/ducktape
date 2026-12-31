@@ -23,7 +23,7 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletion
 from cluster.cdk8s import namespaces
 from cluster.cdk8s.clickhouse.client import NAMESPACE
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
-from cluster.cdk8s.helm import helm_release, oci_helm_repository
+from cluster.cdk8s.helm import ChartPin, helm_release, oci_helm_repository
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.vpa_policy import ContainerPolicy
@@ -95,6 +95,13 @@ def namespace_chart(app: App) -> Chart:
     return chart
 
 
+_CHART = ChartPin(
+    repository="oci://ghcr.io/altinity/clickhouse-operator-helm-chart",
+    chart="altinity-clickhouse-operator",
+    version="0.27.4",
+)
+
+
 def helmrelease_chart(app: App) -> Chart:
     chart = Chart(app, "helmrelease", disable_resource_name_hashes=True)
     annotations = namespaces.initial_request_annotations(
@@ -111,11 +118,9 @@ def helmrelease_chart(app: App) -> Chart:
         chart,
         NAME,
         NAMESPACE,
-        repository=oci_helm_repository(
-            chart, _CHART_NAME, "flux-system", url="oci://ghcr.io/altinity/clickhouse-operator-helm-chart"
-        ),
-        chart=_CHART_NAME,
-        version="0.27.4",
+        repository=oci_helm_repository(chart, _CHART_NAME, "flux-system", url=_CHART.repository),
+        chart=_CHART.chart,
+        version=_CHART.version,
         interval="30m",
         chart_interval="12h",
         timeout="10m",
