@@ -237,6 +237,24 @@ py_test(
 )
 
 py_test(
+    name = "test_anthropic_messages",
+    size = "medium",
+    srcs = ["test_anthropic_messages.py"],
+    env = {"LITELLM_LOCAL_MODEL_COST_MAP": "True"},
+    deps = [
+        ":config",
+        "//:conftest",
+        "//model_catalog:catalog",
+        "//testing:asgi",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi_tana_litellm_proxy//fastapi",
+        "@pypi_tana_litellm_proxy//httpx",
+        "@pypi_tana_litellm_proxy//litellm",
+    ],
+)
+
+py_test(
     name = "test_basalt_stream",
     size = "medium",
     srcs = ["test_basalt_stream.py"],
