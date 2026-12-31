@@ -19,7 +19,7 @@ SELECT count(*) FROM code_mode_cell
 WHERE session_id = $1 AND claimed_at IS NOT NULL AND finished_at IS NULL AND lease_until > clock_timestamp();
 
 -- name: NextPendingCodeModeCell :one
-SELECT c.cell_id, c.start_proto, rev.tools
+SELECT c.cell_id, c.start_proto, rev.tools, json_build_array(c.session_id, c.cell_id)::text AS input_key
 FROM code_mode_cell c JOIN code_mode_catalog rev ON (rev.session_id, rev.revision) = (c.session_id, c.catalog_revision)
 WHERE c.session_id = $1 AND c.claimed_at IS NULL AND c.finished_at IS NULL
 ORDER BY c.created_at, c.cell_id
@@ -28,6 +28,9 @@ LIMIT 1 FOR UPDATE OF c SKIP LOCKED;
 -- name: MarkCodeModeCellClaimed :exec
 UPDATE code_mode_cell SET claimed_at = clock_timestamp(), supervisor_incarnation = $3::uuid
 WHERE session_id = $1 AND cell_id = $2;
+
+-- name: ReadCodeModeCallResult :one
+SELECT result_proto FROM code_mode_call_result WHERE session_id = $1 AND cell_id = $2 AND seq = $3;
 
 -- name: LockCodeModeValues :exec
 SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(session_id)::text, 2904383322157));

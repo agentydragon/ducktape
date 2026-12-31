@@ -1,0 +1,34 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "codesupervisor",
+    srcs = [
+        "host.go",
+        "supervisor.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/codesupervisor",
+    visibility = ["//agentplane/sampler:__subpackages__"],
+    deps = [
+        "//agentplane/code_mode:code_mode_go_proto",
+        "//agentplane/postgres/lease",
+        "//agentplane/postgres/wakeups",
+        "//agentplane/sampler/internal/codestore",
+        "@build_buf_go_protovalidate//:protovalidate",
+        "@com_github_google_uuid//:uuid",
+        "@org_golang_google_protobuf//proto",
+    ],
+)
+
+go_test(
+    name = "codesupervisor_test",
+    srcs = ["supervisor_test.go"],
+    embed = [":codesupervisor"],
+    deps = [
+        "//agentplane/code_mode:code_mode_go_proto",
+        "//agentplane/postgres/lease",
+        "//agentplane/sampler/internal/codestore",
+        "@build_buf_go_protovalidate//:protovalidate",
+        "@com_github_google_uuid//:uuid",
+        "@org_golang_google_protobuf//types/known/durationpb",
+    ],
+)

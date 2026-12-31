@@ -184,3 +184,43 @@ func TestOutputBackpressureAndFinish(t *testing.T) {
 		t.Fatalf("committed final event = %v, %v", &final, err)
 	}
 }
+
+func TestCellInputIsBoundToItsClaim(t *testing.T) {
+	db := postgres.Open(t, database.Clone(t))
+	seedSession(t, db, "fixture-session", "fixture-cell")
+	store := New(db)
+	cell, err := store.Claim(t.Context(), uuid.New(), 1, 1, time.Minute)
+	if err != nil || cell == nil {
+		t.Fatalf("claim = %+v, %v", cell, err)
+	}
+	call := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
+		Request: &codemodepb.Call_Notify{Notify: &codemodepb.Notify{Text: "fixture-notice"}},
+	}}}
+	seq, err := store.Append(t.Context(), cell, []*codemodepb.CellEvent{call}, 1024)
+	if err != nil || len(seq) != 1 {
+		t.Fatalf("call append = %v, %v", seq, err)
+	}
+	if got, err := store.ReadCallResult(t.Context(), cell, seq[0]); err != nil || got != nil {
+		t.Fatalf("unanswered call = %v, %v", got, err)
+	}
+	want := &codemodepb.CallResult{Result: &codemodepb.CallResult_Committed{Committed: &codemodepb.Committed{}}}
+	payload, err := proto.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, `INSERT INTO code_mode_call_result(session_id, cell_id, seq, result_proto)
+		VALUES ($1,$2,$3,$4)`, cell.SessionID, cell.ID, seq[0], payload)
+	postgres.Exec(t, db, `UPDATE code_mode_cell SET cancel_requested = true
+		WHERE session_id = $1 AND cell_id = $2`, cell.SessionID, cell.ID)
+	if got, err := store.ReadCallResult(t.Context(), cell, seq[0]); err != nil || !proto.Equal(got, want) {
+		t.Fatalf("call result = %v, %v; want %v", got, err, want)
+	}
+	if cancelled, err := store.CancelRequested(t.Context(), cell); err != nil || !cancelled {
+		t.Fatalf("cell cancellation = %v, %v", cancelled, err)
+	}
+	postgres.Exec(t, db, `UPDATE code_mode_cell SET lease_until = clock_timestamp() - interval '1 second'
+		WHERE session_id = $1 AND cell_id = $2`, cell.SessionID, cell.ID)
+	if _, err := store.ReadCallResult(t.Context(), cell, seq[0]); !errors.Is(err, lease.ErrLost) {
+		t.Fatalf("stale read = %v; want lost lease", err)
+	}
+}

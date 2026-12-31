@@ -37,7 +37,11 @@ type Cell struct {
 	ID        string
 	Start     *codemodepb.CellStart
 	Tools     json.RawMessage
-	lease     lease.Lease
+	InputKey  string
+	// InvalidStart is set when the payload could not be decoded. The claim
+	// still commits so a bad input cannot block later cells from running.
+	InvalidStart bool
+	lease        lease.Lease
 }
 
 // Claim scans up to scanLimit Sessions with pending cells, preferring the oldest
@@ -87,10 +91,11 @@ func (s *Store) claimSession(ctx context.Context, session string, incarnation uu
 			return err
 		}
 		start := new(codemodepb.CellStart)
-		if err := proto.Unmarshal(row.StartProto, start); err != nil {
-			return fmt.Errorf("decode Code Mode cell start: %w", err)
+		decodeErr := proto.Unmarshal(row.StartProto, start)
+		cell = &Cell{
+			SessionID: session, ID: row.CellID, Start: start, Tools: row.Tools,
+			InputKey: row.InputKey, InvalidStart: decodeErr != nil, lease: claim,
 		}
-		cell = &Cell{SessionID: session, ID: row.CellID, Start: start, Tools: row.Tools, lease: claim}
 		return nil
 	})
 	if err != nil {
@@ -105,4 +110,39 @@ func (s *Store) Renew(ctx context.Context, cell *Cell, duration time.Duration) e
 		_, err := cellLeases.Renew(ctx, tx, cell.lease, duration)
 		return err
 	})
+}
+
+// CancelRequested reads control state only for a cell whose claim is still live.
+func (s *Store) CancelRequested(ctx context.Context, cell *Cell) (bool, error) {
+	var requested bool
+	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "code_mode.cancel_requested", func(tx *sql.Tx) error {
+		return cellLeases.FenceRow(ctx, tx, cell.lease, "cancel_requested").Scan(&requested)
+	})
+	return requested, err
+}
+
+// ReadCallResult returns nil while the Sampler has not answered the call.
+func (s *Store) ReadCallResult(ctx context.Context, cell *Cell, seq int64) (*codemodepb.CallResult, error) {
+	var result *codemodepb.CallResult
+	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "code_mode.read_call_result", func(tx *sql.Tx) error {
+		if err := cellLeases.Fence(ctx, tx, cell.lease); err != nil {
+			return err
+		}
+		payload, err := s.q.WithTx(tx).ReadCodeModeCallResult(ctx, cell.SessionID, cell.ID, seq)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		result = new(codemodepb.CallResult)
+		if err := proto.Unmarshal(payload, result); err != nil {
+			return fmt.Errorf("decode Code Mode call result: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
