@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 import pytest_bazel
-from playwright.async_api import Page, expect
+from playwright.async_api import Page
 
 from agentplane.app.browser.session_browser_helpers import (
     install_cache_probe,
@@ -47,7 +47,7 @@ async def cached_session(
 async def test_cross_tab_logout_clears_history_but_preserves_drafts(page: Page, cached_session: CachedSession) -> None:
     _, ingress = cached_session
     await page.reload(wait_until="domcontentloaded")
-    await expect(page.get_by_text("Session 0 message 129", exact=True)).to_be_visible()
+    await page.get_by_text("Session 0 message 129", exact=True).wait_for(state="visible")
     # Sign out from another tab while the restored window still has an open database.
     logout = await page.context.new_page()
     await logout.goto(f"{ingress.url}/auth/me")
