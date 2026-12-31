@@ -8,6 +8,11 @@ import "google/protobuf/duration.proto";
 // Required limits for a shared-pool supervisor regardless of its placement.
 message SupervisorLimits {
   option (buf.validate.message).cel = {
+    id: "supervisor_limits.output_batch_fits_one_event"
+    message: "max_output_batch_bytes must be at least max_event_bytes"
+    expression: "this.max_output_batch_bytes >= this.max_event_bytes"
+  };
+  option (buf.validate.message).cel = {
     id: "supervisor_limits.renew_before_expiry"
     message: "cell_renew_interval plus db_operation_timeout must be shorter than cell_lease_duration"
     expression: "this.cell_renew_interval + this.db_operation_timeout < this.cell_lease_duration"
@@ -88,4 +93,5 @@ message SupervisorLimits {
       lte: {seconds: 31536000}
     }
   ];
+  uint64 max_output_batch_bytes = 17 [(buf.validate.field).uint64 = {gt: 0, lte: 9223372036854775807}];
 }

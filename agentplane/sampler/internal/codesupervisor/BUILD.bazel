@@ -4,6 +4,7 @@ go_library(
     name = "codesupervisor",
     srcs = [
         "host.go",
+        "output_batch.go",
         "supervisor.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/codesupervisor",
@@ -21,7 +22,10 @@ go_library(
 
 go_test(
     name = "codesupervisor_test",
-    srcs = ["supervisor_test.go"],
+    srcs = [
+        "output_batch_test.go",
+        "supervisor_test.go",
+    ],
     embed = [":codesupervisor"],
     deps = [
         "//agentplane/code_mode:code_mode_go_proto",
