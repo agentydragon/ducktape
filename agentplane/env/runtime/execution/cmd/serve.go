@@ -68,7 +68,7 @@ func runServer(args []string) int {
 	var d supervision.CommandTimeouts
 	d.BindFlags(flags)
 	commandSocket := flags.String("command-socket", "", "Runtime-owned command launcher socket")
-	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || d.Validate() != nil {
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return 64
 	}
 	if !strings.HasPrefix(*ws, "fd:") {
@@ -98,11 +98,20 @@ func runServer(args []string) int {
 		fmt.Fprintln(os.Stderr, "execution limits:", err)
 		return 64
 	}
-	var launcher native.CommandLauncher
-	if *commandSocket != "" {
-		launcher = remoteLauncher(*commandSocket, d)
+	var core *native.Server
+	switch {
+	case *commandSocket != "":
+		if err := d.Validate(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 64
+		}
+		core, err = native.NewWithLauncher(limits.GetNative(), remoteLauncher(*commandSocket, d), d.Startup, d.Fence)
+	case d != (supervision.CommandTimeouts{}):
+		fmt.Fprintln(os.Stderr, "command timeouts require a command socket")
+		return 64
+	default:
+		core, err = native.NewWithLimits(limits.GetNative())
 	}
-	core, err := native.NewWithLauncher(limits.GetNative(), launcher, d.Startup, d.Fence)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "execution limits:", err)
 		return 64

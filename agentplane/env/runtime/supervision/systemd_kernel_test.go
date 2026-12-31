@@ -971,7 +971,7 @@ func testCommandRelease(t *testing.T, ctx context.Context, commandSupervisor, cl
 	ownerDone := make(chan error, 1)
 	helper := "/run/agentplane/environment/bin/agentplane-execution-service"
 	go func() {
-		ownerDone <- DefaultCommandTimeouts().ServeCommands(ownerCtx, listener, commandSupervisor, helper, client.PID)
+		ownerDone <- (CommandTimeouts{Startup: 30 * time.Second, Message: 5 * time.Second, Fence: 90 * time.Second}).ServeCommands(ownerCtx, listener, commandSupervisor, helper, client.PID)
 	}()
 	stopAndWait := sync.OnceValue(func() error {
 		stopOwner()
@@ -1054,7 +1054,7 @@ printf '%s %s %d %d\n' "$0" "$COMMAND_PROOF" "$group" "$detached"
 exit 23
 `},
 	}
-	command, err := DefaultCommandTimeouts().StartRemoteCommand(ctx, socket, config, CommandFiles{Stdout: outChild, Stderr: outChild})
+	command, err := (CommandTimeouts{Startup: 30 * time.Second, Message: 5 * time.Second, Fence: 90 * time.Second}).StartRemoteCommand(ctx, socket, config, CommandFiles{Stdout: outChild, Stderr: outChild})
 	if err != nil {
 		t.Fatal(err)
 	}
