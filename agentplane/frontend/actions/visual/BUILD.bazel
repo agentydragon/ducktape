@@ -73,6 +73,31 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
+    suite = "approval_compaction",
+    title = "approval compaction proposal",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/actions:requests",
+        "//agentplane/frontend/actions:selected_principal",
+        "//agentplane/frontend/actions:sidebar",
+        "//agentplane/frontend/actions/rendering:dispatch",
+        "//agentplane/frontend/actions/rendering:github",
+        "//agentplane/frontend/actions/rendering:gmail",
+        "//agentplane/frontend/actions/rendering:kubernetes_admin",
+        "//agentplane/frontend/actions/testing:visual_fixtures",
+        "//agentplane/frontend/shell:shell_css",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:mount",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/ui:shell_command_view",
+    ],
+)
+
+agentplane_ts_visual_test(
     suite = "action_audit",
     title = "action audit",
     deps = [
