@@ -26,7 +26,14 @@ from agentplane.egress.platform_routes import PLATFORM_ROUTES_LISTEN_ADDRESS
 from agentplane.egress.sidecar.config_pb2 import ProxyAuth, ProxyTransport
 from agentplane.env import config_pb2
 from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
-from agentplane.env.execution_limits import STANDARD_MAX_OPEN_CONNECTIONS, STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION
+from agentplane.env.execution_limits import (
+    STANDARD_MAX_OPEN_CONNECTIONS,
+    STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION,
+    standard_codex_readiness,
+    standard_executor_health,
+    standard_executor_readiness,
+    standard_executor_shutdown,
+)
 
 # Aliased: the Environment Runtime's schema module is also `config_pb2`.
 from agentplane.net.peertls import config_pb2 as peertls_config
@@ -211,7 +218,7 @@ class PodSetup(Construct):
             version=3,
             deadlines=self.env.runtime_deadlines,
             session_reconcile_concurrency=self.session_reconcile_concurrency,
-            codex_readiness=self.codex_readiness,
+            codex_readiness=self.codex_readiness if self.codex_readiness is not None else standard_codex_readiness(),
             state_dir=_STATE_DIR,
             # Session working directories must be on the workspace claim: the executor sees no other claim.
             workspace_root=_WORKSPACE_DIR,
@@ -246,6 +253,9 @@ class PodSetup(Construct):
                 executor=config_pb2.Executor(
                     transport=self.env.pod_executor_transport,
                     limits=self.env.pod_execution_limits,
+                    readiness=standard_executor_readiness(),
+                    health=standard_executor_health(),
+                    shutdown=standard_executor_shutdown(),
                     max_open_connections=STANDARD_MAX_OPEN_CONNECTIONS,
                     max_outstanding_calls_per_connection=STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION,
                     shell=config_pb2.ExecutorShell(name="bash", path="/bin/bash"),

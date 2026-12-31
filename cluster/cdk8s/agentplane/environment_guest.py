@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.env import config_pb2
 from agentplane.env.config import CA_BUNDLE, JAVA_TRUST_STORE
+from agentplane.env.execution_limits import standard_codex_readiness
 
 # Aliased: the Environment Runtime's schema module is also `config_pb2`.
 from agentplane.net.peertls import config_pb2 as peertls_config
@@ -62,7 +63,7 @@ def guest_config_data(
         version=3,
         deadlines=env.runtime_deadlines,
         session_reconcile_concurrency=session_reconcile_concurrency,
-        codex_readiness=codex_readiness,
+        codex_readiness=codex_readiness if codex_readiness is not None else standard_codex_readiness(),
         state_dir=state["mount"],
         workspace_root=disks["workspace"]["mount"],
         control=config_pb2.EnvironmentRuntimeControl(

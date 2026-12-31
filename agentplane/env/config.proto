@@ -191,8 +191,9 @@ message CodexReadiness {
   reserved exec_server_ready_timeout_ms, exec_server_probe_timeout_ms, exec_server_probe_interval_ms,
     exec_server_dependency_timeout_ms, app_server_start_timeout_ms, app_server_initialize_timeout_ms;
 
-  // CLEANUP(added 2026-12-31): Reserve fields 7–10 after both staging Runtime ConfigMaps
-  // write the new executor readiness block and executor_dependency_timeout, and no launch writer uses these keys.
+  // CLEANUP(added 2026-12-31): After the Pod and VM Runtime ConfigMaps and test
+  // launch writers use the new policy, reserve fields 7–10, require all three
+  // Codex startup windows, and remove the Codex app-server readiness defaults.
   google.protobuf.Duration exec_server_ready_timeout = 7 [(buf.validate.field).duration.gt = {}];
   google.protobuf.Duration exec_server_probe_timeout = 8 [(buf.validate.field).duration.gt = {}];
   google.protobuf.Duration exec_server_probe_interval = 9 [(buf.validate.field).duration.gt = {}];
@@ -416,7 +417,6 @@ message ExecutorShutdown {
     (buf.validate.field).duration = {gt: {}, lte: {seconds: 2147483647}}
   ];
 }
-
 
 // Runtime-side OpenSession policy.
 message ExecutorTransport {

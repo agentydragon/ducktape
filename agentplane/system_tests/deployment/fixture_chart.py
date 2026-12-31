@@ -71,6 +71,8 @@ from agentplane.env.execution_limits import (
     STANDARD_MAX_OPEN_CONNECTIONS,
     STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION,
     standard_execution_limits,
+    standard_executor_health,
+    standard_executor_shutdown,
 )
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.llm_ingress import config_pb2 as llm_ingress_config
@@ -211,9 +213,14 @@ _VM_GUEST_ROOT_IMAGE = "registry-gitlab.allegedly.works/agentydragon/ducktape/ag
 # The serial guest/initramfs_init mounts as the root.
 _VM_GUEST_ROOT_SERIAL = "guest-root"
 _VM_CODEX_READINESS = env_config.CodexReadiness(
-    exec_server_ready_timeout=duration_pb2.Duration(seconds=60),
-    exec_server_probe_timeout=duration_pb2.Duration(seconds=5),
-    exec_server_dependency_timeout=duration_pb2.Duration(seconds=120),
+    executor_dependency_timeout=duration_pb2.Duration(seconds=120),
+    app_server_start_timeout=duration_pb2.Duration(seconds=90),
+    app_server_initialize_timeout=duration_pb2.Duration(seconds=60),
+)
+_VM_EXECUTOR_READINESS = env_config.ExecutorReadiness(
+    ready_timeout=duration_pb2.Duration(seconds=60),
+    probe_timeout=duration_pb2.Duration(seconds=5),
+    probe_interval=duration_pb2.Duration(nanos=100_000_000),
 )
 _VM_GUEST_KERNEL_ARGS = "console=ttyS0 net.ifnames=0"
 # What the app offers when LLM ingress forwards to the scenario's scripted model. Scenarios take each harness's
@@ -495,6 +502,9 @@ def environment(
         vm_resources=vm_configuration.RESOURCES if runtime is not EnvironmentRuntime.POD else None,
         vm_executor=env_config.Executor(
             limits=standard_execution_limits(),
+            readiness=_VM_EXECUTOR_READINESS,
+            health=standard_executor_health(),
+            shutdown=standard_executor_shutdown(),
             max_open_connections=STANDARD_MAX_OPEN_CONNECTIONS,
             max_outstanding_calls_per_connection=STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION,
             transport=_EXECUTOR_TRANSPORT,

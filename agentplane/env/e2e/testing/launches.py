@@ -15,7 +15,11 @@ from agentplane.env.e2e.testing.config import EnvironmentLaunch, NativeLaunch, R
 from agentplane.env.execution_limits import (
     STANDARD_MAX_OPEN_CONNECTIONS,
     STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION,
+    standard_codex_readiness,
     standard_execution_limits,
+    standard_executor_health,
+    standard_executor_readiness,
+    standard_executor_shutdown,
 )
 from agentplane.env.native.claude.testing import model as claude_model
 from agentplane.env.native.codex.testing import model as codex_model
@@ -166,6 +170,7 @@ def runner_command(
     config = config_pb2.Configuration(
         version=3,
         deadlines=RUNTIME_DEADLINES,
+        codex_readiness=standard_codex_readiness() if codex else None,
         environment=config_pb2.Environment(supervision="pid1"),
         state_dir=str(state_dir),
         control=control,
@@ -214,6 +219,7 @@ def command(
     file = config_pb2.Configuration(
         version=3,
         deadlines=RUNTIME_DEADLINES,
+        codex_readiness=standard_codex_readiness() if config.codex else None,
         state_dir=str(config.state_dir),
         control=control,
         ingress=ingress,
@@ -239,6 +245,9 @@ def command(
             supervision="pid1",
             executor=config_pb2.Executor(
                 limits=standard_execution_limits(),
+                readiness=standard_executor_readiness(),
+                health=standard_executor_health(),
+                shutdown=standard_executor_shutdown(),
                 max_open_connections=STANDARD_MAX_OPEN_CONNECTIONS,
                 max_outstanding_calls_per_connection=STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION,
                 transport=EXECUTOR_TRANSPORT,
