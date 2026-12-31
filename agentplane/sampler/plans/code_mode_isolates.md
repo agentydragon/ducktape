@@ -27,6 +27,7 @@ load the ID. Neither needs the old process.
 - On reaching supervisor replicas: "which operations even need to hit a given replica? The pattern
   we've been following in other services has been pg notify signalling". The operator then approved
   replacing direct dialing with the [PostgreSQL protocol](#protocol-rows-and-notifications) below.
+- Which placement to build first, on the decision board: "Pool", the shared pool Deployment.
 
 ## Goals
 
@@ -113,8 +114,8 @@ one tool per Action are a separate question,
 
 Supervisors reach the Sampler only through PostgreSQL, wherever they run, so the
 [protocol](#protocol-rows-and-notifications) does not change with placement and the Sampler addresses no
-supervisor. Placement is a deployment choice. Only per-Session placement needs a Sampler setting, since
-something must start that Session's supervisor.
+supervisor. Placement is a deployment choice; the shared pool is built first (decision 2). Only
+per-Session placement needs a Sampler setting, since something must start that Session's supervisor.
 
 | Mode        | Supervisor runs                                    | Rolls with         | Worker holds                       | Kubernetes                      |
 | ----------- | -------------------------------------------------- | ------------------ | ---------------------------------- | ------------------------------- |
@@ -331,16 +332,16 @@ claim per cell, so load spreads again as cells finish.
 
 ## Open decisions
 
-Each has a recommendation; none is decided.
+Each open one has a recommendation.
 
 1. **Which worker units to build.** The operator expects to implement a worker per Session
    ("probably"). Still open: whether the shared worker stays a supported mode (it is the cheapest, and
    the sidecar could keep using it), and whether a process per cell is ever worth building. Measure
    worker start latency and idle memory first (experiment 2).
-2. **Which placements to build.** The protocol supports all three. **Recommended:** build the shared pool
-   first, since it alone keeps live cells through Sampler rollouts with no new Kubernetes coupling. Keep
-   the sidecar for installs without a pool; add per-Session placement when the Identity boundary is
-   wanted.
+2. **Which placements to build.** **Decided:** the shared pool first; it alone keeps live cells through
+   Sampler rollouts with no new Kubernetes coupling. Still open: whether the sidecar and per-Session
+   placements follow. **Recommended:** keep the sidecar for installs without a pool; add per-Session
+   placement when the Identity boundary is wanted.
 3. **Who calls services in per-Session placement.** Through the Sampler, as today, or directly with the
    Session's own SVID. **Recommended:** through the Sampler first. Direct calls remove the delegating
    authority from the code-mode path but need intent recording redesigned and a registration holder for
