@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpctool"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
@@ -526,19 +527,38 @@ func TestReflectedActionReads(t *testing.T) {
 	for _, actor := range []string{peertls.CentralSamplerURI, peertls.MCPEdgeURI, peertls.ActionsURI} {
 		t.Run(actor, func(t *testing.T) {
 			tools := service.reflectedTools(t, actor)
-			call := func(ctx context.Context, name, args string, out proto.Message) error {
+			call := func(ctx context.Context, name, args string) any {
 				t.Helper()
 				for _, tool := range tools {
 					if tool.Name == name && tool.Read {
 						value, err := tool.Call(ctx, json.RawMessage(args))
 						if err != nil {
-							return err
+							t.Fatalf("%s: expected a reply, got %v", name, err)
 						}
-						return protojson.Unmarshal(value.(json.RawMessage), out)
+						return value
 					}
 				}
 				t.Fatalf("missing read tool %s", name)
 				return nil
+			}
+			wantFailure := func(ctx context.Context, name, args, code string) {
+				t.Helper()
+				value := call(ctx, name, args)
+				reply, ok := value.(actionstatus.Result)
+				if !ok || reply.RPCError.Code != code {
+					t.Fatalf("%s: %v, want confirmed %s", name, value, code)
+				}
+			}
+			read := func(ctx context.Context, name, args string, out proto.Message) {
+				t.Helper()
+				value := call(ctx, name, args)
+				raw, ok := value.(json.RawMessage)
+				if !ok {
+					t.Fatalf("%s: unexpected reply %v", name, value)
+				}
+				if err := protojson.Unmarshal(raw, out); err != nil {
+					t.Fatal(err)
+				}
 			}
 			as := func(w workloadauthtesting.Workload) context.Context {
 				t.Helper()
@@ -560,23 +580,22 @@ func TestReflectedActionReads(t *testing.T) {
 			policy := new(action_servicepb.GetActionPolicyResponse)
 			args := "{}"
 			if actor == peertls.ActionsURI {
-				if err := call(t.Context(), "GetActionPolicy", args, policy); status.Code(err) != codes.InvalidArgument {
-					t.Fatalf("service without selector: %v", err)
-				}
+				wantFailure(t.Context(), "GetActionPolicy", args, "INVALID_ARGUMENT")
+				wantFailure(t.Context(), "QueryActionRequests", `{"after_id":"`+uuid.NewString()+`"}`, "NOT_FOUND")
 				args = `{"identity_uid":"` + owner.Identity.UID + `"}`
 			}
-			if err := call(as(owner), "GetActionPolicy", args, policy); err != nil || policy.GetActionPolicy().GetIdentity().GetUid() != owner.Identity.UID {
-				t.Fatalf("owner policy: %v, %v", policy, err)
+			read(as(owner), "GetActionPolicy", args, policy)
+			if policy.GetActionPolicy().GetIdentity().GetUid() != owner.Identity.UID {
+				t.Fatalf("owner policy: %v", policy)
 			}
 			events := new(action_servicepb.ListActionRequestEventsResponse)
 			page := `{"request_id":"` + id.String() + `","limit":1,"after_sequence":"0"}`
-			if err := call(as(owner), "ListActionRequestEvents", page, events); err != nil || len(events.Events) != 1 || events.Events[0].Sequence != 1 {
-				t.Fatalf("first page: %v, %v", events, err)
+			read(as(owner), "ListActionRequestEvents", page, events)
+			if len(events.Events) != 1 || events.Events[0].Sequence != 1 {
+				t.Fatalf("first page: %v", events)
 			}
 			if actor != peertls.ActionsURI {
-				if err := call(as(other), "ListActionRequestEvents", page, events); status.Code(err) != codes.NotFound {
-					t.Fatalf("other Identity: %v, want NOT_FOUND", err)
-				}
+				wantFailure(as(other), "ListActionRequestEvents", page, "NOT_FOUND")
 			}
 		})
 	}
