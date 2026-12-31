@@ -35,11 +35,11 @@ def test_staging_picker_does_not_widen_its_key() -> None:
     ingress_routes = (*STAGING_APP_MODELS.claude, *STAGING_APP_MODELS.codex, *STAGING_APP_MODELS.central_sampler_chat)
     assert set(ingress_routes).issubset(admitted)
 
-    # Direct Anthropic API models use their own connection.
+    # Only direct Anthropic API models, when enabled, bypass ingress on their own connection.
     central_only = (
         set(STAGING_APP_MODELS.central_sampler) - set(STAGING_APP_MODELS.claude) - set(STAGING_APP_MODELS.codex)
     )
-    assert central_only == set(ANTHROPIC_API_ROUTES)
+    assert central_only <= set(ANTHROPIC_API_ROUTES)
     assert not central_only.intersection(admitted)
 
 
