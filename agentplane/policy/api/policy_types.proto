@@ -215,7 +215,27 @@ message Grant {
     GitHubAccess github = 8;
     PostgresAccess postgres = 9;
     LlmRouteAccess llm_route = 10;
+    AdminAccess admin = 11;
   }
+}
+
+// Lets an operator Identity use the named services' Action Service permissions.
+message AdminAccess {
+  enum Service {
+    SERVICE_UNSPECIFIED = 0;
+    SERVICE_ENVIRONMENTS = 1;
+    SERVICE_SESSIONS = 2;
+    SERVICE_HISTORY = 3;
+    SERVICE_THREADS = 4;
+    SERVICE_ACTIONS = 5;
+    SERVICE_POLICY = 6;
+    SERVICE_EGRESS = 7;
+  }
+  repeated Service services = 1 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.unique = true,
+    (buf.validate.field).repeated.items.enum = {defined_only: true, not_in: [0]}
+  ];
 }
 
 message ReadStoragePoolInventory {}

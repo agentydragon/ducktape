@@ -34,6 +34,7 @@ _DEPS = [
     "//agentplane/identity/credentials/workloadid",
     "//agentplane/net/peertls",
     "//agentplane/policy/api:policy_types_go_proto",
+    "//agentplane/policy/client/adminaccess/adminrule",
     "//agentplane/policy/client/resolution",
     "//agentplane/policy/client/routeaccess/routerule",
     "//agentplane/policy/client/sessionaccess/sessionrule",
@@ -75,6 +76,7 @@ go_test(
     size = "medium",
     srcs = [
         "action_methods_test.go",
+        "admin_grants_test.go",
         "claim_methods_test.go",
         "claims_test.go",
         "follow_test.go",

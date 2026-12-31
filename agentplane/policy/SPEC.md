@@ -144,6 +144,17 @@ The key survives deletion. A retry for a deleted original or a changed request r
 create after a lost response. Update and Delete take the named record's UID. A stale UID cannot act on
 a same-named successor. Policy mutations require the separate `policy_manager_services` role.
 
+### Admin grants
+
+An `admin` grant lists one or more distinct services. Only an operator Identity may hold it.
+PolicyService refuses a binding of an admin set to any other Identity or to `allIdentities`, and
+refuses adding admin to a PolicySet with such a binding. This applies to `GrantIdentityPolicyBinding`
+as well as direct policy writes.
+
+A service that enforces the grant uses it only for methods it already admits from the Action
+Service's SVID. The service still identifies the caller as the delegated operator Identity. Egress
+covers both the rules and admin services; GetRules already returns the caller Identity's own rules.
+
 ## Identity records
 
 The [Identity store](internal/identitystore/identities.go) assigns each Identity a UUID. Deletion

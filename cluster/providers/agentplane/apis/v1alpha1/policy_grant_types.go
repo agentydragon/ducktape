@@ -3,7 +3,7 @@ package v1alpha1
 import "k8s.io/apimachinery/pkg/runtime"
 
 // Grant mirrors the permission oneof. Each item keeps its original position.
-// +kubebuilder:validation:XValidation:rule="[has(self.http), has(self.git), has(self.github), has(self.postgres), has(self.session), has(self.environment), has(self.autoApprove), has(self.readStoragePoolInventory), has(self.llmRoute)].filter(p, p).size() == 1",message="Select exactly one variant."
+// +kubebuilder:validation:XValidation:rule="[has(self.http), has(self.git), has(self.github), has(self.postgres), has(self.session), has(self.environment), has(self.autoApprove), has(self.readStoragePoolInventory), has(self.llmRoute), has(self.admin)].filter(p, p).size() == 1",message="Select exactly one variant."
 type Grant struct {
 	HTTP                     *HTTPAccess        `json:"http,omitempty"`
 	Git                      *GitAccess         `json:"git,omitempty"`
@@ -14,6 +14,7 @@ type Grant struct {
 	AutoApprove              *ActionApproval    `json:"autoApprove,omitempty"`
 	ReadStoragePoolInventory *Marker            `json:"readStoragePoolInventory,omitempty"`
 	LLMRoute                 *LLMRouteAccess    `json:"llmRoute,omitempty"`
+	Admin                    *AdminAccess       `json:"admin,omitempty"`
 }
 
 // LLMRouteAccess lets its holder call these LLM routes through LLM ingress.
@@ -27,6 +28,17 @@ type LLMRouteAccess struct {
 	// +kubebuilder:validation:items:Pattern=`^[^\s]+$`
 	Names []string `json:"names"`
 }
+
+// AdminAccess gives operator Identities the Action Service permissions of the named services.
+type AdminAccess struct {
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=7
+	// +listType=set
+	Services []AdminService `json:"services"`
+}
+
+// +kubebuilder:validation:Enum=SERVICE_ENVIRONMENTS;SERVICE_SESSIONS;SERVICE_HISTORY;SERVICE_THREADS;SERVICE_ACTIONS;SERVICE_POLICY;SERVICE_EGRESS
+type AdminService string
 
 // Marker selects a permission or evaluator with no additional parameters.
 type Marker struct{}
