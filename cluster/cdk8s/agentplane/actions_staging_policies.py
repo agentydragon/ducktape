@@ -810,7 +810,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             POSTSCANMAIL_READ_POLICY,
             # Operator, 2026-12-30: "Let's give them all routes with Todo to consider revisiting" (claude-ai
             # and haku-agent).
-            *llm_route_sets.route_sets(),
+            *llm_route_sets.account_route_sets(),
         ],
         kubernetes_account="claude-ai",
     )
@@ -937,7 +937,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             SEAWEEDFS_STATUS_POLICY,
             OVH_BILLING_POLICY,
             # Every LLM route set, as for claude-ai above.
-            *llm_route_sets.route_sets(),
+            *llm_route_sets.account_route_sets(),
         ],
         kubernetes_account="haku",
     )

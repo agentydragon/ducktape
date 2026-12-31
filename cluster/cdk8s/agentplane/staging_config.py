@@ -132,7 +132,8 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 # (operator, 2026-10-24).
                 SANDBOX_SELF_SET,
                 # Every LLM route set (operator, 2026-12-29: "my public coder preset can have all of those allowed").
-                *llm_route_sets.route_sets(),
+                *llm_route_sets.account_route_sets(),
+                llm_route_sets.HAIKU_CANARY,
                 SEAWEEDFS_STATUS_POLICY,
                 kubernetes_account_ref.account(namespace, "public-coder").credential_name,
                 DUCKTAPE_PR_FAILED_JOBS_SET,
@@ -182,7 +183,7 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 SSH_READS_SET,
                 GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
                 # Operator, 2026-12-30: "Finance agent should get all routes".
-                *llm_route_sets.route_sets(),
+                *llm_route_sets.account_route_sets(),
                 SEAWEEDFS_STATUS_POLICY,
                 COINBASE_POLICY,
                 OVH_BILLING_POLICY,
