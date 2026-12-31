@@ -139,7 +139,9 @@ from cluster.cdk8s.agentplane.kubernetes_account_ref import KubernetesAccountRef
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
 from cluster.cdk8s.agentplane.model_selections import (
     CENTRAL_SAMPLER_DIRECT_ANTHROPIC,
+    CENTRAL_SAMPLER_HAIKU_CANARY,
     CHATGPT_SUB_ROUTES,
+    DIRECT_ANTHROPIC_ROUTES,
     STAGING_APP_MODELS,
 )
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
@@ -168,7 +170,6 @@ from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.ssh_mcp import config as ssh_mcp
 from cluster.cdk8s.tana_mcp import app as tana_mcp
 from model_catalog.catalog import (
-    ANTHROPIC_API_ROUTES,
     ANTIGRAVITY_GEMINI_FLASH,
     ANTIGRAVITY_GEMINI_FLASH_LITE,
     BASALT_QWEN4_ABLITERATED,
@@ -747,6 +748,21 @@ def _anthropic_auto_compact_tokens(route: Route) -> int:
     return limits.max_input_tokens * 9 // 10
 
 
+def _anthropic_api_model(route: Route, *, via_ingress: bool) -> sampler_config.Model:
+    model = sampler_config.Model(
+        connection="llm-ingress" if via_ingress else "anthropic-api",
+        provider_model=route.id if via_ingress else route.model.id,
+        api="anthropic_messages",
+        anthropic_messages=_ANTHROPIC_MESSAGES,
+        auto_compact_tokens=_anthropic_auto_compact_tokens(route),
+        exec_tool_encoding=sampler_config.EXEC_ENCODING_JSON,
+        reasoning_efforts=sorted(route.reasoning_efforts),
+    )
+    if via_ingress:
+        model.anthropic_messages.per_turn_control_beta = True
+    return model
+
+
 def _chat_model(route: Route) -> sampler_config.Model:
     limits = route.model.limits
     if not isinstance(limits, TokenLimits):
@@ -885,15 +901,7 @@ def environment() -> Environment:
             ),
             models={
                 route.id: (
-                    sampler_config.Model(
-                        connection="anthropic-api",
-                        provider_model=route.model.id,
-                        api="anthropic_messages",
-                        anthropic_messages=_ANTHROPIC_MESSAGES,
-                        auto_compact_tokens=_anthropic_auto_compact_tokens(route),
-                        exec_tool_encoding=sampler_config.EXEC_ENCODING_JSON,
-                        reasoning_efforts=sorted(route.reasoning_efforts),
-                    )
+                    _anthropic_api_model(route, via_ingress=route == CENTRAL_SAMPLER_HAIKU_CANARY)
                     if route.upstream.provider == Provider.ANTHROPIC_API
                     else sampler_config.Model(
                         connection="llm-ingress",
@@ -930,8 +938,8 @@ def environment() -> Environment:
                 # Anthropic documents cross-model replay of signed thinking and compaction blocks.
                 # The direct account lacked credits for a live check (agentplane/sampler/x/context_compatibility).
                 **(
-                    {"anthropic-api-claude5": [route.id for route in ANTHROPIC_API_ROUTES]}
-                    if CENTRAL_SAMPLER_DIRECT_ANTHROPIC
+                    {"anthropic-api-claude5": [route.id for route in DIRECT_ANTHROPIC_ROUTES]}
+                    if DIRECT_ANTHROPIC_ROUTES
                     else {}
                 ),
                 # Flash and Flash Lite recalled the assistant's call sign in both directions on the Responses bridge.

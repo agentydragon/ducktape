@@ -36,7 +36,7 @@ from cluster.cdk8s.agentplane import (
     workload_tls,
 )
 from cluster.cdk8s.agentplane.codex_models import codex_auto_compact_tokens
-from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS
+from cluster.cdk8s.agentplane.model_selections import CENTRAL_SAMPLER_HAIKU_CANARY, STAGING_APP_MODELS
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.testing.manifests import find_resource
 from model_catalog.catalog import (
@@ -407,11 +407,14 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
     for route in STAGING_APP_MODELS.central_sampler:
         model = models[route.id]
         if route.upstream.provider == Provider.ANTHROPIC_API:
+            assert route == CENTRAL_SAMPLER_HAIKU_CANARY
             assert (model.api, model.provider_model, model.connection) == (
                 "anthropic_messages",
-                route.model.id,
-                "anthropic-api",
+                route.id,
+                "llm-ingress",
             )
+            assert model.anthropic_messages.per_turn_control_beta
+            assert model.anthropic_messages.message_threads
             limits = route.model.limits
             assert isinstance(limits, TokenLimits)
             assert model.auto_compact_tokens == limits.max_input_tokens * 9 // 10
@@ -440,6 +443,8 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
                     config_pb2.EXEC_ENCODING_JSON,
                 )
                 assert not model.HasField("auto_compact_tokens")
+    assert "anthropic-api" not in staging.ENV.central_sampler.connections
+    assert CENTRAL_SAMPLER_HAIKU_CANARY.id in models
     assert {route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider is Provider.OPENAI} == set(
         OPENAI_API_ROUTES
     )
