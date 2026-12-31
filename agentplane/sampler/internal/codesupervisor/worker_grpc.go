@@ -19,8 +19,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func workerStart(cell *codestore.Cell) *codemodepb.WorkerCommand {
-	return &codemodepb.WorkerCommand{Command: &codemodepb.WorkerCommand_Start{Start: &codemodepb.WorkerStart{
+func workerStart(cell *codestore.Cell) *codemodepb.CommandsResponse {
+	return &codemodepb.CommandsResponse{Command: &codemodepb.CommandsResponse_Start{Start: &codemodepb.WorkerStart{
 		Source: cell.Start.GetSource(), ToolsJson: cell.Tools,
 		HeapBytes: cell.Start.GetLimits().GetHeapBytes(), ExternalBytes: cell.Start.GetLimits().GetExternalBytes(),
 	}}}
@@ -28,13 +28,13 @@ func workerStart(cell *codestore.Cell) *codemodepb.WorkerCommand {
 
 func workerStartFits(cell *codestore.Cell, max int32) bool {
 	limits := cell.Start.GetLimits()
-	value := limits.GetStoreValueBytes()
-	// Reject before converting to int. WorkerLoaded uses field 1 and
-	// WorkerStore uses field 2; both tags have the same size. A worker's
-	// choice of key is separately subject to the RPC limit.
-	return value < uint64(max) &&
+	value, result := limits.GetStoreValueBytes(), limits.GetCallResultBytes()
+	// Reject before converting to int. LoadResponse and CallToolResponse use
+	// field 1 and StoreRequest uses field 2; all three tags have the same size.
+	// A worker's choice of key is separately subject to the RPC limit.
+	return value < uint64(max) && result < uint64(max) &&
 		protowire.SizeTag(1)+protowire.SizeBytes(int(value)) <= int(max) &&
-		limits.GetCallResultBytes() <= uint64(max) &&
+		protowire.SizeTag(1)+protowire.SizeBytes(int(result)) <= int(max) &&
 		proto.Size(workerStart(cell)) <= int(max)
 }
 
@@ -135,7 +135,7 @@ func (r *workerRPC) close() {
 
 func (r *workerRPC) requestStop() { r.stopOnce.Do(func() { close(r.stop) }) }
 
-func (r *workerRPC) Commands(_ *codemodepb.WorkerReady, stream grpc.ServerStreamingServer[codemodepb.WorkerCommand]) error {
+func (r *workerRPC) Commands(_ *codemodepb.CommandsRequest, stream grpc.ServerStreamingServer[codemodepb.CommandsResponse]) error {
 	r.mu.Lock()
 	if r.started {
 		r.mu.Unlock()
@@ -150,7 +150,7 @@ func (r *workerRPC) Commands(_ *codemodepb.WorkerReady, stream grpc.ServerStream
 	close(r.ready)
 	select {
 	case <-r.stop:
-		return stream.Send(&codemodepb.WorkerCommand{Command: &codemodepb.WorkerCommand_Stop{Stop: &codemodepb.WorkerStop{}}})
+		return stream.Send(&codemodepb.CommandsResponse{Command: &codemodepb.CommandsResponse_Stop{Stop: &codemodepb.WorkerStop{}}})
 	case <-r.completed:
 		return nil
 	case <-r.ctx.Done():
@@ -179,7 +179,7 @@ func (r *workerRPC) begin() (func(), error) {
 	}, nil
 }
 
-func (r *workerRPC) Load(_ context.Context, request *codemodepb.WorkerLoad) (*codemodepb.WorkerLoaded, error) {
+func (r *workerRPC) Load(_ context.Context, request *codemodepb.LoadRequest) (*codemodepb.LoadResponse, error) {
 	end, err := r.begin()
 	if err != nil {
 		return nil, err
@@ -189,10 +189,10 @@ func (r *workerRPC) Load(_ context.Context, request *codemodepb.WorkerLoad) (*co
 	if err != nil {
 		return nil, r.callbackError()
 	}
-	return &codemodepb.WorkerLoaded{ValueJson: value}, nil
+	return &codemodepb.LoadResponse{ValueJson: value}, nil
 }
 
-func (r *workerRPC) Store(_ context.Context, request *codemodepb.WorkerStore) (*codemodepb.Committed, error) {
+func (r *workerRPC) Store(_ context.Context, request *codemodepb.StoreRequest) (*codemodepb.StoreResponse, error) {
 	end, err := r.begin()
 	if err != nil {
 		return nil, err
@@ -208,25 +208,26 @@ func (r *workerRPC) Store(_ context.Context, request *codemodepb.WorkerStore) (*
 		}
 		return nil, r.callbackError()
 	}
-	return &codemodepb.Committed{}, nil
+	return &codemodepb.StoreResponse{}, nil
 }
 
-func (r *workerRPC) Output(ctx context.Context, request *codemodepb.Output) (*codemodepb.Committed, error) {
+func (r *workerRPC) Output(ctx context.Context, request *codemodepb.OutputRequest) (*codemodepb.OutputResponse, error) {
 	end, err := r.begin()
 	if err != nil {
 		return nil, err
 	}
 	defer end()
-	event := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: request}}
-	if uint64(proto.Size(event)) > r.host.limits.GetMaxEventBytes() || uint64(len(request.GetData())) > r.host.cell.Start.GetLimits().GetUnreadOutputBytes() {
+	output := request.GetOutput()
+	event := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: output}}
+	if uint64(proto.Size(event)) > r.host.limits.GetMaxEventBytes() || uint64(len(output.GetData())) > r.host.cell.Start.GetLimits().GetUnreadOutputBytes() {
 		return nil, status.Error(codes.ResourceExhausted, "output exceeds the event or unread output limit")
 	}
 	for {
 		r.mu.Lock()
-		err := r.batch.QueueOutput(request)
+		err := r.batch.QueueOutput(output)
 		if errors.Is(err, ErrBatchFull) {
 			if err = r.flushLocked(); err == nil {
-				err = r.batch.QueueOutput(request)
+				err = r.batch.QueueOutput(output)
 			}
 		}
 		credit, retry := r.credit, r.retry
@@ -237,7 +238,7 @@ func (r *workerRPC) Output(ctx context.Context, request *codemodepb.Output) (*co
 				if credit.err != nil {
 					return nil, r.callbackError()
 				}
-				return &codemodepb.Committed{}, nil
+				return &codemodepb.OutputResponse{}, nil
 			case <-ctx.Done():
 				return nil, status.FromContextError(ctx.Err()).Err()
 			case <-r.host.Done():
@@ -255,19 +256,20 @@ func (r *workerRPC) Output(ctx context.Context, request *codemodepb.Output) (*co
 	}
 }
 
-func (r *workerRPC) CallTool(ctx context.Context, request *codemodepb.Call) (*codemodepb.CallResult, error) {
+func (r *workerRPC) CallTool(ctx context.Context, request *codemodepb.CallToolRequest) (*codemodepb.CallToolResponse, error) {
 	end, err := r.begin()
 	if err != nil {
 		return nil, err
 	}
 	defer end()
-	if invoke := request.GetInvokeTool(); invoke != nil {
+	call := request.GetCall()
+	if invoke := call.GetInvokeTool(); invoke != nil {
 		value := invoke.GetArgumentsJson()
 		if !utf8.Valid(value) || !json.Valid(value) {
 			return nil, status.Error(codes.InvalidArgument, "tool arguments must be UTF-8 JSON")
 		}
 	}
-	seq, err := r.control(ctx, &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: request}})
+	seq, err := r.control(ctx, &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: call}})
 	if err != nil {
 		return nil, err
 	}
@@ -284,23 +286,23 @@ func (r *workerRPC) CallTool(ctx context.Context, request *codemodepb.Call) (*co
 	if uint64(proto.Size(result)) > r.host.cell.Start.GetLimits().GetCallResultBytes() {
 		return nil, status.Error(codes.ResourceExhausted, "tool result exceeds the cell's call result limit")
 	}
-	return result, nil
+	return &codemodepb.CallToolResponse{Result: result}, nil
 }
 
-func (r *workerRPC) YieldOutput(ctx context.Context, request *codemodepb.Yield) (*codemodepb.Committed, error) {
+func (r *workerRPC) YieldOutput(ctx context.Context, _ *codemodepb.YieldOutputRequest) (*codemodepb.YieldOutputResponse, error) {
 	end, err := r.begin()
 	if err != nil {
 		return nil, err
 	}
 	defer end()
-	_, err = r.control(ctx, &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_YieldSignal{YieldSignal: request}})
+	_, err = r.control(ctx, &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_YieldSignal{YieldSignal: &codemodepb.Yield{}}})
 	if err != nil {
 		return nil, err
 	}
-	return &codemodepb.Committed{}, nil
+	return &codemodepb.YieldOutputResponse{}, nil
 }
 
-func (r *workerRPC) Complete(_ context.Context, request *codemodepb.WorkerDone) (*codemodepb.Committed, error) {
+func (r *workerRPC) Complete(_ context.Context, request *codemodepb.CompleteRequest) (*codemodepb.CompleteResponse, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.ctx.Err() != nil || r.host.ctx.Err() != nil {
@@ -321,7 +323,7 @@ func (r *workerRPC) Complete(_ context.Context, request *codemodepb.WorkerDone) 
 		r.outcome = failed(request.GetError())
 	}
 	close(r.completed)
-	return &codemodepb.Committed{}, nil
+	return &codemodepb.CompleteResponse{}, nil
 }
 
 func (r *workerRPC) control(ctx context.Context, event *codemodepb.CellEvent) (int64, error) {

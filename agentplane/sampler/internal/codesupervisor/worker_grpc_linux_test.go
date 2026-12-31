@@ -77,10 +77,10 @@ func setupWorkerRPC(t *testing.T, store cells) (context.Context, *workerRPC, cod
 
 func TestWorkerRPCRejectsOnlyInvalidOrOversizedRequests(t *testing.T) {
 	ctx, rpc, client, expected := setupWorkerRPC(t, rpcStore{})
-	if _, err := client.Load(ctx, &codemodepb.WorkerLoad{Key: "fixture-missing"}); status.Code(err) != codes.FailedPrecondition {
+	if _, err := client.Load(ctx, &codemodepb.LoadRequest{Key: "fixture-missing"}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("load before Commands: %v", err)
 	}
-	commands, err := client.Commands(ctx, &codemodepb.WorkerReady{})
+	commands, err := client.Commands(ctx, &codemodepb.CommandsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,30 +91,33 @@ func TestWorkerRPCRejectsOnlyInvalidOrOversizedRequests(t *testing.T) {
 	if command.GetStart().GetSource() != expected.GetSource() || string(command.GetStart().GetToolsJson()) != "[]" {
 		t.Fatalf("unexpected start: %v", command)
 	}
-	if _, err := client.CallTool(ctx, &codemodepb.Call{}); status.Code(err) != codes.InvalidArgument {
+	if _, err := client.CallTool(ctx, &codemodepb.CallToolRequest{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("no call: %v", err)
+	}
+	if _, err := client.CallTool(ctx, &codemodepb.CallToolRequest{Call: &codemodepb.Call{}}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("call with no request: %v", err)
 	}
-	if _, err := client.Store(ctx, &codemodepb.WorkerStore{Key: "fixture-empty"}); status.Code(err) != codes.InvalidArgument {
+	if _, err := client.Store(ctx, &codemodepb.StoreRequest{Key: "fixture-empty"}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("store with no value: %v", err)
 	}
-	if _, err := client.Load(ctx, &codemodepb.WorkerLoad{}); status.Code(err) != codes.InvalidArgument {
+	if _, err := client.Load(ctx, &codemodepb.LoadRequest{}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("load with no key: %v", err)
 	}
-	if _, err := client.Store(ctx, &codemodepb.WorkerStore{ValueJson: []byte("null")}); status.Code(err) != codes.InvalidArgument {
+	if _, err := client.Store(ctx, &codemodepb.StoreRequest{ValueJson: []byte("null")}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("store with no key: %v", err)
 	}
-	if _, err := client.Complete(ctx, &codemodepb.WorkerDone{}); status.Code(err) != codes.InvalidArgument {
+	if _, err := client.Complete(ctx, &codemodepb.CompleteRequest{}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("completion with no outcome: %v", err)
 	}
-	if _, err := client.Store(ctx, &codemodepb.WorkerStore{ValueJson: []byte(strings.Repeat("x", 2048))}); status.Code(err) != codes.ResourceExhausted {
+	if _, err := client.Store(ctx, &codemodepb.StoreRequest{ValueJson: []byte(strings.Repeat("x", 2048))}); status.Code(err) != codes.ResourceExhausted {
 		t.Fatalf("oversized request: %v", err)
 	}
-	if _, err := client.Load(ctx, &codemodepb.WorkerLoad{Key: "fixture-too-large"}); status.Code(err) != codes.ResourceExhausted {
+	if _, err := client.Load(ctx, &codemodepb.LoadRequest{Key: "fixture-too-large"}); status.Code(err) != codes.ResourceExhausted {
 		t.Fatalf("oversized answer: %v", err)
 	}
 	for key, want := range map[string][]byte{"fixture-null": []byte("null"), "fixture-missing": nil} {
-		got, err := client.Load(ctx, &codemodepb.WorkerLoad{Key: key})
-		if err != nil || !proto.Equal(got, &codemodepb.WorkerLoaded{ValueJson: want}) {
+		got, err := client.Load(ctx, &codemodepb.LoadRequest{Key: key})
+		if err != nil || !proto.Equal(got, &codemodepb.LoadResponse{ValueJson: want}) {
 			t.Fatalf("load %s: %v, %v", key, got, err)
 		}
 	}
@@ -139,7 +142,7 @@ func TestWorkerOutputCreditWaitsForCommit(t *testing.T) {
 			return nil, ctx.Err()
 		}
 	}})
-	commands, err := client.Commands(ctx, &codemodepb.WorkerReady{})
+	commands, err := client.Commands(ctx, &codemodepb.CommandsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +151,7 @@ func TestWorkerOutputCreditWaitsForCommit(t *testing.T) {
 	}
 	acked := make(chan error, 1)
 	go func() {
-		_, err := client.Output(ctx, &codemodepb.Output{MediaType: "text/plain", Data: []byte("fixture")})
+		_, err := client.Output(ctx, &codemodepb.OutputRequest{Output: &codemodepb.Output{MediaType: "text/plain", Data: []byte("fixture")}})
 		acked <- err
 	}()
 	select {
@@ -170,7 +173,7 @@ func TestWorkerOutputCreditWaitsForCommit(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if _, err := client.Complete(ctx, &codemodepb.WorkerDone{Outcome: &codemodepb.WorkerDone_Succeeded{Succeeded: &codemodepb.Committed{}}}); err != nil {
+	if _, err := client.Complete(ctx, &codemodepb.CompleteRequest{Outcome: &codemodepb.CompleteRequest_Succeeded{Succeeded: &codemodepb.Committed{}}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := rpc.outcome.GetStatus(); got != codemodepb.Finished_STATUS_SUCCEEDED {
@@ -187,7 +190,7 @@ func TestCellStartMustFitWorkerRPC(t *testing.T) {
 	}{
 		{"catalog", func(c *codestore.Cell) { c.Tools = []byte(strings.Repeat("x", int(max))) }},
 		{"store envelope", func(c *codestore.Cell) { c.Start.Limits.StoreValueBytes = max - 1 }},
-		{"call result", func(c *codestore.Cell) { c.Start.Limits.CallResultBytes = max + 1 }},
+		{"call result envelope", func(c *codestore.Cell) { c.Start.Limits.CallResultBytes = max - 1 }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cell := fixtureCell()
