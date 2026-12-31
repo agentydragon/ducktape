@@ -103,13 +103,13 @@ func TestPolicyBindingReadChecksIdentityUIDProjection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			row := sqlcdb.PolicyByNameRow{
+			row := sqlcdb.PolicyObjectsRow{
 				Kind: string(tc.record.Kind), Name: tc.record.Name, UID: tc.record.UID, Revision: 1,
 				IdentityUID: ownerID(tc.record.IdentityUID), Record: wire,
 			}
-			_, err = policyRecord(row, nil)
+			_, err = objectRecord(row)
 			if (err != nil) != tc.wantErr {
-				t.Fatalf("policyRecord() error = %v, wantErr %t", err, tc.wantErr)
+				t.Fatalf("objectRecord() error = %v, wantErr %t", err, tc.wantErr)
 			}
 		})
 	}
@@ -124,8 +124,8 @@ func TestARetiredOwnerFieldIsRefused(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		row := sqlcdb.PolicyByNameRow{Kind: string(record.Kind), Name: record.Name, Record: wire, IdentityUID: ownerID(record.IdentityUID)}
-		if _, err := policyRecord(row, nil); err != nil {
+		row := sqlcdb.PolicyObjectsRow{Kind: string(record.Kind), Name: record.Name, Record: wire, IdentityUID: ownerID(record.IdentityUID)}
+		if _, err := objectRecord(row); err != nil {
 			t.Fatalf("read without the retired field: %v", err)
 		}
 		record.Proto.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, field, protowire.BytesType), owner))
@@ -135,7 +135,7 @@ func TestARetiredOwnerFieldIsRefused(t *testing.T) {
 		if row.Record, err = proto.Marshal(record.Proto); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := policyRecord(row, nil); err == nil {
+		if _, err := objectRecord(row); err == nil {
 			t.Errorf("accepted retired field %d on read", field)
 		}
 	}

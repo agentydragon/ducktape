@@ -8,7 +8,7 @@ func copyPolicyTables(p *PolicyTx) error {
 		return err
 	}
 	for _, kind := range []PolicyKind{Set, Credential, Binding} {
-		records, err := policies(p.ctx, p.tx, kind)
+		records, err := objectPolicies(p.ctx, p.tx, kind)
 		if err != nil {
 			return err
 		}

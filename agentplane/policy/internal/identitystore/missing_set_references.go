@@ -13,7 +13,7 @@ import (
 // deletes left before DeletePolicySet refused while bindings grant a set. A binding that would keep no reference
 // fails the migration instead of granting nothing.
 func dropMissingSetReferences(p *PolicyTx) error {
-	sets, err := policies(p.ctx, p.tx, Set)
+	sets, err := objectPolicies(p.ctx, p.tx, Set)
 	if err != nil {
 		return err
 	}
@@ -21,7 +21,7 @@ func dropMissingSetReferences(p *PolicyTx) error {
 	for _, set := range sets {
 		live[set.UID.String()] = true
 	}
-	bindings, err := policies(p.ctx, p.tx, Binding)
+	bindings, err := objectPolicies(p.ctx, p.tx, Binding)
 	if err != nil {
 		return err
 	}

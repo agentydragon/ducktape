@@ -2,6 +2,7 @@ package identitystore
 
 import (
 	"database/sql"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -32,7 +33,13 @@ func policyTableRows(t *testing.T, db *sql.DB) []string {
 	return rows
 }
 
-func TestMigrationRebuildsPolicyTablesFromPolicyObject(t *testing.T) {
+func TestMigrationsRebuildPolicyTablesFromPolicyObject(t *testing.T) {
+	for _, version := range []int64{51, 53} {
+		t.Run(fmt.Sprint(version), func(t *testing.T) { checkPolicyTableRebuild(t, version) })
+	}
+}
+
+func checkPolicyTableRebuild(t *testing.T, version int64) {
 	set := httpSet("test-set")
 	credential := &PolicyRecord{Kind: Credential, Name: "test-credential", UID: uuid.New(), Proto: &recordspb.EgressCredential{
 		Generation: 1, Spec: &policypb.EgressCredentialSpec{Description: "test credential"},
@@ -42,7 +49,7 @@ func TestMigrationRebuildsPolicyTablesFromPolicyObject(t *testing.T) {
 		Type: "TestReady", Status: "True", Reason: "TestReason", ObservedGeneration: 1,
 		LastTransitionTime: timestamppb.New(time.Unix(1, 0)),
 	}}}
-	db := seedBefore(t, 51, set, credential, binding)
+	db := seedBefore(t, version, set, credential, binding)
 	want := policyTableRows(t, db)
 	// What replicas from before migration 49 leave: rows of a record they deleted, a record they changed, and
 	// records they created.

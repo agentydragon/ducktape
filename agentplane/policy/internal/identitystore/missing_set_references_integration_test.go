@@ -68,7 +68,7 @@ func TestMigrationDropsReferencesToDeletedPolicySets(t *testing.T) {
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	bindings, err := policies(t.Context(), db, Binding)
+	bindings, err := objectPolicies(t.Context(), db, Binding)
 	if err != nil {
 		t.Fatal(err)
 	}

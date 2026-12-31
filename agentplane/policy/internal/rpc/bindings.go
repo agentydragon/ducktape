@@ -107,9 +107,6 @@ func (s *Service) removeBinding(ctx context.Context, read identitystore.PolicyRe
 	return policyError(ctx, err)
 }
 
-// fluxKustomizationNameLabel marks a binding that Flux applied from Git.
-const fluxKustomizationNameLabel = "kustomize.toolkit.fluxcd.io/name"
-
 func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) error {
 	records, err := s.policies.Policies(ctx, identitystore.Set)
 	if err != nil {

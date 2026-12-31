@@ -332,9 +332,6 @@ func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *poli
 	if record.UID.String() != request.GetBindingUid() {
 		return nil, status.Error(codes.Aborted, "PolicyBinding changed; refresh the Identity view")
 	}
-	if _, managed := binding.GetLabels()[fluxKustomizationNameLabel]; managed {
-		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
-	}
 	if !ownedByIdentity(binding, identity.UID) || !identityRefMatches(binding.GetSpec().GetSubject().GetIdentity(), uid) {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is not owned by this Identity")
 	}
