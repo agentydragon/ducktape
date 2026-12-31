@@ -29,6 +29,7 @@ load the ID. Neither needs the old process.
   replacing direct dialing with the [PostgreSQL protocol](#protocol-rows-and-notifications) below.
 - Which placement to build first, on the decision board: "Pool", the shared pool Deployment.
 - Own the host or patch Codex's, on the decision board: "Own".
+- On worker units, after comparing them: "let's measure then and see what we get and put it into plan".
 
 ## Goals
 
@@ -167,11 +168,11 @@ walling them off from each other buys little.
 
 Like placement, the worker unit is a supervisor setting, and the protocol does not change with it:
 
-| Worker unit        | Separates                         | Costs                                                                    |
-| ------------------ | --------------------------------- | ------------------------------------------------------------------------ |
-| Shared worker      | Heaps only, as Codex does         | Every Session on it shares its privileges; a V8 crash takes them all     |
-| Worker per Session | Sessions, so Identities           | A process start on a Session's first cell; idle memory per live Session  |
-| Process per cell   | Every cell, even within a Session | A process start on every `exec`; separates cells that already share data |
+| Worker unit        | Separates                         | Costs ([measured](#worker-cost-measured-2026-12-31))                                       |
+| ------------------ | --------------------------------- | ------------------------------------------------------------------------------------------ |
+| Shared worker      | Heaps only, as Codex does         | Every Session on it shares its privileges; a V8 crash takes them all                       |
+| Worker per Session | Sessions, so Identities           | About 3 MiB per idle Session until reaped; reaping and claim preference                    |
+| Process per cell   | Every cell, even within a Session | About 5 ms more per `exec` and 3 MiB more per live cell than a shared worker; nothing idle |
 
 A worker per Session runs with no network and no credentials, under its own memory limit. A process per
 cell additionally gets only its inputs and a private channel to the supervisor: no sibling processes, no
@@ -201,7 +202,7 @@ Every limit is a required setting with a validated range, passed to the componen
 | ------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Supervisor    | V8 heap per isolate (ceiling)                                    | V8 heap limit, with a near-limit callback that terminates the cell |
 | Supervisor    | External memory per isolate (`ArrayBuffer`s)                     | The isolate's array buffer allocator                               |
-| Supervisor    | Memory per worker process                                        | cgroup or `RLIMIT_AS`; the Pod limit in Kubernetes modes           |
+| Supervisor    | Memory per worker process                                        | A cgroup limit; the Pod limit in Kubernetes modes                  |
 | Supervisor    | Live cells per worker and per Session                            | Claiming: a full supervisor claims nothing                         |
 | Supervisor    | Claim delay for a cell another supervisor is preferred for       | Claiming                                                           |
 | Supervisor    | Cell lease duration and renewal interval                         | How long a lost supervisor's cells wait before they are settled    |
@@ -211,6 +212,9 @@ Every limit is a required setting with a validated range, passed to the componen
 | Sampler       | Bytes per call result                                            | The Sampler's result writes                                        |
 | Sampler       | Bytes per saved value, keys per Session, total bytes per Session | The transaction that commits the write                             |
 | Sampler       | Retention of results nobody collected                            | A cleanup of finished cells' rows                                  |
+
+`RLIMIT_AS` cannot bound a worker: V8's sandbox reserves address space, and the pinned host's virtual size
+is about 1.4 TB after one cell, with 21 MiB resident.
 
 Codex has no per-cell run time limit: a background cell runs until cancelled. A limit keeps one cell
 from holding worker capacity indefinitely. When a cell's unread output reaches its limit, its output
@@ -341,10 +345,14 @@ claim per cell, so load spreads again as cells finish.
 
 Each open one has a recommendation.
 
-1. **Which worker units to build.** The operator expects to implement a worker per Session
-   ("probably"). Still open: whether the shared worker stays a supported mode (it is the cheapest, and
-   the sidecar could keep using it), and whether a process per cell is ever worth building. Measure
-   worker start latency and idle memory first (experiment 2).
+1. **Which worker units to build.** The operator expected to implement a worker per Session
+   ("probably"), then asked to measure the three units. Since every cell already starts from a fresh
+   isolate and PostgreSQL holds all state, a worker per Session only saves process starts, at the cost
+   of idle memory, reaping and claim preference. Reaping would happen after an idle timeout, at
+   eviction when the supervisor is full, at drain, and on a fault. **Recommended:** a process per cell,
+   which costs about 5 ms per `exec` and has no idle workers. Confirm first that its cgroup and sandbox
+   setup stays in that range. Keep the shared worker only if a cheap mode is wanted for the sidecar and
+   tests.
 2. **Which placements to build.** **Decided:** the shared pool first; it alone keeps live cells through
    Sampler rollouts with no new Kubernetes coupling. Still open: whether the sidecar and per-Session
    placements follow. **Recommended:** keep the sidecar for installs without a pool; add per-Session
@@ -383,10 +391,33 @@ Build these on [`internal/acceptance`](../internal/acceptance/), which already k
 1. Run the build example. Kill the worker, then the Sampler owner, before dispatch, after dispatch, and
    after completion but before collection. Check saved values, unread output and that nothing dispatches
    twice. Repeat with two cells writing the same key, under each option of decision 4.
-2. Measure worker start latency, idle memory and peak memory for a worker per Session against one shared
-   worker, at staging's Session count. Use the results to set the limits above.
+2. Measure worker start latency, idle memory and peak memory for each worker unit at staging's Session
+   count. The first pass is below. Still to measure: cgroup and sandbox setup per process, and our own
+   build of the worker. Use the results to set the limits above.
 3. For each placement, count interruptions per rollout, drain duration and load spread across
    supervisors. Test lease expiry fencing a late supervisor write, and backpressure while no Sampler
    owns the Session.
 4. At staging's call and output rates, measure a call's round trip through PostgreSQL and the commit
    latency of notifying transactions on the shared database. Set the flush interval from the results.
+
+### Worker cost, measured 2026-12-31
+
+The pinned `codex-code-mode-host` 0.171.0 (Codex's static musl build) was driven over its stdio protocol
+by a script, on a 4-vCPU 2.1 GHz Xeon cloud container with the binary in the page cache. Each cell ran
+`text("hi")`. Two runs of each.
+
+| Measure                                                      | Result                                                    |
+| ------------------------------------------------------------ | --------------------------------------------------------- |
+| Process start to handshake                                   | 2.5–3.2 ms median                                         |
+| One cell in a fresh process: start, open the Session, run    | 7.7–9.1 ms median; p90 at most 10.1 ms                    |
+| One cell in a warm process, on a fresh isolate               | 3.1–3.4 ms median; p90 at most 4.1 ms                     |
+| One process: idle, then after its first cell                 | 8.5 MiB, then 21 MiB resident                             |
+| One process holding 20 Sessions, each with one finished cell | 21 MiB                                                    |
+| 20 processes, each with one finished cell                    | 3.0 MiB private each; the binary's 18 MiB of pages shared |
+| 20 live cells waiting on a timer, in one process             | 38 MiB: about 0.9 MiB per extra live cell                 |
+| 20 live cells waiting on a timer, one process each           | 4.1 MiB private each; 99 MiB summed PSS                   |
+
+A process per cell therefore adds about 5 ms per `exec` and about 3 MiB per live cell over a shared
+worker. A worker per Session saves those 5 ms on a Session's later cells but holds its 3 MiB while
+idle. Not measured: cgroup and sandbox setup per process, a glibc build or V8 startup snapshot, a cold
+page cache after a deploy, and staging's nodes.
