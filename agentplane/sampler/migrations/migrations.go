@@ -17,6 +17,7 @@ var Background = background.Set{
 		background.New("recipe_protos", recipeProtos(1000)),
 		background.New("intent_protos", intentProtos(1000, 4<<20)),
 		background.New("interrupt_protos", interruptProtos(1000, 4<<20)),
+		background.New("session_identity_uids", sessionIdentityUIDs(1000)),
 	},
 }
 
@@ -34,6 +35,7 @@ var schema = migrate.Schema{
 		goose.NewGoMigration(95, &goose.GoFunc{RunTx: Background.Enqueue("recipe_protos")}, nil),
 		goose.NewGoMigration(96, &goose.GoFunc{RunTx: Background.Enqueue("intent_protos")}, nil),
 		goose.NewGoMigration(97, &goose.GoFunc{RunTx: Background.Enqueue("interrupt_protos")}, nil),
+		goose.NewGoMigration(98, &goose.GoFunc{RunTx: Background.Enqueue("session_identity_uids")}, nil),
 	},
 	Files: migrationFiles, Table: "central_sampler_goose_version", LockID: 7241821,
 }
