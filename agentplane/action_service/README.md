@@ -43,10 +43,10 @@ integration app presents the operator UI ([consent UI](../app/README.md)). See t
 [ConnectionService implementation](../mcp_edge/internal/connections/service.go) and
 [authorization server](../mcp_edge/internal/authserver/authserver.go).
 
-EnvironmentService calls use the Environment Controller's every-replica `environments:8082`
-listener, presenting the Actions service SVID and verifying the Controller SVID. Delegated
-list/get/resume keep their typed effective-Identity envelope. Session Dispatcher and History
-connections keep their existing peers and authentication.
+EnvironmentService and Session Dispatcher calls share the [control plane listener](../controlplane/README.md)
+at `controlplane:8080`. The Action Service presents its own SVID and verifies
+`spiffe://agentplane/session-dispatcher` on that listener. Delegated EnvironmentService calls carry
+the typed effective-Identity envelope; the EnvironmentService authorizes each call.
 
 The executable contract is deliberately small:
 
