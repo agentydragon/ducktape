@@ -133,38 +133,51 @@ async def test_approved_service_actions_close_and_reopen_session(cluster: Cluste
                 ),
             ),
         )
-        arguments = {"session_id": session_id}
-        set_name, binding = await policies.bind(
-            view,
-            "session-admission",
-            [{"exactActions": {}, "actions": {"sessions": {"names": list(actions)}}, "executionProfileId": profile}],
-        )
-
-        async def cli(*args: str) -> str:
-            return await cluster.exec(
-                view.kubernetes_diagnostics.pod.name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER
+        try:
+            arguments = {"session_id": session_id}
+            set_name, binding = await policies.bind(
+                view,
+                "session-admission",
+                [
+                    {
+                        "exactActions": {},
+                        "actions": {"sessions": {"names": list(actions)}},
+                        "executionProfileId": profile,
+                    }
+                ],
             )
 
-        async def read_policy() -> action_service_pb2.CallerActionPolicy:
-            return json_format.Parse(
-                await cli("rpc", "actions", "GetActionPolicy", "{}"), action_service_pb2.GetActionPolicyResponse()
-            ).action_policy
+            async def cli(*args: str) -> str:
+                return await cluster.exec(
+                    view.kubernetes_diagnostics.pod.name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER
+                )
 
-        await policies.wait_for_effective_policy(
-            read_policy, identity_name=identity.name, binding_sets={binding: {set_name}}
-        )
-        for action, want in zip(
-            actions,
-            (
-                session_dispatcher_pb2.SessionStatus.ADMISSION_CLOSED,
-                session_dispatcher_pb2.SessionStatus.ADMISSION_OPEN,
-            ),
-            strict=True,
-        ):
-            printed = await cli(*submission("sessions", action, arguments, profile=profile, title=action, wait=True))
-            receipt = json_format.Parse(printed, action_service_pb2.ActionRequest())
-            assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, printed
-            assert (await dispatcher.get_session(session_id)).status.admission == want
+            async def read_policy() -> action_service_pb2.CallerActionPolicy:
+                return json_format.Parse(
+                    await cli("rpc", "actions", "GetActionPolicy", "{}"), action_service_pb2.GetActionPolicyResponse()
+                ).action_policy
+
+            await policies.wait_for_effective_policy(
+                read_policy, identity_name=identity.name, binding_sets={binding: {set_name}}
+            )
+            for action, want in zip(
+                actions,
+                (
+                    session_dispatcher_pb2.SessionStatus.ADMISSION_CLOSED,
+                    session_dispatcher_pb2.SessionStatus.ADMISSION_OPEN,
+                ),
+                strict=True,
+            ):
+                printed = await cli(
+                    *submission("sessions", action, arguments, profile=profile, title=action, wait=True)
+                )
+                receipt = json_format.Parse(printed, action_service_pb2.ActionRequest())
+                assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, printed
+                assert (await dispatcher.get_session(session_id)).status.admission == want
+        finally:
+            await dispatcher.unary(
+                dispatcher.stub.CloseSession, session_dispatcher_pb2.CloseSessionRequest(session_id=session_id)
+            )
 
 
 if __name__ == "__main__":

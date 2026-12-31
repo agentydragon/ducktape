@@ -67,10 +67,10 @@ def render(
         central_sampler_session_delegation=include_central_sampler,
     )
     if not include_history:
-        # The Pod platform suite uses real sandbox Actions and Dispatcher reads without launching a Session.
+        # The Pod platform suite exercises Sessions and sandbox Actions without a History service.
         action_props = replace(
             action_props,
-            exposed_services=action_props.exposed_services - {ExposedServiceKey.SESSIONS, ExposedServiceKey.HISTORY},
+            exposed_services=action_props.exposed_services - {ExposedServiceKey.HISTORY},
             history_wait=None,
         )
     env = fixture_chart.environment(
