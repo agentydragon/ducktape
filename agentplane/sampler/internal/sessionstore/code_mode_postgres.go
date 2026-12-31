@@ -11,8 +11,11 @@ import (
 
 	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -242,6 +245,90 @@ func (s *Store) UnansweredCodeModeCalls(ctx context.Context, owner Owner, limit 
 		return nil, err
 	}
 	return pending, nil
+}
+
+// CodeModeToolDispatch binds a durable tool intent to one worker call. Dispatch
+// is true only for the caller that committed the intent; all later callers
+// must reconcile by IntentID and must not dispatch the tool again.
+type CodeModeToolDispatch struct {
+	IntentID string
+	Request  *intentrecord.ToolRequest
+	Dispatch bool
+}
+
+// PrepareCodeModeToolCall records the intent and dispatch evidence in the same
+// transaction. The call and its arguments come from the stored worker event.
+func (s *Store) PrepareCodeModeToolCall(ctx context.Context, owner Owner, cellID string, seq int64) (CodeModeToolDispatch, error) {
+	if cellID == "" || seq <= 0 {
+		return CodeModeToolDispatch{}, protocol.ErrInvalid
+	}
+	var prepared CodeModeToolDispatch
+	err := s.transaction(ctx, "sampler.code_mode_tool_intent", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwnerHeader(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		session, err := sessionForConversation(ctx, tx, conversation.ID)
+		if err != nil {
+			return err
+		}
+		q := sqlcdb.New(tx)
+		row, err := q.LockCodeModeToolCall(ctx, session.ID, cellID, seq)
+		if errors.Is(err, sql.ErrNoRows) {
+			return protocol.ErrMissing
+		}
+		if err != nil {
+			return err
+		}
+		var event codemodepb.CellEvent
+		if err := proto.Unmarshal(row.EventProto, &event); err != nil {
+			return fmt.Errorf("decode Code Mode tool call: %w", err)
+		}
+		call := event.GetCall().GetInvokeTool()
+		if call == nil || call.GetName() == "" || !json.Valid(call.GetArgumentsJson()) {
+			return protocol.ErrInvalid
+		}
+		request := &intentrecord.ToolRequest{
+			CellId: cellID, RuntimeToolCallId: fmt.Sprint(seq), ToolName: call.GetName(),
+			ToolNamespace: call.Namespace, ToolKind: "function", Input: call.GetArgumentsJson(),
+		}
+		if row.IntentID != "" {
+			prepared = CodeModeToolDispatch{IntentID: row.IntentID, Request: request}
+			return nil
+		}
+		if !row.DispatchAllowed {
+			return protocol.ErrPrecondition
+		}
+		if err := checkInterrupt(ctx, tx, owner); err != nil {
+			return err
+		}
+		wire, err := proto.Marshal(request)
+		if err != nil {
+			return err
+		}
+		intentID := uuid.NewString()
+		if err := q.InsertProtoIntent(ctx, sqlcdb.InsertProtoIntentParams{
+			IntentID: intentID, ConversationID: conversation.ID, Generation: int32(owner.Generation),
+			Kind: string(IntentTool), Request: wire,
+		}); err != nil {
+			return err
+		}
+		if err := q.LinkCodeModeToolIntent(ctx, sqlcdb.LinkCodeModeToolIntentParams{
+			SessionID: session.ID, CellID: cellID, Seq: seq, IntentID: intentID,
+		}); err != nil {
+			return err
+		}
+		if err := s.recordEvidence(ctx, tx, conversation, session, intentID, IntentTool.progressKind(),
+			eventpb.ExecutionProgress_PHASE_DISPATCH, request); err != nil {
+			return err
+		}
+		prepared = CodeModeToolDispatch{IntentID: intentID, Request: request, Dispatch: true}
+		return nil
+	})
+	if err != nil {
+		return CodeModeToolDispatch{}, err
+	}
+	return prepared, nil
 }
 
 // AnswerCodeModeCall records a result exactly once, preserving the first
