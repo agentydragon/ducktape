@@ -57,11 +57,13 @@ Image choice and placement come later as new fields.
    [Identity binding](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
    on each one. Generate its Actions from annotations.
    - **Route:** callers name the Environment with the request's `environment_uid` (operator,
-     2026-12-31). [Executor by Environment UID](executor_by_environment.md) covers the route,
-     `bytes` and unary forms.
+     2026-12-31). [Native gRPC](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing)
+     carries streams and bytes directly. For JSON tools, support ProtoJSON base64 in
+     [`rpctool`](../grpc/rpctool/) or use text fields.
    - **Operations:** start, read, write, signal and terminate a process. File RPCs can come later.
-   - **Session:** Actions cannot hold the `OpenSession` stream. Add a unary way to create an execution
-     session. The native backend keeps a [detached session](../env/runtime/execution/SPEC.md#sessions-and-effects)
+   - **Session:** Actions cannot hold the `OpenSession` stream. [Decide between caller-owned processes
+     and a unary session](task_dag.md#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs).
+     The native backend keeps a [detached session](../env/runtime/execution/SPEC.md#sessions-and-effects)
      for one hour and looks up process calls by session ID, attached or not. Each use must extend that
      hour. Test calls after the stream closes and from another Environments replica.
    - **One call for short commands:** let start wait briefly and return output and the exit code. A

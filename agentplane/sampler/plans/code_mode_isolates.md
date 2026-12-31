@@ -102,7 +102,7 @@ Other facts the design builds on:
 - [`internal/acceptance`](../internal/acceptance/) runs the Sampler's production parts in one process with
   the real host, the native executor and PostgreSQL, including host-loss and store tests.
 - [Routing by `environment_uid`](../../controlplane/environments/runtimeproxy/SPEC.md#destination-and-deadline) is in place, and
-  [unary Executor RPCs](../../plans/executor_by_environment.md) are proposed. Processes owned by their
+  [unary Executor RPCs](../../plans/task_dag.md#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs) are proposed. Processes owned by their
   caller instead of by one execution session could outlive a handoff; today a lost host abandons them.
 
 ## Scope of an owned host
@@ -320,7 +320,7 @@ three unnecessary.
 - **On interruption**, leave committed values in place. Return unread output as partial, name the
   uncertain calls and mark the cell interrupted. An external command may still be running. Saved process
   IDs alone do not restore live process handles; caller-owned processes under the
-  [unary Executor proposal](../../plans/executor_by_environment.md) could.
+  [unary Executor proposal](../../plans/task_dag.md#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs) could.
 
 ## Drain and recovery
 

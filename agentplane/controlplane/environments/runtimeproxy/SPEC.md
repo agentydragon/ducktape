@@ -105,7 +105,13 @@ session and every unary operation still require an explicit incarnation fence. M
 foreign Runtime connections cannot establish the initial binding; Runtime continues to check the
 explicit fence forwarded by the proxy.
 
-Use a native gRPC client for [Executor](../../../env/api/executor.proto). Send `scope: {}` on
+In staging, a native gRPC client in an Environment reaches
+[`agentplane.executor.Executor`](../../../env/api/executor.proto) through the sidecar's
+platform listener. The sidecar routes by service name to Environments. The request's
+`environment_uid` selects the target, which must be bound to the caller's Identity.
+Sessions sharing that Identity can use the same Environments.
+
+Send `scope: {}` on
 the first open and keep its stream alive. Use the returned `execution_session_id` and
 `scope.expected_incarnation_uid` set to the returned `incarnation_uid` for `StartProcess`,
 `WriteProcess` and `ReadProcess`. Supply the same `environment_uid` on every request.
