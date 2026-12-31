@@ -69,8 +69,10 @@ func validateProviderFailure(failure ProviderAttemptFailure) error {
 	return nil
 }
 
-func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Owner, kind PendingIntentKind, requestWire string, request *ProviderRequest, session *Session,
-	policy ProviderAttemptPolicy, previous *ProviderAttempt,
+// insertProviderAttempt begins an attempt. A retry passes reuseRecipe to share its predecessor's recipe, and no
+// requestWire; every other attempt records request as a new recipe.
+func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Owner, kind PendingIntentKind, requestWire []byte, request *ProviderRequest, session *Session,
+	policy ProviderAttemptPolicy, previous *ProviderAttempt, reuseRecipe bool,
 ) error {
 	stepID, number := id, 1
 	var previousID *string
@@ -84,7 +86,7 @@ func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Own
 	params := sqlcdb.BeginProviderAttemptParams{
 		IntentID: id, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Kind: string(kind), Input: requestWire,
 		StepID: stepID, Attempt: int16(number), Budget: int16(policy.Budget), LeaseSeconds: policy.Lease.Seconds(),
-		Predecessor: previousID, CommandID: session.ActiveCommand, PrefixIds: []string{}, SuffixIds: []string{},
+		Predecessor: previousID, CommandID: session.ActiveCommand, PrefixIds: []string{}, SuffixIds: []string{}, ReuseRecipe: reuseRecipe,
 	}
 	if request != nil {
 		api, profile, projection := string(request.API), string(request.ProfileID), string(request.ProjectionKey)
@@ -92,6 +94,9 @@ func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Own
 		params.SourceContextID, params.ProjectionKey = optionalID(request.SourceContextID), &projection
 		params.PrefixIds, params.SuffixIds = contentIDArray(request.PrefixIDs), contentIDArray(request.SuffixIDs)
 		params.RouteApi, params.RouteConnection, params.RouteModel, params.RouteURL = &api, &request.Connection, &request.ProviderModel, &request.URL
+		if condition := request.RetryCondition; condition != nil {
+			params.RetryContextID, params.RetryPendingEffort = &condition.ContextID, condition.PendingEffort
+		}
 	}
 	return sqlcdb.New(tx).BeginProviderAttempt(ctx, params)
 }
@@ -203,7 +208,7 @@ func retrySuppressionOf(suppression intentrecord.ProviderRetrySuppression) (Prov
 
 // providerAttemptResult decodes a provider attempt reader's row; every reader selects the columns of
 // CurrentProviderAttempt in sqlcdb/provider.sql.
-func providerAttemptResult(row sqlcdb.CurrentProviderAttemptRow, err error) (*ProviderAttempt, IntentPayload, error) {
+func providerAttemptResult(ctx context.Context, q *sqlcdb.Queries, row sqlcdb.CurrentProviderAttemptRow, err error) (*ProviderAttempt, IntentPayload, error) {
 	if err != nil {
 		return nil, IntentPayload{}, err
 	}
@@ -214,8 +219,8 @@ func providerAttemptResult(row sqlcdb.CurrentProviderAttemptRow, err error) (*Pr
 		RetryIn: time.Duration(row.RetryInSeconds * float64(time.Second)), Retryable: row.Retryable, Ready: row.Ready,
 		RetrySuppressed: ProviderRetrySuppression(row.RetrySuppression),
 	}
-	var request IntentPayload
-	if err := json.Unmarshal(row.Request, &request); err != nil {
+	request, err := loadProviderIntentRequest(ctx, q, attempt.Kind, row.Request, row.StepID, optionalID(row.RecipeID))
+	if err != nil {
 		return nil, IntentPayload{}, err
 	}
 	if attempt.FailureClass != "" || attempt.RetrySuppressed != "" {
@@ -384,7 +389,9 @@ func (state *ProviderAdvanceState) readLocked(ctx context.Context, tx *sql.Tx, o
 }
 
 func scanCurrentProviderAttempt(ctx context.Context, tx *sql.Tx, owner Owner, pending *PendingIntent) (*ProviderAttempt, error) {
-	attempt, _, err := providerAttemptResult(sqlcdb.New(tx).CurrentProviderAttempt(ctx, pending.ID, owner.ConversationID, string(pending.Kind)))
+	q := sqlcdb.New(tx)
+	row, err := q.CurrentProviderAttempt(ctx, pending.ID, owner.ConversationID, string(pending.Kind))
+	attempt, _, err := providerAttemptResult(ctx, q, row, err)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrPrecondition
 	}
@@ -397,11 +404,12 @@ func scanProviderRecoveryFrontier(ctx context.Context, tx *sql.Tx, owner Owner, 
 	if pending != nil || stopped || sessionBlocked || !activeCommand.Valid {
 		return nil, nil
 	}
-	row, err := sqlcdb.New(tx).ProviderRecoveryFrontier(ctx, sqlcdb.ProviderRecoveryFrontierParams{
+	q := sqlcdb.New(tx)
+	row, err := q.ProviderRecoveryFrontier(ctx, sqlcdb.ProviderRecoveryFrontierParams{
 		ConversationID: owner.ConversationID, CommandID: activeCommand.String, Generation: int32(owner.Generation), SessionID: sessionID,
 		AcceptedOutcome: acceptedOutcome,
 	})
-	attempt, _, err := providerAttemptResult(sqlcdb.CurrentProviderAttemptRow(row), err)
+	attempt, _, err := providerAttemptResult(ctx, q, sqlcdb.CurrentProviderAttemptRow(row), err)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -508,11 +516,11 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			return err
 		}
 		stepID, attemptNo, budget, commandID := locked.StepID, int(locked.AttemptNo), int(locked.Budget), locked.CommandID
-		var request IntentPayload
-		if err := json.Unmarshal(locked.Request, &request); err != nil {
+		request, err := loadProviderIntentRequest(ctx, q, PendingIntentKind(locked.Kind), locked.Request, stepID, optionalID(locked.RecipeID))
+		if err != nil {
 			return err
 		}
-		frozenRequest := request.ProviderRequest != nil && request.SourceNativeContextID != "" && len(request.SourceControl) != 0
+		frozenRequest := request.ProviderRequest != nil && request.RetryCondition != nil
 		abandoned := &intentrecord.ProviderAbandoned{FailureClass: failureClasses[failure.Class], FailureReason: failure.Reason}
 		// Pin one deadline for all transient failures across replica changes. Grant only
 		// the next attempt, so expiry stops retries even when the old attempt budget was larger.
@@ -631,8 +639,9 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 			return err
 		}
 		var predecessor *ProviderAttempt
-		row, err := sqlcdb.New(tx).LockDueProviderRetry(ctx, previousIntentID, owner.ConversationID, *session.ActiveCommand)
-		predecessor, request, err = providerAttemptResult(sqlcdb.CurrentProviderAttemptRow(row), err)
+		q := sqlcdb.New(tx)
+		row, err := q.LockDueProviderRetry(ctx, previousIntentID, owner.ConversationID, *session.ActiveCommand)
+		predecessor, request, err = providerAttemptResult(ctx, q, sqlcdb.CurrentProviderAttemptRow(row), err)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrPrecondition
 		}
@@ -645,19 +654,15 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 		if request.Kind != kind || request.ProviderRequest == nil || request.API != conversation.API {
 			return protocol.ErrPrecondition
 		}
-		currentControl, err := sourceControlPin(conversation.contextControl(conversation.Context()))
-		if err != nil {
-			return err
-		}
-		if request.SourceNativeContextID == "" || len(request.SourceControl) == 0 ||
-			!sameJSONValue(request.SourceControl, currentControl) {
+		recorded, current := request.RetryCondition, conversation.retryCondition()
+		if recorded == nil || !recorded.sameState(current) {
 			return fmt.Errorf("provider retry source context changed: %w", protocol.ErrPrecondition)
 		}
-		if current := conversation.nativeContextID(); request.SourceNativeContextID != current {
+		if recorded.ContextID != current.ContextID {
 			if kind != PendingIntentSampling {
 				return fmt.Errorf("compaction retry source context changed: %w", protocol.ErrPrecondition)
 			}
-			same, err := sameNativeContextRefs(newContentDB(ctx, tx), request.SourceNativeContextID, current)
+			same, err := sameNativeContextRefs(newContentDB(ctx, tx), recorded.ContextID, current.ContextID)
 			if err != nil {
 				return err
 			}
@@ -665,11 +670,7 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 				return fmt.Errorf("sampling retry native context changed: %w", protocol.ErrPrecondition)
 			}
 		}
-		retryRequestWire, err := marshal(request)
-		if err != nil {
-			return err
-		}
-		if err := insertProviderAttempt(ctx, tx, id, owner, kind, retryRequestWire, request.ProviderRequest, session, policy, predecessor); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, kind, nil, request.ProviderRequest, session, policy, predecessor, true); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)

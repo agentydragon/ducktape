@@ -52,7 +52,7 @@ async def assert_intents_settled(store: Store, session_id: str) -> None:
     # Turn completion can be visible while the executor is still recording an intent result.
     async for attempt in _store_retries():
         with attempt:
-            pending = [(i.id, i.request.get("kind")) for i in await store.intents() if i.result is None]
+            pending = [(i.id, i.kind) for i in await store.intents() if i.result is None]
             pending_executor = [i.id for i in await store.executor_intents() if i.result is None]
             pending_tool = [i.id for i in await store.tool_intents() if i.result is None]
             pending_cell = [i.id for i in await store.cell_intents() if i.result is None]

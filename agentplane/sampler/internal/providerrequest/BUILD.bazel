@@ -13,6 +13,7 @@ go_library(
     deps = [
         "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/internal/content",
+        "//agentplane/sampler/internal/intentrecord",
         "//agentplane/sampler/internal/sessionconfig",
         "//agentplane/sampler/internal/settings",
         "//agentplane/sampler/internal/toolcontract",

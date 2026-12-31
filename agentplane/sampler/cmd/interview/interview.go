@@ -65,7 +65,7 @@ func (i interview) body(wire []byte) ([]byte, error) {
 
 func (i interview) ask(ctx context.Context, client *http.Client, source *sessionstore.StoredProviderRequest) (string, error) {
 	if source.Kind != sessionstore.PendingIntentSampling || source.API != protocol.APIStyleResponses ||
-		source.Method != http.MethodPost || source.Connection != "llm-ingress" ||
+		source.Connection != "llm-ingress" ||
 		source.URL != i.baseURL+"/v1/responses" || source.ProviderModel != i.model {
 		return "", errors.New("expected a sampling attempt on the specified Responses route")
 	}

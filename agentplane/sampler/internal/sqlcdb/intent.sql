@@ -30,7 +30,7 @@ WHERE id = sqlc.arg(intent_id) AND effect_kind = sqlc.arg(kind)::text AND result
 -- Keep any retained input from an older attempt that differs from its recipe.
 -- name: GetIntent :one
 SELECT i.id, i.conversation_id, i.generation, i.effect_kind, COALESCE(i.request_json, r.request_json) AS request, i.request_proto,
-    i.result_json, i.result_proto
+    r.request_proto AS recipe_proto, i.result_json, i.result_proto
 FROM sampler_intent i
 LEFT JOIN sampler_provider_attempt a ON a.intent_id = i.id
 LEFT JOIN sampler_request_recipe r ON (r.step_id, r.recipe_id) = (a.step_id, a.recipe_id)

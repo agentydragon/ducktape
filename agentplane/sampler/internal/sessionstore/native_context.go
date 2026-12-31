@@ -44,20 +44,6 @@ func boundaryFrom(b *conversationstate.TranscriptBoundary) transcriptBoundary {
 	}
 }
 
-// providerSourceControl is a ContextControl as ProviderRequest.SourceControl pins it, in the provider request's JSON.
-type providerSourceControl struct {
-	PendingEffort     *string                 `json:"pending_effort,omitempty"`
-	ExecutionSnapshot *modelExecutionSnapshot `json:"execution_snapshot,omitempty"`
-}
-
-func sourceControlPin(control *conversationstate.ContextControl) (json.RawMessage, error) {
-	pin := providerSourceControl{PendingEffort: control.PendingEffort}
-	if snapshot := control.GetExecutionSnapshot(); snapshot != nil {
-		pin.ExecutionSnapshot = modelSnapshot(snapshot)
-	}
-	return json.Marshal(pin)
-}
-
 const contextRecordKind content.ContentKind = "sampler_context_record"
 
 // A context node stores this reference pair when the native record has a source.
@@ -130,6 +116,19 @@ func (conversation *Conversation) contextControl(native protocol.Context) *conve
 		control.PendingEffort = cloneString(c.PendingEffort)
 	}
 	return control
+}
+
+// retryCondition is the conversation state a provider request rendered now depends on.
+func (conversation *Conversation) retryCondition() *RetryCondition {
+	control := conversation.contextControl(conversation.Context())
+	return &RetryCondition{ContextID: conversation.nativeContextID(), PendingEffort: control.PendingEffort, ExecutionSnapshot: control.ExecutionSnapshot}
+}
+
+// sameState reports whether two retry conditions hold the same state, whatever their contexts.
+func (condition *RetryCondition) sameState(other *RetryCondition) bool {
+	return (condition.PendingEffort == nil) == (other.PendingEffort == nil) &&
+		(condition.PendingEffort == nil || *condition.PendingEffort == *other.PendingEffort) &&
+		proto.Equal(condition.ExecutionSnapshot, other.ExecutionSnapshot)
 }
 
 func (conversation *Conversation) checkpointControl(native protocol.Context, head string) *conversationstate.ContextControl {

@@ -126,6 +126,7 @@ go_test(
         "protect_journal_test.go",
         "provider_attempt_snapshot_test.go",
         "provider_attempt_test.go",
+        "provider_request_test.go",
         "provider_working_set_test.go",
         "reclaim_journal_test.go",
         "request_plan_test.go",

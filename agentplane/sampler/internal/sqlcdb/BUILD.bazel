@@ -7,6 +7,7 @@ sqlc_go_library(
     # database/sql scans SQL NULL into []byte but not json.RawMessage.
     column_types = {
         "sampler_intent.request_json": "[]byte",
+        "sampler_request_recipe.request_json": "[]byte",
         "sampler_intent.result_json": "[]byte",
         "sampler_interrupt.result_json": "[]byte",
         # The store keeps these UUIDs as strings.

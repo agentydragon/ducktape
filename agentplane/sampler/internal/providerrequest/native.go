@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
@@ -48,18 +49,8 @@ type FreezePolicy struct {
 type Dispatch struct {
 	Path    string
 	Headers map[string]string
-	// CompactionControl is set only for a compaction request on a route with local compaction policy.
-	CompactionControl *CompactionControl
-}
-
-// CompactionControl pins the local policy used to apply a frozen summary.
-type CompactionControl struct {
-	KeepRecentTurns      int    `json:"keep_recent_turns"`
-	KeepRecentTokens     int    `json:"keep_recent_tokens,omitempty"`
-	ChatUserMessagesOnly bool   `json:"chat_user_messages_only,omitempty"`
-	PerMessageEffort     bool   `json:"per_message_effort"`
-	ReplacementRole      string `json:"replacement_role,omitempty"`
-	ReplacementTemplate  string `json:"replacement_template,omitempty"`
+	// CompactionSettings is set only for a compaction request on a route whose compaction the Sampler applies itself.
+	CompactionSettings *intentrecord.CompactionSettings
 }
 
 type (
@@ -186,23 +177,29 @@ func (responsesNative) Dispatch(config *samplerconfig.Model, compaction bool) Di
 func (anthropicNative) Dispatch(config *samplerconfig.Model, compaction bool) Dispatch {
 	dispatch := Dispatch{Path: "/v1/messages", Headers: anthropic.Headers(config.GetAnthropicMessages())}
 	if messages := config.GetAnthropicMessages(); compaction && messages.GetCompaction() != nil {
-		dispatch.CompactionControl = &CompactionControl{
-			KeepRecentTurns:  int(messages.GetCompaction().GetKeepRecentTurns()),
-			PerMessageEffort: messages.GetPerMessageEffort(),
-		}
+		dispatch.CompactionSettings = &intentrecord.CompactionSettings{Api: &intentrecord.CompactionSettings_AnthropicMessages{
+			AnthropicMessages: &intentrecord.AnthropicCompactionSettings{
+				KeepRecentTurns: messages.GetCompaction().GetKeepRecentTurns(), PerMessageEffort: messages.GetPerMessageEffort(),
+			},
+		}}
 	}
 	return dispatch
+}
+
+var chatRoles = map[samplerconfig.ChatRole]intentrecord.ChatRole{
+	samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT: intentrecord.ChatRole_CHAT_ROLE_ASSISTANT,
+	samplerconfig.ChatRole_CHAT_ROLE_USER:      intentrecord.ChatRole_CHAT_ROLE_USER,
 }
 
 func (chatNative) Dispatch(config *samplerconfig.Model, compaction bool) Dispatch {
 	dispatch := Dispatch{Path: chatcompletions.Path, Headers: chatcompletions.Headers()}
 	if settings := config.GetChatCompaction(); compaction && settings != nil {
-		dispatch.CompactionControl = &CompactionControl{
-			KeepRecentTokens:     int(settings.GetKeepRecentTokens()),
-			ChatUserMessagesOnly: true,
-			ReplacementRole:      string(chatcompletions.ReplacementRole(settings.GetReplacement())),
-			ReplacementTemplate:  settings.GetReplacement().GetTemplate(),
-		}
+		dispatch.CompactionSettings = &intentrecord.CompactionSettings{Api: &intentrecord.CompactionSettings_ChatCompletions{
+			ChatCompletions: &intentrecord.ChatCompactionSettings{
+				KeepRecentTokens: settings.GetKeepRecentTokens(), ReplacementRole: chatRoles[settings.GetReplacement().GetMessageRole()],
+				ReplacementTemplate: settings.GetReplacement().GetTemplate(),
+			},
+		}}
 	}
 	return dispatch
 }

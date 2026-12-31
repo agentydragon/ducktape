@@ -3,7 +3,6 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -102,7 +101,6 @@ type StoredProviderRequest struct {
 	RequestID     string
 	ContextID     string
 	ProfileID     content.ContentID
-	Method        string
 	URL           string
 	Headers       map[string]string
 	Body          []byte
@@ -117,15 +115,16 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	err := postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
-		raw, err := sqlcdb.New(tx).OwnedProviderRequest(ctx, sessionID, ownerKey, requestID)
+		q := sqlcdb.New(tx)
+		row, err := q.OwnedProviderRequest(ctx, sessionID, ownerKey, requestID)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return protocol.ErrMissing
 			}
 			return err
 		}
-		var intent IntentPayload
-		if err := json.Unmarshal(raw, &intent); err != nil {
+		intent, err := loadProviderIntentRequest(ctx, q, PendingIntentKind(row.Kind), row.Request, row.StepID, &row.RecipeID)
+		if err != nil {
 			return err
 		}
 		if intent.ProviderRequest == nil || intent.ProfileID == "" {
@@ -138,7 +137,7 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 		result = &StoredProviderRequest{
 			Kind: intent.Kind, API: intent.API, Connection: intent.Connection, ProviderModel: intent.ProviderModel,
 			RequestID: requestID, ContextID: intent.ContextID, ProfileID: intent.ProfileID,
-			Method: intent.Method, URL: intent.URL, Headers: intent.allHeaders(), Body: body,
+			URL: intent.URL, Headers: intent.allHeaders(), Body: body,
 		}
 		return nil
 	})
