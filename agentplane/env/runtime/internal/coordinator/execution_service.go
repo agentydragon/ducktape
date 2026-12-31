@@ -16,9 +16,18 @@ import (
 )
 
 const (
-	executionFenceGrace            = 150 * time.Second
-	executionServiceSetupAllowance = 90*time.Second + 30*time.Second
+	// Allow for adapter drain and join outside the backend process-domain fence.
+	executionFenceJoinAllowance = 60 * time.Second
+	// Allow for owner preparation and claim in addition to the startup fence and probe window.
+	executionOwnerSetupAllowance = 30 * time.Second
 )
+
+func (r *Runtime) executionFenceJoinTimeout() time.Duration {
+	if r.config.ExecutionBackend == nil {
+		return executionFenceJoinAllowance
+	}
+	return addExecutionDurationsSaturating(r.config.ExecutionBackend.Shutdown.Resolve().FenceTimeout, executionFenceJoinAllowance)
+}
 
 // ErrFencedStartup marks an interrupted embedded start whose service lifetime
 // has already been joined and fenced. A later caller may request it again
@@ -154,14 +163,14 @@ func (r *Runtime) startExecutionService(ctx context.Context, config Config, inca
 	r.mu.Unlock()
 	handle := newExecutionServiceHandle(config.Launch.GetEnvironment().GetUid(), serviceConfig, service.RunEmbedded)
 	stopUnready := func(cause error) (executionHandle, error) {
-		fenceCtx, cancel := context.WithTimeout(context.Background(), executionFenceGrace)
+		fenceCtx, cancel := context.WithTimeout(context.Background(), addExecutionDurationsSaturating(serviceConfig.Shutdown.FenceTimeout, executionFenceJoinAllowance))
 		defer cancel()
 		if err := handle.StopAndFence(fenceCtx); err != nil {
 			return handle, errors.Join(cause, err)
 		}
 		return nil, errors.Join(ErrFencedStartup, cause)
 	}
-	readyCtx, cancel := context.WithTimeout(ctx, executionServiceReadyTimeout(serviceConfig.Readiness.Timeout))
+	readyCtx, cancel := context.WithTimeout(ctx, executionServiceReadyTimeout(serviceConfig.Readiness.Timeout, serviceConfig.Shutdown.FenceTimeout))
 	defer cancel()
 	select {
 	case ready := <-handle.ready:
@@ -195,6 +204,8 @@ func runtimeExecutionServiceConfig(config Config, incarnationUID string, process
 		StateDir:       filepath.Join(config.StateDir, "execution"),
 		ExecutorURL:    config.ExecutionBackend.URL, Limits: config.ExecutionBackend.Limits, Environment: config.HarnessEnvironment,
 		Readiness:       config.ExecutionBackend.Readiness,
+		Health:          config.ExecutionBackend.Health,
+		Shutdown:        config.ExecutionBackend.Shutdown,
 		CommandTimeouts: config.ExecutionBackend.CommandTimeouts,
 	}
 	switch serviceConfig.Owner {
@@ -218,13 +229,9 @@ func runtimeExecutionServiceConfig(config Config, incarnationUID string, process
 	return serviceConfig, nil
 }
 
-// executionServiceReadyTimeout covers setup before the configured executor probe
-// window. Its 120s setup allowance covers
-// the companion's process-domain fence (up to 90s) plus owner preparation, claim or
-// native startup. This is one outer allowance rather than separate phase deadlines;
-// an expired deadline still requires StopAndFence proof before return.
-func executionServiceReadyTimeout(probeWindow time.Duration) time.Duration {
-	return addExecutionDurationsSaturating(probeWindow, executionServiceSetupAllowance)
+// executionServiceReadyTimeout includes the initial companion fence and owner setup before probing.
+func executionServiceReadyTimeout(probeWindow, fenceTimeout time.Duration) time.Duration {
+	return addExecutionDurationsSaturating(probeWindow, fenceTimeout, executionOwnerSetupAllowance)
 }
 
 func addExecutionDurationsSaturating(values ...time.Duration) time.Duration {

@@ -16,7 +16,7 @@ func (r *Runtime) startTransitionExecution(ctx, engineCtx context.Context, uid s
 	}
 	// Startup may return on epoch cancellation while its COSI operation is still
 	// in flight. Settle that start even if no owner handle was published yet.
-	fenceCtx, cancel := context.WithTimeout(engineCtx, executionFenceGrace)
+	fenceCtx, cancel := context.WithTimeout(engineCtx, r.executionFenceJoinTimeout())
 	defer cancel()
 	if fenceErr := r.stopExecution(fenceCtx); fenceErr != nil {
 		unsafe := errors.Join(err, fmt.Errorf("fence interrupted Execution start: %w", fenceErr))
@@ -37,7 +37,7 @@ func (r *Runtime) fenceTransitionExecution(ctx, engineCtx context.Context, gener
 		return nil
 	}
 	if errors.Is(err, context.Canceled) && !r.isClosing() {
-		fenceCtx, cancel := context.WithTimeout(engineCtx, executionFenceGrace)
+		fenceCtx, cancel := context.WithTimeout(engineCtx, r.executionFenceJoinTimeout())
 		defer cancel()
 		if settleErr := r.waitForExecutionFenced(fenceCtx, generation); settleErr == nil {
 			return err

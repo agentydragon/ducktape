@@ -84,10 +84,23 @@ defaults; each window is configured independently.
 | `app_server_start_timeout`       |   `90s` |
 | `app_server_initialize_timeout`  |   `60s` |
 
-**Gotcha:** the executor readiness window starts before launch and covers the whole protocol probe; a
-failed generation is fenced and replaced. The app-server's dependency wait does not restart for that
-successor, so it must cover at least one failed readiness window plus a successor start. Emulated
-VM fixtures set both explicitly.
+During the settings migration, `environment.executor.readiness` takes precedence over the three
+native probe fields above. Its fields are `ready_timeout`, `probe_timeout`, and `probe_interval`.
+In `codex_readiness`, `executor_dependency_timeout` takes precedence over
+`exec_server_dependency_timeout`. The dependency wait does not restart when a failed executor is
+fenced and replaced, so deployments that need to tolerate that failure must allow time for a successor.
+
+`environment.executor.health` sets `probe_timeout` and `failure_window`. Runtime samples on a fixed
+five-second cadence. It reports a lost backend when consecutive failed probes span the configured
+window, measured from the first failed probe's scheduled start. A successful probe clears the streak.
+Omitting the block during migration preserves the previous three-failure threshold (a ten-second span)
+and three-second probe timeout.
+
+`environment.executor.shutdown` sets `fence_timeout` and `stop_grace`. The Runtime waits up to the
+fence timeout for proof that the process domain is empty. For a Pod, it passes one third of that
+budget to the companion and retains the remainder for observing the result or namespace teardown.
+Stop grace must be shorter than the companion budget. Omitted values during migration preserve the
+90-second overall fence timeout and five-second stop grace.
 
 `control` always serves the Environment Runtime protocol. Its required `security` sets exactly one of `mtls` (TLS
 paths) or `insecure`; there is no default. Cluster and k3s

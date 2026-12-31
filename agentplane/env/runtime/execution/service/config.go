@@ -32,6 +32,8 @@ type Config struct {
 	Environment       map[string]string
 	Owner             backend.Owner
 	Readiness         backend.Readiness
+	Health            backend.HealthPolicy
+	Shutdown          backend.ShutdownPolicy
 	// ProcessHost binds native systemd work to Runtime's process finalizers.
 	ProcessHost       *supervision.Host
 	Supervisor        *supervision.Supervisor
@@ -46,6 +48,11 @@ func (c Config) Resolve() (Config, error) {
 		return Config{}, err
 	}
 	c.Readiness = readiness
+	c.Health = c.Health.Resolve()
+	c.Shutdown = c.Shutdown.Resolve()
+	if err := c.Shutdown.Validate(); err != nil {
+		return Config{}, err
+	}
 	if err := c.validate(); err != nil {
 		return Config{}, err
 	}

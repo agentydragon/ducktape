@@ -344,7 +344,7 @@ func (h *executionLifecycle) launch(uid string, demand, generation uint64, recov
 		}
 		handle, err := h.parent.startExecution(startCtx, uid)
 		if err == nil && startCtx.Err() != nil && handle != nil {
-			fenceCtx, cancel := context.WithTimeout(context.Background(), executionFenceGrace)
+			fenceCtx, cancel := context.WithTimeout(context.Background(), h.parent.executionFenceJoinTimeout())
 			fenceErr := handle.StopAndFence(fenceCtx)
 			cancel()
 			if fenceErr != nil {
@@ -363,7 +363,7 @@ func (h *executionLifecycle) launch(uid string, demand, generation uint64, recov
 				stale = true
 			}
 			if stale || err != nil {
-				fenceCtx, cancel := context.WithTimeout(context.Background(), executionFenceGrace)
+				fenceCtx, cancel := context.WithTimeout(context.Background(), h.parent.executionFenceJoinTimeout())
 				fenceErr := handle.StopAndFence(fenceCtx)
 				cancel()
 				if fenceErr != nil {
@@ -427,7 +427,7 @@ func (h *executionLifecycle) stop(handle executionHandle, uid string, generation
 	workerDone := h.parent.registerExecutionWorker()
 	go func() {
 		defer workerDone()
-		ctx, cancel := context.WithTimeout(context.Background(), executionFenceGrace)
+		ctx, cancel := context.WithTimeout(context.Background(), h.parent.executionFenceJoinTimeout())
 		defer cancel()
 		err := h.parent.drainExecutionCalls(ctx)
 		if err == nil {

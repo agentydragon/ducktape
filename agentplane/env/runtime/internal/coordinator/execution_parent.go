@@ -3,6 +3,7 @@ package coordinator
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 )
@@ -24,6 +25,7 @@ type executionParent interface {
 	clearExecutionOwner(string) error
 	registerExecutionWorker() func()
 	drainExecutionCalls(context.Context) error
+	executionFenceJoinTimeout() time.Duration
 	executionChanges() (changed, done <-chan struct{}, failure error)
 	changed()
 	fail(error)

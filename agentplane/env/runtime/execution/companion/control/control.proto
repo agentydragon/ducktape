@@ -37,6 +37,8 @@ message ClaimRequest {
   string shell_name = 4 [(buf.validate.field).required = true];
   string shell_path = 5 [(buf.validate.field).required = true];
   agentplane.env.ExecutionLimits limits = 6 [(buf.validate.field).required = true];
+  // Runtime sends the effective in-container deadline (a third of its overall fence timeout).
+  agentplane.env.ExecutorShutdown shutdown = 7;
 }
 
 message ClaimResponse {

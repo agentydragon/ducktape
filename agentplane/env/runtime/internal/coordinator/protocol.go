@@ -263,7 +263,7 @@ func (r *Runtime) requestExecutionFence(generation uint64) *executionFence {
 	r.lifecycleWorkers.Add(1)
 	go func() {
 		defer r.lifecycleWorkers.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), executionFenceGrace)
+		ctx, cancel := context.WithTimeout(context.Background(), r.executionFenceJoinTimeout())
 		defer cancel()
 		fence.err = r.fenceExecution(ctx, generation)
 		r.mu.Lock()
