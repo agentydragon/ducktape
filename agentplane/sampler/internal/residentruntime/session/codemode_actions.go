@@ -83,10 +83,17 @@ func toolDefinition(namespace string, action *pb.Action, profiles map[string]*pb
 			description += "\nOmit execution_profile_id to call directly as your Session Identity. To request another profile via Actions, specify its ID."
 		} else if action.GetRpcMethod() != "" {
 			schema["required"] = []string{"arguments", "execution_profile_id"}
-			description += "\nDirect RPC unavailable. Requesting Action Service authority requires an explicit execution_profile_id."
+			description += "\nDirect RPC unavailable. Submitting this Action requires an explicit execution_profile_id."
 		} else {
 			description += profileDescription(action.GetAllowedProfileIds(), profiles)
 		}
+	}
+	if slices.ContainsFunc(action.GetAllowedProfileIds(), func(id string) bool { return allowsNamedIdentity(profiles[id]) }) {
+		schema["properties"].(map[string]any)["run_as_identity_uid"] = map[string]any{
+			"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+			"description": "Operator Identity UID. Set outside arguments with an allowed caller profile that permits named approval.",
+		}
+		description += "\nTo ask an operator to approve and run this Action, select a caller profile that permits named approval and supply run_as_identity_uid."
 	}
 	if action.GetInputSchemaValidation().GetStatus() == pb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
 		description += "\n\nWarning: Agentplane does not validate arguments against this tool's input schema."
@@ -140,55 +147,68 @@ func profileDescription(allowedProfileIDs []string, profiles map[string]*pb.Exec
 	return description.String()
 }
 
+func allowsNamedIdentity(profile *pb.ExecutionProfile) bool {
+	return profile.GetMode() == pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY && profile.GetAllowNamedIdentity()
+}
+
 type profiledActionInput struct {
 	Arguments          json.RawMessage `json:"arguments"`
 	ExecutionProfileID json.RawMessage `json:"execution_profile_id"`
+	RunAsIdentityUID   json.RawMessage `json:"run_as_identity_uid"`
 }
 
-func actionSubmission(action *pb.Action, input json.RawMessage) (*structpb.Struct, *string, error) {
+func actionSubmission(action *pb.Action, input json.RawMessage) (*structpb.Struct, *string, *string, error) {
 	if len(action.GetAllowedProfileIds()) == 0 && action.GetRpcMethod() == "" {
 		arguments := new(structpb.Struct)
 		if err := protojson.Unmarshal(input, arguments); err != nil {
-			return nil, nil, fmt.Errorf("Action arguments must be a JSON object: %w", err)
+			return nil, nil, nil, fmt.Errorf("Action arguments must be a JSON object: %w", err)
 		}
-		return arguments, nil, nil
+		return arguments, nil, nil, nil
 	}
 	trimmedInput := bytes.TrimSpace(input)
 	if len(trimmedInput) == 0 || trimmedInput[0] != '{' {
-		return nil, nil, fmt.Errorf("profiled Action input must be an object containing arguments and execution_profile_id")
+		return nil, nil, nil, fmt.Errorf("profiled Action input must be an object containing arguments and execution_profile_id")
 	}
 	var parsed profiledActionInput
 	decoder := json.NewDecoder(bytes.NewReader(input))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&parsed); err != nil {
-		return nil, nil, fmt.Errorf("profiled Action input is invalid: %w", err)
+		return nil, nil, nil, fmt.Errorf("profiled Action input is invalid: %w", err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		if err == nil {
-			return nil, nil, fmt.Errorf("profiled Action input has trailing JSON")
+			return nil, nil, nil, fmt.Errorf("profiled Action input has trailing JSON")
 		}
-		return nil, nil, fmt.Errorf("profiled Action input is invalid: %w", err)
+		return nil, nil, nil, fmt.Errorf("profiled Action input is invalid: %w", err)
 	}
 	if len(parsed.Arguments) == 0 || string(parsed.Arguments) == "null" {
-		return nil, nil, fmt.Errorf("profiled Action input requires an arguments object")
+		return nil, nil, nil, fmt.Errorf("profiled Action input requires an arguments object")
 	}
 	var profileID *string
 	if len(parsed.ExecutionProfileID) != 0 {
 		if string(parsed.ExecutionProfileID) == "null" {
-			return nil, nil, fmt.Errorf("execution_profile_id must be a string when supplied")
+			return nil, nil, nil, fmt.Errorf("execution_profile_id must be a string when supplied")
 		}
 		var value string
 		if err := json.Unmarshal(parsed.ExecutionProfileID, &value); err != nil {
-			return nil, nil, fmt.Errorf("execution_profile_id must be a string when supplied: %w", err)
+			return nil, nil, nil, fmt.Errorf("execution_profile_id must be a string when supplied: %w", err)
 		}
 		profileID = &value
 	}
 	arguments := new(structpb.Struct)
 	if err := protojson.Unmarshal(parsed.Arguments, arguments); err != nil {
-		return nil, nil, fmt.Errorf("Action arguments must be a JSON object: %w", err)
+		return nil, nil, nil, fmt.Errorf("Action arguments must be a JSON object: %w", err)
 	}
-	return arguments, profileID, nil
+	var runAs *string
+	if len(parsed.RunAsIdentityUID) != 0 {
+		var uid string
+		if err := json.Unmarshal(parsed.RunAsIdentityUID, &uid); err != nil || uid == "" {
+			return nil, nil, nil, fmt.Errorf("run_as_identity_uid must be a nonempty string when supplied")
+		}
+		runAs = &uid
+	}
+	return arguments, profileID, runAs, nil
 }
 
 func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation codemode.ToolInvocation) (codemode.DelegateResult, codemode.DelegateResult, error) {
@@ -243,12 +263,12 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	if action == nil || kind == pb.ExecutorKind_EXECUTOR_KIND_UNSPECIFIED {
 		return reject("Action is not in the current catalog")
 	}
-	arguments, profileID, err := actionSubmission(action, invocation.Input)
+	arguments, profileID, runAs, err := actionSubmission(action, invocation.Input)
 	if err != nil {
 		return reject("Invalid Action input: " + err.Error())
 	}
 	// Without a profile, a direct tool calls the service as the Session Identity.
-	if binding := snapshot.DirectTool(action.GetGroup(), action.GetName()); binding != nil && profileID == nil {
+	if binding := snapshot.DirectTool(action.GetGroup(), action.GetName()); binding != nil && profileID == nil && runAs == nil {
 		raw, err := protojson.Marshal(arguments)
 		if err != nil {
 			return reject("Invalid RPC arguments")
@@ -269,7 +289,13 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	}
 	// A stale tool or a failed reflection refresh must never turn a
 	// caller RPC into a submission under the sole remaining profile.
-	if kind == pb.ExecutorKind_EXECUTOR_KIND_GRPC && (profileID == nil || snapshot.Profiles[*profileID].GetMode() != pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE || !slices.Contains(action.GetAllowedProfileIds(), *profileID)) {
+	if runAs != nil {
+		if profileID == nil || !slices.Contains(action.GetAllowedProfileIds(), *profileID) || !allowsNamedIdentity(snapshot.Profiles[*profileID]) {
+			return reject("run_as_identity_uid requires an explicit caller profile that permits named approval.")
+		}
+	} else if kind == pb.ExecutorKind_EXECUTOR_KIND_GRPC && (profileID == nil ||
+		snapshot.Profiles[*profileID].GetMode() != pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE ||
+		!slices.Contains(action.GetAllowedProfileIds(), *profileID)) {
 		return reject("Direct RPC is unavailable. Refresh the tool list.")
 	}
 	// RecordToolIntent committed this key before any submission. A lost response is recovered
@@ -284,6 +310,7 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 		Arguments:          arguments,
 		Title:              string(title),
 		ExecutionProfileId: profileID,
+		RunAsIdentityUid:   runAs,
 	}
 	receipt, submitErr := r.actions.Submit(ctx, submission)
 	if submitErr != nil {
