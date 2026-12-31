@@ -53,12 +53,22 @@ func withOptions(options background.Options) migrate.Schema {
 	}
 }
 
-// Up applies the sampler-owned Goose migrations; serving replicas then run the Background ones.
+// Up applies the sampler-owned Goose migrations without serving settings.
 func Up(ctx context.Context, db *sql.DB) error { return schema.Up(ctx, db) }
 
-// UpWithOptions is Up with the serving Runner's limits for finishing a backfill.
-func UpWithOptions(options background.Options) func(context.Context, *sql.DB) error {
-	return withOptions(options).Up
+// UpWithOptions applies migrations and reconciles grants for the configured
+// supervisor role. An empty role leaves grants alone for a legacy-only Sampler.
+func UpWithOptions(options background.Options, supervisorRole string) func(context.Context, *sql.DB) error {
+	schema := withOptions(options)
+	return func(ctx context.Context, db *sql.DB) error {
+		if err := schema.Up(ctx, db); err != nil {
+			return err
+		}
+		if supervisorRole == "" {
+			return nil
+		}
+		return grantCodeModeSupervisor(ctx, db, schema.LockID, supervisorRole)
+	}
 }
 
 // Provider reads the Goose versions the database has applied and this binary knows.

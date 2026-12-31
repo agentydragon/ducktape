@@ -109,7 +109,8 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		slog.Warn("Agentplane platform guidance is not configured; new Sessions retain caller-only instructions")
 	}
 	backgroundOptions := background.OptionsFromConfig(settings.GetBackgroundMigrations())
-	if err := migrate.Run(ctx, databaseURL, migrations.UpWithOptions(backgroundOptions)); err != nil {
+	up := migrations.UpWithOptions(backgroundOptions, settings.GetCodeModeSupervisorDatabaseRole())
+	if err := migrate.Run(ctx, databaseURL, up); err != nil {
 		return atStartupStage("database_migrations", err)
 	}
 	// Allow session state writes and lease renewals, eight exporter workers, and sixteen RPCs.

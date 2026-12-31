@@ -322,6 +322,10 @@ message Settings {
   agentplane.proto.DatabasePool database_pool = 91 [(buf.validate.field).required = true];
   BufferLimits buffer_limits = 92 [(buf.validate.field).required = true];
   ToolBudgets tool_budgets = 93 [(buf.validate.field).required = true];
+  // CNPG login that receives the supervisor's table grants at startup. Absent on legacy-only deployments.
+  string code_mode_supervisor_database_role = 94 [
+    (buf.validate.field).string = {pattern: "^[a-z_][a-z0-9_]*$", max_len: 63}
+  ];
 }
 
 // Yield ceilings use the tool protocol's integral milliseconds.
