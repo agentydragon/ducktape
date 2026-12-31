@@ -40,6 +40,7 @@ flowchart TD
     MCP_POD_WORKSPACE[Decision: scratch or retained workspace first] --> MCP_POD_LAUNCH[Start a workspace-only Pod]
     MCP_POD_LAUNCH --> MCP_POD_MANUAL[Verify launch, command and deletion with approval]
     MCP_PROCESS_ACTIONS[Process Actions on an existing Environment] --> MCP_POD_MANUAL
+    ENVIRONMENT_ROUTE_FIELD[Proxies route Runtime calls by a request field, section 13] --> MCP_PROCESS_ACTIONS
     MCP_POD_MANUAL --> MCP_POD_AUTO[Enable bounded automatic approval in staging]
     MCP_POD_ADMISSION[Enforce ownership, budgets and expiry] --> MCP_POD_AUTO
     MCP_POD_AUTO --> MCP_POD_MIGRATION[Move claude-ai]
@@ -54,9 +55,12 @@ flowchart TD
 - **`MCP_POD_LAUNCH` · blocked on workspace choice.** Boot without a HarnessStore.
   [#28579](https://github.com/agentydragon/ducktape/pull/28579) still needs a workspace Volume.
   For scratch, boot without either and check node accounting for scratch, logs and writable layers.
-- **`MCP_PROCESS_ACTIONS` · candidate.** Start on an existing authorized Environment. Reach a
-  detached execution session from another replica, fence calls by incarnation and bound output
-  and waits. Require the same authority for start and write. Never replay an uncertain effect.
+- **`MCP_PROCESS_ACTIONS` · blocked on routing by field.** Start on an existing authorized
+  Environment. Agents name it with the request's `environment_uid`, so proxies must route by that
+  field first ([`ENVIRONMENT_ROUTE_FIELD`](#environment_route_field--route-runtime-calls-by-a-request-field),
+  step 2). Reach a detached execution session from another replica, fence calls by incarnation and
+  bound output and waits. Require the same authority for start and write. Never replay an
+  uncertain effect.
 - **`MCP_POD_MANUAL` · capstone after launch and process Actions.** With manual approval, launch
   from MCP, distinguish stdout and stderr, verify exit 7, interact with a long command, interrupt
   it and delete the Pod. Verify capacity returns even after timeout.
@@ -2354,7 +2358,7 @@ flowchart LR
     RUNNER_STORE_SESSION_IDENTITY --> RUNNER_IDENTITY_LEGACY_CLEANUP
     HARNESS_IDENTITY_DESIGN --> RUNNER_STORE_SESSION_IDENTITY
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
-    ENVIRONMENT_ROUTE_FIELD[Candidate: route Runtime calls by a request field]
+    ENVIRONMENT_ROUTE_FIELD[In progress: route Runtime calls by a request field]
     RUNTIME_SERVICE_ADDRESSES_DESIGN[Decision, unscheduled: address HarnessHost and Executor apart from their Environment]
     ENVIRONMENT_ROUTE_FIELD -. related routing key .-> RUNTIME_SERVICE_ADDRESSES_DESIGN
 ```
@@ -2808,12 +2812,13 @@ old paths.
 
 ### `ENVIRONMENT_ROUTE_FIELD` — route Runtime calls by a request field
 
-**Candidate; design accepted by the operator, 2026-12-31 UTC. Not started.** HarnessHost and
+**In progress (Plan lane, 2026-12-31 UTC; operator's go the same day).** HarnessHost and
 EnvironmentRuntime calls name their Environment in a header; Executor calls name it in
 `ExecutionScope.destination`. Route all three by a request field that an `environment_route` method
 option names, and drop caller routing headers. The [plan](environment_route.md) holds the contract and
 five steps: protos and Runtime, proxies, callers, headers out, scope destination out. No
-prerequisites. The last step waits until no Environment keeps an older Runtime image.
+prerequisites. The last step waits until no Environment keeps an older Runtime image. Step 2
+unblocks [`MCP_PROCESS_ACTIONS`](#mcp-pod-milestone).
 
 **Exit:** every routed method names its field, and the Runtime Gateway and Environments route by it
 alone. No caller sends `x-agentplane-environment-uid` or `x-agentplane-incarnation-uid`.
