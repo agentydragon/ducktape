@@ -40,7 +40,7 @@ func TestObserverRecoversAnExpiredClaimAndReturnsPartialOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hub, err := wakeups.Listen(ctx, dsn, activityChannel)
+	hub, err := wakeups.Listen(ctx, dsn, ActivityChannel)
 	if err != nil {
 		t.Fatal(err)
 	}

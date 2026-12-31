@@ -157,8 +157,11 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		}
 		defer registration.Unregister()
 	}
-	hub, err := wakeups.Listen(ctx, databaseURL,
-		sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel, sessionstore.ActivityChannel)
+	channels := []string{sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel, sessionstore.ActivityChannel}
+	if settings.GetCodeModePoolReader() != nil {
+		channels = append(channels, residentruntime.CodeModeActivityChannel)
+	}
+	hub, err := wakeups.Listen(ctx, databaseURL, channels...)
 	if err != nil {
 		return atStartupStage("database_wakeups", err)
 	}

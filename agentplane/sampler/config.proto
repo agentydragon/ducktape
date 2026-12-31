@@ -326,6 +326,19 @@ message Settings {
   string code_mode_supervisor_database_role = 94 [
     (buf.validate.field).string = {pattern: "^[a-z_][a-z0-9_]*$", max_len: 63}
   ];
+  // Read durable handles independently of the default backend for new cells.
+  CodeModePoolReaderLimits code_mode_pool_reader = 95;
+}
+
+message CodeModePoolReaderLimits {
+  int32 recovery_batch = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 max_event_window = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
 }
 
 // Yield ceilings use the tool protocol's integral milliseconds.

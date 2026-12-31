@@ -34,6 +34,10 @@ type CodeMode struct {
 
 func (r *CodeMode) Execute(ctx context.Context, call protocol.ToolInvocation) ([]protocol.ContentPart, error) {
 	prepared, err := r.prepareCall(ctx, call)
+	return r.runPrepared(ctx, call.CallID, prepared, err)
+}
+
+func (r *CodeMode) runPrepared(ctx context.Context, callID string, prepared preparedCall, err error) ([]protocol.ContentPart, error) {
 	if err != nil {
 		// Codex's FunctionCallError::RespondToModel returns input errors to the model;
 		// they do not stop the turn or abandon unrelated live cells and processes.
@@ -43,7 +47,11 @@ func (r *CodeMode) Execute(ctx context.Context, call protocol.ToolInvocation) ([
 		}
 		return nil, err
 	}
-	ctx = sessionstore.WithCellCall(ctx, call.CallID, prepared.execute)
+	return r.executePrepared(ctx, callID, prepared)
+}
+
+func (r *CodeMode) executePrepared(ctx context.Context, callID string, prepared preparedCall) ([]protocol.ContentPart, error) {
+	ctx = sessionstore.WithCellCall(ctx, callID, prepared.execute)
 	started := time.Now()
 	value, err := r.Request(ctx, prepared.operation, prepared.execute)
 	if err != nil {
@@ -85,21 +93,35 @@ type preparedCall struct {
 	maxTokens *int
 }
 
+// Parse once so either backend sees the same model-facing tool contract.
+func parseCodeModeCall(call protocol.ToolInvocation) (toolcontract.JSONExecRequest, error) {
+	switch {
+	case call.Name == "exec" && call.Encoding == protocol.ExecEncodingJSON:
+		return toolcontract.ParseJSONExecInput(call.Input)
+	case call.Name == "wait" && call.Encoding == protocol.ExecEncodingJSON:
+		wait, err := toolcontract.ParseWaitArguments(call.Input)
+		return toolcontract.JSONExecRequest{Wait: &wait}, err
+	case call.Name == "exec" && call.Encoding == protocol.ExecEncodingFreeform:
+		source, err := toolcontract.ParseExecSource(call.Input)
+		return toolcontract.JSONExecRequest{Source: &source}, err
+	default:
+		return toolcontract.JSONExecRequest{}, fmt.Errorf("unsupported model tool %q (%s)", call.Name, call.Encoding)
+	}
+}
+
 func (r *CodeMode) prepareCall(ctx context.Context, call protocol.ToolInvocation) (preparedCall, error) {
-	if call.Name == "exec" && call.Encoding == protocol.ExecEncodingJSON {
-		return r.prepareJSONCall(ctx, call)
-	}
-	if call.Name == "wait" && call.Encoding == protocol.ExecEncodingJSON {
-		return r.prepareWait(ctx, call.Input)
-	}
-	if call.Name != "exec" || call.Encoding != protocol.ExecEncodingFreeform {
-		return preparedCall{}, &toolcontract.Rejection{Message: fmt.Sprintf("unsupported model tool %q (%s)", call.Name, call.Encoding)}
-	}
-	source, err := toolcontract.ParseExecSource(call.Input)
+	parsed, err := parseCodeModeCall(call)
 	if err != nil {
 		return preparedCall{}, &toolcontract.Rejection{Message: err.Error()}
 	}
-	return r.prepareExecute(call.CallID, source)
+	return r.prepareParsedCall(ctx, call.CallID, parsed)
+}
+
+func (r *CodeMode) prepareParsedCall(ctx context.Context, callID string, parsed toolcontract.JSONExecRequest) (preparedCall, error) {
+	if parsed.Wait != nil {
+		return r.prepareWaitArguments(ctx, *parsed.Wait)
+	}
+	return r.prepareExecute(callID, *parsed.Source)
 }
 
 // execPreparationError means session/execute was never sent to the host.
@@ -123,27 +145,6 @@ func (r *CodeMode) prepareExecute(callID string, source toolcontract.ExecSource)
 		operation: codemode.ExecuteOperation{SessionOperation: codemode.SessionOperation{Method: "session/execute", SessionID: r.ID()}, Request: request},
 		execute:   true, maxTokens: source.MaxOutputTokens,
 	}, nil
-}
-
-// JSON exec uses the same host operations and journal as the native freeform contract.
-// Resuming through exec keeps the compatibility surface to one function.
-func (r *CodeMode) prepareJSONCall(ctx context.Context, call protocol.ToolInvocation) (preparedCall, error) {
-	parsed, err := toolcontract.ParseJSONExecInput(call.Input)
-	if err != nil {
-		return preparedCall{}, &toolcontract.Rejection{Message: err.Error()}
-	}
-	if parsed.Wait != nil {
-		return r.prepareWaitArguments(ctx, *parsed.Wait)
-	}
-	return r.prepareExecute(call.CallID, *parsed.Source)
-}
-
-func (r *CodeMode) prepareWait(ctx context.Context, input string) (preparedCall, error) {
-	arguments, err := toolcontract.ParseWaitArguments(input)
-	if err != nil {
-		return preparedCall{}, &toolcontract.Rejection{Message: err.Error()}
-	}
-	return r.prepareWaitArguments(ctx, arguments)
 }
 
 func (r *CodeMode) prepareWaitArguments(ctx context.Context, arguments toolcontract.WaitArguments) (preparedCall, error) {

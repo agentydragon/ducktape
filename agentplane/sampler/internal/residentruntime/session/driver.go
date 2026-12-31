@@ -33,6 +33,7 @@ type Driver struct {
 	openCodeSession func(context.Context, string, sessionstore.Owner, *executor.Executor) (*CodeMode, error)
 
 	codeHost *CodeModeHost
+	poolRead *CodeModePoolReader
 	slot     Slot
 
 	// continuation is the Session's last completed response that a later request may continue. Only one provider
@@ -45,14 +46,15 @@ type Driver struct {
 }
 
 type Dependencies struct {
-	Store           *sessionstore.Store
-	Settings        samplersettings.Settings
-	ProviderClients *samplersettings.ProviderClients
-	ClaimLease      func(context.Context, string, time.Duration) (sessionstore.Owner, error)
-	ReleaseLease    func(context.Context, sessionstore.Owner) error
-	NewExecutor     func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, samplersettings.Settings) (*executor.Executor, func() error, error)
-	OpenCodeSession func(context.Context, string, sessionstore.Owner, *executor.Executor) (*CodeMode, error)
-	CodeHost        *CodeModeHost
+	Store              *sessionstore.Store
+	Settings           samplersettings.Settings
+	ProviderClients    *samplersettings.ProviderClients
+	ClaimLease         func(context.Context, string, time.Duration) (sessionstore.Owner, error)
+	ReleaseLease       func(context.Context, sessionstore.Owner) error
+	NewExecutor        func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, samplersettings.Settings) (*executor.Executor, func() error, error)
+	OpenCodeSession    func(context.Context, string, sessionstore.Owner, *executor.Executor) (*CodeMode, error)
+	CodeHost           *CodeModeHost
+	CodeModePoolReader *CodeModePoolReader
 }
 
 func New(deps Dependencies, slot Slot) *Driver {
@@ -60,7 +62,7 @@ func New(deps Dependencies, slot Slot) *Driver {
 		store: deps.Store, settings: deps.Settings, providerClients: deps.ProviderClients,
 		claimLease: deps.ClaimLease, releaseLease: deps.ReleaseLease,
 		newExecutor: deps.NewExecutor, openCodeSession: deps.OpenCodeSession,
-		codeHost: deps.CodeHost, slot: slot,
+		codeHost: deps.CodeHost, poolRead: deps.CodeModePoolReader, slot: slot,
 	}
 }
 

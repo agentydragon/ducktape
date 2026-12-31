@@ -10,7 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
-const activityChannel = "code_mode_cell_activity"
+const ActivityChannel = "code_mode_cell_activity"
 
 type Observer struct {
 	store         *sessionstore.Store
@@ -61,7 +61,7 @@ func (o *Observer) Wait(ctx context.Context, owner sessionstore.Owner, req WaitR
 		return Window{}, err
 	}
 	// Subscribe before reading so a commit between the read and select wakes us.
-	wake, unsubscribe, err := o.wakes.SubscribeKey(activityChannel, session.ID)
+	wake, unsubscribe, err := o.wakes.SubscribeKey(ActivityChannel, session.ID)
 	if err != nil {
 		return Window{}, err
 	}

@@ -8,8 +8,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 )
+
+const CodeModeActivityChannel = codemodepool.ActivityChannel
 
 func (r *Runtime) Wake(sessionID string) {
 	r.wake(sessionID)
@@ -37,6 +41,12 @@ func (r *Runtime) Run(ctx context.Context, hub *wakeups.Hub) error {
 	}
 	r.started = true
 	r.turnWakeups = hub
+	if limits := r.settings.GetCodeModePoolReader(); limits != nil {
+		r.poolReader = &session.CodeModePoolReader{
+			Observer:       codemodepool.NewObserver(r.store, hub, limits.GetRecoveryBatch()),
+			MaxEventWindow: limits.GetMaxEventWindow(),
+		}
+	}
 	// A service shutdown stops new work immediately, but an already dispatched effect must
 	// retain its context long enough to reach a durable result or the drain deadline.
 	r.runCtx, r.cancel = context.WithCancel(context.WithoutCancel(ctx))
