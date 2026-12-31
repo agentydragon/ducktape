@@ -18,7 +18,7 @@ apiVersion: opentofu.upbound.io/v1beta1
 kind: Workspace
 metadata:
   annotations:
-    crossplane.io/external-name: default
+    crossplane.io/external-name: agentplane-operator-identity
   name: agentplane-operator-identity
 spec:
   deletionPolicy: Orphan
