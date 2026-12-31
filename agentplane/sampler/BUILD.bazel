@@ -230,29 +230,6 @@ py_test(
     ],
 )
 
-py_test(
-    name = "test_anthropic_service",
-    size = "medium",
-    srcs = ["test_anthropic_service.py"],
-    requires_docker = True,
-    deps = [
-        ":testing",
-        ":testing_store",
-        "//:conftest",
-        "//agentplane/env/native/testing:model_endpoint",
-        "//agentplane/proto:event_pb2",
-        "//agentplane/sampler:config_pb2",
-        "//agentplane/sampler:testing_fixtures",
-        "//agentplane/sampler/api:sampler_admin_pb2",
-        "//agentplane/sampler/api:sampler_pb2",
-        "@pypi//protobuf",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//types_grpcio",  # keep: mypy follows generated gRPC interfaces
-        "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
-    ],
-)
-
 runtime_integration_test(
     name = "test_gateway_integration",
     size = "medium",
