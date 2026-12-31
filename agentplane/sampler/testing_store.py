@@ -55,13 +55,6 @@ class ToolIntentSnapshot:
 
 
 @dataclass(frozen=True)
-class CellIntentSnapshot:
-    id: str
-    request: intent_record_pb2.CellRequest
-    result: intent_record_pb2.CellResult | None
-
-
-@dataclass(frozen=True)
 class ProviderCalls:
     """An intent's `provider_http` journal records: the response head of each provider call, and each continuation
     of an earlier provider response that a call sent."""
@@ -69,11 +62,6 @@ class ProviderCalls:
     intent_id: str
     heads: list[dict[str, Any]]
     continuations: list[dict[str, Any]]
-
-
-@dataclass(frozen=True)
-class ProcessSnapshot:
-    status: str
 
 
 def _loads(value: str | bytes | bytearray | memoryview | None) -> Any:
@@ -262,38 +250,14 @@ class Store:
             ).one()
         return CommandSnapshot(outcome=row.outcome, failure_reason=row.failure_reason)
 
-    async def has_live_cell(self, session_id: str) -> bool:
-        async with self.engine.connect() as connection:
-            found = await connection.scalar(
-                text(
-                    "SELECT EXISTS(SELECT 1 FROM sampler_cell c "
-                    "JOIN sampler_session s ON s.conversation_id=c.conversation_id "
-                    "WHERE s.id=:session_id AND c.status='live')"
-                ),
-                {"session_id": session_id},
-            )
-        return bool(found)
-
     async def unblocked_intents(self, session_id: str) -> list[IntentSnapshot]:
         """Inspect the intents in a single-Session test after confirming it can continue."""
         assert not (await self.get_session(session_id)).blocked
         return await self.intents()
 
-    async def tool_execution_kinds(self, session_id: str, call_id: str) -> set[str]:
-        async with self.engine.connect() as connection:
-            kinds = await connection.scalars(
-                text(
-                    "SELECT e.effect_kind FROM sampler_tool_execution e "
-                    "JOIN sampler_session s USING (conversation_id) "
-                    "WHERE s.id=:session_id AND e.call_id=:call_id AND e.cell_id IS NOT NULL"
-                ),
-                {"session_id": session_id, "call_id": call_id.encode()},
-            )
-            return set(kinds)
-
     async def intents(self) -> list[IntentSnapshot]:
-        """Sampling and compaction intents with their provider recipes; other kinds are in `executor_intents`,
-        `tool_intents` and `cell_intents`."""
+        """Sampling and compaction intents with their provider recipes; other kinds are in `executor_intents` and
+        `tool_intents`."""
         async with self.engine.connect() as connection:
             rows = (
                 await connection.execute(
@@ -367,36 +331,6 @@ class Store:
             )
             for row in rows
         ]
-
-    async def cell_intents(self) -> list[CellIntentSnapshot]:
-        async with self.engine.connect() as connection:
-            rows = (
-                await connection.execute(
-                    text(
-                        "SELECT id::text, request_proto, result_proto FROM sampler_intent "
-                        "WHERE effect_kind='cell' ORDER BY id"
-                    )
-                )
-            ).all()
-        return [
-            CellIntentSnapshot(
-                id=row.id,
-                request=intent_record_pb2.CellRequest.FromString(row.request_proto),
-                result=None if row.result_proto is None else intent_record_pb2.CellResult.FromString(row.result_proto),
-            )
-            for row in rows
-        ]
-
-    async def process(self, session_id: int) -> ProcessSnapshot | None:
-        """The process the model knows by unified exec `session_id` (unique in this fixture)."""
-        async with self.engine.connect() as connection:
-            status = (
-                await connection.execute(
-                    text("SELECT status FROM sampler_process WHERE model_session_id=:session_id"),
-                    {"session_id": session_id},
-                )
-            ).scalar_one_or_none()
-        return None if status is None else ProcessSnapshot(status=status)
 
     async def events(self, session_id: str, after: int, *, limit: int = 256) -> list[event_log_pb2.EventEntry]:
         async with self.engine.connect() as connection:

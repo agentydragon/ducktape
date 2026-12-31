@@ -7,6 +7,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 // ResidentGeneration is the lease generation of the Session's conversation while an owner holds it
@@ -87,4 +88,25 @@ func Intents(t *testing.T, store *sessionstore.Store, conversationID string) []I
 		return nil
 	}, "SELECT effect_kind, request_json::text, result_json::text, request_proto, result_proto FROM sampler_intent WHERE conversation_id=$1", conversationID)
 	return intents
+}
+
+// LiveCell reports whether a conversation has a live JavaScript cell.
+func LiveCell(t *testing.T, store *sessionstore.Store, conversationID string) bool {
+	t.Helper()
+	return postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_cell WHERE conversation_id=$1 AND status='live'", conversationID) > 0
+}
+
+// CellToolExecutionKinds returns the effect kinds that ran inside cells for the model's tool call callID.
+func CellToolExecutionKinds(t *testing.T, store *sessionstore.Store, conversationID, callID string) sets.Set[string] {
+	t.Helper()
+	kinds := sets.New[string]()
+	postgres.Scan(t, store.DB(), func(rows *sql.Rows) error {
+		var kind string
+		if err := rows.Scan(&kind); err != nil {
+			return err
+		}
+		kinds.Insert(kind)
+		return nil
+	}, "SELECT effect_kind FROM sampler_tool_execution WHERE conversation_id=$1 AND call_id=$2 AND cell_id IS NOT NULL", conversationID, []byte(callID))
+	return kinds
 }

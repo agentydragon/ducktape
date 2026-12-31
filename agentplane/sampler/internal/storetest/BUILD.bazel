@@ -23,6 +23,7 @@ go_library(
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/providers/responses",
         "//agentplane/testing/postgres",
+        "@io_k8s_apimachinery//pkg/util/sets",
         "@org_golang_google_protobuf//proto",
     ],
 )

@@ -262,56 +262,6 @@ runtime_integration_test(
     ],
 )
 
-py_test(
-    name = "test_setup",
-    size = "medium",
-    srcs = ["test_setup.py"],
-    requires_docker = True,
-    deps = [
-        ":testing",
-        "//:conftest",
-        "//agentplane/env/native/codex/testing:responses_sse",
-        "//agentplane/harness_host:harness_host_pb2",
-        "//agentplane/proto:event_pb2",
-        "//agentplane/proto:session_pb2",
-        "//agentplane/sampler:testing_fixtures",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//grpcio",
-        "@pypi//protobuf",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
-    name = "test_session_correctness",
-    size = "medium",
-    srcs = ["test_session_correctness.py"],
-    requires_docker = True,
-    deps = [
-        ":testing",
-        ":testing_store",
-        "//:conftest",
-        "//agentplane/env/api:executor_pb2",
-        "//agentplane/env/api:executor_pb2_grpc",
-        "//agentplane/env/native/codex/testing:responses_sse",
-        "//agentplane/grpc:serving",
-        "//agentplane/proto:event_pb2",
-        "//agentplane/sampler:config_pb2",
-        "//agentplane/sampler:testing_fixtures",
-        "//agentplane/sampler/api:sampler_admin_pb2",
-        "//agentplane/sampler/internal/executorintent:executor_intent_pb2",
-        "//agentplane/sampler/internal/intentrecord:intent_record_pb2",
-        "//agentplane/testing:retry",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//grpcio",
-        "@pypi//protobuf",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//tenacity",
-    ],
-)
-
 py_library(
     name = "testing_store",
     testonly = True,

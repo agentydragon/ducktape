@@ -1,11 +1,13 @@
 package acceptance
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +22,8 @@ type provider struct {
 	server    *httptest.Server
 	exchanges chan *exchange
 	items     atomic.Int64
+	// requests counts the requests the Sampler has sent.
+	requests atomic.Int64
 }
 
 // exchange is one provider request the test answers with respond or hold.
@@ -90,6 +94,7 @@ func newProvider(t *testing.T) *provider {
 }
 
 func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
+	p.requests.Add(1)
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -258,4 +263,24 @@ func functionCall(t *testing.T, callID, name string, arguments any) responses.It
 func message(t *testing.T, text string) responses.Item {
 	t.Helper()
 	return responses.Item{Type: responses.ItemMessage, Role: responses.RoleAssistant, Content: wiretest.MustMarshalJSON(t, []map[string]string{{"type": "output_text", "text": text}})}
+}
+
+// assertInputsExtend checks that each request's input starts with the input the previous one sent, and that none
+// carries an execution handle inventory: within a Session's turns, the context only grows.
+func assertInputsExtend(t *testing.T, inputs []json.RawMessage) {
+	t.Helper()
+	var previous []json.RawMessage
+	for i, input := range inputs {
+		if bytes.Contains(input, []byte("Active execution handles: ")) {
+			t.Fatalf("request %d carries an execution handle inventory", i+1)
+		}
+		var items []json.RawMessage
+		if err := json.Unmarshal(input, &items); err != nil {
+			t.Fatal(err)
+		}
+		if len(items) < len(previous) || !slices.EqualFunc(previous, items[:len(previous)], func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+			t.Fatalf("request %d does not extend the previous request's input", i+1)
+		}
+		previous = items
+	}
 }
