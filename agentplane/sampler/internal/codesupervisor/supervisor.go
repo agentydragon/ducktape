@@ -22,6 +22,11 @@ const (
 	inputChannel   = "code_mode_cell_input"
 )
 
+// Listen connects to the PostgreSQL notifications a supervisor consumes.
+func Listen(ctx context.Context, databaseURL string) (*wakeups.Hub, error) {
+	return wakeups.Listen(ctx, databaseURL, pendingChannel, inputChannel)
+}
+
 // Launcher starts one process. On ctx cancellation, Launch kills a partial
 // launch and waits up to the worker reap timeout before returning an error.
 type Launcher interface {

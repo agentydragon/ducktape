@@ -1,0 +1,60 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+
+proto_library(
+    name = "config_proto",
+    srcs = ["config.proto"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//agentplane/code_mode:supervisor_limits_proto",
+        "//agentplane/proto:database_pool_proto",
+        "@protobuf//:duration_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+go_proto_library(
+    name = "config_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/sampler/supervisor/supervisorconfig",
+    proto = ":config_proto",
+    deps = [
+        "//agentplane/code_mode:code_mode_go_proto",
+        "//agentplane/proto:database_pool_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+        "@org_golang_google_protobuf//types/known/durationpb",
+    ],
+)
+
+go_library(
+    name = "supervisor_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/sampler/supervisor",
+    deps = [
+        ":config_go_proto",
+        "//agentplane/postgres",
+        "//agentplane/protosettings",
+        "//agentplane/sampler/internal/codestore",
+        "//agentplane/sampler/internal/codesupervisor",
+    ],
+)
+
+go_binary(
+    name = "code_mode_supervisor",
+    embed = [":supervisor_lib"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "supervisor_test",
+    srcs = ["main_test.go"],
+    embed = [":supervisor_lib"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
