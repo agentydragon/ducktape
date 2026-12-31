@@ -3213,8 +3213,8 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 	}
 }
 
-// Configurations that earlier images stored name the Identity beside its UID.
-func TestStoreRecordsExecutionIdentityByUIDAndMatchesNamedReceipts(t *testing.T) {
+// A request may name the Identity beside its UID; the Session stores and matches the UID alone.
+func TestStoreRecordsExecutionIdentityByUID(t *testing.T) {
 	store := newTestStore(t)
 	named := testsupport.SessionConfig("")
 	named.ExecutionIdentity = &identitypb.Identity{Name: "named-identity", Uid: "named-identity-uid"}
@@ -3233,13 +3233,6 @@ func TestStoreRecordsExecutionIdentityByUIDAndMatchesNamedReceipts(t *testing.T)
 		t.Fatalf("stored execution Identity = %v, want its UID alone", stored.GetExecutionIdentity())
 	}
 
-	wire, err := proto.MarshalOptions{Deterministic: true}.Marshal(named)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.DB().ExecContext(t.Context(), "UPDATE sampler_session SET configuration=$1 WHERE id=$2", wire, opened.ID); err != nil {
-		t.Fatal(err)
-	}
 	for _, retry := range []*sessionconfig.Configuration{named, unnamed} {
 		if _, err := openStoreSession(t, store, proto.CloneOf(retry), peertls.SessionsURI, protocol.APIStyleResponses); err != nil {
 			t.Fatalf("retry naming %q: %v", retry.GetExecutionIdentity().GetName(), err)

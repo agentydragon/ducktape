@@ -47,6 +47,7 @@ func withOptions(options background.Options) migrate.Schema {
 			goose.NewGoMigration(99, &goose.GoFunc{RunDB: Background.RequireFinished("recipe_protos", options)}, nil),
 			goose.NewGoMigration(100, &goose.GoFunc{RunDB: Background.RequireFinished("intent_protos", options)}, nil),
 			goose.NewGoMigration(101, &goose.GoFunc{RunDB: Background.RequireFinished("interrupt_protos", options)}, nil),
+			goose.NewGoMigration(106, &goose.GoFunc{RunDB: Background.RequireFinished("session_identity_uids", options)}, nil),
 		},
 		Files: migrationFiles, Table: "central_sampler_goose_version", LockID: 7241821,
 	}
