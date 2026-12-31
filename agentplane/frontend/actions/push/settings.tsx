@@ -133,7 +133,7 @@ export function PushSettings(): JSX.Element {
       throw new Error("Web Push is not configured or supported by this browser.");
     if ((await Notification.requestPermission()) !== "granted")
       throw new Error("Notification permission was not granted.");
-    await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
     const registration = await navigator.serviceWorker.ready;
     let subscription = await registration.pushManager.getSubscription();
     if (subscription) {

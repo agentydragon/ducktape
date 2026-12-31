@@ -60,6 +60,17 @@ service WebPushService {
 
 message GetPushConfigRequest {}
 
+// Invalidates the worker's pending Action list. The worker fetches current requests before offering decisions.
+message ApprovalPush {
+  message Show {}
+  message Retract {}
+
+  oneof change {
+    Show show = 1;
+    Retract retract = 2;
+  }
+}
+
 message GetPushConfigResponse {
   // The VAPID public key, URL-safe base64 of the uncompressed point; absent when Web Push is not configured.
   optional string application_server_key = 1;

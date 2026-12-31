@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { TextDecoder, TextEncoder } from "node:util";
 import { URLSearchParams } from "node:url";
 import { runInNewContext } from "node:vm";
-import { create, type JsonObject, type MessageInitShape, type Message } from "@bufbuild/protobuf";
+import { create, toBinary, type JsonObject, type MessageInitShape, type Message } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it } from "vitest";
 
@@ -15,6 +15,7 @@ import {
 } from "../../../../action_service/api/action_service_pb";
 import { ExecutionProfileMode } from "../../../../action_service/api/execution_profile_mode_pb";
 import { OperatorActionService } from "../../../../action_service/api/operator_action_service_pb";
+import { ApprovalPushSchema } from "../../../../action_service/api/web_push_service_pb";
 import { AppService } from "../../../../app/api/app_service_pb";
 import { rpcFetch, rpcRoute } from "../../../testing/connect_fetch";
 import { actionRequest } from "../../testing/proto_fixtures";
@@ -50,7 +51,7 @@ type Notice = {
 
 type TestEvent = {
   action?: string;
-  data?: string | { json(): unknown } | null;
+  data?: string | { arrayBuffer(): ArrayBuffer; json(): unknown } | null;
   notification?: { data: unknown; close(): void };
 };
 
@@ -207,9 +208,16 @@ const stalePush = {
 };
 const retract = { kind: "retract", action_id: stalePush.action_id };
 
+function legacyData(message: typeof stalePush | typeof retract): TestEvent["data"] {
+  return {
+    arrayBuffer: () => new Uint8Array(new TextEncoder().encode(JSON.stringify(message))).buffer,
+    json: () => message,
+  };
+}
+
 async function show(worker: TestWorker, message: typeof stalePush | typeof retract = stalePush): Promise<Notice> {
   const index = worker.notices.length;
-  await dispatch(worker, "push", { data: { json: () => message } });
+  await dispatch(worker, "push", { data: legacyData(message) });
   expect(worker.notices).toHaveLength(index + 1);
   return worker.notices[index];
 }
@@ -231,6 +239,22 @@ function click(worker: TestWorker, data: unknown, action: string): Promise<void>
 }
 
 describe("service worker notifications", () => {
+  it.each(["show", "retract"] as const)("refreshes pending Actions after a binary %s push", async (change) => {
+    const worker = loadWorker();
+    const wire = toBinary(ApprovalPushSchema, create(ApprovalPushSchema, { change: { case: change, value: {} } }));
+    await dispatch(worker, "push", {
+      data: {
+        arrayBuffer: () => new Uint8Array(wire).buffer,
+        json: () => {
+          throw new Error("A protobuf push has no JSON payload");
+        },
+      },
+    });
+
+    expect(worker.requests.map(({ url }) => url)).toContain(QUERY_ACTION_REQUESTS);
+    expect(worker.notices[0]).toMatchObject({ silent: change === "retract" });
+  });
+
   it("renders the generic Action title and body", async () => {
     const worker = loadWorker();
 
@@ -336,7 +360,7 @@ describe("service worker notifications", () => {
         }),
       ],
     });
-    const firstPush = dispatch(worker, "push", { data: { json: () => stalePush } });
+    const firstPush = dispatch(worker, "push", { data: legacyData(stalePush) });
     await waiting;
 
     worker.setPending([]);
@@ -637,7 +661,7 @@ describe("service worker notifications", () => {
   it("does not post an empty notification for a late push", async () => {
     const worker = loadWorker({ pending: [] });
     for (const message of [stalePush, retract]) {
-      await dispatch(worker, "push", { data: { json: () => message } });
+      await dispatch(worker, "push", { data: legacyData(message) });
     }
     expect(worker.notices).toHaveLength(0);
   });
