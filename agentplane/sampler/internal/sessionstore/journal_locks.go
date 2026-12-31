@@ -217,7 +217,7 @@ func (s *Store) withJournalLocks(ctx context.Context, sessionID string, budget J
 		}
 	}
 	if isPGError && pgErr.Code == "55P03" {
-		err = fmt.Errorf("%w: session row lock timeout", ErrJournalBusy)
+		err = fmt.Errorf("%w: session row lock timeout: %w", ErrJournalBusy, err)
 	}
 	if err == nil && hold > budget.Hold {
 		err = fmt.Errorf("%w: lock held for %s, limit %s", ErrJournalBusy, hold, budget.Hold)
