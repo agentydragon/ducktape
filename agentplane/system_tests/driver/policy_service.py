@@ -1,4 +1,4 @@
-"""PolicyService over a port-forward authenticated with a fixture service certificate."""
+"""PolicyService over the cluster Service authenticated with a fixture service certificate."""
 
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -6,7 +6,6 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from agentplane.grpc.calls import dial
 from agentplane.policy.testing.policy_client import PolicyClient
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.dispatcher_transport import forward
 from agentplane.system_tests.driver.native_auth import CROSSPLANE_PROVIDER_TEST_SVID_SECRET
 from agentplane.system_tests.driver.tls import service_svid_credentials
 
@@ -37,12 +36,10 @@ def actions_policy_client(cluster: Cluster) -> AbstractAsyncContextManager[Polic
 @asynccontextmanager
 async def _policy_client(cluster: Cluster, secret_name: str) -> AsyncIterator[PolicyClient]:
     credentials = await service_svid_credentials(cluster, secret_name)
-    async with (
-        forward(cluster, f"service/{POLICY_CONTROLLER}", remote_port=POLICY_CONTROLLER_PORT) as target,
-        dial(
-            target,
-            channel_credentials=credentials,
-            server_name=f"{POLICY_CONTROLLER}.{cluster.namespace}.svc.cluster.local",
-        ) as channel,
-    ):
+    target = await cluster.service_target(POLICY_CONTROLLER, POLICY_CONTROLLER_PORT)
+    async with dial(
+        target,
+        channel_credentials=credentials,
+        server_name=f"{POLICY_CONTROLLER}.{cluster.namespace}.svc.cluster.local",
+    ) as channel:
         yield PolicyClient(channel, timeout_s=REQUEST_TIMEOUT_SECONDS)
