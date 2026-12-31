@@ -34,7 +34,7 @@ def direct_method_grants(
     storage_pool_writers: Iterable[str],
     identity_binders: Iterable[str],
 ) -> dict[str, list[str]]:
-    """Keep each deployment's direct access while switching the receiver's settings format."""
+    """Return the sorted, fully qualified EnvironmentService RPCs granted to each caller."""
     grants: dict[str, set[str]] = defaultdict(set)
 
     def grant(callers: Iterable[str], *methods: str) -> None:

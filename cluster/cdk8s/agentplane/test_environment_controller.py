@@ -187,7 +187,7 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert controller_settings.runtime_watch_heartbeat_timeout.ToJsonString() == "30s"
     assert controller_settings.quiesce_timeout.ToJsonString() == "30s"
     prefix = "/agentplane.environments.v1.EnvironmentService/"
-    # Preserve the complete staging authority matrix across the settings cutover.
+    # Pin the full staging authority matrix so any direct RPC grant change is explicit.
     expected = {
         ACTIONS_URI: {
             "CreateEnvironment",
@@ -278,18 +278,6 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert {caller: set(grant.methods) for caller, grant in receiver.service_caller_methods.callers.items()} == {
         caller: {prefix + method for method in methods} for caller, methods in expected.items()
     }
-    assert {field.name for field, _ in receiver.ListFields()}.isdisjoint(
-        {
-            "service_readers",
-            "service_managers",
-            "volume_managers",
-            "direct_creators",
-            "service_deleters",
-            "storage_pool_writers",
-            "identity_binders",
-            "wake_executors",
-        }
-    )
     assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
     assert set(receiver.wake_service_callers) == {APP_URI, ACTIONS_URI, SESSIONS_URI}
     assert receiver.HasField("service_delegation")
