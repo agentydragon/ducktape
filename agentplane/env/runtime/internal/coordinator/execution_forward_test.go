@@ -395,6 +395,12 @@ func TestStaleExecutionIncarnationReportsVerifiedIdentity(t *testing.T) {
 		t.Fatalf("stale OpenSession details = %v, want verified Environment %q and incarnation %q", status.Convert(err).Details(), client.identity.GetUid(), "current-incarnation")
 	}
 
+	routed := client.scope("sampler-session")
+	routed.Destination = nil
+	if err := open(routed, "scope-without-destination"); err != nil {
+		t.Fatalf("OpenSession without scope destination = %v, want admitted", err)
+	}
+
 	for _, test := range []struct {
 		name   string
 		mutate func(*executorpb.ExecutionScope)

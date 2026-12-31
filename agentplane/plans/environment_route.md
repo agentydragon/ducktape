@@ -67,11 +67,12 @@ Expand, migrate, contract. One PR per step.
 
 4. **Headers out.** Once caller images are pinned, proxies require the field. Delete the header
    path in `ResolveRoute` and the [header keys](../controlplane/environments/environmentruntimeclient/proxy.go).
-5. **Scope destination out.** Runtimes still require `scope.destination`
-   ([`forward.go`](../env/runtime/internal/coordinator/forward.go),
-   [`service.go`](../env/runtime/execution/service/service.go)). Stop sending it and reserve field 1
-   only when no running or stopped Environment keeps an older Runtime image. Restarting
-   Environments onto the new image, with the operator's OK, ends that wait sooner.
+5. **Scope destination out.** Runtimes accept a scope without `destination` and check a set one.
+   Next, the Sampler and the Python Executor tests stop sending it; the proxies fill it for older
+   Runtimes. Reserve field 1 and drop that fill
+   ([`forwarding/executor.go`](../controlplane/environments/runtimeproxy/forwarding/executor.go)) only
+   when no running or stopped Environment keeps a Runtime image that requires it. Restarting
+   Environments onto a new image, with the operator's OK, ends that wait sooner.
 
 When the last step lands, move the contract into the
 [Runtime proxy SPEC](../controlplane/environments/runtimeproxy/SPEC.md#destination-and-deadline) and
