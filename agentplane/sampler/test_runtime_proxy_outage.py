@@ -5,6 +5,7 @@ import json
 import re
 import shlex
 from collections.abc import AsyncIterator
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
@@ -24,17 +25,17 @@ from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.proto import event_log_pb2, event_pb2
-from agentplane.sampler.api import sampler_pb2
 from agentplane.sampler.gateway_stack import (
     GatewayStack,
     assert_history_ready,
     capture_sampler_failure,
     cell_blocks,
     send_cell,
+    session_events,
+    turn_completed,
 )
 from agentplane.sampler.internal.executorintent import executor_intent_pb2
-from agentplane.sampler.testing import Request, create_request, turn_completed, wait_for_command
-from agentplane.sampler.testing_store import Store
+from agentplane.sampler.testing import Request, create_request, host_idle
 
 # The generated stubs resolve protobuf's own stubs through direct deps.
 # gazelle:include_dep @pypi//protobuf
@@ -57,7 +58,7 @@ class LiveRead:
     # The executor's process and the native session that runs it.
     process_id: str
     native_session_id: str
-    # Journal cursor just before the read cell; every later executor record belongs to the read or its recovery.
+    # History cursor of the start cell's answer; every later executor record belongs to the read or its recovery.
     cursor: int
     # Touching this file lets the process print `finished` and exit.
     release: Path
@@ -89,26 +90,31 @@ def _whole_executor_record(entry: event_log_pb2.EventEntry, direction: str) -> b
     )
 
 
-async def _journal(store: Store, session_id: str, *, after: int) -> AsyncIterator[event_log_pb2.EventEntry]:
-    """Follow the sampler's journal past `after`; the caller bounds the wait."""
-    cursor = after
-    while True:
-        entries = await store.events(session_id, cursor)
-        if not entries:
-            await asyncio.sleep(0.05)
-            continue
-        for entry in entries:
-            cursor = entry.cursor
-            yield entry
+def _answered(entry: event_log_pb2.EventEntry, call_id: str) -> bool:
+    """Whether the entry answers the model's code-mode call `call_id`: its cell completed or yielded."""
+    completed = entry.event.item_completed
+    return entry.event.HasField("item_completed") and completed.item_id == call_id and completed.HasField("tool")
+
+
+@asynccontextmanager
+async def _follow(
+    stack: GatewayStack, session_id: str, *, after: int
+) -> AsyncIterator[AsyncIterator[event_log_pb2.EventEntry]]:
+    """Follow the Session's History past `after` for at most 30 seconds."""
+    async with (
+        asyncio.timeout(30),
+        aclosing(stack.history.reader.follow_session_entries(session_id, after_cursor=after)) as entries,
+    ):
+        yield entries
 
 
 async def _native_session(
-    store: Store, session_id: str, *, after: int, original: str, expect: Literal["resume", "replacement"]
+    stack: GatewayStack, session_id: str, *, after: int, original: str, expect: Literal["resume", "replacement"]
 ) -> str:
     """The native session a completed `initialize` after `after` opened: `original` resumed, or a replacement."""
     resumes: set[str] = set()
-    async with asyncio.timeout(30):
-        async for entry in _journal(store, session_id, after=after):
+    async with _follow(stack, session_id, after=after) as entries:
+        async for entry in entries:
             if (dispatched := _executor_request(entry)) is not None:
                 correlation, request = dispatched
                 if request.WhichOneof("operation") == "open_session":
@@ -120,19 +126,17 @@ async def _native_session(
                     assert opened, result
                     if (opened == original) == (expect == "resume"):
                         return opened
-    raise AssertionError("journal ended")
+    raise AssertionError("History's follow ended")
 
 
-async def _failed_resume(store: Store, session_id: str, *, after: int, read_call_id: str) -> int:
+async def _failed_resume(stack: GatewayStack, session_id: str, *, after: int, read_call_id: str) -> int:
     """The cursor of the first failed resume of the retained session; the model-facing read must still be open."""
     resumes: set[str] = set()
-    async with asyncio.timeout(30):
-        async for entry in _journal(store, session_id, after=after):
-            boundary = entry.event.boundary_record
-            if boundary.boundary == "cell" and boundary.direction == "result" and boundary.fragment_count == 1:
-                assert json.loads(boundary.payload).get("call_id") != read_call_id, (
-                    "the model-facing read returned before a resume through the Runtime proxy failed"
-                )
+    async with _follow(stack, session_id, after=after) as entries:
+        async for entry in entries:
+            assert not _answered(entry, read_call_id), (
+                "the model-facing read returned before a resume through the Runtime proxy failed"
+            )
             if (dispatched := _executor_request(entry)) is not None:
                 correlation, request = dispatched
                 if request.WhichOneof("operation") == "open_session" and request.open_session.HasField(
@@ -143,11 +147,11 @@ async def _failed_resume(store: Store, session_id: str, *, after: int, read_call
                 correlation, result = settled
                 if correlation in resumes and result.failure.transport_error:
                     return entry.cursor
-    raise AssertionError("journal ended")
+    raise AssertionError("History's follow ended")
 
 
 async def _assert_history_active_through(stack: GatewayStack, session_id: str, cursor: int) -> None:
-    """History folds the sampler's journal through `cursor` and still shows the turn as running."""
+    """History folds the Session through `cursor` and still shows the turn as running."""
     summary = await stack.history.folded(UUID(session_id), cursor)
     assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
     assert summary.attached.active_turn_id == FIRST_TURN, summary
@@ -208,23 +212,28 @@ async def _start_live_read(
     )
     exchange = await stack.endpoint.next_after_cold_tool()
     assert "Script completed" in cell_blocks(exchange, "start-process")[0], cell_blocks(exchange, "start-process")
-    # The model sees the start's result only once the sampler journaled it.
-    cursor = (await stack.store.get_session(session_id)).cursor
     process_ids: list[str] = []
     native_session_id = None
     initializes: set[str] = set()
-    for entry in await stack.store.events(session_id, 0, limit=10_000):
-        if (dispatched := _executor_request(entry)) is not None:
-            correlation, request = dispatched
-            operation = request.WhichOneof("operation")
-            if operation == "open_session":
-                initializes.add(correlation)
-            elif operation == "start_process" and any(MARKER in arg for arg in request.start_process.argv):
-                process_ids.append(request.start_process.process_id)
-        elif (settled := _executor_result(entry)) is not None:
-            correlation, result = settled
-            if correlation in initializes and result.outcome == executor_intent_pb2.OUTCOME_COMPLETED:
-                native_session_id = result.open_session.execution_session_id
+    # The start cell's executor records all precede its answer.
+    async with _follow(stack, session_id, after=0) as entries:
+        async for entry in entries:
+            if _answered(entry, "start-process"):
+                cursor = entry.cursor
+                break
+            if (dispatched := _executor_request(entry)) is not None:
+                correlation, request = dispatched
+                operation = request.WhichOneof("operation")
+                if operation == "open_session":
+                    initializes.add(correlation)
+                elif operation == "start_process" and any(MARKER in arg for arg in request.start_process.argv):
+                    process_ids.append(request.start_process.process_id)
+            elif (settled := _executor_result(entry)) is not None:
+                correlation, result = settled
+                if correlation in initializes and result.outcome == executor_intent_pb2.OUTCOME_COMPLETED:
+                    native_session_id = result.open_session.execution_session_id
+        else:
+            raise AssertionError("History's follow ended")
     (process_id,) = process_ids
     assert native_session_id
 
@@ -239,8 +248,8 @@ async def _start_live_read(
         "  text(JSON.stringify({handle, terminal}));\n"
         "}\n",
     )
-    async with asyncio.timeout(30):
-        async for entry in _journal(stack.store, session_id, after=cursor):
+    async with _follow(stack, session_id, after=cursor) as entries:
+        async for entry in entries:
             if (dispatched := _executor_request(entry)) is None:
                 continue
             _, request = dispatched
@@ -263,23 +272,27 @@ async def _finish_and_accept_next_input(
     async with exchange:
         await exchange.send(*response_stream([Message(f"Done after {after}.")], model=MODEL).events)
     session_id = live.session_id
-    assert (await turn_completed(stack.sampler, session_id, FIRST_TURN, timeout_s=20)).status == (
-        event_pb2.TURN_STATUS_COMPLETED
-    )
+    completed = await turn_completed(stack.history, session_id, FIRST_TURN)
+    assert completed.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
     next_turn, prompt = "next-turn", f"Confirm this Session accepts input after {after}."
     await admitted(stack.dispatcher, await stack.dispatcher.submit_input(session_id, next_turn, prompt))
     async with await stack.endpoint.next() as next_exchange:
         parsed = ResponsesRequest.model_validate(next_exchange.request.body)
         assert any(isinstance(item, InputMessage) and item.text == prompt for item in parsed.input)
         await next_exchange.send(*response_stream([Message("The next input completed.")], model=MODEL).events)
-    assert (await turn_completed(stack.sampler, session_id, next_turn, timeout_s=20)).status == (
-        event_pb2.TURN_STATUS_COMPLETED
-    )
-    for command_id in (FIRST_TURN, next_turn):
-        await wait_for_command(stack.store, session_id, command_id, sampler_pb2.COMMAND_OUTCOME_APPLIED)
-    session = await stack.store.get_session(session_id)
-    assert not session.blocked
-    await assert_history_ready(stack.history, session_id, session.cursor)
+    completed = await turn_completed(stack.history, session_id, next_turn)
+    assert completed.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
+    host = await host_idle(stack.sampler, session_id)
+    assert not host.central_sampler_v1.HasField("blocked"), host
+    await assert_history_ready(stack.history, session_id, completed.cursor)
+    retained = await session_events(stack.history, session_id)
+    assert not [entry for entry in retained if entry.event.HasField("command_failed")]
+    assert [
+        command_id
+        for entry in retained
+        if entry.event.HasField("harness_user_message_confirmed")
+        for command_id in entry.event.harness_user_message_confirmed.origin_command_ids
+    ] == [FIRST_TURN, next_turn]
 
 
 @pytest.mark.parametrize("stop", ["roll", "crash"])
@@ -291,15 +304,15 @@ async def test_live_read_resumes_across_runtime_proxy_outage(
     proxy = stack.environments.runtime_proxy
     assert proxy is not None
     live = await _start_live_read(stack, environment, tmp_path, "read")
-    async with capture_sampler_failure(stack.store, live.session_id):
+    async with capture_sampler_failure(stack, live.session_id):
 
         async def while_stopped() -> None:
-            failed = await _failed_resume(stack.store, live.session_id, after=live.cursor, read_call_id="read")
+            failed = await _failed_resume(stack, live.session_id, after=live.cursor, read_call_id="read")
             await _assert_history_active_through(stack, live.session_id, failed)
 
         await (proxy.restart if stop == "roll" else proxy.crash)(while_stopped=while_stopped)
         await _native_session(
-            stack.store, live.session_id, after=live.cursor, original=live.native_session_id, expect="resume"
+            stack, live.session_id, after=live.cursor, original=live.native_session_id, expect="resume"
         )
         live.release.touch()
         exchange, read = await _settled_cell(stack, await stack.endpoint.next_after_cold_tool(), "read")
@@ -319,16 +332,16 @@ async def test_outage_past_resume_budget_reports_unknown_outcome(
     proxy = stack.environments.runtime_proxy
     assert proxy is not None
     live = await _start_live_read(stack, environment, tmp_path, "read")
-    async with capture_sampler_failure(stack.store, live.session_id):
+    async with capture_sampler_failure(stack, live.session_id):
         settled: list[tuple[ModelExchange[Request], str]] = []
 
         async def while_stopped() -> None:
-            await _failed_resume(stack.store, live.session_id, after=live.cursor, read_call_id="read")
+            failed = await _failed_resume(stack, live.session_id, after=live.cursor, read_call_id="read")
             # The read settles while the proxy is still down.
             settled.append(await _settled_cell(stack, await stack.endpoint.next_after_cold_tool(), "read"))
-            await _assert_history_active_through(
-                stack, live.session_id, (await stack.store.get_session(live.session_id)).cursor
-            )
+            async with _follow(stack, live.session_id, after=failed) as entries:
+                settled_read = await anext(entry async for entry in entries if _answered(entry, "read"))
+            await _assert_history_active_through(stack, live.session_id, settled_read.cursor)
 
         await proxy.restart(while_stopped=while_stopped)
         ((exchange, read),) = settled
@@ -344,7 +357,7 @@ async def test_outage_past_resume_budget_reports_unknown_outcome(
         assert "Script completed" in probe, probe
         assert "once\n" in probe, "the process start was replayed or lost: " + probe
         await _native_session(
-            stack.store, live.session_id, after=live.cursor, original=live.native_session_id, expect="resume"
+            stack, live.session_id, after=live.cursor, original=live.native_session_id, expect="resume"
         )
         await _finish_and_accept_next_input(stack, live, exchange, after="resume budget exhaustion")
 
@@ -357,10 +370,10 @@ async def test_exec_server_loss_during_outage_notifies_model(
     proxy = stack.environments.runtime_proxy
     assert proxy is not None
     live = await _start_live_read(stack, environment, tmp_path, "read")
-    async with capture_sampler_failure(stack.store, live.session_id):
+    async with capture_sampler_failure(stack, live.session_id):
 
         async def while_stopped() -> None:
-            await _failed_resume(stack.store, live.session_id, after=live.cursor, read_call_id="read")
+            await _failed_resume(stack, live.session_id, after=live.cursor, read_call_id="read")
             await asyncio.to_thread(executor_companion.kill_native_backend)
 
         await proxy.restart(while_stopped=while_stopped)
@@ -374,7 +387,7 @@ async def test_exec_server_loss_during_outage_notifies_model(
         assert "Script completed" in output, output
         assert "once\nfresh\n" in output, output
         await _native_session(
-            stack.store, live.session_id, after=live.cursor, original=live.native_session_id, expect="replacement"
+            stack, live.session_id, after=live.cursor, original=live.native_session_id, expect="replacement"
         )
         await _finish_and_accept_next_input(stack, live, exchange, after="exec-server replacement")
 

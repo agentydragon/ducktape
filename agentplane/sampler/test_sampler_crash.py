@@ -6,25 +6,25 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest_bazel
+from sqlalchemy import text
 
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted, create_and_wait
 from agentplane.env.native.codex.testing.responses_sse import Message, response_stream
-from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.proto import event_pb2
-from agentplane.sampler.api import sampler_pb2
 from agentplane.sampler.gateway_stack import (
     GatewayStack,
     assert_history_ready,
     capture_sampler_failure,
     cell_blocks,
+    history_entry,
     send_cell,
+    turn_completed,
 )
-from agentplane.sampler.testing import create_request, follow_until, turn_completed, wait_for_command
-from agentplane.sampler.testing_store import end_lease
+from agentplane.sampler.testing import create_request, host_idle, host_session
 
 # The generated stubs resolve protobuf's own stubs through direct deps.
 # gazelle:include_dep @pypi//protobuf
@@ -48,14 +48,6 @@ def _progress(
     )
 
 
-async def _host_session(stack: GatewayStack, session_id: str) -> harness_host_pb2.Session:
-    listed: harness_host_pb2.ListSessionsResponse = await stack.sampler.harness_host.ListSessions(
-        harness_host_pb2.ListSessionsRequest(), timeout=10
-    )
-    (session,) = [session for session in listed.sessions if session.session_id == session_id]
-    return session
-
-
 async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
     environment: EnvironmentCluster, gateway_stack: GatewayStack, tmp_path: Path
 ) -> None:
@@ -70,7 +62,7 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
         stack.dispatcher,
         await stack.dispatcher.submit_input(session_id, TURN, "Start an executor process and keep this turn active."),
     )
-    async with capture_sampler_failure(stack.store, session_id):
+    async with capture_sampler_failure(stack, session_id):
         await send_cell(
             await stack.endpoint.next(),
             "live-cell",
@@ -82,17 +74,16 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
             "}\n"
             "text(result.output);",
         )
-        await follow_until(
-            stack.sampler,
+        running = await history_entry(
+            stack.history,
             session_id,
             _progress(event_pb2.ExecutionProgress.KIND_PROCESS, event_pb2.ExecutionProgress.PHASE_RUNNING),
-            timeout_s=30,
         )
         # The yielded cell's continuation stays unanswered: the sampler dies with this provider request open.
         continuation = await stack.endpoint.next_after_cold_tool()
         assert "Script running with cell ID" in cell_blocks(continuation, "live-cell")[0]
-        assert (await _host_session(stack, session_id)).active_turn_id == TURN
-        summary = await stack.history.folded(UUID(session_id), (await stack.store.get_session(session_id)).cursor)
+        assert (await host_session(stack.sampler, session_id)).active_turn_id == TURN
+        summary = await stack.history.folded(UUID(session_id), running.cursor)
         assert summary.attached.active_turn_id == TURN, summary
         prefix = list(
             (await stack.history.reader.read_session_events(session_id, limit=summary.committed_cursor)).entries
@@ -109,7 +100,15 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
         async def while_stopped() -> None:
             await continuation.wait_client_closed()
             # End the dead owner's lease instead of sitting it out; the successor claims the Session on start.
-            await end_lease(stack.store, session_id)
+            # `postgres/lease` tests cover a lease running out on its own.
+            async with stack.sampler_database.begin() as connection:
+                await connection.execute(
+                    text(
+                        "UPDATE sampler_conversation c SET lease_until=clock_timestamp() "
+                        "FROM sampler_session s WHERE s.id=:session_id AND c.id=s.conversation_id"
+                    ),
+                    {"session_id": session_id},
+                )
 
         # The JavaScript host dies with the sampler; the executor and its process stay up.
         await stack.sampler.crash(while_stopped=while_stopped)
@@ -117,10 +116,9 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
             await exchange.send(
                 *response_stream([Message("The sampler changed; the process outcome is unknown.")], model=MODEL).events
             )
-        assert (await turn_completed(stack.sampler, session_id, TURN, timeout_s=20)).status == (
-            event_pb2.TURN_STATUS_COMPLETED
-        )
-        summary = await stack.history.folded(UUID(session_id), (await stack.store.get_session(session_id)).cursor)
+        completed = await turn_completed(stack.history, session_id, TURN)
+        assert completed.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
+        summary = await stack.history.folded(UUID(session_id), completed.cursor)
         assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
         assert not summary.attached.active_turn_id, summary
         assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED, summary
@@ -129,7 +127,7 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
         assert [entry.cursor for entry in retained] == sorted({entry.cursor for entry in retained})
         assert len({(entry.origin.source_id, entry.origin.sequence) for entry in retained}) == len(retained)
         assert not [entry for entry in retained if entry.event.HasField("command_failed")]
-        (completed,) = [entry for entry in retained if entry.event.HasField("turn_completed")]
+        assert [entry for entry in retained if entry.event.HasField("turn_completed")] == [completed]
         (reconciled,) = [
             entry
             for entry in retained
@@ -161,14 +159,11 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
             )
         assert read.startswith("Script completed"), read
         assert read.count("started") == 1, read
-        assert (await turn_completed(stack.sampler, session_id, NEXT_TURN, timeout_s=20)).status == (
-            event_pb2.TURN_STATUS_COMPLETED
-        )
-        for command_id in (TURN, NEXT_TURN):
-            await wait_for_command(stack.store, session_id, command_id, sampler_pb2.COMMAND_OUTCOME_APPLIED)
-        session = await stack.store.get_session(session_id)
-        assert not session.blocked
-        await assert_history_ready(stack.history, session_id, session.cursor)
+        next_completed = await turn_completed(stack.history, session_id, NEXT_TURN)
+        assert next_completed.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
+        host = await host_idle(stack.sampler, session_id)
+        assert not host.central_sampler_v1.HasField("blocked"), host
+        await assert_history_ready(stack.history, session_id, next_completed.cursor)
         retained = list((await stack.history.reader.read_session_events(session_id, limit=1000)).entries)
         assert not [entry for entry in retained if entry.event.HasField("command_failed")]
         assert [
@@ -177,10 +172,6 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
             if entry.event.HasField("harness_user_message_confirmed")
             for command_id in entry.event.harness_user_message_confirmed.origin_command_ids
         ] == [TURN, NEXT_TURN]
-        host = await _host_session(stack, session_id)
-        assert not host.central_sampler_v1.HasField("blocked"), host
-        assert not host.active_turn_id, host
-        assert host.pending_commands == 0, host
 
 
 if __name__ == "__main__":

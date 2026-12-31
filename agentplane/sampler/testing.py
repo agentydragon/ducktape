@@ -25,11 +25,10 @@ from agentplane.postgres.background import runner_pb2
 from agentplane.proto import backoff_pb2, event_pb2, identity_pb2, session_pb2
 from agentplane.proto.database_pool_pb2 import DatabasePool
 from agentplane.sampler import config_pb2
-from agentplane.sampler.api import sampler_admin_pb2_grpc, sampler_pb2
-from agentplane.sampler.testing_store import CommandSnapshot, Store
+from agentplane.sampler.api import sampler_admin_pb2_grpc
+from agentplane.sampler.testing_store import Store
 from agentplane.testing.go_process import GoProcess, GrpcHealth, WhileStopped, go_process
 from agentplane.testing.postgres_url import go_postgres_url
-from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.tls import issue_workload_leaf, make_ca
 from testing.sqlalchemy_engines import postgres_async_engine
 from util.net import listen_tcp
@@ -308,19 +307,6 @@ async def service(config: config_pb2.Settings, database_url: str) -> AsyncIterat
         yield stub
 
 
-async def follow_until(
-    stub: SamplerTestClient, session_id: str, matches: Callable[[event_pb2.Event], bool], *, timeout_s: float
-) -> list[event_pb2.Event]:
-    """Poll the local journal through the first event `matches` accepts; return every event seen."""
-    events: list[event_pb2.Event] = []
-    async with asyncio.timeout(timeout_s):
-        async for event in _journal_events(stub, session_id):
-            events.append(event)
-            if matches(event):
-                return events
-    raise AssertionError("event stream ended before a matching event")
-
-
 async def _journal_events(stub: SamplerTestClient, session_id: str) -> AsyncIterator[event_pb2.Event]:
     """Follow the local journal from its start, polling for entries a live turn has yet to commit."""
     cursor = 0
@@ -336,30 +322,27 @@ async def _journal_events(stub: SamplerTestClient, session_id: str) -> AsyncIter
             yield entry.event
 
 
-async def turn_completed(
-    stub: SamplerTestClient, session_id: str, turn_id: str, *, timeout_s: float = 15
-) -> event_pb2.TurnCompleted:
-    """Follow the Session's events until `turn_id` completes."""
-    events = await follow_until(
-        stub,
-        session_id,
-        lambda event: event.HasField("turn_completed") and event.turn_completed.turn_id == turn_id,
-        timeout_s=timeout_s,
+async def host_session(stub: SamplerTestClient, session_id: str) -> harness_host_pb2.Session:
+    """The sampler's own report of the Session: its active turn, its unsettled commands and any block."""
+    listed: harness_host_pb2.ListSessionsResponse = await stub.harness_host.ListSessions(
+        harness_host_pb2.ListSessionsRequest(), timeout=10
     )
-    return events[-1].turn_completed
+    (session,) = [session for session in listed.sessions if session.session_id == session_id]
+    return session
 
 
-async def wait_for_command(
-    store: Store, session_id: str, command_id: str, outcome: sampler_pb2.CommandOutcome, *, timeout_s: float = 10
-) -> CommandSnapshot:
-    """Poll the command until it records `outcome`."""
-
-    async for attempt in assertion_attempts(timeout=timeout_s, interval=0.05, reraise=True):
-        with attempt:
-            command = await store.get_command(session_id, command_id)
-            assert command.outcome == outcome, f"{command_id=} {outcome=} {command=}"
-            return command
-    raise AssertionError("No command read attempted")
+async def host_idle(stub: SamplerTestClient, session_id: str, *, timeout_s: float = 20) -> harness_host_pb2.Session:
+    """Watch the sampler's HarnessHost until the Session has no active turn and no unsettled command."""
+    async with asyncio.timeout(timeout_s):
+        call = stub.harness_host.WatchSessions(harness_host_pb2.WatchSessionsRequest())
+        try:
+            async for response in call:
+                session = response.upsert
+                if session.session_id == session_id and not session.active_turn_id and not session.pending_commands:
+                    return session
+        finally:
+            call.cancel()
+    raise AssertionError("the sampler's Session watch ended")
 
 
 @dataclass

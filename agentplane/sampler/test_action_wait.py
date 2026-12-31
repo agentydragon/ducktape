@@ -33,12 +33,11 @@ from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides 
 from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, CENTRAL_SAMPLER_URI
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
 from agentplane.postgres.background import testing as background_testing
-from agentplane.proto import event_pb2
 from agentplane.proto.database_pool_pb2 import DatabasePool
 
 # Aliased: the Action Service's schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
-from agentplane.sampler.testing import Endpoint, create_request, service, submit_input, turn_completed, with_fields
+from agentplane.sampler.testing import Endpoint, create_request, host_idle, service, submit_input, with_fields
 from agentplane.testing.go_process import GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
@@ -304,7 +303,8 @@ async def test_pending_action_does_not_block_another_cell(
             assert status.startswith("Script completed")
             assert marker in "\n".join(parts)
             await exchange.send(*response_stream([Message("Echo finished.")], model="test-model").events)
-        assert (await turn_completed(sampler, request.session_id, command_id)).status == event_pb2.TURN_STATUS_COMPLETED
+        # This stack has no History: the sampler's HarnessHost reports the turn over.
+        await host_idle(sampler, request.session_id)
 
     terminal = (
         await action_fixture.reader.GetActionRequest(
