@@ -235,6 +235,14 @@ message RuntimeProxy {
     };
     // Only Executor methods can be delegated. Executor has no Action methods, so the grant lists them.
     agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 1;
+    // ProcessService delegates only its annotated unary methods. A grant
+    // cannot add a native Executor method or split StartProcess from WriteProcess.
+    agentplane.identity.auth.delegation.ServiceDelegation process_delegation = 2
+        [(buf.validate.field).cel = {
+          id: "identity_executor.process_delegation"
+          message: "process_delegation grants annotated methods only"
+          expression: "this.methods.size() == 0"
+        }];
   }
   IdentityExecutor identity_executor = 11;
 }

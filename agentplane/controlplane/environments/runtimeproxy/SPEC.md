@@ -60,7 +60,10 @@ Admission uses mTLS. Bearer metadata is refused even alongside an admitted certi
 - Environments serves and reflects Executor only when `environment_service.runtime_proxy.identity_executor`
   is present. An empty block enables direct workload Identity calls. Its optional
   `service_delegation` grants exact actors permission to [delegate](../../../docs/delegated_authorization.md)
-  on named Executor methods only. Neither grant admits a direct service call.
+  on named methods. The separate `process_delegation` grant covers the annotated unary
+  ProcessService methods together and rejects extra method names. Its `tool_hosts`
+  flag admits MCP Edge with Connection provenance and Central Sampler with Session
+  provenance. Neither grant admits a direct service call.
 
 For each Identity call, including operations on held handles, Environments matches the live
 effective Identity UID to the current Environment row before disclosing routing state.

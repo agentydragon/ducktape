@@ -60,3 +60,18 @@ func TestExecutorDelegationNamesItsMethods(t *testing.T) {
 		t.Fatal("an Executor grant naming no methods was accepted")
 	}
 }
+
+func TestProcessDelegationOnlyGrantsAnnotatedMethods(t *testing.T) {
+	grant := &delegationconfig.ServiceDelegation{
+		ToolHosts: proto.Bool(true),
+		Actors:    []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
+	}
+	cfg := &environmentsconfig.RuntimeProxy_IdentityExecutor{ProcessDelegation: grant}
+	if err := protovalidate.Validate(cfg); err != nil {
+		t.Fatal(err)
+	}
+	grant.Methods = []string{"/test.Executor/TestMethod"}
+	if err := protovalidate.Validate(cfg); err == nil {
+		t.Fatal("process delegation admitted an additional method")
+	}
+}
