@@ -95,7 +95,10 @@ async def capture_sampler_failure(store: Store, session_id: str) -> AsyncIterato
                         [
                             {
                                 "id": intent.id,
-                                "request": intent.request,
+                                "kind": intent.kind,
+                                "request": None
+                                if intent.request is None
+                                else MessageToDict(intent.request, preserving_proto_field_name=True),
                                 "result": None
                                 if intent.result is None
                                 else MessageToDict(intent.result, preserving_proto_field_name=True),

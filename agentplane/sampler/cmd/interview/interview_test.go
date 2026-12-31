@@ -24,7 +24,7 @@ func fixture(origin string) *sessionstore.StoredProviderRequest {
 	headers["x-codex-exclude"] = "tools,usage.attribution"
 	return &sessionstore.StoredProviderRequest{
 		Kind: sessionstore.PendingIntentSampling, API: protocol.APIStyleResponses,
-		ProviderModel: "fixture", Connection: "llm-ingress", Method: http.MethodPost,
+		ProviderModel: "fixture", Connection: "llm-ingress",
 		URL: origin + "/v1/responses", Headers: headers,
 		Body: []byte(`{"model":"fixture","stream":true,"store":false,"instructions":"pinned",
 			"tools":[{"type":"function","name":"exec","parameters":{"type":"object"}}],

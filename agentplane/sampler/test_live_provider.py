@@ -139,7 +139,7 @@ async def test_agent_runs_a_nested_command_and_continues(
     assert any(token in text for text in second.assistant_text), second.assistant_text
 
     # One provider call per sampling request: a refused continuation resends the request in full.
-    sampling = {intent.id: intent for intent in intents if intent.request.get("kind") == "sampling"}
+    sampling = {intent.id: intent for intent in intents if intent.kind == "sampling"}
     calls = [call for call in await store.provider_calls(request.session_id) if call.intent_id in sampling]
     assert {call.intent_id for call in calls} == sampling.keys()
     assert [[head["http_status"] for head in call.heads] for call in calls] == [[200]] * len(calls)

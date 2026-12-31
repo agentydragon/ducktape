@@ -1131,7 +1131,7 @@ indexed tail and verifies its settled boundary against the adoption when one is 
 Small controls retain Anthropic deferred effort and the execution snapshot baseline. A frozen
 sampling retry compares native records and controls. A frozen compaction retry also pins the
 source-bearing context because its sources can affect retention.
-Each `sampler_request_recipe` retains the route, request options, source controls, frozen profile,
+Each `sampler_request_recipe` retains the route and its headers, the retry condition, frozen profile,
 ordered request-only references, and provider-ready history root. A source root and versioned
 API/dialect/encoding projection key permit projecting only newly appended native records. A changed
 prefix never becomes the parent of the stable history chain. Loaded contexts retain append checkpoints.
@@ -1141,11 +1141,15 @@ entries are immutable. Compaction starts a replacement view while retaining shar
 A `sampler_model_step` owns the command and retry budget. Every `sampler_provider_attempt` retains its
 intent ID, dispatch order, predecessor, lease and retry state. The generic intent keeps effect
 settlement and the journal links used for partial-stream recovery. Attempts on the same step share
-the recipe on ordinary retries. A host reset can require a fresh recipe under the same step and budget.
+the recipe on ordinary retries: a retry links its predecessor's recipe by ID. A host reset can require a fresh
+recipe under the same step and budget.
 Request inspection verifies Session ownership and resolves the attempt ID to its recipe.
 
-[Intent reads](internal/sessionstore/intents.go) prefer the intent's own input when present.
-This preserves distinct historical inputs and attempts without recipes. Otherwise the linked
+A recipe's typed columns are its record: everything SQL reads, including the retry condition's context
+and pending effort. Its `request_proto` is a binary `ProviderRequest`
+([`intent_record.proto`](internal/intentrecord/intent_record.proto)) holding the rest.
+[Intent reads](internal/sessionstore/intents.go) prefer the intent's own input when present: JSON an
+earlier release recorded, or `NoProviderRequest` for an attempt without a recipe. Otherwise the linked
 recipe supplies the input. A retry saves the superseded attempt's budget in `budget_at_retry`.
 The frontier uses the step's current budget. Generic intent settlement distinguishes SQL NULL
 from a JSON null result.

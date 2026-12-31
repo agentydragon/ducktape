@@ -49,15 +49,7 @@ func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	intent, err := sqlcdb.New(store.DB()).GetIntent(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw := intent.Request
-	var recipe ProviderRequest
-	if err := json.Unmarshal(raw, &recipe); err != nil {
-		t.Fatal(err)
-	}
+	recipe := storedProviderRequest(t, store, PendingIntentSampling, id).ProviderRequest
 
 	// The render fence must keep working after the legacy column is gone.
 	postgres.Exec(t, store.DB(), `DROP TRIGGER IF EXISTS sampler_mirror_pending_from_legacy ON sampler_conversation;
@@ -74,7 +66,7 @@ func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	_, rendered, err := store.renderStartedProviderRequest(ctx, owner, id, &recipe)
+	_, rendered, err := store.renderStartedProviderRequest(ctx, owner, id, recipe)
 	if err != nil || len(rendered) == 0 || !bytes.Equal(rendered, wire) {
 		t.Fatalf("render under concurrent conversation lock: %d bytes, %v", len(rendered), err)
 	}
@@ -85,7 +77,7 @@ func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
 	if _, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation); err != nil {
 		t.Fatal(err)
 	}
-	_, rendered, err = store.renderStartedProviderRequest(t.Context(), owner, id, &recipe)
+	_, rendered, err = store.renderStartedProviderRequest(t.Context(), owner, id, recipe)
 	var pending InterruptPendingError
 	if !errors.As(err, &pending) || len(rendered) != 0 {
 		t.Fatalf("render after interrupt: %d bytes, %v", len(rendered), err)
@@ -129,6 +121,22 @@ func admitProviderCommand(t *testing.T, store *Store, owner Owner, sessionID, co
 	if _, err := store.PrepareSamplingContext(t.Context(), owner); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// storedProviderRequest reads intentID's request as the store does.
+func storedProviderRequest(t *testing.T, store *Store, kind PendingIntentKind, intentID string) IntentPayload {
+	t.Helper()
+	var stepID, recipeID string
+	var intentJSON []byte
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT a.step_id, a.recipe_id, i.request_json FROM sampler_provider_attempt a
+		JOIN sampler_intent i ON i.id = a.intent_id WHERE a.intent_id = $1`, intentID).Scan(&stepID, &recipeID, &intentJSON); err != nil {
+		t.Fatal(err)
+	}
+	request, err := loadProviderIntentRequest(t.Context(), sqlcdb.New(store.DB()), kind, intentJSON, stepID, &recipeID)
+	if err != nil || request.ProviderRequest == nil {
+		t.Fatalf("stored request=%+v err=%v", request, err)
+	}
+	return request
 }
 
 func setProviderRetryDueNow(t *testing.T, store *Store, intentID string) {
@@ -785,6 +793,61 @@ func TestFailedCompactionPreservesInFlightCellEffect(t *testing.T) {
 	}
 }
 
+// A step recorded by the previous release, whose recipe is JSON, retries after the roll.
+func TestProviderRetryReplaysRequestRecordedAsJSON(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	admitProviderCommand(t, store, owner, session.ID, "json-recipe-command", false)
+	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+	intentID, originalWire, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := storedProviderRequest(t, store, PendingIntentSampling, intentID)
+	if stored.RetryCondition == nil {
+		t.Fatalf("stored request %+v has no retry condition", stored)
+	}
+	// The previous release wrote the request's own fields with its retry condition as JSON.
+	legacy, err := json.Marshal(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(legacy, &fields); err != nil {
+		t.Fatal(err)
+	}
+	pin := legacySourceControl{PendingEffort: stored.RetryCondition.PendingEffort}
+	if snapshot := stored.RetryCondition.ExecutionSnapshot; snapshot != nil {
+		pin.ExecutionSnapshot = modelSnapshot(snapshot)
+	}
+	if fields["source_control"], err = json.Marshal(pin); err != nil {
+		t.Fatal(err)
+	}
+	if fields["source_native_context_id"], err = json.Marshal(stored.RetryCondition.ContextID); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err = json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `UPDATE sampler_request_recipe SET request_json=$2, request_proto=NULL WHERE recipe_id=$1`, intentID, string(legacy))
+	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
+		Class: ProviderAttemptTransient, Reason: "provider stream stalled",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	setProviderRetryDueNow(t, store, intentID)
+	_, retryWire, err := store.BeginSamplingRetry(t.Context(), owner, intentID, providerAttemptTestPolicy())
+	if err != nil {
+		t.Fatalf("retry of a JSON recipe: %v", err)
+	}
+	if !bytes.Equal(originalWire, retryWire) {
+		t.Fatal("retry of a JSON recipe changed the provider body")
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_provider_attempt WHERE recipe_id=$1`, intentID); got != 2 {
+		t.Fatalf("the retry did not reuse the JSON recipe: %d attempts link it", got)
+	}
+}
+
 func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *testing.T) {
 	store, dsn := newTestStoreWithDSN(t)
 	session := openSessionForStore(t, store, "")
@@ -875,9 +938,8 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 		if err != nil {
 			t.Fatal(err)
 		}
-		if stored.RequestID != id || stored.Method != request.Method || stored.URL != request.URL ||
-			!bytes.Equal(stored.Body, originalWire) {
-			t.Fatalf("inspection of attempt %s returned id=%s method=%s url=%s", id, stored.RequestID, stored.Method, stored.URL)
+		if stored.RequestID != id || stored.URL != request.URL || !bytes.Equal(stored.Body, originalWire) {
+			t.Fatalf("inspection of attempt %s returned id=%s url=%s", id, stored.RequestID, stored.URL)
 		}
 	}
 	var retryTurn sql.NullString
@@ -1004,8 +1066,8 @@ func TestProviderRecoveryFrontierPersistsExhaustedFailureAcrossStoreReopen(t *te
 	}
 	if request := frontier.ProviderRequest; request == nil || request.API != protocol.APIStyleResponses ||
 		request.Connection != "fixture-connection" || request.ProviderModel != "fixture-provider-model" ||
-		request.Method != "POST" || request.URL != "https://provider.example.test/v1/responses" || request.ProfileID == "" ||
-		request.SourceNativeContextID == "" || request.ProjectionKey == "" {
+		request.URL != "https://provider.example.test/v1/responses" || request.ProfileID == "" ||
+		request.RetryCondition == nil || request.RetryCondition.ContextID == "" || request.ProjectionKey == "" {
 		t.Fatalf("reopened provider route/reference metadata=%+v", request)
 	}
 }
@@ -1348,12 +1410,10 @@ func TestProviderHostLossSuccessorsPreserveFiniteLineageAndUseFreshContext(t *te
 				attempt.StepID != initialID || attempt.Number != 2 || attempt.Budget != 3 || attempt.CommandID != commandID {
 				t.Fatalf("host-loss successor lineage=%+v err=%v", attempt, err)
 			}
-			if attempt.ProviderRequest == nil || attempt.ProviderRequest.SourceNativeContextID != current.nativeContextID() {
-				t.Fatalf("successor source context id=%+v, current=%s", attempt.ProviderRequest, current.nativeContextID())
-			}
-			control, err := sourceControlPin(current.contextControl(current.Context()))
-			if err != nil || !sameJSONValue(attempt.ProviderRequest.SourceControl, control) {
-				t.Fatalf("successor source control differs from the post-notice context: err=%v", err)
+			if attempt.ProviderRequest == nil || attempt.ProviderRequest.RetryCondition == nil ||
+				attempt.ProviderRequest.RetryCondition.ContextID != current.nativeContextID() ||
+				!attempt.ProviderRequest.RetryCondition.sameState(current.retryCondition()) {
+				t.Fatalf("successor retry condition=%+v, post-notice conversation=%v", attempt.ProviderRequest, current.retryCondition())
 			}
 		})
 	}
