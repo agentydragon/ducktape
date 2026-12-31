@@ -366,11 +366,19 @@ message GetPolicyBindingResponse { PolicyBinding binding = 1; }
 message ListPolicyBindingsRequest {
   string identity_uid = 1 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).string = {
+      uuid: true
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      not_in: ["00000000-0000-0000-0000-000000000000"]
+    },
     (agentplane.proto.agent_field_description) = "UID of the exact Identity incarnation whose bindings to list."
   ];
   string after_name = 2 [
-    (buf.validate.field).string.max_len = 253,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string = {
+      max_len: 253
+      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+    },
     (agentplane.proto.agent_field_description) = "Copy next_after_name from the previous page, or omit for the first page."
   ];
   uint32 page_size = 3 [
