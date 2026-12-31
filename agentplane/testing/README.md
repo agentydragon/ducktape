@@ -143,6 +143,8 @@ here or in the owning service's `testing/`.
   [Environments path](../env/e2e/README.md#tests-through-environments).
 - [`env/runtime/execution/testing/executor_companion.py`](../env/runtime/execution/testing/executor_companion.py):
   execution backends of the Runtime companion container.
+- [`env/runtime/execution/testing/directexecutor`](../env/runtime/execution/testing/directexecutor/directexecutor.go):
+  the native executor behind the production typed proxy, served in process on a loopback listener for Go tests.
 - `env/native/testing/`, `env/native/{claude,codex}/testing/`: [`model_endpoint.py`](../env/native/testing/model_endpoint.py)
   (typed loopback model endpoint), per-harness wire endpoints (`messages.py`, `responses.py`), SSE builders
   (`anthropic_sse.py`, `responses_sse.py`), request models (`requests.py`), test model names (`model.py`), Codex

@@ -409,6 +409,8 @@ session/resume, typed RPC and transport-level no-replay behavior;
 `//agentplane/sampler/internal/sessionstore:sessionstore_test` covers Store, recovery,
 outbox and migration adoption. RPC auth/status and request-streaming tests live in
 `//agentplane/sampler/internal/rpc:unit_test` and `:integration_test`.
+`//agentplane/sampler/internal/acceptance:acceptance_test` runs the Sampler's production parts in one
+process with the pinned code-mode host, the native executor and PostgreSQL; only the provider is scripted.
 Leaf packages have colocated test targets; `bbr test //agentplane/sampler/...` includes them
 in the Go and automated acceptance sweep. `//agentplane/history_service/internal/ingress:integration_test`
 additionally checks real sampler export and History projection across recovery. Integration targets use real PostgreSQL,
