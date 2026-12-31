@@ -54,11 +54,10 @@ Image choice and placement come later as new fields.
      carries streams and bytes directly. For JSON tools, support ProtoJSON base64 in
      [`rpctool`](../grpc/rpctool/) or use text fields.
    - **Operations:** start, read, write, signal and terminate a process. File RPCs can come later.
-   - **Session:** Actions cannot hold the `OpenSession` stream. [Decide between caller-owned processes
-     and a unary session](task_dag.md#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs).
-     The native backend keeps a [detached session](../env/runtime/execution/SPEC.md#sessions-and-effects)
-     for one hour and looks up process calls by session ID, attached or not. Each use must extend that
-     hour. Test calls after the stream closes and from another Environments replica.
+   - **Processes:** Actions cannot hold the `OpenSession` stream, so processes belong to the caller
+     (operator decision card, 2026-12-31 20:50 UTC: "Caller-owned processes"). A tool carries the
+     Environment UID and a process ID; details are in [unary Executor RPCs](task_dag.md#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs).
+     Test calls from another Environments replica.
    - **One call for short commands:** let start wait briefly and return output and the exit code. A
      longer command returns its process ID for later reads. Bound the wait and the output.
    - **Messages:** callers give the Environment, session, command and directory, and get text back.

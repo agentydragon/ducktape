@@ -81,7 +81,7 @@ flowchart TD
     MCP_POD_LAUNCH[Launch from an operator-created Volume pair]
     MCP_POD_LAUNCH --> MCP_POD_MANUAL[Verify launch, command and deletion with approval]
     MCP_PROCESS_ACTIONS[Process Actions on an existing Environment] --> MCP_POD_MANUAL
-    UNARY_EXECUTOR_API_DESIGN[Decision: unary Executor RPCs, section 13] --> MCP_PROCESS_ACTIONS
+    UNARY_EXECUTOR_API_DESIGN[Caller-owned processes decided; details open, section 13] --> MCP_PROCESS_ACTIONS
     MCP_POD_MANUAL --> MCP_POD_AUTO[Enable bounded automatic approval in staging]
     MCP_POD_ADMISSION[Enforce ownership, budgets and expiry] --> MCP_POD_AUTO
     NAMED_IDENTITY_ACTIONS[Actions run as the named Identity] -. caller's own grant .-> MCP_POD_AUTO
@@ -98,7 +98,7 @@ flowchart TD
   keeps it on delete. Verify that such a Pod boots and its Executor becomes ready. Booting without a
   HarnessStore ([#28579](https://github.com/agentydragon/ducktape/pull/28579), stale draft) is off the
   milestone path.
-- **`MCP_PROCESS_ACTIONS` · blocked on [unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs).**
+- **`MCP_PROCESS_ACTIONS` · blocked on the open details of [unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs)** (caller-owned processes decided).
   Start on an existing authorized Environment, named by the request's `environment_uid`.
   Follow the [process Actions plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
   Reach the process from another replica, fence calls by incarnation and
@@ -2544,7 +2544,7 @@ flowchart LR
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
     RUNTIME_SERVICE_ADDRESSES_DESIGN[Decision, unscheduled: address HarnessHost and Executor apart from their Environment]
     RUNTIME_INCARNATION_FENCE_DESIGN[Decision, unscheduled: keep the Runtime incarnation fence at all]
-    UNARY_EXECUTOR_API_DESIGN[Decision: unary forms of the streaming Executor RPCs]
+    UNARY_EXECUTOR_API_DESIGN[Caller-owned processes decided; token, placement and visibility open]
 ```
 
 ### `DISPATCHER_PERSISTENCE_MODEL_DESIGN` — decide on an immediate-or-fail send
@@ -3036,17 +3036,18 @@ old paths.
 
 ### `UNARY_EXECUTOR_API_DESIGN` — unary forms of the streaming Executor RPCs
 
-**Decision; operator, 2026-12-31 UTC: "we will need to migrate some stuff to unary rpcs too".** Tools
-can't hold the [`OpenSession` stream](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing)
-that supplies the incarnation for later calls. For the [native executor](../env/runtime/execution/README.md),
-choose between a unary detached session and processes owned by the caller's attribution.
-The latter proposal replaces `OpenSession`, `OpenFile` and `CloseFile` with `GetExecutor`,
-`ListProcesses` and `ReleaseProcess`. It requires an idle timeout on `StartProcess` and reads files by path.
+**Decision, partly made; operator, 2026-12-31 UTC: "we will need to migrate some stuff to unary rpcs too";
+20:45 UTC: "The plan was that we would make the interface be unary-rpc-ish".** Tools can't hold the
+[`OpenSession` stream](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing) that supplies the
+incarnation for later calls. **Decided** (decision card, 20:50 UTC: "Caller-owned processes"): on the
+[native executor](../env/runtime/execution/README.md), processes belong to the caller's attribution, and a tool
+carries only the Environment UID and a process ID. `GetExecutor`, `ListProcesses` and `ReleaseProcess` replace
+`OpenSession`, `OpenFile` and `CloseFile`; `StartProcess` takes an idle timeout, and files are read by path.
 
-Decide whether to use one opaque executor token or two fences, where VM placement gets the
-executor generation, and whether an Identity sees processes started by its Sessions.
+Still open: one opaque executor token or two fences, where VM placement gets the executor generation, and
+whether an Identity sees processes started by its Sessions.
 
-**Exit:** a chosen surface and answers to the open questions.
+**Exit:** answers to the open questions.
 
 ### `RUNTIME_SERVICE_ADDRESSES_DESIGN` — address HarnessHost and Executor apart from their Environment
 
