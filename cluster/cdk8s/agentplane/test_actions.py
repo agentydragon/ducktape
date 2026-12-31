@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
@@ -355,6 +356,33 @@ def test_staging_rpc_actions_offer_named_operator_approval(staging_manifests: li
         caller = settings["execution_profiles"][group["caller_profile_id"]]
         assert caller["allow_named_identity"] is True, key
         assert group["caller_profile_id"] != group["service_profile_id"], key
+
+
+def test_direct_tools_do_not_require_service_profile(scratch_app_factory: Callable[[], App]) -> None:
+    direct = replace(staging.ENV.actions, exposed_service_profile_id=None, exposed_caller_profile_id=None)
+    env = replace(staging.ENV, actions=direct)
+    docs = (
+        staging.chart(scratch_app_factory(), env).to_json()
+        + staging.delivery_chart(scratch_app_factory(), env).to_json()
+    )
+    edge = mounted_settings.mcp_edge(docs)["tool_peers"]
+    sampler = json.loads(mounted_settings.central_sampler_json(docs))["actions"]["tool_peers"]
+    assert sampler == edge
+    assert {peer["group"] for peer in edge} == set(direct.exposed_services)
+    runtime_proxy = mounted_settings.environments(docs)["environment_service"]["runtime_proxy"]
+    assert "identity_executor" in runtime_proxy
+    assert "service_delegation" not in runtime_proxy["identity_executor"]
+    assert not set(mounted_settings.actions(docs)["action_groups"]) & set(direct.exposed_services)
+
+
+def test_named_reflected_groups_can_be_selected_without_service_profile() -> None:
+    named = replace(staging.ENV.actions, exposed_service_profile_id=None)
+    env = replace(staging.ENV, actions=named)
+    groups = exposed_services.service_action_groups(env)
+    assert set(named.exposed_services) <= groups.keys()
+    for key in named.exposed_services:
+        assert groups[key].caller_profile_id == named.exposed_caller_profile_id
+        assert not groups[key].service_profile_id
 
 
 def test_session_delegation_network_caller_requires_the_group() -> None:
