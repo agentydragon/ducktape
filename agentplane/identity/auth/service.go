@@ -77,10 +77,6 @@ func ServiceDelegationFromConfig(settings *delegationconfig.ServiceDelegation, s
 // ActionMethods are the full names of service's methods with the `(agentplane.proto.action)` option. Its descriptor
 // is registered with the generated code that declares service.
 func ActionMethods(service *grpc.ServiceDesc) []string {
-	return actionMethods(service, false)
-}
-
-func actionMethods(service *grpc.ServiceDesc, readsOnly bool) []string {
 	found, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(service.ServiceName))
 	if err != nil {
 		panic(err)
@@ -90,8 +86,7 @@ func actionMethods(service *grpc.ServiceDesc, readsOnly bool) []string {
 	for i := range descriptors.Len() {
 		method := descriptors.Get(i)
 		if proto.HasExtension(method.Options(), actionpb.E_Action) {
-			if method.IsStreamingClient() || method.IsStreamingServer() || (readsOnly &&
-				proto.GetExtension(method.Options(), actionpb.E_Action).(*actionpb.Action).GetEffect() != actionpb.Action_EFFECT_READ) {
+			if method.IsStreamingClient() || method.IsStreamingServer() {
 				continue
 			}
 			methods = append(methods, fmt.Sprintf("/%s/%s", service.ServiceName, method.Name()))
@@ -103,10 +98,15 @@ func actionMethods(service *grpc.ServiceDesc, readsOnly bool) []string {
 // ReflectionCallers adds only discovery access. Tool calls still require
 // a live delegated Identity on an enabled tool method.
 func ReflectionCallers(settings *delegationconfig.ServiceDelegation, callers ...string) []string {
-	if settings.GetDirectReads() || settings.GetDirectTools() {
+	if toolHosts(settings) {
 		return append(callers, peertls.CentralSamplerURI, peertls.MCPEdgeURI)
 	}
 	return callers
+}
+
+// CLEANUP(added 2026-12-31): Read only tool_hosts once direct_tools leaves the settings proto.
+func toolHosts(settings *delegationconfig.ServiceDelegation) bool {
+	return settings.GetToolHosts() || settings.GetDirectTools()
 }
 
 // WithConfiguredDelegation extends existing Action delegation with distinct
@@ -114,11 +114,11 @@ func ReflectionCallers(settings *delegationconfig.ServiceDelegation, callers ...
 func (m Methods) WithConfiguredDelegation(settings *delegationconfig.ServiceDelegation, identities IdentityUIDReader, services ...*grpc.ServiceDesc) (Methods, error) {
 	config := ServiceDelegationFromConfig(settings, services...)
 	methods, err := m.WithServiceDelegation(config.Methods, config.Actors, identities)
-	if err != nil || (!settings.GetDirectReads() && !settings.GetDirectTools()) {
+	if err != nil || !toolHosts(settings) {
 		return methods, err
 	}
 	for _, svc := range services {
-		for _, name := range actionMethods(svc, !settings.GetDirectTools()) {
+		for _, name := range ActionMethods(svc) {
 			grants := methods[name].serviceDelegation.actors
 			for _, actor := range []string{peertls.CentralSamplerURI, peertls.MCPEdgeURI} {
 				if _, exists := grants[actor]; exists {

@@ -59,7 +59,7 @@ func Start(t *testing.T, databaseURL string, identities *identitycache.Cache, ca
 		}
 	}
 	methods, err = methods.WithConfiguredDelegation(&delegationconfig.ServiceDelegation{
-		DirectTools: new(true), Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: new(peertls.ActionsURI)}},
+		ToolHosts: new(true), Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: new(peertls.ActionsURI)}},
 	}, identities, &dispatcherpb.SessionDispatcherService_ServiceDesc)
 	if err != nil {
 		t.Fatal(err)

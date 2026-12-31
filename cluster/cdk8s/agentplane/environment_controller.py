@@ -101,6 +101,7 @@ def environment_service_authority(
         service_delegation=(
             delegation_pb2.ServiceDelegation(
                 direct_tools=environments,
+                tool_hosts=environments,
                 actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
                 methods=_ENVIRONMENT_SERVICE_DELEGATED_METHODS,
             )

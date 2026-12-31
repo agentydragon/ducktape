@@ -129,7 +129,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     peers = config["actions"]["tool_peers"]
     assert peers == mounted_settings.mcp_edge(staging_manifests)["tool_peers"]
     assert {"threads", "sessions", "history"} <= {peer["group"] for peer in peers}
-    assert mounted_settings.threads(staging_manifests)["service_delegation"]["direct_tools"]
+    assert mounted_settings.threads(staging_manifests)["service_delegation"]["tool_hosts"]
     assert config["health_listen"] == f"0.0.0.0:{central_sampler.HEALTH_PORT}"
     assert config["rpc"] == {
         "listen_address": f"0.0.0.0:{central_sampler.PORT}",
