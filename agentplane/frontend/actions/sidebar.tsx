@@ -142,6 +142,13 @@ function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX
                 {request.title}
               </Text>
             )}
+            {request.description &&
+              request.description.trim() !== request.title.trim() &&
+              rendering.showPaneRequestDescription(action) && (
+                <Text size="xs" c="dimmed" lineClamp={unclamped ? undefined : 1} title={request.description}>
+                  {request.description}
+                </Text>
+              )}
             {!expanded && collapsedPreview !== null && collapsedPreview !== undefined && (
               <div className="agentplane-actions-sidebar-collapsed-preview">{collapsedPreview}</div>
             )}

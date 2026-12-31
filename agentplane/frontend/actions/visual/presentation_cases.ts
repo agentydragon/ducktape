@@ -1,4 +1,4 @@
-import type {} from "./visual_harness";
+import type { ActionRequestCopy } from "./visual_harness";
 import { expect } from "playwright/test";
 import type { Page, Locator } from "playwright";
 import { vi } from "vitest";
@@ -8,7 +8,7 @@ import { protoJson } from "../testing/rpc_fixtures";
 import { visual, mobile, waitForStable } from "../../../../testing/frontend_visual/visual_page";
 
 // Groups the Action Service executes itself, whose results are their own JSON rather than an MCP CallToolResult.
-const NATIVE_GROUPS = new Set(["environments", "history", "history_wait", "sandbox", "sessions"]);
+const NATIVE_GROUPS = new Set(["environments", "history", "history_wait", "policy", "sandbox", "sessions"]);
 
 export interface Example {
   name: string;
@@ -29,6 +29,7 @@ export interface Example {
   scopedRead?: boolean;
   approval?: "compact" | "expanded" | "review";
   pendingText?: string[];
+  copy?: ActionRequestCopy;
   checkCompact?(sidebar: Locator): Promise<void>;
   beforeExpand?(sidebar: Locator, mobile: boolean): Promise<void>;
   checkExpanded?(sidebar: Locator): Promise<void>;
@@ -75,7 +76,8 @@ export async function mountExample(
   result: JsonValue,
   summaries: JsonObject | null,
   presentationContract: string = contract(group, name),
-  rpcMethod?: string
+  rpcMethod?: string,
+  copy?: ActionRequestCopy
 ): Promise<void> {
   const mcp = !NATIVE_GROUPS.has(group);
   const sidebar = (width === mobile.width ? width : 240) - 16;
@@ -85,15 +87,16 @@ export async function mountExample(
     args,
     result,
     summaries,
+    copy,
     sidebar,
     detail,
     mcp,
   };
   await page.evaluate((serialized) => {
-    const { action, args, result, summaries, sidebar, detail, mcp } = JSON.parse(serialized) as typeof input;
+    const { action, args, result, summaries, copy, sidebar, detail, mcp } = JSON.parse(serialized) as typeof input;
     const controls = window.actionGallery;
     controls.showActionReceipt(action, args, result);
-    controls.showActionPreview(action, args, summaries);
+    controls.showActionPreview(action, args, summaries, copy);
     controls.mountActionPresentations(sidebar, detail, mcp);
   }, JSON.stringify(input));
   await expect(page.locator("[data-action-visual=sidebar]")).toBeAttached();
@@ -160,7 +163,8 @@ export function presentations(group: string, examples: Example[]): void {
         mcp ? wireResult(item) : item.result,
         summaries,
         contract(group, item.name) || shellContract,
-        item.rpcMethod
+        item.rpcMethod,
+        item.copy
       );
       const sidebar = page.locator("[data-action-visual=sidebar]");
       const approve = sidebar.getByRole("button", { name: "Approve ", exact: false });
@@ -221,7 +225,7 @@ export function presentations(group: string, examples: Example[]): void {
       const pending = page.locator("[data-action-visual=approval]");
       await pending.scrollIntoViewIfNeeded();
       await expect(pending.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
-      await expect(pending).toContainText("Check the exact call before approving.");
+      await expect(pending).toContainText(example.copy?.description ?? "Check the exact call before approving.");
       await expectLivePreview(pending, example);
       await expect(pending.getByText("Details shown as recorded data", { exact: true })).toHaveCount(0);
 

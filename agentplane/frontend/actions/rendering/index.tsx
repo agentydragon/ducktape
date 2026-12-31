@@ -15,6 +15,7 @@ import { sandboxPresentationGroup } from "./sandbox";
 import { environmentsPresentationGroup } from "./environments";
 import { historyPresentationGroup } from "./history";
 import { historyWaitPresentationGroup } from "./history_wait";
+import { policyPresentationGroup } from "./policy";
 import { sessionsPresentationGroup } from "./sessions";
 import { sshPresentationGroup } from "./ssh/index";
 
@@ -30,6 +31,7 @@ export const ACTION_RENDERERS: ActionRegistry = new Map([
   sandboxPresentationGroup,
   environmentsPresentationGroup,
   sessionsPresentationGroup,
+  policyPresentationGroup,
   historyPresentationGroup,
   historyWaitPresentationGroup,
   sshPresentationGroup,

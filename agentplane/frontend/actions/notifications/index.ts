@@ -10,6 +10,7 @@ import { environmentEntry, environmentNotificationFormatters } from "./environme
 import { historyWaitActionGroup } from "../reads/history_wait";
 import { historyEntry, historyNotificationFormatters } from "./history";
 import { historyWaitNotificationFormatters } from "./history_wait";
+import { policyNotificationEntry } from "./policy";
 import { sessionEntry, sessionNotificationFormatters } from "./sessions";
 import { createBranchNotification } from "./github/create_branch";
 import { createPullRequestNotification } from "./github/create_pull_request";
@@ -103,6 +104,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
   ],
   environmentEntry(environmentNotificationFormatters),
   sessionEntry(sessionNotificationFormatters),
+  policyNotificationEntry,
   historyEntry(historyNotificationFormatters),
   [historyWaitActionGroup, historyWaitNotificationFormatters],
   ["home_assistant", fixedNotifications(homeAssistantTitles)],

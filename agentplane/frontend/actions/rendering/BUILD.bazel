@@ -60,6 +60,7 @@ ts_library(
         ":history_wait",
         ":home_assistant_group",
         ":kubernetes_admin",
+        ":policy",
         ":sandbox",
         ":sessions",
         ":ssh",
@@ -760,6 +761,51 @@ agentplane_vitest_test(
         "//agentplane/action_service/api:operator_action_service_pb",
         "//agentplane/frontend/actions/testing:harness",
         "//agentplane/frontend/testing:connect_fetch",
+    ],
+)
+
+ts_library(
+    name = "policy",
+    srcs = ["policy.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":entry",
+        ":presentation",
+        ":session_action_presentation",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/actions:policy_expiry",
+        "//agentplane/frontend/actions:rpc",
+        "//agentplane/frontend/policy:metadata",
+        "//agentplane/frontend/policy:rule_renderer",
+        "//agentplane/frontend/policy:watch",
+        "//agentplane/frontend/references:links",
+        "//agentplane/frontend/ui:last_seen",
+        "//agentplane/frontend/ui:time_ago",
+        "//agentplane/policy/api:policy_service_pb",
+        "//agentplane/policy/api:policy_types_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "policy_test",
+    srcs = ["policy.test.tsx"],
+    deps = [
+        ":dispatch",
+        ":policy",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/frontend/actions:notifications",
+        "//agentplane/frontend/actions:presentation",
+        "//agentplane/frontend/actions/testing:harness",
+        "//agentplane/frontend/actions/testing:rpc_fixtures",
+        "//agentplane/frontend/testing:rpc_watch",
+        "//agentplane/policy/api:policy_service_pb",
+        "//agentplane/policy/api:policy_types_pb",
     ],
 )
 

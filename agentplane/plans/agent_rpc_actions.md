@@ -13,6 +13,7 @@ Remove candidates here as they land.
 
 - Dispatcher: keep archive decisions with the [Session lifecycle work](task_dag.md#session_archive_contract--what-archiving-a-session-means).
 - [Policy](../policy/api/policy_service.proto): `ListPolicyBindings` lists an Identity's current grants.
+  Use the [grant and revoke Actions](../policy/SPEC.md#granting-and-revoking-permissions) to change them.
 
 ## Publishing a candidate
 

@@ -15,6 +15,7 @@ _GROUPS = [
     ("history_wait", "history_wait", "historyWaitPresentationGroup", "history_wait", 1),
     ("home_assistant", "home_assistant/group", "homeAssistantPresentationGroup", "home_assistant_group", 5),
     ("kubernetes_admin", "kubernetes_admin/index", "kubernetesAdminPresentationGroup", "kubernetes_admin", 2),
+    ("policy", "policy", "policyPresentationGroup", "policy", 1),
     ("sandbox", "sandbox", "sandboxPresentationGroup", "sandbox", 1),
     ("sessions", "sessions/index", "sessionsPresentationGroup", "sessions", 1),
     ("ssh", "ssh/index", "sshPresentationGroup", "ssh", 1),
@@ -26,6 +27,7 @@ _CONTRACT_NAMESPACES = {"gmail": "contract:gmail", "grocy_sf": "contract:grocy",
 _RPC_SERVICES = {
     "environments": "/agentplane.environments.v1.EnvironmentService",
     "history": "/agentplane.history_service.HistoryService",
+    "policy": "/agentplane.policy.v1.PolicyService",
     "sessions": "/agentplane.runner_gateway.dispatcher.SessionDispatcherService",
 }
 VISUAL_ACTION_GROUPS = [_CONTRACT_NAMESPACES.get(group, _RPC_SERVICES.get(group, group)) for group, _, _, _, _ in _GROUPS]
@@ -35,6 +37,7 @@ _SPEC_DEPS = {
     "environments": ["//agentplane/controlplane/environments/api:environment_service_pb", "//agentplane/proto:volume_pb"],
     "history": ["//agentplane/history_service/api:history_service_pb", "//agentplane/proto:event_pb"],
     "home_assistant": [":manage_updates"],
+    "policy": [":policy_fixtures", "//agentplane/policy/api:policy_service_pb"],
     "sessions": ["//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb", "//agentplane/proto:session_pb"],
 }
 
@@ -42,21 +45,23 @@ def visual_groups():
     """Give each renderer group its own suite, with the same host components as the App."""
     for group, module, binding, target, shards in _GROUPS:
         entry = group + "_entry.js"
+        fixtures = [":policy_fixtures"] if group == "policy" else []
+        imports = ['import { policyRoutes } from "./policy_fixtures";'] if fixtures else []
+        routes = ", policyRoutes" if fixtures else ""
         write_file(
             name = group + "_entry",
             out = entry,
             content = [
                 'import { installActionVisuals } from "./visual_harness";',
                 'import { %s } from "../rendering/%s";' % (binding, module),
-                "installActionVisuals(new Map([%s]));" % binding,
-            ],
+            ] + imports + ["installActionVisuals(new Map([%s])%s);" % (binding, routes)],
         )
         visual_suite(
             suite = group,
             title = "Agentplane: " + group.replace("_", " "),
             test_rule = agentplane_vitest_test,
             entry_point = entry,
-            fixture_deps = [entry, ":visual_harness", "//agentplane/frontend/actions/rendering:" + target],
+            fixture_deps = [entry, ":visual_harness", "//agentplane/frontend/actions/rendering:" + target] + fixtures,
             spec_deps = [":presentation_cases"] + _SPEC_DEPS.get(group, []),
             shard_count = shards,
         )

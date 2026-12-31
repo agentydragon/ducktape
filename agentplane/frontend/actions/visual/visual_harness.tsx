@@ -1,4 +1,4 @@
-import { registerRoutes } from "../../testing/fetch_mock";
+import { registerRoutes, type Route } from "../../testing/fetch_mock";
 import "@mantine/core/styles.css";
 
 import type { JsonValue } from "@bufbuild/protobuf";
@@ -22,19 +22,28 @@ declare global {
     actionGallery: ActionControls;
   }
 }
+export interface ActionRequestCopy {
+  title: string;
+  description: string;
+}
 interface ActionControls {
   actionRendererKeys(): string[];
-  showActionPreview(action: ActionKey, args: ActionArguments, summaries: Record<string, JsonValue> | null): void;
+  showActionPreview(
+    action: ActionKey,
+    args: ActionArguments,
+    summaries: Record<string, JsonValue> | null,
+    copy?: ActionRequestCopy
+  ): void;
   showActionReceipt(action: ActionKey, args: ActionArguments, result: JsonValue): void;
   mountActionPresentations(sidebarWidth: number, detailWidth: number, mcp: boolean): void;
 }
 
-export function installActionVisuals(registry: ActionRegistry): void {
+export function installActionVisuals(registry: ActionRegistry, routes: Route[] = []): void {
   const rendering = new ActionRendering(registry);
   let pending: ActionRequest | undefined;
   let receipt: ActionRequest | undefined;
   let integrationSummaries: Record<string, JsonValue> | null = null;
-  registerRoutes(...actionIntegrationSummaryRoutes(() => integrationSummaries));
+  registerRoutes(...actionIntegrationSummaryRoutes(() => integrationSummaries), ...routes);
 
   window.actionGallery = {
     actionRendererKeys(): string[] {
@@ -47,8 +56,14 @@ export function installActionVisuals(registry: ActionRegistry): void {
         }).filter((key): key is string => key !== undefined);
       }).flat();
     },
-    showActionPreview(action: ActionKey, args: ActionArguments, summaries: Record<string, JsonValue> | null): void {
+    showActionPreview(
+      action: ActionKey,
+      args: ActionArguments,
+      summaries: Record<string, JsonValue> | null,
+      copy?: ActionRequestCopy
+    ): void {
       pending = actionPreview(action, args);
+      if (copy) Object.assign(pending, copy);
       integrationSummaries = summaries;
     },
     showActionReceipt(action: ActionKey, args: ActionArguments, result: JsonValue): void {
