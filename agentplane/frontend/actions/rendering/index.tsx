@@ -1,7 +1,7 @@
 // React presentation registry for Actions. Each Action can choose a human-facing label, a different
 // widget for the collapsed and opened Actions pane, and full-detail arguments and results. The parallel,
 // React-free notification registry lives in ../notifications because the service worker imports it.
-// Contract-backed entries use the contract: namespace. Entries for other Actions use group keys.
+// Contract-backed entries use the contract: namespace, reflected RPCs their service path, other Actions group keys.
 // Unknown identities, contracts or payloads fall back to the host's generic view.
 import { ActionRendering, type ActionRegistry } from "./dispatch";
 import { kubernetesAdminPresentationGroup } from "./kubernetes_admin/index";
@@ -28,9 +28,9 @@ export const ACTION_RENDERERS: ActionRegistry = new Map([
   grocyPresentationGroup,
   tanaPresentationGroup,
   sandboxPresentationGroup,
-  ...environmentsPresentationGroup,
-  ...sessionsPresentationGroup,
-  ...historyPresentationGroup,
+  environmentsPresentationGroup,
+  sessionsPresentationGroup,
+  historyPresentationGroup,
   historyWaitPresentationGroup,
   sshPresentationGroup,
 ]);

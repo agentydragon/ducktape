@@ -19,8 +19,8 @@ import { SessionDispatcherService } from "../../../controlplane/session_dispatch
 import { BodyField, EventKind, HistoryService } from "../../../history_service/api/history_service_pb";
 import { rpcAction, rpcArguments, rpcInvocation, rpcResult } from "../testing/rpc_fixtures";
 
-function identity(group: string, name: string): PresentedAction {
-  const action = create(ActionIdentitySchema, { group, name });
+function identity(group: string, name: string, rpcMethod?: string): PresentedAction {
+  const action: PresentedAction = { ...create(ActionIdentitySchema, { group, name }), rpcMethod };
   if (group === "gmail") return { ...action, presentationContract: `gmail.${name}` };
   if (group === "grocy_sf") return { ...action, presentationContract: `grocy.${name}` };
   if (["github", "tana", "google_calendar"].includes(group)) {
@@ -44,8 +44,9 @@ function stored(returned: Record<string, unknown> = {}): CallToolResult {
 describe("Action presentation slots", () => {
   it("uses the recorded RPC across mounts and refuses an unrelated service on the original mount", () => {
     const method = SessionDispatcherService.method.getSession;
-    const canonical = create(ActionIdentitySchema, rpcAction(method));
-    const alias = { ...canonical, group: "second", rpcMethod: `/${method.parent.typeName}/${method.name}` };
+    const { group, name, rpcMethod } = rpcAction(method);
+    const canonical = identity(group, name, rpcMethod);
+    const alias = { ...canonical, group: "second" };
     const unrelated = { ...canonical, rpcMethod: "/other.Service/GetSession" };
     const renderer = actionPresentation(ACTION_RENDERERS, canonical);
     expect(renderer).toBeDefined();
@@ -72,9 +73,7 @@ describe("Action presentation slots", () => {
   });
 
   it("has a visual suite for each registered Action group", () => {
-    expect(env.VISUAL_ACTION_GROUPS?.split(",").sort()).toEqual(
-      [...ACTION_RENDERERS.keys()].filter((key) => !key.startsWith("/")).sort()
-    );
+    expect(env.VISUAL_ACTION_GROUPS?.split(",").sort()).toEqual([...ACTION_RENDERERS.keys()].sort());
   });
 
   it("gives every custom browser Action a push notification format", () => {
@@ -103,7 +102,7 @@ describe("Action presentation slots", () => {
 
   it.each(["first", "second"])("renders the recorded History RPC on mount %s", async (group) => {
     const method = HistoryService.method.getSessionSummary;
-    const action = { ...identity(group, method.name), rpcMethod: `/${HistoryService.typeName}/${method.name}` };
+    const action = identity(group, method.name, `/${HistoryService.typeName}/${method.name}`);
     const args = rpcArguments(method, { sessionId: "session-1" });
     expect((await mount(appActionRendering.renderActionLabel(action, args))).textContent).toContain(
       "Read Session summary"
@@ -116,14 +115,14 @@ describe("Action presentation slots", () => {
 
   it("never infers a read from the mount when a different service recorded the same method name", () => {
     const { group, name } = rpcAction(HistoryService.method.getSessionSummary);
-    const action = { ...identity(group, name), rpcMethod: `/other.Service/${name}` };
+    const action = identity(group, name, `/other.Service/${name}`);
     expect(appActionRendering.actionOffersCardDecisionButtons(action, { session_id: "session-1" })).toBe(false);
   });
 
   it("names the Environment list without its page or opaque cursor", async () => {
     const method = EnvironmentService.method.listEnvironments;
-    const { group, name } = rpcAction(method);
-    const action = identity(group, name);
+    const { group, name, rpcMethod } = rpcAction(method);
+    const action = identity(group, name, rpcMethod);
     const preview = await mount(
       appActionRendering.renderPaneCollapsed(action, rpcArguments(method, { limit: 10, pageToken: "cursor-1" }))
     );
@@ -1852,11 +1851,12 @@ describe("card decision buttons capability", () => {
     {
       group: "history_wait",
       name: "wait_for_turn",
+      rpcMethod: "",
       args: { session_id: "session-1", after_cursor: "12", wait_seconds: 15 },
     },
     rpcInvocation(HistoryService.method.getSessionSummary, { sessionId: "session-1" }),
-  ])("allows a scoped $group/$name and rejects unknown options", ({ group, name, args }) => {
-    const action = identity(group, name);
+  ])("allows a scoped $group/$name and rejects unknown options", ({ group, name, rpcMethod, args }) => {
+    const action = identity(group, name, rpcMethod);
     expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(true);
     expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(false);
     expect(appActionRendering.actionOffersCardDecisionButtons(action, { ...args, all_sessions: true })).toBe(false);
@@ -1864,11 +1864,11 @@ describe("card decision buttons capability", () => {
   });
 
   it("sends a subscription list that asks for provider status to full review", () => {
-    const { group, name, args } = rpcInvocation(SessionDispatcherService.method.listSubscriptions, {
+    const { group, name, rpcMethod, args } = rpcInvocation(SessionDispatcherService.method.listSubscriptions, {
       sessionId: "session-1",
       includeProviderStatus: true,
     });
-    const action = identity(group, name);
+    const action = identity(group, name, rpcMethod);
     expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(false);
     expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(true);
   });
@@ -1879,8 +1879,8 @@ describe("card decision buttons capability", () => {
     rpcInvocation(EnvironmentService.method.createVolume, { uid: "volume-1", capacityBytes: 1024n }),
     rpcInvocation(EnvironmentService.method.deleteVolume, { uid: "volume-1" }),
     rpcInvocation(SessionDispatcherService.method.acknowledgeMailbox, { sessionId: "session-1", throughCursor: 6n }),
-  ])("keeps $group/$name in full review", ({ group, name, args }) => {
-    expect(appActionRendering.actionOffersCardDecisionButtons(identity(group, name), args)).toBe(false);
+  ])("keeps $group/$name in full review", ({ group, name, rpcMethod, args }) => {
+    expect(appActionRendering.actionOffersCardDecisionButtons(identity(group, name, rpcMethod), args)).toBe(false);
   });
 
   it("keeps compact Gmail search approvals for visible scope and sends custom labels to review", () => {

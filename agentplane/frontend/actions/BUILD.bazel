@@ -72,10 +72,7 @@ ts_library(
     name = "rpc",
     srcs = ["rpc.ts"],
     tsconfig = TSCONFIG,
-    deps = [
-        "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/proto:action_pb",
-    ],
+    deps = ["//:node_modules/@bufbuild/protobuf"],
 )
 
 ts_library(

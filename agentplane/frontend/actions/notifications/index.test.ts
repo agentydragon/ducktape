@@ -221,13 +221,20 @@ describe("action notification formatting", () => {
     {
       group: "history_wait",
       name: "wait_for_turn",
+      rpcMethod: "",
       args: { session_id: TEST_SESSION, after_cursor: "12", wait_seconds: 15 },
       title: "Wait for a turn of Session test-ses",
     },
-  ])("formats $group / $name", async ({ group, name, args, title }) => {
+  ])("formats $group / $name", async ({ group, name, rpcMethod, args, title }) => {
     expect(
       await formatActionNotification(
-        actionRequest({ action: { group, name }, arguments: args, title: "", description: "Requested from a Session." })
+        actionRequest({
+          action: { group, name },
+          rpcMethod,
+          arguments: args,
+          title: "",
+          description: "Requested from a Session.",
+        })
       )
     ).toEqual({ title, text: "Requested from a Session." });
   });
@@ -252,10 +259,11 @@ describe("action notification formatting", () => {
     {
       group: "history_wait",
       name: "wait_for_turn",
+      rpcMethod: "",
       args: { session_id: "session-uid", wait_seconds: 15 },
       title: "Wait for a turn of Session “Fix the export button”",
     },
-  ])("names the records $group / $name touches", async ({ group, name, args, title }) => {
+  ])("names the records $group / $name touches", async ({ group, name, rpcMethod, args, title }) => {
     const records: RecordNames = {
       environmentName: (uid) => Promise.resolve(uid === "box-uid" ? "review-box" : undefined),
       volume: (uid) =>
@@ -267,14 +275,15 @@ describe("action notification formatting", () => {
         ),
       sessionTitle: (id) => Promise.resolve(id === "session-uid" ? "Fix the export button" : undefined),
     };
-    const request = actionRequest({ action: { group, name }, arguments: args, title: "" });
+    const request = actionRequest({ action: { group, name }, rpcMethod, arguments: args, title: "" });
     expect((await formatActionNotification(request, undefined, records)).title).toBe(title);
   });
 
   it("falls back for a native Action whose arguments this build cannot decode", async () => {
-    const { group, name } = rpcAction(environments.deleteEnvironment);
+    const { group, name, rpcMethod } = rpcAction(environments.deleteEnvironment);
     const request = actionRequest({
       action: { group, name },
+      rpcMethod,
       arguments: { environment_uid: "box-uid", unknown_field: true },
       title: "",
     });

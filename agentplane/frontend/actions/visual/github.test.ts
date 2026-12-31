@@ -685,7 +685,15 @@ presentations("github", [
   {
     name: "actions_run_trigger",
     arguments: { owner: "example", repo: "service", method: "rerun_failed_jobs", run_id: 81 },
-    result: { message: "Failed jobs have been queued for re-run", run_id: 81, status: "201 Created", status_code: 201 },
+    result: {
+      method: "rerun_failed_jobs",
+      rerun_failed: {
+        message: "Failed jobs have been queued for re-run",
+        run_id: 81,
+        status: "201 Created",
+        status_code: 201,
+      },
+    },
     resultText: "Rerun queued",
   },
   {

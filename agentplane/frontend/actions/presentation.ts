@@ -43,7 +43,7 @@ export function actionIdentity(request: ActionRequest): PresentedAction {
   return { ...request.action, presentationContract: request.presentationContract, rpcMethod: request.rpcMethod };
 }
 
-/** The registry uses a service path and method name for RPCs. Old receipts only carry the group. */
+/** The registry keys a reflected RPC by its recorded service path and method name, any other Action by its group. */
 export function presentationGroup(action: PresentedAction): string | undefined {
   if (!action.rpcMethod) return action.group;
   const [, service, method] = /^\/([^/]+)\/([^/]+)$/.exec(action.rpcMethod) ?? [];

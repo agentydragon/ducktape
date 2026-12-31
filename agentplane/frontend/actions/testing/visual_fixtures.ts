@@ -8,7 +8,7 @@ import {
 import { rpcRoute, type RpcRoute } from "../../testing/connect_fetch";
 import { OperatorActionService } from "../../../action_service/api/operator_action_service_pb";
 
-export type ActionKey = { group: string; name: string; presentationContract?: string };
+export type ActionKey = { group: string; name: string; presentationContract?: string; rpcMethod?: string };
 export type ActionArguments = NonNullable<ActionRequest["arguments"]>;
 
 // The visual context freezes the clock before loading the bundle.
@@ -116,6 +116,7 @@ export function actionPreview(action: ActionKey, args: ActionArguments): ActionR
   const preview = clone(ActionRequestSchema, COMPACT_POD_ACTION);
   preview.action = create(ActionIdentitySchema, action);
   preview.presentationContract = action.presentationContract ?? "";
+  preview.rpcMethod = action.rpcMethod ?? "";
   preview.arguments = args;
   preview.title =
     action.group === "kubernetes_admin" && action.name === "pods_list_in_namespace"
@@ -129,6 +130,7 @@ export function actionReceipt(action: ActionKey, args: ActionArguments, result: 
   const receipt = clone(ActionRequestSchema, SSH_COMPLETED_ACTION);
   receipt.action = create(ActionIdentitySchema, action);
   receipt.presentationContract = action.presentationContract ?? "";
+  receipt.rpcMethod = action.rpcMethod ?? "";
   receipt.arguments = args;
   receipt.title = "Long action text";
   receipt.description = undefined;
