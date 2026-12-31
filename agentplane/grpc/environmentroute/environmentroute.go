@@ -17,10 +17,12 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
-// route is a method's resolved option. A method without the option has a nil path.
+// route is a method's resolved option. A method without the option has a nil path. incarnation is nil
+// when the option names no expected incarnation field.
 type route struct {
-	input protoreflect.MessageDescriptor
-	path  []protoreflect.FieldDescriptor
+	input       protoreflect.MessageDescriptor
+	path        []protoreflect.FieldDescriptor
+	incarnation []protoreflect.FieldDescriptor
 }
 
 var routes sync.Map // full method name -> route
@@ -30,23 +32,36 @@ var routes sync.Map // full method name -> route
 // its path, is unset.
 func EnvironmentUID(fullMethod string, request proto.Message) (uid string, routed bool, err error) {
 	r, err := lookup(fullMethod)
-	if err != nil {
+	if err != nil || r.path == nil {
 		return "", false, err
 	}
-	if r.path == nil {
-		return "", false, nil
+	uid, err = r.read(fullMethod, request, r.path)
+	return uid, true, err
+}
+
+// ExpectedIncarnationUID returns the Runtime incarnation UID that request expects, from the field that
+// fullMethod's environment_route option names in expected_incarnation_field. It is empty when the
+// option names no such field or the request leaves it unset.
+func ExpectedIncarnationUID(fullMethod string, request proto.Message) (string, error) {
+	r, err := lookup(fullMethod)
+	if err != nil || r.incarnation == nil {
+		return "", err
 	}
+	return r.read(fullMethod, request, r.incarnation)
+}
+
+func (r route) read(fullMethod string, request proto.Message, path []protoreflect.FieldDescriptor) (string, error) {
 	message := request.ProtoReflect()
 	if message.Descriptor().FullName() != r.input.FullName() {
-		return "", true, fmt.Errorf("%s takes %s, got %s", fullMethod, r.input.FullName(), message.Descriptor().FullName())
+		return "", fmt.Errorf("%s takes %s, got %s", fullMethod, r.input.FullName(), message.Descriptor().FullName())
 	}
-	for _, field := range r.path[:len(r.path)-1] {
+	for _, field := range path[:len(path)-1] {
 		if !message.Has(field) {
-			return "", true, nil
+			return "", nil
 		}
 		message = message.Get(field).Message()
 	}
-	return message.Get(r.path[len(r.path)-1]).String(), true, nil
+	return message.Get(path[len(path)-1]).String(), nil
 }
 
 func lookup(fullMethod string) (route, error) {
@@ -70,8 +85,17 @@ func lookup(fullMethod string) (route, error) {
 		return route{}, fmt.Errorf("service %s has no method %s", serviceName, methodName)
 	}
 	r := route{input: method.Input()}
-	if option := proto.GetExtension(method.Options(), routingpb.E_EnvironmentRoute).(*routingpb.EnvironmentRoute); option.GetField() != "" {
+	option := proto.GetExtension(method.Options(), routingpb.E_EnvironmentRoute).(*routingpb.EnvironmentRoute)
+	if option.GetField() != "" {
 		if r.path, err = resolve(method.Input(), option.GetField()); err != nil {
+			return route{}, fmt.Errorf("environment_route of %s: %w", fullMethod, err)
+		}
+	}
+	if option.GetExpectedIncarnationField() != "" {
+		if r.path == nil {
+			return route{}, fmt.Errorf("environment_route of %s names an expected incarnation field but no field", fullMethod)
+		}
+		if r.incarnation, err = resolve(method.Input(), option.GetExpectedIncarnationField()); err != nil {
 			return route{}, fmt.Errorf("environment_route of %s: %w", fullMethod, err)
 		}
 	}
@@ -103,8 +127,9 @@ func resolve(message protoreflect.MessageDescriptor, path string) ([]protoreflec
 	return fields, nil
 }
 
-// UnaryServerInterceptor refuses a routed request whose Environment UID is set and is not environmentUID.
-// A server that serves no Environment, such as the Central Sampler, passes "" and so refuses any set UID.
+// UnaryServerInterceptor refuses a routed request whose Environment UID is set and is not environmentUID,
+// and one that sets an expected incarnation without an Environment UID. A server that serves no
+// Environment, such as the Central Sampler, passes "" and so refuses any set UID.
 func UnaryServerInterceptor(environmentUID string) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		if err := check(info.FullMethod, request, environmentUID); err != nil {
@@ -145,7 +170,18 @@ func check(fullMethod string, request any, environmentUID string) error {
 	if err != nil {
 		return status.Error(codes.Internal, err.Error())
 	}
-	if uid == "" || uid == environmentUID {
+	if uid == "" {
+		// Only proxies check the fence, and they need the Environment UID to reach this server.
+		expected, err := ExpectedIncarnationUID(fullMethod, message)
+		if err != nil {
+			return status.Error(codes.Internal, err.Error())
+		}
+		if expected != "" {
+			return status.Errorf(codes.InvalidArgument, "request expects a Runtime incarnation but names no Environment: expected=%q", expected)
+		}
+		return nil
+	}
+	if uid == environmentUID {
 		return nil
 	}
 	if environmentUID == "" {

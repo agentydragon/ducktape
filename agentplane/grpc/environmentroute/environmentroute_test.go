@@ -52,6 +52,35 @@ func TestEnvironmentUIDRefusesAnotherMethodsRequest(t *testing.T) {
 	}
 }
 
+func TestExpectedIncarnationUIDReadsTheAnnotatedField(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		method   string
+		request  proto.Message
+		expected string
+	}{
+		{
+			"session listing", harnesshostpb.HarnessHost_ListSessions_FullMethodName,
+			&harnesshostpb.ListSessionsRequest{EnvironmentUid: "routed-environment", ExpectedIncarnationUid: "expected-incarnation"}, "expected-incarnation",
+		},
+		{
+			"lifecycle call", environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName,
+			&sessionpb.GetStatusRequest{EnvironmentUid: "routed-environment", ExpectedIncarnationUid: "expected-incarnation"}, "expected-incarnation",
+		},
+		{"unset fence", environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName, &sessionpb.GetStatusRequest{EnvironmentUid: "routed-environment"}, ""},
+		{
+			"method without a fence field", harnesshostpb.HarnessHost_SubmitInput_FullMethodName,
+			&harnesshostpb.SubmitInputRequest{Guard: &harnesshostpb.DeliveryGuard{EnvironmentUid: "routed-environment"}}, "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if expected, err := ExpectedIncarnationUID(tc.method, tc.request); err != nil || expected != tc.expected {
+				t.Fatalf("ExpectedIncarnationUID = %q, %v; want %q", expected, err, tc.expected)
+			}
+		})
+	}
+}
+
 // Proxies route every HarnessHost and Executor call by its field, so each method needs a route that resolves.
 func TestEveryProxiedMethodHasAResolvableRoute(t *testing.T) {
 	services := []protoreflect.ServiceDescriptor{
@@ -80,6 +109,18 @@ func TestResolveRefusesPathsThatNameNoSingularString(t *testing.T) {
 	for _, path := range []string{"missing", "guard", "guard.placement_generation", "session_id.environment_uid"} {
 		if _, err := resolve(input, path); err == nil {
 			t.Errorf("resolve(%q) succeeded", path)
+		}
+	}
+}
+
+func TestInterceptorsRefuseAnIncarnationFenceWithoutAnEnvironment(t *testing.T) {
+	for _, served := range []string{"served-environment", ""} {
+		called := false
+		_, err := UnaryServerInterceptor(served)(context.Background(), &harnesshostpb.ListSessionsRequest{ExpectedIncarnationUid: "expected-incarnation"},
+			&grpc.UnaryServerInfo{FullMethod: harnesshostpb.HarnessHost_ListSessions_FullMethodName},
+			func(context.Context, any) (any, error) { called = true; return nil, nil })
+		if status.Code(err) != codes.InvalidArgument || called {
+			t.Errorf("served %q: error %v, handler called %v; want InvalidArgument", served, err, called)
 		}
 	}
 }

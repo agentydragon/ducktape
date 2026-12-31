@@ -10,19 +10,9 @@ load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 package(default_visibility = ["//agentplane:__subpackages__"])
 
 py_library(
-    name = "runtime_proxy_metadata",
-    srcs = ["runtime_proxy_metadata.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s/agentplane:__pkg__",
-    ],
-)
-
-py_library(
     name = "client",
     srcs = ["client.py"],
     deps = [
-        ":runtime_proxy_metadata",
         "//agentplane/env/api:environment_runtime_pb2_grpc",
         "//agentplane/grpc:calls",
         "//agentplane/harness_host:harness_host_pb2",

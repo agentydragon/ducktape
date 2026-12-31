@@ -12,7 +12,6 @@ from google.protobuf.message import Message
 
 from agentplane.controlplane.session_dispatcher import client as gateway_client
 from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
-from agentplane.controlplane.session_dispatcher.runtime_proxy_metadata import INCARNATION_UID_HEADER
 from agentplane.env.api import environment_runtime_pb2_grpc
 from agentplane.proto import identity_pb2, session_pb2
 
@@ -37,12 +36,8 @@ async def test_runner_proxy_names_the_environment_uid(monkeypatch: pytest.Monkey
     destination = identity_pb2.EnvironmentDestination(target=identity_pb2.EnvironmentTarget(uid="environment-uid"))
     client = EnvironmentControlClient(control_target="controlplane.test.svc:8080", request_timeout_s=10)
     await client.runner(destination).status()
-    routed = session_pb2.GetStatusRequest(environment_uid="environment-uid")
-    await client.runner_unary(
-        destination, lambda stub: stub.GetStatus, routed, expected_incarnation_uid="incarnation-uid"
-    )
 
-    assert observed == [(routed, ()), (routed, ((INCARNATION_UID_HEADER, "incarnation-uid"),))]
+    assert observed == [(session_pb2.GetStatusRequest(environment_uid="environment-uid"), ())]
 
     destination.target.namespace = "other"
     with pytest.raises(ValueError, match="exact Environment UID"):

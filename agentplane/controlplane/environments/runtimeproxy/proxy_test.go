@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -16,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 )
@@ -104,61 +102,23 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	if host.watchCalls.Load() != 1 {
 		t.Fatalf("authorized HarnessHost watch reached Runtime %d times, want 1", host.watchCalls.Load())
 	}
-	matchingIncarnationContext := metadata.AppendToOutgoingContext(
-		f.callerContext(peertls.AppURI), environmentruntimeclient.IncarnationUIDMetadataKey, string(f.pod.UID),
-	)
-	if _, err := client.GetStatus(matchingIncarnationContext, &sessionpb.GetStatusRequest{EnvironmentUid: uid}); err != nil {
+	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: uid, ExpectedIncarnationUid: string(f.pod.UID)}); err != nil {
 		t.Fatalf("proxy rejected the expected current incarnation: %v", err)
 	}
 	if runtime.calls.Load() != 2 {
 		t.Fatalf("matching incarnation reached Runtime %d times, want 1", runtime.calls.Load())
 	}
-
-	wrongHostIncarnationContext := metadata.AppendToOutgoingContext(
-		f.callerContext(peertls.SessionsURI), environmentruntimeclient.IncarnationUIDMetadataKey, "replaced-runner-uid",
-	)
-	if _, err := hostClient.ListSessions(wrongHostIncarnationContext, &harnesshostpb.ListSessionsRequest{EnvironmentUid: uid}); status.Code(err) != codes.Aborted {
+	if _, err := hostClient.ListSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.ListSessionsRequest{EnvironmentUid: uid, ExpectedIncarnationUid: "replaced-runner-uid"}); status.Code(err) != codes.Aborted {
 		t.Fatalf("HarnessHost accepted a different expected incarnation: %v", err)
 	}
 	if got := host.listCalls.Load(); got != 1 {
 		t.Fatalf("stale HarnessHost incarnation reached Runtime %d times, want 1", got)
 	}
-
-	wrongIncarnationContext := metadata.AppendToOutgoingContext(
-		f.callerContext(peertls.AppURI), environmentruntimeclient.IncarnationUIDMetadataKey, "replaced-runner-uid",
-	)
-	if _, err := client.GetStatus(wrongIncarnationContext, &sessionpb.GetStatusRequest{EnvironmentUid: uid}); status.Code(err) != codes.Aborted {
+	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{EnvironmentUid: uid, ExpectedIncarnationUid: "replaced-runner-uid"}); status.Code(err) != codes.Aborted {
 		t.Fatalf("proxy accepted a different expected incarnation: %v", err)
 	}
-	wrongSealContext := metadata.AppendToOutgoingContext(
-		f.callerContext(peertls.EnvironmentControllerURI), environmentruntimeclient.IncarnationUIDMetadataKey, "replaced-runner-uid",
-	)
-	if _, err := client.Quiesce(wrongSealContext, &sessionpb.QuiesceRequest{EnvironmentUid: uid}); status.Code(err) != codes.Aborted {
-		t.Fatalf("controller Quiesce accepted a different incarnation: %v", err)
-	}
-	if got := runtime.quiesceCalls.Load(); got != 0 {
-		t.Fatalf("stale incarnation sent %d Quiesce calls to Runtime", got)
-	}
-	for _, test := range []struct {
-		name   string
-		values []string
-	}{
-		{name: "duplicate", values: []string{string(f.pod.UID), string(f.pod.UID)}},
-		{name: "empty", values: []string{""}},
-	} {
-		t.Run(test.name+" incarnation header", func(t *testing.T) {
-			pairs := make([]string, 0, 2*len(test.values))
-			for _, value := range test.values {
-				pairs = append(pairs, environmentruntimeclient.IncarnationUIDMetadataKey, value)
-			}
-			ctx := metadata.AppendToOutgoingContext(f.callerContext(peertls.AppURI), pairs...)
-			if _, err := client.GetStatus(ctx, &sessionpb.GetStatusRequest{EnvironmentUid: uid}); status.Code(err) != codes.InvalidArgument {
-				t.Fatalf("proxy accepted malformed incarnation header: %v", err)
-			}
-		})
-	}
 	if runtime.calls.Load() != 2 {
-		t.Fatalf("rejected incarnation headers reached Runtime %d times, want 1", runtime.calls.Load())
+		t.Fatalf("stale incarnation reached Runtime %d times, want 1", runtime.calls.Load())
 	}
 	if _, err := client.GetStatus(f.callerContext(peertls.CentralSamplerURI), &sessionpb.GetStatusRequest{EnvironmentUid: uid}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("caller outside the Runtime proxy allowlist was accepted: %v", err)

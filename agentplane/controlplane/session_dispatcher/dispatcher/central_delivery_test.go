@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
@@ -41,17 +40,13 @@ func (s openingFixture) GetSession(context.Context, string) (*store.Session, err
 func checkHostMetadata(t *testing.T, ctx context.Context) {
 	t.Helper()
 	md, _ := metadata.FromIncomingContext(ctx)
-	for _, key := range []string{"authorization", environmentruntimeclient.IncarnationUIDMetadataKey} {
-		if got := md.Get(key); len(got) != 0 {
-			t.Errorf("caller metadata %s = %q reached the host", key, got)
-		}
+	if got := md.Get("authorization"); len(got) != 0 {
+		t.Errorf("caller authorization metadata %q reached the host", got)
 	}
 }
 
 func callerContext(t *testing.T) context.Context {
-	return metadata.AppendToOutgoingContext(t.Context(),
-		"authorization", "untrusted-caller",
-		environmentruntimeclient.IncarnationUIDMetadataKey, "wrong-incarnation")
+	return metadata.AppendToOutgoingContext(t.Context(), "authorization", "untrusted-caller")
 }
 
 func serveSessionsTLS(t *testing.T, serverURI string, host harnesshostpb.HarnessHostServer) (string, *peertls.ClientTLS) {

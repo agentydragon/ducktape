@@ -3,12 +3,10 @@ package forwarding
 import (
 	"context"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/environmentroute"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -71,9 +69,8 @@ func forwardLifecycle[T any](ctx context.Context, p *gatewayLifecycle, f *enviro
 	return response, nil
 }
 
-// ResolveRoute returns the Environment UID a call is for, which is the request field that the method's
-// environment_route option names, and the optional incarnation fence from the x-agentplane-incarnation-uid
-// header.
+// ResolveRoute returns the Environment UID a call is for and the optional Runtime incarnation fence, from
+// the request fields that the method's environment_route option names.
 func ResolveRoute(ctx context.Context, request proto.Message) (string, string, error) {
 	method, _ := grpc.Method(ctx)
 	uid, routed, err := environmentroute.EnvironmentUID(method, request)
@@ -86,16 +83,11 @@ func ResolveRoute(ctx context.Context, request proto.Message) (string, string, e
 	if uid == "" {
 		return "", "", status.Errorf(codes.InvalidArgument, "%s request names no Environment in its environment_route field", method)
 	}
-	md, _ := metadata.FromIncomingContext(ctx)
-	expectedIncarnationUIDs := md.Get(environmentruntimeclient.IncarnationUIDMetadataKey)
-	switch {
-	case len(expectedIncarnationUIDs) == 0:
-		return uid, "", nil
-	case len(expectedIncarnationUIDs) > 1 || expectedIncarnationUIDs[0] == "":
-		return "", "", status.Errorf(codes.InvalidArgument, "%s header must be non-empty and appear at most once", environmentruntimeclient.IncarnationUIDMetadataKey)
-	default:
-		return uid, expectedIncarnationUIDs[0], nil
+	expected, err := environmentroute.ExpectedIncarnationUID(method, request)
+	if err != nil {
+		return "", "", status.Error(codes.Internal, err.Error())
 	}
+	return uid, expected, nil
 }
 
 func (g *Gateway) connection(ctx context.Context, request proto.Message) (*Connection, error) {

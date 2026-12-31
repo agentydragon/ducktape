@@ -845,7 +845,6 @@ py_test(
     deps = [
         "//:conftest",
         "//agentplane/controlplane/session_dispatcher:client",
-        "//agentplane/controlplane/session_dispatcher:runtime_proxy_metadata",
         "//agentplane/env/api:environment_runtime_pb2_grpc",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",

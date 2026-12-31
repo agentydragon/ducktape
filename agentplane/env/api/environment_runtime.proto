@@ -21,7 +21,10 @@ service EnvironmentRuntime {
   rpc WatchState(WatchStateRequest) returns (stream WatchStateResponse);
   // Informational live snapshot; never starts a process or wakes an Environment.
   rpc GetStatus(agentplane.proto.GetStatusRequest) returns (agentplane.proto.GetStatusResponse) {
-    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+    option (agentplane.proto.environment_route) = {
+      field: "environment_uid"
+      expected_incarnation_field: "expected_incarnation_uid"
+    };
   }
   // Environment teardown: durably refuse new Sessions and execution, let setup finish, stop harnesses,
   // and seal every journal at its final cursor. Unary: it returns once teardown is requested, without waiting

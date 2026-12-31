@@ -18,7 +18,6 @@ go_library(
     ],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
-        "//agentplane/controlplane/environments/environmentruntimeclient",
         "//agentplane/env/api:environment_runtime_go_proto",
         "//agentplane/env/api:executor_go_proto",
         "//agentplane/grpc/environmentroute",

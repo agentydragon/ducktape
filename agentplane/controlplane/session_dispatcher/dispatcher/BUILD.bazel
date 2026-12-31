@@ -270,7 +270,6 @@ go_test(
     ],
     embed = [":dispatcher"],
     deps = [
-        "//agentplane/controlplane/environments/environmentruntimeclient",
         "//agentplane/controlplane/session_dispatcher:config_go_proto",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/controlplane/session_dispatcher/internal/placement",

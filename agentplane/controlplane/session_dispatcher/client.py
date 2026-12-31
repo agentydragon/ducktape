@@ -5,7 +5,6 @@ from collections.abc import Awaitable, Callable
 import grpc
 from google.protobuf.message import Message
 
-from agentplane.controlplane.session_dispatcher.runtime_proxy_metadata import INCARNATION_UID_HEADER
 from agentplane.env.api import environment_runtime_pb2_grpc
 from agentplane.grpc.calls import call_unary, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
@@ -39,15 +38,11 @@ class EnvironmentControlClient:
     def runner(self, destination: EnvironmentDestination) -> EnvironmentRunner:
         return EnvironmentRunner(self, destination)
 
-    def _metadata(
-        self, destination: EnvironmentDestination, expected_incarnation_uid: str | None = None
-    ) -> tuple[tuple[str, str], ...]:
+    @staticmethod
+    def _check_destination(destination: EnvironmentDestination) -> None:
         target = destination.target
         if not target.uid or target.namespace or target.name or destination.HasField("owner"):
             raise ValueError("an exact Environment UID is required")
-        if expected_incarnation_uid is None:
-            return ()
-        return ((INCARNATION_UID_HEADER, expected_incarnation_uid),)
 
     async def runner_unary[T](
         self,
@@ -56,14 +51,12 @@ class EnvironmentControlClient:
         request: Message,
         *,
         timeout_s: float | None = None,
-        expected_incarnation_uid: str | None = None,
     ) -> T:
         return await self._unary(
             destination,
             lambda channel: call(environment_runtime_pb2_grpc.EnvironmentRuntimeStub(channel)),
             request,
             timeout_s=timeout_s,
-            expected_incarnation_uid=expected_incarnation_uid,
         )
 
     async def harness_host_unary[T](
@@ -73,7 +66,6 @@ class EnvironmentControlClient:
         request: Message,
         *,
         timeout_s: float | None = None,
-        expected_incarnation_uid: str | None = None,
     ) -> T:
         return await self._unary(
             destination,
@@ -81,7 +73,6 @@ class EnvironmentControlClient:
             request,
             target=self.host_target,
             timeout_s=timeout_s,
-            expected_incarnation_uid=expected_incarnation_uid,
         )
 
     async def _unary[T](
@@ -92,28 +83,21 @@ class EnvironmentControlClient:
         *,
         target: str | None = None,
         timeout_s: float | None,
-        expected_incarnation_uid: str | None,
     ) -> T:
+        self._check_destination(destination)
         async with dial(
             target or self.control_target, channel_credentials=self.channel_credentials, server_name=self.server_name
         ) as channel:
-            return await call_unary(
-                bind_call(channel),
-                request,
-                timeout_s=timeout_s or self.request_timeout_s,
-                metadata=self._metadata(destination, expected_incarnation_uid),
-            )
+            return await call_unary(bind_call(channel), request, timeout_s=timeout_s or self.request_timeout_s)
 
     async def list_sessions(
         self, destination: EnvironmentDestination, *, expected_incarnation_uid: str | None = None
     ) -> list[harness_host_pb2.Session]:
         """Read live Session-host inventory through the Runtime gateway, fenced to this Environment identity."""
-        response = await self.harness_host_unary(
-            destination,
-            lambda host: host.ListSessions,
-            harness_host_pb2.ListSessionsRequest(environment_uid=destination.target.uid),
-            expected_incarnation_uid=expected_incarnation_uid,
-        )
+        request = harness_host_pb2.ListSessionsRequest(environment_uid=destination.target.uid)
+        if expected_incarnation_uid is not None:
+            request.expected_incarnation_uid = expected_incarnation_uid
+        response = await self.harness_host_unary(destination, lambda host: host.ListSessions, request)
         return list(response.sessions)
 
 

@@ -36,6 +36,8 @@ field. Python Executor tests send only `scope.destination`, which keeps that pat
   message EnvironmentRoute {
     // Dot-separated path from the request message to a string field, e.g. "guard.environment_uid".
     string field = 1;
+    // Optional path, in the same form, to the Runtime incarnation UID the caller expects.
+    string expected_incarnation_field = 2;
   }
   extend google.protobuf.MethodOptions {
     EnvironmentRoute environment_route = 51006;
@@ -55,18 +57,15 @@ field. Python Executor tests send only `scope.destination`, which keeps that pat
 - The last-hop `agentplane-{environment-uid,incarnation-uid,environment-runtime-boot-id}` headers
   ([`connection.go`](../controlplane/environments/runtimeproxy/forwarding/connection.go)) stay. The
   proxy writes them about the verified connection; callers never send them.
-- `x-agentplane-incarnation-uid` goes with the header path. Only Python test clients send it
-  ([`client.py`](../controlplane/session_dispatcher/client.py)). If a test needs the fence, it moves
-  into the request.
+- The optional incarnation fence is a request field too: `expected_incarnation_uid` on
+  `ListSessionsRequest` and `GetStatusRequest`, named by the option's `expected_incarnation_field`.
+  Proxies check it. The Runtime and the Central Sampler refuse a fence without an Environment UID.
 - Actions need nothing new: the Environment UID is an ordinary request argument.
 
 ## Rollout
 
 Expand, migrate, contract. One PR per step.
 
-4. **Incarnation header out.** Only Python test clients still send `x-agentplane-incarnation-uid`
-   ([`client.py`](../controlplane/session_dispatcher/client.py)). Move their fence into the request,
-   then delete the last [header key](../controlplane/environments/environmentruntimeclient/proxy.go).
 5. **Scope destination out.** Runtimes accept a scope without `destination` and check a set one.
    Next, the Sampler and the Python Executor tests stop sending it; the proxies fill it for older
    Runtimes. Reserve field 1 and drop that fill
