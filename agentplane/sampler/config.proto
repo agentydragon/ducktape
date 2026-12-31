@@ -37,8 +37,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.model_auth"
-    message: "anthropic_messages models need anthropic_api_key connection auth; other APIs need bearer or agentplane_ingress"
-    expression: "this.models.all(route, !(this.models[route].connection in this.connections) || [this.connections[this.models[route].connection].auth].all(auth, this.models[route].api == 'anthropic_messages' ? has(auth.anthropic_api_key) : has(auth.bearer) || has(auth.agentplane_ingress)))"
+    message: "anthropic_messages models need anthropic_api_key or agentplane_ingress; other APIs need bearer or agentplane_ingress"
+    expression: "this.models.all(route, !(this.models[route].connection in this.connections) || [this.connections[this.models[route].connection].auth].all(auth, has(auth.agentplane_ingress) || (this.models[route].api == 'anthropic_messages' ? has(auth.anthropic_api_key) : has(auth.bearer))))"
   };
   option (buf.validate.message).cel = {
     id: "settings.context_group_routes"
@@ -649,6 +649,12 @@ message AnthropicMessages {
     expression: "!this.per_message_effort || has(this.thinking.adaptive)"
   };
 
+  option (buf.validate.message).cel = {
+    id: "anthropic_messages.per_turn_control_beta"
+    message: "per_turn_control_beta requires per_message_effort"
+    expression: "!this.per_turn_control_beta || this.per_message_effort"
+  };
+
   int32 max_tokens = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
@@ -664,6 +670,9 @@ message AnthropicMessages {
   // response, only the new messages, without `system` and `tools`. Compaction requests and every request after a
   // Session's first compaction carry the full context unthreaded.
   bool message_threads = 9;
+  // Send per-turn-control-2026-07-01 from the first request alongside the per-message effort beta.
+  // LiteLLM otherwise adds it only when a request carries an effort control in its messages.
+  bool per_turn_control_beta = 10;
 }
 
 message AnthropicThinking {

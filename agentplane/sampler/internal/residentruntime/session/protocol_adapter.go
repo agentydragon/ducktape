@@ -194,13 +194,34 @@ func (a responsesAdapter) Sample(ctx context.Context, client *http.Client, conne
 	return result, err
 }
 
-// The direct Anthropic API is called with its own key; it attributes nothing to the Session.
-func (a anthropicAdapter) sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, compaction bool, hooks protocol.ProviderHooks) (*anthropic.Response, *sampleResult, error) {
-	credential, err := readProviderCredential(connection)
+func anthropicAuthorization(connection *samplerconfig.Connection, attribution providerAttribution) (map[string]string, error) {
+	switch samplersettings.AuthType(connection.GetAuth()) {
+	case samplersettings.AuthTypeAnthropicAPIKey:
+		credential, err := readProviderCredential(connection)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"x-api-key": credential}, nil
+	case samplersettings.AuthTypeAgentplaneIngress:
+		authorization, headers, err := providerAuthorization(connection, attribution)
+		if err != nil {
+			return nil, err
+		}
+		if authorization != "" {
+			headers["authorization"] = authorization
+		}
+		return headers, nil
+	default:
+		return nil, protocol.ErrInvalid
+	}
+}
+
+func (a anthropicAdapter) sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*anthropic.Response, *sampleResult, error) {
+	headers, err := anthropicAuthorization(connection, attribution)
 	if err != nil {
 		return nil, nil, err
 	}
-	response, err := anthropic.Sample(ctx, client, connection.GetBaseUrl(), credential, a.config.GetAnthropicMessages(), wire, evidence, compaction, hooks)
+	response, err := anthropic.Sample(ctx, client, connection.GetBaseUrl(), a.config.GetAnthropicMessages(), wire, evidence, headers, compaction, hooks)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -214,8 +235,8 @@ func (a anthropicAdapter) sample(ctx context.Context, client *http.Client, conne
 	}, nil
 }
 
-func (a anthropicAdapter) Sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, _ providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
-	_, result, err := a.sample(ctx, client, connection, wire, evidence, compaction, hooks)
+func (a anthropicAdapter) Sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
+	_, result, err := a.sample(ctx, client, connection, wire, evidence, attribution, compaction, hooks)
 	return result, err
 }
 
@@ -269,9 +290,9 @@ func (a anthropicAdapter) PrepareCompaction(c *sessionstore.Conversation, s *ses
 	var result *sampleResult
 	return &compactionPlan{
 		Preparation: preparation,
-		Sampler: samplerFunc(func(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, _ providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
+		Sampler: samplerFunc(func(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
 			var err error
-			response, result, err = a.sample(ctx, client, connection, wire, evidence, compaction, hooks)
+			response, result, err = a.sample(ctx, client, connection, wire, evidence, attribution, compaction, hooks)
 			return result, err
 		}),
 		Apply: func(intentID string) (protocol.Context, error) {

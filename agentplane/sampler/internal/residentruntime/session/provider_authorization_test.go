@@ -2,8 +2,12 @@ package session
 
 import (
 	"encoding/base64"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -12,6 +16,7 @@ import (
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
 )
@@ -109,5 +114,57 @@ func TestProviderAuthorizationUsesCentralSamplerSVIDAndRetainsTypedDelegation(t 
 	}
 	if envelope.GetIdentity().GetUid() != identity.GetUid() || envelope.GetIdentity().GetName() != "" || envelope.GetSession().GetSessionId() != sessionID || envelope.GetAction() != nil {
 		t.Fatalf("SVID delegation envelope = %v, want %v acting for Session %s", envelope, identity, sessionID)
+	}
+}
+
+func TestAnthropicDispatchUsesConnectionAuth(t *testing.T) {
+	attribution := providerAttribution{
+		SessionID: "00000000-0000-4000-8000-000000000042", Identity: &identitypb.Identity{Uid: "test-identity-uid"},
+		StepID: "00000000-0000-4000-8000-000000000043", AttemptID: "00000000-0000-4000-8000-000000000044", AttemptNo: 1,
+	}
+	config := testsupport.AnthropicTestConfig()
+	config.AnthropicMessages.PerTurnControlBeta = proto.Bool(true)
+	adapter := anthropicAdapter{config: config}
+	for _, tc := range []struct {
+		name string
+		conn *samplerconfig.Connection
+		key  string
+	}{
+		{"direct", &samplerconfig.Connection{Auth: testsupport.AnthropicAPIKeyAuth("test-provider-key")}, "test-provider-key"},
+		{"ingress", &samplerconfig.Connection{
+			Auth: testsupport.AgentplaneIngressAuth(),
+			Tls:  &peertlsconfig.ClientTLS{ClientUri: proto.String(peertls.CentralSamplerURI)},
+		}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			headers := make(chan http.Header, 1)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/messages" {
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+				}
+				headers <- r.Header.Clone()
+				w.WriteHeader(529)
+			}))
+			defer upstream.Close()
+			tc.conn.BaseUrl = proto.String(upstream.URL)
+			_, err := adapter.Sample(t.Context(), upstream.Client(), tc.conn, []byte(`{}`), nil, attribution, false, protocol.ProviderHooks{})
+			var failure *protocol.ProviderFailure
+			if !errors.As(err, &failure) || failure.HTTPStatus != 529 {
+				t.Fatalf("expected fake upstream overload, got %v", err)
+			}
+			got := <-headers
+			if got.Get("x-api-key") != tc.key || got.Get("Authorization") != "" || got.Get("anthropic-version") != "2023-06-01" ||
+				!strings.Contains(got.Get("anthropic-beta"), "per-turn-control-2026-07-01") {
+				t.Fatalf("unexpected provider headers: %v", got)
+			}
+			if tc.key != "" {
+				if got.Get(auth.DelegationMetadataKey) != "" || got.Get("x-agentplane-attempt-id") != "" {
+					t.Fatalf("direct provider received delegation headers: %v", got)
+				}
+			} else if got.Get(auth.DelegationMetadataKey) == "" || got.Get("x-agentplane-step-id") != attribution.StepID ||
+				got.Get("x-agentplane-attempt-id") != attribution.AttemptID || got.Get("x-agentplane-attempt-no") != "1" {
+				t.Fatalf("delegated request missing attribution: %v", got)
+			}
+		})
 	}
 }
