@@ -58,9 +58,9 @@ func TestVolumeManagerOnlyHasUnaryVolumeAccess(t *testing.T) {
 	policy := newPolicy(t)
 	owner := policy.CreateIdentityAndWait(t, "test-volume-owner").UID
 	s := newService(t, policy, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{}, Options{
-		Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(manager), VolumeManagers: sets.New(peertls.ActionsURI),
+		Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(manager), VolumeManagers: sets.New(peertls.GitHubObserverURI),
 	})
-	methods, err := (Callers{Managers: []string{manager}, VolumeManagers: []string{peertls.ActionsURI}}).Methods(nil)
+	methods, err := (Callers{Managers: []string{manager}, VolumeManagers: []string{peertls.GitHubObserverURI}}).Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestVolumeManagerOnlyHasUnaryVolumeAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := serviceContext(t, peertls.ActionsURI)
+	ctx := serviceContext(t, peertls.GitHubObserverURI)
 	r := &pb.CreateVolumeRequest{
 		Uid:         uuid.NewString(),
 		IdentityUid: owner,
