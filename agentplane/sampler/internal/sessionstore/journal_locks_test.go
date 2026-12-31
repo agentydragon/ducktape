@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 func TestListJournalSessionsUsesExclusiveKeyset(t *testing.T) {
@@ -48,6 +50,28 @@ func TestJournalLockUsesConfiguredTransactionLocalLockWait(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestJournalLockTimeoutPreservesDatabaseCause(t *testing.T) {
+	store := newTestStore(t)
+	session := openSessionForStore(t, store, "")
+	holder, err := store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Rollback()
+	if _, err := holder.ExecContext(t.Context(), "SELECT id FROM sampler_session WHERE id = $1 FOR UPDATE", session.ID); err != nil {
+		t.Fatal(err)
+	}
+	budget := JournalLockBudget{Wait: 10 * time.Millisecond, Hold: 5 * time.Second}
+	_, err = store.withJournalSessionLock(t.Context(), session.ID, budget, func(context.Context, *sql.Tx, uint64) error {
+		t.Fatal("acquired a locked Session")
+		return nil
+	})
+	var cause *pq.Error
+	if !errors.Is(err, ErrJournalBusy) || !errors.As(err, &cause) || cause.Code != "55P03" {
+		t.Fatalf("want retryable busy with PostgreSQL lock cause, got %v", err)
 	}
 }
 
