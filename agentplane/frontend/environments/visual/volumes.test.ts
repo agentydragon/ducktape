@@ -22,6 +22,9 @@ async function open(page: Page, title: "Pod resources" | "Volumes") {
 
 visual("test_volumes_picker", "both", async (page, capture) => {
   await mount(page, "/environments");
+  // A launch reuses or creates only Volumes of an existing Identity.
+  await page.getByRole("combobox", { name: "Identity name", exact: true }).fill("referenced");
+  await page.getByRole("option", { name: "referenced-identity", exact: true }).click();
   await open(page, "Volumes");
   await page
     .getByRole("radiogroup", { name: "Workspace volume source" })
