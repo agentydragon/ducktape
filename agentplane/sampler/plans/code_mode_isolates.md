@@ -35,6 +35,8 @@ load the ID. Neither needs the old process.
   "store/load should be done by the code mode supervisor".
 - Whether per-Session placement follows the pool, on a decision card: "Keep it as an unscheduled option".
 - On keeping results no `wait` collected: "how about a policy like time + max bytes, configurable?"
+  Then: "leave a todo to consider having a similar consistent policy with store/load and maybe making
+  cleanup of that state come when sessions get let's say closed".
 
 ## Goals
 
@@ -355,7 +357,7 @@ claim per cell, so load spreads again as cells finish.
 
 ## Open decisions
 
-Only decision 3 is open, and it waits until per-Session placement is scheduled.
+Decision 3 waits until per-Session placement is scheduled. Decision 7 is an unscheduled to-do.
 
 1. **Which worker units to build.** **Decided:** a process per cell, with no shared worker mode. Every
    cell already starts from a fresh isolate and PostgreSQL holds all state, so a worker per Session would
@@ -381,6 +383,9 @@ Only decision 3 is open, and it waits until per-Session placement is scheduled.
    cell that finished first goes first. Both are required settings. A per-Session cap keeps one Session's
    output from evicting another's. A `wait` on a deleted result reports that it expired, not that the
    cell is unknown.
+7. **Saved value retention.** To consider: a policy for saved values consistent with the one for
+   results, and deleting a Session's Code Mode state when the Session closes. A closed Session can be
+   reopened, so cleanup on close drops values the reopened Session may still load.
 
 ## Experiments before deciding
 
