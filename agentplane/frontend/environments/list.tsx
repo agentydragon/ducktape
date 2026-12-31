@@ -52,6 +52,7 @@ import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { EffectivePolicySets } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
+import { IdentityLink } from "../references/links";
 import { createEnvironment, createVolume, type EnvironmentRef, launchEnvironment } from "./client";
 
 // Creates have no item yet; this key names them for other views of the change.
@@ -65,28 +66,53 @@ type Launch = {
   confirmed: Volume[];
 };
 
+/** `identityUid` is the new Identity the interrupted launch created and kept. */
 class LaunchFailure extends Error {
   constructor(
     readonly confirmed: Volume[],
+    readonly identityUid: string | undefined,
     cause: unknown
   ) {
     super(displayableError(cause), { cause });
   }
 }
 
+/** A new Identity is created before the Volumes, which belong to it. */
 async function runLaunch({ request, launchIdentity, allocations, confirmed }: Launch) {
   const created = [...confirmed];
-  try {
+  let kept: string | undefined;
+  async function allocate(identityUid: string) {
     for (const allocation of allocations.slice(created.length)) {
-      const volume = await createVolume(allocation);
-      created.push(volume);
+      created.push(await createVolume({ ...allocation, identityUid }));
     }
-    return await (launchIdentity === null
-      ? createEnvironment(request)
-      : launchEnvironment(request, launchIdentity.name, launchIdentity.policySets));
-  } catch (cause) {
-    throw new LaunchFailure(created, cause);
   }
+  try {
+    if (launchIdentity === null) {
+      await allocate(request.actingIdentityUid);
+      return await createEnvironment(request);
+    }
+    const pending = allocations.length > created.length;
+    return await launchEnvironment(
+      request,
+      launchIdentity.name,
+      launchIdentity.policySets,
+      pending
+        ? async (identityUid) => {
+            kept = identityUid;
+            await allocate(identityUid);
+          }
+        : null
+    );
+  } catch (cause) {
+    throw new LaunchFailure(created, kept, cause);
+  }
+}
+
+/** Retry the interrupted launch as the new Identity it kept, if it created one. */
+function retryOf(attempt: Launch, failure: LaunchFailure): Launch {
+  const retry = { ...attempt, confirmed: failure.confirmed };
+  if (failure.identityUid === undefined) return retry;
+  return { ...retry, launchIdentity: null, request: { ...attempt.request, actingIdentityUid: failure.identityUid } };
 }
 
 type NewEnvironmentForm = {
@@ -127,8 +153,6 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
   });
   const [presets, setPresets] = useState<EnvironmentPreset[]>([]);
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
-  const storage = useLaunchStorage(workspaceLayout(form.backend));
-  const { reset: resetStorage } = storage;
   // The PolicySets a new Environment may name; a preset pre-fills the pick and the operator edits it.
   const [policySets, setPolicySets] = useState<string[]>([]);
   // Keep the exact UID selected when opening the confirmation, even if its name is reused.
@@ -162,6 +186,9 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
   const selectedIdentityUid =
     identityOverride?.uid ?? (presetIdentity === undefined ? undefined : currentIdentity?.uid);
   const existing = !!currentIdentity || !!selectedIdentityUid;
+  // A new Identity has no Volumes yet.
+  const storage = useLaunchStorage(workspaceLayout(form.backend), existing ? (selectedIdentityUid ?? null) : null);
+  const { reset: resetStorage } = storage;
   const identityChanged = existing && (!selectedIdentityUid || currentIdentity?.uid !== selectedIdentityUid);
   // Never create a same-name Identity in place of the one the preset names.
   const presetIdentityMissing = presetIdentity !== undefined && identities !== null && !currentIdentity;
@@ -237,10 +264,9 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
   const attempt = launch.variables;
   const failure = launch.error instanceof LaunchFailure ? launch.error : null;
   const recovering = attempt && attempt.allocations.length > 0 && failure;
+  const retryIdentityUid = failure?.identityUid ?? attempt?.request.actingIdentityUid;
   const retryIdentityChanged =
-    attempt?.request.actingIdentityUid &&
-    identitiesCurrent &&
-    !identities?.some((item) => item.identity?.uid === attempt.request.actingIdentityUid);
+    retryIdentityUid && identitiesCurrent && !identities?.some((item) => item.identity?.uid === retryIdentityUid);
   const retryError = retryIdentityChanged
     ? "The selected Identity is unavailable. Edit launch to choose another."
     : storage.selectionError;
@@ -292,6 +318,11 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
           <Stack gap="xs">
             <ChangeFailure error={recovering.message} />
             <ChangeFailure error={retryError} />
+            {retryIdentityUid && (
+              <Text size="sm">
+                Identity: <IdentityLink uid={retryIdentityUid} size="sm" />
+              </Text>
+            )}
             {attempt.allocations.map((request, index) => {
               const volume = recovering.confirmed[index];
               return (
@@ -306,8 +337,8 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
               );
             })}
             <Text size="sm">
-              Retry keeps the original settings and volume IDs. Editing starts a new attempt and leaves any allocated
-              volumes in the{" "}
+              Retry keeps the original settings, Identity and volume IDs. Editing starts a new attempt
+              {retryIdentityUid ? " as the same Identity" : ""} and leaves any allocated volumes in the{" "}
               <Link to="/volumes" target="_blank" rel="noopener">
                 volume inventory
               </Link>
@@ -318,11 +349,19 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
                 ref={launching.shownBy}
                 loading={launching.pending}
                 disabled={!identitiesCurrent || !!retryError}
-                onClick={() => launch.mutate({ ...attempt, confirmed: recovering.confirmed })}
+                onClick={() => launch.mutate(retryOf(attempt, recovering))}
               >
                 Retry launch
               </Button>
-              <Button variant="default" onClick={() => launch.reset()}>
+              <Button
+                variant="default"
+                onClick={() => {
+                  // The Volumes it created belong to the new Identity, so the edited launch acts as it too.
+                  if (recovering.identityUid !== undefined && attempt.launchIdentity !== null)
+                    setIdentityOverride({ name: attempt.launchIdentity.name, uid: recovering.identityUid });
+                  launch.reset();
+                }}
+              >
                 Edit launch
               </Button>
             </Group>

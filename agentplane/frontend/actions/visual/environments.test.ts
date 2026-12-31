@@ -90,15 +90,19 @@ presentations("environments", [
   rpcExample(methods.createVolume, {
     arguments: {
       uid: "new-workspace",
+      identityUid: "example-identity",
       capacityBytes: 21474836480n,
       poolUid: "test-pool",
       purpose: VolumePurpose.WORKSPACE,
       layout: VolumeLayout.DIRECTORY_TREE,
     },
-    pendingText: ["Creates a 20.0 GiB workspace volume, stored as DIRECTORY_TREE, in storage pool test-pool."],
+    pendingText: [
+      "Creates a 20.0 GiB workspace volume for example-, stored as DIRECTORY_TREE, in storage pool test-pool.",
+    ],
     result: {
       volume: {
         uid: "new-workspace",
+        identityUid: "example-identity",
         purpose: VolumePurpose.WORKSPACE,
         layout: VolumeLayout.DIRECTORY_TREE,
         capacityBytes: 21474836480n,
@@ -109,7 +113,7 @@ presentations("environments", [
         },
       },
     },
-    resultText: "Workspace of 20.0 GiB, not attached. Claim PROVISIONING.",
+    resultText: "Workspace of 20.0 GiB, belonging to example-, not attached. Claim PROVISIONING.",
   }),
   rpcExample(methods.deleteVolume, {
     arguments: { uid: "unattached-workspace" },

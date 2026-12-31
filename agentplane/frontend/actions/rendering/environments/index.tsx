@@ -55,6 +55,11 @@ function VolumeEntry({ value }: { value: Volume }): ReactNode {
       <Text size="sm">
         {purposeName(value.purpose)}
         {value.capacityBytes > 0n && ` of ${formatBytes(value.capacityBytes)}`}
+        {value.identityUid && (
+          <>
+            , belonging to <IdentityLink uid={value.identityUid} />
+          </>
+        )}
         {value.environmentUid ? (
           <>
             , attached to <EnvironmentLink uid={value.environmentUid} />.
@@ -189,6 +194,12 @@ export const environmentsPresentationGroup: ReturnType<typeof rpcPresentationGro
       args: ({ args }) => (
         <Text size="sm">
           Creates a {formatBytes(args.capacityBytes)} {volumeNoun(args.purpose)}
+          {args.identityUid && (
+            <>
+              {" "}
+              for <IdentityLink uid={args.identityUid} />
+            </>
+          )}
           {args.layout !== VolumeLayout.UNSPECIFIED && `, stored as ${VolumeLayout[args.layout]},`} in storage pool{" "}
           {args.poolUid}.
         </Text>

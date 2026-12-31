@@ -45,7 +45,9 @@ import {
   EnvironmentDescriptorSchema,
   OperatingMode,
   type EnvironmentDescriptor,
+  type CreateEnvironmentRequest,
 } from "../../controlplane/environments/api/environment_service_pb";
+import type { EnvironmentRef } from "./client";
 
 import { PolicyService } from "../../policy/api/policy_service_pb";
 import { rpcFetch } from "../testing/connect_fetch";
@@ -71,6 +73,22 @@ const CREATED = {
 const CREATED_INVENTORY = testEnvironment(CREATED.name, CREATED.uid);
 CREATED_INVENTORY.observedState!.operatingMode = OperatingMode.RUNNING;
 CREATED_INVENTORY.observedState!.phase = EnvironmentPhase.CREATING;
+
+// The Identity a stand-in launch creates; render it among the Identities when a retry needs it to exist.
+const LAUNCHED_IDENTITY = "test-launched-identity";
+
+/** Stands in for `launchEnvironment`: it creates LAUNCHED_IDENTITY, allocates its Volumes, then gives `outcome`. */
+function launchedAs(outcome: () => Promise<EnvironmentRef> = async () => CREATED) {
+  return async (
+    _request: CreateEnvironmentRequest,
+    _identityName: string,
+    _policySets: string[],
+    allocate: ((identityUid: string) => Promise<void>) | null
+  ) => {
+    await allocate?.(LAUNCHED_IDENTITY);
+    return outcome();
+  };
+}
 
 // What the app serves when its configuration leaves the new-Environment defaults unset.
 const UNSET_DEFAULTS: NewEnvironmentDefaults = create(NewEnvironmentDefaultsSchema);
@@ -242,7 +260,7 @@ it("pre-fills the preset's policy sets, hides picked sets, and sends the picks",
   expect(options(container, "Policy sets").map((node) => node.textContent)).toEqual(["test-packages"]);
   await act(async () => input(container, "Policy sets").click());
   await choose(container, "Policy sets", "test-packages");
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
   await type(input(container, "Name"), "picked");
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
   if (!button) throw new Error("Missing New environment button");
@@ -265,7 +283,8 @@ it("pre-fills the preset's policy sets, hides picked sets, and sends the picks",
       wakeOnSend: false,
     }),
     "picked",
-    ["test-basic", "test-packages"]
+    ["test-basic", "test-packages"],
+    expect.any(Function)
   );
   expect(onOpen).toHaveBeenCalledExactlyOnceWith(CREATED.name);
 });
@@ -280,12 +299,12 @@ it("allows an operator to remove the preset's policy set and sends an explicit e
     if (!remove) throw new Error("Missing selected test-basic policy set control");
     remove.click();
   });
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
   await type(input(container, "Name"), "without-sets");
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
   if (!button) throw new Error("Missing New environment button");
   await act(async () => button.click());
-  expect(post).toHaveBeenCalledWith(expect.anything(), expect.any(String), []);
+  expect(post).toHaveBeenCalledWith(expect.anything(), expect.any(String), [], expect.any(Function));
 });
 
 it("starts Pod resources and Volumes collapsed, summarizing their values or what a launch still needs", async () => {
@@ -315,7 +334,7 @@ it("needs CPU and memory, and sends the sizes an operator edits", async () => {
   expect(section(container, "Pod resources").textContent).toContain("Fill in Memory limit");
   await type(input(container, "Memory limit"), "4Gi");
   await type(input(container, "Ephemeral storage request"), "");
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
   await act(async () => launchButton(container).click());
   expect(post.mock.calls[0]![0].spec?.backend).toMatchObject({
     case: "kubernetesPod",
@@ -342,7 +361,7 @@ it("launches a VM with a block workspace, whose picker offers only block volumes
   expect(container.querySelector('button[aria-label="Select disk"]')).not.toBeNull();
   await act(async () => volumeSource(container, "Workspace volume", "new").click());
 
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
   await act(async () => launchButton(container).click());
   expect(vi.mocked(environmentClient.createVolume).mock.calls.map(([request]) => request.layout)).toEqual([
     VolumeLayout.BLOCK_FILESYSTEM,
@@ -408,14 +427,15 @@ it("keeps lifecycle actions unavailable until the controller reports a mode", as
 it("creates under the preset-derived placeholder when the name is left empty", async () => {
   const { container } = await render();
   expect(input(container, "Name").placeholder).toBe("test-preset-1");
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
   if (!button) throw new Error("Missing New environment button");
   await act(async () => button.click());
   expect(post).toHaveBeenCalledWith(
     expect.objectContaining({ name: "test-preset-1" }),
     expect.any(String),
-    expect.anything()
+    expect.anything(),
+    expect.any(Function)
   );
 });
 
@@ -425,12 +445,15 @@ it("skips retained identities and occupied Environment names when launching with
   expect(input(container, "Name").placeholder).toBe("test-preset-3");
   expect(input(container, "Identity name").value).toBe("test-preset-3");
   expect(input(container, "Policy sets")).toBeTruthy();
-  const launch = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const launch = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment")!;
   await act(async () => button.click());
-  expect(launch).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-3" }), "test-preset-3", [
-    "test-basic",
-  ]);
+  expect(launch).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "test-preset-3" }),
+    "test-preset-3",
+    ["test-basic"],
+    expect.any(Function)
+  );
 });
 
 it("allows explicitly choosing a retained identity with its current grants", async () => {
@@ -513,7 +536,7 @@ it("lets an operator opt a new Environment into wake on message", async () => {
   await act(async () => wakeCheckbox.click());
   expect(wakeCheckbox.checked).toBe(true);
 
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
   await type(input(container, "Name"), "wake-enabled");
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
   if (!button) throw new Error("Missing New environment button");
@@ -522,7 +545,8 @@ it("lets an operator opt a new Environment into wake on message", async () => {
   expect(post).toHaveBeenCalledWith(
     expect.objectContaining({ wakeOnSend: true }),
     expect.any(String),
-    expect.anything()
+    expect.anything(),
+    expect.any(Function)
   );
 });
 
@@ -538,7 +562,7 @@ it("starts a new Environment with the app's wake and idle suspension defaults wh
   expect(wakeCheckbox.checked).toBe(true);
   expect(input(container, "Suspend when idle (min)").value).toBe("15");
 
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
   await type(input(container, "Name"), "defaulted");
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
   if (!button) throw new Error("Missing New environment button");
@@ -547,7 +571,8 @@ it("starts a new Environment with the app's wake and idle suspension defaults wh
   expect(post).toHaveBeenCalledWith(
     expect.objectContaining({ wakeOnSend: true, idleSuspendAfter: expect.objectContaining({ seconds: 900n }) }),
     expect.any(String),
-    expect.anything()
+    expect.anything(),
+    expect.any(Function)
   );
 });
 
@@ -601,7 +626,7 @@ it("flags an invalid typed name and refuses to create", async () => {
 it("sends the idle suspension time typed in minutes as seconds", async () => {
   const { container } = await render();
   await type(input(container, "Suspend when idle (min)"), "90");
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
   await type(input(container, "Name"), "napper");
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New environment");
   if (!button) throw new Error("Missing New environment button");
@@ -610,7 +635,8 @@ it("sends the idle suspension time typed in minutes as seconds", async () => {
   expect(post).toHaveBeenCalledWith(
     expect.objectContaining({ idleSuspendAfter: expect.objectContaining({ seconds: 5400n }) }),
     expect.any(String),
-    expect.anything()
+    expect.anything(),
+    expect.any(Function)
   );
 });
 
@@ -1191,7 +1217,7 @@ it("passes only available retained slots to the launch request", async () => {
       }),
     ]
   );
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
   const click = async (label: string) => {
     const button = [...container.querySelectorAll("button")].find((node) => node.textContent === label);
     if (!button) throw new Error(label);
@@ -1214,15 +1240,15 @@ function launchButton(container: HTMLElement, name = "New environment") {
   return button;
 }
 
-async function pooledForm(initial: Volume[] = []) {
+async function pooledForm(initial: Volume[] = [], identityNames: string[] = []) {
   const pools = testPools();
-  const form = await render(undefined, [], initial, pools);
+  const form = await render(undefined, identityNames, initial, pools);
   await vi.waitFor(() => expect(launchButton(form.container).disabled).toBe(false));
   return { ...form, pools };
 }
 
-it("replays a lost volume reply then retries the same launch without allocating twice", async () => {
-  const { container, onOpen, pools } = await pooledForm();
+it("replays a lost volume reply then retries the same launch as the Identity it created, allocating nothing twice", async () => {
+  const { container, onOpen, pools } = await pooledForm([], [LAUNCHED_IDENTITY]);
   expect(input(container, "Capacity (GiB)").value).toBe("20");
   expect(input(container, "Capacity (bytes)").value).toBe("9007199254740993");
   const allocated = new Set<string>();
@@ -1244,22 +1270,25 @@ it("replays a lost volume reply then retries the same launch without allocating 
         backing: { case: "kubernetes", value: { storageClass: "resolved-storage" } },
       });
     });
-  const launch = vi
-    .spyOn(environmentClient, "launchEnvironment")
+  const launch = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
+  const createEnvironment = vi
+    .spyOn(environmentClient, "createEnvironment")
     .mockRejectedValueOnce(new Error("Launch failed"))
     .mockResolvedValue(CREATED);
   await act(async () => launchButton(container).click());
   await vi.waitFor(() => expect(container.textContent).toContain("Reply lost"));
-  expect(launch).not.toHaveBeenCalled();
+  expect(createEnvironment).not.toHaveBeenCalled();
   const workspace = allocate.mock.calls[0]![0];
   const store = allocate.mock.calls[1]![0];
   expect(workspace).toMatchObject({
+    identityUid: LAUNCHED_IDENTITY,
     purpose: VolumePurpose.WORKSPACE,
     poolUid: "pool-a",
     layout: VolumeLayout.DIRECTORY_TREE,
     capacityBytes: 20n << 30n,
   });
   expect(store).toMatchObject({
+    identityUid: LAUNCHED_IDENTITY,
     purpose: VolumePurpose.HARNESS_STORE,
     poolUid: "pool-b",
     layout: VolumeLayout.DIRECTORY_TREE,
@@ -1273,14 +1302,73 @@ it("replays a lost volume reply then retries the same launch without allocating 
   await act(async () => launchButton(container, "Retry launch").click());
   await vi.waitFor(() => expect(container.textContent).toContain("Launch failed"));
   expect(allocate.mock.calls[2]![0]).toEqual(store);
-  expect(allocate.mock.calls[2]![0].poolUid).toBe("pool-b");
-  expect(allocate.mock.calls[2]![0].capacityBytes).toBe(9007199254740993n);
-  expect(launch.mock.calls[0]![0]).toMatchObject(specMatching(workspace.uid, store.uid));
+  expect(createEnvironment.mock.calls[0]![0]).toMatchObject({
+    ...specMatching(workspace.uid, store.uid),
+    actingIdentityUid: LAUNCHED_IDENTITY,
+  });
   await act(async () => launchButton(container, "Retry launch").click());
-  expect(launch.mock.calls[1]).toEqual(launch.mock.calls[0]);
+  expect(createEnvironment.mock.calls[1]).toEqual(createEnvironment.mock.calls[0]);
+  // Only the first attempt creates an Identity; the retries act as it.
+  expect(launch).toHaveBeenCalledOnce();
   expect(allocated.size).toBe(2);
   expect(allocate).toHaveBeenCalledTimes(3);
   expect(onOpen).toHaveBeenCalledExactlyOnceWith(CREATED.name);
+});
+
+it("edits an interrupted launch as the Identity it created, which owns its Volumes", async () => {
+  const { container, identities } = await pooledForm();
+  await type(input(container, "Identity name"), "test-interrupted-identity");
+  let refused = true;
+  const allocate = vi.spyOn(environmentClient, "createVolume").mockImplementation(async ({ uid, purpose }) => {
+    if (purpose === VolumePurpose.HARNESS_STORE && refused) {
+      refused = false;
+      throw new Error("Pool capacity exceeded");
+    }
+    return create(VolumeSchema, { uid });
+  });
+  const launch = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
+  await act(async () => launchButton(container).click());
+  await vi.waitFor(() => expect(container.textContent).toContain("Pool capacity exceeded"));
+  await act(async () =>
+    identities.at(-1)!.send({
+      frame: { case: "upsert", value: { identity: { name: "test-interrupted-identity", uid: LAUNCHED_IDENTITY } } },
+    })
+  );
+  await act(async () => launchButton(container, "Edit launch").click());
+  expect(input(container, "Identity name").value).toBe("test-interrupted-identity");
+  const createEnvironment = vi.spyOn(environmentClient, "createEnvironment").mockResolvedValue(CREATED);
+  await act(async () => launchButton(container).click());
+  expect(launch).toHaveBeenCalledOnce();
+  expect(createEnvironment).toHaveBeenCalledWith(expect.objectContaining({ actingIdentityUid: LAUNCHED_IDENTITY }));
+  expect(allocate.mock.calls.map(([request]) => request.identityUid)).toEqual(
+    Array(allocate.mock.calls.length).fill(LAUNCHED_IDENTITY)
+  );
+});
+
+it("offers only the retained Volumes of the Identity the launch acts as", async () => {
+  const workspace = (uid: string, identityUid: string) =>
+    create(VolumeSchema, {
+      uid,
+      identityUid,
+      layout: VolumeLayout.DIRECTORY_TREE,
+      purpose: VolumePurpose.WORKSPACE,
+      backing: backing(uid),
+    });
+  const { container } = await render(
+    UNSET_DEFAULTS,
+    ["test-group"],
+    [workspace("group-owned", "test-group"), workspace("other-owned", "test-other-identity"), workspace("legacy", "")]
+  );
+  const offered = () =>
+    ["group-owned", "other-owned", "legacy"].filter(
+      (uid) => container.querySelector(`button[aria-label="Select ${uid}"]`) !== null
+    );
+  await act(async () => volumeSource(container, "Workspace volume", "existing").click());
+  // A new Identity owns no Volumes yet.
+  expect(offered()).toEqual(["legacy"]);
+  await choose(container, "Launch preset", "test-group-preset");
+  await act(async () => volumeSource(container, "Workspace volume", "existing").click());
+  expect(offered()).toEqual(["group-owned", "legacy"]);
 });
 
 it("checks edited byte counts against the positive int64 range without rounding", async () => {
@@ -1294,7 +1382,7 @@ it("checks edited byte counts against the positive int64 range without rounding"
   const allocate = vi
     .spyOn(environmentClient, "createVolume")
     .mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
-  vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
+  vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
   await act(async () => launchButton(container).click());
   expect(allocate.mock.calls[1]![0].capacityBytes).toBe(9223372036854775807n);
 });
@@ -1313,7 +1401,7 @@ it.each([VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE])(
     const allocate = vi
       .spyOn(environmentClient, "createVolume")
       .mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
-    const launch = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
+    const launch = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
     const workspace = purpose === VolumePurpose.WORKSPACE;
     await act(async () =>
       volumeSource(container, workspace ? "Workspace volume" : "Harness store", "existing").click()
@@ -1351,7 +1439,7 @@ it("creates a slot's volume only while Create new is chosen, and reuses only a p
   const allocate = vi
     .spyOn(environmentClient, "createVolume")
     .mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
-  const launch = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
+  const launch = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
   await act(async () => launchButton(container).click());
   const [created, store] = allocate.mock.calls.map(([request]) => request);
   expect(created!.purpose).toBe(VolumePurpose.WORKSPACE);
@@ -1376,7 +1464,7 @@ it("requires both preset slots to reuse available volumes when no pools exist", 
   expect(launchButton(container).disabled).toBe(true);
   await act(async () => volumeSource(container, "Harness store", "existing").click());
   await act(async () => volumeButton(container, "Select store").click());
-  const post = vi.spyOn(environmentClient, "launchEnvironment").mockResolvedValue(CREATED);
+  const post = vi.spyOn(environmentClient, "launchEnvironment").mockImplementation(launchedAs());
   await act(async () => launchButton(container).click());
   expect(post.mock.calls[0]![0]).toMatchObject(specMatching("tree", "store"));
 });

@@ -35,6 +35,7 @@ const retainedVolumes = [
     capacityBytes: 10737418240n,
     layout: VolumeLayout.DIRECTORY_TREE,
     environmentUid: requiredEnvironment("ready-environment").uid,
+    identityUid: "identity-environment-policy-identity",
   },
   {
     poolUid: "test-fast-pool-uid",
@@ -43,6 +44,7 @@ const retainedVolumes = [
     purpose: VolumePurpose.HARNESS_STORE,
     capacityBytes: 10737418240n,
     layout: VolumeLayout.RAW_DISK_IMAGE,
+    identityUid: "identity-referenced-identity",
   },
   // Kept for the archived Session in dispatcher_inventory_fixtures.ts, so Delete unused leaves it out until chosen.
   {
@@ -97,7 +99,7 @@ export const volumeRoutes: Route[] = [
       requestedBytes: retainedVolumes.reduce((sum, v) => (v.poolUid === uid ? sum + v.capacityBytes : sum), 0n),
     })),
   })),
-  rpcRoute(EnvironmentService.method.createVolume, ({ uid, purpose, layout, capacityBytes, poolUid }) => {
+  rpcRoute(EnvironmentService.method.createVolume, ({ uid, purpose, layout, capacityBytes, poolUid, identityUid }) => {
     if (capacityBytes > 64n << 30n) return fail(Code.ResourceExhausted, "Pool capacity exceeded");
     const volume = create(VolumeSchema, {
       uid,
@@ -105,6 +107,7 @@ export const volumeRoutes: Route[] = [
       layout,
       capacityBytes,
       poolUid,
+      identityUid,
       backing: {
         case: "kubernetes",
         value: { storageClass: "test-storage", claimUid: "created-claim", state: State.PENDING },

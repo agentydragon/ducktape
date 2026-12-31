@@ -92,8 +92,10 @@ const identityCredentials = [
 ];
 
 /** Adds an Identity that no binding names, so a screen can show its name. */
-export function addIdentity(name: string): void {
-  identities = [...identities, identityFixture(name, `Identity ${name}`)];
+export function addIdentity(name: string): Identity {
+  const identity = identityFixture(name, `Identity ${name}`);
+  identities = [...identities, identity];
+  return identity;
 }
 
 /**

@@ -29,7 +29,7 @@ import { environmentInventoryFresh, useRequiredEnvironmentsLive, useVolumeInvent
 import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
 import { streamRegistry, type StreamStatus } from "../transport/stream_status";
-import { EnvironmentLink, SessionLink } from "../references/links";
+import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
 import { formatBytes } from "../ui/format_bytes";
 import { purposeName } from "./volume_purpose";
 import { IconAlertTriangle, IconChevronDown, IconChevronRight, IconX } from "../ui/icons";
@@ -160,10 +160,12 @@ export function storageClass(volume: Volume): string {
   return kubernetes(volume)?.storageClass ?? "—";
 }
 
+/** The retained Volumes a launch acting as `identityUid` (null for a new Identity) may attach. */
 export function useVolumeChoices(
   workspace: string | null,
   store: string | null,
-  workspaceLayout: VolumeLayout
+  workspaceLayout: VolumeLayout,
+  identityUid: string | null
 ): {
   items: Volume[] | null;
   current: boolean;
@@ -176,9 +178,11 @@ export function useVolumeChoices(
       items?.filter(
         (v) =>
           volumeAvailable(v) &&
+          // CLEANUP(added 2026-12-31): Drop the empty case once every Volume has an Identity.
+          (v.identityUid === "" || v.identityUid === identityUid) &&
           v.layout === (v.purpose === VolumePurpose.WORKSPACE ? workspaceLayout : VolumeLayout.DIRECTORY_TREE)
       ) ?? null,
-    [items, workspaceLayout]
+    [items, workspaceLayout, identityUid]
   );
   const selected = (id: string | null, purpose: VolumePurpose) =>
     id === null || available?.some((v) => v.uid === id && v.purpose === purpose);
@@ -216,6 +220,17 @@ function Explained({ label, children }: { label: string; children: ReactNode }):
         {children}
       </span>
     </Tooltip>
+  );
+}
+
+/** The Identity whose Environments may attach the volume.
+ * CLEANUP(added 2026-12-31): Drop the "None" case once every Volume has an Identity. */
+function VolumeIdentity({ volume: v }: { volume: Volume }): JSX.Element {
+  if (v.identityUid) return <IdentityLink uid={v.identityUid} size="sm" />;
+  return (
+    <Text span size="sm" c="dimmed">
+      None
+    </Text>
   );
 }
 
@@ -409,6 +424,11 @@ function VolumeDetails({ volume: v }: { volume: Volume }): JSX.Element {
             {v.environmentUid}
           </Field>
         )}
+        {v.identityUid && (
+          <Field label="Identity UID" mono>
+            {v.identityUid}
+          </Field>
+        )}
       </Stack>
       <Stack gap={2}>
         <Text size="xs" fw={600}>
@@ -455,6 +475,7 @@ function VolumeTableHead({ picking }: { picking: boolean }): JSX.Element {
           Capacity
         </Table.Th>
         {!picking && <Table.Th visibleFrom="sm">Attachment</Table.Th>}
+        {!picking && <Table.Th visibleFrom="sm">Identity</Table.Th>}
         {!picking && <Table.Th visibleFrom="sm">Sessions</Table.Th>}
         {!picking && <Table.Th visibleFrom="sm">Pool</Table.Th>}
         <Table.Th visibleFrom="sm">Layout</Table.Th>
@@ -502,7 +523,7 @@ function DeleteButton({
 }
 
 const PICKER_COLUMNS = 5;
-const INVENTORY_COLUMNS = 9;
+const INVENTORY_COLUMNS = 10;
 
 function poolLabel(v: Volume, poolNames: ReadonlyMap<string, string> | undefined): string {
   return poolNames?.get(v.poolUid) ?? (poolNames ? "Unknown pool · " : "Pool UID · ") + v.poolUid;
@@ -636,6 +657,11 @@ function VolumeTable({
                               <Attachment volume={v} />
                             </Text>
                           )}
+                          {!onPick && (
+                            <Text size="sm" component="div">
+                              Identity <VolumeIdentity volume={v} />
+                            </Text>
+                          )}
                           {sessions && (!Array.isArray(sessions) || sessions.length > 0) && (
                             <Group gap="xs">{sessions}</Group>
                           )}
@@ -655,6 +681,11 @@ function VolumeTable({
                       {!onPick && (
                         <Table.Td visibleFrom="sm">
                           <Attachment volume={v} />
+                        </Table.Td>
+                      )}
+                      {!onPick && (
+                        <Table.Td visibleFrom="sm">
+                          <VolumeIdentity volume={v} />
                         </Table.Td>
                       )}
                       {!onPick && (
