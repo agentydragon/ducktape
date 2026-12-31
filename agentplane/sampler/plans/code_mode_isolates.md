@@ -36,7 +36,9 @@ load the ID. Neither needs the old process.
 - Whether per-Session placement follows the pool, on a decision card: "Keep it as an unscheduled option".
 - On keeping results no `wait` collected: "how about a policy like time + max bytes, configurable?"
   Then: "leave a todo to consider having a similar consistent policy with store/load and maybe making
-  cleanup of that state come when sessions get let's say closed".
+  cleanup of that state come when sessions get let's say closed". On reopening: "we already plan to
+  send it a notice about e.g. notification resubs being needed, right? a "store/load was also lost"
+  would fit right in".
 
 ## Goals
 
@@ -385,7 +387,11 @@ Decision 3 waits until per-Session placement is scheduled. Decision 7 is an unsc
    cell is unknown.
 7. **Saved value retention.** To consider: a policy for saved values consistent with the one for
    results, and deleting a Session's Code Mode state when the Session closes. A closed Session can be
-   reopened, so cleanup on close drops values the reopened Session may still load.
+   reopened, so it should be told its saved values are gone, the way it learns of cancelled
+   subscriptions:
+   [closing](../../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state) appends
+   one summary of the cancelled sources to its mailbox. The Sampler owns Code Mode state, so it
+   would have to learn of the close and add its own note.
 
 ## Experiments before deciding
 
