@@ -788,7 +788,11 @@ export function SessionConversation(props: SessionConversationProps): JSX.Elemen
           items={inlineDispatches(delivery)}
           onOpenDeliveryHistory={onOpenDeliveryHistory}
         />
-        {props.showInput && <DraftOnlyComposer drafts={drafts} />}
+        {props.showInput && (
+          <Stack mt="auto" pb="xs">
+            <DraftOnlyComposer drafts={drafts} />
+          </Stack>
+        )}
       </>
     );
   }

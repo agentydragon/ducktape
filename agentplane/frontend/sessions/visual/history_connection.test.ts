@@ -21,13 +21,27 @@ function mountHistory(page: Page, session: "idle" | "running", state: FixtureSyn
   );
 }
 
-visual("test_session_waiting[mobile]", mobile, async (page, capture) => {
+visual("test_session_waiting_with_composer_at_bottom", "both", async (page, capture) => {
   const history = await mountHistory(page, "running", "waiting");
-  await page.getByRole("status", { name: "Waiting for Session", exact: true }).waitFor({ state: "attached" });
+  const waiting = page.getByRole("status", { name: "Waiting for Session", exact: true });
+  const transcript = page.getByRole("region", { name: "Session history" });
+  const message = page.getByRole("textbox", { name: "Message" });
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await expect(waiting).toBeAttached();
+  await expect(message).toBeVisible();
+  await expect(send).toBeDisabled();
+  const bottomGap = await send.evaluate((button) => window.innerHeight - button.getBoundingClientRect().bottom);
+  expect(bottomGap).toBeGreaterThanOrEqual(0);
+  expect(bottomGap).toBeLessThanOrEqual(16);
+
   await history.evaluate((h) => h.ageOutage(6000));
-  await page.getByText(/^Waiting for Session · \d+ s$/).waitFor();
-  expect(await page.getByRole("status", { name: "Waiting for Session", exact: true }).isVisible()).toBe(true);
+  await expect(waiting).toContainText(/^Waiting for Session · \d+ s$/);
+  await expect(transcript).toHaveCount(0);
   await capture();
+
+  await history.evaluate((h) => h.setState("live"));
+  await expect(transcript).toBeVisible();
+  await expect(message).toBeVisible();
 });
 
 visual("test_history_sync_unavailable", "both", async (page, capture) => {

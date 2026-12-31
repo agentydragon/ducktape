@@ -385,7 +385,11 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
             {notice}
           </Text>
         )}
-        {(!sessionItem || !showConversation) && showInput && <DraftOnlyComposer drafts={drafts} />}
+        {(!sessionItem || !showConversation) && showInput && (
+          <Stack mt="auto" pb="xs">
+            <DraftOnlyComposer drafts={drafts} />
+          </Stack>
+        )}
         {sessionItem && showConversation && (
           <sync.HistoryProvider key={sessionId} sessionId={sessionId}>
             <ProjectionEpochContext.Provider value={sessionItem.summary.projectionEpoch ?? ""}>
