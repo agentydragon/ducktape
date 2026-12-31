@@ -170,8 +170,10 @@ github:
     raw_bodies: { duration: 6h } # or {indefinite: {}}
 ```
 
-`retention.facts` defaults to 168 hours and accepts 1 to 87600 hours or `indefinite`. It bounds replay, late
-association matching and delivery-ID deduplication, including for active subscriptions.
+`retention.facts` defaults to 168 hours and accepts 1 to 87600 hours or `indefinite`. It bounds catch-up and late
+association matching, including for active subscriptions. The Observer keeps the App ID, delivery ID and digest
+indefinitely to recognize retries. Cleanup moves those three fields to `github_expired_delivery`, which grows by
+one row per expired delivery. IDs deleted before this policy took effect cannot be recovered.
 
 `retention.raw_bodies` defaults to 72 hours and accepts 0 to 87600 hours or `indefinite`. It cannot exceed fact
 retention, and indefinite body retention requires indefinite fact retention. The retired flat
@@ -480,7 +482,7 @@ Rejection logs omit the body, signature, secret and raw backend errors.
 
 GitHub does not automatically retry failed requests. A timeout can follow a successful commit.
 Redeliver the same ID from the App's Recent Deliveries or use the App delivery-attempt API with
-App authority. A retained receipt returns `duplicate: true` even after raw payload expiry.
+App authority. An identical redelivery returns `duplicate: true` even after the body and fact expire.
 A new commit returns `duplicate: false`.
 
 ### Durable receipt queue

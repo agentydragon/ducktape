@@ -164,4 +164,7 @@ It takes row locks with `SKIP LOCKED` outside the GitHub advisory lock. A concur
 serializes on the receipt row. A later batch revisits skipped rows through the partial body index.
 Matching skips receipts where `fact_proto IS NULL`.
 Body cleanup leaves the receipt's position, digest, links and delivery checkpoint intact. Receipt
-cleanup at fact retention skips pending work and later removes the whole receipt and its links.
+cleanup at fact retention skips pending work and later removes the receipt and its links.
+The same SQL statement saves the App ID, delivery ID and digest in `github_expired_delivery`.
+Ingress checks both tables in one snapshot, so even a retry concurrent with cleanup finds
+the digest. Identical retries queue no work. Reusing the ID with different content returns 409.
