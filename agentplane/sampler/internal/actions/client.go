@@ -41,6 +41,8 @@ type Client struct {
 	service    action_servicepb.ActionServiceClient
 	security   *peertls.OpenedSecurity
 
+	awaitRetryDelay time.Duration
+
 	catalog   catalogCache
 	stopWatch context.CancelFunc
 	watches   sync.WaitGroup
@@ -87,6 +89,8 @@ func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout tim
 		connection: connection,
 		service:    action_servicepb.NewActionServiceClient(connection),
 		security:   opened,
+
+		awaitRetryDelay: 500 * time.Millisecond,
 	}
 	client.direct, err = directtools.Open(watchCtx, peers, opened.ClientCredentials)
 	if err != nil {
@@ -250,7 +254,7 @@ func (s *Session) Await(ctx context.Context, requestID string) (*action_servicep
 	}
 	var last *action_servicepb.ActionRequest
 	backoff := retry.WithCappedDuration(30*time.Second,
-		retry.WithJitterPercent(50, retry.NewExponential(500*time.Millisecond)))
+		retry.WithJitterPercent(50, retry.NewExponential(s.client.awaitRetryDelay)))
 	err = retry.Do(callCtx, backoff, func(ctx context.Context) error {
 		// Every return leaves the stream unread; cancelling releases it instead of holding it for callCtx's lifetime.
 		ctx, cancel := context.WithCancel(ctx)
