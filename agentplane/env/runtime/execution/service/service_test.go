@@ -16,7 +16,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedproxy"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
@@ -510,12 +509,10 @@ func (h healthChecker) Check(ctx context.Context, request *healthpb.HealthCheckR
 	return h.check(ctx, request)
 }
 
-func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
+func TestAdmissionRejectsInvalidOrStaleScopeBeforeEffect(t *testing.T) {
 	config := Config{EnvironmentUID: "test-environment-uid", IncarnationUID: "test-incarnation"}
 	scope := &executorpb.ExecutionScope{
-		Destination: &identitypb.EnvironmentDestination{
-			Target: &identitypb.EnvironmentTarget{Uid: config.EnvironmentUID},
-		}, ExpectedIncarnationUid: config.IncarnationUID, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-session"},
+		ExpectedIncarnationUid: config.IncarnationUID, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-session"},
 	}
 	connect := func(server executorpb.ExecutorServer) executorpb.ExecutorClient {
 		g := grpc.NewServer()
@@ -564,13 +561,6 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 		change func(*executorpb.ExecutionScope)
 		code   codes.Code
 	}{
-		{"namespace", func(s *executorpb.ExecutionScope) { s.Destination.Target.Namespace = "another-namespace" }, codes.PermissionDenied},
-		{"owner", func(s *executorpb.ExecutionScope) {
-			s.Destination.Owner = &identitypb.ServiceAccount{Namespace: "another-namespace", Name: "another-owner"}
-		}, codes.PermissionDenied},
-		{"missing-target", func(s *executorpb.ExecutionScope) { s.Destination.Target = nil }, codes.PermissionDenied},
-		{"environment", func(s *executorpb.ExecutionScope) { s.Destination.Target.Name = "another-environment" }, codes.PermissionDenied},
-		{"uid", func(s *executorpb.ExecutionScope) { s.Destination.Target.Uid = "another-uid" }, codes.PermissionDenied},
 		{"incarnation", func(s *executorpb.ExecutionScope) { s.ExpectedIncarnationUid = "old-incarnation" }, codes.FailedPrecondition},
 		{"missing attribution", func(s *executorpb.ExecutionScope) { s.Attribution = nil }, codes.InvalidArgument},
 		{"identity", func(s *executorpb.ExecutionScope) { s.Attribution = &executorpb.ExecutionScope_IdentityUid{} }, codes.InvalidArgument},
@@ -593,44 +583,5 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 			_, err = metadata(t.Context(), candidate)
 			check("metadata", err)
 		})
-	}
-}
-
-func TestExactExecutionDestination(t *testing.T) {
-	config := Config{EnvironmentUID: "uid", IncarnationUID: "pod"}
-	scope := &executorpb.ExecutionScope{
-		Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "session"}, ExpectedIncarnationUid: "pod",
-		Destination: &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: "uid"}},
-	}
-	if err := config.admit(t.Context(), scope); err != nil {
-		t.Fatal(err)
-	}
-	scope.Destination.Target.Name = "runner"
-	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("named destination = %v", err)
-	}
-	scope.Destination.Target.Name = ""
-	scope.Destination.Owner = &identitypb.ServiceAccount{Name: "runner", Namespace: "foreign"}
-	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("owned destination = %v", err)
-	}
-	scope.Destination.Owner = nil
-	scope.Destination.Target.Namespace = "foreign"
-	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("namespaced destination = %v", err)
-	}
-	scope.Destination.Target.Namespace = ""
-	scope.Destination.Target.Uid = "recreated"
-	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("recreated = %v", err)
-	}
-	// The request's environment_uid now names the Environment; the incarnation still pins it.
-	scope.Destination = nil
-	if err := config.admit(t.Context(), scope); err != nil {
-		t.Fatalf("scope without destination = %v", err)
-	}
-	scope.ExpectedIncarnationUid = "replaced-pod"
-	if err := config.admit(t.Context(), scope); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("scope without destination for another incarnation = %v", err)
 	}
 }

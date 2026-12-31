@@ -90,7 +90,7 @@ Other facts the design builds on:
   Identity" on the methods it is trusted for.
 - [`internal/acceptance`](../internal/acceptance/) runs the Sampler's production parts in one process with
   the real host, the native executor and PostgreSQL, including host-loss and store tests.
-- [Routing by `environment_uid`](../../plans/environment_route.md) is being built, and
+- [Routing by `environment_uid`](../../controlplane/environments/runtimeproxy/SPEC.md#destination-and-deadline) is in place, and
   [unary Executor RPCs](../../plans/executor_by_environment.md) are proposed. Processes owned by their
   caller instead of by one execution session could outlive a handoff; today a lost host abandons them.
 

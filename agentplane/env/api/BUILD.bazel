@@ -51,7 +51,6 @@ proto_library(
     name = "executor_proto",
     srcs = ["executor.proto"],
     deps = [
-        "//agentplane/proto:identity_proto",
         "//agentplane/proto:routing_proto",
     ],
 )
@@ -65,7 +64,6 @@ go_proto_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/env/api/executorpb",
     proto = ":executor_proto",
     deps = [
-        "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:routing_go_proto",
     ],
 )

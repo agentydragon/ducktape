@@ -16,7 +16,6 @@ import (
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -125,9 +124,6 @@ func testRuntimeHealthAndFencing(t *testing.T, mode environmentruntimetransport.
 		callContext("pod-uid-1", first.GetEnvironmentRuntimeBootId()),
 		&executorpb.OpenSessionRequest{
 			Scope: &executorpb.ExecutionScope{
-				Destination: &identitypb.EnvironmentDestination{
-					Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"},
-				},
 				ExpectedIncarnationUid: "pod-uid-2", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
 			},
 			RequestId: "stale-open-session",
@@ -316,9 +312,6 @@ func TestForwardRuntimeRejectsUnconfiguredExecutionSession(t *testing.T) {
 	executorClient := executorpb.NewExecutorClient(conn)
 	refused, err := executorClient.OpenSession(callContext, &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.EnvironmentDestination{
-				Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"},
-			},
 			ExpectedIncarnationUid: "pod-uid", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "session-1"},
 		},
 		RequestId: "open-unconfigured-session",

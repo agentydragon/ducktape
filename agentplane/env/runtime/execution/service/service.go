@@ -11,7 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedproxy"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
-	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/sethvargo/go-retry"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -228,7 +227,7 @@ func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) err
 		len(scope.GetSessionId()) > 128 || len(scope.GetIdentityUid()) > 128 {
 		return status.Error(codes.InvalidArgument, "execution scope is incomplete")
 	}
-	if err := ValidateScopeBinding(scope, c.EnvironmentUID, c.IncarnationUID); err != nil {
+	if err := ValidateScopeIncarnation(scope, c.IncarnationUID); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -237,17 +236,8 @@ func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) err
 	return nil
 }
 
-// ValidateScopeBinding checks the request's expected incarnation, and its destination when set,
-// against one Environment. FailedPrecondition means the Environment matched but the incarnation
-// differed. Each caller validates shape and proves its authority.
-func ValidateScopeBinding(scope *executorpb.ExecutionScope, environmentUID, incarnationUID string) error {
-	// The request's environment_uid, which environmentroute checks, and the incarnation name the
-	// Environment. CLEANUP(added 2026-12-31): delete the destination check when
-	// ExecutionScope.destination is reserved (agentplane/plans/environment_route.md step 5).
-	if destination := scope.GetDestination(); destination != nil &&
-		(!sessionplacement.ValidExecutor(destination) || destination.GetTarget().GetUid() != environmentUID) {
-		return status.Error(codes.PermissionDenied, "execution destination names another Environment")
-	}
+// ValidateScopeIncarnation compares the request fence with this Runtime incarnation.
+func ValidateScopeIncarnation(scope *executorpb.ExecutionScope, incarnationUID string) error {
 	if scope.GetExpectedIncarnationUid() != incarnationUID {
 		return status.Error(codes.FailedPrecondition, "Environment incarnation changed")
 	}

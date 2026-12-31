@@ -6,12 +6,11 @@ environment. The public contract is [`executor.proto`](../../api/executor.proto)
 ## Ownership and admission
 
 One Execution API lifetime owns one immutable Environment UID and incarnation and one native backend
-lifetime inside Environment Runtime. Runtime publishes the typed API after the selected backend's
-readiness check: gRPC health for native, or the WebSocket protocol for Codex. Host asks Runtime
+lifetime inside Environment Runtime. Runtime publishes the typed API once gRPC health reports the backend ready. Host asks Runtime
 for in-process readiness. Every
 call carries the incarnation and either a sampler Session ID or the Identity UID that
-Environments authenticated. The request's `environment_uid` or `scope.destination` names the
-Environment; whichever is set must name this one. The attribution kind and value both belong to the
+Environments authenticated. The request's `environment_uid` names the Environment and must
+match the Runtime that receives it. The attribution kind and value both belong to the
 handle's scope. Equal strings of different kinds cannot share a handle. A foreign Environment or
 stale incarnation is rejected before native dispatch. The service cannot adopt another environment or
 advance a Runner watch epoch. Callers supply the same scope with each request;

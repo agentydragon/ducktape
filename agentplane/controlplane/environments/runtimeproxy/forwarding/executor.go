@@ -9,8 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -18,13 +16,13 @@ import (
 )
 
 // RegisterIdentityExecutor installs the controller's Identity-authorized route.
-func RegisterIdentityExecutor(server *grpc.Server, route func(context.Context, *executorpb.ExecutionScope, bool) (*Connection, error), timeout time.Duration) {
+func RegisterIdentityExecutor(server *grpc.Server, route func(context.Context, string, *executorpb.ExecutionScope, bool) (*Connection, error), timeout time.Duration) {
 	executorpb.RegisterExecutorServer(server, &executorServer{route: route, timeout: timeout, identityScoped: true})
 }
 
 type executorServer struct {
 	executorpb.UnimplementedExecutorServer
-	route          func(context.Context, *executorpb.ExecutionScope, bool) (*Connection, error)
+	route          func(context.Context, string, *executorpb.ExecutionScope, bool) (*Connection, error)
 	timeout        time.Duration
 	identityScoped bool
 }
@@ -32,16 +30,17 @@ type executorServer struct {
 // An execution handle never substitutes for admission on a new request.
 func (s *executorServer) executionConnection(
 	ctx context.Context,
+	uid string,
 	scope *executorpb.ExecutionScope,
 	newSession bool,
 ) (context.Context, *Connection, context.CancelFunc, error) {
-	if !sessionplacement.ValidExecutor(scope.GetDestination()) || !newSession && scope.GetExpectedIncarnationUid() == "" {
-		return nil, nil, nil, status.Error(codes.InvalidArgument, "exact executor and expected incarnation are required")
+	if scope == nil || !newSession && scope.GetExpectedIncarnationUid() == "" {
+		return nil, nil, nil, status.Error(codes.InvalidArgument, "execution scope and expected incarnation are required")
 	}
 	if s.identityScoped && scope.GetAttribution() != nil {
 		return nil, nil, nil, status.Error(codes.InvalidArgument, "Identity callers must omit execution attribution")
 	}
-	connection, err := s.resolve(ctx, scope, newSession)
+	connection, err := s.resolve(ctx, uid, scope, newSession)
 	if err != nil {
 		return nil, nil, nil, executionEnvironmentStatus(err)
 	}
@@ -83,38 +82,18 @@ func incarnationChanged(environmentUID, incarnationUID string) error {
 
 type routedRequest interface {
 	proto.Message
-	GetEnvironmentUid() string
 	GetScope() *executorpb.ExecutionScope
-}
-
-// routedScope routes request by its environment_uid when set. Runtimes still require scope.destination,
-// so a set environment_uid fills an absent destination and must match a present one.
-// CLEANUP(added 2026-12-31): Stop filling scope.destination once no Environment runs a Runtime that
-// requires it (ENVIRONMENT_ROUTE_FIELD step 5 in agentplane/plans/environment_route.md).
-func routedScope[Request routedRequest](request Request) (Request, error) {
-	uid, scope := request.GetEnvironmentUid(), request.GetScope()
-	destination := scope.GetDestination().GetTarget().GetUid()
-	switch {
-	case uid == "" || uid == destination || scope == nil:
-		return request, nil
-	case scope.GetDestination() == nil:
-		request = proto.CloneOf(request)
-		request.GetScope().Destination = &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: uid}}
-		return request, nil
-	default:
-		return request, status.Errorf(codes.InvalidArgument, "environment_uid %q does not match the scope destination %q", uid, destination)
-	}
 }
 
 func forwardExecution[Request routedRequest, Response any](
 	s *executorServer, ctx context.Context, request Request,
 	call func(executorpb.ExecutorClient, context.Context, Request, ...grpc.CallOption) (*Response, error),
 ) (*Response, error) {
-	request, err := routedScope(request)
+	uid, _, err := ResolveRoute(ctx, request)
 	if err != nil {
 		return nil, err
 	}
-	callCtx, connection, stop, err := s.executionConnection(ctx, request.GetScope(), false)
+	callCtx, connection, stop, err := s.executionConnection(ctx, uid, request.GetScope(), false)
 	if err != nil {
 		return nil, err
 	}
@@ -132,11 +111,11 @@ func (s *executorServer) OpenSession(
 	if request.GetResumeSessionId() != "" && request.GetScope().GetExpectedIncarnationUid() == "" {
 		return status.Error(codes.InvalidArgument, "resuming an execution session requires its expected incarnation")
 	}
-	request, err := routedScope(request)
+	uid, _, err := ResolveRoute(stream.Context(), request)
 	if err != nil {
 		return err
 	}
-	ctx, connection, stop, err := s.executionConnection(stream.Context(), request.GetScope(), true)
+	ctx, connection, stop, err := s.executionConnection(stream.Context(), uid, request.GetScope(), true)
 	if err != nil {
 		return err
 	}
@@ -160,7 +139,7 @@ func (s *executorServer) OpenSession(
 			if err := auth.RevalidateStream(ctx); err != nil {
 				return err
 			}
-			current, err := s.resolve(ctx, request.Scope, false)
+			current, err := s.resolve(ctx, uid, request.Scope, false)
 			if err != nil {
 				// OpenSession has already reached Runtime. Don't claim it wasn't dispatched.
 				return Unavailable(err)
@@ -218,25 +197,23 @@ func (s *executorServer) CloseFile(ctx context.Context, request *executorpb.Clos
 
 var _ executorpb.ExecutorServer = (*executorServer)(nil)
 
-func (g *Gateway) executionRoute(_ context.Context, scope *executorpb.ExecutionScope, newSession bool) (*Connection, error) {
+func (g *Gateway) executionRoute(_ context.Context, uid string, scope *executorpb.ExecutionScope, newSession bool) (*Connection, error) {
 	if scope.GetSessionId() == "" || len(scope.GetSessionId()) > 128 {
 		return nil, status.Error(codes.InvalidArgument, "sampler Session ID is required and must be at most 128 bytes")
 	}
-	return g.observer.admit(scope.GetDestination().GetTarget().GetUid(), "", !newSession)
+	return g.observer.admit(uid, "", !newSession)
 }
 
 // Resolve and recheck the exact target both on admission and on each Identity stream response.
-func (s *executorServer) resolve(ctx context.Context, scope *executorpb.ExecutionScope, newSession bool) (*Connection, error) {
-	c, err := s.route(ctx, scope, newSession)
+func (s *executorServer) resolve(ctx context.Context, uid string, scope *executorpb.ExecutionScope, newSession bool) (*Connection, error) {
+	c, err := s.route(ctx, uid, scope, newSession)
 	if err != nil {
 		return nil, err
 	}
-	return checkedExecutor(scope, c)
+	return checkedExecutor(uid, scope, c)
 }
 
-func checkedExecutor(scope *executorpb.ExecutionScope, c *Connection) (*Connection, error) {
-	target := scope.GetDestination().GetTarget()
-	uid := target.GetUid()
+func checkedExecutor(uid string, scope *executorpb.ExecutionScope, c *Connection) (*Connection, error) {
 	// Check the assignment before revealing a replacement incarnation.
 	if c.Identity.GetUid() != uid {
 		return nil, status.Error(codes.InvalidArgument, "executor does not match the Runtime assignment")

@@ -1,6 +1,6 @@
 # Call the Executor by Environment UID
 
-After [routing by field](environment_route.md), agents and central Sessions reach an Environment's
+After [routing by field](../controlplane/environments/runtimeproxy/SPEC.md#destination-and-deadline), agents and central Sessions reach an Environment's
 Executor by naming it in the request's `environment_uid`. Status:
 [`AGENT_EXECUTOR_GRPC`](task_dag.md#agent_executor_grpc--agents-call-their-environments-executor-over-grpc),
 [`UNARY_EXECUTOR_API_DESIGN`](task_dag.md#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs)
@@ -29,7 +29,7 @@ which checks that the caller is the Environment's bound Identity.
 
 ## Steps
 
-1. **Routing by field.** `ENVIRONMENT_ROUTE_FIELD`: proxies route Executor calls by `environment_uid`.
+1. **Routing by field (done).** Proxies route Executor calls by `environment_uid`.
 2. **Native gRPC** (`AGENT_EXECUTOR_GRPC`). Enable `identity_executor` in staging; no deployment
    renders it today. Add Executor to the [exposed services](../../cluster/cdk8s/agentplane/exposed_services.py)
    with a platform route, so a client in the Environment reaches it. Verify that another Identity is

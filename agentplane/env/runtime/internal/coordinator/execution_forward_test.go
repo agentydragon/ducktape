@@ -3,7 +3,6 @@ package coordinator
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/cosi-project/runtime/pkg/resource"
@@ -77,9 +75,6 @@ func (h *directExecutionTestClient) open(ctx context.Context, sessionID, request
 
 func (h *directExecutionTestClient) scope(sessionID string) *executorpb.ExecutionScope {
 	return &executorpb.ExecutionScope{
-		Destination: &identitypb.EnvironmentDestination{
-			Target: &identitypb.EnvironmentTarget{Uid: h.identity.GetUid()},
-		},
 		ExpectedIncarnationUid: h.incarnation,
 		Attribution:            &executorpb.ExecutionScope_SessionId{SessionId: sessionID},
 	}
@@ -370,8 +365,8 @@ func TestStaleExecutionIncarnationReportsVerifiedIdentity(t *testing.T) {
 	url, _, _ := startNativeExecutionTestServer(t, false)
 	r := newExecutionRuntime(t, url, nil)
 	client := startDirectExecutionTestClient(t, r, "current-incarnation")
-	open := func(scope *executorpb.ExecutionScope, requestID string) error {
-		stream, err := client.executor.OpenSession(client.callCtx, &executorpb.OpenSessionRequest{Scope: scope, RequestId: requestID})
+	open := func(scope *executorpb.ExecutionScope, uid, requestID string) error {
+		stream, err := client.executor.OpenSession(client.callCtx, &executorpb.OpenSessionRequest{EnvironmentUid: uid, Scope: scope, RequestId: requestID})
 		if err != nil {
 			return err
 		}
@@ -381,7 +376,8 @@ func TestStaleExecutionIncarnationReportsVerifiedIdentity(t *testing.T) {
 
 	stale := client.scope("sampler-session")
 	stale.ExpectedIncarnationUid = "previous-incarnation"
-	err := open(stale, "stale-incarnation")
+	uid := client.identity.GetUid()
+	err := open(stale, uid, "stale-incarnation")
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("stale OpenSession = %v, want FailedPrecondition", err)
 	}
@@ -395,29 +391,29 @@ func TestStaleExecutionIncarnationReportsVerifiedIdentity(t *testing.T) {
 		t.Fatalf("stale OpenSession details = %v, want verified Environment %q and incarnation %q", status.Convert(err).Details(), client.identity.GetUid(), "current-incarnation")
 	}
 
-	routed := client.scope("sampler-session")
-	routed.Destination = nil
-	if err := open(routed, "scope-without-destination"); err != nil {
-		t.Fatalf("OpenSession without scope destination = %v, want admitted", err)
+	if err := open(client.scope("sampler-session"), uid, "current-incarnation"); err != nil {
+		t.Fatalf("OpenSession for the current incarnation: %v", err)
 	}
 
 	for _, test := range []struct {
 		name   string
+		uid    string
 		mutate func(*executorpb.ExecutionScope)
 		code   codes.Code
 	}{
 		{name: "incomplete scope", mutate: func(scope *executorpb.ExecutionScope) { scope.ExpectedIncarnationUid = "" }, code: codes.InvalidArgument},
-		{name: "missing target", mutate: func(scope *executorpb.ExecutionScope) { scope.Destination.Target = nil }, code: codes.InvalidArgument},
-		{name: "foreign Environment", mutate: func(scope *executorpb.ExecutionScope) { scope.Destination.Target.Uid = "another-environment" }, code: codes.PermissionDenied},
-		{name: "foreign Environment with long Session ID", mutate: func(scope *executorpb.ExecutionScope) {
-			scope.Destination.Target.Uid = "another-environment"
-			scope.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: strings.Repeat("x", 129)}
-		}, code: codes.PermissionDenied},
+		{name: "foreign Environment", uid: "another-environment", code: codes.PermissionDenied},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			scope := client.scope("sampler-session")
-			test.mutate(scope)
-			err := open(scope, "rejected-scope")
+			if test.mutate != nil {
+				test.mutate(scope)
+			}
+			target := test.uid
+			if target == "" {
+				target = uid
+			}
+			err := open(scope, target, "rejected-scope")
 			if status.Code(err) != test.code {
 				t.Fatalf("OpenSession = %v, want %s", err, test.code)
 			}

@@ -353,10 +353,8 @@ func testGatewayExecution(t *testing.T, f *environmentFixture, g *Server, destin
 	execCtx, stopExec := context.WithTimeout(grpcmethods.Caller(t.Context(), peertls.CentralSamplerURI), 5*time.Second)
 	defer stopExec()
 	exec, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{
+		EnvironmentUid: string(f.environment.UID),
 		Scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.EnvironmentDestination{
-				Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)},
-			},
 			Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"},
 		},
 		RequestId: "open-session-request",
@@ -374,18 +372,16 @@ func testGatewayExecution(t *testing.T, f *environmentFixture, g *Server, destin
 	if len(opened.GetNativeFrames()) != 1 || string(opened.GetNativeFrames()[0].GetPayload()) != `{"id":"1","result":{}}` {
 		t.Fatalf("Server changed execution evidence: %v", opened.GetNativeFrames())
 	}
-	unfenced := &executorpb.ExecutionScope{Destination: &identitypb.EnvironmentDestination{
-		Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)},
-	}, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"}}
+	unfenced := &executorpb.ExecutionScope{Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"}}
 	resumedID := opened.GetExecutionSessionId()
-	resume, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{Scope: unfenced, ResumeSessionId: &resumedID, RequestId: "unfenced-resume"})
+	resume, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{EnvironmentUid: string(f.environment.UID), Scope: unfenced, ResumeSessionId: &resumedID, RequestId: "unfenced-resume"})
 	if err == nil {
 		_, err = resume.Recv()
 	}
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("unfenced resume = %v", err)
 	}
-	_, err = executorpb.NewExecutorClient(publicConn).StartProcess(execCtx, &executorpb.StartProcessRequest{Scope: unfenced, ExecutionSessionId: resumedID, RequestId: "unfenced-start"})
+	_, err = executorpb.NewExecutorClient(publicConn).StartProcess(execCtx, &executorpb.StartProcessRequest{EnvironmentUid: string(f.environment.UID), Scope: unfenced, ExecutionSessionId: resumedID, RequestId: "unfenced-start"})
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("unfenced unary = %v", err)
 	}
@@ -396,10 +392,8 @@ func testGatewayExecution(t *testing.T, f *environmentFixture, g *Server, destin
 		t.Fatal(err)
 	}
 	started, err := executorpb.NewExecutorClient(publicConn).StartProcess(execCtx, &executorpb.StartProcessRequest{
+		EnvironmentUid: string(f.environment.UID),
 		Scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.EnvironmentDestination{
-				Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)},
-			},
 			ExpectedIncarnationUid: string(f.pod.UID), Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"},
 		},
 		ExecutionSessionId: opened.GetExecutionSessionId(), RequestId: "start-after-quiesce", ProcessId: "proc-1",

@@ -9,7 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedproxy"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
@@ -74,7 +73,7 @@ func TestConnectionMetrics(t *testing.T) {
 	}
 	check(0)
 	request := func(id string) *pb.OpenSessionRequest {
-		return &pb.OpenSessionRequest{RequestId: id, Scope: &pb.ExecutionScope{Destination: &identitypb.EnvironmentDestination{}, ExpectedIncarnationUid: "incarnation", Attribution: &pb.ExecutionScope_SessionId{SessionId: id}}}
+		return &pb.OpenSessionRequest{RequestId: id, Scope: &pb.ExecutionScope{ExpectedIncarnationUid: "incarnation", Attribution: &pb.ExecutionScope_SessionId{SessionId: id}}}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

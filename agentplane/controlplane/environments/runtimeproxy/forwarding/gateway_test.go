@@ -7,7 +7,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -23,19 +22,16 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	identity := c.Identity
 	gateway := assignedGateway(c)
 	routeCalls := 0
-	server := &executorServer{route: func(ctx context.Context, scope *executorpb.ExecutionScope, newSession bool) (*Connection, error) {
+	server := &executorServer{route: func(ctx context.Context, uid string, scope *executorpb.ExecutionScope, newSession bool) (*Connection, error) {
 		routeCalls++
-		return gateway.executionRoute(ctx, scope, newSession)
+		return gateway.executionRoute(ctx, uid, scope, newSession)
 	}, timeout: gateway.timeout}
 	scope := &executorpb.ExecutionScope{
-		Destination: &identitypb.EnvironmentDestination{
-			Target: &identitypb.EnvironmentTarget{Uid: identity.Uid},
-		},
 		ExpectedIncarnationUid: "previous-incarnation", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
 	}
 	c.BootID = "previous-boot"
 
-	_, _, _, err := server.executionConnection(t.Context(), scope, false)
+	_, _, _, err := server.executionConnection(t.Context(), identity.Uid, scope, false)
 	if status.Code(err) != codes.Unavailable {
 		t.Fatalf("stale execution scope = %v, want Unavailable", err)
 	}
@@ -46,12 +42,11 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	}
 	unbound := proto.CloneOf(scope)
 	unbound.ExpectedIncarnationUid = ""
-	if _, _, _, err := server.executionConnection(t.Context(), unbound, true); status.Code(err) != codes.Unavailable {
+	if _, _, _, err := server.executionConnection(t.Context(), identity.Uid, unbound, true); status.Code(err) != codes.Unavailable {
 		t.Fatalf("unbound open used stale Runtime holder: %v", err)
 	}
 	c.BootID = "boot"
-	if _, err := checkedExecutor(&executorpb.ExecutionScope{
-		Destination:            &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: "another-environment"}},
+	if _, err := checkedExecutor("another-environment", &executorpb.ExecutionScope{
 		ExpectedIncarnationUid: "previous-incarnation",
 	}, c); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("wrong assignment UID = %v, want InvalidArgument before incarnation details", err)
@@ -59,24 +54,18 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	foreign := proto.CloneOf(scope)
 	foreign.ExpectedIncarnationUid = c.PodUID
 	foreign.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: scope.GetSessionId()}
-	if _, _, _, err := server.executionConnection(t.Context(), foreign, false); status.Code(err) != codes.InvalidArgument {
+	if _, _, _, err := server.executionConnection(t.Context(), identity.Uid, foreign, false); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("gateway admitted Identity attribution: %v", err)
 	}
-	for _, destination := range []*identitypb.EnvironmentDestination{
-		scope.Destination,
-		{Target: &identitypb.EnvironmentTarget{Uid: identity.Uid}},
-	} {
-		unbound.Destination = destination
-		_, connection, stop, err := server.executionConnection(t.Context(), unbound, true)
-		if err != nil {
-			t.Fatalf("unbound open for %v did not resolve current Runtime: %v", destination, err)
-		}
-		stop()
-		if connection != c {
-			t.Fatalf("bound wrong Runtime for %v", destination)
-		}
+	_, connection, stop, err := server.executionConnection(t.Context(), identity.Uid, unbound, true)
+	if err != nil {
+		t.Fatalf("unbound open did not resolve current Runtime: %v", err)
 	}
-	_, _, _, err = server.executionConnection(t.Context(), scope, false)
+	stop()
+	if connection != c {
+		t.Fatalf("unbound open resolved the wrong Runtime: %v", connection)
+	}
+	_, _, _, err = server.executionConnection(t.Context(), identity.Uid, scope, false)
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("stale execution scope with current holder = %v, want FailedPrecondition", err)
 	}
@@ -93,28 +82,13 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	for _, test := range []struct {
 		name     string
 		scope    *executorpb.ExecutionScope
+		uid      string
 		withdraw bool
 		noRoute  bool
 		code     codes.Code
 	}{
-		{name: "invalid scope", scope: &executorpb.ExecutionScope{Destination: scope.Destination, Attribution: scope.Attribution}, code: codes.InvalidArgument},
-		{name: "wrong name", scope: &executorpb.ExecutionScope{
-			Destination:            &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Name: "another", Uid: identity.Uid}},
-			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
-		}, code: codes.InvalidArgument},
-		{name: "wrong legacy namespace", scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.EnvironmentDestination{
-				Target: &identitypb.EnvironmentTarget{Namespace: "other", Name: identity.Name, Uid: identity.Uid},
-				Owner:  &identitypb.ServiceAccount{Namespace: "other", Name: identity.Name},
-			},
-			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
-		}, noRoute: true, code: codes.InvalidArgument},
-		{name: "foreign Environment", scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.EnvironmentDestination{
-				Target: &identitypb.EnvironmentTarget{Uid: "another-environment"},
-			},
-			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
-		}, code: codes.Unavailable},
+		{name: "invalid scope", scope: &executorpb.ExecutionScope{Attribution: scope.Attribution}, noRoute: true, code: codes.InvalidArgument},
+		{name: "foreign Environment", scope: scope, uid: "another-environment", code: codes.Unavailable},
 		{name: "withdrawn assignment", scope: scope, withdraw: true, code: codes.Unavailable},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -122,12 +96,16 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 			if test.withdraw {
 				delete(gateway.observer.assignments, identity.Uid)
 			}
-			_, _, _, err := server.executionConnection(t.Context(), test.scope, false)
+			uid := test.uid
+			if uid == "" {
+				uid = identity.Uid
+			}
+			_, _, _, err := server.executionConnection(t.Context(), uid, test.scope, false)
 			if status.Code(err) != test.code {
 				t.Fatalf("execution scope = %v, want %s", err, test.code)
 			}
 			if test.noRoute && routeCalls != routeCallsBefore {
-				t.Fatalf("invalid legacy request reached routing %d times", routeCalls-routeCallsBefore)
+				t.Fatalf("invalid request reached routing %d times", routeCalls-routeCallsBefore)
 			}
 			for _, detail := range status.Convert(err).Details() {
 				if _, ok := detail.(*executorpb.EnvironmentIncarnationChanged); ok {
@@ -247,36 +225,5 @@ func TestCallOnEndedConnectionReportsTheEnd(t *testing.T) {
 	}
 	if _, err := connection.Runtime.GetStatus(t.Context(), &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Aborted {
 		t.Fatalf("call on an ended connection = %v, want the connection's end (Aborted)", err)
-	}
-}
-
-func TestRoutedScopeFillsAndChecksTheDestination(t *testing.T) {
-	destination := &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: "routed-environment"}}
-	for _, test := range []struct {
-		name    string
-		request *executorpb.StartProcessRequest
-		want    *identitypb.EnvironmentDestination
-		code    codes.Code
-	}{
-		{name: "field only", request: &executorpb.StartProcessRequest{EnvironmentUid: "routed-environment", Scope: &executorpb.ExecutionScope{}}, want: destination},
-		{name: "matching field", request: &executorpb.StartProcessRequest{EnvironmentUid: "routed-environment", Scope: &executorpb.ExecutionScope{Destination: destination}}, want: destination},
-		{name: "destination only", request: &executorpb.StartProcessRequest{Scope: &executorpb.ExecutionScope{Destination: destination}}, want: destination},
-		{name: "field names another Environment", request: &executorpb.StartProcessRequest{
-			EnvironmentUid: "another-environment", Scope: &executorpb.ExecutionScope{Destination: destination},
-		}, code: codes.InvalidArgument},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			original := proto.CloneOf(test.request)
-			routed, err := routedScope(test.request)
-			if status.Code(err) != test.code {
-				t.Fatalf("routedScope = %v, want %s", err, test.code)
-			}
-			if err == nil && !proto.Equal(routed.GetScope().GetDestination(), test.want) {
-				t.Fatalf("routed destination = %v, want %v", routed.GetScope().GetDestination(), test.want)
-			}
-			if !proto.Equal(test.request, original) {
-				t.Fatalf("routedScope changed the caller's request to %v", test.request)
-			}
-		})
 	}
 }
