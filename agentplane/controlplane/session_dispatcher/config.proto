@@ -81,6 +81,17 @@ message Settings {
   google.protobuf.Duration identity_claim_timeout = 26 [(buf.validate.field).duration.gte = {seconds: 1}];
   // PolicyService serves Identity reads and workload authentication.
   agentplane.net.peertls.PolicyServicePeer policy_service = 6 [(buf.validate.field).required = true];
+  // enabled: CreateSession and ChangeModel refuse a model the Session's Identity holds no LLM route grant for, as
+  // LLM ingress would refuse the Session's calls on it. disabled: only LLM ingress checks route grants.
+  string route_grant_check = 43 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "enabled",
+        "disabled"
+      ]
+    }
+  ];
   // The shared TLS gRPC listener and its explicitly enabled auth modes.
   agentplane.identity.auth.listener.Listener rpc = 8 [(buf.validate.field).required = true];
   // Authenticates as Sessions to Runtime Gateway.

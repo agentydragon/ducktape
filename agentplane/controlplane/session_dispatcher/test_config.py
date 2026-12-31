@@ -43,6 +43,7 @@ def _settings() -> config_pb2.Settings:
         watch_write_timeout=Duration(seconds=5),
         policy_namespace="test-policies",
         identity_claims="disabled",
+        route_grant_check="disabled",
         policy_service=peertls_config_pb2.PolicyServicePeer(
             target="test-policy-controller:8443", tls=_svid("spiffe://agentplane/policy-controller")
         ),

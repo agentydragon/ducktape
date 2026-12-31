@@ -25,6 +25,7 @@ from google.protobuf import duration_pb2
 
 from agentplane.controlplane.session_dispatcher import config_pb2
 from agentplane.identity.auth import delegation_pb2
+from agentplane.llm_ingress import config_pb2 as llm_ingress_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -246,6 +247,12 @@ class ControlPlane(Construct):
             identity_claims="enabled",
             identity_claim_sync_interval=session_claim_sync_interval,
             identity_claim_timeout=duration_pb2.Duration(seconds=5),
+            # Session creation and model changes refuse an ungranted route only where LLM ingress refuses its calls.
+            route_grant_check=(
+                "enabled"
+                if env.llm_ingress.route_grant_mode == llm_ingress_config_pb2.ROUTE_GRANT_MODE_ENFORCE
+                else "disabled"
+            ),
             policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=SESSIONS_URI),
