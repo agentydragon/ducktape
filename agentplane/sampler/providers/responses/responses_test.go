@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -542,103 +543,109 @@ func TestProviderAcceptsAntigravityLiteLLMTerminalOutputDifferences(t *testing.T
 func TestProviderSemanticProgressResetsIdleBudgetForSamplingAndCompaction(t *testing.T) {
 	for _, compaction := range []bool{false, true} {
 		t.Run(map[bool]string{false: "sampling", true: "compaction"}[compaction], func(t *testing.T) {
-			server := providertest.SSEServer(t, func(stream providertest.SSEStream, r *http.Request) {
-				if got := r.Header.Get("x-codex-beta-features"); (got == "remote_compaction_v2") != compaction {
-					t.Errorf("compaction header=%q, compaction=%t", got, compaction)
-				}
-				stream.Data(`{"type":"response.created"}`)
-				for range 5 {
-					select {
-					case <-r.Context().Done():
-						return
-					case <-time.After(20 * time.Millisecond):
+			synctest.Test(t, func(t *testing.T) {
+				sseClient := providertest.SSEClient(func(stream providertest.SSEStream, r *http.Request) {
+					if got := r.Header.Get("x-codex-beta-features"); (got == "remote_compaction_v2") != compaction {
+						t.Errorf("compaction header=%q, compaction=%t", got, compaction)
 					}
-					stream.Data(`{"type":"response.output_text.delta","item_id":"item_fixture","delta":"piece"}`)
-				}
-				stream.Data(`{"type":"response.function_call_arguments.delta","item_id":"function_fixture","delta":"{\"code\":"}`)
-				stream.Data(`{"type":"response.custom_tool_call_input.delta","item_id":"custom_fixture","delta":"text(1)"}`)
-				stream.Data(`{"type":"response.completed","response":{"status":"completed","output":[]}}`)
-			})
+					stream.Data(`{"type":"response.created"}`)
+					for range 5 {
+						select {
+						case <-r.Context().Done():
+							return
+						case <-time.After(20 * time.Millisecond):
+						}
+						stream.Data(`{"type":"response.output_text.delta","item_id":"item_fixture","delta":"piece"}`)
+					}
+					stream.Data(`{"type":"response.function_call_arguments.delta","item_id":"function_fixture","delta":"{\"code\":"}`)
+					stream.Data(`{"type":"response.custom_tool_call_input.delta","item_id":"custom_fixture","delta":"text(1)"}`)
+					stream.Data(`{"type":"response.completed","response":{"status":"completed","output":[]}}`)
+				})
 
-			ctx, hooks, progress := providertest.IdleBudget(t, 70*time.Millisecond)
-			client := providerio.WithProviderResponseHeaderTimeout(server.Client(), 250*time.Millisecond)
-			recorder := &providertest.EvidenceRecorder{}
-			response, err := Sample(ctx, client, server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, compaction, hooks)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if response == nil || recorder.SemanticProgress != 8 || progress.Load() != 8 {
-				t.Fatalf("response=%v, semantic progress writes=%d, idle callbacks=%d", response, recorder.SemanticProgress, progress.Load())
-			}
-			if !recorder.HeadRecorded {
-				t.Fatal("response head was not persisted before streaming")
-			}
+				ctx, hooks, progress := providertest.IdleBudget(t, 70*time.Millisecond)
+				client := providerio.WithProviderResponseHeaderTimeout(sseClient, 250*time.Millisecond)
+				recorder := &providertest.EvidenceRecorder{}
+				response, err := Sample(ctx, client, "https://fixture.invalid", "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, compaction, hooks)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if response == nil || recorder.SemanticProgress != 8 || progress.Load() != 8 {
+					t.Fatalf("response=%v, semantic progress writes=%d, idle callbacks=%d", response, recorder.SemanticProgress, progress.Load())
+				}
+				if !recorder.HeadRecorded {
+					t.Fatal("response head was not persisted before streaming")
+				}
+			})
 		})
 	}
 }
 
 func TestRepeatedOutputItemTransitionsAndMissingIdentityDoNotRenewIdleBudget(t *testing.T) {
-	server := providertest.SSEServer(t, func(stream providertest.SSEStream, r *http.Request) {
-		stream.Data(`{"type":"response.output_item.added","item":{"type":"message","role":"assistant","content":[]}}`)
-		const duplicate = `{"type":"response.output_item.added","item":{"id":"item_fixture","type":"message","role":"assistant","content":[]}}`
-		stream.Data(duplicate)
-		for {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-time.After(8 * time.Millisecond):
-				stream.Data(duplicate)
+	synctest.Test(t, func(t *testing.T) {
+		sseClient := providertest.SSEClient(func(stream providertest.SSEStream, r *http.Request) {
+			stream.Data(`{"type":"response.output_item.added","item":{"type":"message","role":"assistant","content":[]}}`)
+			const duplicate = `{"type":"response.output_item.added","item":{"id":"item_fixture","type":"message","role":"assistant","content":[]}}`
+			stream.Data(duplicate)
+			for range 20 {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(8 * time.Millisecond):
+					stream.Data(duplicate)
+				}
 			}
+		})
+
+		ctx, hooks, progress := providertest.IdleBudget(t, 55*time.Millisecond)
+		recorder := &providertest.EvidenceRecorder{}
+		_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(sseClient, time.Second), "https://fixture.invalid", "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false, hooks)
+		var timeout *protocol.ProviderPhaseTimeoutError
+		if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
+			t.Fatalf("duplicate item transitions error=%v, want semantic-idle timeout", err)
+		}
+		if recorder.SemanticProgress != 1 || progress.Load() != 1 {
+			t.Fatalf("item transitions reported %d progress writes and %d idle callbacks, want one valid transition", recorder.SemanticProgress, progress.Load())
+		}
+		if !containsProviderEvent(recorder.Payloads, `"id":"item_fixture"`) {
+			t.Fatalf("timeout lost retained provider event: %v", recorder.Payloads)
 		}
 	})
-
-	ctx, hooks, progress := providertest.IdleBudget(t, 55*time.Millisecond)
-	recorder := &providertest.EvidenceRecorder{}
-	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false, hooks)
-	var timeout *protocol.ProviderPhaseTimeoutError
-	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
-		t.Fatalf("duplicate item transitions error=%v, want semantic-idle timeout", err)
-	}
-	if recorder.SemanticProgress != 1 || progress.Load() != 1 {
-		t.Fatalf("item transitions reported %d progress writes and %d idle callbacks, want one valid transition", recorder.SemanticProgress, progress.Load())
-	}
-	if !containsProviderEvent(recorder.Payloads, `"id":"item_fixture"`) {
-		t.Fatalf("timeout lost retained provider event: %v", recorder.Payloads)
-	}
 }
 
 func TestKeepalivesAndEmptyProviderDeltasDoNotResetIdleBudget(t *testing.T) {
-	server := providertest.SSEServer(t, func(stream providertest.SSEStream, r *http.Request) {
-		for index := 0; ; index++ {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-time.After(8 * time.Millisecond):
+	synctest.Test(t, func(t *testing.T) {
+		sseClient := providertest.SSEClient(func(stream providertest.SSEStream, r *http.Request) {
+			for index := range 20 {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(8 * time.Millisecond):
+				}
+				switch index % 3 {
+				case 0:
+					stream.Comment("keepalive")
+				case 1:
+					stream.Data(`{"type":"response.created"}`)
+				case 2:
+					stream.Data(`{"type":"response.output_text.delta","item_id":"item_fixture","delta":""}`)
+				}
 			}
-			switch index % 3 {
-			case 0:
-				stream.Comment("keepalive")
-			case 1:
-				stream.Data(`{"type":"response.created"}`)
-			case 2:
-				stream.Data(`{"type":"response.output_text.delta","item_id":"item_fixture","delta":""}`)
-			}
+		})
+
+		ctx, hooks, progress := providertest.IdleBudget(t, 45*time.Millisecond)
+		recorder := &providertest.EvidenceRecorder{}
+		_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(sseClient, time.Second), "https://fixture.invalid", "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false, hooks)
+		var timeout *protocol.ProviderPhaseTimeoutError
+		if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
+			t.Fatalf("keepalive-only stream error=%v, want semantic-idle timeout", err)
+		}
+		if recorder.SemanticProgress != 0 || progress.Load() != 0 {
+			t.Fatalf("keepalive-only stream reported %d progress writes and %d idle callbacks", recorder.SemanticProgress, progress.Load())
+		}
+		if !recorder.HeadRecorded {
+			t.Fatal("timeout lost response metadata")
 		}
 	})
-
-	ctx, hooks, progress := providertest.IdleBudget(t, 45*time.Millisecond)
-	recorder := &providertest.EvidenceRecorder{}
-	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false, hooks)
-	var timeout *protocol.ProviderPhaseTimeoutError
-	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
-		t.Fatalf("keepalive-only stream error=%v, want semantic-idle timeout", err)
-	}
-	if recorder.SemanticProgress != 0 || progress.Load() != 0 {
-		t.Fatalf("keepalive-only stream reported %d progress writes and %d idle callbacks", recorder.SemanticProgress, progress.Load())
-	}
-	if !recorder.HeadRecorded {
-		t.Fatal("timeout lost response metadata")
-	}
 }
 
 func TestEvidenceFailureStopsStreamWithoutReportingProgress(t *testing.T) {
