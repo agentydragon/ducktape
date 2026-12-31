@@ -2,6 +2,7 @@ package session
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -15,8 +16,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
 )
@@ -124,17 +128,23 @@ func TestAnthropicDispatchUsesConnectionAuth(t *testing.T) {
 	}
 	config := testsupport.AnthropicTestConfig()
 	config.AnthropicMessages.PerTurnControlBeta = proto.Bool(true)
+	config.AnthropicMessages.Compaction = &samplerconfig.AnthropicCompaction{MaxTokens: proto.Int32(1024)}
 	adapter := anthropicAdapter{config: config}
-	for _, tc := range []struct {
-		name string
-		conn *samplerconfig.Connection
-		key  string
-	}{
-		{"direct", &samplerconfig.Connection{Auth: testsupport.AnthropicAPIKeyAuth("test-provider-key")}, "test-provider-key"},
-		{"ingress", &samplerconfig.Connection{
+	ingress := func() *samplerconfig.Connection {
+		return &samplerconfig.Connection{
 			Auth: testsupport.AgentplaneIngressAuth(),
 			Tls:  &peertlsconfig.ClientTLS{ClientUri: proto.String(peertls.CentralSamplerURI)},
-		}, ""},
+		}
+	}
+	for _, tc := range []struct {
+		name       string
+		conn       *samplerconfig.Connection
+		key        string
+		compaction bool
+	}{
+		{"direct", &samplerconfig.Connection{Auth: testsupport.AnthropicAPIKeyAuth("test-provider-key")}, "test-provider-key", false},
+		{"ingress", ingress(), "", false},
+		{"ingress compaction", ingress(), "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			headers := make(chan http.Header, 1)
@@ -147,7 +157,25 @@ func TestAnthropicDispatchUsesConnectionAuth(t *testing.T) {
 			}))
 			defer upstream.Close()
 			tc.conn.BaseUrl = proto.String(upstream.URL)
-			_, err := adapter.Sample(t.Context(), upstream.Client(), tc.conn, []byte(`{}`), nil, attribution, false, protocol.ProviderHooks{})
+			var sampler providerSampler = adapter
+			wire := []byte(`{}`)
+			if tc.compaction {
+				context := &anthropic.Context{}
+				if err := context.AppendRecords([]json.RawMessage{
+					json.RawMessage(`{"role":"user","content":[{"type":"text","text":"Fixture input"}]}`),
+					json.RawMessage(`{"role":"assistant","content":[{"type":"text","text":"Fixture answer"}],"stop_reason":"end_turn"}`),
+				}); err != nil {
+					t.Fatal(err)
+				}
+				conversation := &sessionstore.Conversation{Transcript: context}
+				plan, err := adapter.PrepareCompaction(conversation, &sessionstore.Session{Effort: "low"}, protocol.SessionAttribution{},
+					samplersettings.ToolBudgets{ForegroundYieldMS: 10, BackgroundYieldMS: 10, ViewImageBytes: 1024, PromptImageInputBytes: 1024})
+				if err != nil {
+					t.Fatal(err)
+				}
+				sampler = plan.Sampler
+			}
+			_, err := sampler.Sample(t.Context(), upstream.Client(), tc.conn, wire, nil, attribution, tc.compaction, protocol.ProviderHooks{})
 			var failure *protocol.ProviderFailure
 			if !errors.As(err, &failure) || failure.HTTPStatus != 529 {
 				t.Fatalf("expected fake upstream overload, got %v", err)
