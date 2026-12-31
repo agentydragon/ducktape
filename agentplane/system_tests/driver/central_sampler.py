@@ -96,7 +96,9 @@ async def _owned_native_environment(
     async with AsyncExitStack() as cleanup:
         identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
         request = CreateEnvironmentRequest(
-            name=name, spec=await environment.create_spec(backend), acting_identity_uid=identity["uid"]
+            name=name,
+            spec=await environment.create_spec(backend, identity_uid=identity["uid"]),
+            acting_identity_uid=identity["uid"],
         )
         try:
             target = await environment.create_environment(request)

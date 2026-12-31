@@ -45,7 +45,7 @@ type SeedSpec struct {
 // Seed writes an Environment for a test standing in for the Environment Controller.
 func (r Records) Seed(t *testing.T, name types.NamespacedName, spec SeedSpec) *identitypb.EnvironmentTarget {
 	t.Helper()
-	podSpec := recordstoretesting.NewPodSpec(t, r.store, name.Namespace)
+	podSpec := recordstoretesting.NewPodSpec(t, r.store, name.Namespace, spec.Identity.GetUid())
 	backend, err := environmentapi.ParseBackend(podSpec)
 	if err != nil {
 		t.Fatal(err)

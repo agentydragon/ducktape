@@ -306,7 +306,9 @@ async def _start_environment(
     async with native_environment_clients(cluster) as platform:
         target = await platform.environment.create_environment(
             environment_service_pb2.CreateEnvironmentRequest(
-                name=name, spec=await platform.environment.create_spec(VM), acting_identity_uid=identity["uid"]
+                name=name,
+                spec=await platform.environment.create_spec(VM, identity_uid=identity["uid"]),
+                acting_identity_uid=identity["uid"],
             )
         )
         evidence["environment"] = {"name": target.name, "uid": target.uid}

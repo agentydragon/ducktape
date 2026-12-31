@@ -192,9 +192,12 @@ func TestServiceProfileCreatesAndDeletes(t *testing.T) {
 	}
 }
 
+// volumeOwnerUID is the Identity the test Volume belongs to.
+const volumeOwnerUID = "33333333-3333-4333-8333-333333333333"
+
 func volumeArguments() map[string]any {
 	return map[string]any{
-		"uid": serviceexectest.CommandID, "pool_uid": serviceexectest.SessionID,
+		"uid": serviceexectest.CommandID, "pool_uid": serviceexectest.SessionID, "identity_uid": volumeOwnerUID,
 		"purpose": "VOLUME_PURPOSE_WORKSPACE", "layout": "VOLUME_LAYOUT_DIRECTORY_TREE", "capacity_bytes": "9007199254740993",
 	}
 }
@@ -210,7 +213,7 @@ func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
 		t.Fatalf("outcome=%+v error=%v GetStoragePool request=%v", outcome, err, backend.GotPool)
 	}
 	want := &environmentpb.CreateVolumeRequest{
-		Uid: serviceexectest.CommandID, PoolUid: serviceexectest.SessionID,
+		Uid: serviceexectest.CommandID, PoolUid: serviceexectest.SessionID, IdentityUid: volumeOwnerUID,
 		Purpose:       volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
 		Layout:        volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
 		CapacityBytes: 9007199254740993,

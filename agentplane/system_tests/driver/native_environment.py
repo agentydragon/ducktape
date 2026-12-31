@@ -74,10 +74,11 @@ async def native_environment_scope(
         environments.push_async_exit(release_owned)
 
         async def create(name: str, *, backend: Backend = POD) -> environment_service_pb2.EnvironmentDescriptor:
-            spec = await platform.environment.create_spec(backend)
             identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
             request = environment_service_pb2.CreateEnvironmentRequest(
-                name=name, spec=spec, acting_identity_uid=identity["uid"]
+                name=name,
+                spec=await platform.environment.create_spec(backend, identity_uid=identity["uid"]),
+                acting_identity_uid=identity["uid"],
             )
             target = await platform.environment.create_environment(request)
             # Record an acknowledged create before checking any further contract or waiting for Ready.

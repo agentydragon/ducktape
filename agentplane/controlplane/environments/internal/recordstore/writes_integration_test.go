@@ -260,6 +260,7 @@ func TestSpecWritesRequireExactActingIdentity(t *testing.T) {
 	if err := store.Create(ctx, environment); err != nil {
 		t.Fatal(err)
 	}
+	pinned := environment.Spec.Identity.UID
 	for _, ref := range []environmentapi.IdentityRef{
 		{},
 		{UID: uuid.Nil.String()},
@@ -276,7 +277,7 @@ func TestSpecWritesRequireExactActingIdentity(t *testing.T) {
 			t.Fatalf("updated with invalid pin %+v", ref)
 		}
 	}
-	if got := get(t, store, environment); got.Spec.Identity != nil || got.Revision != environment.Revision {
+	if got := get(t, store, environment); got.Spec.Identity.UID != pinned || got.Revision != environment.Revision {
 		t.Fatal("rejected spec write changed the record")
 	}
 }

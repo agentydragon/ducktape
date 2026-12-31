@@ -94,7 +94,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 		t.Fatalf("direct creator acquired manager authority: %v", err)
 	}
 	createRequest := &environmentpb.CreateEnvironmentRequest{
-		Name: "service-created", Spec: recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace), ActingIdentityUid: agent.UID,
+		Name: "service-created", Spec: recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace, agent.UID), ActingIdentityUid: agent.UID,
 	}
 	created, err := creator.CreateEnvironment(t.Context(), createRequest)
 	createdEnvironment := objects.environment(t, "service-created")

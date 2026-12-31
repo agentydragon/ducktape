@@ -48,7 +48,8 @@ var (
 
 var ErrVolumeConflict = errors.New("volume identity or backing claim conflicts with an existing record")
 
-// ErrVolumeIdentity means the Volume belongs to another Identity than the one the Environment runs as.
+// ErrVolumeIdentity means the Volume belongs to another Identity than the one the Environment runs as, or the
+// Environment runs as none.
 var ErrVolumeIdentity = errors.New("the Volume belongs to another Identity than the Environment runs as")
 
 // ErrVolumeAllocationInProgress means an external PVC operation may still complete. Deletion must
@@ -61,9 +62,7 @@ type Volume struct {
 	UID     uuid.UUID
 	PoolUID uuid.UUID
 	// IdentityUID is the Identity whose Environments may attach the Volume.
-	// CLEANUP(added 2026-12-31): Make it required once staging's Volumes from before migration 00057 are deleted;
-	//   until then an unset one attaches to any Environment.
-	IdentityUID   uuid.NullUUID
+	IdentityUID   uuid.UUID
 	Purpose       volumepb.VolumePurpose
 	Layout        environmentapi.VolumeLayout
 	Kubernetes    KubernetesVolume
@@ -254,7 +253,7 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, environment *environm
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return ClaimPin{}, err
 			}
-			if err == nil && existing.IdentityUID.Valid && existing.IdentityUID != identity {
+			if err == nil && existing.IdentityUID != identity {
 				return ClaimPin{}, ErrVolumeIdentity
 			}
 			return ClaimPin{}, ErrVolumeConflict
@@ -278,17 +277,17 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, environment *environm
 	return nil
 }
 
-// volumeIdentity is the Identity whose Volumes environment may attach; none for an unbound Environment.
-func volumeIdentity(environment *environmentapi.Environment) (uuid.NullUUID, error) {
+// volumeIdentity is the Identity whose Volumes environment may attach. An unbound Environment attaches none.
+func volumeIdentity(environment *environmentapi.Environment) (uuid.UUID, error) {
 	ref := environment.Spec.Identity
 	if ref == nil || ref.UID == "" {
-		return uuid.NullUUID{}, nil
+		return uuid.UUID{}, ErrVolumeIdentity
 	}
 	id, err := uuid.Parse(ref.UID)
 	if err != nil {
-		return uuid.NullUUID{}, fmt.Errorf("parse Environment Identity UID %q: %w", ref.UID, err)
+		return uuid.UUID{}, fmt.Errorf("parse Environment Identity UID %q: %w", ref.UID, err)
 	}
-	return uuid.NullUUID{UUID: id, Valid: true}, nil
+	return id, nil
 }
 
 // moveVolumes gives the Volumes environment holds its Identity.

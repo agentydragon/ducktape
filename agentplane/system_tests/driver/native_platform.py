@@ -102,10 +102,12 @@ async def native_environment_client(
         yield environment
 
 
-async def create_spec(cluster: Cluster, backend: Backend) -> environment_service_pb2.EnvironmentSpec:
+async def create_spec(
+    cluster: Cluster, backend: Backend, *, identity_uid: str
+) -> environment_service_pb2.EnvironmentSpec:
     """`EnvironmentServiceClient.create_spec`, for a caller without that client."""
     async with native_environment_client(cluster) as environment:
-        return await environment.create_spec(backend)
+        return await environment.create_spec(backend, identity_uid=identity_uid)
 
 
 @asynccontextmanager

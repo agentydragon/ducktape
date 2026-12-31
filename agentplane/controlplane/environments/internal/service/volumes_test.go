@@ -44,10 +44,20 @@ func createVolumePool(t *testing.T, rpc pb.EnvironmentServiceClient, class strin
 	return p.Pool.Uid
 }
 
+// serveVolumes serves Environments over a policy holding one Identity, whose UID it returns to own the test's Volumes.
+func serveVolumes(t *testing.T, objects testObjects) (pb.EnvironmentServiceClient, string) {
+	t.Helper()
+	policy := newPolicy(t)
+	rpc, _ := serveDiscoveryWithOptions(t, policy, objects, runtimeconfig.Catalog{}, nil, nil)
+	return rpc, policy.CreateIdentityAndWait(t, "test-volume-owner").UID
+}
+
 func TestVolumeManagerOnlyHasUnaryVolumeAccess(t *testing.T) {
 	objects := baseReader(t)
 	const manager = peertls.AppURI
-	s := newService(t, newPolicy(t), objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{}, Options{
+	policy := newPolicy(t)
+	owner := policy.CreateIdentityAndWait(t, "test-volume-owner").UID
+	s := newService(t, policy, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{}, Options{
 		Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(manager), VolumeManagers: sets.New(peertls.ActionsURI),
 	})
 	methods, err := (Callers{Managers: []string{manager}, VolumeManagers: []string{peertls.ActionsURI}}).Methods(nil)
@@ -61,10 +71,11 @@ func TestVolumeManagerOnlyHasUnaryVolumeAccess(t *testing.T) {
 	}
 	ctx := serviceContext(t, peertls.ActionsURI)
 	r := &pb.CreateVolumeRequest{
-		Uid:     uuid.NewString(),
-		Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
-		Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
-		PoolUid: pool.Pool.Uid, CapacityBytes: 1<<30 + 1,
+		Uid:         uuid.NewString(),
+		IdentityUid: owner,
+		Purpose:     volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Layout:      volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+		PoolUid:     pool.Pool.Uid, CapacityBytes: 1<<30 + 1,
 	}
 	for range 2 {
 		if _, err := rpc.CreateVolume(ctx, r); err != nil {
@@ -103,12 +114,12 @@ func TestVolumeManagerOnlyHasUnaryVolumeAccess(t *testing.T) {
 
 func TestCreateVolumeRejectsUnspecifiedAndUnknownEnums(t *testing.T) {
 	objects := baseReader(t)
-	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
+	rpc, owner := serveVolumes(t, objects.reading(claimServer{objects.objects}))
 	ctx := serviceContext(t, peertls.ActionsURI)
 	pool := createVolumePool(t, rpc, "ssd")
 	for _, value := range []int32{0, 99} {
 		r := &pb.CreateVolumeRequest{
-			Uid: uuid.NewString(), PoolUid: pool, CapacityBytes: 1 << 30,
+			Uid: uuid.NewString(), IdentityUid: owner, PoolUid: pool, CapacityBytes: 1 << 30,
 			Purpose: volumepb.VolumePurpose(value), Layout: volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
 		}
 		if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.InvalidArgument {
@@ -124,7 +135,7 @@ func TestCreateVolumeRejectsUnspecifiedAndUnknownEnums(t *testing.T) {
 
 func TestIndependentVolumeClasses(t *testing.T) {
 	objects := baseReader(t)
-	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
+	rpc, owner := serveVolumes(t, objects.reading(claimServer{objects.objects}))
 	ctx := serviceContext(t, peertls.ActionsURI)
 	ungranted := serviceContext(t, peertls.RuntimeProxyURI)
 	for _, tt := range []struct {
@@ -137,7 +148,7 @@ func TestIndependentVolumeClasses(t *testing.T) {
 		{volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, volumepb.VolumeLayout_VOLUME_LAYOUT_BLOCK_FILESYSTEM, "piraeus-hdd-local", corev1.PersistentVolumeBlock, 100 << 30},
 		{volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, volumepb.VolumeLayout_VOLUME_LAYOUT_RAW_DISK_IMAGE, "piraeus-ssd-local", corev1.PersistentVolumeFilesystem, 10 << 30},
 	} {
-		r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: tt.purpose, Layout: tt.layout, PoolUid: createVolumePool(t, rpc, tt.class), CapacityBytes: tt.size}
+		r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), IdentityUid: owner, Purpose: tt.purpose, Layout: tt.layout, PoolUid: createVolumePool(t, rpc, tt.class), CapacityBytes: tt.size}
 		if _, err := rpc.CreateVolume(ungranted, r); status.Code(err) != codes.PermissionDenied {
 			t.Fatalf("ungranted create: %v", err)
 		}
@@ -213,13 +224,14 @@ func (c protectedClaimServer) Get(ctx context.Context, key client.ObjectKey, o c
 
 func TestDeleteVolumeWaitsForClaimProtection(t *testing.T) {
 	objects := baseReader(t)
-	rpc := serveDiscovery(t, objects.reading(protectedClaimServer{claimServer{objects.objects}}), runtimeconfig.Catalog{})
+	rpc, owner := serveVolumes(t, objects.reading(protectedClaimServer{claimServer{objects.objects}}))
 	ctx := serviceContext(t, peertls.ActionsURI)
 	r := &pb.CreateVolumeRequest{
-		Uid:     uuid.NewString(),
-		Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
-		Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
-		PoolUid: createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30,
+		Uid:         uuid.NewString(),
+		IdentityUid: owner,
+		Purpose:     volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Layout:      volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+		PoolUid:     createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30,
 	}
 	volumeResponse, err := rpc.CreateVolume(ctx, r)
 	volume := volumeResponse.GetVolume()
@@ -253,14 +265,15 @@ func (c lostReply) Create(ctx context.Context, o client.Object, opts ...client.C
 
 func TestVolumeRecoveryRequiresOriginalAllocation(t *testing.T) {
 	objects := baseReader(t)
-	rpc := serveDiscovery(t, objects.reading(lostReply{claimServer{objects.objects}}), runtimeconfig.Catalog{})
+	rpc, owner := serveVolumes(t, objects.reading(lostReply{claimServer{objects.objects}}))
 	ctx := serviceContext(t, peertls.ActionsURI)
 	for _, foreign := range []bool{false, true} {
 		r := &pb.CreateVolumeRequest{
-			Uid:     uuid.NewString(),
-			Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE,
-			Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
-			PoolUid: createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30,
+			Uid:         uuid.NewString(),
+			IdentityUid: owner,
+			Purpose:     volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE,
+			Layout:      volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+			PoolUid:     createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30,
 		}
 		if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.Unavailable {
 			t.Fatalf("lost response: %v", err)
@@ -297,16 +310,17 @@ func TestVolumeRecoveryRequiresOriginalAllocation(t *testing.T) {
 
 func TestWatchVolumes(t *testing.T) {
 	objects := baseReader(t)
-	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
+	rpc, owner := serveVolumes(t, objects.reading(claimServer{objects.objects}))
 	ctx, cancel := context.WithTimeout(serviceContext(t, peertls.ActionsURI), 15*time.Second)
 	defer cancel()
 	create := func() *pb.Volume {
 		t.Helper()
 		volumeResponse, err := rpc.CreateVolume(ctx, &pb.CreateVolumeRequest{
-			Uid:     uuid.NewString(),
-			Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
-			Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
-			PoolUid: createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30,
+			Uid:         uuid.NewString(),
+			IdentityUid: owner,
+			Purpose:     volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+			Layout:      volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+			PoolUid:     createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30,
 		})
 		volume := volumeResponse.GetVolume()
 		if err != nil {
@@ -368,7 +382,7 @@ func testPool(name string, ceiling *int64) *pb.CreateStoragePoolRequest {
 
 func TestStoragePoolLastAllocation(t *testing.T) {
 	objects := baseReader(t)
-	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
+	rpc, owner := serveVolumes(t, objects.reading(claimServer{objects.objects}))
 	ctx := serviceContext(t, peertls.ActionsURI)
 	const size int64 = 20 << 30
 	create := testPool("builds", new(5*size))
@@ -382,10 +396,11 @@ func TestStoragePoolLastAllocation(t *testing.T) {
 	uid := resp.Pool.Uid
 	request := func(n int64) *pb.CreateVolumeRequest {
 		return &pb.CreateVolumeRequest{
-			Uid:     uuid.NewString(),
-			PoolUid: uid,
-			Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
-			Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE, CapacityBytes: n,
+			Uid:         uuid.NewString(),
+			IdentityUid: owner,
+			PoolUid:     uid,
+			Purpose:     volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+			Layout:      volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE, CapacityBytes: n,
 		}
 	}
 	usage := func(want int64) {
@@ -483,7 +498,7 @@ func TestStoragePoolLastAllocation(t *testing.T) {
 
 func TestStoragePoolPendingAndRecovery(t *testing.T) {
 	objects := baseReader(t)
-	rpc := serveDiscovery(t, objects.reading(lostReply{claimServer{objects.objects}}), runtimeconfig.Catalog{})
+	rpc, owner := serveVolumes(t, objects.reading(lostReply{claimServer{objects.objects}}))
 	ctx := serviceContext(t, peertls.ActionsURI)
 	req := testPool("builds", new(int64(20<<30)))
 	got, err := rpc.CreateStoragePool(ctx, req)
@@ -492,10 +507,11 @@ func TestStoragePoolPendingAndRecovery(t *testing.T) {
 	}
 	uid := got.Pool.Uid
 	r := &pb.CreateVolumeRequest{
-		Uid:     uuid.NewString(),
-		PoolUid: uid,
-		Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
-		Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE, CapacityBytes: 20 << 30,
+		Uid:         uuid.NewString(),
+		IdentityUid: owner,
+		PoolUid:     uid,
+		Purpose:     volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Layout:      volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE, CapacityBytes: 20 << 30,
 	}
 	if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.Unavailable {
 		t.Fatalf("lost reply: %v", err)
@@ -559,10 +575,10 @@ func TestStoragePoolIncarnation(t *testing.T) {
 
 func TestCreateVolumeRequiresExistingPool(t *testing.T) {
 	objects := baseReader(t)
-	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
+	rpc, owner := serveVolumes(t, objects.reading(claimServer{objects.objects}))
 	ctx := serviceContext(t, peertls.ActionsURI)
 	r := &pb.CreateVolumeRequest{
-		Uid: uuid.NewString(), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Uid: uuid.NewString(), IdentityUid: owner, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
 		Layout: volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE, CapacityBytes: 1 << 30,
 	}
 	if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.InvalidArgument {
@@ -585,6 +601,12 @@ func TestVolumesAttachOnlyToEnvironmentsOfTheirIdentity(t *testing.T) {
 	other := policy.CreateIdentityAndWait(t, "test-other-identity")
 	ctx := serviceContext(t, peertls.ActionsURI)
 	pool := createVolumePool(t, rpc, "fast")
+	if _, err := rpc.CreateVolume(ctx, &pb.CreateVolumeRequest{
+		Uid: uuid.NewString(), PoolUid: pool, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Layout: volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE, CapacityBytes: 1 << 30,
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("Volume of no Identity: %v", err)
+	}
 	create := func(purpose volumepb.VolumePurpose) string {
 		t.Helper()
 		created, err := rpc.CreateVolume(ctx, &pb.CreateVolumeRequest{

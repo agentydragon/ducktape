@@ -417,7 +417,9 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
         with stage("create_environment"):
             target = await environment.create_environment(
                 environment_service_pb2.CreateEnvironmentRequest(
-                    name=name, spec=await environment.create_spec(executor.backend), acting_identity_uid=identity["uid"]
+                    name=name,
+                    spec=await environment.create_spec(executor.backend, identity_uid=identity["uid"]),
+                    acting_identity_uid=identity["uid"],
                 )
             )
         workspace_volume = (await environment.attached_volumes(target)).workspace
@@ -618,6 +620,7 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack) -
         async def allocate(purpose: volume_pb2.VolumePurpose, storage_class: str) -> environment_service_pb2.Volume:
             request = environment_service_pb2.CreateVolumeRequest(
                 uid=str(uuid4()),
+                identity_uid=identity["uid"],
                 purpose=purpose,
                 layout=volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
                 pool_uid=await environment.create_storage_pool(storage_class),

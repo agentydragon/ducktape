@@ -27,7 +27,7 @@ async def test_go_app_creates_an_environment_and_rejects_invalid_create_requests
         "CreateEnvironment",
         {
             "name": "created",
-            "spec": MessageToDict(await environment.pod_spec()),
+            "spec": MessageToDict(await environment.pod_spec(record.identity.uid)),
             "actingIdentityUid": record.identity.uid,
         },
     )

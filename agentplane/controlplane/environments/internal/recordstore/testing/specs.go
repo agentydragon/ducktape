@@ -21,11 +21,15 @@ func Pool(t *testing.T, store *recordstore.Store, class string) uuid.UUID {
 	return pool.UID
 }
 
-// Volume records a Volume whose claim is ready in namespace.
-func Volume(t *testing.T, store *recordstore.Store, namespace string, purpose volumepb.VolumePurpose, layout environmentapi.VolumeLayout) string {
+// Volume records a Volume of the Identity identityUID whose claim is ready in namespace.
+func Volume(t *testing.T, store *recordstore.Store, namespace, identityUID string, purpose volumepb.VolumePurpose, layout environmentapi.VolumeLayout) string {
 	t.Helper()
+	identity, err := uuid.Parse(identityUID)
+	if err != nil {
+		t.Fatalf("Volume Identity UID %q: %v", identityUID, err)
+	}
 	v := recordstore.Volume{
-		UID: uuid.New(), PoolUID: Pool(t, store, "fast"), Purpose: purpose, Layout: layout, CapacityBytes: 1 << 30,
+		UID: uuid.New(), PoolUID: Pool(t, store, "fast"), IdentityUID: identity, Purpose: purpose, Layout: layout, CapacityBytes: 1 << 30,
 	}
 	if _, err := store.CreateVolume(t.Context(), v); err != nil {
 		t.Fatal(err)
@@ -51,12 +55,12 @@ func PodSpec(workspace, harnessStore string) *environmentpb.EnvironmentSpec {
 	}
 }
 
-// NewPodSpec is a Pod spec with new Volumes.
-func NewPodSpec(t *testing.T, store *recordstore.Store, namespace string) *environmentpb.EnvironmentSpec {
+// NewPodSpec is a Pod spec with new Volumes of the Identity identityUID.
+func NewPodSpec(t *testing.T, store *recordstore.Store, namespace, identityUID string) *environmentpb.EnvironmentSpec {
 	t.Helper()
 	tree := environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree}
 	return PodSpec(
-		Volume(t, store, namespace, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, tree),
-		Volume(t, store, namespace, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, tree),
+		Volume(t, store, namespace, identityUID, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, tree),
+		Volume(t, store, namespace, identityUID, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, tree),
 	)
 }

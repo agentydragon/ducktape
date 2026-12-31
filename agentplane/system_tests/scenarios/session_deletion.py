@@ -74,7 +74,7 @@ async def _environment_as(
     target = await environment.create_environment(
         environment_service_pb2.CreateEnvironmentRequest(
             name=name,
-            spec=await environment.create_spec(POD, harness_store_uid=store_uid),
+            spec=await environment.create_spec(POD, identity_uid=identity.uid, harness_store_uid=store_uid),
             acting_identity_uid=identity.uid,
         )
     )
@@ -236,21 +236,21 @@ async def deployed_session_command_cannot_cross_deletion(
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(scripted.case_scope())
         environment = await stack.enter_async_context(native_environment_client(cluster))
+        identity = identity_ref(
+            await stack.enter_async_context(scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
+        )
+        # Closed Sessions still pin this HarnessStore until the fixture cluster is destroyed.
         store_uid = str(uuid4())
         await environment.unary(
             environment.stub.CreateVolume,
             environment_service_pb2.CreateVolumeRequest(
                 uid=store_uid,
+                identity_uid=identity.uid,
                 purpose=volume_pb2.VOLUME_PURPOSE_HARNESS_STORE,
                 layout=volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
                 pool_uid=await environment.create_storage_pool("local-path"),
                 capacity_bytes=10 << 30,
             ),
-        )
-
-        # Closed Sessions still pin this HarnessStore until the fixture cluster is destroyed.
-        identity = identity_ref(
-            await stack.enter_async_context(scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
         )
         environment_handle = await stack.enter_async_context(
             _environment_as(environment, name, identity, store_uid=store_uid)

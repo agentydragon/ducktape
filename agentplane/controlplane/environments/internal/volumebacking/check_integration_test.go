@@ -29,7 +29,7 @@ func (unavailable) Get(context.Context, client.ObjectKey, client.Object, ...clie
 func TestCheckPinnedVolume(t *testing.T) {
 	ctx := t.Context()
 	s, _ := recordstoretesting.Listening(t)
-	v, err := s.CreateVolume(ctx, recordstore.Volume{UID: uuid.New(), PoolUID: recordstoretesting.Pool(t, s, "piraeus-ssd-local"), CapacityBytes: 10 << 30, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree}})
+	v, err := s.CreateVolume(ctx, recordstore.Volume{UID: uuid.New(), PoolUID: recordstoretesting.Pool(t, s, "piraeus-ssd-local"), IdentityUID: uuid.New(), CapacityBytes: 10 << 30, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree}})
 	if err != nil {
 		t.Fatal(err)
 	}

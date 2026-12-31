@@ -116,7 +116,9 @@ def identity_scope(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_delete_identity(_cluster: Cluster, _identity: dict[str, str]) -> None:
         return None
 
-    async def fake_create_spec(_cluster: Cluster, backend: Backend) -> environment_service_pb2.EnvironmentSpec:
+    async def fake_create_spec(
+        _cluster: Cluster, backend: Backend, *, identity_uid: str
+    ) -> environment_service_pb2.EnvironmentSpec:
         return backend.spec
 
     monkeypatch.setattr(app_environment, "create_spec", fake_create_spec)

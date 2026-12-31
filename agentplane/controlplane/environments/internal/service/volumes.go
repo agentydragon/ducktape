@@ -117,23 +117,19 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 
 // volumeIdentity accepts only a live Identity. An Identity created just before the Volume may take a moment to reach
 // this replica.
-// CLEANUP(added 2026-12-31): Require identity_uid once staging's Volumes from before migration 00057 are deleted.
-func (s *Service) volumeIdentity(ctx context.Context, raw string) (uuid.NullUUID, error) {
-	if raw == "" {
-		return uuid.NullUUID{}, nil
-	}
+func (s *Service) volumeIdentity(ctx context.Context, raw string) (uuid.UUID, error) {
 	id, err := uuid.Parse(raw)
 	if err != nil {
-		return uuid.NullUUID{}, status.Error(codes.InvalidArgument, "Identity UID must be a UUID")
+		return uuid.UUID{}, status.Error(codes.InvalidArgument, "Identity UID must be a UUID")
 	}
 	access, err := s.managementAccess()
 	if err != nil {
-		return uuid.NullUUID{}, err
+		return uuid.UUID{}, err
 	}
 	if _, err := access.WaitForIdentityName(ctx, id.String()); err != nil {
-		return uuid.NullUUID{}, managementError(ctx, err)
+		return uuid.UUID{}, managementError(ctx, err)
 	}
-	return uuid.NullUUID{UUID: id, Valid: true}, nil
+	return id, nil
 }
 
 func (s *Service) GetVolume(ctx context.Context, r *pb.GetVolumeRequest) (*pb.GetVolumeResponse, error) {
@@ -164,11 +160,8 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 		State: pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_PROVISIONING,
 	}
 	out := &pb.Volume{
-		Uid: id.String(), PoolUid: v.PoolUID.String(), Purpose: v.Purpose, CapacityBytes: v.CapacityBytes,
-		Backing: &pb.Volume_Kubernetes{Kubernetes: backing},
-	}
-	if v.IdentityUID.Valid {
-		out.IdentityUid = v.IdentityUID.UUID.String()
+		Uid: id.String(), PoolUid: v.PoolUID.String(), IdentityUid: v.IdentityUID.String(), Purpose: v.Purpose,
+		CapacityBytes: v.CapacityBytes, Backing: &pb.Volume_Kubernetes{Kubernetes: backing},
 	}
 	switch v.Layout.Type {
 	case environmentapi.DirectoryTree:
