@@ -49,7 +49,7 @@ visual("test_connection_identity_rebind_confirmation", "both", async (page, capt
   await openSettings(page);
   const picker = page.getByRole("combobox", { name: "Identity for Claude desktop" });
   await picker.click();
-  await page.getByRole("option", { name: "operator-assistant · UID", exact: false }).click();
+  await page.getByRole("option", { name: "operator-assistant", exact: true }).click();
   await page.getByRole("button", { name: "Apply" }).click();
   const confirm = page.getByRole("button", { name: "Confirm change" });
   await expect(confirm).toBeVisible();

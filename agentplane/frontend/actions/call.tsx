@@ -63,25 +63,29 @@ function RequestAuditDetails({ request }: { request: ActionRequest }): JSX.Eleme
   );
 }
 
-function actionCallerSummary(caller: ActionCaller): string {
+function actionCallerSummary(caller: ActionCaller): ReactNode {
   switch (caller.kind) {
     case "service-account":
       return caller.account.name;
     case "identity":
-      return `Identity ${caller.identity.name}`;
+      return <IdentityLink uid={caller.identity.uid} recordedName={caller.identity.name} inactive />;
     case "unknown":
       return "Unknown caller";
   }
 }
 
-function actionCallerDetails(caller: ActionCaller): string {
+function actionCallerDetails(caller: ActionCaller): ReactNode {
   switch (caller.kind) {
     case "service-account":
       return caller.uid === undefined
         ? serviceAccountKey(caller.account)
         : `${serviceAccountKey(caller.account)} · UID ${caller.uid}`;
     case "identity":
-      return `Identity ${caller.identity.name} · UID ${caller.identity.uid}`;
+      return (
+        <>
+          Identity <IdentityLink uid={caller.identity.uid} recordedName={caller.identity.name} />
+        </>
+      );
     case "unknown":
       return "an unknown caller";
   }
@@ -230,6 +234,11 @@ function RenderedCall({
                   <>
                     Operator Identity <IdentityLink uid={principal.operatorIdentityUid} /> · UID{" "}
                     <Code>{principal.operatorIdentityUid}</Code>
+                  </>
+                ) : principal.callingIdentity ? (
+                  <>
+                    Calling Identity{" "}
+                    <IdentityLink uid={principal.callingIdentity.uid} recordedName={principal.callingIdentity.name} />
                   </>
                 ) : (
                   principal.label

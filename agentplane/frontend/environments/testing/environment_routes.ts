@@ -11,7 +11,7 @@ import { identities } from "../../identities/testing/identities";
 import { rpcRoute, UNANSWERED, type Route } from "../../testing/fetch_mock";
 import { eventStream, liveRpcWatch, publishStreams, rpcWatch } from "../../testing/network";
 import { SceneFlags } from "../../testing/scene_flags";
-import { ENVIRONMENTS, environmentByUid } from "./environment_inventory";
+import { ENVIRONMENTS, environmentByUid, requiredEnvironment } from "./environment_inventory";
 import { statusRoutes, visualResources } from "./environment_status_fixtures";
 
 export const environmentFlags: SceneFlags<"inventoryWaiting" | "inventoryStreamDropped" | "watchStale"> =
@@ -33,7 +33,7 @@ export const environmentRoutes: Route[] = [
           frame: {
             case: "upsert" as const,
             value: {
-              environmentUid: "runtime-ready-environment-uid",
+              environmentUid: requiredEnvironment("ready-environment").uid,
               environmentName: "ready-environment",
               generation: 12n,
               incarnationUid: "runtime-ready-environment-pod",

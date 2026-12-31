@@ -8,7 +8,7 @@ vi.setConfig({ testTimeout: 45000 });
 
 const acceptedAction = "Action d49b85b5-849f-4e7d-a644-d4a8b8c16127 · accepted · no current source error";
 const covered = "Notice covered through #7 · 2 awaiting notice below";
-const firstSession = "Session 5f1c4a2e-0000-4000-8000-000000000000";
+const firstSessionHref = "#/sessions/5f1c4a2e-0000-4000-8000-000000000000";
 const stale = '.agentplane-last-seen[data-stale="true"]';
 
 function notifications(page: Page) {
@@ -47,7 +47,7 @@ visual("test_session_notifications", desktop, async (page, capture) => {
   await expect(diagnostics).toBeVisible();
   await expect(cursors).toBeHidden();
   await expect(page.getByText("Latest notice through 7: runner admitted")).toBeVisible();
-  await expect(page.getByText(firstSession)).toHaveCount(0);
+  await expect(page.getByRole("dialog").locator(`a[href="${firstSessionHref}"]`)).toHaveCount(0);
   await capture();
   await diagnostics.click();
   await expect(cursors).toBeVisible();
@@ -69,8 +69,7 @@ for (const { id, deleted, state, reason } of [
       },
       { state, reason: reason ?? null }
     );
-    // The deleted Environment has no name left, so the drawer shows its short UID.
-    const drawer = page.getByRole("dialog", { name: "Notifications · de1e7ed0" });
+    const drawer = page.getByRole("dialog", { name: /^Notifications/ });
     const explanation = drawer.getByText("This Session's required Environment was deleted.");
     const delivery = state.toLowerCase().replaceAll("_", " ");
     const notice = drawer.getByText("Latest notice through 740: " + delivery, { exact: true });
@@ -99,7 +98,7 @@ for (const { id, deleted, state, reason } of [
       await page.evaluate((thread) => window.notificationControls.setRequiredEnvironment(thread, true), thread);
       await expect(explanation).toBeVisible();
     }
-    const card = drawer.locator(".mantine-Paper-root").filter({ hasText: "Session " + thread });
+    const card = drawer.locator(".mantine-Paper-root").filter({ has: page.locator(`a[href="#/sessions/${thread}"]`) });
     await expect(card.getByText("Entries after acknowledgement · 2 not acknowledged")).toBeVisible();
     await expect(card.getByText("#740", { exact: true })).toBeVisible();
     await expect(card.getByText("Notice covered through #740 · 1 awaiting notice below")).toBeVisible();
@@ -124,7 +123,7 @@ visual("test_subscription_filter_shows_cancelled_only_on_request", desktop, asyn
   await expect(page.getByText("test-owner/dispatcher-rejected · pull request 3 · rejected")).toBeVisible();
   await expect(page.getByText("test-owner/dispatcher-expired · pull request 4 · expired")).toBeVisible();
   await expect(dispatcherCancelled).toHaveCount(0);
-  const session = page.getByText("Session 9e6262ed-2325-4574-9789-1218250775c1 · accepted");
+  const session = page.getByRole("dialog").locator('a[href="#/sessions/9e6262ed-2325-4574-9789-1218250775c1"]');
   await expect(session).toBeVisible();
   await session.scrollIntoViewIfNeeded();
   await capture({ checkpoint: "notification_session_subscription" });
@@ -174,8 +173,10 @@ visual("test_notification_drawer_updates_without_reopening", desktop, async (pag
 visual("test_environment_notifications", desktop, async (page, capture) => {
   await page.evaluate(() => window.notificationControls.mountEnvironment("ready-environment"));
   await notifications(page).click();
-  await expect(page.getByText(firstSession)).toBeVisible();
-  await expect(page.getByText("Session 5f1c4a2e-0000-4000-8000-000000000002")).toBeVisible();
+  await expect(page.getByRole("dialog").locator(`a[href="${firstSessionHref}"]`)).toBeVisible();
+  await expect(
+    page.getByRole("dialog").locator('a[href="#/sessions/5f1c4a2e-0000-4000-8000-000000000002"]')
+  ).toBeVisible();
   await expect(page.getByText('"event":"pull_request","action":"synchronize"')).toBeVisible();
   await expect(page.getByText("Notice covered through #1 · 2 awaiting notice below")).toBeVisible();
   await expect(page.getByText("runner unavailable")).toBeVisible();
@@ -188,7 +189,7 @@ visual("test_environment_notifications", desktop, async (page, capture) => {
 visual("test_empty_notifications", desktop, async (page, capture) => {
   await page.evaluate(() => window.notificationControls.mountEnvironment("suspended-environment"));
   await notifications(page).click();
-  await expect(page.getByText("No inbox for Session")).toBeVisible();
+  await expect(page.getByText("No inbox for", { exact: false })).toBeVisible();
   await capture();
 });
 
@@ -203,7 +204,9 @@ for (const scope of ["thread", "environment"]) {
     await expect(item).toBeVisible();
     await waitForStable(page);
     await item.click();
-    await expect(page.getByText(thread ? "2 awaiting notice" : firstSession)).toBeVisible();
+    await expect(
+      thread ? page.getByText("2 awaiting notice") : page.getByRole("dialog").locator(`a[href="${firstSessionHref}"]`)
+    ).toBeVisible();
     // The menu can mount under the pointer without dispatching pointerenter.
     await page.mouse.move(0, 0);
     const scroll = page.getByRole("dialog").locator(".mantine-ScrollArea-root");

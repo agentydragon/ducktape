@@ -35,8 +35,8 @@ visual("test_deleting_an_unreferenced_identity_returns_to_the_list", desktop, as
     .getByRole("button", { name: "Delete", exact: true })
     .click();
   const table = page.getByRole("table", { name: "Identities" });
-  await expect(table.getByRole("button", { name: "referenced-identity", exact: true })).toBeVisible();
-  await expect(table.getByRole("button", { name: "unreferenced-identity", exact: true })).toHaveCount(0);
+  await expect(table.getByRole("link", { name: "referenced-identity", exact: true })).toBeVisible();
+  await expect(table.getByRole("link", { name: "unreferenced-identity", exact: true })).toHaveCount(0);
 });
 
 async function deleteEnvironment(page: Page, identity?: string, fromList = false) {
@@ -50,7 +50,7 @@ async function deleteEnvironment(page: Page, identity?: string, fromList = false
   const dialog = page.getByRole("dialog", { name: "Delete suspended-environment?" });
   return {
     dialog,
-    checkbox: dialog.getByRole("checkbox", { name: "Delete identity " + identity + " too" }),
+    checkbox: dialog.getByRole("checkbox", { name: "Delete its Identity too" }),
     confirm: dialog.getByRole("button", { name: "Delete", exact: true }),
   };
 }
@@ -69,7 +69,7 @@ for (const fromList of [false, true]) {
     }
   );
 }
-visual("test_environment_delete_requires_closed_sessions", desktop, async (page, capture) => {
+visual("test_environment_delete_requires_closed_sessions", "both", async (page, capture) => {
   const sessionId = "11454df8-b8fd-4d4f-b6ee-dbf0e1b25aa5";
   await page.evaluate(
     (sessionId) =>
@@ -77,15 +77,23 @@ visual("test_environment_delete_requires_closed_sessions", desktop, async (page,
         sessionId,
         placement: { centralSamplerV1: { executorEnvironmentUid: "0f9c1d2e-0000-4000-8000-00000000e5f6" } },
         status: { admission: "ADMISSION_OPEN" },
+        identity: { uid: "identity-referenced-identity" },
       }),
     sessionId
   );
   const { dialog, confirm } = await deleteEnvironment(page);
-  // An untitled Session is named by its short ID.
-  await expect(dialog.getByRole("link", { name: sessionId.slice(0, 8), exact: true })).toHaveAttribute(
+  await expect(dialog.getByRole("link", { name: "suspended-environment", exact: true })).toHaveAttribute(
     "href",
-    `#/sessions/${sessionId}`
+    "#/environments/suspended-environment"
   );
+  await expect(dialog.getByRole("link", { name: "referenced-identity", exact: true })).toHaveAttribute(
+    "href",
+    "#/identities/referenced-identity"
+  );
+  // The Session blocks both Environment deletion and Identity cleanup.
+  const sessionLinks = dialog.getByRole("link", { name: sessionId.slice(0, 8), exact: true });
+  await expect(sessionLinks).toHaveCount(2);
+  for (const link of await sessionLinks.all()) await expect(link).toHaveAttribute("href", `#/sessions/${sessionId}`);
   await expect(confirm).toBeDisabled();
   await capture({ target: dialog });
 });
@@ -101,7 +109,7 @@ visual("test_environment_delete_refuses_referenced_identity_cleanup", desktop, a
 visual("test_environment_delete_reports_missing_identity", desktop, async (page, capture) => {
   const { dialog } = await deleteEnvironment(page, "removed-identity");
   // A missing Identity has no name to show.
-  await expect(dialog.getByRole("checkbox", { name: "Delete its identity too" })).toBeDisabled();
+  await expect(dialog.getByRole("checkbox", { name: "Delete its Identity too" })).toBeDisabled();
   await expect(dialog.getByText("The bound Identity incarnation is unavailable.")).toBeVisible();
   await capture({ target: dialog });
 });

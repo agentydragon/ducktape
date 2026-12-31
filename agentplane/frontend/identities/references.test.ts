@@ -72,14 +72,16 @@ it("blocks cleanup for other Environments, retained Sessions and unowned binding
       deleting
     )
   ).toEqual([
-    "PolicyBinding external",
-    "Environment two",
-    "Session same-environment-session",
-    "Session unverified-incarnation (unknown Identity UID)",
+    { kind: "binding", name: "external" },
+    { kind: "environment", uid: "two-uid", name: "two" },
+    { kind: "session", id: "same-environment-session", unknownIdentity: false },
+    { kind: "session", id: "unverified-incarnation", unknownIdentity: true },
   ]);
 });
 
 it("blocks cleanup when the Identity to delete has no UID", () => {
   const incomplete = create(IdentitySchema, { identity: { namespace: "policies", name: "fake-agent" } });
-  expect(remainingIdentityReferences(incomplete, [], [], [], null)).toEqual(["an incomplete Identity reference"]);
+  expect(remainingIdentityReferences(incomplete, [], [], [], null)).toEqual([
+    { kind: "incomplete", description: "an incomplete Identity reference" },
+  ]);
 });

@@ -53,6 +53,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/references:links",
         "//agentplane/frontend/transport:stream_reader",
         "//agentplane/frontend/transport:stream_status",
         "//agentplane/frontend/ui:format_time",

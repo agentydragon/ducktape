@@ -2,7 +2,7 @@
 import { Accordion, Divider, Drawer, Group, Paper, ScrollArea, Select, Stack, Text } from "@mantine/core";
 import { toJson } from "@bufbuild/protobuf";
 import { TimestampSchema, timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useState, type JSX, type ReactNode } from "react";
 import {
   SourceFailureKind,
   type GitHubAccessStatus,
@@ -19,6 +19,7 @@ import {
   type MailboxStatus,
   type MailboxSubscription,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
 import { useOptionalStreamStatus, useStreamStatus } from "../transport/stream_status";
 import { clockTime, isoTime, timeAgo } from "../ui/format_time";
 import { LastSeen } from "../ui/last_seen";
@@ -77,10 +78,10 @@ function subjectLabel(subject: GitHubSubject | undefined): string {
       return "event";
   }
 }
-function sourceLabel(source: Source | undefined): string {
+function sourceLabel(source: Source | undefined): ReactNode {
   switch (source?.provider.case) {
     case "session":
-      return `Session ${source.provider.value.sessionId}`;
+      return <SessionLink id={source.provider.value.sessionId} />;
     case "actions":
       return `Action ${source.provider.value.requestId}`;
     case "github":
@@ -171,7 +172,7 @@ function storedText(content: string | Uint8Array): string {
   return text.length > CONTENT_PREVIEW ? `${text.slice(0, CONTENT_PREVIEW)}…` : text;
 }
 
-function entryLabel(entry: MailboxEntry): { title: string; content: string } {
+function entryLabel(entry: MailboxEntry): { title: ReactNode; content: string } {
   switch (entry.content.case) {
     case "event":
       return {
@@ -181,7 +182,22 @@ function entryLabel(entry: MailboxEntry): { title: string; content: string } {
     case "message": {
       const message = entry.content.value;
       return {
-        title: `Message from ${message.sender?.name ?? "unknown sender"} (Environment ${message.senderEnvironmentName})`,
+        title: (
+          <>
+            Message from{" "}
+            {message.sender?.uid ? (
+              <IdentityLink uid={message.sender.uid} recordedName={message.sender.name} />
+            ) : (
+              message.sender?.name || "unknown sender"
+            )}
+            {message.senderEnvironmentUid && (
+              <>
+                {" "}
+                in <EnvironmentLink uid={message.senderEnvironmentUid} recordedName={message.senderEnvironmentName} />
+              </>
+            )}
+          </>
+        ),
         content: storedText(message.body),
       };
     }
@@ -299,7 +315,12 @@ function InboxDetails({
     [statusStream, entriesStream, subscriptionsStream].find(
       (stream) => stream !== null && stream.standing !== "current"
     ) ?? statusStream;
-  if (status === null) return <Text size="sm">No inbox for Session {sessionId}.</Text>;
+  if (status === null)
+    return (
+      <Text size="sm">
+        No inbox for <SessionLink id={sessionId} />.
+      </Text>
+    );
   if (!status)
     return <Placeholder waitingFor={statusStream.name} since={statusStream.connection.since} shape="lines" count={3} />;
   const mailbox = status.mailbox;
@@ -325,7 +346,9 @@ function InboxDetails({
       <LastSeen status={behind}>
         <Stack gap="xs">
           <Group justify="space-between">
-            <Text fw={600}>Session {sessionId}</Text>
+            <Text fw={600}>
+              <SessionLink id={sessionId} />
+            </Text>
           </Group>
           {notice && (
             <Text size="sm">
@@ -458,7 +481,7 @@ export function NotificationStatus({
   opened,
   onClose,
 }: {
-  environment: string;
+  environment: ReactNode;
   sessionIds: readonly string[];
   deletedEnvironmentSessionIds?: readonly string[];
   opened: boolean;
@@ -466,7 +489,7 @@ export function NotificationStatus({
 }): JSX.Element {
   const [filter, setFilter] = useState<SubscriptionFilter>("not-cancelled");
   return (
-    <Drawer opened={opened} onClose={onClose} title={`Notifications · ${environment}`} position="right" size="lg">
+    <Drawer opened={opened} onClose={onClose} title={<>Notifications · {environment}</>} position="right" size="lg">
       <ScrollArea h="calc(100vh - 110px)">
         <Stack gap="md" pr="sm">
           <Text size="sm" c="dimmed">

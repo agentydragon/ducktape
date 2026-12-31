@@ -1,6 +1,7 @@
 import { Group, Stack, Text, Title } from "@mantine/core";
 import type { JSX } from "react";
 
+import { IdentityLink } from "../references/links";
 import { BINDING_GRANT_HELP, BindingsPlaceholder, BindingsTable } from "../policy/table";
 import { usePolicyResources } from "../policy/watch";
 import { HelpTooltip } from "../../../util/frontend/help_tooltip";
@@ -14,7 +15,9 @@ export function CallerGrants({ identity }: { identity: Identity }): JSX.Element 
   const status = policy.status!;
   return (
     <Stack component="section" aria-label={`Grants for ${identity.name}`} gap="sm" py="sm">
-      <Title order={5}>Grants for {identity.name}</Title>
+      <Title order={5}>
+        Grants for <IdentityLink uid={identity.uid} recordedName={identity.name} />
+      </Title>
       <Text size="sm" c="dimmed">
         Policy bindings shared by clients and workloads using this Identity. Kubernetes RBAC is not included.
       </Text>

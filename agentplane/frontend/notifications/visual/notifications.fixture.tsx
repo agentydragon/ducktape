@@ -1,12 +1,11 @@
 import "@mantine/core/styles.css";
 
-import { Routes } from "react-router";
+import { HashRouter, Routes } from "react-router";
 
 import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { PushSettings } from "../../actions/push/settings";
 import { addPushBrowser, pushRoutes } from "../../actions/testing/push_routes";
 import { credentialRoutes } from "../../connections/testing/connection_fixtures";
-import { environmentByUid } from "../../environments/testing/environment_inventory";
 import { environmentScreens } from "../../environments/testing/environment_screens";
 import { launchRoutes } from "../../environments/testing/launch_routes";
 import { volumeRoutes } from "../../environments/testing/volume_routes";
@@ -36,13 +35,15 @@ function mountNotificationStatus(sessionId: string, deleted: boolean): void {
   // As in the app: the live Environment's name, else its short UID.
   const uid = session.summary.environmentUid;
   mount(
-    <NotificationStatus
-      environment={(uid && environmentByUid(uid)?.name) || uid?.slice(0, 8) || sessionId}
-      sessionIds={[sessionId]}
-      deletedEnvironmentSessionIds={deleted ? [sessionId] : []}
-      opened
-      onClose={() => undefined}
-    />
+    <HashRouter>
+      <NotificationStatus
+        environment={uid?.slice(0, 8) || session.metadata.name || sessionId}
+        sessionIds={[sessionId]}
+        deletedEnvironmentSessionIds={deleted ? [sessionId] : []}
+        opened
+        onClose={() => undefined}
+      />
+    </HashRouter>
   );
 }
 

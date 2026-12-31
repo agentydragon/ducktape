@@ -52,7 +52,7 @@ import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { EffectivePolicySets } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
-import { IdentityLink } from "../references/links";
+import { EnvironmentLink, IdentityLink } from "../references/links";
 import { createEnvironment, createVolume, type EnvironmentRef, launchEnvironment } from "./client";
 
 // Creates have no item yet; this key names them for other views of the change.
@@ -544,9 +544,12 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
                         </Stack>
                       </Table.Td>
                       <Table.Td>
-                        <Button variant="subtle" px="xs" onClick={() => onOpen(row.name)}>
-                          {row.name}
-                        </Button>
+                        <EnvironmentLink
+                          uid={row.uid}
+                          recordedName={row.name}
+                          size="sm"
+                          style={{ display: "block", lineHeight: "var(--mantine-line-height-sm)" }}
+                        />
                         {/* On a phone the other columns fold under the name, leaving room for the actions. */}
                         <Stack gap="xs" hiddenFrom="sm">
                           <Text size="xs" c="dimmed">
@@ -606,7 +609,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
           </Table>
         </LastSeen>
       )}
-      <RuntimeAssignments onOpen={onOpen} />
+      <RuntimeAssignments />
     </Stack>
   );
 }
@@ -624,9 +627,7 @@ function EnvironmentRowSkeleton({ width }: { width: string }): JSX.Element {
         <Skeleton circle height="var(--agentplane-icon-size)" />
       </Table.Td>
       <Table.Td>
-        <SkeletonOf text="sm" width={width}>
-          <Button variant="subtle" px="xs" />
-        </SkeletonOf>
+        <SkeletonText size="sm" width={width} />
         <Stack gap="xs" hiddenFrom="sm">
           <SkeletonText size="xs" width="50%" />
           <Group gap="xs" wrap="nowrap">

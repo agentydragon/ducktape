@@ -62,7 +62,7 @@ describe("ActionRequests", () => {
     expect(button(container, "Approve").disabled).toBe(false);
   });
 
-  it("renders an Identity caller with its UID in the pending list", async () => {
+  it("renders an Identity caller's name without duplicating its UID", async () => {
     const identity = { name: "fake-workload", uid: "fake-workload-uid" };
     const row = {
       ...request(ActionState.DECISION_PENDING, 2),
@@ -72,13 +72,14 @@ describe("ActionRequests", () => {
     const container = await renderLive(<ActionRequests />, [row]);
 
     expect(container.textContent).toContain("Pending (1)");
-    const audit = button(container, `Identity ${identity.name}`);
+    const audit = button(container, identity.name);
     expect(audit.getAttribute("aria-expanded")).toBe("false");
     expect(button(container, "Approve").disabled).toBe(false);
     expect(button(container, "Deny").disabled).toBe(false);
     await act(async () => audit.click());
-    expect(container.textContent).toContain(`Requested by Identity ${identity.name} · UID ${identity.uid}`);
+    expect(container.textContent).toContain(`Requested by Identity ${identity.name}`);
     expect(container.textContent).not.toContain(`agentplane-test/${identity.name}`);
+    expect(container.textContent).not.toContain(identity.uid);
   });
 
   it("keeps the ServiceAccount namespace and includes its known caller UID in expanded audit details", async () => {

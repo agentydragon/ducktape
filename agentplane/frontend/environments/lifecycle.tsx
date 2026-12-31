@@ -17,12 +17,12 @@ import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { SuspensePlaceholder } from "../ui/placeholder";
-import { SessionLink } from "../references/links";
+import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
 import { deleteIdentity, type DeleteOutcome } from "../identities/client";
 import { sessionEnvironmentUid } from "../sessions/placement";
 import { listIdentitySessions } from "../sessions/dispatcher_client";
 import { identityOrigin } from "../identities/origin";
-import { remainingIdentityReferences } from "../identities/references";
+import { remainingIdentityReferences, type IdentityReference } from "../identities/references";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "./live";
 import { deleteEnvironment, type EnvironmentRef, resumeEnvironment, suspendEnvironment } from "./client";
@@ -130,6 +130,24 @@ export function LifecycleFailure({ environment }: { environment: EnvironmentRef 
   return <ChangeFailure error={useMutationProgress(lifecycleKey(environment)).error} />;
 }
 
+function CleanupReference({ reference }: { reference: IdentityReference }): JSX.Element {
+  switch (reference.kind) {
+    case "binding":
+      return <>PolicyBinding {reference.name}</>;
+    case "environment":
+      return <EnvironmentLink uid={reference.uid} recordedName={reference.name} />;
+    case "session":
+      return (
+        <>
+          <SessionLink id={reference.id} />
+          {reference.unknownIdentity && " (unknown Identity UID)"}
+        </>
+      );
+    case "incomplete":
+      return <>{reference.description}</>;
+  }
+}
+
 /** What deleting asks before it happens; rendered only while the question stands. */
 export function ConfirmDelete({
   target,
@@ -159,7 +177,7 @@ export function ConfirmDelete({
   const { identities, current: identitiesCurrent } = useIdentities();
   const identity = identityUid ? (identities?.find((item) => item.identity?.uid === identityUid) ?? null) : null;
   const identityUID = identity?.identity?.uid;
-  const cleanupLabel = `Delete ${identity?.identity ? `identity ${identity.identity.name}` : "its identity"} too`;
+  const cleanupLabel = "Delete its Identity too";
   const policy = usePolicyResources(identityUID ? { case: "identityUid", value: identityUID } : undefined, identityUID);
   const current = inventory.snapshot?.find((item) => item.name === target.name && item.uid === target.uid);
   const inventoryReady = environmentInventoryFresh(inventory) && current?.identityUid === identityUid;
@@ -177,7 +195,7 @@ export function ConfirmDelete({
         : identities && !identity
           ? { reason: "The bound Identity incarnation is unavailable." }
           : references?.length
-            ? { reason: `Identity cleanup is blocked by ${references.join(", ")}.` }
+            ? null
             : identity && identityOrigin(identity) === "git"
               ? { reason: "Flux manages this identity; remove it in the repository." }
               : {
@@ -235,7 +253,7 @@ export function ConfirmDelete({
       listed,
       excludingTarget ? target : null
     );
-    if (blockers.length) throw new Error(`Identity cleanup is blocked by ${blockers.join(", ")}`);
+    if (blockers.length) throw new Error("An Environment, Session or policy binding still refers to this Identity");
   }
 
   useEffect(() => {
@@ -301,7 +319,15 @@ export function ConfirmDelete({
     else onCancel();
   }
   return (
-    <Modal opened onClose={close} title={`Delete ${target.name}?`}>
+    <Modal
+      opened
+      onClose={close}
+      title={
+        <>
+          Delete <EnvironmentLink uid={target.uid} recordedName={target.name} />?
+        </>
+      }
+    >
       <Stack>
         <Text size="sm">
           Deleting this Environment releases retained volumes for reuse and deletes storage owned by the Environment.
@@ -318,7 +344,7 @@ export function ConfirmDelete({
               <List size="sm">
                 {blockers.map(({ sessionId }) => (
                   <List.Item key={sessionId}>
-                    <SessionLink id={sessionId} size="sm" />
+                    <SessionLink id={sessionId} />
                   </List.Item>
                 ))}
               </List>
@@ -338,11 +364,28 @@ export function ConfirmDelete({
                   )}
                 </Group>
               }
-              description="The identity and bindings it owns have a separate lifetime from this Environment."
+              description="Its policy bindings have a separate lifetime from this Environment."
               checked={selected}
               disabled={environmentDeleted || pending || (!selected && !canDeleteIdentity)}
               onChange={(event) => setSelected(event.currentTarget.checked)}
             />
+            <Text size="sm">
+              Bound Identity: <IdentityLink uid={identityUid} />.
+            </Text>
+            {!!references?.length && (
+              <>
+                <Text size="sm" c="dimmed">
+                  Identity cleanup is blocked by:
+                </Text>
+                <List size="sm">
+                  {references.map((reference, index) => (
+                    <List.Item key={index}>
+                      <CleanupReference reference={reference} />
+                    </List.Item>
+                  ))}
+                </List>
+              </>
+            )}
             {cleanupHeld && "reason" in cleanupHeld && (
               <Text size="sm" c="dimmed">
                 {cleanupHeld.reason}

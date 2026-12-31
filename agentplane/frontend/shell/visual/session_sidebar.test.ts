@@ -94,10 +94,11 @@ visual("test_waiting_session_follows_live_projection_and_survives_return", deskt
   await page.getByRole("button", { name: "Create session" }).click();
   const pending = page.getByRole("status").filter({ hasText: "Session creation" });
   await expect(pending).toContainText("Waiting for the placement owner");
-  const match = /Session ([0-9a-f-]{36})/.exec(await pending.innerText());
-  if (!match) throw new Error("Missing queued session ID");
+  const session = pending.getByRole("link");
+  await expect(session).toHaveAttribute("href", /^#\/sessions\/[0-9a-f-]{36}$/);
+  const expected = new URL((await session.getAttribute("href"))!, page.url()).href;
   await page.evaluate(() => window.sidebarVisual.projectQueuedSession());
-  await expect(page).toHaveURL(new RegExp(match[1]!));
+  await expect(page).toHaveURL(expected);
   const sidebar = page.locator(".agentplane-sidebar-list-row-name").filter({ hasText: "Waiting Session" });
   await expect(sidebar).toBeVisible();
   await page.locator("a.agentplane-sidebar-list-group-link").filter({ hasText: "ready-environment" }).click();

@@ -159,6 +159,7 @@ ts_library(
         "//agentplane/frontend/policy:effective_sets",
         "//agentplane/frontend/policy:metadata",
         "//agentplane/frontend/policy:watch",
+        "//agentplane/frontend/references:links",
         "//agentplane/frontend/shell:topbar",
         "//agentplane/frontend/ui:icons",
         "//agentplane/frontend/ui:last_seen",

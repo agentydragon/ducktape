@@ -219,6 +219,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/references:links",
         "//agentplane/frontend/transport:connect",
         "//agentplane/frontend/transport:environments_client",
         "//agentplane/frontend/transport:stream_status",

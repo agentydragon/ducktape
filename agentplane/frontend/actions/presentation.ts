@@ -88,9 +88,15 @@ export function actionCaller(request: ActionRequest): ActionCaller {
 }
 
 /** The principal selected by a request's execution profile, when the receipt lets us identify it. */
-export function executionPrincipal(
-  request: ActionRequest
-): { label: string; canApprove: boolean; unavailableReason?: string; operatorIdentityUid?: string } | undefined {
+export function executionPrincipal(request: ActionRequest):
+  | {
+      label: string;
+      canApprove: boolean;
+      unavailableReason?: string;
+      operatorIdentityUid?: string;
+      callingIdentity?: NonNullable<ActionRequest["callerIdentity"]>;
+    }
+  | undefined {
   const profile = request.executionProfile;
   if (profile === undefined) return undefined;
 
@@ -107,6 +113,7 @@ export function executionPrincipal(
       if (caller.kind === "identity") {
         return {
           label: `Calling Identity ${caller.identity.name} · UID ${caller.identity.uid}`,
+          callingIdentity: caller.identity,
           canApprove: true,
         };
       }

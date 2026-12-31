@@ -103,7 +103,7 @@ async function chooseIdentity(container: HTMLElement): Promise<void> {
   const listId = input.getAttribute("aria-controls");
   const list = listId ? document.getElementById(listId) : null;
   const option = [...(list?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])].find(
-    (candidate) => candidate.textContent === `${OTHER.name} · UID ${OTHER.uid}`
+    (candidate) => candidate.textContent === OTHER.name
   );
   if (!option) throw new Error("Missing live Identity option");
   await act(async () => option.click());

@@ -49,7 +49,10 @@ visual("test_runtime_assignment_inventory", "both", async (page, capture) => {
   await mount(page, "/environments");
   const section = page.locator('[aria-labelledby="runtime-assignments-title"]');
   const table = section.getByRole("table", { name: "Runtime assignments" });
-  await expect(table).toContainText("ready-environment");
+  await expect(table.getByRole("link", { name: "ready-environment" })).toHaveAttribute(
+    "href",
+    "#/environments/ready-environment"
+  );
   await expect(table).toContainText("10.42.0.18:7443");
   await expect(table).toContainText("SERVING");
   await expect(table).toContainText("runtime-boot-12");

@@ -62,7 +62,7 @@ visual("test_authored_inbox_badge", desktop, async (page, capture) => {
   const badge = sidebar.getByRole("button", { name: new RegExp("Open inbox:") });
   await badge.click();
   const drawer = page.getByRole("dialog", { name: new RegExp("Notifications") });
-  await expect(drawer.getByText(`Session ${IDLE_SESSION}`)).toBeVisible();
+  await expect(drawer.locator(`a[href="#/sessions/${IDLE_SESSION}"]`)).toBeVisible();
   await expect(drawer.getByText("Entries after acknowledgement · 5 not acknowledged")).toBeVisible();
   await page.evaluate(() => window.authoredThreadsVisual.addNotificationEntry());
   await expect(drawer.getByText("Entries after acknowledgement · 6 not acknowledged")).toBeVisible();

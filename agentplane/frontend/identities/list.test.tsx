@@ -61,7 +61,7 @@ async function render(route: string, identityWatch = CURRENT_IDENTITIES): Promis
   );
 }
 function listed(): string[] {
-  return [...container.querySelectorAll("tbody tr td:first-child > div > button")].map(
+  return [...container.querySelectorAll("tbody tr td:first-child > div > :first-child")].map(
     (item) => item.textContent ?? ""
   );
 }
@@ -75,7 +75,7 @@ it("shows the policy sets each identity's own bindings name", async () => {
   await render("/identities");
   const sets = (name: string) => {
     const row = [...container.querySelectorAll("tbody tr")].find(
-      (candidate) => candidate.querySelector("td:first-child > div > button")?.textContent === name
+      (candidate) => candidate.querySelector("td:first-child > div > :first-child")?.textContent === name
     );
     if (!row) throw new Error(`Missing row ${name}`);
     // The phone layout folds the same column under the name, so each row renders it twice.

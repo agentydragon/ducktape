@@ -1360,7 +1360,7 @@ it("reload retains only the Session ID, never the Create spec or setup", async (
   expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBe(original.sessionId);
   await cleanupMounted();
   await render({ createSession: sessions });
-  expect(container.textContent).toContain(original.sessionId);
+  expect(container.querySelector(`a[href="/sessions/${original.sessionId}"]`)).not.toBeNull();
   expect(createSessionButton().disabled).toBe(true);
   expect(button("Forget attempt; Session creation may still complete")).toBeTruthy();
   await act(async () => button("Check Session status").click());
