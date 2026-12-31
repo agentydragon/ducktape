@@ -244,8 +244,8 @@ counters sample the service's `database/sql` pool. These metrics contain no SQL 
 
 ### Why work was due
 
-Every write of a subscription's `next_attempt` also writes `due_reason`, and `due_reason_at` with the same
-deadline. A deadline moved without them, such as by an older replica during a roll, reads as `unknown`.
+Every write of a subscription's `next_attempt` also writes `due_reason` and `due_reason_at` with the same
+deadline. A missing reason or one that does not match the stored deadline reads as `unknown`.
 
 - `agentplane_github_observer_passes_total` counts worker reads by `reason` and `outcome`. Reasons:
   `follow`, `wake`, `continuation`, `repair`, `budget_deferral`, `lease_deferral`,
