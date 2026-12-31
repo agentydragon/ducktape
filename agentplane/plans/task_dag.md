@@ -1770,6 +1770,8 @@ flowchart LR
     AGENT_PERMISSION_REQUESTS[Candidate: request and manage permissions on an Identity]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render, section 5]
     ACTION_SURFACES_DESIGN -. where cards render .-> AGENT_PERMISSION_REQUESTS
+    SESSION_GRANT_REQUESTS[Unscheduled: an agent asks for read and control of named Sessions]
+    AGENT_PERMISSION_REQUESTS -. request flow and expiry .-> SESSION_GRANT_REQUESTS
     ENVIRONMENT_RBAC[Deferred: bounded deployed grant checks]
     NOTIFICATION_INGRESS_BOUNDARY[Deferred: public-route security check]
     LLM_ROUTE_GRANT_REVIEW[Unscheduled: revisit the accounts' LLM route sets]
@@ -1815,6 +1817,19 @@ it pins no subject. The App keeps the operator's access and refresh tokens
 ([operator federation](../docs/operator_federation.md)). So Authentik, the App and the Action Service
 can each produce an operator Decision. One shape: the operator's client signs the exact request, for
 example with a passkey, and the executing side verifies the signature before acting.
+
+### `SESSION_GRANT_REQUESTS` — an agent asks for read and control of named Sessions
+
+**Unscheduled; operator, 2026-12-31:** "at least we could do something like a action you can call that would
+let me approve granting to you a permanent or temporary permission to read+control sessions by id". The case:
+the `claude-ai` connector Identity supervises `public-coder` worker Sessions but can neither read nor message
+them, so every look and every message costs the operator one approval. Instead the agent calls one Action
+naming Session UIDs and an optional expiry. Approving it grants the caller's own Identity read and control of
+exactly those Sessions until the expiry, or until revoked. It needs per-Session targets in `session_access`
+with control as well as read ([`SESSION_READ_SCOPES`](#session_read_scopes--identity-read-grants-on-one-session-one-thread-or-all-sessions)
+adds read only), and the request flow and expiry of `AGENT_PERMISSION_REQUESTS`.
+**Exit:** after approval the agent reads and messages exactly the named Sessions, and none of them after the
+expiry or a revocation.
 
 ### `AGENT_PERMISSION_REQUESTS` — request and manage permissions on an Identity
 
