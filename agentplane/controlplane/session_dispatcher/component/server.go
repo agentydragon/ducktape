@@ -26,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/environmentinventory"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
@@ -280,12 +281,12 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		}),
 	)...)
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
-	if err := discovery.Register(server, &dispatcherpb.SessionDispatcherService_ServiceDesc, &environmentpb.EnvironmentService_ServiceDesc, &journalpb.JournalAuthorizationService_ServiceDesc); err != nil {
-		return err
-	}
 	journalpb.RegisterJournalAuthorizationServiceServer(server, dispatcher.JournalAuthorization{Store: queueStore})
 	migrationspb.RegisterMigrationServiceServer(server, migrationstatus.New(migrationDB, versions, migrations.Background, s.GetBackgroundMigrations(), ctx.Done()))
 	api.Register(server)
+	if err := registerReflection(server); err != nil {
+		return err
+	}
 	defer server.Stop()
 	healthpb.RegisterHealthServer(server, healthServer)
 	go func() { reportUnexpected(ctx, failed, "gRPC listener", server.Serve(rpcListener)) }()
@@ -337,6 +338,18 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	defer release()
 	graceful.Stop(closing, server)
 	return result
+}
+
+func registerReflection(server *grpc.Server) error {
+	apis := []*grpc.ServiceDesc{
+		&dispatcherpb.SessionDispatcherService_ServiceDesc,
+		&environmentpb.EnvironmentService_ServiceDesc,
+		&journalpb.JournalAuthorizationService_ServiceDesc,
+	}
+	if _, enabled := server.GetServiceInfo()[executorpb.Executor_ServiceDesc.ServiceName]; enabled {
+		apis = append(apis, &executorpb.Executor_ServiceDesc)
+	}
+	return discovery.Register(server, apis...)
 }
 
 // Main loads deployment settings, runs migrations and serves until ctx is canceled.

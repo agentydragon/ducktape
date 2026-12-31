@@ -57,14 +57,14 @@ Admission uses mTLS. Bearer metadata is refused even alongside an admitted certi
   inspection and restore during handoff) and Central Sampler for Executor.
 - On Environments, `environment_service.runtime_proxy.readers` grants EnvironmentRuntime
   `GetStatus`. The `controller_callers` list grants `Quiesce`. `WatchState` remains private to Runtime observation.
-- Environments registers Executor only when `environment_service.runtime_proxy.identity_executor`
+- Environments serves and reflects Executor only when `environment_service.runtime_proxy.identity_executor`
   is present. An empty block enables direct workload Identity calls. Its optional
   `service_delegation` grants exact actors permission to [delegate](../../../docs/delegated_authorization.md)
   on named Executor methods only. Neither grant admits a direct service call.
 
 For each Identity call, including operations on held handles, Environments matches the live
 effective Identity UID to the current Environment row before disclosing routing state.
-A missing binding or empty UID denies access. The Identity name is for display only.
+A missing binding, empty UID or different UID returns `PERMISSION_DENIED`. The Identity name is for display only.
 The same row must have a serving assignment matching the ready workload and authenticated
 Runtime endpoint, peer, incarnation and boot. A queued command sent after rebind fails this
 check even if the caller previously opened a stream. Each stream response rechecks credentials,
@@ -73,6 +73,8 @@ binding and connection. Revocation does not undo work already admitted.
 Identity clients must omit `scope.attribution`. Environments supplies `identity_uid`
 from the admitted caller. The standalone gateway requires Central Sampler's `session_id`.
 These are distinct alternatives in [ExecutionScope](../../../env/api/executor.proto).
+Workload certificates at the gateway return `UNAUTHENTICATED` even for the bound Identity:
+only a service certificate can enter that path.
 
 Runtime Session creation and commands, including queued interrupts, are writes: the proxy
 refuses forwarding once its inventory observes `Quiescing` or deletion. Diagnostics
@@ -102,6 +104,13 @@ response. This permits initial binding without a caller-supplied incarnation. Re
 session and every unary operation still require an explicit incarnation fence. Missing, stale or
 foreign Runtime connections cannot establish the initial binding; Runtime continues to check the
 explicit fence forwarded by the proxy.
+
+Use a native gRPC client for [Executor](../../../env/api/executor.proto). Send `scope: {}` on
+the first open and keep its stream alive. Use the returned `execution_session_id` and
+`scope.expected_incarnation_uid` set to the returned `incarnation_uid` for `StartProcess`,
+`WriteProcess` and `ReadProcess`. Supply the same `environment_uid` on every request.
+Stdin and output chunks carry arbitrary bytes. Reflection supports discovery and unary CLI
+calls; the CLI cannot hold the stream. Executor has no annotated Actions.
 
 ## Internal diagnostic reads
 

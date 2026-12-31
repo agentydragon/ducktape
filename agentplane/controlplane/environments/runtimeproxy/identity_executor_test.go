@@ -1,6 +1,7 @@
 package runtimeproxy
 
 import (
+	"bytes"
 	"context"
 	"net"
 	"strconv"
@@ -8,8 +9,11 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -23,7 +27,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot string) {
+func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot string, executor executorpb.ExecutorServer) forwarding.Destination {
 	t.Helper()
 	destination, err := g.runtimeDestination(t.Context(), f.environment)
 	if err != nil {
@@ -36,7 +40,7 @@ func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot 
 	}
 	server := grpc.NewServer(grpc.Creds(creds))
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, &observedRuntime{environmentUID: string(f.environment.UID), incarnationUID: string(f.pod.UID), bootID: boot})
-	executorpb.RegisterExecutorServer(server, &echoForwardExecutor{})
+	executorpb.RegisterExecutorServer(server, executor)
 	destination.Target = grpcserver.Serve(t, server)
 	_, done, _ := runObserver(t, g, destination)
 	awaitConnection(t, g, string(f.environment.UID), boot, done)
@@ -59,6 +63,7 @@ func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot 
 	if err := f.rows.WriteStatus(t.Context(), f.environment); err != nil {
 		t.Fatal(err)
 	}
+	return destination
 }
 
 func TestIdentityExecutor(t *testing.T) {
@@ -108,7 +113,7 @@ func TestIdentityExecutor(t *testing.T) {
 	f.environment.Spec.Running = true
 	// A stale display name matches B. Only A holds the bound UID.
 	bind(auth.Identity{Name: b.Identity.Name, UID: a.Identity.UID})
-	f.serveIdentityRuntime(t, g, "first-boot")
+	f.serveIdentityRuntime(t, g, "first-boot", &echoForwardExecutor{})
 	uid := string(f.environment.UID)
 	open := func(ctx context.Context) *executorpb.StartProcessRequest {
 		t.Helper()
@@ -183,7 +188,136 @@ func TestIdentityExecutor(t *testing.T) {
 	if err := f.rows.WriteStatus(ctx, f.environment); err != nil {
 		t.Fatal(err)
 	}
-	f.serveIdentityRuntime(t, g, "replacement")
+	f.serveIdentityRuntime(t, g, "replacement", &echoForwardExecutor{})
 	start(second, current, codes.FailedPrecondition)
 	start(second, open(second), codes.OK)
+}
+
+func TestNativeExecutorRoutes(t *testing.T) {
+	f := newEnvironmentFixture(t)
+	policy := policyservicetesting.New(t, f.namespace, peertls.EnvironmentControllerURI)
+	bound := workloadauthtesting.NewWorkload(t, api, policy, f.namespace, "bound")
+	other := workloadauthtesting.NewWorkload(t, api, policy, f.namespace, "other")
+	identities := policy.View()
+	health := watchhealth.New()
+	health.MarkSynced()
+	g, err := New(Config{
+		Namespace: f.namespace, RunnerSecurity: peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
+		ExecutorWorkloads: bound.SVIDResolver(t, []string{f.namespace}, identities),
+	}, f.objects, f.rows, health, identities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.environment.Spec.Running = true
+	f.environment.Spec.Identity = &environmentapi.IdentityRef{UID: bound.Identity.UID}
+	if err := f.rows.WriteSpec(t.Context(), f.environment); err != nil {
+		t.Fatal(err)
+	}
+	core := native.New()
+	t.Cleanup(func() { _ = core.Close() })
+	destination := f.serveIdentityRuntime(t, g, "native-boot", typedbackend.New(core, nil))
+	uid := string(f.environment.UID)
+	t.Run("Environments", func(t *testing.T) {
+		methods, err := g.Methods()
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, g.RegisterProxy, bound.URI, other.URI)
+		checkProcess(t, executorpb.NewExecutorClient(conn), uid, nil, bound.URI, codes.PermissionDenied, other.URI)
+	})
+	t.Run("Gateway", func(t *testing.T) {
+		gateway, _ := assignedGateway(t, f, destination, "native-boot")
+		methods, err := gateway.Methods()
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn := grpcmethods.ServeTLS(t, peertls.RuntimeProxyURI, methods, gateway.RegisterGateway, peertls.CentralSamplerURI, bound.URI, other.URI)
+		session := &executorpb.ExecutionScope_SessionId{SessionId: "test-session"}
+		checkProcess(t, executorpb.NewExecutorClient(conn), uid, session, peertls.CentralSamplerURI, codes.Unauthenticated, bound.URI, other.URI)
+	})
+}
+
+func checkProcess(t *testing.T, client executorpb.ExecutorClient, uid string, session *executorpb.ExecutionScope_SessionId, allowed string, denial codes.Code, denied ...string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	caller := grpcmethods.Caller(ctx, allowed)
+	scope := &executorpb.ExecutionScope{}
+	if session != nil {
+		scope.Attribution = session
+	}
+	open := &executorpb.OpenSessionRequest{EnvironmentUid: uid, Scope: scope, RequestId: "open"}
+	stream, err := client.OpenSession(caller, open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := stream.Recv()
+	if err != nil || first.GetExecutionSessionId() == "" || first.GetIncarnationUid() == "" {
+		t.Fatalf("open: %v, %v", first, err)
+	}
+	fence := proto.CloneOf(scope)
+	fence.ExpectedIncarnationUid = first.IncarnationUid
+	start := &executorpb.StartProcessRequest{
+		EnvironmentUid: uid, Scope: fence, ExecutionSessionId: first.ExecutionSessionId,
+		RequestId: "start", ProcessId: "copy", Argv: []string{"/usr/bin/head", "-c", "3"}, Cwd: "file:///tmp", PipeStdin: true,
+	}
+	read := &executorpb.ReadProcessRequest{
+		EnvironmentUid: uid, Scope: fence, ExecutionSessionId: first.ExecutionSessionId,
+		RequestId: "read", ProcessId: start.ProcessId, MaxBytes: 1024, WaitMs: 1000,
+	}
+	for _, uri := range denied {
+		foreign := grpcmethods.Caller(ctx, uri)
+		s, err := client.OpenSession(foreign, open)
+		if err == nil {
+			_, err = s.Recv()
+		}
+		if status.Code(err) != denial {
+			t.Fatalf("%s open: %v, want %v", uri, err, denial)
+		}
+		if _, err := client.StartProcess(foreign, start); status.Code(err) != denial {
+			t.Fatalf("%s start: %v, want %v", uri, err, denial)
+		}
+	}
+	if r, err := client.StartProcess(caller, start); err != nil || r.GetProcessId() != start.ProcessId {
+		t.Fatalf("start: %v, %v", r, err)
+	}
+	data := []byte{0, 0xff, 'x'}
+	write := &executorpb.WriteProcessRequest{
+		EnvironmentUid: uid, Scope: fence, ExecutionSessionId: first.ExecutionSessionId,
+		RequestId: "write", ProcessId: start.ProcessId, WriteId: "input", Data: data,
+	}
+	for _, uri := range denied {
+		foreign := grpcmethods.Caller(ctx, uri)
+		if _, err := client.WriteProcess(foreign, write); status.Code(err) != denial {
+			t.Fatalf("%s write: %v, want %v", uri, err, denial)
+		}
+		if _, err := client.ReadProcess(foreign, read); status.Code(err) != denial {
+			t.Fatalf("%s read: %v, want %v", uri, err, denial)
+		}
+	}
+	if r, err := client.WriteProcess(caller, write); err != nil || r.GetStatus().GetOutcome() != executorpb.ExecutionStatus_OUTCOME_COMPLETED {
+		t.Fatalf("write: %v, %v", r, err)
+	}
+	var output []byte
+	for {
+		r, err := client.ReadProcess(caller, read)
+		if err != nil || r.GetStatus().GetOutcome() != executorpb.ExecutionStatus_OUTCOME_COMPLETED {
+			t.Fatalf("read: %v, %v", r, err)
+		}
+		for _, chunk := range r.Chunks {
+			if chunk.Stream != "stdout" {
+				t.Fatalf("unexpected output: %v", chunk)
+			}
+			output = append(output, chunk.Data...)
+		}
+		if r.Closed {
+			if r.ExitCode == nil || *r.ExitCode != 0 || !bytes.Equal(output, data) {
+				t.Fatalf("output %x, want %x; final read: %v", output, data, r)
+			}
+			return
+		}
+		if r.NextSeq > 0 {
+			read.AfterSeq = proto.Uint64(r.NextSeq - 1)
+		}
+	}
 }
