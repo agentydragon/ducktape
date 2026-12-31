@@ -40,7 +40,6 @@ py_library(
         "aiquota-credentials.sops.yaml",
         "grafana-credentials.sops.yaml",
         "langfuse-credentials.sops.yaml",
-        "public-coder-credentials.sops.yaml",
         "zz-system-logs.xml",
     ],
     visibility = [
@@ -104,22 +103,5 @@ py_test(
         "@pypi//cdk8s",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
-    name = "test_public_coder_clickhouse_reader_contract",
-    srcs = ["test_public_coder_clickhouse_reader_contract.py"],
-    # Importing the cdk8s modules starts jsii's Node runtime.
-    data = [
-        "public-coder-credentials.sops.yaml",
-        "@nodejs_linux_amd64//:bin/node",
-    ],
-    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
-    deps = [
-        ":client",
-        "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
     ],
 )

@@ -20,15 +20,6 @@
 - [ ] Rehearse restoring `study-casino/study-casino-db` from barman backups
       (`CnpgBackup` in `cluster/cdk8s/study_casino/app.py`) before relying on them.
 
-## ClickHouse `public_coder_analytics` user
-
-- [ ] Inspect what the ClickHouse account can access, then retire it and
-      `clickhouse-public-coder-credentials`. Public Coder OpenClaw, the only known consumer,
-      is retired. References are `PUBLIC_CODER_USER` in `cluster/cdk8s/clickhouse/client.py`,
-      the users block in `cluster/cdk8s/clickhouse/installation.py`,
-      `cluster/cdk8s/clickhouse/public-coder-credentials.sops.yaml`, and
-      `cluster/cdk8s/clickhouse/test_public_coder_clickhouse_reader_contract.py`.
-
 ## Secret layout
 
 - [ ] Group flat agent token files under `secrets/` by owner or rotator. Update `.sops.yaml`,

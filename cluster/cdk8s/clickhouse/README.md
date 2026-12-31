@@ -54,10 +54,5 @@ apply its schema changes; Grafana receives a read-only account. NetworkPolicy ad
 only those named consumers plus same-namespace administration and Alloy metrics
 scraping.
 
-`public_coder_analytics` is a dedicated native ClickHouse reader for the
-parked public-coder OpenClaw agent. It can `SELECT` only the normalized
-`aiquota.aiquota_windows` and raw `aiquota.raw_http_observations` tables, under
-the shared bounded `readonly` profile and quota. No Agentplane egress credential
-copies its password while the agent is parked. The ClickHouse NetworkPolicy admits the Agentplane gateway from outside
-the `clickhouse` namespace on HTTP port 8123. ClickHouse is not exposed through
-an HTTPRoute.
+The Agentplane gateway reaches HTTP port 8123 as `aiquota_history_reader`. ClickHouse is not
+exposed through an HTTPRoute.
