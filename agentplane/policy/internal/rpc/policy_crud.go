@@ -11,7 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/approval"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess/adminrule"
@@ -39,19 +38,16 @@ func checkedPolicyName(name string) error {
 	return nil
 }
 
-func policyCreateKey(ctx context.Context, key string) (identitystore.PolicyCreateKey, error) {
+func (s *Service) policyCreateKey(ctx context.Context, key string) (identitystore.PolicyCreateKey, error) {
 	if utf8.RuneCountInString(key) > maxIdempotencyKeyLength {
 		return identitystore.PolicyCreateKey{}, status.Errorf(codes.InvalidArgument, "idempotency key must be 1 to %d characters", maxIdempotencyKeyLength)
 	}
-	admitted, err := auth.Admitted(ctx)
+	caller, _, err := s.policyWriter(ctx)
 	if err != nil {
 		return identitystore.PolicyCreateKey{}, err
 	}
-	caller, ok := admitted.(auth.ServiceAdmission)
-	if !ok {
-		return identitystore.PolicyCreateKey{}, status.Error(codes.Unauthenticated, "service caller required")
-	}
-	return identitystore.PolicyCreateKey{Caller: caller.Caller.SPIFFEID, Key: key}, nil
+	// Keep the Action Service's receipt namespace across the execution profile change.
+	return identitystore.PolicyCreateKey{Caller: caller.SPIFFEID, Key: key}, nil
 }
 
 func (s *Service) readPolicy(ctx context.Context, kind identitystore.PolicyKind, name, key string) (identitystore.PolicyRecord, error) {
@@ -67,7 +63,7 @@ func (s *Service) readPolicy(ctx context.Context, kind identitystore.PolicyKind,
 	if key == "" {
 		return s.policies.Policy(ctx, kind, name)
 	}
-	created, err := policyCreateKey(ctx, key)
+	created, err := s.policyCreateKey(ctx, key)
 	if err != nil {
 		return identitystore.PolicyRecord{}, err
 	}
@@ -129,7 +125,7 @@ func (s *Service) GetPolicyBinding(ctx context.Context, request *policypb.GetPol
 }
 
 func (s *Service) CreatePolicySet(ctx context.Context, request *policypb.CreatePolicySetRequest) (*policypb.CreatePolicySetResponse, error) {
-	if err := requireServiceWriter(ctx); err != nil {
+	if err := s.requirePolicyWriter(ctx); err != nil {
 		return nil, err
 	}
 	canonical := proto.CloneOf(request.GetSpec())
@@ -148,7 +144,7 @@ func (s *Service) CreatePolicySet(ctx context.Context, request *policypb.CreateP
 }
 
 func (s *Service) CreatePolicyBinding(ctx context.Context, request *policypb.CreatePolicyBindingRequest) (*policypb.CreatePolicyBindingResponse, error) {
-	if err := requireServiceWriter(ctx); err != nil {
+	if err := s.requirePolicyWriter(ctx); err != nil {
 		return nil, err
 	}
 	if err := checkedPolicyBinding(request.GetName(), request.GetSpec()); err != nil {
@@ -175,7 +171,7 @@ func createPolicy(ctx context.Context, s *Service, kind identitystore.PolicyKind
 	}
 	var createKey identitystore.PolicyCreateKey
 	if keyed != nil {
-		createKey, err = policyCreateKey(ctx, key)
+		createKey, err = s.policyCreateKey(ctx, key)
 		if err != nil {
 			return record, err
 		}
@@ -207,7 +203,7 @@ func createPolicy(ctx context.Context, s *Service, kind identitystore.PolicyKind
 }
 
 func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdatePolicySetRequest) (*policypb.UpdatePolicySetResponse, error) {
-	if err := requireServiceWriter(ctx); err != nil {
+	if err := s.requirePolicyWriter(ctx); err != nil {
 		return nil, err
 	}
 	name, err := s.recordName(ctx, identitystore.Set, request.GetName(), request.GetRecordUid())
@@ -232,7 +228,7 @@ func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdateP
 }
 
 func (s *Service) UpdatePolicyBinding(ctx context.Context, request *policypb.UpdatePolicyBindingRequest) (*policypb.UpdatePolicyBindingResponse, error) {
-	if err := requireServiceWriter(ctx); err != nil {
+	if err := s.requirePolicyWriter(ctx); err != nil {
 		return nil, err
 	}
 	name, err := s.recordName(ctx, identitystore.Binding, request.GetName(), request.GetRecordUid())
@@ -481,7 +477,7 @@ func recordPinnedSubject(record *identitystore.PolicyRecord) error {
 }
 
 func (s *Service) DeletePolicySet(ctx context.Context, request *policypb.DeletePolicySetRequest) (*policypb.DeletePolicySetResponse, error) {
-	if err := requireServiceWriter(ctx); err != nil {
+	if err := s.requirePolicyWriter(ctx); err != nil {
 		return nil, err
 	}
 	if err := s.deletePolicy(ctx, identitystore.Set, request.GetName(), request.GetRecordUid()); err != nil {
@@ -491,7 +487,7 @@ func (s *Service) DeletePolicySet(ctx context.Context, request *policypb.DeleteP
 }
 
 func (s *Service) DeletePolicyBinding(ctx context.Context, request *policypb.DeletePolicyBindingRequest) (*policypb.DeletePolicyBindingResponse, error) {
-	if err := requireServiceWriter(ctx); err != nil {
+	if err := s.requirePolicyWriter(ctx); err != nil {
 		return nil, err
 	}
 	if err := s.deletePolicy(ctx, identitystore.Binding, request.GetName(), request.GetRecordUid()); err != nil {

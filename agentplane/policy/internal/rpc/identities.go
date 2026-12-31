@@ -82,7 +82,7 @@ func (s *Service) GetIdentity(ctx context.Context, request *policypb.GetIdentity
 }
 
 func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteIdentityRequest) (*policypb.DeleteIdentityResponse, error) {
-	if err := requireServiceWriter(ctx); err != nil {
+	if err := s.requirePolicyWriter(ctx); err != nil {
 		return nil, err
 	}
 	if request.GetUid() == "" {
@@ -155,8 +155,12 @@ func bindingReferencesError(names []string) error {
 }
 
 func (s *Service) CreateIdentity(ctx context.Context, request *policypb.CreateIdentityRequest) (*policypb.CreateIdentityResponse, error) {
-	if err := requireServiceWriter(ctx); err != nil {
+	_, delegated, err := s.policyWriter(ctx)
+	if err != nil {
 		return nil, err
+	}
+	if delegated && request.GetOidcLogin() != nil {
+		return nil, status.Error(codes.PermissionDenied, "a delegated Action cannot attach an OIDC login")
 	}
 	if request.GetName() == "" || request.GetDescription() == "" {
 		return nil, status.Error(codes.InvalidArgument, "Identity name and description are required")
@@ -241,7 +245,7 @@ func (s *Service) selectedIdentity(ctx context.Context, name, raw string) (ident
 }
 
 func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *policypb.GrantIdentityPolicyBindingRequest) (*policypb.GrantIdentityPolicyBindingResponse, error) {
-	if err := requireServiceWriter(ctx); err != nil {
+	if err := s.requirePolicyWriter(ctx); err != nil {
 		return nil, err
 	}
 	if request.GetIdentityUid() == "" {
@@ -309,7 +313,7 @@ func requestedSets(names []string) []*resourcepb.SetReference {
 }
 
 func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *policypb.RevokeIdentityPolicyBindingRequest) (*policypb.RevokeIdentityPolicyBindingResponse, error) {
-	if err := requireServiceWriter(ctx); err != nil {
+	if err := s.requirePolicyWriter(ctx); err != nil {
 		return nil, err
 	}
 	if request.GetIdentityUid() == "" || request.GetBindingUid() == "" {
