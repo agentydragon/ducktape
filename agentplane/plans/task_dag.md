@@ -1742,6 +1742,7 @@ flowchart LR
     ENVIRONMENT_RBAC[Deferred: bounded deployed grant checks]
     NOTIFICATION_INGRESS_BOUNDARY[Deferred: public-route security check]
     LLM_ROUTE_GRANT_REVIEW[Unscheduled: revisit the accounts' LLM route sets]
+    OPERATOR_APPROVAL_SIGNING[Unscheduled: fewer things can approve an Action as the operator]
 ```
 
 ### `CLAUDE_AI_SA` — review the external caller's actual authority
@@ -1757,6 +1758,17 @@ The `claude-ai` and `haku-agent` bindings hold all four `llm-routes-*` sets
 ([`llm_route_sets.py`](../../cluster/cdk8s/agentplane/llm_route_sets.py)). Consider narrowing them to
 the routes each actually calls. Route grants do not cover the central sampler's direct Anthropic API
 routes, which skip LLM ingress.
+
+### `OPERATOR_APPROVAL_SIGNING` — fewer things can approve an Action as the operator
+
+**Unscheduled, low priority; operator, 2026-12-31:** "might be nice if we might make it so that fewer
+things can approve action as admin, maybe via some cryptographic signature on the client or something".
+Today the Action Service accepts an operator Decision from a service on its `operator_services` list (the
+App) carrying any token its [configured issuer](../identity/operator/config.proto) signs for its audience;
+it pins no subject. The App keeps the operator's access and refresh tokens
+([operator federation](../docs/operator_federation.md)). So Authentik, the App and the Action Service
+can each produce an operator Decision. One shape: the operator's client signs the exact request, for
+example with a passkey, and the executing side verifies the signature before acting.
 
 ### `AGENT_PERMISSION_REQUESTS` — request and manage permissions on an Identity
 
