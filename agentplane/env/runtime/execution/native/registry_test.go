@@ -107,3 +107,38 @@ func TestProcessIdleRefresh(t *testing.T) {
 		}
 	})
 }
+
+func TestProcessIdleDuringRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		server := newServer(limitstest.Native())
+		r, err := server.Processes(Attribution{IdentityUID: "test-owner"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := server.newProcessID()
+		managed := &blockingRelease{released: make(chan struct{}, 1), unblock: make(chan struct{})}
+		close(managed.unblock)
+		p := &process{owner: r.caller, managed: managed, server: server, changed: make(chan struct{}), idle: 2 * time.Second, expires: time.Now().Add(2 * time.Second)}
+		r.table.processes[id] = p
+		p.idleTimer = time.AfterFunc(p.idle, p.expireIdle)
+		// A shorter, overlapping read must not make the longer wait idle.
+		time.AfterFunc(time.Second, func() {
+			if _, err := r.Read(t.Context(), id, OutputRequest{}); err != nil {
+				t.Error(err)
+			}
+		})
+		start := time.Now()
+		if _, err := r.Read(t.Context(), id, OutputRequest{Wait: new(5 * time.Second)}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-managed.released:
+			t.Fatal("process reaped during the read")
+		default:
+		}
+		<-managed.released
+		if elapsed := time.Since(start); elapsed != 7*time.Second {
+			t.Fatalf("released after %v, want 5s wait plus 2s idle", elapsed)
+		}
+	})
+}

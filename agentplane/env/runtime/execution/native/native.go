@@ -130,6 +130,7 @@ type process struct {
 	idle               time.Duration
 	expires            time.Time
 	idleTimer          *time.Timer
+	outputWaiters      int
 	mu                 sync.Mutex
 	reapRequested      bool
 	reaped             bool
@@ -602,6 +603,8 @@ func (s *Session) start(r StartRequest, owner Attribution, idle time.Duration) e
 	s.processes[r.ProcessID] = p
 	p.owner = owner
 	if idle > 0 {
+		// Publish with Start's output wait already counted.
+		p.outputWaiters = 1
 		p.idle = idle
 		p.expires = time.Now().Add(idle)
 		p.idleTimer = time.AfterFunc(idle, p.expireIdle)
