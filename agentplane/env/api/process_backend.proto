@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package agentplane.env;
+
+import "agentplane/controlplane/environments/api/process_service.proto";
+import "agentplane/env/api/executor.proto";
+import "agentplane/proto/routing.proto";
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/env/api/processbackendpb";
+
+// Only Environments supplies the scope. A public process request cannot carry it.
+service ProcessBackend {
+  rpc StartProcess(StartProcessRequest) returns (agentplane.environments.StartProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
+  }
+  rpc ReadProcess(ReadProcessRequest) returns (agentplane.environments.ReadProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
+  }
+  rpc WriteProcess(WriteProcessRequest) returns (agentplane.environments.WriteProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
+  }
+  rpc SignalProcess(SignalProcessRequest) returns (agentplane.environments.SignalProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
+  }
+  rpc TerminateProcess(TerminateProcessRequest) returns (agentplane.environments.TerminateProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
+  }
+  rpc ListProcesses(ListProcessesRequest) returns (agentplane.environments.ListProcessesResponse) {
+    option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
+  }
+  rpc ReleaseProcess(ReleaseProcessRequest) returns (agentplane.environments.ReleaseProcessResponse) {
+    option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
+  }
+}
+
+message StartProcessRequest {
+  agentplane.executor.ExecutionScope scope = 1 [(buf.validate.field).required = true];
+  agentplane.environments.StartProcessRequest request = 2 [(buf.validate.field).required = true];
+}
+
+message ReadProcessRequest {
+  agentplane.executor.ExecutionScope scope = 1 [(buf.validate.field).required = true];
+  agentplane.environments.ReadProcessRequest request = 2 [(buf.validate.field).required = true];
+}
+
+message WriteProcessRequest {
+  agentplane.executor.ExecutionScope scope = 1 [(buf.validate.field).required = true];
+  agentplane.environments.WriteProcessRequest request = 2 [(buf.validate.field).required = true];
+}
+
+message SignalProcessRequest {
+  agentplane.executor.ExecutionScope scope = 1 [(buf.validate.field).required = true];
+  agentplane.environments.SignalProcessRequest request = 2 [(buf.validate.field).required = true];
+}
+
+message TerminateProcessRequest {
+  agentplane.executor.ExecutionScope scope = 1 [(buf.validate.field).required = true];
+  agentplane.environments.TerminateProcessRequest request = 2 [(buf.validate.field).required = true];
+}
+
+message ListProcessesRequest {
+  agentplane.executor.ExecutionScope scope = 1 [(buf.validate.field).required = true];
+  agentplane.environments.ListProcessesRequest request = 2 [(buf.validate.field).required = true];
+}
+
+message ReleaseProcessRequest {
+  agentplane.executor.ExecutionScope scope = 1 [(buf.validate.field).required = true];
+  agentplane.environments.ReleaseProcessRequest request = 2 [(buf.validate.field).required = true];
+}

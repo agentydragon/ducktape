@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/agentydragon/ducktape/agentplane/env/api/processbackendpb"
+
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedproxy"
@@ -23,6 +25,12 @@ import (
 // companion backend this includes proof of a fresh idle executor generation.
 // Runtime can replace the API lifetime without replacing Runtime.
 var ErrFencedBackendLoss = errors.New("execution backend loss was fenced")
+
+// API shares a single supervised backend connection across both RPC surfaces.
+type API struct {
+	executorpb.ExecutorServer
+	Processes processbackendpb.ProcessBackendClient
+}
 
 // RunEmbedded keeps the supervised backend under the Runtime process lifetime. The
 // Runtime holds the environment owner and serializes attempts through its Execution
@@ -188,7 +196,7 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 			}
 		}
 	} else {
-		ready(executionAdapter, lifetime)
+		ready(&API{ExecutorServer: executionAdapter, Processes: processbackendpb.NewProcessBackendClient(backendConn)}, lifetime)
 	}
 	if err == nil {
 		<-lifetime.Done()

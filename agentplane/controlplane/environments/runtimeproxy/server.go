@@ -3,7 +3,10 @@ package runtimeproxy
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/processpb"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
@@ -87,11 +90,16 @@ func New(
 	}
 	var executorMethods auth.Methods
 	if config.ExecutorWorkloads != nil {
-		executorMethods = forwarding.ExecutorRules(auth.AnySubject(config.ExecutorWorkloads))
+		caller := auth.AnySubject(config.ExecutorWorkloads)
+		executorMethods = forwarding.ExecutorRules(caller)
+		maps.Copy(executorMethods, forwarding.ProcessRules(caller))
 	}
 	if grant := config.ExecutorDelegation; grant != nil {
 		if err := grant.Validate(); err != nil {
 			return nil, err
+		}
+		if slices.Contains(grant.Methods, processpb.ProcessService_StartProcess_FullMethodName) != slices.Contains(grant.Methods, processpb.ProcessService_WriteProcess_FullMethodName) {
+			return nil, fmt.Errorf("Executor delegation requires StartProcess and WriteProcess together")
 		}
 		executorMethods, err = executorMethods.WithServiceDelegation(grant.Methods, grant.Actors, identities)
 		if err != nil {

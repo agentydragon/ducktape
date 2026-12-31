@@ -8,6 +8,10 @@ import (
 	"testing"
 	"time"
 
+	process "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/processpb"
+	"github.com/agentydragon/ducktape/agentplane/env/api/processbackendpb"
+	"google.golang.org/protobuf/types/known/durationpb"
+
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
@@ -28,7 +32,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot string, executor executorpb.ExecutorServer) forwarding.Destination {
+func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot string, executor executorpb.ExecutorServer, processes ...processbackendpb.ProcessBackendServer) forwarding.Destination {
 	t.Helper()
 	destination, err := g.runtimeDestination(t.Context(), f.environment)
 	if err != nil {
@@ -42,6 +46,9 @@ func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot 
 	server := grpc.NewServer(grpc.Creds(creds))
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, &observedRuntime{environmentUID: string(f.environment.UID), incarnationUID: string(f.pod.UID), bootID: boot})
 	executorpb.RegisterExecutorServer(server, executor)
+	for _, backend := range processes {
+		processbackendpb.RegisterProcessBackendServer(server, backend)
+	}
 	destination.Target = grpcserver.Serve(t, server)
 	_, done, _ := runObserver(t, g, destination)
 	awaitConnection(t, g, string(f.environment.UID), boot, done)
@@ -323,5 +330,158 @@ func checkProcess(t *testing.T, client executorpb.ExecutorClient, uid string, se
 		if r.NextSeq > 0 {
 			read.AfterSeq = proto.Uint64(r.NextSeq - 1)
 		}
+	}
+}
+
+func TestProcessServiceAcrossReplicas(t *testing.T) {
+	f := newEnvironmentFixture(t)
+	policy := policyservicetesting.New(t, f.namespace, peertls.EnvironmentControllerURI)
+	bound := workloadauthtesting.NewWorkload(t, api, policy, f.namespace, "test-bound")
+	other := workloadauthtesting.NewWorkload(t, api, policy, f.namespace, "test-other")
+	identities := policy.View()
+	health := watchhealth.New()
+	health.MarkSynced()
+	grant := &auth.ServiceDelegationConfig{Actors: []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, Methods: []string{process.ProcessService_StartProcess_FullMethodName}}
+	config := Config{Namespace: f.namespace, RunnerSecurity: peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS}, ExecutorWorkloads: bound.SVIDResolver(t, []string{f.namespace}, identities), ExecutorDelegation: grant}
+	if _, err := New(config, f.objects, f.rows, health, identities); err == nil {
+		t.Fatal("accepted start delegation without write")
+	}
+	grant.Methods = nil
+	for _, method := range grpcmethods.Of(process.ProcessService_ServiceDesc) {
+		grant.Methods = append(grant.Methods, method.Name)
+	}
+	replica := func() (*Server, process.ProcessServiceClient) {
+		t.Helper()
+		g, err := New(config, f.objects, f.rows, health, identities)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rules, err := g.Methods()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g, process.NewProcessServiceClient(grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, rules, g.RegisterProxy, bound.URI, other.URI, peertls.ActionsURI))
+	}
+	first, a := replica()
+	second, b := replica()
+	f.environment.Spec.Running = true
+	f.environment.Spec.Identity = &environmentapi.IdentityRef{UID: bound.Identity.UID}
+	if err := f.rows.WriteSpec(t.Context(), f.environment); err != nil {
+		t.Fatal(err)
+	}
+	core, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	destination := f.serveIdentityRuntime(t, first, "test-boot", typedbackend.New(core, nil), &typedbackend.ProcessServer{Native: core})
+	uid := string(f.environment.UID)
+	_, done, _ := runObserver(t, second, destination)
+	awaitConnection(t, second, uid, "test-boot", done)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	direct := grpcmethods.Caller(ctx, bound.URI)
+	actor := grpcmethods.Caller(ctx, peertls.ActionsURI)
+	delegated := grpcmethods.WithActionDelegation(t, actor, bound.Identity)
+	start := &process.StartProcessRequest{EnvironmentUid: uid, Argv: []string{"/bin/sh", "-c", "cat; printf marker-err >&2; exit 7"}, Cwd: "file:///tmp", IdleTimeout: durationpb.New(time.Minute), Wait: durationpb.New(0), PipeStdin: true}
+	launched, err := a.StartProcess(delegated, start)
+	if err != nil || launched.GetProcessId() == "" {
+		t.Fatalf("start: %v, %v", launched, err)
+	}
+	id := launched.ProcessId
+	read := &process.ReadProcessRequest{EnvironmentUid: uid, ProcessId: id, Wait: durationpb.New(time.Second)}
+	write := &process.WriteProcessRequest{EnvironmentUid: uid, ProcessId: id, Text: "marker-out", CloseStdin: true}
+	release := &process.ReleaseProcessRequest{EnvironmentUid: uid, ProcessId: id}
+	list := &process.ListProcessesRequest{EnvironmentUid: uid}
+	for _, foreign := range []context.Context{grpcmethods.Caller(ctx, other.URI), grpcmethods.WithActionDelegation(t, actor, other.Identity)} {
+		_, s := b.StartProcess(foreign, start)
+		_, r := b.ReadProcess(foreign, read)
+		_, w := b.WriteProcess(foreign, write)
+		_, i := b.SignalProcess(foreign, &process.SignalProcessRequest{EnvironmentUid: uid, ProcessId: id})
+		_, k := b.TerminateProcess(foreign, &process.TerminateProcessRequest{EnvironmentUid: uid, ProcessId: id})
+		_, l := b.ListProcesses(foreign, list)
+		_, d := b.ReleaseProcess(foreign, release)
+		for op, err := range map[string]error{"start": s, "read": r, "write": w, "signal": i, "terminate": k, "list": l, "release": d} {
+			if status.Code(err) != codes.PermissionDenied {
+				t.Fatalf("foreign %s: %v", op, err)
+			}
+		}
+	}
+	if got, err := b.ListProcesses(direct, list); err != nil || len(got.GetProcesses()) != 1 || got.Processes[0].ProcessId != id {
+		t.Fatalf("second replica list: %v, %v", got, err)
+	}
+	if _, err := b.WriteProcess(direct, write); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr string
+	for {
+		result, err := b.ReadProcess(delegated, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		output := result.Output
+		stdout += output.GetStdout()
+		stderr += output.GetStderr()
+		read.Offset = output.NextOffset
+		if output.Closed && !output.More {
+			if stdout != "marker-out" || stderr != "marker-err" || output.GetExitCode() != 7 {
+				t.Fatalf("stdout=%q stderr=%q output=%v", stdout, stderr, output)
+			}
+			break
+		}
+	}
+	if _, err := b.ReleaseProcess(direct, release); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ReadProcess(direct, read); status.Code(err) != codes.NotFound {
+		t.Fatalf("read after release: %v", err)
+	}
+	start.Argv = []string{"/bin/sh", "-c", "printf 'abc🙂'; printf ok >&2; exit 7"}
+	start.MaxBytes = new(int32(5))
+	start.Wait = durationpb.New(time.Second)
+	short, err := a.StartProcess(direct, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read.ProcessId = short.ProcessId
+	page := short.Output
+	stdout, stderr = "", ""
+	for {
+		if len(page.GetStdoutNonUtf8()) != 0 || len(page.GetStderrNonUtf8()) != 0 {
+			t.Fatalf("valid text returned as binary: %v", page)
+		}
+		stdout += page.GetStdout()
+		stderr += page.GetStderr()
+		if page.Closed && !page.More {
+			break
+		}
+		read.Offset = page.NextOffset
+		result, err := b.ReadProcess(direct, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page = result.Output
+	}
+	if stdout != "abc🙂" || stderr != "ok" || page.GetExitCode() != 7 {
+		t.Fatalf("stdout=%q stderr=%q page=%v", stdout, stderr, page)
+	}
+
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = replacement.Close() })
+	third, c := replica()
+	f.serveIdentityRuntime(t, third, "next-boot", typedbackend.New(replacement, nil), &typedbackend.ProcessServer{Native: replacement})
+	_, err = c.ReadProcess(direct, read)
+	st := status.Convert(err)
+	if st.Code() != codes.FailedPrecondition || len(st.Details()) != 1 {
+		t.Fatalf("read after replacement: %v", err)
+	}
+	if _, ok := st.Details()[0].(*process.ExecutorRestarted); !ok {
+		t.Fatalf("loss detail: %v", st.Details())
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"time"
+	"unicode/utf8"
 )
 
 // PageRequest uses a byte offset across all streams. A start waits for closure
@@ -79,6 +80,9 @@ func (p *process) outputPageLocked(req PageRequest, end uint64) OutputPage {
 	}
 	skip := int(start - p.outputOffset)
 	remaining := int(count)
+	// Keep a single byte cursor across the two streams. A read syscall, like
+	// the page budget, can split a multibyte character.
+	var safeOut, safeErr int
 	for _, chunk := range p.chunks {
 		if remaining == 0 {
 			break
@@ -96,8 +100,37 @@ func (p *process) outputPageLocked(req PageRequest, end uint64) OutputPage {
 		case "pty":
 			page.PTY = append(page.PTY, data...)
 		}
+		if len(page.PTY) == 0 {
+			outTail, errTail := partialRune(page.Stdout), partialRune(page.Stderr)
+			if outTail == 0 && errTail == 0 {
+				safeOut, safeErr = len(page.Stdout), len(page.Stderr)
+			} else if chunk.Stream == "stdout" && errTail == 0 && outTail <= len(data) {
+				safeOut, safeErr = len(page.Stdout)-outTail, len(page.Stderr)
+			} else if chunk.Stream == "stderr" && outTail == 0 && errTail <= len(data) {
+				safeOut, safeErr = len(page.Stdout), len(page.Stderr)-errTail
+			}
+		}
 		remaining -= len(data)
 		skip = 0
 	}
+	if (page.More || !page.Closed) && len(page.PTY) == 0 && safeOut+safeErr < int(count) && (safeOut+safeErr > 0 || count < uint64(req.MaxBytes)) {
+		page.Stdout = page.Stdout[:safeOut]
+		page.Stderr = page.Stderr[:safeErr]
+		page.NextOffset = start + uint64(safeOut+safeErr)
+		page.More = true
+	}
 	return page
+}
+
+func partialRune(b []byte) int {
+	for n := 1; n <= min(len(b), utf8.UTFMax); n++ {
+		suffix := b[len(b)-n:]
+		if utf8.RuneStart(suffix[0]) {
+			if !utf8.FullRune(suffix) {
+				return n
+			}
+			break
+		}
+	}
+	return 0
 }

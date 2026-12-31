@@ -12,6 +12,7 @@ go_library(
     deps = [
         "//agentplane/env:config_go_proto",
         "//agentplane/env/api:executor_go_proto",
+        "//agentplane/env/api:process_backend_go_proto",
         "//agentplane/env/runtime/execution/backend",
         "//agentplane/env/runtime/execution/typedproxy",
         "//agentplane/env/runtime/supervision",

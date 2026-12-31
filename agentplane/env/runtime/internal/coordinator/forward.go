@@ -21,7 +21,7 @@ type executionProxy struct {
 
 func newExecutionProxy(r *Runtime) *executionProxy { return &executionProxy{runtime: r} }
 
-func (r *Runtime) admitExecutionCall(ctx context.Context, scope *executorpb.ExecutionScope) (executorpb.ExecutorServer, context.Context, func(), error) {
+func (r *Runtime) admitExecutionCall(ctx context.Context, scope *executorpb.ExecutionScope, callerOwned bool) (executorpb.ExecutorServer, context.Context, func(), error) {
 	var client executorpb.ExecutorServer
 	var outgoing context.Context
 	var finish func()
@@ -39,6 +39,11 @@ func (r *Runtime) admitExecutionCall(ctx context.Context, scope *executorpb.Exec
 		}
 		if found && progress.Generation == r.desired.Generation && progress.NativeStopped {
 			return status.Error(codes.FailedPrecondition, "environment native work has stopped")
+		}
+		if callerOwned {
+			// Authorize this connection's current destination. Only the backend
+			// lifetime in the process ID fences a caller-owned process across calls.
+			scope = &executorpb.ExecutionScope{Attribution: scope.GetAttribution(), ExpectedIncarnationUid: authorization.IncarnationUID()}
 		}
 		if err := validateExecutionScope(scope, r.config.Launch.GetEnvironment(), authorization.EnvironmentUID(), authorization.IncarnationUID()); err != nil {
 			return err
@@ -167,7 +172,7 @@ func forwardExecutionUnary[Request interface {
 	ctx context.Context, p *executionProxy, request Request,
 	call func(executorpb.ExecutorServer, context.Context, Request) (*Response, error),
 ) (*Response, error) {
-	client, outgoing, finish, err := p.runtime.admitExecutionCall(ctx, request.GetScope())
+	client, outgoing, finish, err := p.runtime.admitExecutionCall(ctx, request.GetScope(), false)
 	if err != nil {
 		return nil, err
 	}

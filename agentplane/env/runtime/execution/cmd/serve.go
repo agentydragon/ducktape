@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/agentydragon/ducktape/agentplane/env/api/processbackendpb"
+
 	pb "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
@@ -113,6 +115,7 @@ func runServer(args []string) int {
 	}
 	defer listener.Close()
 	rpc := grpc.NewServer(requestvalidation.ServerOptions()...)
+	processbackendpb.RegisterProcessBackendServer(rpc, &typedbackend.ProcessServer{Native: core})
 	pb.RegisterExecutorServer(rpc, typedbackend.New(core, &pb.ExecutionShell{Name: shell.Name, Path: shell.Path}))
 	healthService := health.NewServer()
 	healthService.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)

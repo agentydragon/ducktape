@@ -76,6 +76,13 @@ These are distinct alternatives in [ExecutionScope](../../../env/api/executor.pr
 Workload certificates at the gateway return `UNAUTHENTICATED` even for the bound Identity:
 only a service certificate can enter that path.
 
+The unary [ProcessService](../api/process_service.proto) follows the same per-call Identity
+binding check. Environments constructs the internal scope and forwards each operation over
+the current authenticated Runtime connection. Start and write must have the same delegated
+actors. No Environments replica holds a process attachment. The connection checks the current
+Runtime incarnation and boot; the [backend lifetime](../../../env/runtime/execution/SPEC.md#caller-owned-processes)
+in the process ID fences subsequent calls. The standalone gateway does not register ProcessService.
+
 Runtime Session creation and commands, including queued interrupts, are writes: the proxy
 refuses forwarding once its inventory observes `Quiescing` or deletion. Diagnostics
 remain available while quiescing, and the controller's authorized `Quiesce` can still complete the

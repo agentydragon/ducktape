@@ -4,14 +4,20 @@ package(default_visibility = ["//agentplane:__subpackages__"])
 
 go_library(
     name = "typedbackend",
-    srcs = ["server.go"],
+    srcs = [
+        "processes.go",
+        "server.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend",
     deps = [
+        "//agentplane/controlplane/environments/api:process_service_go_proto",
         "//agentplane/env/api:executor_go_proto",
+        "//agentplane/env/api:process_backend_go_proto",
         "//agentplane/env/runtime/execution/envpolicy",
         "//agentplane/env/runtime/execution/native",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )
 

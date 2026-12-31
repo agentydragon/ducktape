@@ -582,6 +582,8 @@ message NativeExecutionLimits {
   ];
 
   // Omission disables caller-owned unary processes, independently of OpenSession.
+  // CLEANUP(added 2026-12-31): Require this block once the rendered Pod and VM
+  // Runtime ConfigMaps both supply it and staging mounts those revisions.
   UnaryProcessLimits unary_processes = 17;
 }
 

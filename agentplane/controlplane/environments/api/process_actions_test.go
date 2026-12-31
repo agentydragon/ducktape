@@ -14,18 +14,18 @@ func TestProcessActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const process = `{"environment_uid":"test-env","process_id":"test-process"}`
+	const process = `{"environment_uid":"ef001c61-80dd-4ac6-810e-70d80804de50","process_id":"test-process"}`
 	calls := map[string]struct {
 		read    bool
 		request string
 	}{
-		"StartProcess":     {false, `{"environment_uid":"test-env","argv":["/bin/sh"],"cwd":"file:///tmp","pipe_stdin":true,"idle_timeout":"30s"}`},
-		"ReadProcess":      {true, `{"environment_uid":"test-env","process_id":"test-process","offset":"3","wait":"0s","max_bytes":2}`},
-		"WriteProcess":     {false, `{"environment_uid":"test-env","process_id":"test-process","text":"exit 7\n"}`},
+		"StartProcess":     {false, `{"environment_uid":"ef001c61-80dd-4ac6-810e-70d80804de50","argv":["/bin/sh"],"cwd":"file:///tmp","pipe_stdin":true,"idle_timeout":"30s"}`},
+		"ReadProcess":      {true, `{"environment_uid":"ef001c61-80dd-4ac6-810e-70d80804de50","process_id":"test-process","offset":"3","wait":"0s","max_bytes":2}`},
+		"WriteProcess":     {false, `{"environment_uid":"ef001c61-80dd-4ac6-810e-70d80804de50","process_id":"test-process","text":"exit 7\n"}`},
 		"SignalProcess":    {false, process},
 		"TerminateProcess": {false, process},
 		"ReleaseProcess":   {false, process},
-		"ListProcesses":    {true, `{"environment_uid":"test-env"}`},
+		"ListProcesses":    {true, `{"environment_uid":"ef001c61-80dd-4ac6-810e-70d80804de50"}`},
 	}
 	for _, m := range methods {
 		call, ok := calls[m.Name]

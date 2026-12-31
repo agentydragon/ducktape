@@ -6,6 +6,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/processpb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -17,7 +18,9 @@ import (
 
 // RegisterIdentityExecutor installs the controller's Identity-authorized route.
 func RegisterIdentityExecutor(server *grpc.Server, route func(context.Context, string, *executorpb.ExecutionScope, bool) (*Connection, error), timeout time.Duration) {
-	executorpb.RegisterExecutorServer(server, &executorServer{route: route, timeout: timeout, identityScoped: true})
+	executor := &executorServer{route: route, timeout: timeout, identityScoped: true}
+	executorpb.RegisterExecutorServer(server, executor)
+	processpb.RegisterProcessServiceServer(server, &processServer{executor: executor})
 }
 
 type executorServer struct {

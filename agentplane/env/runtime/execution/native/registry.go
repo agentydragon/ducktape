@@ -1,8 +1,10 @@
 package native
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"time"
@@ -53,10 +55,40 @@ func (r *Processes) owns(p *process) bool {
 	return p.owner == r.caller
 }
 
-func (r *Processes) lookup(id string) (*process, error) {
+var (
+	ErrExecutorRestarted = errors.New("executor restarted, process lost")
+	ErrStdinClosed       = errors.New("process stdin is closed")
+)
+
+func (s *Server) newProcessID() string {
+	var raw [32]byte
+	copy(raw[:], s.lifetime[:])
+	rand.Read(raw[16:])
+	return base64.RawURLEncoding.EncodeToString(raw[:])
+}
+
+func (r *Processes) find(id string) (*process, error) {
+	if len(id) != base64.RawURLEncoding.EncodedLen(32) {
+		return nil, ErrUnknownProcess
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(id)
+	if err != nil || len(raw) != 32 {
+		return nil, ErrUnknownProcess
+	}
+	if !bytes.Equal(raw[:16], r.table.server.lifetime[:]) {
+		return nil, ErrExecutorRestarted
+	}
 	p, err := r.table.get(id)
 	if err != nil || !r.owns(p) {
 		return nil, ErrUnknownProcess
+	}
+	return p, nil
+}
+
+func (r *Processes) lookup(id string) (*process, error) {
+	p, err := r.find(id)
+	if err != nil {
+		return nil, err
 	}
 	p.mu.Lock()
 	if p.idleTimer != nil {
@@ -104,7 +136,7 @@ func (r *Processes) Start(ctx context.Context, req StartRequest, idle time.Durat
 	if err := ctx.Err(); err != nil {
 		return "", OutputPage{}, err
 	}
-	req.ProcessID = rand.Text()
+	req.ProcessID = r.table.server.newProcessID()
 	if err := r.table.start(req, r.caller, idle); err != nil {
 		return "", OutputPage{}, err
 	}
@@ -123,11 +155,17 @@ func (r *Processes) Read(ctx context.Context, id string, output OutputRequest) (
 	return r.table.ReadPage(ctx, id, page)
 }
 
-func (r *Processes) Write(ctx context.Context, id string, data []byte) error {
+func (r *Processes) Write(ctx context.Context, id string, data []byte, closeStdin bool) error {
 	if _, err := r.lookup(id); err != nil {
 		return err
 	}
-	_, err := r.table.WriteContext(ctx, id, rand.Text(), data)
+	result, err := r.table.writeContext(ctx, id, rand.Text(), data, closeStdin)
+	if err == nil && result == "stdinClosed" {
+		return ErrStdinClosed
+	}
+	if err == nil && result == "unknownProcess" {
+		return ErrUnknownProcess
+	}
 	return err
 }
 
@@ -168,9 +206,9 @@ func (r *Processes) List() []ProcessSummary {
 var ErrProcessRunning = errors.New("process has not closed")
 
 func (r *Processes) Release(id string) error {
-	p, err := r.table.get(id)
-	if err != nil || !r.owns(p) {
-		return ErrUnknownProcess
+	p, err := r.find(id)
+	if err != nil {
+		return err
 	}
 	p.mu.Lock()
 	closed := p.closed

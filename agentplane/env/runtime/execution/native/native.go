@@ -25,6 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/google/uuid"
 	"golang.org/x/sys/unix"
 )
 
@@ -81,6 +82,7 @@ type ManagedCommand interface {
 type CommandLauncher func(context.Context, *exec.Cmd, bool) (ManagedCommand, error)
 
 type Server struct {
+	lifetime       uuid.UUID
 	owned          *Session // Private process table, never published as an attachable execution session.
 	mu             sync.Mutex
 	limits         *envconfig.NativeExecutionLimits
@@ -154,6 +156,7 @@ type process struct {
 	writes       map[string]struct{}
 	stdin        *os.File
 	stdinClosed  bool
+	stdinEOF     bool
 	stdinQueue   [][]byte
 	stdinBytes   int
 	stdinChanged chan struct{}
@@ -187,7 +190,7 @@ func NewWithLauncher(limits *envconfig.NativeExecutionLimits, launcher CommandLa
 }
 
 func newServer(limits *envconfig.NativeExecutionLimits) *Server {
-	s := &Server{limits: limits, sessions: make(map[string]*Session), fatal: make(chan error, 1), waitChild: waitChild}
+	s := &Server{lifetime: uuid.New(), limits: limits, sessions: make(map[string]*Session), fatal: make(chan error, 1), waitChild: waitChild}
 	if limits.GetUnaryProcesses() != nil {
 		s.owned = &Session{server: s, processes: make(map[string]*process), starting: make(map[string]struct{}), changed: make(chan struct{})}
 	}
@@ -882,6 +885,12 @@ func (p *process) writeStdin() {
 			return
 		}
 		if len(p.stdinQueue) == 0 {
+			if p.stdinEOF {
+				p.closeStdinQueueLocked()
+				p.writeMu.Unlock()
+				_ = p.stdin.Close()
+				return
+			}
 			changed := p.stdinChanged
 			p.writeMu.Unlock()
 			<-changed
@@ -1035,6 +1044,10 @@ func (s *Session) Read(ctx context.Context, id string, after *uint64, maxBytes i
 // WriteContext accepts stdin into a bounded process-owned queue. A retry with
 // the same ID acknowledges a prior admission without delivering its data again.
 func (s *Session) WriteContext(ctx context.Context, id, writeID string, data []byte) (string, error) {
+	return s.writeContext(ctx, id, writeID, data, false)
+}
+
+func (s *Session) writeContext(ctx context.Context, id, writeID string, data []byte, eof bool) (string, error) {
 	if writeID == "" || len(writeID) > 256 {
 		return "", fmt.Errorf("%w: write ID must have 1 to 256 bytes", ErrInvalidRequest)
 	}
@@ -1051,7 +1064,7 @@ func (s *Session) WriteContext(ctx context.Context, id, writeID string, data []b
 			p.writeMu.Unlock()
 			return "accepted", nil
 		}
-		if p.stdinClosed {
+		if p.stdinClosed || p.stdinEOF {
 			p.writeMu.Unlock()
 			return "stdinClosed", nil
 		}
@@ -1070,6 +1083,9 @@ func (s *Session) WriteContext(ctx context.Context, id, writeID string, data []b
 		}
 		if len(p.stdinQueue) < int(limits.GetMaxStdinQueueChunksPerProcess()) && len(data) <= int(limits.GetMaxStdinQueueBytesPerProcess())-p.stdinBytes {
 			err := p.enqueueStdinLocked(writeID, data)
+			if err == nil && eof {
+				p.stdinEOF = true
+			}
 			p.writeMu.Unlock()
 			if err != nil {
 				return "", err

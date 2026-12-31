@@ -62,7 +62,7 @@ service ProcessService {
 }
 
 message StartProcessRequest {
-  string environment_uid = 1 [(buf.validate.field).string.min_bytes = 1];
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
   repeated string argv = 2 [
     (buf.validate.field).repeated.min_items = 1,
     (agentplane.proto.agent_field_description) = "Executable followed by its arguments. Use an explicit shell for shell syntax."
@@ -94,7 +94,7 @@ message StartProcessResponse {
 }
 
 message ReadProcessRequest {
-  string environment_uid = 1 [(buf.validate.field).string.min_bytes = 1];
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
   string process_id = 2 [(buf.validate.field).string.min_bytes = 1];
   int64 offset = 3 [
     (buf.validate.field).int64.gte = 0,
@@ -132,26 +132,33 @@ message ProcessOutput {
   optional string failure = 11;
 }
 
+message ExecutorRestarted {}
+
 message WriteProcessRequest {
-  string environment_uid = 1 [(buf.validate.field).string.min_bytes = 1];
+  option (buf.validate.message).cel = {
+    id: "write_process.data_or_eof"
+    message: "send text or close stdin"
+    expression: "size(this.text) > 0 || this.close_stdin"
+  };
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
   string process_id = 2 [(buf.validate.field).string.min_bytes = 1];
   string text = 3 [
-    (buf.validate.field).string.min_bytes = 1,
     (agentplane.proto.agent_field_description) = "UTF-8 text to send as-is. Include a newline to submit a line."
   ];
+  bool close_stdin = 4 [(agentplane.proto.agent_field_description) = "Close stdin after this and all preceding input has been written."];
 }
 
 message WriteProcessResponse {}
 
 message SignalProcessRequest {
-  string environment_uid = 1 [(buf.validate.field).string.min_bytes = 1];
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
   string process_id = 2 [(buf.validate.field).string.min_bytes = 1];
 }
 
 message SignalProcessResponse {}
 
 message TerminateProcessRequest {
-  string environment_uid = 1 [(buf.validate.field).string.min_bytes = 1];
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
   string process_id = 2 [(buf.validate.field).string.min_bytes = 1];
 }
 
@@ -160,7 +167,7 @@ message TerminateProcessResponse {
 }
 
 message ListProcessesRequest {
-  string environment_uid = 1 [(buf.validate.field).string.min_bytes = 1];
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
   string page_token = 2;
 }
 
@@ -177,7 +184,7 @@ message ProcessSummary {
 }
 
 message ReleaseProcessRequest {
-  string environment_uid = 1 [(buf.validate.field).string.min_bytes = 1];
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
   string process_id = 2 [(buf.validate.field).string.min_bytes = 1];
 }
 

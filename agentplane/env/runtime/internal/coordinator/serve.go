@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/env/api/processbackendpb"
+
 	"github.com/agentydragon/ducktape/agentplane/env/configuration"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/ingress"
@@ -36,6 +38,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(fmt.Errorf("listen for Gateway control: %w", err), r.Close(context.Background()))
 	}
+	processbackendpb.RegisterProcessBackendServer(publicServer, &processProxy{runtime: r})
 	publicServeErr := make(chan error, 1)
 	go func() {
 		if err := publicServer.Serve(publicListener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {

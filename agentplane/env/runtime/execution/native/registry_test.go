@@ -32,7 +32,7 @@ func TestCallerOwnedProcesses(t *testing.T) {
 		}
 		_, read := foreign.Read(t.Context(), id, OutputRequest{})
 		_, terminate := foreign.Terminate(id)
-		for name, err := range map[string]error{"read": read, "write": foreign.Write(t.Context(), id, []byte("x")), "signal": foreign.Signal(id), "terminate": terminate, "release": foreign.Release(id)} {
+		for name, err := range map[string]error{"read": read, "write": foreign.Write(t.Context(), id, []byte("x"), false), "signal": foreign.Signal(id), "terminate": terminate, "release": foreign.Release(id)} {
 			if !errors.Is(err, ErrUnknownProcess) {
 				t.Errorf("foreign %s: %v", name, err)
 			}
@@ -87,14 +87,16 @@ func TestProcessLimitsBeforeLaunch(t *testing.T) {
 
 func TestProcessIdleRefresh(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		r := &Processes{table: &Session{processes: map[string]*process{}}, caller: Attribution{IdentityUID: "test-owner"}}
+		server := newServer(limitstest.Native())
+		id := server.newProcessID()
+		r := &Processes{table: &Session{server: server, processes: map[string]*process{}}, caller: Attribution{IdentityUID: "test-owner"}}
 		managed := &blockingRelease{released: make(chan struct{}, 1), unblock: make(chan struct{})}
 		close(managed.unblock)
 		p := &process{owner: r.caller, managed: managed, server: newServer(limitstest.Native()), idle: time.Second, expires: time.Now().Add(time.Second)}
-		r.table.processes["example"] = p
+		r.table.processes[id] = p
 		p.idleTimer = time.AfterFunc(p.idle, p.expireIdle)
 		time.AfterFunc(500*time.Millisecond, func() {
-			if _, err := r.lookup("example"); err != nil {
+			if _, err := r.lookup(id); err != nil {
 				t.Error(err)
 			}
 		})

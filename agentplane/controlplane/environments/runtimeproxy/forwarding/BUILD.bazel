@@ -9,6 +9,7 @@ go_library(
         "executor.go",
         "gateway.go",
         "harness_host_proxy.go",
+        "processes.go",
         "proxy.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding",
@@ -18,8 +19,10 @@ go_library(
     ],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/controlplane/environments/api:process_service_go_proto",
         "//agentplane/env/api:environment_runtime_go_proto",
         "//agentplane/env/api:executor_go_proto",
+        "//agentplane/env/api:process_backend_go_proto",
         "//agentplane/grpc/environmentroute",
         "//agentplane/grpc/streaming",
         "//agentplane/harness_host:harness_host_go_proto",
