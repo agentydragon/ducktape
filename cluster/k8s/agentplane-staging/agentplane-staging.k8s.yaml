@@ -3814,6 +3814,7 @@ data:
       actors:
         - spiffe_id: spiffe://agentplane/actions
       tool_hosts: true
+    policy_namespace: agentplane-staging
 immutable: false
 ---
 apiVersion: cilium.io/v2
