@@ -1460,7 +1460,7 @@ Go plan keeps the sampler's `codemode` package as one owner until this decides.
 
 **Keep state across rolls; operator, 2026-12-31 06:16–06:18 UTC:** "Is there a plan somewhere for maybe
 rolling out own, one that can lose less state across rolls and such?" It "was supposed to involve things
-like storing data in postgres for store/load and orderly drains for peaceful rolls". Open, as he recalls
+like storing data in postgres for store/load and orderly drains for peaceful rolls". Open, as the operator recalls
 them: "how much sandboxing we would do around the node isolates and such" and "to what degree it should
 or shouldn't be separated from sampler". Today every change of lease owner loses the Session's live cells
 and `store`/`load` values; rollouts caused 66% of the
