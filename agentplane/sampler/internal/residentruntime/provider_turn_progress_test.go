@@ -176,6 +176,9 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 		WHERE s.command_id=$1 AND s.kind='sampling' AND i.result_proto IS NULL`, "long-provider-turn").Scan(&renewed, &checkedAt); err != nil {
 		t.Fatal(err)
 	}
+	// The shorter initial lease makes renewal observable before completion. This assertion has no
+	// non-semantic control, so it cannot distinguish progress-triggered from unconditional renewal.
+	// The sessionstore's TestResponseEvidenceRenewsLeaseOnlyOnSemanticProgress covers that distinction.
 	bucket := storetest.Settings().ProviderProgressLeaseCoalescing()
 	latest := checkedAt.Add(settings.ProviderProgressLease() + bucket)
 	if !renewed.Equal(renewed.Truncate(bucket)) || !renewed.After(initial) || !renewed.After(checkedAt) || !renewed.Before(latest) {
