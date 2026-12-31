@@ -123,19 +123,23 @@ func (s *Server) Start(ctx context.Context) error {
 	defer healthListener.Close()
 
 	group, ctx := errgroup.WithContext(ctx)
+	// Calls that graceful.Stop lets finish still run over the Runtime connections, so those outlive ctx.
+	routing, stopRouting := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopRouting()
 	group.Go(func() error { return serveGRPC(ctx, rpcListener, s.rpc) })
 	group.Go(func() error {
 		return s.runtime.serveHTTP(ctx, metricsListener, observability.HTTPHandler(s.metricsRoutes()))
 	})
 	group.Go(func() error { return s.runtime.serveHTTP(ctx, healthListener, probeRoutes(s.Check)) })
-	group.Go(func() error { return s.watchAssignments(ctx, conn) })
+	group.Go(func() error { return s.watchAssignments(routing, conn) })
 	group.Go(func() error { return s.updateHealth(ctx) })
 
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
+		defer stopRouting()
 		<-ctx.Done()
-		s.health.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
+		s.health.Shutdown()
 		closing, release := context.WithTimeout(context.Background(), s.runtime.shutdownTimeout)
 		defer release()
 		graceful.Stop(closing, s.rpc)
