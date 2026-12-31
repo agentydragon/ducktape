@@ -229,22 +229,29 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 	}
 }
 
-func TestEmbeddedSessionsRequiresMethodAndRole(t *testing.T) {
+func TestEmbeddedSessionsRequiresMethodGrant(t *testing.T) {
 	const read = environmentpb.EnvironmentService_GetEnvironment_FullMethodName
 	const wake = environmentpb.EnvironmentService_WakeEnvironment_FullMethodName
 	rule, err := auth.Services([]string{peertls.SessionsURI})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []Sessions{
-		NewSessions(&Service{}, auth.Methods{read: rule, wake: rule}, time.Second),
-		NewSessions(&Service{}, auth.Methods{environmentpb.EnvironmentService_ListEnvironments_FullMethodName: rule}, time.Second),
+	for _, tc := range []struct {
+		name    string
+		methods auth.Methods
+		want    codes.Code
+	}{
+		{"granted", auth.Methods{read: rule, wake: rule}, codes.InvalidArgument},
+		{"unlisted", auth.Methods{environmentpb.EnvironmentService_ListEnvironments_FullMethodName: rule}, codes.PermissionDenied},
 	} {
-		if _, err := c.GetEnvironment(t.Context(), &environmentpb.GetEnvironmentRequest{}); status.Code(err) != codes.PermissionDenied {
-			t.Errorf("get: %v", err)
-		}
-		if _, err := c.WakeEnvironment(t.Context(), &environmentpb.WakeEnvironmentRequest{}); status.Code(err) != codes.PermissionDenied {
-			t.Errorf("wake: %v", err)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			c := NewSessions(&Service{}, tc.methods, time.Second)
+			if _, err := c.GetEnvironment(t.Context(), &environmentpb.GetEnvironmentRequest{}); status.Code(err) != tc.want {
+				t.Errorf("get: %v, want %v", err, tc.want)
+			}
+			if _, err := c.WakeEnvironment(t.Context(), &environmentpb.WakeEnvironmentRequest{}); status.Code(err) != tc.want {
+				t.Errorf("wake: %v, want %v", err, tc.want)
+			}
+		})
 	}
 }

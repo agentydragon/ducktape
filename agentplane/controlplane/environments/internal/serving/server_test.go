@@ -145,6 +145,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		MinimumIdleSuspendAfter:      &durationpb.Duration{Seconds: 60},
 		PolicyNamespace:              proto.String(servingTestNamespace),
 		ServiceCallerMethods: &environmentsconfig.ServiceCallerMethods{Callers: map[string]*environmentsconfig.ServiceCallerMethods_Grant{
+			peertls.ActionsURI: {Methods: []string{environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName}},
 			peertls.CentralSamplerURI: {Methods: []string{
 				environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
 				environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,

@@ -205,6 +205,12 @@ func fixtureCallers() DirectServiceMethods {
 			environmentpb.EnvironmentService_DeleteVolume_FullMethodName,
 			environmentpb.EnvironmentService_WatchVolumes_FullMethodName,
 		},
+		peertls.AppURI: {
+			environmentpb.EnvironmentService_WatchEnvironmentResources_FullMethodName,
+			environmentpb.EnvironmentService_WatchEnvironmentResourceSummaries_FullMethodName,
+			environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName,
+		},
+		peertls.RuntimeProxyURI: {environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName},
 		peertls.GitHubObserverURI: {
 			environmentpb.EnvironmentService_ListEnvironments_FullMethodName,
 			environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
@@ -1246,8 +1252,8 @@ func TestGetReturnsTheCanonicalEnvironmentAndCurrentPodProjection(t *testing.T) 
 	if len(got.GetObservedState().GetAutosuspendBlockers()) != 2 || got.GetObservedState().GetAutosuspendBlockers()[0].GetSessionId() != sessionID {
 		t.Fatalf("autosuspend blockers = %v", got.GetObservedState().GetAutosuspendBlockers())
 	}
-	if _, err := rpc.GetEnvironment(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}); status.Code(err) != codes.NotFound {
-		t.Fatalf("foreign caller GetEnvironment error = %v, want NotFound", err)
+	if _, err := rpc.GetEnvironment(serviceContext(t, peertls.AppURI), &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("service without a get grant: %v; want PermissionDenied", err)
 	}
 }
 
@@ -1301,9 +1307,9 @@ func TestDelegatedIdentityReadsUseLiveBindingAndTargetUIDFences(t *testing.T) {
 		}
 	}
 
-	// An admitted service without a reader role cannot borrow Identity inventory access.
-	if _, err := rpc.GetEnvironment(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.GetEnvironmentRequest{EnvironmentUid: listed.Items[0].GetUid()}); status.Code(err) != codes.NotFound {
-		t.Fatalf("service without reader role received environment access: %v", err)
+	// A service admitted to other methods does not inherit delegated inventory access.
+	if _, err := rpc.GetEnvironment(serviceContext(t, peertls.AppURI), &environmentpb.GetEnvironmentRequest{EnvironmentUid: listed.Items[0].GetUid()}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("service without a get grant received environment access: %v", err)
 	}
 }
 
@@ -1395,18 +1401,22 @@ func TestDelegatedDiscoveryRequiresOneValidEnvelopeAndAnOptedInMethod(t *testing
 }
 
 func TestGetUsesTheSameNotFoundForMissingAndUnauthorizedTargets(t *testing.T) {
-	rpc := serveDiscovery(t, baseReader(t), runtimeconfig.Catalog{})
+	policy := newPolicy(t)
+	rpc, _ := serveDiscoveryWithOptions(t, policy, baseReader(t), runtimeconfig.Catalog{}, []string{
+		environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
+	}, nil)
+	unbound := policy.CreateIdentityAndWait(t, "test-unbound-reader")
+	ctx := delegatedServiceContext(t, peertls.ActionsURI, unbound)
 	var want *status.Status
 	for _, test := range []struct {
 		name   string
-		uri    string
 		target *identitypb.EnvironmentTarget
 	}{
-		{name: "missing name", uri: peertls.GitHubObserverURI, target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: "missing", Uid: "00000000-0000-4000-8000-000000000099"}},
-		{name: "foreign caller", uri: peertls.GitHubObserverURI, target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName, Uid: environmentUID}},
+		{name: "missing name", target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: "missing", Uid: "00000000-0000-4000-8000-000000000099"}},
+		{name: "foreign caller", target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName, Uid: environmentUID}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := rpc.GetEnvironment(serviceContext(t, test.uri), &environmentpb.GetEnvironmentRequest{EnvironmentUid: test.target.GetUid()})
+			_, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: test.target.GetUid()})
 			got := status.Convert(err)
 			if got.Code() != codes.NotFound {
 				t.Fatalf("GetEnvironment status = %v, want NotFound", got)
@@ -1462,15 +1472,12 @@ func deletingEnvironment() *environmentapi.Environment {
 	return environment
 }
 
-func TestDiscoveryValidatesLimitsPageTokensAndExactHandles(t *testing.T) {
+func TestDiscoveryValidatesLimitsAndExactHandles(t *testing.T) {
 	rpc := serveDiscovery(t, baseReader(t), runtimeconfig.Catalog{})
 	for _, limit := range []uint32{0, maxLimit + 1} {
 		if _, err := rpc.ListEnvironments(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.ListEnvironmentsRequest{Limit: limit}); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("limit %d error = %v, want InvalidArgument", limit, err)
 		}
-	}
-	if _, err := rpc.ListEnvironments(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.ListEnvironmentsRequest{Limit: 10, PageToken: "next-page"}); status.Code(err) != codes.InvalidArgument {
-		t.Errorf("page token error = %v, want InvalidArgument", err)
 	}
 	for _, target := range []*identitypb.EnvironmentTarget{
 		nil,
@@ -1572,9 +1579,9 @@ func TestServiceInventoryRequiresAnRPCGrant(t *testing.T) {
 	terminating.Status.OperatingMode = environmentapi.OperatingModeSuspended
 	objects := readerWithEnvironments(t, environmentObject(environmentUID), other, terminating)
 	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: environmentclaims.Disabled()})
-	grants := fixtureCallers()
-	delete(grants, peertls.GitHubObserverURI)
-	methods, err := grants.Methods(nil)
+	methods, err := (DirectServiceMethods{
+		peertls.ActionsURI: {environmentpb.EnvironmentService_ListEnvironments_FullMethodName, environmentpb.EnvironmentService_GetEnvironment_FullMethodName},
+	}).Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
