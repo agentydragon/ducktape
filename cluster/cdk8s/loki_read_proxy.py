@@ -14,7 +14,7 @@ from cdk8s_plus_34 import k8s
 from cluster.cdk8s import cilium, namespaces
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.monitoring import loki_endpoints
 from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS, AgentReadable
 from cluster.cdk8s.namespaces import Vpa
@@ -24,7 +24,7 @@ from cluster.cdk8s.vpa_policy import ContainerPolicy
 
 NAME = "loki-read-proxy"
 OUTPUT_DIR = f"{GENERATED_ROOT}/agents/loki-read-proxy"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/agents/loki-read-proxy-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/agents/loki-read-proxy-image-pins"
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/loki-read-proxy:unset"
 SERVICE = ServiceRef.for_app(namespace=NAME, name=NAME, port=Port(name="http", number=80), target_port=8080)
 

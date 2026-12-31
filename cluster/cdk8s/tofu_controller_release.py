@@ -25,7 +25,7 @@ from python.runfiles import Runfiles
 from cluster.cdk8s import flux, image_pins, terraform
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.image_automation import newest_ci_tag_policy
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.providers.vpa.policy import requests_only_vpa
 
 NAME = "tofu-controller"
@@ -39,7 +39,7 @@ RUNNER_IMAGE = "ghcr.io/agentydragon/tf-runner"
 # an $imagepolicy marker, so the all-images ImageUpdateAutomation re-pins it
 # to the newest CI build. The literal below is only the initial value; the
 # Component patch in PINS_DIR wins at kustomize build time.
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/tofu-controller-runner-tag"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/tofu-controller-runner-tag"
 _CRD = "tofu_controller_crd/file/crds.yaml"
 
 

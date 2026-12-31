@@ -24,11 +24,11 @@ from cluster.cdk8s.flux import ConfigMapArgs, write_kustomization
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.grocy import app as grocy  # `app` is the cdk8s App parameter here
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import IMAGE_PINS_ROOT
 from cluster.provisioners.grocy_user_perms.provision import Policy
 
 BASE_DIR = f"{grocy.ROOT}/user-perms-base"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/grocy/user-perms-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/grocy/user-perms-image-pins"
 _NAME = "grocy-user-perms-provisioner"
 # Shared by the Job's and the CronJob's pods: the NetworkPolicy admits them to grocy:80.
 _LABELS = {"app.kubernetes.io/name": _NAME}

@@ -8,11 +8,11 @@ from pathlib import Path
 
 from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.generation import copy_source_file, namespace_chart, write_charts
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
 
 NAMESPACE = "home-assistant"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/home-assistant"
+OUTPUT_DIR = f"{LEGACY_ROOT}/home-assistant"
 
 
 def write_manifests(root: Path) -> None:

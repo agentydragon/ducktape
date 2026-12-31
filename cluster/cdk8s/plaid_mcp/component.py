@@ -15,11 +15,11 @@ from cluster.cdk8s.flux import (
     flux_kustomization,
     flux_kustomization_depends_on_many,
 )
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.plaid_mcp import app, db
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/plaid-mcp"
+OUTPUT_DIR = f"{LEGACY_ROOT}/agents/plaid-mcp"
 _CLIENT_CREDENTIALS_FILE = "cluster/cdk8s/plaid_mcp/plaid-client-credentials.sops.yaml"
 _NAMESPACE = db.NAMESPACE
 

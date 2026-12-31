@@ -30,13 +30,13 @@ from cluster.cdk8s import ducktape_flux
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.monitoring import grafana_instance
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/github-exporter"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/github-exporter-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/github-exporter-image-pins"
 _NAMESPACE = "monitoring"
 _ACCOUNTS = ("agentydragon", "agentydragon-agent")
 # The external-creds source Secret each account's token is copied from.

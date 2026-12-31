@@ -19,12 +19,12 @@ from cluster.cdk8s import namespaces
 from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.secret_ref import SecretRef
 
 _NAMESPACE = "tofu-state"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{_NAMESPACE}"
+OUTPUT_DIR = f"{LEGACY_ROOT}/{_NAMESPACE}"
 CREDENTIALS_FILE = "cluster/cdk8s/tofu-state-db-credentials.sops.yaml"
 DATABASE = cluster.PostgresRef(
     name="tofu-state-db-ovh",

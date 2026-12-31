@@ -46,7 +46,7 @@ from cluster.cdk8s.flux import (
 from cluster.cdk8s.gateway import cluster_gateway_parent_ref
 from cluster.cdk8s.generation import copy_source_file
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.gateway_api.http_route import RouteFilter, RouteMatch
 from cluster.cdk8s.providers.vpa.policy import requests_only_vpa
@@ -57,7 +57,7 @@ from cluster.cdk8s.service_ref import Port, ServiceRef
 OUTPUT_DIR = f"{GENERATED_ROOT}/study-casino"
 VPA_NAME = "study-casino-vpa"
 VPA_OUTPUT_DIR = f"{GENERATED_ROOT}/{VPA_NAME}"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/study-casino-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/study-casino-image-pins"
 _NAME = "study-casino"
 _NAMESPACE = "study-casino"
 _SERVICE = ServiceRef.for_app(namespace=_NAMESPACE, name=_NAME, port=Port(name="http", number=8080))

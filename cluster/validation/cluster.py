@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT, manifest_files
+from cluster.cdk8s.manifest_roots import FLUX_ROOT, manifest_files
 from cluster.validation.flux import (
     EXTERNAL_ARTIFACT_KIND,
     FLUX_SOURCE_KINDS,
@@ -59,7 +59,7 @@ def parse_cluster(repo_root: Path) -> ParsedCluster:
     all_yaml_files: set[Path] = set()
     artifact_copies: dict[tuple[str, str], list[tuple[str, str]]] = {}
     flux_sources: set[tuple[str, str, str]] = set()
-    flux_bootstrap_dir = repo_root / HAND_WRITTEN_ROOT / "flux" / "flux-system"
+    flux_bootstrap_dir = repo_root / FLUX_ROOT / "flux-system"
 
     bootstrap_files: set[Path] = set()
     for yaml_file in manifest_files(repo_root):

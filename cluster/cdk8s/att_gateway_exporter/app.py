@@ -25,7 +25,7 @@ from cluster.cdk8s.att_gateway_exporter import access_code
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.home_lan import HOME_LAN
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.monitoring import alloy, grafana_instance
 from cluster.cdk8s.node_scheduling import OPTIPLEX
 from cluster.cdk8s.service_ref import Port, ServiceRef
@@ -33,7 +33,7 @@ from util.settings_contract import env_name
 
 NAME = "att-gateway-exporter"
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/{NAME}-image-pins"
 _NAMESPACE = "monitoring"
 # Only home-LAN nodes reach the gateway.
 _GATEWAY_URL = f"http://{HOME_LAN.gateway}"

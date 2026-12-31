@@ -8,10 +8,10 @@ from pathlib import Path
 
 from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.generation import namespace_chart, write_charts
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
 
-_OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/authentik"
+_OUTPUT_DIR = f"{LEGACY_ROOT}/authentik"
 
 
 def write_manifests(root: Path) -> None:

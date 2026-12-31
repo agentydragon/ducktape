@@ -34,14 +34,14 @@ from cluster.cdk8s.flux import (
     flux_kustomization_depends_on,
 )
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
 from cluster.cdk8s.rotator_cron_job import GITHUB_PAT_SECRET_NAME, RotatorCronJob, secret_mount
 
 NAME = "authentik-jwt-rotation"
 OUTPUT_DIR = f"{GENERATED_ROOT}/agents/authentik-jwt-rotation"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/agents/authentik-jwt-rotation-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/agents/authentik-jwt-rotation-image-pins"
 NAMESPACE = "agents-infra"
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/authentik-jwt-rotation:unset"
 _PUBLISHED_SECRETS_READER = "authentik-jwt-rotation-published-secrets-reader"

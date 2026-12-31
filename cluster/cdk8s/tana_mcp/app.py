@@ -37,7 +37,7 @@ from cluster.cdk8s.flux import (
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import copy_source_file, write_charts
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.mcp_oauth_state import CONSUMER_SECRET, TANA, add_consumer_credentials
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
@@ -52,7 +52,7 @@ from cluster.cdk8s.vpa_policy import (
     resource_policy_annotation,
 )
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/tana-mcp"
+OUTPUT_DIR = f"{LEGACY_ROOT}/agents/tana-mcp"
 _NAMESPACE = "tana-mcp"
 _FACADE_CONFIG_MAP = "facade-config"
 _NGINX_CONFIG_MAP = "tana-mcp-nginx-config"
