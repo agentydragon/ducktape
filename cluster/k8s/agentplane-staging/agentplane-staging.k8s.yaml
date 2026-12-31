@@ -17485,6 +17485,45 @@ spec:
         session-secret: "{{ .password }}"
       type: Opaque
 ---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  annotations:
+    description: Service-wide grants for Actions approved by the staging operator.
+  name: operator-admin
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - admin:
+          services:
+            - SERVICE_ACTIONS
+            - SERVICE_EGRESS
+            - SERVICE_ENVIRONMENTS
+            - SERVICE_HISTORY
+            - SERVICE_POLICY
+            - SERVICE_SESSIONS
+            - SERVICE_THREADS
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicyBinding
+metadata:
+  name: operator-admin
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    policySetRefs:
+      - name: operator-admin
+    subject:
+      identity:
+        name: operator-agentydragon
+  referencePolicies:
+    identity:
+      resolve: IfNotPresent
+    policySets:
+      operator-admin:
+        resolve: Always
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
