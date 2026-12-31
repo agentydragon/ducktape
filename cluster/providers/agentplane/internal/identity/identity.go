@@ -98,14 +98,14 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.Identity) (managed.
 	}
 	cr.Status.AtProvider = v1alpha1.IdentityObservation{Name: name, UID: recorded.UID}
 	upToDate := record.GetSpec().GetDescription() == cr.Spec.ForProvider.Description &&
-		proto.Equal(record.GetSpec().GetOidcLogin(), oidcLogin(cr.Spec.ForProvider.OperatorLogin))
+		proto.Equal(record.GetSpec().GetOidcLogin(), oidcLogin(cr.Spec.ForProvider.OIDCLogin))
 	if upToDate {
 		cr.Status.SetConditions(xpv2.Available())
 	}
 	return managed.ExternalObservation{ResourceExists: true, ResourceUpToDate: upToDate}, nil
 }
 
-func oidcLogin(login *v1alpha1.OperatorLogin) *resourcepb.OidcLogin {
+func oidcLogin(login *v1alpha1.OIDCLogin) *resourcepb.OidcLogin {
 	if login == nil {
 		return nil
 	}
@@ -124,7 +124,7 @@ func (e *external) Create(ctx context.Context, cr *v1alpha1.Identity) (managed.E
 	}
 	if _, err := e.policy.CreateIdentity(ctx, &policypb.CreateIdentityRequest{
 		Name: name, Description: cr.Spec.ForProvider.Description, IdempotencyKey: key,
-		OidcLogin: oidcLogin(cr.Spec.ForProvider.OperatorLogin),
+		OidcLogin: oidcLogin(cr.Spec.ForProvider.OIDCLogin),
 	}); err != nil {
 		return managed.ExternalCreation{}, fmt.Errorf("create Identity %q: %w", name, err)
 	}
@@ -133,7 +133,7 @@ func (e *external) Create(ctx context.Context, cr *v1alpha1.Identity) (managed.E
 
 // Update refuses because a changed spec requires a new Identity incarnation.
 func (*external) Update(context.Context, *v1alpha1.Identity) (managed.ExternalUpdate, error) {
-	return managed.ExternalUpdate{}, errors.New("forProvider.description and forProvider.operatorLogin are immutable: restore the recorded spec, or delete this object and apply it again to create a new Identity with a new UID")
+	return managed.ExternalUpdate{}, errors.New("forProvider.description and forProvider.oidcLogin are immutable: restore the recorded spec, or delete this object and apply it again to create a new Identity with a new UID")
 }
 
 // Delete deletes exactly the incarnation this object recorded. PolicyService refuses with FAILED_PRECONDITION while
