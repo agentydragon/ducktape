@@ -2,7 +2,7 @@ import { type Timestamp, timestampDate } from "@bufbuild/protobuf/wkt";
 import { Alert, Box, Code, Paper, Stack, Text } from "@mantine/core";
 import { type ReactNode, useState } from "react";
 
-import type { Grant } from "../../../policy/api/policy_types_pb";
+import { EnvironmentAccess_Operation, type Grant } from "../../../policy/api/policy_types_pb";
 import { PolicyService, type PolicySet } from "../../../policy/api/policy_service_pb";
 import { bindingSubjectIdentityUid, policySetsByUid } from "../../policy/metadata";
 import { adminServiceLabel, PolicyRulePreview, PolicyRuleRenderer } from "../../policy/rule_renderer";
@@ -85,10 +85,17 @@ function PolicyWarnings({ rules }: { rules: readonly Grant[] }) {
   const adminServices = new Set(
     adminRules.flatMap(({ permission }) => (permission.case === "admin" ? permission.value.services : []))
   );
-  if (!automatic && adminRules.length === 0) return null;
+  const environmentCreate = rules.some(
+    ({ permission }) =>
+      permission.case === "environment" && permission.value.operations.includes(EnvironmentAccess_Operation.CREATE)
+  );
+  if (!automatic && adminRules.length === 0 && !environmentCreate) return null;
   return (
     <Alert color="orange" title="Sensitive permissions">
       {automatic && <Text size="sm">Matching Actions may be approved automatically for this Identity.</Text>}
+      {environmentCreate && (
+        <Text size="sm">This Identity can create Environments without a launch budget or a maximum lifetime.</Text>
+      )}
       {adminRules.length > 0 && (
         <Text size="sm">
           Service-wide administrator access:{" "}
