@@ -124,7 +124,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	}
 	sessionID := uuid.NewString()
 	denied := delegationTool(t, ctx, session, "sessions__CreateSession", map[string]any{
-		"identity": map[string]string{"uid": foreignIdentity.GetUid()}, "session_id": sessionID,
+		"identity_uid": foreignIdentity.GetUid(), "session_id": sessionID,
 		"spec": map[string]any{"placement": map[string]any{"environment_hosted": map[string]any{"environment_uid": created.Uid, "harness": "HARNESS_CODEX"}}, "model": "test-model", "cwd": "/workspace", "reasoning_effort": "low"},
 	})
 	content, _ = denied.StructuredContent.(map[string]any)
@@ -139,7 +139,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	// privileged lookup reads real Dispatcher state and the fixture resolves the foreign target.
 	controlID := uuid.NewString()
 	control, err := sessionReader.CreateSession(ctx, &dispatcherpb.CreateSessionRequest{
-		SessionId: controlID, Identity: foreignIdentity,
+		SessionId: controlID, IdentityUid: new(foreignIdentity.GetUid()),
 		Spec: &sessionpb.SessionSpec{Model: "test-model", Cwd: "/workspace", Placement: &sessionpb.SessionPlacement{
 			Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 				EnvironmentUid: created.Uid, Harness: sessionpb.Harness_HARNESS_CODEX,
@@ -185,11 +185,10 @@ func checkSessionReferenceSchema(t *testing.T, raw any) {
 	properties := func(node *structpb.Struct) map[string]*structpb.Value {
 		return node.GetFields()["properties"].GetStructValue().GetFields()
 	}
-	identity := properties(schema)["identity"].GetStructValue()
-	fields := properties(identity)
-	required := identity.GetFields()["required"].GetListValue().GetValues()
-	if fields["name"] != nil || fields["uid"] == nil || len(required) != 1 || required[0].GetStringValue() != "uid" {
-		t.Errorf("expected UID-only Identity, got %v", identity)
+	fields := properties(schema)
+	uid := fields["identity_uid"].GetStructValue().GetFields()
+	if fields["identity"] != nil || uid["type"].GetStringValue() != "string" || uid["pattern"].GetStringValue() == "" {
+		t.Errorf("expected a scalar identity_uid and no legacy Identity in the CreateSession schema: %v", schema)
 	}
 	spec := properties(schema)["spec"].GetStructValue()
 	placement := properties(spec)["placement"].GetStructValue()

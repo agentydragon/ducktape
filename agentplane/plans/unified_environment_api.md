@@ -158,7 +158,7 @@ CreateVolume {uid: H, poolUid: D, purpose: VOLUME_PURPOSE_HARNESS_STORE,
   layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "5368709120"} → {volume: {uid: H}}
 CreateEnvironment {name: review-1, actingIdentityUid: I,
   spec: {workspace: {volumeUid: V}, harnessStoreUid: H, kubernetesPod: pod}} → {uid: G}
-CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/project,
+CreateSession {sessionId: S, identityUid: I, spec: {cwd: /state/workspaces/project,
   placement: {environmentHosted: {environmentUid: G, harness: HARNESS_CODEX}}}} → {session: {sessionId: S}}
 ```
 
