@@ -33,6 +33,7 @@ load the ID. Neither needs the old process.
   After the measurement, on a decision card: "Process per cell".
 - When `store()` writes become durable, on a decision card: "Each store commits at once". Then:
   "store/load should be done by the code mode supervisor".
+- Whether per-Session placement follows the pool, on a decision card: "Keep it as an unscheduled option".
 
 ## Goals
 
@@ -125,8 +126,10 @@ one tool per Action are a separate question,
 
 Supervisors reach the Sampler only through PostgreSQL, wherever they run, so the
 [protocol](#protocol-rows-and-notifications) does not change with placement and the Sampler addresses no
-supervisor. Placement is a deployment choice; the shared pool is built first (decision 2). Only
-per-Session placement needs a Sampler setting, since something must start that Session's supervisor.
+supervisor. Placement is a deployment choice; the shared pool is built first (decision 2). A sidecar is the
+same supervisor run in the Sampler Pod, with a drain deadline inside the Sampler's. Per-Session placement
+is an unscheduled option. It alone needs a Sampler setting, since something must start that Session's
+supervisor.
 
 | Mode        | Supervisor runs                                    | Rolls with         | Worker holds                       | Kubernetes                      |
 | ----------- | -------------------------------------------------- | ------------------ | ---------------------------------- | ------------------------------- |
@@ -358,16 +361,15 @@ Each open one has a recommendation.
    only save about 5 ms per `exec`, at the cost of idle memory, reaping and claim preference. Still to
    confirm: that cgroup and sandbox setup per process stays in that range (experiment 2).
 2. **Which placements to build.** **Decided:** the shared pool first; it alone keeps live cells through
-   Sampler rollouts with no new Kubernetes coupling. Still open: whether the sidecar and per-Session
-   placements follow. **Recommended:** keep the sidecar for installs without a pool; add per-Session
-   placement when the Identity boundary is wanted.
-3. **Who calls services in per-Session placement.** Through the Sampler, as today, or directly with the
-   Session's own SVID. **Recommended:** through the Sampler first. Direct calls remove the delegating
-   authority from the code-mode path but need intent recording redesigned and a registration holder for
-   the worker.
+   Sampler rollouts with no new Kubernetes coupling. The sidecar needs no code of its own: it is a pool
+   supervisor run in the Sampler Pod. Per-Session placement stays an unscheduled option for the Identity
+   boundary.
+3. **Who calls services in per-Session placement.** Waits until that placement is scheduled. Through the
+   Sampler, as today, or directly with the Session's own SVID. **Recommended:** through the Sampler first.
+   Direct calls remove the delegating authority from the code-mode path but need intent recording
+   redesigned and a registration holder for the worker.
 4. **When writes become visible.** **Decided:** each `store` commits at once, rather than with the cell's
    end as in Codex; see [Session store](#session-store).
-
 5. **Extend Codex's host or own one.** **Decided:** own the supervisor and worker, using Codex's
    runtime as the reference for helper behavior. Upstream keeps values and output in memory, speaks only
    stdio or gRPC, has no store delegation and clears heap limits. Patching it would mean carrying the
