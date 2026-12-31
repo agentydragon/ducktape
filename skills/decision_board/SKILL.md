@@ -31,13 +31,18 @@ of taps, often on a phone.
   Publish a claude.ai artifact where the agent can; elsewhere use an HTML page
   wherever the user reads.
 - One-question decision cards are not a batch surface. Keep them for a single
-  urgent blocker, and put everything else on the board.
+  urgent blocker, and put everything else on the board. When other agents
+  already asked on their own cards, mirror those questions on the board, and
+  take one off as soon as it is answered in either place.
 
 ## Items
 
-Check each item against its source right before listing it: PR state, the
-owning thread or agent, the plan file. Leave out anything merged, closed,
-superseded or already decided, and don't relist the user's earlier answers.
+List only what needs the user's input now: asks that are open or under
+discussion. Check each item against its source right before listing it: PR
+state, the owning thread or agent, the plan file. Leave out anything merged,
+closed, superseded or already decided, anything an agent can settle without
+them (such as a PR already set to auto-merge), and asks that only come up
+later. Don't relist the user's earlier answers.
 
 Each item has:
 
@@ -50,7 +55,9 @@ Each item has:
   - Always also **Wait** (not now; it stays on the board), **Unsure** (don't
     act; the agent firms up the case) and **Tell me more** (the agent expands
     the details).
-  - Plus an optional free-text **note**.
+  - Plus a **Comment** button that opens a free-text box for the item. The
+    box stays hidden until tapped, folds away again when left empty, and
+    stays open while it holds text.
 - **Links** in the first view: a PR as `#123` linking the PR, docs, the owning
   thread.
 - **Flags** in the first view: irreversible, production, data deletion,
@@ -73,9 +80,10 @@ At 360 px wide, the first screen shows:
 - One compact card per item: the title with its links and flags, the ask, and
   one row of segmented choice buttons. Buttons are at least 44 px tall, with
   labels of 7 characters at most. The recommended button is marked but not
-  pre-selected. Then a note toggle; the details stay closed.
-- A sticky bar with "Send to Claude" (or the agent's name), "Copy answers" and
-  a save status.
+  pre-selected. Then the links, the owner and the Comment button; the
+  comment box and the details stay closed.
+- A sticky bar with "Copy answers", a save status and, where it works (see
+  below), "Send to Claude".
 
 Also:
 
@@ -84,8 +92,8 @@ Also:
 - Both light and dark themes work.
 - Answered items stay in place, visibly marked, until the agent burns them
   down.
-- Done and moot items sit in one collapsed section at the bottom, each with its
-  outcome, such as "Yes → merged #123".
+- The board holds open asks only: no Done, history or "asked elsewhere"
+  sections. Outcomes go in the chat reply.
 
 ## Saving answers and reading them back
 
@@ -96,9 +104,12 @@ The user must never retype an answer.
   `answers/<item id>`, holding `{choice, note, at}`. Item definitions live in
   the page as embedded JSON, so a republish changes the board and keeps the
   answers keyed by id.
-- **Notify.** "Send to Claude" posts a compact summary through the `comments`
-  capability's `sendToClaude`, which wakes the chat that published the
-  artifact. The user can also just say "done" in chat.
+- **Notify.** Read the `wake` state in the publish result. If it says
+  `armed`, add "Send to Claude": it posts a compact summary through the
+  `comments` capability's `sendToClaude`, which wakes the chat that published
+  the artifact. If it says `not_armed`, a comment never reaches you, so leave
+  the button out. Instead ask the user to say "done" in chat, and schedule a
+  re-read of the stored answers.
 - **Fallback.** Where the page can't store or send (signed out, no capability,
   another host), keep answers in `localStorage` and make "Copy answers" produce
   lines like `<id>: <choice> — <note>` to paste into chat. The page says which
@@ -116,7 +127,7 @@ The user must never retype an answer.
   its answer so it shows as open again, and say so in one line.
 - **Wait**: keep the item, sorted below the open ones, and don't re-ask in
   chat.
-- **No**: move it to Done ("No — dropped") and tell its owner.
+- **No**: take it off the board and tell its owner.
 - Reply in chat with one line: what was routed, what is left, and the board
   link.
 
@@ -129,8 +140,9 @@ The user must never retype an answer.
   closed, decided elsewhere); an item changed (new PR, new recommendation,
   more detail); new items arrived. Re-check every open item's source before
   each republish.
-- **Burn down.** Move answered and moot items to Done with the outcome and
-  date, and prune Done after a few days.
+- **Burn down.** Once an answer is routed, take the item off the board and
+  delete its stored answer, so the store holds only answers not yet acted on.
+  Drop moot items the same way.
 - When nothing is left, show "Nothing waiting on you" rather than deleting the
   board.
 - In chat, point to the board and mention only what is new or urgent. Don't
