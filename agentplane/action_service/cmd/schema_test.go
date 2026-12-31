@@ -36,11 +36,19 @@ func group(key, executor string, extra ...string) string {
 const endpointBlock = "grpc_endpoints:\n  test-endpoint:\n    target: peer.test:8443\n    request_timeout: 5s\n" +
 	"    tls: {ca_file: /test/ca.pem, server_uri: \"spiffe://agentplane/history-ingress\", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: \"spiffe://agentplane/actions\"}\n"
 
-// serviceGroup is a group of executor kind on test-endpoint, offered under both test profiles.
-func serviceGroup(key, executor string) string {
-	return "  " + key + ":\n    title: Test group\n    description: A test group.\n" +
-		"    caller_profile_id: test-caller\n    service_profile_id: test-service\n    executor: {" + executor + "}\n"
+// The profiles a service group offers: a grpc group's RPCs run only under the service profile, a History wait under
+// either.
+const (
+	serviceProfile = "    service_profile_id: test-service\n"
+	bothProfiles   = "    caller_profile_id: test-caller\n" + serviceProfile
+)
+
+// serviceGroup is a group of executor kind on test-endpoint, offered under profiles.
+func serviceGroup(key, profiles, executor string) string {
+	return "  " + key + ":\n    title: Test group\n    description: A test group.\n" + profiles + "    executor: {" + executor + "}\n"
 }
+
+const grpcExecutor = "executor_kind: EXECUTOR_KIND_GRPC, description: A test executor., endpoint: test-endpoint, service: agentplane.history_service.HistoryService"
 
 func podGroup(key, extra string) string {
 	return "  " + key + ":\n    title: Test group\n    description: A test group.\n" +
@@ -92,8 +100,8 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 	for name, document := range map[string]string{
 		"no groups": "",
 		"service groups": "action_groups:\n" +
-			serviceGroup("test-history", "executor_kind: EXECUTOR_KIND_GRPC, description: A test executor., endpoint: test-endpoint, service: agentplane.history_service.HistoryService") +
-			serviceGroup("test-waits", "executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: A test executor., endpoint: test-endpoint") + endpointBlock,
+			serviceGroup("test-history", serviceProfile, grpcExecutor) +
+			serviceGroup("test-waits", bothProfiles, "executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: A test executor., endpoint: test-endpoint") + endpointBlock,
 		"mixed-case Action names": "action_groups:\n" + group("test-direct", "mcp",
 			"    direct_tools: [ReadMailbox]\n    hidden_actions: [ListMailbox]\n"),
 		"mcp, pod and direct tools": "action_groups:\n" +
@@ -123,8 +131,9 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 		{"mixed-case group key", "action_groups:\n" + group("Sessions", "mcp"), "string.pattern"},
 		{
 			"history_wait executor without an endpoint",
-			"action_groups:\n" + serviceGroup("test-waits", "executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: A test executor."), "executor.grpc",
+			"action_groups:\n" + serviceGroup("test-waits", bothProfiles, "executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: A test executor."), "executor.grpc",
 		},
+		{"grpc group with a caller profile", "action_groups:\n" + serviceGroup("test-history", bothProfiles, grpcExecutor) + endpointBlock, "action_group.grpc"},
 		{
 			"mcp executor naming an endpoint",
 			"action_groups:\n  test-group:\n    title: Test group\n    description: A test group.\n" +

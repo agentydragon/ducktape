@@ -122,7 +122,7 @@ from these optional votes.
 
 An execution profile is a service-configured authority context referenced by stable ID. Configure profiles
 on the group with `caller_profile_id` and `service_profile_id`. A `grpc` group has only the service profile, which
-its reflected RPCs need explicitly. Other one-profile Actions select their profile implicitly. An
+its reflected RPCs need explicitly, and its settings refuse `caller_profile_id`. Other one-profile Actions select their profile implicitly. An
 Action with multiple profiles requires the caller to send `execution_profile_id` in the request
 envelope, outside its arguments. The Action Service rejects unknown or disallowed IDs and never
 falls back to another profile. It stores the resolved profile snapshot with the request so a pending

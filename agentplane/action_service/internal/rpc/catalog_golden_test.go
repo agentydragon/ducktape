@@ -106,7 +106,6 @@ func TestServiceDiscoveryFollowsConfiguredKind(t *testing.T) {
   test-history:
     title: Service
     description: Service actions
-    caller_profile_id: test-caller
     service_profile_id: test-service
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: RPC, endpoint: test-endpoint, service: agentplane.history_service.HistoryService}
   test-waits:

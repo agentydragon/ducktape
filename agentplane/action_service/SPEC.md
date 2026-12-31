@@ -245,8 +245,8 @@ admission; the Action Service does not persist a readiness condition. It never j
 `expiresAt`: the Policy Controller deletes an expired binding.
 
 An Identity's request for an Action of a group with a `caller_profile_id`, under that profile, is allowed
-at admission without a rule: such a group reflects an Agentplane service, which authorizes the Identity
-itself. Its Decision has reason `OWN_IDENTITY` and no evidence. Discovery includes each such
+at admission without a rule: such a group (History waits) calls an Agentplane service, which authorizes the
+Identity itself. Its Decision has reason `OWN_IDENTITY` and no evidence. Discovery includes each such
 Action/profile pair among the auto-approval candidates whatever the caller's bindings hold.
 
 For rules listing Actions, a string `policy.executionProfileId` matches that exact resolved

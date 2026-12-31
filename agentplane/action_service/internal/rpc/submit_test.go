@@ -111,7 +111,6 @@ func TestReflectedRPCRequiresExplicitServiceAuthority(t *testing.T) {
     title: Test service
     description: A reflected test service
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: Test service, endpoint: test-service, service: agentplane.thread_service.api.threads.ThreadService}
-    caller_profile_id: caller
     service_profile_id: service
 grpc_endpoints:
   test-service:
