@@ -966,7 +966,6 @@ py_library(
     srcs = ["policy_service.py"],
     deps = [
         ":cluster",
-        ":dispatcher_transport",
         ":native_auth",
         ":tls",
         "//agentplane/grpc:calls",
