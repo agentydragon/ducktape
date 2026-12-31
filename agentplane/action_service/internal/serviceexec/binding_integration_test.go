@@ -101,7 +101,7 @@ func TestReflectedActions(t *testing.T) {
 	if _, duplicate := before["read_item"]; duplicate {
 		t.Fatal("legacy alias appeared in discovery")
 	}
-	reads, err := rpctool.NewCatalog([]rpctool.Peer{{Group: "inventory", CallerProfile: "self", Conn: conn, Service: linked.FullName()}})
+	reads, err := rpctool.NewCatalog([]rpctool.Peer{{Group: "inventory", Conn: conn, Service: linked.FullName()}})
 	if err != nil {
 		t.Fatal(err)
 	}

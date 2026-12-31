@@ -476,8 +476,8 @@ func TestReplicaCatalogSurvivesReconnectAndReplacesWithdrawnTools(t *testing.T) 
 func TestReadCatalogBeforeAndAfterActionWatch(t *testing.T) {
 	const path = "/test.Inventory/Read"
 	read := &directtools.Binding{
-		Tool:   &rpctool.Tool{Method: &rpctool.Method{Name: "Read", Path: path, Read: true}, Group: "inventory", CallerProfile: "caller"},
-		Action: &action_servicepb.Action{Group: "inventory", Name: "Read", RpcMethod: path, AllowedProfileIds: []string{"caller"}, DirectToolProfileId: proto.String("caller")},
+		Tool:   &rpctool.Tool{Method: &rpctool.Method{Name: "Read", Path: path, Read: true}, Group: "inventory"},
+		Action: &action_servicepb.Action{Group: "inventory", Name: "Read", RpcMethod: path},
 	}
 	bindings := []*directtools.Binding{read}
 	cold := Catalog{}.withDirectTools(bindings)
@@ -486,10 +486,9 @@ func TestReadCatalogBeforeAndAfterActionWatch(t *testing.T) {
 	}
 	remote := proto.CloneOf(read.Action)
 	remote.AllowedProfileIds = []string{"service"}
-	remote.DirectToolProfileId = nil
 	watched := Catalog{Groups: map[string]*action_servicepb.ActionGroup{"inventory": {Key: "inventory", ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC, Actions: []*action_servicepb.Action{remote}}}, Profiles: map[string]*action_servicepb.ExecutionProfile{"service": {Id: "service", Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}}}
 	joined := watched.withDirectTools(bindings)
-	if got := joined.Groups["inventory"].Actions; len(got) != 1 || !slices.Equal(got[0].GetAllowedProfileIds(), []string{"caller", "service"}) || len(remote.AllowedProfileIds) != 1 || joined.DirectTool("inventory", "Read") != read {
+	if got := joined.Groups["inventory"].Actions; len(got) != 1 || !slices.Equal(got[0].GetAllowedProfileIds(), []string{"service"}) || len(remote.AllowedProfileIds) != 1 || joined.DirectTool("inventory", "Read") != read {
 		t.Fatalf("lost profile or duplicated tool on reconnect: %v", got)
 	}
 	remote.RpcMethod = "/test.Replacement/Read"

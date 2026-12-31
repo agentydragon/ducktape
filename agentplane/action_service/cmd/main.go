@@ -239,7 +239,7 @@ func offer(key string, group *catalog.Group, executor interface {
 	if err != nil {
 		return fmt.Errorf("ActionGroup %s: %w", key, err)
 	}
-	if group.CallerProfileID != "" {
+	if group.CallerProfileID != "" || group.ServiceProfileID != "" {
 		profiled, supportsProfiles := executor.(executionProfileSupport)
 		if !supportsProfiles {
 			return fmt.Errorf("ActionGroup %s configures execution profiles, but its executor does not support them", key)
@@ -289,18 +289,15 @@ func reflectedSchemaCache(c config, key string, group *catalog.Group, name proto
 			if err := offer(key, &current, handlers, c.actionGroups); err != nil {
 				return nil, err
 			}
-			return &serviceSnapshot{actions: current.Actions, handlers: handlers, legacyCallerID: group.CallerProfileID}, nil
+			return &serviceSnapshot{actions: current.Actions, handlers: handlers}, nil
 		},
 	}
 }
 
 type serviceSnapshot struct {
-	// Only the worker may use the configured caller profile to finish
-	// already-admitted requests. Never add it back to discovery.
-	legacyCallerID string
-	files          *descriptorpb.FileDescriptorSet
-	actions        map[string]catalog.ActionDefinition
-	handlers       *serviceexec.Group
+	files    *descriptorpb.FileDescriptorSet
+	actions  map[string]catalog.ActionDefinition
+	handlers *serviceexec.Group
 }
 
 // TODO: Measure whether caching saves enough validator construction to justify it.
@@ -394,7 +391,7 @@ func (s *serviceSnapshot) supportsAuthority(groups *catalog.Catalog, def catalog
 	if !ok || current.GetMode() != profile.GetMode() {
 		return false
 	}
-	return slices.Contains(def.AllowedProfiles, profile.GetId()) || (s.legacyCallerID != "" && s.legacyCallerID == profile.GetId() && profile.GetMode() == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY)
+	return slices.Contains(def.AllowedProfiles, profile.GetId())
 }
 
 func dialDelegated(p *actionconfig.ServicePeer) (*grpc.ClientConn, error) {

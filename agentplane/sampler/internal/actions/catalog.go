@@ -47,9 +47,6 @@ func (c Catalog) withDirectTools(bindings []*directtools.Binding) Catalog {
 	groups := make(map[string]*pb.ActionGroup)
 	maps.Copy(groups, c.Groups)
 	c.Groups = groups
-	profiles := make(map[string]*pb.ExecutionProfile)
-	maps.Copy(profiles, c.Profiles)
-	c.Profiles = profiles
 	copied := make(map[string]bool)
 	for _, binding := range bindings {
 		key := binding.Group
@@ -66,9 +63,6 @@ func (c Catalog) withDirectTools(bindings []*directtools.Binding) Catalog {
 			copied[key] = true
 			groups[key] = group
 		}
-		if profiles[binding.CallerProfile] == nil {
-			profiles[binding.CallerProfile] = &pb.ExecutionProfile{Id: binding.CallerProfile, Mode: pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, Description: "Run as the Session Identity."}
-		}
 		c.direct[key+"/"+binding.Name] = binding
 		found := false
 		for i, action := range group.Actions {
@@ -78,7 +72,7 @@ func (c Catalog) withDirectTools(bindings []*directtools.Binding) Catalog {
 				// Actions watch can only add explicit service authority.
 				combined := proto.CloneOf(binding.Action)
 				for _, id := range action.GetAllowedProfileIds() {
-					if c.Profiles[id].GetMode() == pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE && id != binding.CallerProfile {
+					if c.Profiles[id].GetMode() == pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE {
 						combined.AllowedProfileIds = append(combined.AllowedProfileIds, id)
 					}
 				}
