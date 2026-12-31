@@ -451,14 +451,17 @@ export function mcpLinkages(flags: ReadonlySet<string>): McpServerLinkage[] {
 export const NAMED_OPERATOR_IDENTITY = "test-backup-operator";
 
 export function pendingActions(flags: ReadonlySet<string>, previewAction: ActionRequest | null): ActionRequest[] {
-  if (flags.has("namedOperatorAction")) {
+  if (flags.has("namedOperatorAction") || flags.has("namedOperatorRead")) {
+    const read = flags.has("namedOperatorRead");
     return [
       create(ActionRequestSchema, {
         id: "70000000-0000-4000-8000-000000000009",
-        action: { group: "environments", name: "SuspendEnvironment" },
-        rpcMethod: "/agentplane.environments.v1.EnvironmentService/SuspendEnvironment",
+        action: { group: "environments", name: read ? "GetEnvironment" : "SuspendEnvironment" },
+        rpcMethod: read
+          ? "/agentplane.environments.v1.EnvironmentService/GetEnvironment"
+          : "/agentplane.environments.v1.EnvironmentService/SuspendEnvironment",
         arguments: { environmentUid: "ea099318-12c2-4f97-b66f-3c052db9877e" },
-        title: "Suspend the test backup Environment",
+        title: read ? "Read the test backup Environment" : "Suspend the test backup Environment",
         idempotencyKey: "visual-operator-pending",
         callerIdentity: { name: "test-maintenance-agent", uid: "identity-test-maintenance-agent" },
         state: ActionState.DECISION_PENDING,

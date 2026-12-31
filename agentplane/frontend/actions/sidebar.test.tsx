@@ -212,7 +212,8 @@ it.each([
     });
     await sendActionRequests([read]);
     expect(container.textContent).toContain(scope);
-    expect(container.textContent).toContain("action_service · Agentplane Action Service workload");
+    expect(container.textContent).toContain("Execution profile · action_service");
+    expect(container.textContent).toContain("Selected principal · Agentplane Action Service workload");
     for (const label of ["Approve", "Deny"])
       expect(container.querySelector(`button[aria-label="${label} ${read.title}"]`)).not.toBeNull();
   }

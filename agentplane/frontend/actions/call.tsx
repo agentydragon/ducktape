@@ -12,6 +12,7 @@ import { ActionState, type ActionRequest } from "../../action_service/api/action
 import { timestampText } from "../transport/response_fields";
 import { actionArguments, actionCaller, actionIdentity, executionPrincipal, type ActionCaller } from "./presentation";
 import { ACTION_RENDERERS, useActionRendering, type RenderedActionCall } from "./rendering/dispatch";
+import { SelectedPrincipal } from "./selected_principal";
 import { SkeletonText, SuspensePlaceholder } from "../ui/placeholder";
 
 /** Who asked and when, on one summary line ("claude-ai · 2 min ago"), over the request's own
@@ -227,24 +228,7 @@ function RenderedCall({
             <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
               {request.executionProfile.description}
             </Text>
-            {principal && (
-              <Text size="xs" style={{ overflowWrap: "anywhere" }}>
-                Selected principal ·{" "}
-                {principal.operatorIdentityUid ? (
-                  <>
-                    Operator Identity <IdentityLink uid={principal.operatorIdentityUid} /> · UID{" "}
-                    <Code>{principal.operatorIdentityUid}</Code>
-                  </>
-                ) : principal.callingIdentity ? (
-                  <>
-                    Calling Identity{" "}
-                    <IdentityLink uid={principal.callingIdentity.uid} recordedName={principal.callingIdentity.name} />
-                  </>
-                ) : (
-                  principal.label
-                )}
-              </Text>
-            )}
+            {principal && <SelectedPrincipal principal={principal} />}
             {principal?.unavailableReason && (
               <Alert color="red" p="xs" title="Principal could not be verified">
                 {principal.unavailableReason}

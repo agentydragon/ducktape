@@ -3,9 +3,9 @@ import { addIdentity } from "../../identities/testing/identities";
 import { longPendingAction, NAMED_OPERATOR_IDENTITY } from "../testing/action_fixtures";
 import { actionFlags } from "../testing/action_routes";
 
-function mountNamedOperatorAction(): void {
+function mountNamedOperatorAction(read = false): void {
   addIdentity(NAMED_OPERATOR_IDENTITY);
-  actionFlags.set("namedOperatorAction");
+  actionFlags.set(read ? "namedOperatorRead" : "namedOperatorAction");
   mountIdleSession();
 }
 
