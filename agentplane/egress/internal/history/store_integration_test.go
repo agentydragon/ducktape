@@ -600,6 +600,7 @@ func TestIdentityDecisionRequiresUID(t *testing.T) {
 func TestBaselineRejectsV4(t *testing.T) {
 	db := postgres.Open(t, integrationDatabase.Clone(t))
 	postgres.Exec(t, db, `ALTER TABLE egress_decision DROP COLUMN subject_identity_uid`)
+	postgres.Exec(t, db, `DELETE FROM egress_goose_version WHERE version_id > 5`)
 	postgres.Exec(t, db, `UPDATE egress_goose_version SET version_id=4 WHERE version_id=5`)
 	if err := migrations.Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "finish migration") {
 		t.Fatalf("expected v4 upgrade instructions, got %v", err)
