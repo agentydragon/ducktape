@@ -3,7 +3,7 @@ import { Badge, Code, Group, Paper, Stack, Text } from "@mantine/core";
 import { parseDocument } from "yaml";
 import * as z from "zod";
 
-import { type ActionPresentation, expandsForDetails } from "../presentation";
+import { type ActionPresentation, expandsForRejectedArguments } from "../presentation";
 import { definePreview, type ArgumentsPreview } from "../entry";
 import { defineResultPreview } from "../result_entry";
 import { eventsListArguments } from "../../schemas/kubernetes_admin/arguments";
@@ -115,8 +115,8 @@ const eventsResult = defineResultPreview(
 
 export const eventsListPresentation: ActionPresentation = {
   label: eventsListLabel,
-  pane: { collapsed: null, opened: eventsListPane },
+  pane: { collapsed: eventsListPane },
   details: { arguments: eventsListPane, result: eventsResult },
   offersCardDecisionButtons: offersCardDecisionButtonsEventsList,
-  compactCardExpands: expandsForDetails(eventsListArguments, (args) => args.fieldSelector !== undefined),
+  compactCardExpands: expandsForRejectedArguments(eventsListArguments),
 };

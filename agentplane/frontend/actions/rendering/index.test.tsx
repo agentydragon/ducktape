@@ -275,15 +275,15 @@ describe("Action presentation slots", () => {
     expect(appActionRendering.actionOffersCardDecisionButtons(action, { ...args, limit: -1 })).toBe(false);
   });
 
-  it("keeps Kubernetes event scope visible and folds narrowing selectors", async () => {
+  it("shows Kubernetes event namespace and selector before approval", async () => {
     const eventsArgs = { namespace: "apps", fieldSelector: "type=Warning" };
     const eventsAction = identity("kubernetes_admin", "events_list");
     const eventsLabel = await mount(appActionRendering.renderActionLabel(eventsAction, eventsArgs));
-    const eventsOpened = await mount(appActionRendering.renderPaneOpened(eventsAction, eventsArgs));
+    const eventFilters = await mount(appActionRendering.renderPaneCollapsed(eventsAction, eventsArgs));
     expect(eventsLabel.textContent).toContain("List events in namespace apps");
-    expect(appActionRendering.renderPaneCollapsed(eventsAction, eventsArgs)).toBeNull();
-    expect(eventsOpened.textContent).toContain("type=Warning");
-    expect(eventsOpened.textContent).not.toContain("apps");
+    expect(eventFilters.textContent).toContain("type=Warning");
+    expect(appActionRendering.actionCompactCardExpands(eventsAction, eventsArgs)).toBe(false);
+    expect(appActionRendering.actionOffersCardDecisionButtons(eventsAction, eventsArgs)).toBe(true);
     expect(appActionRendering.renderPaneCollapsed(eventsAction, { namespace: "apps" })).toBeNull();
   });
 

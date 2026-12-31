@@ -98,6 +98,10 @@ presentations("kubernetes_admin", [
   {
     name: "events_list",
     arguments: { namespace: "apps", fieldSelector: "type=Warning" },
+    approval: "compact",
+    compactCardExpands: false,
+    compact: ["List events in namespace apps", "type=Warning"],
+    pendingText: ["List events in namespace apps", "type=Warning"],
     result:
       "# The following events (YAML format) were found:\n- InvolvedObject: {Kind: Pod, Name: web-0, apiVersion: v1}\n  Namespace: apps\n  Timestamp: 2026-10-12 03:01:00 +0000 UTC\n  Type: Warning\n  Reason: BackOff\n  Message: Back-off restarting failed container\n",
     resultText: "BackOff",

@@ -17,6 +17,7 @@ const completeCards = new Set([
   "sandbox.dispose",
   "sandbox.list",
   "tana.get_or_create_calendar_node",
+  "kubernetes_admin.events_list",
 ]);
 
 async function preview(page: Page, { group, name, args }: Example) {
