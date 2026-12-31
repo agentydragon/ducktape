@@ -10,10 +10,20 @@ import "buf/validate/validate.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig";
 
 message ServiceDelegation {
-  // Admit Session and Connection delegation only on annotated unary reads.
-  bool direct_reads = 3;
-  // Admit Session and Connection delegation on all annotated unary methods.
+  option (buf.validate.message).cel = {
+    id: "service_delegation.tool_hosts"
+    message: "direct_tools and tool_hosts disagree"
+    expression: "!has(this.direct_tools) || !has(this.tool_hosts) || this.direct_tools == this.tool_hosts"
+  };
+
+  reserved 3;
+  reserved direct_reads;
+  // CLEANUP(added 2026-12-31): Remove, and stop writing it in cdk8s, once the images that read tool_hosts are pinned
+  //   for every receiver: control plane, History, Policy Controller, Threads and egress.
   bool direct_tools = 4;
+  // Let the tool hosts, MCP Edge and the Central Sampler, call every annotated unary method as a Session's or
+  // Connection's Identity.
+  bool tool_hosts = 5;
   repeated ServiceDelegator actors = 1 [(buf.validate.field).repeated.min_items = 1];
   // Full gRPC method names the actors may call as an Identity, besides the receiving service's Action methods, which
   // it delegates without a listing.

@@ -73,7 +73,7 @@ class Threads(Construct):
             watch_lease=Duration(seconds=300),
             # MCP Edge and the Sampler call Threads as the agent; the Action Service may call as the requesting Identity.
             service_delegation=delegation_pb2.ServiceDelegation(
-                direct_tools=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
+                direct_tools=True, tool_hosts=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
             )
             if ExposedServiceKey.THREADS in env.actions.exposed_services
             else None,

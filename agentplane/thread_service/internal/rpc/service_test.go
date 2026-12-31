@@ -73,7 +73,7 @@ func TestAuthoredThread(t *testing.T) {
 	changes := wakeups.NewHub(t, database.URL, store.ChangesChannel)
 	ids := identities{"coder": "uid", "other": "uid2", "writer": "uid3"}
 	methods, err := Methods(workload{}, ids, &delegationconfig.ServiceDelegation{
-		DirectTools: proto.Bool(true), Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
+		ToolHosts: proto.Bool(true), Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
 	})
 	if err != nil {
 		t.Fatal(err)

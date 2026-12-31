@@ -70,7 +70,7 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 		t.Fatal(err)
 	}
 	methods, err = methods.WithConfiguredDelegation(&delegationconfig.ServiceDelegation{
-		DirectTools: new(true), Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: new(peertls.ActionsURI)}},
+		ToolHosts: new(true), Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: new(peertls.ActionsURI)}},
 	}, identities, &environmentpb.EnvironmentService_ServiceDesc)
 	if err != nil {
 		t.Fatal(err)

@@ -95,9 +95,11 @@ class HistoryService(Construct):
             sampler_service_actor=CENTRAL_SAMPLER_URI,
             settle_deltas=env.settle_deltas,
         )
+        tool_hosts = ExposedServiceKey.HISTORY in env.actions.exposed_services
         service_delegation = (
             delegation_pb2.ServiceDelegation(
-                direct_tools=ExposedServiceKey.HISTORY in env.actions.exposed_services,
+                direct_tools=tool_hosts,
+                tool_hosts=tool_hosts,
                 actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
                 methods=_HISTORY_READ_METHODS,
             )
