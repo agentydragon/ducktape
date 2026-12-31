@@ -451,8 +451,9 @@ export function mcpLinkages(flags: ReadonlySet<string>): McpServerLinkage[] {
 export const NAMED_OPERATOR_IDENTITY = "test-backup-operator";
 
 export function pendingActions(flags: ReadonlySet<string>, previewAction: ActionRequest | null): ActionRequest[] {
-  if (flags.has("namedOperatorAction") || flags.has("namedOperatorRead")) {
-    const read = flags.has("namedOperatorRead");
+  if (flags.has("namedOperatorAction") || flags.has("namedOperatorRead") || flags.has("unprofiledNativeRead")) {
+    const unprofiled = flags.has("unprofiledNativeRead");
+    const read = unprofiled || flags.has("namedOperatorRead");
     return [
       create(ActionRequestSchema, {
         id: "70000000-0000-4000-8000-000000000009",
@@ -468,12 +469,14 @@ export function pendingActions(flags: ReadonlySet<string>, previewAction: Action
         version: 1n,
         createdAt: timestampAgo(3 * 60_000),
         updatedAt: timestampAgo(3 * 60_000),
-        executionProfile: {
-          id: "operator",
-          description: "Use the named operator Identity.",
-          mode: ExecutionProfileMode.CALLER_IDENTITY,
-        },
-        runAsIdentityUid: `identity-${NAMED_OPERATOR_IDENTITY}`,
+        ...(!unprofiled && {
+          executionProfile: {
+            id: "operator",
+            description: "Use the named operator Identity.",
+            mode: ExecutionProfileMode.CALLER_IDENTITY,
+          },
+          runAsIdentityUid: `identity-${NAMED_OPERATOR_IDENTITY}`,
+        }),
       }),
     ];
   }

@@ -244,3 +244,35 @@ visual("test_compact_and_full_decisions_show_the_same_operator_identity", "both"
   await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
   await capture({ checkpoint: "full-operator-principal", target: page.locator("#app") });
 });
+
+visual("test_unprofiled_native_decisions_show_the_delegated_identity", "both", async (page, capture) => {
+  await thread(page, "unprofiledNativeRead");
+  const section = await sidebar(page);
+  const locator = /Selected principal · Calling Identity/;
+  await expect(section.getByRole("button", { name: "Approve Read the test backup Environment" })).toBeEnabled();
+  const compact = section.getByText(locator);
+  await expect(compact.getByText("test-maintenance-agent", { exact: true })).toBeVisible();
+  const label = await compact.innerText();
+  await capture({ checkpoint: "compact-delegated-identity", target: section });
+
+  await section.getByRole("link", { name: "View details for Read the test backup Environment" }).click();
+  await expect(page.getByTestId("action-unprofiled-execution-principal")).toHaveText(label);
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+  await capture({ checkpoint: "full-delegated-identity", target: page.locator("#app") });
+});
+
+visual("test_unrecorded_principal_is_explicit_on_both_decision_surfaces", "both", async (page, capture) => {
+  await thread(page, "compactPodAction");
+  const section = await sidebar(page);
+  const unrecorded = "Execution principal not recorded.";
+  const card = section.locator(".agentplane-actions-sidebar-request").filter({
+    has: page.getByRole("button", { name: "Approve inspect running demo pods" }),
+  });
+  await expect(card.getByText(unrecorded)).toBeVisible();
+  await capture({ checkpoint: "compact-unrecorded-principal", target: section });
+
+  await card.getByRole("link", { name: "View details for inspect running demo pods" }).click();
+  await expect(page.getByTestId("action-unprofiled-execution-principal")).toHaveText(unrecorded);
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+  await capture({ checkpoint: "full-unrecorded-principal", target: page.locator("#app") });
+});

@@ -12,7 +12,7 @@ import { ActionState, type ActionRequest } from "../../action_service/api/action
 import { timestampText } from "../transport/response_fields";
 import { actionArguments, actionCaller, actionIdentity, executionPrincipal, type ActionCaller } from "./presentation";
 import { ACTION_RENDERERS, useActionRendering, type RenderedActionCall } from "./rendering/dispatch";
-import { SelectedPrincipal } from "./selected_principal";
+import { SelectedPrincipal, UnrecordedExecutionPrincipal } from "./selected_principal";
 import { SkeletonText, SuspensePlaceholder } from "../ui/placeholder";
 
 /** Who asked and when, on one summary line ("claude-ai · 2 min ago"), over the request's own
@@ -218,6 +218,11 @@ function RenderedCall({
                 {request.description}
               </Text>
             </ClampedBlock>
+          </Box>
+        )}
+        {!request.executionProfile && (principal || request.state === ActionState.DECISION_PENDING) && (
+          <Box data-testid="action-unprofiled-execution-principal">
+            {principal ? <SelectedPrincipal principal={principal} /> : <UnrecordedExecutionPrincipal />}
           </Box>
         )}
         {request.executionProfile && (

@@ -28,3 +28,11 @@ export function SelectedPrincipal({
     </Text>
   );
 }
+
+export function UnrecordedExecutionPrincipal(): JSX.Element {
+  return (
+    <Text size="xs" c="dimmed">
+      Execution principal not recorded.
+    </Text>
+  );
+}
