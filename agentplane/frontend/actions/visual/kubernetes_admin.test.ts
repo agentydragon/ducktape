@@ -105,6 +105,9 @@ presentations("kubernetes_admin", [
   {
     name: "pods_list",
     arguments: { labelSelector: "app=web" },
+    compact: ["Label selector app=web"],
+    approval: "compact",
+    compactCardExpands: false,
     result:
       "NAMESPACE   APIVERSION   KIND   NAME    READY   STATUS             RESTARTS   AGE   LABELS\napps        v1           Pod    web-0   1/2     CrashLoopBackOff   2          4m    app=web\n",
     resultText: "1/2 ready",
@@ -112,6 +115,9 @@ presentations("kubernetes_admin", [
   {
     name: "namespaces_list",
     arguments: { fieldSelector: "status.phase=Active" },
+    compact: ["Field selector status.phase=Active"],
+    approval: "compact",
+    compactCardExpands: false,
     result:
       "APIVERSION   KIND        NAME       STATUS   AGE   LABELS\nv1           Namespace   app-team   Active   4m    kubernetes.io/metadata.name=app-team\n",
     resultText: "Active",
@@ -141,6 +147,9 @@ presentations("kubernetes_admin", [
   {
     name: "nodes_top",
     arguments: { label_selector: "pool=workers" },
+    compact: ["Label selector pool=workers"],
+    approval: "compact",
+    compactCardExpands: false,
     result:
       "NAME       CPU(cores)   CPU(%)   MEMORY(bytes)   MEMORY(%)\nworker-1   280m         7%       512Mi           12%\n",
     resultText: "Memory 512Mi (12%)",
@@ -148,6 +157,9 @@ presentations("kubernetes_admin", [
   {
     name: "pods_top",
     arguments: { namespace: "apps", all_namespaces: false, label_selector: "app=web" },
+    compact: ["Label selector app=web"],
+    approval: "compact",
+    compactCardExpands: false,
     result: "NAMESPACE   NAME    CPU(cores)   MEMORY(bytes)\napps        web-0   40m          192Mi\n",
     resultText: "Memory 192Mi",
   },

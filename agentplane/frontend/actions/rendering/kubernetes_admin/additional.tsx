@@ -50,13 +50,11 @@ function selectors(label?: string, field?: string): JSX.Element | null {
 }
 
 function ListFilters({ args }: { args: z.infer<typeof podSelectors> }): JSX.Element | null {
-  return useCompactPane() ? null : selectors(args.labelSelector, args.fieldSelector);
+  return selectors(args.labelSelector, args.fieldSelector);
 }
 
 const allPodsFilters = definePreview(podSelectors, ListFilters);
 const namespaceFilters = definePreview(namespaces, ListFilters);
-const hasListSelectors = (args: z.infer<typeof podSelectors>): boolean =>
-  args.labelSelector !== undefined || args.fieldSelector !== undefined;
 
 function Label({ children }: { children: ReactNode }): JSX.Element {
   return (
@@ -143,7 +141,6 @@ const nodesTopLabel = definePreview(nodesTop, ({ args }) =>
   )
 );
 const nodesTopFilters = definePreview(nodesTop, function NodesTopFilters({ args }) {
-  const compact = useCompactPane();
   if (args.name && args.label_selector) {
     return (
       <Text size="sm">
@@ -151,7 +148,7 @@ const nodesTopFilters = definePreview(nodesTop, function NodesTopFilters({ args 
       </Text>
     );
   }
-  return compact ? null : selectors(args.label_selector);
+  return selectors(args.label_selector);
 });
 const podsTopLabel = definePreview(podsTop, ({ args }) => {
   const scope = args.namespace ? (
@@ -179,7 +176,6 @@ const podsTopLabel = definePreview(podsTop, ({ args }) => {
   );
 });
 const podsTopFilters = definePreview(podsTop, function PodsTopFilters({ args }) {
-  const compact = useCompactPane();
   if (args.name && args.label_selector) {
     return (
       <Text size="sm">
@@ -187,7 +183,7 @@ const podsTopFilters = definePreview(podsTop, function PodsTopFilters({ args }) 
       </Text>
     );
   }
-  return compact ? null : selectors(args.label_selector);
+  return selectors(args.label_selector);
 });
 
 const metricsTable = z.string().transform((text, context) => {
@@ -362,23 +358,17 @@ function compact<S extends z.ZodType>(
 export const additionalKubernetesRenderers: ReadonlyArray<readonly [string, ActionPresentation]> = [
   [
     "pods_list",
-    compact(
-      "List Pods across all namespaces",
-      podSelectors,
-      { arguments: allPodsFilters, envelopeResult: resourceListResult },
-      undefined,
-      hasListSelectors
-    ),
+    compact("List Pods across all namespaces", podSelectors, {
+      arguments: allPodsFilters,
+      envelopeResult: resourceListResult,
+    }),
   ],
   [
     "namespaces_list",
-    compact(
-      "List Kubernetes namespaces",
-      namespaces,
-      { arguments: namespaceFilters, envelopeResult: resourceListResult },
-      undefined,
-      hasListSelectors
-    ),
+    compact("List Kubernetes namespaces", namespaces, {
+      arguments: namespaceFilters,
+      envelopeResult: resourceListResult,
+    }),
   ],
   [
     "projects_list",
@@ -418,23 +408,11 @@ export const additionalKubernetesRenderers: ReadonlyArray<readonly [string, Acti
   ],
   [
     "nodes_top",
-    compact(
-      "Read Node resource usage",
-      nodesTop,
-      { arguments: nodesTopFilters, result: metricsResult },
-      nodesTopLabel,
-      (args) => !args.name && args.label_selector !== undefined
-    ),
+    compact("Read Node resource usage", nodesTop, { arguments: nodesTopFilters, result: metricsResult }, nodesTopLabel),
   ],
   [
     "pods_top",
-    compact(
-      "Read Pod resource usage",
-      podsTop,
-      { arguments: podsTopFilters, result: metricsResult },
-      podsTopLabel,
-      (args) => !args.name && args.label_selector !== undefined
-    ),
+    compact("Read Pod resource usage", podsTop, { arguments: podsTopFilters, result: metricsResult }, podsTopLabel),
   ],
   [
     "configuration_view",
