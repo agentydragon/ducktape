@@ -17,10 +17,9 @@ on:
     types: [in_progress, completed]
 
 concurrency:
-  # A completed event supersedes the announcement or publication for the same CI
-  # attempt, including when CI was cancelled. A rerun or another CI workflow for
-  # the same head must not cancel this attempt's publication.
-  group: ${{ github.workflow }}-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+  # GitHub can deliver an in_progress event after completed. Only another event
+  # for the same phase of this attempt may supersede this run.
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}-${{ github.event.action }}
   cancel-in-progress: true
 
 permissions:
@@ -64,8 +63,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CI_ACTION: ${{ github.event.action }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+          CI_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           if [[ "$CI_ACTION" == in_progress ]]; then
+            run_status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID/attempts/$CI_RUN_ATTEMPT" --jq '.status')
+            if [[ "$run_status" == completed ]]; then
+              exit 0
+            fi
             status=(--status in_progress --summary "Bazel CI is running; visual publication will follow.")
           else
             status=(--status completed --conclusion cancelled --summary "Bazel CI was cancelled; visual publication stopped.")
