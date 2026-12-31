@@ -129,11 +129,24 @@ ts_library(
 )
 
 ts_library(
+    name = "selected_principal",
+    srcs = ["selected_principal.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":presentation",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//agentplane/frontend/references:links",
+    ],
+)
+
+ts_library(
     name = "call",
     srcs = ["call.tsx"],
     tsconfig = TSCONFIG,
     deps = [
         ":presentation",
+        ":selected_principal",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -184,6 +197,7 @@ ts_library(
     deps = [
         ":presentation",
         ":requests",
+        ":selected_principal",
         ":sidebar_css",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",

@@ -20,6 +20,7 @@ export const actionFlags: SceneFlags<
   | "pendingActions"
   | "profiledAction"
   | "namedOperatorAction"
+  | "namedOperatorRead"
   | "pendingActionOverflow"
   | "compactPodAction"
   | "gmailDraftHistory"

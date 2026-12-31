@@ -8,6 +8,7 @@ import { ResizeHandle, usePaneSize } from "../../../util/frontend/resize_handle"
 import { ACTION_RENDERERS, MissingActionRendering, useActionRendering } from "./rendering/dispatch";
 import { ActionState, type ActionRequest } from "../../action_service/api/action_service_pb";
 import { actionArguments, actionIdentity, executionPrincipal } from "./presentation";
+import { SelectedPrincipal } from "./selected_principal";
 import { ActionRequestsContext, RequestDecisionButtons } from "./requests";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonText, SuspensePlaceholder } from "../ui/placeholder";
@@ -153,9 +154,12 @@ function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX
               <div className="agentplane-actions-sidebar-collapsed-preview">{collapsedPreview}</div>
             )}
             {request.executionProfile && !profileReviewRequired && (
-              <Text size="xs">
-                {request.executionProfile.id} · {principal?.label}
-              </Text>
+              <>
+                <Text size="xs" style={{ overflowWrap: "anywhere" }}>
+                  Execution profile · {request.executionProfile.id}
+                </Text>
+                {principal && <SelectedPrincipal principal={principal} />}
+              </>
             )}
             {!expanded && profileReviewRequired && (
               <Text size="xs" c="dimmed">

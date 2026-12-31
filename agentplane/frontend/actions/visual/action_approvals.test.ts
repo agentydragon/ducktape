@@ -221,3 +221,26 @@ visual("test_named_operator_action_shows_the_selected_identity", "both", async (
   await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
   await capture({ target: page.locator("#app") });
 });
+
+visual("test_compact_and_full_decisions_show_the_same_operator_identity", "both", async (page, capture) => {
+  await page.evaluate(() => window.approvals.mountNamedOperatorAction(true));
+  const section = await sidebar(page);
+
+  for (const decision of ["Approve", "Deny"]) {
+    await expect(section.getByRole("button", { name: `${decision} Read the test backup Environment` })).toBeEnabled();
+  }
+  const compactPrincipal = section.getByText(/Selected principal · Operator Identity/);
+  await expect(compactPrincipal.getByRole("link", { name: "test-backup-operator" })).toBeVisible();
+  await expect(compactPrincipal).toContainText("UID identity-test-backup-operator");
+  const compactText = await compactPrincipal.innerText();
+  await capture({ checkpoint: "compact-operator-principal", target: section });
+
+  await section.getByRole("link", { name: "View details for Read the test backup Environment" }).click();
+  const fullPrincipal = page
+    .getByTestId("action-execution-profile")
+    .getByText(/Selected principal · Operator Identity/);
+  await expect(fullPrincipal.getByRole("link", { name: "test-backup-operator" })).toBeVisible();
+  await expect(fullPrincipal).toHaveText(compactText);
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+  await capture({ checkpoint: "full-operator-principal", target: page.locator("#app") });
+});
