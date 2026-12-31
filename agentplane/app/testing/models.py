@@ -6,8 +6,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AliasGenerator, BaseModel, ConfigDict, Field
-from pydantic.alias_generators import to_camel
+from pydantic import BaseModel, ConfigDict, Field
 
 from agentplane.controlplane.environments.runtimeconfig.model_catalog import HarnessField
 from agentplane.proto import session_pb2
@@ -40,7 +39,7 @@ class SessionView(BaseModel):
 
 
 class SessionMetadata(BaseModel):
-    model_config = ConfigDict(extra="forbid", alias_generator=AliasGenerator(validation_alias=to_camel))
+    model_config = ConfigDict(extra="forbid")
 
     session_id: UUID
     created_at: datetime
