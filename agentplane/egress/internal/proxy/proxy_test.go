@@ -34,6 +34,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
@@ -153,18 +154,20 @@ func failWatch(l *lab, kind watchhealth.Kind) {
 	l.index.Health.RecordFailure(kind, errors.New("test: the watch failed"))
 }
 
-func newLab(t *testing.T) *lab {
+type peerResolverWrapper func(resolver.PeerResolver) resolver.PeerResolver
+
+func newLab(t *testing.T, peerWrappers ...peerResolverWrapper) *lab {
 	t.Helper()
-	return newLabWith(t, 120*time.Second, 30*time.Second, nil)
+	return newLabWith(t, 120*time.Second, 30*time.Second, nil, peerWrappers...)
 }
 
-func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader) *lab {
+func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader, peerWrappers ...peerResolverWrapper) *lab {
 	t.Helper()
 	identityPolicy := policyservice.New(t, policyNamespace, peertls.EgressProxyURI)
-	return newLabWithPolicy(t, identityPolicy, idleTimeout, readHeaderTimeout, wrap)
+	return newLabWithPolicy(t, identityPolicy, idleTimeout, readHeaderTimeout, wrap, peerWrappers...)
 }
 
-func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader) *lab {
+func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader, peerWrappers ...peerResolverWrapper) *lab {
 	t.Helper()
 	intercept, interceptRoot := makeCA(t, "interception")
 	upstreamCA, upstreamRoot := makeCA(t, "upstream")
@@ -195,7 +198,10 @@ func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleT
 	if wrap != nil {
 		identities = wrap(identities)
 	}
-	svids := workload.Policy.WorkloadResolver(t, []string{runner.Namespace}, identities)
+	var svids resolver.PeerResolver = workload.Policy.WorkloadResolver(t, []string{runner.Namespace}, identities)
+	for _, wrapPeer := range peerWrappers {
+		svids = wrapPeer(svids)
+	}
 	l := &lab{
 		index:          policy.NewIndex(),
 		records:        &records{},
@@ -818,6 +824,12 @@ func TestUnknownCommitAndRevocationDuringCommitNeverDial(t *testing.T) {
 	}
 }
 
+type testPeerResolver func(context.Context, *x509.Certificate) (resolver.Peer, error)
+
+func (resolve testPeerResolver) Resolve(ctx context.Context, leaf *x509.Certificate) (resolver.Peer, error) {
+	return resolve(ctx, leaf)
+}
+
 func TestExistingConnectionRevocationStalenessAndAuthCleanup(t *testing.T) {
 	for change, c := range map[string]struct {
 		status       int
@@ -829,20 +841,25 @@ func TestExistingConnectionRevocationStalenessAndAuthCleanup(t *testing.T) {
 		"expired certificate": {http.StatusForbidden, decision.TokenRejected, decision.TokenRejected},
 	} {
 		t.Run(change, func(t *testing.T) {
-			l := newLab(t)
-			upstream, counted := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("allowed")) }))
-			proxyTLS := l.proxyClientTLS
-			// x509 validity has whole seconds: this leaves the CONNECT and the first request at least two.
-			expires := time.Now().Add(3 * time.Second).Truncate(time.Second)
+			var expired atomic.Bool
+			var peerWrappers []peerResolverWrapper
 			if change == "expired certificate" {
-				var err error
-				leaf := l.proxyCA.IssueWithValidity(t, l.workload.URI, time.Now().Add(-time.Minute), expires, x509.ExtKeyUsageClientAuth)
-				if proxyTLS, err = leaf.ClientTLSConfig(peertls.EgressProxyURI); err != nil {
-					t.Fatal(err)
-				}
-				proxyTLS.NextProtos = []string{"http/1.1"}
+				peerWrappers = append(peerWrappers, func(records resolver.PeerResolver) resolver.PeerResolver {
+					return testPeerResolver(func(ctx context.Context, leaf *x509.Certificate) (resolver.Peer, error) {
+						if expired.Load() {
+							// Simulate expiry at revalidation without changing the open TLS connection.
+							past := *leaf
+							past.NotAfter = time.Now().Add(-time.Minute)
+							past.NotBefore = past.NotAfter.Add(-time.Hour)
+							leaf = &past
+						}
+						return records.Resolve(ctx, leaf)
+					})
+				})
 			}
-			_, client := l.tunnelWith(t, proxyTLS, portOf(upstream), true, "")
+			l := newLab(t, peerWrappers...)
+			upstream, counted := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("allowed")) }))
+			_, client := l.tunnel(t, portOf(upstream), true)
 			send := func() int { return tunnelStatus(t, client, portOf(upstream)) }
 			if got := send(); got != 200 {
 				t.Fatalf("initial request=%d", got)
@@ -861,8 +878,7 @@ func TestExistingConnectionRevocationStalenessAndAuthCleanup(t *testing.T) {
 					l.workload.Update(t)
 				}
 			case "expired certificate":
-				// The certificate expires while its tunnel stays open; nothing renews the TLS session.
-				time.Sleep(time.Until(expires) + time.Millisecond)
+				expired.Store(true)
 			}
 			if got := send(); got != c.status {
 				t.Fatalf("revoked request=%d", got)
