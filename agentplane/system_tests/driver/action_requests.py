@@ -5,6 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 from google.protobuf import json_format
+from google.protobuf.message import DecodeError
 from google.protobuf.struct_pb2 import Value
 
 from agentplane.action_service.api import action_service_pb2, operator_action_service_pb2
@@ -14,12 +15,11 @@ def action_request(response: httpx.Response) -> action_service_pb2.ActionRequest
     """Decode an Actions Connect response without rendering identity details on parse failure."""
     __tracebackhide__ = True
     try:
-        envelope = action_service_pb2.GetActionRequestResponse()
-        json_format.Parse(response.text, envelope)
+        envelope = action_service_pb2.GetActionRequestResponse.FromString(response.content)
         if not envelope.HasField("action_request"):
             raise ValueError("Action Service response omitted its request")
         return envelope.action_request
-    except json_format.ParseError, ValueError:
+    except DecodeError, ValueError:
         pytest.fail("Connect returned an invalid ActionRequest; response body withheld", pytrace=False)
 
 
@@ -27,12 +27,11 @@ def decision_response(response: httpx.Response) -> action_service_pb2.ActionRequ
     """Decode an operator Actions response without rendering identity details on parse failure."""
     __tracebackhide__ = True
     try:
-        envelope = operator_action_service_pb2.DecideActionRequestResponse()
-        json_format.Parse(response.text, envelope)
+        envelope = operator_action_service_pb2.DecideActionRequestResponse.FromString(response.content)
         if not envelope.HasField("action_request"):
             raise ValueError("Action Service response omitted its request")
         return envelope.action_request
-    except json_format.ParseError, ValueError:
+    except DecodeError, ValueError:
         pytest.fail("Connect returned an invalid decision response; response body withheld", pytrace=False)
 
 
