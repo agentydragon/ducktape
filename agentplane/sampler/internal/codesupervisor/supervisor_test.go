@@ -23,7 +23,8 @@ func fixtureLimits() *codemodepb.SupervisorLimits {
 		CellRenewInterval: durationpb.New(10 * time.Second), RescanInterval: durationpb.New(10 * time.Second),
 		DbOperationTimeout: durationpb.New(time.Second), OutputFlushInterval: durationpb.New(time.Second),
 		CancelBudget: durationpb.New(time.Second), DrainGrace: durationpb.New(time.Minute),
-		WorkerStartTimeout: durationpb.New(time.Second),
+		WorkerStartTimeout:  durationpb.New(time.Second),
+		MaxOutputBatchBytes: 1024,
 	}
 }
 
