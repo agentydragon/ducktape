@@ -184,6 +184,10 @@ message EnvironmentService {
     (buf.validate.field).duration.gt = {}
   ];
 
+  // Server-owned idle suspension for EnvironmentAccess CREATE. When absent,
+  // a restricted grant may recover an existing receipt but cannot start a new Environment.
+  google.protobuf.Duration granted_create_idle_suspend_after = 29 [(buf.validate.field).duration.gt = {}];
+
   // Retired; a file still carrying it gets the unknown-key warning.
   reserved 15;
   reserved resolve_workloads_via_policy_service;

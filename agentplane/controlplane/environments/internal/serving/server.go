@@ -185,7 +185,8 @@ func New(
 	serviceOptions := environmentservice.Options{
 		WatchWriteTimeout: settings.GetWatchWriteTimeout().AsDuration(),
 		Claims:            claims, Records: records, WorkloadInspector: inspector, RegistrationWatch: policy,
-		MinimumIdleSuspendAfter: settings.GetMinimumIdleSuspendAfter().AsDuration(),
+		MinimumIdleSuspendAfter:       settings.GetMinimumIdleSuspendAfter().AsDuration(),
+		GrantedCreateIdleSuspendAfter: settings.GetGrantedCreateIdleSuspendAfter().AsDuration(),
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server

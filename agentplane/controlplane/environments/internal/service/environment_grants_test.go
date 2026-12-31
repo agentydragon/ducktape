@@ -263,11 +263,6 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(discoveryNamespace, objects.objects, policy.View(), runtimeconfig.Catalog{}, manager,
-		objects.options(Options{Claims: environmentclaims.Disabled()}))
-	if err != nil {
-		t.Fatal(err)
-	}
 	methods, err := fixtureCallers().Methods(ownerWorkload.SVIDResolver(t, []string{discoveryNamespace}, policy.View()))
 	if err != nil {
 		t.Fatal(err)
@@ -280,15 +275,26 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rpc := environmentpb.NewEnvironmentServiceClient(grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
-		environmentpb.RegisterEnvironmentServiceServer(server, service)
-	}, peertls.ActionsURI, ownerWorkload.URI))
+	startRPC := func(idle time.Duration) environmentpb.EnvironmentServiceClient {
+		t.Helper()
+		service, err := New(discoveryNamespace, objects.objects, policy.View(), runtimeconfig.Catalog{}, manager,
+			objects.options(Options{Claims: environmentclaims.Disabled(), GrantedCreateIdleSuspendAfter: idle}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return environmentpb.NewEnvironmentServiceClient(grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
+			environmentpb.RegisterEnvironmentServiceServer(server, service)
+		}, peertls.ActionsURI, ownerWorkload.URI))
+	}
+	const idle = 7 * time.Minute
+	rpc := startRPC(idle)
+	unconfigured := startRPC(0)
 	asOwner := grpcmethods.Caller(ctx, ownerWorkload.URI)
 	asPeer := delegatedServiceContext(t, peertls.ActionsURI, peer)
 	spec := recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace, owner.UID)
 	request := &environmentpb.CreateEnvironmentRequest{Name: "test-own-launch", ActingIdentityUid: owner.UID, Spec: spec}
 
-	rejectCreate := func(caller context.Context, req *environmentpb.CreateEnvironmentRequest, want codes.Code) {
+	rejectCreate := func(rpc environmentpb.EnvironmentServiceClient, caller context.Context, req *environmentpb.CreateEnvironmentRequest, want codes.Code) {
 		t.Helper()
 		if _, err := rpc.CreateEnvironment(caller, req); status.Code(err) != want {
 			t.Fatalf("create %s = %v, want %s", req.GetName(), err, want)
@@ -297,21 +303,28 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 			t.Fatalf("denied create left an Environment: %v", err)
 		}
 	}
+	rejectCreate(unconfigured, asOwner, request, codes.FailedPrecondition)
 	asOther := proto.CloneOf(request)
 	asOther.ActingIdentityUid = peer.UID
-	rejectCreate(asOwner, asOther, codes.PermissionDenied)
+	rejectCreate(rpc, asOwner, asOther, codes.PermissionDenied)
 	vm := proto.CloneOf(request)
 	vm.Spec.Backend = &environmentpb.EnvironmentSpec_KubernetesVm{KubernetesVm: &environmentpb.KubernetesVm{}}
-	rejectCreate(asOwner, vm, codes.PermissionDenied)
+	rejectCreate(rpc, asOwner, vm, codes.PermissionDenied)
 	withPreset := proto.CloneOf(request)
 	withPreset.Preset = new("test-preset")
-	rejectCreate(asOwner, withPreset, codes.PermissionDenied)
+	rejectCreate(rpc, asOwner, withPreset, codes.PermissionDenied)
+	withIdle := proto.CloneOf(request)
+	withIdle.IdleSuspendAfter = durationpb.New(90 * time.Minute)
+	rejectCreate(rpc, asOwner, withIdle, codes.PermissionDenied)
+	withWake := proto.CloneOf(request)
+	withWake.WakeOnSend = true
+	rejectCreate(rpc, asOwner, withWake, codes.PermissionDenied)
 	withUnknownResources := proto.CloneOf(request)
 	withUnknownResources.Spec.GetKubernetesPod().Resources.ProtoReflect().SetUnknown([]byte{0x78, 1})
-	rejectCreate(asOwner, withUnknownResources, codes.PermissionDenied)
+	rejectCreate(rpc, asOwner, withUnknownResources, codes.PermissionDenied)
 	crossVolumes := proto.CloneOf(request)
 	crossVolumes.Spec.Workspace = recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace, peer.UID).GetWorkspace()
-	rejectCreate(asOwner, crossVolumes, codes.PermissionDenied)
+	rejectCreate(rpc, asOwner, crossVolumes, codes.PermissionDenied)
 
 	// The valid create reuses the same harness store attempted above, so the refused
 	// foreign workspace must not have reserved it.
@@ -319,7 +332,8 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	retry, err := rpc.CreateEnvironment(asOwner, request)
+	// A retry on an unconfigured replica still resolves the original receipt.
+	retry, err := unconfigured.CreateEnvironment(asOwner, request)
 	if err != nil || retry.GetUid() != first.GetUid() {
 		t.Fatalf("direct Identity retry = %v, %v; first = %v", retry, err, first)
 	}
@@ -328,10 +342,13 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	if first.GetUid() != string(row.UID) || row.Spec.Identity.UID != owner.UID {
 		t.Fatalf("created %v with binding %+v", first, row.Spec.Identity)
 	}
+	if row.Spec.IdleSuspendAfter == nil || row.Spec.IdleSuspendAfter.Duration != idle || row.Spec.WakeOnSend {
+		t.Fatalf("created idle suspend = %v, wake on send = %v", row.Spec.IdleSuspendAfter, row.Spec.WakeOnSend)
+	}
 	busy := proto.CloneOf(request)
 	busy.Name = "test-busy-launch"
 	busy.Spec.HarnessStoreUid = recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace, owner.UID).GetHarnessStoreUid()
-	rejectCreate(asOwner, busy, codes.PermissionDenied)
+	rejectCreate(rpc, asOwner, busy, codes.PermissionDenied)
 	if attachment, deleting, err := objects.rows.VolumeReservation(ctx, uuid.MustParse(busy.Spec.HarnessStoreUid)); err != nil || attachment != "" || deleting {
 		t.Fatalf("denied busy attachment reserved its free harness store: (%q, %v, %v)", attachment, deleting, err)
 	}
@@ -350,7 +367,7 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 		t.Fatalf("create without a grant at an occupied name: %v", err)
 	}
 	noGrant.Name = "test-unoccupied-name"
-	rejectCreate(asPeer, noGrant, codes.PermissionDenied)
+	rejectCreate(rpc, asPeer, noGrant, codes.PermissionDenied)
 	// Record the controller's idle-suspend observation without waiting out its timer.
 	row.Status.OperatingMode = environmentapi.OperatingModeSuspended
 	row.Status.SuspendedBy = new(observedstate.SuspendedByIdle)
@@ -372,5 +389,8 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	second, err := rpc.CreateEnvironment(delegatedServiceContext(t, peertls.ActionsURI, owner), request)
 	if err != nil || second.GetUid() == "" || second.GetUid() == first.GetUid() {
 		t.Fatalf("recreate with the same Volumes = %v, %v, first was %s", second, err, first.GetUid())
+	}
+	if row := objects.environment(t, request.GetName()); row.Spec.IdleSuspendAfter == nil || row.Spec.IdleSuspendAfter.Duration != idle {
+		t.Fatalf("delegated create idle suspend = %v, want %v", row.Spec.IdleSuspendAfter, idle)
 	}
 }

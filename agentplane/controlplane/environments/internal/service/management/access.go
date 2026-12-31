@@ -70,9 +70,20 @@ func New(
 	}, nil
 }
 
-// Create validates and creates a running Environment, applying the process defaults and recording an
-// immutable creator/request intent so an identical retry by the same creator is idempotent.
+// Create validates and creates a running Environment, recording the immutable creator and
+// request so an identical retry by the same creator is idempotent.
 func (a *Access) Create(ctx context.Context, creator recordstore.CreateActor, request *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
+	return a.create(ctx, creator, request, nil)
+}
+
+// CreateWithRequiredIdleSuspend sets the server's idle suspension on new Environments.
+// A zero timeout disables new creates but does not prevent an exact retry. The receipt
+// records the original request, so changing the server timeout does not change retry intent.
+func (a *Access) CreateWithRequiredIdleSuspend(ctx context.Context, creator recordstore.CreateActor, request *environmentpb.CreateEnvironmentRequest, after time.Duration) (*identitypb.EnvironmentTarget, error) {
+	return a.create(ctx, creator, request, &after)
+}
+
+func (a *Access) create(ctx context.Context, creator recordstore.CreateActor, request *environmentpb.CreateEnvironmentRequest, requiredIdleSuspend *time.Duration) (*identitypb.EnvironmentTarget, error) {
 	if creator.ServiceSPIFFEID == "" {
 		if !canonicaluuid.Valid(creator.IdentityUID) || creator.IdentityUID != request.GetActingIdentityUid() {
 			return nil, status.Error(codes.PermissionDenied, "direct Identity creation requires the caller's own Identity UID")
@@ -87,6 +98,10 @@ func (a *Access) Create(ctx context.Context, creator recordstore.CreateActor, re
 		return nil, err
 	} else if existing != nil {
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
+	}
+
+	if requiredIdleSuspend != nil && *requiredIdleSuspend < a.minimumIdleSuspend {
+		return nil, status.Error(codes.FailedPrecondition, "grant-backed create requires a server idle suspend timeout")
 	}
 
 	// Old callers may still send retired launch settings. Recover an exact
@@ -119,6 +134,9 @@ func (a *Access) Create(ctx context.Context, creator recordstore.CreateActor, re
 	resource, err := environmentForCreate(request, a.namespace, identity)
 	if err != nil {
 		return nil, err
+	}
+	if requiredIdleSuspend != nil {
+		resource.Spec.IdleSuspendAfter = &metav1.Duration{Duration: *requiredIdleSuspend}
 	}
 	if err := a.records.CreateWithReceipt(ctx, resource, creator, request); err != nil {
 		existing, retryErr := a.retry(ctx, creator, request)

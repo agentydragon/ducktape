@@ -56,11 +56,14 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 	if err != nil {
 		return nil, err
 	}
-	created, err := access.Create(ctx, caller, request)
+	var created *identitypb.EnvironmentTarget
+	if identity != nil {
+		created, err = access.CreateWithRequiredIdleSuspend(ctx, caller, request, s.grantIdleSuspend)
+		err = grantedCreateError(err)
+	} else {
+		created, err = access.Create(ctx, caller, request)
+	}
 	if err != nil {
-		if identity != nil {
-			err = grantedCreateError(err)
-		}
 		return nil, managementError(ctx, err)
 	}
 	if created.GetNamespace() != s.namespace || created.GetName() != request.GetName() || created.GetUid() == "" {

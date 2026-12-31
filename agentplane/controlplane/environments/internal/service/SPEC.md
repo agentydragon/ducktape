@@ -59,7 +59,10 @@ binding, not proof that a current or prior runtime used that Identity. PolicySer
   belong to the caller and have no Environment reservation, including a suspended or deleting
   Environment. The insert and both reservations commit together. A rejected attachment commits
   nothing. This path cannot allocate Volumes, select a pool, template or preset, select a VM,
-  or set wake-on-send or idle suspend at launch. Change those settings with `configure`.
+  or supply wake-on-send or idle suspend at launch. The service sets idle suspend from
+  `environment_service.granted_create_idle_suspend_after`; without it, a new grant-backed create
+  fails `FAILED_PRECONDITION`. An exact retry still recovers its original receipt. The `configure`
+  grant allows changing a running Environment's settings, including lengthening or clearing that idle limit.
 - Agents call CreateEnvironment directly as themselves (Edge, Sampler, or CLI). The reflected
   Action with a named Identity cannot name the requesting agent's own Identity.
 - Create records the authenticated creator and original request. An identical retry by the

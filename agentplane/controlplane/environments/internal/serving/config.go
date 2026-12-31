@@ -10,6 +10,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // Validate checks what config.proto cannot express in an `environment_service` block protovalidate has checked.
@@ -31,6 +33,13 @@ func Validate(settings *environmentsconfig.EnvironmentService) error {
 	if proxy := settings.GetRuntimeProxy(); proxy != nil {
 		if err := peertls.SecurityFromConfig(proxy.GetRunnerSecurity()).Validate(); err != nil {
 			return fmt.Errorf("runtime_proxy.runner_security: %w", err)
+		}
+	}
+	if after := settings.GetGrantedCreateIdleSuspendAfter(); after != nil {
+		duration := after.AsDuration()
+		if duration <= 0 || duration < settings.GetMinimumIdleSuspendAfter().AsDuration() ||
+			!proto.Equal(after, durationpb.New(duration)) {
+			return fmt.Errorf("granted_create_idle_suspend_after must be positive, at least minimum_idle_suspend_after (%s), and representable", settings.GetMinimumIdleSuspendAfter().AsDuration())
 		}
 	}
 	_, err := runtimeconfig.CatalogFromConfig(settings.GetRuntimeCatalog())
