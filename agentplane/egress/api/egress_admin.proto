@@ -53,7 +53,6 @@ message DecisionFilter {
 
     agentplane.proto.ServiceAccount subject = 1 [(agentplane.proto.agent_field_description) = "A ServiceAccount's decisions. Refused when you call as yourself."];
     Unauthenticated unauthenticated = 2 [(agentplane.proto.agent_field_description) = "Refusals that proved no ServiceAccount or Identity. Refused when you call as yourself."];
-    // Decisions recorded without a UID are not included.
     string identity_uid = 6 [(agentplane.proto.agent_field_description) = "An Identity's decisions, by its UID. When you call as yourself, only your own Identity's: egress_rules GetRules returns its UID."];
   }
 }
@@ -108,7 +107,7 @@ message Decision {
   // The ServiceAccount the proxy acted as on the API server by impersonation, when it did. The API
   // server's audit log names the proxy as the original user.
   agentplane.proto.ServiceAccount impersonated = 13;
-  // Empty for legacy decisions and non-Identity subjects.
+  // Empty for non-Identity subjects.
   string identity_uid = 15;
 }
 
