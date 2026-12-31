@@ -76,7 +76,7 @@ func hostActionDefinition(namespace string, action *pb.Action, profiles map[stri
 func toolDefinition(namespace string, action *pb.Action, profiles map[string]*pb.ExecutionProfile, direct bool) (protocol.CodeToolDefinition, error) {
 	schema := action.GetInputSchema().AsMap()
 	description := action.GetDescription()
-	if len(action.GetAllowedProfileIds()) != 0 {
+	if direct || len(action.GetAllowedProfileIds()) != 0 {
 		schema = profiledActionSchema(schema, action.GetAllowedProfileIds())
 		if direct {
 			schema["required"] = []string{"arguments"}
@@ -99,15 +99,16 @@ func toolDefinition(namespace string, action *pb.Action, profiles map[string]*pb
 }
 
 func profiledActionSchema(actionSchema map[string]any, allowedProfileIDs []string) map[string]any {
+	properties := map[string]any{"arguments": actionSchema}
+	if len(allowedProfileIDs) != 0 {
+		properties["execution_profile_id"] = map[string]any{
+			"type": "string", "enum": allowedProfileIDs,
+			"description": "Action Service execution profile ID. This is submission metadata, not an Action argument.",
+		}
+	}
 	wrapped := map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"arguments": actionSchema,
-			"execution_profile_id": map[string]any{
-				"type": "string", "enum": allowedProfileIDs,
-				"description": "Action Service execution profile ID. This is submission metadata, not an Action argument.",
-			},
-		},
+		"type":                 "object",
+		"properties":           properties,
 		"required":             []string{"arguments"},
 		"additionalProperties": false,
 	}
@@ -145,7 +146,7 @@ type profiledActionInput struct {
 }
 
 func actionSubmission(action *pb.Action, input json.RawMessage) (*structpb.Struct, *string, error) {
-	if len(action.GetAllowedProfileIds()) == 0 {
+	if len(action.GetAllowedProfileIds()) == 0 && action.GetRpcMethod() == "" {
 		arguments := new(structpb.Struct)
 		if err := protojson.Unmarshal(input, arguments); err != nil {
 			return nil, nil, fmt.Errorf("Action arguments must be a JSON object: %w", err)
