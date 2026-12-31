@@ -13,7 +13,7 @@ import { Harness, SetupState } from "../../proto/session_pb";
 import { useIdentityResolution } from "../references/directory";
 import { EnvironmentLink, SessionLink } from "../references/links";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
-import { IconChevronDown, IconHistory, SessionBox } from "../ui/icons";
+import { IconChevronDown, IconHistory } from "../ui/icons";
 import { type JSX, useCallback, useEffect, useState } from "react";
 
 import { displayableError } from "../transport/client";
@@ -214,6 +214,7 @@ interface SessionConversationProps {
   traceSearch: TraceSearch | null;
   langfuseSearch: LangfuseSearch | null;
   environment?: EnvironmentDescriptor;
+  environmentUid?: string;
   environmentLabel: string;
   inventoryFresh: boolean;
   delivery: SessionDeliveryState;
@@ -233,6 +234,7 @@ function ConversationBody({
   traceSearch,
   langfuseSearch,
   environment,
+  environmentUid,
   environmentLabel,
   inventoryFresh,
   delivery,
@@ -683,19 +685,16 @@ function ConversationBody({
               </>
             )}
             <SessionMenu>
-              <Menu.Label style={{ overflowWrap: "anywhere" }}>Session ID: {sessionId}</Menu.Label>
+              <Menu.Label>
+                Session: <SessionLink id={sessionId} />
+              </Menu.Label>
               {sessionItem.historical ? (
                 <Menu.Label>Historical record · no live Session</Menu.Label>
               ) : (
                 <>
                   {/* Always here: the topbar drops the same label when the Session's name leaves it no room. */}
-                  <Menu.Label style={{ overflowWrap: "anywhere" }}>
-                    Environment:{" "}
-                    {environment ? (
-                      <EnvironmentLink uid={environment.uid} recordedName={environmentLabel} />
-                    ) : (
-                      environmentLabel
-                    )}
+                  <Menu.Label>
+                    Environment: {environmentUid ? <EnvironmentLink uid={environmentUid} /> : "Unavailable"}
                   </Menu.Label>
                   <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
                 </>
@@ -710,7 +709,6 @@ function ConversationBody({
               {!sessionItem.historical && (
                 <Menu.Item
                   color={sessionClosed ? undefined : "red"}
-                  leftSection={<SessionBox open={sessionClosed} />}
                   closeMenuOnClick={false}
                   onClick={() => {
                     setAdmissionError(null);

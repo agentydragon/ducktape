@@ -1122,11 +1122,12 @@ it("shows a historical Session as read only and hides live Session controls", as
 });
 
 // The topbar drops its Environment label when the name leaves no room, so the menu must carry it.
-it("lists the Session's Environment and harness in the More menu", async () => {
+it("links the Session and its Environment in the More menu", async () => {
   const container = await render();
   await act(async () => button(container, "More").click());
   const menu = document.querySelector('[role="menu"]');
-  expect(menu?.textContent).toContain(ENVIRONMENT_NAME);
+  expect(menu?.querySelector(`a[href$="/sessions/${SESSION.metadata.sessionId}"]`)).not.toBeNull();
+  expect(menu?.querySelector(`a[href$="/environments/${ENVIRONMENT_NAME}"]`)?.textContent).toBe(ENVIRONMENT_NAME);
   expect(menu?.textContent).toContain("Claude");
 });
 
@@ -1186,6 +1187,7 @@ it("names a gone Environment by its short UID without linking to a same-name rep
   expect(menu?.textContent).toContain(`Environment: ${COMMAND_TARGET.environmentUid.slice(0, 8)}`);
   expect(menu?.textContent).not.toContain(ENVIRONMENT_NAME);
   expect(menu?.querySelector('a[href*="/environments/"]')).toBeNull();
+  expect(menu?.querySelector(`[title="Environment ${COMMAND_TARGET.environmentUid} no longer exists"]`)).not.toBeNull();
   expect(menuItem(items, "Identity LLM traces Langfuse")).toBeUndefined();
   expect(document.body.textContent).not.toContain("Autosuspend off");
 });
