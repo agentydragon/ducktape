@@ -304,6 +304,7 @@ def test_staging_peers_and_endpoints_use_the_mounted_workload_credentials(
     # The Deployment that serves each group's service, and its server identity.
     servers = {
         ExposedServiceKey.ENVIRONMENTS: (dispatcher, SESSION_DISPATCHER_URI),
+        ExposedServiceKey.EXECUTOR: (dispatcher, SESSION_DISPATCHER_URI),
         ExposedServiceKey.SESSIONS: (dispatcher, SESSION_DISPATCHER_URI),
         ExposedServiceKey.HISTORY: (history, HISTORY_SERVICE_URI),
         actions.HISTORY_WAIT_GROUP: (history, HISTORY_SERVICE_URI),
@@ -376,6 +377,7 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
     ("group_key", "expected_group_services"),
     [
         (ExposedServiceKey.ENVIRONMENTS, {session_dispatcher.NAME}),
+        (ExposedServiceKey.EXECUTOR, {session_dispatcher.NAME}),
         (ExposedServiceKey.SESSIONS, {session_dispatcher.NAME}),
         (ExposedServiceKey.HISTORY, {history_service.NAME}),
         (actions.HISTORY_WAIT_GROUP, {history_service.NAME}),

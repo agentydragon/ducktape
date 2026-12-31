@@ -70,6 +70,10 @@ go_proto_library(
 
 py_proto_library_with_mypy_stubs(
     name = "executor_pb2",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s/agentplane:__pkg__",
+    ],
     deps = [":executor_proto"],
 )
 

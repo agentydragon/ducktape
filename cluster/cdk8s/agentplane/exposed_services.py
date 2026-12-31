@@ -1,4 +1,4 @@
-"""The annotated gRPC services agents call directly as themselves, and as Actions under the Action Service profile.
+"""The gRPC services agents can discover. Only annotated unary methods become tools and Actions.
 
 From this one list come the Action Service's grpc groups and endpoints, the MCP Edge and Central Sampler tool peers
 and their network rules, the Environment sidecar's platform routes, the central proxy's passthrough targets and the
@@ -23,6 +23,7 @@ from agentplane.cli import config_pb2 as cli_config_pb2  # collides with the Act
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.egress.api import egress_admin_pb2, egress_rules_pb2
+from agentplane.env.api import executor_pb2
 from agentplane.history_service.api import history_service_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with the Action Service's config_pb2
 from agentplane.net.peertls.config import (
@@ -101,6 +102,14 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             "Environments",
             "Find, create, configure, suspend, resume and delete Environments, and manage Volumes and storage pools.",
             environment_service_pb2.DESCRIPTOR.services_by_name["EnvironmentService"].full_name,
+            sessions,
+            EnvironmentReach.PLATFORM_ROUTE,
+        ),
+        ExposedService(
+            ExposedServiceKey.EXECUTOR,
+            "Executor",
+            "Use native gRPC to run processes in an Environment bound to your Identity. No Executor Actions.",
+            executor_pb2.DESCRIPTOR.services_by_name["Executor"].full_name,
             sessions,
             EnvironmentReach.PLATFORM_ROUTE,
         ),

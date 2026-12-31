@@ -292,6 +292,12 @@ def mount_settings(
         service_delegation=authority.service_delegation,
         runtime_proxy=config_pb2.RuntimeProxy(
             runner_security=proxy_client.mtls(),
+            # Direct workload Identity only. No delegated tool hosts or Action Service.
+            identity_executor=(
+                config_pb2.RuntimeProxy.IdentityExecutor()
+                if ExposedServiceKey.EXECUTOR in env.actions.exposed_services
+                else None
+            ),
             readers=sorted(runtime_proxy_readers),
             controller_callers=[ENVIRONMENT_CONTROLLER_URI],
         ),
