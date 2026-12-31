@@ -31,7 +31,7 @@ func TestBinaryUpgradeAcrossWriters(t *testing.T) {
 	postgres.Exec(t, db, receipt, 25, "check_run", `{"check_run":{"id":1,"pull_requests":{}}}`)
 	postgres.Exec(t, db, receipt, 30, "status", "null")
 	postgres.Exec(t, db, `INSERT INTO github_delivery_work VALUES(10,'{"HeadSHA":"test","Repository":{"ID":1,"Name":"test-owner/test-repository"}}')`)
-	if err := Up(ctx, db); err != nil {
+	if _, err := provider.UpTo(ctx, 69); err != nil {
 		t.Fatal(err)
 	}
 	if postgres.Count(t, db, "SELECT count(*) FROM github_commit_current WHERE payload_proto IS NOT NULL") != 0 {
@@ -103,6 +103,22 @@ func TestBinaryUpgradeAcrossWriters(t *testing.T) {
 	if postgres.Count(t, db, `SELECT count(*) FROM github_delivery WHERE fact_proto IS NOT NULL AND
  (provider_updated_at='2026-01-01T00:00:00Z' OR (push_ref='refs/heads/test' AND push_after='test'))`) != 3 {
 		t.Fatal("missing delivery or derived fields")
+	}
+	// The initial cursor already passed the old upsert. A distinct background
+	// pass after v65 retires must retain the replacement, not the original check.
+	if _, err := provider.UpTo(ctx, 70); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range observationTables {
+		if err := Background.RequireFinished(table.catchUpName(), options)(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.QueryRowContext(ctx, "SELECT payload_proto FROM github_commit_current").Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := storagecodec.ReadObservation(wire, nil); err != nil || string(got) != `{"id":2,"status":"completed"}` {
+		t.Fatalf("catch-up check = %s, %v", got, err)
 	}
 }
 

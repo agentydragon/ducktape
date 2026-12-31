@@ -35,13 +35,17 @@ var observationTables = []observationTable{
 
 func (table observationTable) migrationName() string { return table.name + "_proto" }
 
-func enqueueObservations(ctx context.Context, tx *sql.Tx) error {
-	for _, table := range observationTables {
-		if err := Background.Enqueue(table.migrationName())(ctx, tx); err != nil {
-			return err
+func (table observationTable) catchUpName() string { return table.migrationName() + "_catchup" }
+
+func enqueueObservations(name func(observationTable) string) func(context.Context, *sql.Tx) error {
+	return func(ctx context.Context, tx *sql.Tx) error {
+		for _, table := range observationTables {
+			if err := Background.Enqueue(name(table))(ctx, tx); err != nil {
+				return err
+			}
 		}
+		return nil
 	}
-	return nil
 }
 
 // Page before filtering. PostgreSQL compares the parameters in the native

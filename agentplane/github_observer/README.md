@@ -127,13 +127,14 @@ Estimate the retained share as the sum of `replay` divided by the sum of `rows`.
 Replay-only receipts keep the original bytes and have no derived ref, head or
 provider time. Logs omit payloads.
 
-CLEANUP(added 2026-12-31): after the last v65 replica leaves staging, require
-all ten jobs finished and an empty overlap queue. Old writers can leave rows
-behind the other nine cursors during a roll or rollback. Before dropping JSON,
-enqueue a separate background catch-up scan for `payload_proto IS NULL` on
-observations (including current rows and snapshots; exclude null comment payloads)
-and `projection_proto IS NULL` on work. Require that scan to finish, verify
-coverage and retire JSON reads and writes before removing columns. Keep the
+Goose 70 enqueues nine `_catchup` jobs after the last v65 replica retires.
+These revisit observations and work missed behind the original cursors during
+rollout, including current rows invalidated by an old upsert. Keep both
+representations in service until all 19 jobs finish and the overlap queue drains.
+Do not roll back to a JSON-only writer after this scan.
+
+CLEANUP(added 2026-12-31): require completion and verify coverage, then retire
+JSON reads and writes on every replica before dropping the columns. Keep the
 mailbox byte contract across releases: the Dispatcher rejects changed payloads
 under an existing event key.
 
