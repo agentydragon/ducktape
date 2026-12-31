@@ -92,10 +92,7 @@ func httpRequest(ctx context.Context, p params) (any, error) {
 	}
 	defer cancel()
 	defer resp.Body.Close()
-	limit := p.limits.MaxBufferedHTTPBytes
-	if limit == 0 {
-		limit = DefaultLimits().MaxBufferedHTTPBytes
-	}
+	limit := int64(p.limits.GetMaxBufferedHttpBytes())
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, err

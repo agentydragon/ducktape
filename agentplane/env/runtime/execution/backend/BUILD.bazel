@@ -10,6 +10,7 @@ go_library(
     srcs = ["server.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend",
     deps = [
+        "//agentplane/env:config_go_proto",
         "//agentplane/env/runtime/execution/companion/control",
         "//agentplane/env/runtime/execution/companion/control:control_go_proto",
         "//agentplane/env/runtime/supervision",
@@ -17,6 +18,7 @@ go_library(
         "@com_github_sethvargo_go_retry//:go-retry",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
         "@org_golang_x_sys//unix",
     ],
 )
@@ -27,6 +29,7 @@ pid1_go_test(
     embed = [":backend"],
     race = "on",
     deps = [
+        "//agentplane/env:config_go_proto",
         "//agentplane/env/runtime/execution/companion/control:control_go_proto",
         "//agentplane/env/runtime/supervision",
         "@com_github_cosi_project_runtime//pkg/controller/runtime",
@@ -34,6 +37,7 @@ pid1_go_test(
         "@com_github_cosi_project_runtime//pkg/state",
         "@com_github_cosi_project_runtime//pkg/state/impl/inmem",
         "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_protobuf//proto",
         "@org_uber_go_zap//:zap",
     ],
 )

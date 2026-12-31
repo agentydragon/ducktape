@@ -6,7 +6,12 @@ go_library(
     name = "native",
     srcs = ["native.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native",
-    deps = ["@org_golang_x_sys//unix"],
+    deps = [
+        "//agentplane/env:config_go_proto",
+        "//agentplane/protosettings",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_x_sys//unix",
+    ],
 )
 
 go_test(
@@ -19,6 +24,7 @@ go_test(
     embed = [":native"],
     race = "on",
     deps = [
+        "//agentplane/env:config_go_proto",
         "//agentplane/testing/channeltest",
     ],
 )

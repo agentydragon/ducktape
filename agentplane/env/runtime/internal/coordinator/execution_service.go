@@ -193,7 +193,7 @@ func runtimeExecutionServiceConfig(config Config, incarnationUID string, process
 		Owner: config.ExecutionBackend.Owner, Placement: config.ExecutionBackend.Placement, Shell: config.ExecutionBackend.Shell,
 		EnvironmentUID: config.Launch.GetEnvironment().GetUid(), IncarnationUID: incarnationUID,
 		StateDir:    filepath.Join(config.StateDir, "execution"),
-		ExecutorURL: config.ExecutionBackend.URL, LimitsJSON: config.ExecutionBackend.LimitsJSON, Environment: config.HarnessEnvironment,
+		ExecutorURL: config.ExecutionBackend.URL, Limits: config.ExecutionBackend.Limits, Environment: config.HarnessEnvironment,
 		Readiness:       config.ExecutionBackend.Readiness,
 		CommandTimeouts: config.ExecutionBackend.CommandTimeouts,
 	}

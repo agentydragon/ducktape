@@ -2,7 +2,6 @@ package codexshim
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,17 +52,16 @@ type capabilityLimits struct {
 }
 
 func discover(p params) (any, error) {
-	defaults := DefaultLimits()
-	maxRoots := cmp.Or(p.limits.MaxDiscoveryRoots, defaults.MaxDiscoveryRoots)
+	maxRoots := int(p.limits.GetMaxDiscoveryRoots())
 	if len(p.Roots) > maxRoots {
 		return nil, rpcError{-32600, fmt.Sprintf("capability root discovery accepts at most %d roots", maxRoots)}
 	}
 	limits := capabilityLimits{
-		depth:       cmp.Or(p.limits.MaxDiscoveryDepth, defaults.MaxDiscoveryDepth),
-		directories: cmp.Or(p.limits.MaxDiscoveryDirectories, defaults.MaxDiscoveryDirectories),
-		entries:     cmp.Or(p.limits.MaxDiscoveryEntries, defaults.MaxDiscoveryEntries),
-		fileBytes:   cmp.Or(p.limits.MaxDiscoveryFileBytes, defaults.MaxDiscoveryFileBytes),
-		bundleBytes: cmp.Or(p.limits.MaxDiscoveryBundleBytes, defaults.MaxDiscoveryBundleBytes),
+		depth:       int(p.limits.GetMaxDiscoveryDepth()),
+		directories: int(p.limits.GetMaxDiscoveryDirectories()),
+		entries:     int(p.limits.GetMaxDiscoveryEntries()),
+		fileBytes:   int(p.limits.GetMaxDiscoveryFileBytes()),
+		bundleBytes: int(p.limits.GetMaxDiscoveryBundleBytes()),
 	}
 	result := make([]rootResult, 0, len(p.Roots))
 	for _, r := range p.Roots {

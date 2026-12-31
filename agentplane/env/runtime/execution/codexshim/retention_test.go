@@ -7,7 +7,7 @@ import (
 )
 
 func TestSessionSurvivesThirtySecondDisconnect(t *testing.T) {
-	wsURL := serveShim(t, DefaultLimits())
+	wsURL := serveShim(t, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 	defer cancel()
 	first := dialShim(t, ctx, wsURL)

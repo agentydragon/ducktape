@@ -18,7 +18,7 @@ import (
 
 func TestUnsupportedSandboxIsRejected(t *testing.T) {
 	ctx := context.Background()
-	ws := dialShim(t, ctx, serveShim(t, DefaultLimits()))
+	ws := dialShim(t, ctx, serveShim(t, nil))
 	if v := shimCall(t, ctx, ws, 1, "initialize", map[string]any{"clientName": "test"}); v["result"] == nil {
 		t.Fatalf("initialize: %v", v)
 	}
@@ -30,7 +30,7 @@ func TestUnsupportedSandboxIsRejected(t *testing.T) {
 
 func TestMissingIgnoreDefaultExcludesRejectsStart(t *testing.T) {
 	ctx := t.Context()
-	ws := dialShim(t, ctx, serveShim(t, DefaultLimits()))
+	ws := dialShim(t, ctx, serveShim(t, nil))
 	shimCall(t, ctx, ws, 1, "initialize", map[string]any{"clientName": "test"})
 	v := shimCall(t, ctx, ws, 2, "process/start", map[string]any{
 		"processId": "p", "cwd": "file:///tmp", "argv": []string{"/bin/true"},
@@ -45,7 +45,7 @@ func TestMissingIgnoreDefaultExcludesRejectsStart(t *testing.T) {
 
 func TestUnknownResumeUsesNativeRejection(t *testing.T) {
 	ctx := context.Background()
-	ws := dialShim(t, ctx, serveShim(t, DefaultLimits()))
+	ws := dialShim(t, ctx, serveShim(t, nil))
 	v := shimCall(t, ctx, ws, 1, "initialize", map[string]any{"clientName": "test", "resumeSessionId": "missing"})
 	if e, _ := v["error"].(map[string]any); e["code"] != float64(-32600) || e["message"] != "unknown session id missing" {
 		t.Fatalf("unexpected response: %v", v)
@@ -81,7 +81,7 @@ func TestFilesystemRoundTrip(t *testing.T) {
 func TestProcessNotifications(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ws := dialShim(t, ctx, serveShim(t, DefaultLimits()))
+	ws := dialShim(t, ctx, serveShim(t, nil))
 	shimCall(t, ctx, ws, 1, "initialize", map[string]any{"clientName": "test"})
 	if v := shimCall(t, ctx, ws, 2, "process/start", map[string]any{
 		"processId": "p", "cwd": "file:///tmp",
@@ -144,7 +144,7 @@ func TestDiscoveryAndCopy(t *testing.T) {
 }
 
 func TestFileHandlesDoNotSurviveReconnect(t *testing.T) {
-	wsURL := serveShim(t, DefaultLimits())
+	wsURL := serveShim(t, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	ws := dialShim(t, ctx, wsURL)
@@ -229,7 +229,7 @@ func TestWalkFollowsDirectorySymlinks(t *testing.T) {
 func TestWritableFileStream(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ws := dialShim(t, ctx, serveShim(t, DefaultLimits()))
+	ws := dialShim(t, ctx, serveShim(t, nil))
 	if got := shimCall(t, ctx, ws, 1, "initialize", map[string]any{"clientName": "test"}); got["error"] != nil {
 		t.Fatal(got)
 	}
@@ -260,7 +260,7 @@ func TestStreamedHTTPAndEnvHeader(t *testing.T) {
 	defer upstream.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ws := dialShim(t, ctx, serveShim(t, DefaultLimits()))
+	ws := dialShim(t, ctx, serveShim(t, nil))
 	if got := shimCall(t, ctx, ws, 1, "initialize", map[string]any{"clientName": "test"}); got["error"] != nil {
 		t.Fatal(got)
 	}

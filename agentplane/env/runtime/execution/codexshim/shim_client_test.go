@@ -7,12 +7,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
 	"github.com/coder/websocket"
 )
 
 // serveShim serves a Handler with the given limits over a fresh native server and returns its WebSocket URL.
-func serveShim(t *testing.T, limits Limits) string {
+func serveShim(t *testing.T, limits *envconfig.CodexProtocolLimits) string {
 	t.Helper()
 	core := native.New()
 	t.Cleanup(func() { _ = core.Close() })

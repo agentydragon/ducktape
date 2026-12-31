@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,18 +15,20 @@ import (
 	"syscall"
 
 	pb "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/codexshim"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/settings"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/protobuf/proto"
 )
 
 type remoteCommand struct{ *supervision.RemoteCommand }
@@ -59,7 +62,7 @@ func runServer(args []string) int {
 	flags := flag.NewFlagSet("agentplane-execution-service serve", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	ws := flags.String("listen", "", "Codex WebSocket URL")
-	limitsJSON := flags.String("limits-json", "", "execution limit overrides as JSON")
+	limitsProto := flags.String("limits-proto", "", "internal startup payload: base64url-encoded ExecutionLimits protobuf")
 	shellName := flags.String("shell-name", "bash", "shell name")
 	shellPath := flags.String("shell-path", "/bin/bash", "absolute shell path")
 	var d supervision.CommandTimeouts
@@ -90,7 +93,7 @@ func runServer(args []string) int {
 			return 64
 		}
 	}
-	limits, err := settings.Parse(*limitsJSON)
+	limits, err := decodeLimits(*limitsProto)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "execution limits:", err)
 		return 64
@@ -99,7 +102,7 @@ func runServer(args []string) int {
 	if *commandSocket != "" {
 		launcher = remoteLauncher(*commandSocket, d)
 	}
-	core, err := native.NewWithLauncher(limits.Native, launcher, d.Startup, d.Fence)
+	core, err := native.NewWithLauncher(limits.GetNative(), launcher, d.Startup, d.Fence)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "execution limits:", err)
 		return 64
@@ -116,7 +119,7 @@ func runServer(args []string) int {
 	healthService := health.NewServer()
 	healthService.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(rpc, healthService)
-	shim := codexshim.Handler{Server: core, Limits: limits.Codex}
+	shim := codexshim.Handler{Server: core, Limits: limits.GetCodex()}
 	if shellFlags > 0 {
 		shim.ShellName, shim.ShellPath = *shellName, *shellPath
 	}
@@ -151,4 +154,23 @@ func runServer(args []string) int {
 	rpc.Stop()
 	_ = web.Close()
 	return 0
+}
+
+func decodeLimits(input string) (*envconfig.ExecutionLimits, error) {
+	const maxLimitsBytes = 64 << 10
+	if base64.RawURLEncoding.DecodedLen(len(input)) > maxLimitsBytes {
+		return nil, errors.New("execution limits exceed 64 KiB")
+	}
+	wire, err := base64.RawURLEncoding.DecodeString(input)
+	if err != nil {
+		return nil, err
+	}
+	limits := new(envconfig.ExecutionLimits)
+	if err := proto.Unmarshal(wire, limits); err != nil {
+		return nil, err
+	}
+	if err := protosettings.Validate(limits); err != nil {
+		return nil, err
+	}
+	return limits, nil
 }

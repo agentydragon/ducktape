@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net"
 	"os"
@@ -11,6 +12,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+	"google.golang.org/protobuf/proto"
 
 	controlpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control/controlpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
@@ -58,12 +62,12 @@ func TestShellValidateExecutable(t *testing.T) {
 func TestStartOwnedUsesManagedProcessAdmission(t *testing.T) {
 	const endpoint = "ws://127.0.0.1:4501"
 	const binary = "/test/bin/executor"
-	const limits = `{"native":{"max_sessions":3}}`
-	wantCommand := []string{binary, "serve", "--listen", endpoint, "--limits-json", limits}
+	limits := &envconfig.ExecutionLimits{Native: &envconfig.NativeExecutionLimits{MaxSessions: new(int32(3))}}
+	wantPrefix := []string{binary, "serve", "--listen", endpoint, "--limits-proto"}
 	wantErr := errors.New("managed admission refused")
 	var observed supervision.ProcessConfig
 	start := StartOwned(StartConfig{
-		Config: Config{Owner: OwnerSystemd, Placement: PlacementDirect, URL: endpoint, LimitsJSON: limits},
+		Config: Config{Owner: OwnerSystemd, Placement: PlacementDirect, URL: endpoint, Limits: limits},
 		Binary: binary, StateDir: "/state",
 		Environment: map[string]string{"PATH": "/bin", "OPENAI_API_KEY": "secret"},
 		LaunchProcess: func(_ context.Context, config supervision.ProcessConfig) (*supervision.ManagedProcess, error) {
@@ -74,8 +78,16 @@ func TestStartOwnedUsesManagedProcessAdmission(t *testing.T) {
 	if _, err := start(t.Context()); !errors.Is(err, wantErr) {
 		t.Fatalf("managed start error = %v, want %v", err, wantErr)
 	}
-	if observed.StopGrace != executorStopGrace || observed.FenceTimeout != fenceDeadline || observed.Dir != "/state" || !slices.Equal(observed.Command, wantCommand) {
+	if observed.StopGrace != executorStopGrace || observed.FenceTimeout != fenceDeadline || observed.Dir != "/state" || len(observed.Command) != len(wantPrefix)+1 || !slices.Equal(observed.Command[:len(wantPrefix)], wantPrefix) {
 		t.Fatalf("managed process configuration = %+v", observed)
+	}
+	wire, err := base64.RawURLEncoding.DecodeString(observed.Command[len(wantPrefix)])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var received envconfig.ExecutionLimits
+	if err := proto.Unmarshal(wire, &received); err != nil || !proto.Equal(&received, limits) {
+		t.Fatalf("execution startup limits: %v, %v; want %v", &received, err, limits)
 	}
 	if _, found := observed.Env["OPENAI_API_KEY"]; found || observed.Env["PATH"] != "/bin" {
 		t.Fatal("managed executor received an unexpected environment")
@@ -231,7 +243,7 @@ func TestClaimHandshakeContextDoesNotEndEstablishedLease(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	defer server.Stop()
 	handshake, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	instance, err := claimContainer(handshake, socket, map[string]string{"PATH": "/usr/bin"}, "", nil)
+	instance, err := claimContainer(handshake, socket, map[string]string{"PATH": "/usr/bin"}, nil, nil)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -310,7 +322,10 @@ func TestOnlyACompanionMayAskForAnEphemeralPort(t *testing.T) {
 }
 
 func TestCommandPassesConfiguredShell(t *testing.T) {
-	got := Command("/bin/executor", "ws://127.0.0.1:4501", "", &Shell{Name: "bash", Path: "/run/current-system/sw/bin/bash"})
+	got, err := Command("/bin/executor", "ws://127.0.0.1:4501", nil, &Shell{Name: "bash", Path: "/run/current-system/sw/bin/bash"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := []string{"/bin/executor", "serve", "--listen", "ws://127.0.0.1:4501", "--shell-name", "bash", "--shell-path", "/run/current-system/sw/bin/bash"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("command = %q, want %q", got, want)
