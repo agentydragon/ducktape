@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess/adminrule"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/routeaccess/routerule"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess/sessionrule"
@@ -283,6 +284,15 @@ func updatePolicy[M storedPolicy](ctx context.Context, s *Service, kind identity
 		if err := pinReferences(tx, desired, current); err != nil {
 			return err
 		}
+		if set, ok := any(desired).(*recordspb.PolicySet); ok && hasAdminGrant(set.GetSpec()) {
+			ineligible, err := tx.HasIneligibleAdminBinding(record.UID)
+			if err != nil {
+				return err
+			}
+			if ineligible {
+				return status.Error(codes.FailedPrecondition, "a PolicySet with admin grants may be bound only to operator Identities")
+			}
+		}
 		changed, err := apply(current)
 		if err != nil || !changed {
 			return err
@@ -378,66 +388,80 @@ func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec *resourcepb.Polic
 // Resolve authoring names only on creation. Edits must supply explicit
 // pins; never infer the target of an old permission from a current name.
 func pinBinding(tx *identitystore.PolicyTx, spec *resourcepb.PolicyBindingSpec, editing bool) error {
+	operator := false
 	if subject := spec.GetSubject().GetIdentity(); subject != nil {
 		if editing && subject.GetUid() == "" {
 			return status.Error(codes.FailedPrecondition, "supply the subject Identity UID explicitly")
 		}
-		expected := uuid.Nil
+		uid := uuid.Nil
 		if subject.GetUid() != "" {
 			var err error
-			expected, err = uuid.Parse(subject.GetUid())
-			if err != nil || expected == uuid.Nil {
+			uid, err = uuid.Parse(subject.GetUid())
+			if err != nil || uid == uuid.Nil {
 				return status.Error(codes.InvalidArgument, "invalid subject Identity UID")
 			}
 		}
-		var uid uuid.UUID
 		var err error
-		if subject.GetName() == "" {
-			uid = expected
-			err = tx.LockIdentityUID(expected)
-		} else {
-			uid, err = tx.Identity(subject.GetName(), expected)
+		if subject.GetName() != "" {
+			uid, err = tx.Identity(subject.GetName(), uid)
+			if err != nil {
+				return err
+			}
 		}
+		operator, err = tx.IsOperatorIdentity(uid)
 		if err != nil {
 			return err
 		}
 		subject.Uid = uid.String()
 	}
-	return pinSets(tx, identitystore.Set, spec.GetPolicySetRefs(), editing)
+	return pinBindingSets(tx, spec.GetPolicySetRefs(), editing, operator)
 }
 
-func pinSets(tx *identitystore.PolicyTx, kind identitystore.PolicyKind, refs []*resourcepb.SetReference, editing bool) error {
+func pinBindingSets(tx *identitystore.PolicyTx, refs []*resourcepb.SetReference, editing, operator bool) error {
 	requested := make(map[string]string, len(refs))
 	for _, ref := range refs {
 		name, want := ref.GetName(), ref.GetUid()
 		if editing && want == "" {
-			return status.Errorf(codes.FailedPrecondition, "supply %s UIDs explicitly", kind)
+			return status.Error(codes.FailedPrecondition, "supply PolicySet UIDs explicitly")
 		}
+		var set identitystore.PolicyRecord
+		var err error
 		if name == "" {
 			uid, err := parseRecordUID(want)
 			if err != nil {
 				return err
 			}
-			if _, err := tx.PolicyByUID(kind, uid); err != nil {
+			set, err = tx.PolicyByUID(identitystore.Set, uid)
+			if err != nil {
 				return err
 			}
-			ref.Uid = uid.String()
-			continue
+		} else {
+			if other, seen := requested[name]; seen && other != want {
+				return status.Errorf(codes.InvalidArgument, "conflicting UIDs for set %q", name)
+			}
+			requested[name] = want
+			set, err = tx.Policy(identitystore.Set, name)
+			if err != nil {
+				return err
+			}
+			if want != "" && want != set.UID.String() {
+				return identitystore.ErrPolicyChanged
+			}
 		}
-		if other, seen := requested[name]; seen && other != want {
-			return status.Errorf(codes.InvalidArgument, "conflicting UIDs for set %q", name)
-		}
-		requested[name] = want
-		set, err := tx.Policy(kind, name)
+		policySet, err := storedAs[*recordspb.PolicySet](set)
 		if err != nil {
 			return err
 		}
-		if want != "" && want != set.UID.String() {
-			return identitystore.ErrPolicyChanged
+		if !operator && hasAdminGrant(policySet.GetSpec()) {
+			return status.Error(codes.FailedPrecondition, "admin grants require an operator Identity subject")
 		}
 		ref.Name, ref.Uid = "", set.UID.String()
 	}
 	return nil
+}
+
+func hasAdminGrant(spec *resourcepb.PolicySetSpec) bool {
+	return slices.ContainsFunc(spec.GetGrants(), adminrule.Matches)
 }
 
 // recordPinnedSubject keeps the row's subject Identity column in step with its binding.
@@ -645,6 +669,11 @@ func validateRules(rules []*resourcepb.Grant) error {
 		case *resourcepb.Grant_LlmRoute:
 			if _, err := routerule.ParseRule(rule); err != nil {
 				return status.Errorf(codes.InvalidArgument, "grants[%d].llm_route: %v", i, err)
+			}
+			valid = true
+		case *resourcepb.Grant_Admin:
+			if _, err := adminrule.ParseRule(rule); err != nil {
+				return status.Errorf(codes.InvalidArgument, "grants[%d].admin: %v", i, err)
 			}
 			valid = true
 		case *resourcepb.Grant_Environment:

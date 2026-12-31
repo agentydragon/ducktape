@@ -7,6 +7,7 @@ import {
   GrantSchema,
   GitPushRule_Operation,
   type GitHubStackRule,
+  AdminAccess_Service,
   EnvironmentAccess_Operation,
   SessionAccess_Operation,
   type SessionAccess,
@@ -16,6 +17,27 @@ import {
 } from "../../policy/api/policy_types_pb";
 import { CodeBlock } from "../../../util/frontend/code_block";
 import { hasVisibleEgressResolution } from "./metadata";
+
+function adminServiceLabel(service: AdminAccess_Service): string {
+  switch (service) {
+    case AdminAccess_Service.ENVIRONMENTS:
+      return "Environments";
+    case AdminAccess_Service.SESSIONS:
+      return "Session Dispatcher";
+    case AdminAccess_Service.HISTORY:
+      return "History";
+    case AdminAccess_Service.THREADS:
+      return "ThreadService";
+    case AdminAccess_Service.ACTIONS:
+      return "Action Service";
+    case AdminAccess_Service.POLICY:
+      return "PolicyService";
+    case AdminAccess_Service.EGRESS:
+      return "Egress";
+    default:
+      return `Unknown service (${service})`;
+  }
+}
 
 const DEFAULT_GITHUB_API_BASE_URL = "https://api.github.com";
 
@@ -315,6 +337,10 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
       return { type: "Session access", scope: sessionScope(p.value), truncated: false };
     case "readStoragePoolInventory":
       return { type: "Storage pool inventory", scope: "Read inventory", truncated: false };
+    case "admin": {
+      const services = limitList(p.value.services.map(adminServiceLabel));
+      return { type: "Admin", scope: services.value, truncated: services.truncated };
+    }
     case "llmRoute": {
       const routes = limitList(p.value.names);
       return {
@@ -611,6 +637,8 @@ function renderRuleDetails({
       return <Detail label="Session access">{sessionScope(p.value)}</Detail>;
     case "readStoragePoolInventory":
       return <Detail label="Storage pool inventory">Read inventory</Detail>;
+    case "admin":
+      return <Detail label="Services">{valueList(p.value.services.map(adminServiceLabel), "none configured")}</Detail>;
     case "llmRoute":
       return <Detail label="LLM routes">{valueList(p.value.names, "none configured")}</Detail>;
     case "git":

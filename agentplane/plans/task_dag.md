@@ -3026,6 +3026,8 @@ already checks both grants for native and central placement by Identity callers.
 
 ```mermaid
 flowchart LR
+    ADMIN_GRANT_NARROWING[Unscheduled: consider admin grants per operation or object]
+    ADMIN_GRANT_HOLDERS[Unscheduled: consider which other Identities may hold admin grants]
     POLICY_WATCH_FRESHNESS[Decide how long services may use policy after losing their watch]
     APP_IDENTITIES_UI[Paused: remaining identity slices in the app]
     IDENTITY_OWNERSHIP_DESIGN[Decision: Identity binding and agent teardown]
@@ -3054,6 +3056,14 @@ flowchart LR
     CROSS_IDENTITY_SESSION_BINDING[Deferred: binding a Session to another Identity's environment]
     WAKE_ON_DELIVERY_DESIGN[Deferred decision: send to a suspended Session, Session and Environment states, wakeOnSend]
 ```
+
+### `ADMIN_GRANT_NARROWING` — narrow admin grants
+
+**Unscheduled.** Consider grants per operation or per object instead of grants for whole services.
+
+### `ADMIN_GRANT_HOLDERS` — widen eligibility for admin grants
+
+**Unscheduled.** Consider allowing Identities other than operator Identities to hold admin grants.
 
 ### `POLICY_WATCH_FRESHNESS` — decide how long services may use policy after losing their watch
 

@@ -1,0 +1,24 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "adminaccess",
+    srcs = ["policy.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/policy/api:policy_types_go_proto",
+        "//agentplane/policy/client/adminaccess/adminrule",
+        "//agentplane/policy/client/reader",
+    ],
+)
+
+go_test(
+    name = "adminaccess_test",
+    srcs = ["policy_test.go"],
+    embed = [":adminaccess"],
+    deps = [
+        "//agentplane/policy/api:policy_service_go_proto",
+        "//agentplane/policy/api:policy_types_go_proto",
+        "//agentplane/policy/client/reader",
+    ],
+)
