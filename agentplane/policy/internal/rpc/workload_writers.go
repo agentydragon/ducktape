@@ -52,8 +52,8 @@ func (s *Service) workloadWriterRule() (auth.Rule, error) {
 	return auth.Services(serviceIDs)
 }
 
-// environmentWorkloadWriterRule admits only the Environment Controller: Actions revokes an exact box incarnation
-// through RevokeActionBoxWorkloadRegistration, never by registration UID alone.
+// environmentWorkloadWriterRule admits the Environment Controller and Control Plane Observer.
+// The Action Service revokes exact box incarnations through RevokeActionBoxWorkloadRegistration.
 func (s *Service) environmentWorkloadWriterRule() (auth.Rule, error) {
 	if len(s.workloadWriters.Environments) == 0 {
 		return auth.Services(nil)

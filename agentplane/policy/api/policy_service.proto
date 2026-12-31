@@ -193,7 +193,7 @@ service PolicyService {
   // Reads only an exact owner's record. An absent, replaced or foreign record returns NOT_FOUND.
   rpc InspectWorkloadRegistration(InspectWorkloadRegistrationRequest) returns (InspectWorkloadRegistrationResponse);
   rpc EnsureWorkloadRegistration(EnsureWorkloadRegistrationRequest) returns (EnsureWorkloadRegistrationResponse);
-  // UID-only revocation, for the Environment Controller alone.
+  // Revokes an Environment workload registration. Only the Environment Controller and Control Plane Observer may call it.
   rpc RevokeWorkloadRegistration(RevokeWorkloadRegistrationRequest) returns (RevokeWorkloadRegistrationResponse);
   // Action box revocation by exact registration, Pod and start credential. There is deliberately no
   // fallback to the UID-only method when this RPC is unavailable.
@@ -672,8 +672,9 @@ message EnsureWorkloadRegistrationResponse {
 }
 message RevokeWorkloadRegistrationRequest {
   WorkloadRegistrationOwner owner = 1;
-  // Required for the Environment Controller and legacy Action clients. A replaced record's request has no effect.
+  // If set, this UID must match the current registration.
   string record_uid = 2;
+  // If set, both this version and record_uid must match the current registration.
   string expected_resource_version = 3;
 }
 message RevokeActionBoxWorkloadRegistrationRequest {
