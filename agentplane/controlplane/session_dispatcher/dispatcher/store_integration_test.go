@@ -1603,8 +1603,18 @@ func TestDeletionAfterLostCommandReplyRemainsUnknown(t *testing.T) {
 	if _, err := queueStore.RecoverSession(ctx, deliveryOwner); err != nil {
 		t.Fatal(err)
 	}
+	if worker.workFor(head.SessionID) != head.CommandID {
+		t.Fatal("lost reply did not schedule a retry")
+	}
 	if err := queueStore.EndEnvironment(ctx, environmentUID); err != nil {
 		t.Fatal(err)
+	}
+	// The retry can reach the worker after the Environment is gone.
+	if err := worker.processSession(ctx, head.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if retry, failures := worker.retryFor(head.SessionID), worker.queue.NumRequeues(head.SessionID); retry != (retryState{}) || failures != 0 {
+		t.Errorf("deleted Environment left retry %+v and %d failures", retry, failures)
 	}
 	var state dispatcherpb.DeliveryState
 	if err := queueStore.DB.QueryRowContext(ctx, "SELECT state_value FROM dispatch_record WHERE command_id=$1", head.CommandID).Scan(&state); err != nil {
