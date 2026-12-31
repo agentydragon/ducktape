@@ -440,12 +440,7 @@ _RUNTIME_DEADLINES = env_config.RuntimeDeadlines(
     command_fence=duration_pb2.Duration(seconds=90),
     session_watch_write_timeout=duration_pb2.Duration(seconds=10),
 )
-_EXECUTOR_TRANSPORT = env_config.ExecutorTransport(
-    native_send_timeout=duration_pb2.Duration(seconds=10),
-    codex_send_timeout=duration_pb2.Duration(seconds=10),
-    codex_dial_timeout=duration_pb2.Duration(seconds=20),
-    codex_notification_queue_capacity=4,
-)
+_EXECUTOR_TRANSPORT = env_config.ExecutorTransport(native_send_timeout=duration_pb2.Duration(seconds=10))
 
 
 def environment(
@@ -496,7 +491,6 @@ def environment(
             url="ws://127.0.0.1:4501",
             owner=env_config.ExecutorOwner(systemd=env_config.ExecutorOwner.Systemd()),
             placement="systemd",
-            implementation="native",
         )
         if runtime is not EnvironmentRuntime.POD
         else None,

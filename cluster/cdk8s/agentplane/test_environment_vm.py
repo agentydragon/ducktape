@@ -51,7 +51,6 @@ def runtime_service_unit(runfiles: Runfiles) -> dict[str, str]:
 def test_executor_selects_native_implementation(runtime: dict[str, Any]) -> None:
     environment = runtime["environment"]
     executor = environment["executor"]
-    assert executor["implementation"] == "native"
     assert executor["shell"] == {"name": "bash", "path": "/run/current-system/sw/bin/bash"}
     assert executor["owner"] == {"systemd": {}}
     assert executor["placement"] == "systemd"
@@ -75,12 +74,7 @@ def test_runtime_overrides_reach_the_vm_guest() -> None:
     executor = config_pb2.Executor()
     assert staging.ENV.vm_executor is not None
     executor.CopyFrom(staging.ENV.vm_executor)
-    transport = config_pb2.ExecutorTransport(
-        native_send_timeout=duration_pb2.Duration(seconds=3),
-        codex_send_timeout=duration_pb2.Duration(seconds=6),
-        codex_dial_timeout=duration_pb2.Duration(seconds=9),
-        codex_notification_queue_capacity=7,
-    )
+    transport = config_pb2.ExecutorTransport(native_send_timeout=duration_pb2.Duration(seconds=3))
     executor.transport.CopyFrom(transport)
     deadlines = config_pb2.RuntimeDeadlines(
         session_startup=duration_pb2.Duration(seconds=110),

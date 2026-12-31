@@ -152,21 +152,8 @@ Set `environment.executor.max_outstanding_calls_per_connection` to a positive in
 running and queued calls on each connection (default 64). The executor rejects excess calls with
 `ResourceExhausted`. Canceling a caller does not free a slot while its work is still running.
 
-The required `environment.executor.transport` sets Runtime's forwarding limits for held `OpenSession`
-streams. Staging renders:
-
-```json
-{
-  "native_send_timeout": "10s",
-  "codex_send_timeout": "10s",
-  "codex_dial_timeout": "20s",
-  "codex_notification_queue_capacity": 4
-}
-```
-
-The positive send timeout applies to the initial response and each subsequent frame. Runtime
-accepts but ignores the legacy `implementation` setting and the three `codex_*` transport fields
-until [step 2 of executor retirement](../../../plans/task_dag.md#upstream_codex_executor_retirement--retire-the-upstream-codex-exec-server-backend).
+The required `environment.executor.transport.native_send_timeout` bounds the initial response and
+each subsequent frame on held `OpenSession` streams. Staging sets it to `10s`.
 
 Set `Environment.pod_executor_transport` for Pods and `Environment.vm_executor.transport` for VMs.
 

@@ -42,12 +42,7 @@ RUNTIME_DEADLINES = config_pb2.RuntimeDeadlines(
     command_fence=duration_pb2.Duration(seconds=90),
     session_watch_write_timeout=duration_pb2.Duration(seconds=10),
 )
-EXECUTOR_TRANSPORT = config_pb2.ExecutorTransport(
-    native_send_timeout=duration_pb2.Duration(seconds=10),
-    codex_send_timeout=duration_pb2.Duration(seconds=10),
-    codex_dial_timeout=duration_pb2.Duration(seconds=20),
-    codex_notification_queue_capacity=4,
-)
+EXECUTOR_TRANSPORT = config_pb2.ExecutorTransport(native_send_timeout=duration_pb2.Duration(seconds=10))
 
 
 def write_launch(path: Path, environment_identity: EnvironmentIdentity) -> None:
@@ -244,7 +239,6 @@ def command(
                 owner=config_pb2.ExecutorOwner(
                     companion=config_pb2.ExecutorOwner.Companion(socket=str(config.executor_socket))
                 ),
-                implementation="native",
                 placement="direct",
             )
             if config.executor_url is not None

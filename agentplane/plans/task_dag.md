@@ -2473,8 +2473,6 @@ flowchart LR
     RUNTIME_INCARNATION_FENCE_DESIGN[Decision, unscheduled: keep the Runtime incarnation fence at all]
     AGENT_EXECUTOR_GRPC[Next: agents call their Environment's Executor over gRPC]
     UNARY_EXECUTOR_API_DESIGN[Decision: unary forms of the streaming Executor RPCs]
-    UPSTREAM_CODEX_EXECUTOR_RETIREMENT[Step 1 landed: retire the upstream Codex exec-server settings]
-    UPSTREAM_CODEX_EXECUTOR_RETIREMENT -. unary forms then cover native only .-> UNARY_EXECUTOR_API_DESIGN
     AGENT_EXECUTOR_GRPC -. central Sessions could drop attachments .-> SESSION_ATTACHMENT_CONTRACT
 ```
 
@@ -2950,25 +2948,9 @@ output. Another Identity is refused.
 
 **Decision; operator, 2026-12-31 UTC: "we will need to migrate some stuff to unary rpcs too".** Tools
 can't hold `OpenSession`. The [plan](executor_by_environment.md), step 3, has the proposed surface and
-three open questions. The operator chose to retire the upstream Codex exec-server backend
-([`UPSTREAM_CODEX_EXECUTOR_RETIREMENT`](#upstream_codex_executor_retirement--retire-the-upstream-codex-exec-server-backend)),
-so the unary forms need only the native backend.
+three open questions. The unary forms target the [native executor](../env/runtime/execution/README.md).
 
 **Exit:** a chosen surface and answers to the open questions.
-
-### `UPSTREAM_CODEX_EXECUTOR_RETIREMENT` — retire the upstream Codex exec-server backend
-
-**Step 1 landed; operator approved retirement 2026-12-31 UTC.** Runtime no longer launches the
-upstream `codex exec-server` implementation or reads its settings. The Codex harness still reaches
-the native executor through `codexshim`. The schema still accepts the legacy settings written by
-staging, the Pod template and test launch configs.
-
-1. **Runtime (done).** Removed the upstream exec-server adapter and backend selection.
-2. **Config.** Once no Environment keeps a Runtime image that requires them, cdk8s and the test
-   launch configs stop writing those fields and `config.proto` reserves them. Restarting
-   Environments sooner needs the operator's OK.
-
-**Exit:** no upstream exec-server code path, setting or test remains.
 
 ### `RUNTIME_SERVICE_ADDRESSES_DESIGN` — address HarnessHost and Executor apart from their Environment
 
