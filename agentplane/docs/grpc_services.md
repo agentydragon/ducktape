@@ -215,8 +215,8 @@ current value.
 
 ## Browser facades
 
-Services serve native gRPC only; Agentplane has no direct HTTP/JSON endpoints and no `google.api.http`
-rules. The browser reaches backend RPCs through the [app's Connect registrations](../app/internal/server/facades.go),
+Backend RPCs use native gRPC. They have no direct HTTP/JSON facade and no `google.api.http` rules.
+The browser reaches them through the [App's Connect registrations](../app/internal/server/facades.go),
 which forward to the native gRPC backends. [Service boundaries](service_boundaries.md#http-and-grpc-boundaries)
 state the policy.
 
@@ -231,5 +231,7 @@ state the policy.
   Use [`binaryClient` and `followConnect`](../frontend/transport/connect.ts) with generated
   protobuf-es service descriptors. The [App transport guide](../app/README.md#browser-rpc-transport)
   covers authentication, Connect procedures and deployment.
-- **Not RPCs, so hand-written HTTP:** OIDC login, callback and logout; `GET /sw.js`; the Environment console's WebSocket bridge; the MCP endpoint, OAuth metadata and MCP linkage
-  callback; the signed GitHub webhook; LLM ingress; Prometheus metrics.
+- **App HTTP routes:** OIDC login, callback and logout; the [cookie-session status probe](../app/internal/auth/auth.go)
+  `GET /auth/me`; static assets including `GET /sw.js`; and the Environment console's WebSocket bridge.
+- **Other protocol endpoints:** MCP and OAuth metadata, the MCP linkage callback, the signed GitHub
+  webhook, LLM ingress, HTTP health probes, and Prometheus metrics.
