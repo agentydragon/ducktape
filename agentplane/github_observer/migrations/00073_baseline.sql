@@ -8,7 +8,7 @@ BEGIN
             AND relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
             AND relname NOT IN ('notification_service_goose_version', 'notification_service_goose_version_id_seq')
     ) THEN
-        RAISE EXCEPTION 'notification_service v63 baseline found unrecognized objects or migration history; finish migration with the previous image';
+        RAISE EXCEPTION 'notification_service v73 baseline found unrecognized objects or migration history; finish migration with the previous image';
     END IF;
 END
 $baseline$;
@@ -120,7 +120,10 @@ CREATE TABLE github_delivery (
     pr_normalized_action varchar,
     comment_covered_through timestamp with time zone,
     raw_body bytea,
-    fact_json json NOT NULL,
+    fact_proto bytea,
+    push_ref text,
+    push_after text,
+    provider_updated_at timestamptz,
     UNIQUE (app_id, delivery_id),
     -- Referenced by github_delivery_subject, so a subject link always names its delivery's repository.
     CONSTRAINT github_delivery_position_repository UNIQUE (position, repository_id)
@@ -129,10 +132,6 @@ CREATE TABLE github_delivery (
 CREATE INDEX ix_github_delivery_head ON github_delivery (app_id, repository_id, head_sha);
 CREATE INDEX ix_github_delivery_received_at ON github_delivery (received_at, position);
 CREATE INDEX ix_github_delivery_repository_id ON github_delivery (repository_id);
-CREATE INDEX ix_delivery_json_event ON github_delivery (app_id, repository_id, installation_id, event, position)
-    WHERE json_typeof(fact_json) <> 'null';
-CREATE INDEX ix_delivery_json_match ON github_delivery (app_id, repository_id, installation_id, position)
-    WHERE json_typeof(fact_json) <> 'null';
 CREATE INDEX ix_delivery_raw_expiry ON github_delivery (received_at, position) WHERE raw_body IS NOT NULL;
 
 CREATE TABLE github_delivery_subject (
@@ -151,22 +150,8 @@ CREATE INDEX ix_github_delivery_subject_lookup
 
 CREATE TABLE github_delivery_work (
     delivery_position bigint PRIMARY KEY REFERENCES github_delivery,
-    projection json NOT NULL
+    projection_proto bytea
 );
-
--- GitHub documents keep escapes that jsonb rejects. This drops NUL and lone surrogate escapes, keeping valid
--- surrogate pairs and escaped backslashes, so SQL can extract fields from any stored document.
--- +goose StatementBegin
-CREATE FUNCTION github_legacy_projection(document json) RETURNS jsonb
-    LANGUAGE sql IMMUTABLE STRICT
-    AS $$
-    SELECT CASE WHEN document::text LIKE '%\u%' ESCAPE '' THEN
-        regexp_replace(document::text,
-            '(?i)(\\\\|\\ud[89ab][0-9a-f]{2}\\ud[cdef][0-9a-f]{2})|\\u(0000|d[89a-f][0-9a-f]{2})',
-            '\1', 'g')::jsonb
-        ELSE document::jsonb END
-$$;
--- +goose StatementEnd
 
 -- Pull request comments
 
@@ -180,25 +165,24 @@ CREATE TABLE github_comment_event (
     comment_id bigint NOT NULL CHECK (comment_id > 0),
     updated_at timestamp with time zone NOT NULL,
     body_digest bytea NOT NULL,
-    payload json,
     created_at timestamp with time zone DEFAULT statement_timestamp() NOT NULL,
+    payload_proto bytea,
     UNIQUE (app_id, installation_id, repository_id, pull_request_number, event, comment_id, updated_at, body_digest)
 );
 
 CREATE INDEX ix_github_comment_event_created_at ON github_comment_event (created_at, sequence);
-CREATE INDEX ix_github_comment_event_subject
+CREATE INDEX ix_github_comment_event_subject_proto
     ON github_comment_event (app_id, installation_id, repository_id, pull_request_number, sequence)
-    WHERE payload IS NOT NULL;
+    WHERE payload_proto IS NOT NULL;
 
--- Its constraint names repeat those of github_review_refresh.
 CREATE TABLE github_comment_refresh (
-    app_id bigint CONSTRAINT github_review_refresh_app_id_not_null NOT NULL,
-    installation_id bigint CONSTRAINT github_review_refresh_installation_id_not_null NOT NULL,
-    repository_id bigint CONSTRAINT github_review_refresh_repository_id_not_null NOT NULL,
-    subject_kind varchar CONSTRAINT github_review_refresh_subject_kind_not_null NOT NULL
-        CONSTRAINT github_review_refresh_subject_kind_check CHECK (subject_kind = 'pull_request'),
-    subject_key varchar CONSTRAINT github_review_refresh_subject_key_not_null NOT NULL,
-    generation bigint CONSTRAINT github_review_refresh_generation_not_null NOT NULL,
+    app_id bigint CONSTRAINT github_comment_refresh_app_id_not_null NOT NULL,
+    installation_id bigint CONSTRAINT github_comment_refresh_installation_id_not_null NOT NULL,
+    repository_id bigint CONSTRAINT github_comment_refresh_repository_id_not_null NOT NULL,
+    subject_kind varchar CONSTRAINT github_comment_refresh_subject_kind_not_null NOT NULL
+        CONSTRAINT github_comment_refresh_subject_kind_check CHECK (subject_kind = 'pull_request'),
+    subject_key varchar CONSTRAINT github_comment_refresh_subject_key_not_null NOT NULL,
+    generation bigint CONSTRAINT github_comment_refresh_generation_not_null NOT NULL,
     last_success_at timestamp with time zone,
     error_kind varchar,
     error varchar,
@@ -212,10 +196,10 @@ CREATE TABLE github_comment_refresh (
     PRIMARY KEY (app_id, installation_id, repository_id, subject_kind, subject_key, event),
     FOREIGN KEY (app_id, installation_id, repository_id) REFERENCES github_repository_access,
     FOREIGN KEY (repository_id, subject_kind, subject_key) REFERENCES github_subject,
-    CONSTRAINT github_review_refresh_error_kind CHECK (
+    CONSTRAINT github_comment_refresh_error_kind CHECK (
         error_kind IN ('rate_limited', 'unavailable', 'access_denied', 'source_changed', 'processing_error')
     ),
-    CONSTRAINT github_review_refresh_error_state CHECK (
+    CONSTRAINT github_comment_refresh_error_state CHECK (
         (error IS NULL AND error_kind IS NULL AND error_since IS NULL AND error_observed_at IS NULL)
         OR (error IS NOT NULL AND error_kind IS NOT NULL AND error_since IS NOT NULL AND error_observed_at IS NOT NULL)
     )
@@ -238,10 +222,32 @@ CREATE TABLE github_pull_request (
     merge_commit_sha varchar,
     mergeability_recheck_attempt integer DEFAULT 0 NOT NULL CHECK (mergeability_recheck_attempt >= 0),
     mergeability_head_rechecks integer DEFAULT 0 NOT NULL CHECK (mergeability_head_rechecks >= 0),
+    mergeability_pending_since timestamptz,
     PRIMARY KEY (repository_id, number)
 );
 
 CREATE INDEX ix_github_pull_request_base ON github_pull_request (repository_id, base_ref);
+-- +goose StatementBegin
+CREATE FUNCTION track_mergeability_wait() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.state <> 'OPEN' OR NEW.mergeability <> 'UNKNOWN' THEN
+        NEW.mergeability_pending_since := NULL;
+    ELSIF TG_OP = 'INSERT' OR OLD.state <> 'OPEN'
+        OR (NEW.base_ref, NEW.base_sha, NEW.head_sha) <> (OLD.base_ref, OLD.base_sha, OLD.head_sha) THEN
+        NEW.mergeability_pending_since := NEW.observed_at;
+    ELSE
+        -- NULL here includes an already settled pair that went back to UNKNOWN.
+        NEW.mergeability_pending_since := OLD.mergeability_pending_since;
+    END IF;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+
+CREATE TRIGGER github_pull_request_mergeability_wait
+BEFORE INSERT OR UPDATE OF observed_at ON github_pull_request
+FOR EACH ROW EXECUTE FUNCTION track_mergeability_wait();
+
 
 CREATE TABLE github_mergeability_event (
     sequence bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -250,7 +256,7 @@ CREATE TABLE github_mergeability_event (
     repository_id bigint NOT NULL,
     pull_request_number bigint NOT NULL,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    payload_json json NOT NULL,
+    payload_proto bytea,
     FOREIGN KEY (repository_id, pull_request_number) REFERENCES github_pull_request
 );
 
@@ -267,27 +273,12 @@ CREATE TABLE github_pr_state_event (
     event varchar NOT NULL CHECK (event IN ('pull_request', 'pull_request_review')),
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     action text,
-    payload_json json NOT NULL
+    payload_proto bytea
 );
 
 CREATE INDEX ix_github_pr_state_event_created_at ON github_pr_state_event (created_at, sequence);
 CREATE INDEX ix_github_pr_state_event_subject
     ON github_pr_state_event (app_id, repository_id, pull_request_number, event, sequence);
-
--- +goose StatementBegin
-CREATE FUNCTION project_github_pr_event() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    NEW.action := github_legacy_projection(NEW.payload_json)->>'action';
-    RETURN NEW;
-END
-$$;
--- +goose StatementEnd
-
-CREATE TRIGGER github_pr_event_project_payload
-    BEFORE INSERT OR UPDATE OF payload_json ON github_pr_state_event
-    FOR EACH ROW EXECUTE FUNCTION project_github_pr_event();
 
 CREATE TABLE github_pr_state_current (
     app_id bigint,
@@ -305,7 +296,7 @@ CREATE TABLE github_pr_state_current (
     review_state text,
     commit_sha text,
     poll_through_position bigint DEFAULT 0 NOT NULL,
-    payload_json json NOT NULL,
+    payload_proto bytea,
     PRIMARY KEY (app_id, installation_id, repository_id, pull_request_number, event, entity_id),
     CONSTRAINT github_pr_state_current_projection_check CHECK (
         (
@@ -326,29 +317,6 @@ CREATE TABLE github_pr_state_current (
 
 CREATE INDEX ix_github_pr_state_current_subject
     ON github_pr_state_current (app_id, repository_id, pull_request_number, event);
-
--- +goose StatementBegin
-CREATE FUNCTION project_github_pr_current() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    doc jsonb := github_legacy_projection(NEW.payload_json);
-BEGIN
-    NEW.action := doc->>'action';
-    NEW.pr_state := CASE WHEN NEW.event = 'pull_request' THEN doc->>'state' END;
-    NEW.head_sha := CASE WHEN NEW.event = 'pull_request' THEN doc->>'headSha' END;
-    NEW.base_ref := CASE WHEN NEW.event = 'pull_request' THEN doc->>'baseRef' END;
-    NEW.reviewer_id := CASE WHEN NEW.event = 'pull_request_review' THEN (doc#>>'{reviewer,id}')::bigint END;
-    NEW.review_state := CASE WHEN NEW.event = 'pull_request_review' THEN doc->>'state' END;
-    NEW.commit_sha := CASE WHEN NEW.event = 'pull_request_review' THEN doc->>'commitSha' END;
-    RETURN NEW;
-END
-$$;
--- +goose StatementEnd
-
-CREATE TRIGGER github_pr_current_project_payload
-    BEFORE INSERT OR UPDATE OF event, payload_json ON github_pr_state_current
-    FOR EACH ROW EXECUTE FUNCTION project_github_pr_current();
 
 CREATE TABLE github_review_refresh (
     app_id bigint,
@@ -389,28 +357,12 @@ CREATE TABLE github_commit_event (
     event varchar NOT NULL CHECK (event IN ('check_run', 'status')),
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     check_status text,
-    payload_json json NOT NULL
+    payload_proto bytea
 );
 
 CREATE INDEX ix_github_commit_event_created_at ON github_commit_event (created_at, sequence);
 CREATE INDEX ix_github_commit_event_revision
     ON github_commit_event (app_id, repository_id, head_sha, event, sequence);
-
--- +goose StatementBegin
-CREATE FUNCTION project_github_commit_event() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    NEW.check_status := CASE WHEN NEW.event = 'check_run'
-        THEN github_legacy_projection(NEW.payload_json)->>'status' END;
-    RETURN NEW;
-END
-$$;
--- +goose StatementEnd
-
-CREATE TRIGGER github_commit_event_project_payload
-    BEFORE INSERT OR UPDATE OF event, payload_json ON github_commit_event
-    FOR EACH ROW EXECUTE FUNCTION project_github_commit_event();
 
 CREATE TABLE github_commit_current (
     app_id bigint,
@@ -427,41 +379,12 @@ CREATE TABLE github_commit_current (
     commit_state text,
     observed_at timestamp with time zone,
     poll_through_position bigint DEFAULT 0 NOT NULL,
-    payload_json json NOT NULL,
     check_name_bytes bytea,
+    payload_proto bytea,
     PRIMARY KEY (app_id, installation_id, repository_id, head_sha, event, entity_key)
 );
 
 CREATE INDEX ix_github_commit_current_revision ON github_commit_current (app_id, repository_id, head_sha, event);
-
--- +goose StatementBegin
-CREATE FUNCTION project_github_commit_current() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-DECLARE
-    doc jsonb := github_legacy_projection(NEW.payload_json);
-BEGIN
-    NEW.provider_id := NULLIF(doc->>'id', '')::bigint;
-    NEW.observed_at := NULLIF(doc->>'observedAt', '')::timestamptz;
-    IF NEW.event = 'check_run' THEN
-        NEW.check_app_id := COALESCE(NULLIF(doc->>'appId', '')::bigint, NULLIF(doc->>'checkAppId', '')::bigint);
-        NEW.check_status := doc->>'status';
-        NEW.check_conclusion := doc->>'conclusion';
-        NEW.commit_state := NULL;
-    ELSE
-        NEW.check_app_id := NULL;
-        NEW.check_status := NULL;
-        NEW.check_conclusion := NULL;
-        NEW.commit_state := COALESCE(doc->>'state', doc->>'status');
-    END IF;
-    RETURN NEW;
-END
-$$;
--- +goose StatementEnd
-
-CREATE TRIGGER github_commit_current_project_payload
-    BEFORE INSERT OR UPDATE OF event, payload_json ON github_commit_current
-    FOR EACH ROW EXECUTE FUNCTION project_github_commit_current();
 
 CREATE TABLE github_commit_refresh (
     app_id bigint,
@@ -604,12 +527,9 @@ CREATE TABLE github_pr_state_subscription_snapshot (
     pull_request_number bigint NOT NULL,
     event varchar NOT NULL CHECK (event IN ('pull_request', 'pull_request_review')),
     sequence bigint,
-    payload_json json NOT NULL,
+    payload_proto bytea,
     PRIMARY KEY (subscription_id, sequence)
 );
-
-CREATE INDEX ix_github_pr_state_subscription_snapshot_page
-    ON github_pr_state_subscription_snapshot (subscription_id, sequence);
 
 CREATE TABLE github_commit_subscription_snapshot (
     subscription_id uuid REFERENCES subscription ON DELETE CASCADE,
@@ -618,14 +538,27 @@ CREATE TABLE github_commit_subscription_snapshot (
     repository_id bigint NOT NULL,
     event varchar NOT NULL CHECK (event IN ('check_run', 'status')),
     sequence bigint,
-    payload_json json NOT NULL,
+    payload_proto bytea,
     PRIMARY KEY (subscription_id, sequence)
 );
-
-CREATE INDEX ix_github_commit_subscription_snapshot_page
-    ON github_commit_subscription_snapshot (subscription_id, sequence);
 
 CREATE TABLE github_branch_subscription_checkpoint (
     subscription_id uuid PRIMARY KEY REFERENCES subscription ON DELETE CASCADE,
     version bigint NOT NULL
+);
+
+CREATE TABLE github_observer_background_migration (
+    name text PRIMARY KEY,
+    -- The cursor the last committed batch returned, as its Batch's JSON. NULL starts the current pass.
+    cursor json,
+    pass integer NOT NULL DEFAULT 1 CHECK (pass > 0),
+    rows_done bigint NOT NULL DEFAULT 0 CHECK (rows_done >= 0),
+    -- Rows the current pass has left for the next one.
+    pass_skipped bigint NOT NULL DEFAULT 0 CHECK (pass_skipped >= 0),
+    finished_at timestamptz,
+    -- The latest failed batch's error; a committed batch clears it.
+    last_error text,
+    holder uuid,
+    lease_until timestamptz,
+    generation bigint NOT NULL DEFAULT 0
 );

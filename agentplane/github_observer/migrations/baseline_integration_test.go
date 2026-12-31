@@ -3,6 +3,7 @@ package migrations
 import (
 	"database/sql"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -47,9 +48,43 @@ func TestFreshBaselineSupportsObserverStore(t *testing.T) {
 		id, owner.Identity.Name, owner.Identity.UID).Scan(&owned); err != nil || owned != 1 {
 		t.Fatalf("fresh owned subscription rows = %d, error %v", owned, err)
 	}
-	assertApplied(t, db, 63)
+	assertApplied(t, db, 73)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal("second startup:", err)
+	}
+}
+
+func TestBaselinePreservesDeployedHistory(t *testing.T) {
+	db := cloneDatabase(t)
+	ctx := t.Context()
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	// A deployed database also has the earlier ledger and completed job records.
+	postgres.Exec(t, db, "UPDATE notification_service_goose_version SET version_id=63 WHERE version_id=73")
+	postgres.Exec(t, db, "INSERT INTO notification_service_goose_version (version_id, is_applied) SELECT version, true FROM generate_series(64,73) version")
+	postgres.Exec(t, db, "INSERT INTO github_observer_background_migration (name, finished_at) VALUES ('test_job', now())")
+	before := readHistory(t, db)
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if after := readHistory(t, db); !slices.Equal(before, after) {
+		t.Fatalf("startup changed Goose history: %v -> %v", before, after)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM github_observer_background_migration WHERE name='test_job' AND finished_at IS NOT NULL"); got != 1 {
+		t.Fatalf("retained completion records = %d", got)
+	}
+}
+
+func TestBaselineRejectsPreCutoverHistory(t *testing.T) {
+	db := cloneDatabase(t)
+	ctx := t.Context()
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, "UPDATE notification_service_goose_version SET version_id=72 WHERE version_id=73")
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "migration history") {
+		t.Fatalf("Up error = %v", err)
 	}
 }
 
@@ -85,7 +120,7 @@ func TestConcurrentUpSerializesFreshBaseline(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	assertApplied(t, db, 63)
+	assertApplied(t, db, 73)
 }
 
 type gooseRow struct {

@@ -88,7 +88,7 @@ Shared failure observations belong to their access/subject records, not copies o
 subscription or mailbox history. These are current-state records, not temporal versions. See
 [`state`](../internal/sources/github/state/state.go), [`coordinator.go`](../internal/sources/github/publication/fanout/coordinator.go),
 [`deliveries.go`](../internal/sources/github/publication/fanout/deliveries.go), and the
-[schema](../migrations/00063_baseline.sql).
+[schema](../migrations/00073_baseline.sql).
 
 The Observer stores observations, delivery facts and pending work as binary
 [protos](../storage.proto). Go writes the columns used for matching and ordering

@@ -61,7 +61,7 @@ through these versions. Check the service's writer cutovers before upgrading.
 | app                | [19](../../app/migrations/00019_baseline.sql)                             | `agentplane_app_goose_version`            |
 | egress             | [5](../../egress/migrations/00005_baseline.sql)                           | `egress_goose_version`                    |
 | environments       | [47](../../controlplane/environments/migrations/00047_baseline.sql)       | `environments_goose_version`              |
-| github_observer    | [63](../../github_observer/migrations/00063_baseline.sql)                 | `notification_service_goose_version`      |
+| github_observer    | [73](../../github_observer/migrations/00073_baseline.sql)                 | `notification_service_goose_version`      |
 | history_service    | [53](../../history_service/migrations/00053_baseline.sql)                 | `history_service_goose_version`           |
 | mcp_edge           | [10](../../mcp_edge/migrations/00010_baseline.sql)                        | `mcp_edge_goose_version`                  |
 | policy_controller  | [54](../../policy/migrations/00054_baseline.sql)                          | `policy_controller_goose_version`         |

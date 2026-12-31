@@ -104,57 +104,15 @@ whether a matching push was visible since the previous poll. The counter
 `not_seen_at_poll`, or `unknown` for a first observation or rename. `not_seen_at_poll` is not proof of a lost
 webhook because the delivery may arrive later. No repository, branch or SHA is a metric attribute.
 
-### Binary observation rollout
-
-Goose 66–69 adds the binary columns and enqueues ten jobs. The serving Runner
-converts observations and work in pages of 128 primary keys, then delivery
-facts in pages of 256 positions. It uses a separate connection
-and the `background_migrations` limits. Monitor it in the Observer database:
-
-```sql
-SELECT name, pass, rows_done, pass_skipped, finished_at, last_error
-FROM github_observer_background_migration ORDER BY name;
--- Versions 66 through 72 only:
-SELECT count(*) FROM github_delivery_overlap;
-```
-
-Old replicas still need JSON and the projection functions. They can add receipts
-even after the Runner finishes. Through v70, maintenance drains their positions from the overlap
-queue. A JSON-null receipt is intentionally undeliverable and has no fact proto.
-
-The `GitHub fact backfill batch` log reports `rows`, `replay` (facts retaining
-exact mailbox bytes) and `replay_only` (the subset that failed typed decoding).
-Estimate the retained share as the sum of `replay` divided by the sum of `rows`.
-Replay-only receipts keep the original bytes and have no derived ref, head or
-provider time. Logs omit payloads.
-
-Goose 70 enqueues nine `_catchup` jobs at startup. It does not wait for old
-writers to retire. This rollout relies on staging already serving `824c005`
-or a later dual-writing image on every replica.
-These revisit observations and work missed behind the original cursors during
-rollout, including current rows invalidated by an old upsert. Keep both
-representations in service until all 19 jobs finish and the overlap queue drains.
-Do not roll back to a JSON-only writer after this scan.
-
-Goose 71 requires all 19 jobs to finish. Goose 72 refuses a nonempty overlap
-queue. The binary-only workers read and write protos. Existing columns default
-to JSON null for v69 and v70 callers during the roll. Roll back to v70 only
-while those columns exist.
-
-Goose 73 drops the ten JSON columns and the legacy projection functions.
-Deploy only after every serving replica runs v72 or newer. It rechecks the
-overlap queue before removal. Once applied, roll back only to v72 or newer.
-The Dispatcher rejects changed payloads under an existing event key, so keep
-the mailbox byte contract across releases.
-
 ### Rollback
 
-[Baseline 63](migrations/00063_baseline.sql) initializes an empty database.
-For a populated database below 63, follow the [previous migration chain](../postgres/migrate/README.md#postgresql-baselines)
-first. Check the [version 35 schema and 46 writer requirements](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/README.md#rollback)
-and the [57–63 document cutover](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/README.md#L94-L136).
-The latter requires a separate copy on version 59 before switching readers.
-Version 63 removes that procedure and the legacy columns. Do not restart version 59 after cleanup.
+[Baseline 73](migrations/00073_baseline.sql) initializes an empty database.
+On an existing v73 database Goose skips it, preserving the ledger and completed
+background jobs. Earlier installations must follow the
+[previous migration chain](https://github.com/agentydragon/ducktape/blob/841b0a6d1e826e9db43d2f9b12414a8df9f4db4e/agentplane/github_observer/README.md#binary-observation-rollout)
+through v73 before upgrading. Check **every running replica** is on the binary-only
+v72 image before applying v73. Older images reject webhook deliveries once the
+JSON columns disappear. A merge or a pin update does not establish readiness.
 
 Roll back to a compatible service image with the schema in place. Mailbox event keys can
 outlive the observation tables, so never reset the version sequence.

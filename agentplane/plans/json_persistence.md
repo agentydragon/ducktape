@@ -21,7 +21,7 @@ Require deterministic coverage of exact readback or explicit rejection at the ty
 
 Reuse coverage for [signed bytes, redelivery and expiry](../github_observer/internal/sources/github/publication/fanout/github_ingest_integration_test.go) and [check names through polling and late snapshots](../github_observer/internal/sources/github/publication/fanout/github_commit_integration_test.go).
 
-**Deferred.** Replace the [legacy JSON null marker](../github_observer/README.md#github-event-retention) with SQL NULL for no fact. Coordinate `github_delivery.fact_json` nullability, [both partial indexes](../github_observer/migrations/00063_baseline.sql) (`ix_delivery_json_event`, `ix_delivery_json_match`), fanout predicates and rollback readers. Preserve receipt deduplication and skip marker-only receipts. Measure rewrite cost before changing retained rows.
+The [Observer schema](../github_observer/migrations/00073_baseline.sql) uses SQL NULL in `github_delivery.fact_proto` for receipts without a fact. Preserve receipt deduplication and skip these receipts when matching.
 
 ## Browser login
 
