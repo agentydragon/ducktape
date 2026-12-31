@@ -253,6 +253,7 @@ func convertIntentRequest(kind, wire string) (proto.Message, error) {
 		return &intentrecord.CellRequest{Call: legacy.Call.proto(), Dispatched: legacy.Dispatched}, nil
 	case "interrupt_process":
 		var legacy struct {
+			Kind      string `json:"kind"`
 			SessionID string `json:"session_id"`
 		}
 		if err := decodeStrict(wire, &legacy); err != nil {

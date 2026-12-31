@@ -298,7 +298,7 @@ func TestIntentProtosConvertJSON(t *testing.T) {
 		cell("cleaned up cell", `{"status":"interrupted","partial_effects_possible":true}`,
 			&intentrecord.CellResult{Outcome: &intentrecord.CellResult_Interrupted{Interrupted: &intentrecord.Interrupted{}}}),
 		{
-			name: "process interrupt", kind: "interrupt_process", request: new(`{"session_id":"8-fixture"}`),
+			name: "process interrupt", kind: "interrupt_process", request: new(`{"kind":"interrupt_process","session_id":"8-fixture"}`),
 			result:      new(`{"exit_observed":true,"result":{"output":"bye","exit_code":null}}`),
 			wantRequest: &intentrecord.ProcessInterruptRequest{ProcessId: "8-fixture"},
 			wantResult: &intentrecord.ProcessInterruptResult{Outcome: &intentrecord.ProcessInterruptResult_Exited{
