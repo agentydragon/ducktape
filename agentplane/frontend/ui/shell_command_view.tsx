@@ -17,7 +17,16 @@ export const SHELL_COMMAND_MAX_HEIGHT_REM = 10;
 export const SHELL_COMMAND_SUMMARY_MAX_LINES = 3;
 
 /** A display-only layout of recorded shell, with its interpreter when unwrapped from argv. */
-export type ShellCommandRedraw = { text: string; program?: string; changed: boolean };
+export type ShellCommandRedraw = {
+  text: string;
+  program?: string;
+  changed: boolean;
+  positionalArguments?: readonly string[];
+};
+
+function positionalArgumentCount(args: readonly string[]): string {
+  return `${args.length} positional ${args.length === 1 ? "argument" : "arguments"}`;
+}
 
 type Expansion = readonly [boolean, (expanded: boolean) => void];
 
@@ -45,6 +54,7 @@ export function ShellCommandSummary({ text, redrawn }: { text: string; redrawn?:
               · <InlineCode text={redrawn.program} lineBreaks="mark" />
             </>
           )}
+          {!!redrawn.positionalArguments?.length && ` · ${positionalArgumentCount(redrawn.positionalArguments)}`}
         </Text>
       )}
       <Text component="div" size="xs" style={{ whiteSpace: "pre", overflowX: "auto" }}>
@@ -86,6 +96,7 @@ export function ShellCommandView(
   const hasFormatting = redrawn !== undefined && (redrawn.changed || redrawn.program !== undefined);
   const commandText = redrawn?.text ?? command ?? (argv === undefined ? "" : argvText(argv));
   const commandLabel = command === undefined && redrawn === undefined ? "Arguments" : "Command";
+  const positionalArguments = redrawn?.positionalArguments ?? [];
   const content = (
     <Stack className="agentplane-command-call" gap={0}>
       {description && (
@@ -122,6 +133,27 @@ export function ShellCommandView(
       >
         <CodeBlock text={commandText} language="bash" surface="plain" releaseWhenFar={releaseWhenFar} />
       </ClampedBlock>
+      {positionalArguments.length > 0 && (
+        <Disclosure
+          summary={
+            <Text size="sm" c="dimmed">
+              {positionalArgumentCount(positionalArguments)}
+            </Text>
+          }
+        >
+          <ClampedBlock
+            maxHeightRem={SHELL_COMMAND_MAX_HEIGHT_REM}
+            lines={positionalArguments.length + 2}
+            label="Positional arguments"
+          >
+            <HighlightedText
+              text={JSON.stringify(Object.fromEntries(positionalArguments.map((arg, i) => [`$${i}`, arg])), null, 2)}
+              surface="plain"
+              releaseWhenFar={releaseWhenFar}
+            />
+          </ClampedBlock>
+        </Disclosure>
+      )}
       {notes.length > 0 && (
         <DisclosureBody>
           <Text size="xs" c="dimmed">

@@ -217,14 +217,15 @@ message GetShellCommandPreviewResponse {
 }
 
 message ShellCommandPreview {
-  // The shell invocation around shell_text, if the preview unwraps a script. With positional
-  // arguments, ‹script› marks where shell_text belongs in the invocation.
+  // The shell executable and options, if the preview unwraps a script.
   optional string program = 1;
   // Shell text formatted for display. Whitespace, quoting, and line numbers may change.
   string shell_text = 2;
   // Whether the redraw moved any bytes, so a view can say the command was laid out for
   // reading rather than shown exactly as recorded.
   bool changed = 3;
+  // Exact arguments after the script, in order, starting with $0.
+  repeated string positional_arguments = 4;
 }
 
 message GetTanaNodeSummariesRequest {

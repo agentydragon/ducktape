@@ -82,18 +82,29 @@ describe("Pod exec command layout", () => {
   };
 
   it("shows the service layout of the wrapped script with the interpreter that receives it", async () => {
+    const positionalArguments = ["runner", "first line\nsecond line\n"];
     installActionRpc([
       rpcRoute(OperatorActionService.method.getShellCommandPreview, () => ({
         preview: {
           program: "sh -c",
           shellText: "set -e\nprintf example\necho three\n",
           changed: true,
+          positionalArguments,
         },
       })),
     ]);
-    const view = await mount(kubernetesAdminRendering.renderDetailsArguments(PODS_EXEC, wrapped, "request-1", true));
+    const args = { ...wrapped, command: [...wrapped.command, ...positionalArguments] };
+    const view = await mount(kubernetesAdminRendering.renderDetailsArguments(PODS_EXEC, args, "request-1", true));
     await vi.waitFor(() => expect(shownCommand(view)).toEqual(["set -e", "printf example", "echo three", ""]));
     expect(view.textContent).toContain("Formatted preview · sh -c");
+    expect(view.textContent).not.toContain("first line");
+    const toggle = [...view.querySelectorAll("button")].find(
+      (button) => button.textContent === "2 positional arguments"
+    );
+    expect(toggle).toBeDefined();
+    toggle?.click();
+    await vi.waitFor(() => expect(view.textContent).toContain('"$1": "first line\\nsecond line\\n"'));
+    expect(view.textContent).toContain('"$0": "runner"');
   });
 
   it("keeps the script lines and interpreter visible on a collapsed card for an aliased action", async () => {

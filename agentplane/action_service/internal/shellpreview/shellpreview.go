@@ -23,8 +23,9 @@ const (
 // Command is a recorded command redrawn for reading.
 type Command struct {
 	// Program shows the shell invocation around Text, if the preview unwraps a script.
-	// With positional arguments it marks where the script belongs with ‹script›.
 	Program string
+	// PositionalArguments are the exact arguments after the script, starting with $0.
+	PositionalArguments []string
 	// Text is the shell, one statement per line.
 	Text string
 	// Changed says the redraw moved bytes around, so a caller can say that in its own words.
@@ -125,23 +126,17 @@ func fromShellArgv(argv []string) (Command, bool) {
 	if !commandString || i == len(argv) {
 		return Command{}, false
 	}
-	program := strings.Join(argv[:i], " ")
 	script := argv[i]
-	if i+1 < len(argv) {
-		program += " ‹script›"
-		for _, arg := range argv[i+1:] {
-			quoted, err := syntax.Quote(arg, syntax.LangBash)
-			if err != nil {
-				return Command{}, false
-			}
-			program += " " + quoted
-		}
-	}
 	formatted, ok := redraw(script, dialect)
 	if !ok {
 		return Command{}, false
 	}
-	return Command{Program: program, Text: formatted, Changed: formatted != script}, true
+	return Command{
+		Program:             strings.Join(argv[:i], " "),
+		PositionalArguments: append([]string(nil), argv[i+1:]...),
+		Text:                formatted,
+		Changed:             formatted != script,
+	}, true
 }
 
 // Unwrap only a single literal invocation. Shell expansions and surrounding operations belong

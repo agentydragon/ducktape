@@ -2,6 +2,7 @@ package shellpreview
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -19,11 +20,11 @@ func TestFromArgumentsRedrawsShell(t *testing.T) {
 	recorded := "set -e; trap 'die' ERR; ( cd /tmp && ls ) | grep -c ."
 	want := "set -e\ntrap 'die' ERR\n(cd /tmp && ls) | grep -c .\n"
 	got, ok := FromArguments(arguments(t, recorded), ShellText)
-	if !ok || got != (Command{Text: want, Changed: true}) {
+	if !ok || !reflect.DeepEqual(got, Command{Text: want, Changed: true}) {
 		t.Fatalf("redraw = %+v, %v; want %q", got, ok, want)
 	}
 	twice, ok := FromArguments(arguments(t, got.Text), ShellText)
-	if !ok || twice != (Command{Text: want}) {
+	if !ok || !reflect.DeepEqual(twice, Command{Text: want}) {
 		t.Errorf("second redraw = %+v, %v; want unchanged %q", twice, ok, want)
 	}
 }
@@ -32,7 +33,7 @@ func TestFromArgumentsShowsWrappedShellUnderItsProgram(t *testing.T) {
 	args := arguments(t, []string{"/bin/sh", "-c", "echo one; echo two"})
 	want := Command{Program: "/bin/sh -c", Text: "echo one\necho two\n", Changed: true}
 	got, ok := FromArguments(args, ShellArgv)
-	if !ok || got != want {
+	if !ok || !reflect.DeepEqual(got, want) {
 		t.Errorf("redraw = %+v, %v; want %+v", got, ok, want)
 	}
 }
@@ -48,15 +49,28 @@ func TestBashInvocations(t *testing.T) {
 		{"separate flags", ShellArgv, []string{"/usr/local/bin/bash", "--noprofile", "-e", "-c", "echo one; echo two"}, "/usr/local/bin/bash --noprofile -e -c"},
 		{"pipefail", ShellArgv, []string{"bash", "-o", "pipefail", "-c", "echo one; echo two"}, "bash -o pipefail -c"},
 		{"SSH wrapper", ShellText, "bash -lc 'echo one; echo two'", "bash -lc"},
-		{"pod arguments", ShellArgv, []string{"bash", "-c", "echo one; echo two", "bash", "two words"}, "bash -c ‹script› bash 'two words'"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			want := Command{Program: tt.program, Text: "echo one\necho two\n", Changed: true}
 			got, ok := FromArguments(arguments(t, tt.value), tt.shape)
-			if !ok || got != want {
+			if !ok || !reflect.DeepEqual(got, want) {
 				t.Errorf("redraw = %+v, %v; want %+v", got, ok, want)
 			}
 		})
+	}
+}
+
+func TestWrappedShellKeepsPositionalArgumentsSeparate(t *testing.T) {
+	const script = `printf '%s' "$1"; echo done`
+	want := Command{
+		Program:             "sh -c",
+		PositionalArguments: []string{"", "first line\nsecond 'line'\n"},
+		Text:                "printf '%s' \"$1\"\necho done\n",
+		Changed:             true,
+	}
+	got, ok := FromArguments(arguments(t, []string{"sh", "-c", script, "", want.PositionalArguments[1]}), ShellArgv)
+	if !ok || !reflect.DeepEqual(got, want) {
+		t.Errorf("redraw = %+v, %v; want %+v", got, ok, want)
 	}
 }
 

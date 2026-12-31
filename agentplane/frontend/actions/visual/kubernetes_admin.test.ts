@@ -32,19 +32,27 @@ presentations("kubernetes_admin", [
       name: "web-0",
       namespace: "apps",
       container: "main",
-      command: ["bash", "-euc", 'cd /var/log; printf "%s\\n" "$1"', "bash", "hello world"],
+      command: ["bash", "-euc", 'cd /var/log; printf "%s\\n" "$1"', "bash", "hello\nworld"],
     },
-    result: "hello world",
-    resultText: "hello world",
+    result: "hello\nworld",
+    resultText: "hello",
     livePreview: [
       "shell-command-preview",
       {
-        program: "bash -euc ‹script› bash 'hello world'",
+        program: "bash -euc",
+        positionalArguments: ["bash", "hello\nworld"],
         shellText: 'cd /var/log\nprintf "%s\\n" "$1"\n',
         changed: true,
       },
       'printf "%s\\n" "$1"',
     ],
+    checkCompact: async (sidebar) => {
+      await expect(sidebar).toContainText("2 positional arguments");
+    },
+    checkExpanded: async (sidebar) => {
+      await sidebar.getByRole("button", { name: "2 positional arguments" }).click();
+      await expect(sidebar.locator(".cm-line").filter({ hasText: '"$1": "hello\\nworld"' })).toBeVisible();
+    },
   },
   {
     name: "resources_get",

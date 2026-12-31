@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,9 +21,10 @@ func TestShellCommandPreviewUsesRecordedContract(t *testing.T) {
 		return got.GetPreview()
 	}
 
-	const podArgs = `{"name":"app-1","namespace":"stage","command":["sh","-c","echo one; echo two"]}`
+	const podArgs = `{"name":"app-1","namespace":"stage","command":["sh","-c","echo one; echo two","runner","first\nsecond"]}`
 	wrapped := s.submitPresentedAction(t, "kubernetes_admin", "pods_exec", podArgs, podsExecPresentation, "test-kubernetes")
-	if preview := getPreview(wrapped); preview.GetProgram() != "sh -c" || preview.GetShellText() != "echo one\necho two\n" {
+	if preview := getPreview(wrapped); preview.GetProgram() != "sh -c" || preview.GetShellText() != "echo one\necho two\n" ||
+		!slices.Equal(preview.GetPositionalArguments(), []string{"runner", "first\nsecond"}) {
 		t.Errorf("pod exec preview = %v", preview)
 	}
 
