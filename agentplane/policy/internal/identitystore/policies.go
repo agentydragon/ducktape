@@ -371,6 +371,7 @@ func (p *PolicyTx) write(record *PolicyRecord, insert bool) error {
 	if err != nil {
 		return err
 	}
+	truncateToMicroseconds(*record)
 	stored, err := record.storedProto()
 	if err != nil {
 		return err
@@ -396,15 +397,17 @@ func (p *PolicyTx) write(record *PolicyRecord, insert bool) error {
 		return err
 	}
 	record.Revision = revision
-	return nil
+	return p.writeTable(*record)
 }
 
 func (p *PolicyTx) Delete(record PolicyRecord) error {
 	if _, err := p.nextRevision(); err != nil {
 		return err
 	}
-	result, err := p.q.DeletePolicy(p.ctx, string(record.Kind), record.Name, record.UID)
-	return expectPolicyWrite(result, err)
+	if err := expectPolicyWrite(p.q.DeletePolicy(p.ctx, string(record.Kind), record.Name, record.UID)); err != nil {
+		return err
+	}
+	return p.deleteTable(record)
 }
 
 func expectPolicyWrite(result int64, err error) error {
@@ -527,6 +530,9 @@ func (p *PolicyTx) deleteIdentityBindings(uid uuid.UUID, validateOnly bool) erro
 	}
 	result, err := p.q.DeleteOwned(p.ctx, &uid)
 	if err != nil {
+		return err
+	}
+	if err := p.q.DeleteOwnedPolicyBindings(p.ctx, &uid); err != nil {
 		return err
 	}
 	if result == 0 {

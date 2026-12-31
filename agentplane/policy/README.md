@@ -25,18 +25,16 @@ Each `actions` entry contains `names`, and each Home Assistant `entities` entry 
 These are ordered lists of strings. Caller-identity grants omit both maps. The typed maps keep protobuf
 field 14 on ActionPolicy and field 2 on EntityControl. The retired array tags remain reserved.
 
-## PolicyBinding storage follow-up
+## Policy record storage
 
-[Binding records](internal/identitystore/records/records.proto) live in
-`policy_object.record`. Writers project `identity_uid`, `identity_owned` and
-`binding_expires_at` into columns and check binding pins in Go.
+[Records](internal/identitystore/records/records.proto) live in `policy_object.record`. Writers project
+`identity_uid`, `identity_owned` and `binding_expires_at` into columns and check binding pins in Go.
 [Storage discussion](https://github.com/agentydragon/ducktape/pull/23566#issuecomment-7646948321)
 
-**TODO** Evaluate a binding table with typed subject and expiry fields and a child row per
-PolicySet reference keyed by UID. Preserve reference order and distinguish a missing target
-from a same-name replacement. Keep free-form condition messages out of the expiry and
-authorization queries. Verify upgrade, expiry and deletion behavior before moving fields out of
-`record`.
+Every write also fills a table per kind ([schema](migrations/00049_policy_tables.sql)), which nothing reads yet:
+`policy_set` and `egress_credential` keep the spec as binary protobuf; `policy_binding` keeps subject, expiry and
+keyed grant as columns, with a `policy_binding_set` row per PolicySet reference in order and a
+`policy_binding_condition` row per reader condition. Binding times are stored at PostgreSQL's microsecond precision.
 
 ## Running
 

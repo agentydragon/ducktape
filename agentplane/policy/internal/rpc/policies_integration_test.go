@@ -354,7 +354,8 @@ func TestAllIdentitiesBindingIsManagerOnly(t *testing.T) {
 		wantCode(t, "conflicting or missing subject", err, codes.InvalidArgument)
 	}
 	update.Spec.Subject = request.Spec.Subject
-	update.Spec.ExpiresAt = timestamppb.New(time.Now().Add(time.Hour))
+	// PolicyService keeps times at PostgreSQL's microsecond precision.
+	update.Spec.ExpiresAt = timestamppb.New(time.Now().Add(time.Hour).Truncate(time.Microsecond))
 	updated, err := f.provider.UpdatePolicyBinding(ctx, update)
 	if err != nil || !proto.Equal(updated.Binding.Spec, update.Spec) {
 		t.Fatalf("update: %v, %v", updated, err)
