@@ -44,7 +44,7 @@ func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 func TestExecutionConfigResolvesCompatibleReadinessDefaultsAndRejectsInvalidWindows(t *testing.T) {
 	config := Config{
 		Transport: testTransport, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
-		EnvironmentUID: "test-environment-uid", IncarnationUID: "test-incarnation", StateDir: "/state/execution",
+		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
 		ContainerSocket: "/run/executor.sock", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
 	}
 	resolved, err := config.Resolve()
@@ -511,7 +511,7 @@ func (h healthChecker) Check(ctx context.Context, request *healthpb.HealthCheckR
 }
 
 func TestAdmissionRejectsInvalidOrStaleScopeBeforeEffect(t *testing.T) {
-	config := Config{EnvironmentUID: "test-environment-uid", IncarnationUID: "test-incarnation"}
+	config := Config{IncarnationUID: "test-incarnation"}
 	scope := &executorpb.ExecutionScope{
 		ExpectedIncarnationUid: config.IncarnationUID, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-session"},
 	}
