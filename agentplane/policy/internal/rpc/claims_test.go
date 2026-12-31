@@ -51,7 +51,7 @@ func TestStandingBindingRefusesIdentityDeletion(t *testing.T) {
 	f := newDatabaseFixture(t)
 	identity := f.create(t, "referenced")
 	seedPolicy(t, f.store, &identitystore.PolicyRecord{
-		Kind: identitystore.Binding, Name: "unowned-grant", UID: uuid.New(), Proto: &recordspb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
+		Kind: identitystore.Binding, Name: "unowned-grant", UID: uuid.New(), Proto: &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
 			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "referenced"}}}, PolicySetRefs: requestedSets([]string{"base"}),
 		}},
 	})

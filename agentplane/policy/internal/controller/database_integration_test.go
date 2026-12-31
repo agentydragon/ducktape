@@ -61,7 +61,8 @@ func TestCatalogExpiryWithdrawsDueBindingsAndWakesForTheNext(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	now := time.Now().Round(0)
+	// PolicyService keeps times at PostgreSQL's microsecond precision.
+	now := time.Now().Truncate(time.Microsecond)
 	binding := func(expires *timestamppb.Timestamp) *recordspb.PolicyBinding {
 		return &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
 			ExpiresAt: expires, Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},

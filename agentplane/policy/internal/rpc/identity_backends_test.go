@@ -72,7 +72,7 @@ func newBackendFixture(t *testing.T, url string) *backendFixture {
 	t.Helper()
 	records := openListeningStore(t, url)
 	if _, err := records.Policy(t.Context(), identitystore.Set, "base"); errors.Is(err, identitystore.ErrPolicyNotFound) {
-		seedPolicy(t, records, &identitystore.PolicyRecord{Kind: identitystore.Set, Name: "base", UID: uuid.New(), Proto: &recordspb.PolicySet{Spec: egressPolicySpec("example.org")}})
+		seedPolicy(t, records, &identitystore.PolicyRecord{Kind: identitystore.Set, Name: "base", UID: uuid.New(), Proto: &recordspb.PolicySet{Generation: 1, Spec: egressPolicySpec("example.org")}})
 	} else if err != nil {
 		t.Fatal(err)
 	}
