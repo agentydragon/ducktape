@@ -1,0 +1,20 @@
+apiVersion: notification.toolkit.fluxcd.io/v1
+kind: Receiver
+metadata:
+  name: haku-state-gitlab
+  namespace: flux-system
+spec:
+  events:
+    - Push Hook
+  resources:
+    - apiVersion: source.toolkit.fluxcd.io/v1
+      kind: GitRepository
+      name: haku-state
+      namespace: flux-system
+    - apiVersion: source.toolkit.fluxcd.io/v1
+      kind: GitRepository
+      name: haku-state-write
+      namespace: haku-sandbox
+  secretRef:
+    name: haku-state-gitlab-webhook
+  type: gitlab

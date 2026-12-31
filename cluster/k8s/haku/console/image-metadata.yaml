@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: image-metadata
+  namespace: haku-console
+data:
+  image-tag: unpinned # {"$imagepolicy": "flux-system:haku-console:tag"}
