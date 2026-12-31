@@ -130,6 +130,23 @@ func TestAuthTraceIdentifiesBlockedDiscoveryWithoutLoggingCredentials(t *testing
 	}
 }
 
+func TestLogoutClearsHistoryStorage(t *testing.T) {
+	a, _ := pinnedAuth(t)
+	mux := http.NewServeMux()
+	a.RegisterRoutes(mux)
+	r := httptest.NewRequest(http.MethodPost, "/auth/logout", nil)
+	r.Header.Set("Origin", "https://agentplane.test")
+	w := httptest.NewRecorder()
+	a.Middleware(mux).ServeHTTP(w, r)
+
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("logout status = %d, want %d", w.Code, http.StatusSeeOther)
+	}
+	if got := w.Result().Header.Get("Clear-Site-Data"); got != `"storage:agentplane-history"` {
+		t.Errorf("logout Clear-Site-Data = %q, want history storage only", got)
+	}
+}
+
 func TestCallbackRejectsInvalidLoginAttempt(t *testing.T) {
 	valid := session.Attempt{Nonce: "nonce", CodeVerifier: "verifier", ExpiresAt: time.Now().UTC().Add(time.Minute)}
 	for _, tc := range []struct {
