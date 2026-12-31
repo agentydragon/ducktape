@@ -472,7 +472,11 @@ the last successful measurement for each store from the App cache.
 
 Staging leaves the central sampler's direct Anthropic API routes off (`CENTRAL_SAMPLER_DIRECT_ANTHROPIC` in
 [`model_selections.py`](../../cluster/cdk8s/agentplane/model_selections.py)): they would call `api.anthropic.com`
-with a mounted key, outside LLM ingress and its route grants. Responses calls use the LLM ingress HTTPS endpoint with
+with a mounted key, outside LLM ingress and its route grants. The organization Haiku canary sends native
+`/v1/messages` through LLM ingress to LiteLLM, which uses the organization API. The route grant is scoped
+to the `public-coder` Identity in staging. Thinking, caching, continuation and compaction stay in the
+Sampler. See the [canary checks](../sampler/docs/anthropic_haiku_canary.md).
+Responses calls use the LLM ingress HTTPS endpoint with
 the sampler's service SVID over mTLS and typed Identity/Session delegation. A route with the WebSocket transport
 keeps one Responses WebSocket per resident Session through the same endpoint; the ingress relays it to LiteLLM. The ingress authorizes
 the recorded effective Identity; the sampler certificate supplies only the actor proof.

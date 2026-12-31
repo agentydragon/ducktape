@@ -100,11 +100,10 @@ not evidence of failures in the tested release.
 1. **Use routed Messages.** It uses the existing named deployment and route authorizations,
    retains native Messages data in the fixture, and gives Session grouping and HTTP attempt
    attribution. Keep Anthropic logic, including compaction and continuation, in the Sampler.
-2. **Resolve the beta diff before activation.** Prove a supported constant beta bundle reaches
-   Anthropic from turn one and accepts effort controls without losing cache or thread continuity.
-   If explicitly sending both tokens consistently is accepted, use that stable bundle. Otherwise
-   use a narrowly scoped LiteLLM fix to avoid conditional header injection on this native lane.
-   Do not silently disable effort controls, cache, compaction, or threads to claim parity.
+2. **Send the five betas from the first request.** The pinned proxy test verifies the
+   constant upstream header. A bounded live Haiku sequence accepted the same bundle
+   on thread creation, continuation with an effort change and cache read, and full
+   replay of signed thinking. See the [probe record](../sampler/docs/anthropic_haiku_canary.md#beta-bundle-gate).
 3. **Defer provider error-header relay.** The Sampler still applies its bounded backoff and
    classifies 429/529, but loses Anthropic's retry hint and support correlation on HTTP errors.
 4. **Raw fallback candidate, not a default.** It preserves the bytes and provider error headers.

@@ -1,58 +1,75 @@
 # Haiku canary acceptance
 
-Staging offers Haiku through the central Sampler and LLM ingress as
-`anthropic-api/ant-messages/claude-haiku-5-5`. The separate Haiku route grant
-limits new ingress access to the `public-coder` Identity. Direct Sampler access
-remains disabled. See the [rollout plan](../../plans/anthropic_messages_via_litellm.md).
+Staging offers the central Sampler route `anthropic-api/ant-messages/claude-haiku-5-5`
+through LLM ingress. A separate route grant limits access to `public-coder`.
+Direct Sampler access remains disabled. See the [rollout plan](../../plans/anthropic_messages_via_litellm.md).
+
+## Beta bundle gate
+
+On 2026-12-31, the live LiteLLM 1.114.2 deployment accepted the same five betas on
+all requests to the exact Haiku route (operator approved the bounded provider check
+at 17:39 UTC). The probe used the experiment key before changing Sampler settings;
+it did not exercise Agentplane ingress authorization or Sampler delegation.
+The [pinned mock](https://github.com/agentydragon/ducktape/pull/29643) checks that
+the proxy sends the same upstream beta header with and without the inline effort control.
+
+| Request                                                            | Stop         | Signed thinking | Uncached input | Cache write | Cache read | Output |
+| ------------------------------------------------------------------ | ------------ | --------------: | -------------: | ----------: | ---------: | -----: |
+| Initial create; arithmetic prompt hit the cap                      | `max_tokens` |               1 |              4 |        5896 |          0 |    512 |
+| Fresh thread with shorter prompt                                   | `end_turn`   |               1 |              4 |        5075 |          0 |    206 |
+| Continue with an inline effort change, omitting history and system | `end_turn`   |               0 |              4 |         223 |       5075 |      8 |
+| Full replay without threading, including unchanged signed thinking | `end_turn`   |               0 |              4 |          18 |       5298 |      8 |
+
+The continuation recalled a unique label present only in the first user message.
+The full replay recalled it too. This checks acceptance of the effort control and
+cache reuse, not a bound on how much thinking the model does.
 
 ## Before offering the route
 
-- Verify that the running Sampler image accepts the new settings and the running
-  LiteLLM config has the single-attempt policy. Check the rendered image pins as
-  well as the running Deployments.
-- Verify that the canary PolicySet and binding are effective in PolicyService,
-  ingress is enforcing route grants, and the staging ingress key admits Haiku.
-- Complete the provider check below only after Rai separately approves it. A
-  successful render and loopback proxy tests do not establish Anthropic acceptance.
+- Check the running and rendered Sampler image pins for native Messages ingress
+  support, including delegated compaction. Check LiteLLM's deployed single-attempt
+  override and make sure the ingress key admits only Haiku among organization API routes.
+- Check that the canary grant is effective in PolicyService and ingress enforces it.
+  Check the denial of an ungranted caller before making paid calls.
+- Leave the direct flag off. If the canary fails after rollout, stop offering the
+  route, drain or switch affected Sessions, and restore the previous settings.
+  Check Flux health, Sampler readiness and an existing route.
 
-## Bounded provider check (approval required)
+## Bounded staging check
 
-Use one disposable staging Environment acting as `public-coder`. Send at most four
-streaming `POST /v1/messages` requests through its existing authenticated LLM ingress
-route. Use the Haiku route above, `anthropic-version: 2023-06-01`,
-`max_tokens: 512`, no client retries, and no tools.
-Use adaptive thinking with `block_binding.prefix_mismatch_behavior: error`, top-level
-effort `high`, and top-level ephemeral cache control with TTL `5m`. Keep these
-settings and the beta bundle fixed from the first call:
+Use an existing disposable Environment acting as `public-coder`, over its authenticated
+staging LLM ingress route. Send at most three streaming `POST /v1/messages` requests
+with the canary model, `anthropic-version: 2023-06-01`, `max_tokens: 512`,
+no client retries and no tools. Keep adaptive thinking with
+`block_binding.prefix_mismatch_behavior: error`, top-level effort `high`,
+top-level ephemeral cache control with TTL `5m`, and this beta bundle fixed:
 
 ```text
-compact-2026-09-04,message-threads-2026-08-12,mid-conversation-output-config-2026-07-01,per-turn-control-2026-07-01,thinking-binding-controls-2026-08-01
+compact-2026-09-04,mid-conversation-output-config-2026-07-01,per-turn-control-2026-07-01,thinking-binding-controls-2026-08-01,message-threads-2026-08-12
 ```
 
-1. **Create.** Use `thread: {type: create}`, a null diagnostics previous message ID,
-   and a synthetic system prefix (224 repeats of
-   `alder birch cedar dogwood elm fir ginkgo hemlock.` followed by a newline).
-   Ask: “Remember the code alder-271. Compute 117^9 modulo 997 and answer briefly.”
-   Require a completed stream with signed thinking and positive cache creation.
-2. **Continue.** Send only “What code did I ask you to remember?” as the new user
-   message. Omit system and tools and set both continuation and diagnostics to
-   the message ID from call 1. Require recall and positive cache-read usage.
-3. **Change effort and continue.** As in call 2, using its returned ID. Send an
-   empty system control message with `output_config.effort: low` before the new
-   user message, “Repeat the stored code once.” Require completion and a cache read.
-4. **Replay.** Send the full conversation, appending “Return the code only,” with
-   the original system prefix and the assistant content blocks exactly as received,
-   including their thinking signatures. Omit `thread`; use call 3's ID for diagnostics.
-   Require a complete response and correct recall.
+1. Create a thread with a null diagnostics previous-message ID. Use a synthetic
+   system prefix (192 repetitions of `alder birch cedar dogwood elm fir ginkgo hemlock.`
+   and a newline). Ask it to remember a fresh test label, check whether 17 × 19 = 323
+   in one short reasoning step, and answer yes or no. Require a completed response
+   with signed thinking and positive cache creation.
+2. Continue by the previous provider message ID in both thread and diagnostics.
+   Omit system, tools and history; send an empty system message with
+   `output_config.effort: low` before asking for the stored label. Require recall
+   and positive cache-read usage.
+3. Replay the full history and original system prefix, including the signed blocks
+   as received. Omit `thread` and set diagnostics to the previous message ID.
+   Require recall and a complete response.
 
-Stop on the first error, missing acceptance signal, or request body above 16 KiB.
-Do not repeat a failed call. Using 16,000 input tokens and 512 output tokens for
-each call, with all input charged at the pinned 5-minute cache-write rate of
-$0.125/M and output at $0.50/M, the estimate is $0.009024 total (round up to $0.01).
-The request and output limits bound the proposed run; this is a price estimate,
-not a provider-enforced spend cap.
+Stop on the first error, missing acceptance signal or body above 16 KiB. Do not
+retry a failed call. Allow one separate short Sampler turn to check delegation.
+At 16,000 input tokens and 512 output tokens per request, four requests cost an
+estimated $0.009024 at $0.125/M cache-write input and $0.50/M output, rounded up
+to $0.01. The body and output limits are operational bounds, not a provider spend cap.
 
-This check observes real provider behavior through staging ingress. It does not
-exercise Sampler delegation because the caller is an Environment. After enabling
-the route, verify Session, step and attempt attribution on the first independently
-authorized Sampler turn. A denied caller should produce no paid generation.
+Record each response's usage and correlation IDs. Confirm the Environment calls
+in Langfuse under their verified Identity, and a canary Sampler generation under
+the verified Identity, Session, step, and attempt. The Environment request has
+no Sampler Session or attempt. The fake-upstream and Sampler tests cover signed
+compaction/replay, thread refusal, retry boundaries, and cancellation; a normal
+live turn does not exercise those failure paths.
