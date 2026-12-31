@@ -23,6 +23,11 @@ start. Do not repeat work whose outcome is uncertain.
 
 ## Abandoning an Action or choosing an alternative
 
+In Code Mode, call `tools.actions__CancelActionRequest({arguments: {request_id: id}})` directly
+as the Identity that submitted the original request. Omit `execution_profile_id`: the Action
+Service profile calls as the service itself and gets `rpc_error.code: NOT_FOUND`, just like
+another Identity. Neither withdraws your request.
+
 Cancel your own request with `agentplane actions cancel ID` (or MCP `cancel_action_request(request_id)`).
 Inspect both `outcome` and the returned request receipt; the command exits `0` for `cancelled` and
 `already_cancelled`, `16` for `too_late` and `17` for `already_finished`:

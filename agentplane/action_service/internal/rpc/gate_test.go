@@ -18,6 +18,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -170,6 +171,91 @@ func connectionContext(t *testing.T, ctx context.Context, certificate string, en
 	}
 	ctx = grpcmethods.Caller(ctx, certificate)
 	return metadata.AppendToOutgoingContext(ctx, auth.DelegationMetadataKey, string(encoded))
+}
+
+func TestDelegatedWithdrawalRacesDispatchClaim(t *testing.T) {
+	s := serveWithGateOptions(t, func(options *grpcgate.Options, namespace policyNamespace) {
+		const method = action_servicepb.ActionService_CancelActionRequest_FullMethodName
+		rule, err := auth.Services(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		options.SessionDelegation, err = auth.Methods{method: rule}.WithServiceDelegation(
+			[]string{method}, []auth.ServiceDelegator{{SPIFFEID: peertls.CentralSamplerURI}}, namespace.identities.View())
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	asIdentity := func(owner store.IdentityPrincipal) context.Context {
+		return connectionContext(t, t.Context(), samplerCertificate, &delegationpb.Delegation{
+			EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Uid: owner.Identity.UID}},
+			Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: uuid.NewString()}},
+		})
+	}
+	for _, claimFirst := range []bool{true, false} {
+		name := "withdrawal first"
+		if claimFirst {
+			name = "claim first"
+		}
+		t.Run(name, func(t *testing.T) {
+			request := s.decide(t, s.submit(t, s.caller, name), store.VerdictAllow)
+			input := &action_servicepb.CancelActionRequestRequest{RequestId: request.ID.String()}
+			_, err := s.client.CancelActionRequest(asIdentity(s.otherCaller), input)
+			wantCode(t, "different delegated Identity", err, codes.NotFound)
+
+			// Queue both transactions on the same request row in a known order.
+			tx, err := s.db.BeginTx(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			if _, err := tx.ExecContext(t.Context(), "SELECT 1 FROM action_request WHERE id = $1 FOR UPDATE", request.ID); err != nil {
+				t.Fatal(err)
+			}
+			claimed := make(chan bool, 1)
+			claim := func() {
+				c, err := s.store.ClaimExecution(t.Context(), request.ID, "test-executor", time.Minute, func(store.ActionIdentity) bool { return true })
+				if err != nil {
+					t.Error(err)
+				}
+				claimed <- c != nil
+			}
+			ctx := asIdentity(s.caller)
+			outcomes := make(chan action_servicepb.CancellationOutcome, 1)
+			withdraw := func() {
+				reply, err := s.client.CancelActionRequest(ctx, input)
+				if err != nil {
+					t.Error(err)
+				}
+				outcomes <- reply.GetOutcome()
+			}
+			queue := []func(){withdraw, claim}
+			if claimFirst {
+				slices.Reverse(queue)
+			}
+			for i, start := range queue {
+				go start()
+				eventually.Eventually(t, "request row lock waiters", func() bool {
+					return postgres.Count(t, s.db, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") >= i+1
+				})
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			want, retry := action_servicepb.CancellationOutcome_CANCELLATION_OUTCOME_CANCELLED, action_servicepb.CancellationOutcome_CANCELLATION_OUTCOME_ALREADY_CANCELLED
+			if claimFirst {
+				want = action_servicepb.CancellationOutcome_CANCELLATION_OUTCOME_TOO_LATE
+				retry = want
+			}
+			if got, outcome := <-claimed, <-outcomes; got != claimFirst || outcome != want {
+				t.Fatalf("claimed=%t, withdrawal=%v, want %t and %v", got, outcome, claimFirst, want)
+			}
+			again, err := s.client.CancelActionRequest(ctx, input)
+			if err != nil || again.GetOutcome() != retry {
+				t.Fatalf("retry: %v, %v; want %v", again, err, retry)
+			}
+		})
+	}
 }
 
 func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *testing.T) {

@@ -172,8 +172,9 @@ grant. Withdraw those rules before rolling back to a version that ignores the se
 `CancelActionRequest` takes a request ID and returns a `CancelActionRequestResponse`: an `outcome`
 and the current caller-safe `request` receipt. Only the
 authenticated owning principal may cancel; operator-all read/decision authority grants no override.
-Workload ownership is the Environment principal, not a Session or caller-supplied provenance. Unknown and
-non-owned requests both fail `NOT_FOUND`.
+The submitting Identity owns the request across Sessions. Call the tool directly with that
+Identity. Unknown and non-owned requests both fail `NOT_FOUND`; the Action Service profile
+uses the service's own SVID and owns no requests.
 
 | Request state                                 | Outcome             | Effect                                                         |
 | --------------------------------------------- | ------------------- | -------------------------------------------------------------- |
@@ -617,7 +618,8 @@ Connection delegation methods. The live effective Identity's PolicyBindings rema
 grants. An actor's own bindings or reader role never become the effective caller's grants.
 
 The optional `session_delegation_service` setting names only the Central Sampler SVID. It admits
-Session-provenance calls to `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`, `SubmitActionRequest`, `QueryActionRequests`,
+Session-provenance calls to `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`,
+`SubmitActionRequest`, `CancelActionRequest`, `QueryActionRequests`,
 `GetActionRequest`, `WatchActionRequest`, `GetActionPolicy` and `ListActionRequestEvents`. The sampler receives
 no direct service-reader or bearer role, and its effective Identity still needs its own live Action
 PolicyBinding. This receiver setting defaults to disabled. Release and pin the receiver image before

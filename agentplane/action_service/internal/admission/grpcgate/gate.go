@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
@@ -536,7 +537,12 @@ func (g *Gate) UnaryInterceptor(ctx context.Context, request any, info *grpc.Una
 	}
 	response, err := handler(admittedContext, request)
 	if err != nil {
-		return nil, g.failure(admittedContext, err)
+		failure := g.failure(admittedContext, err)
+		// An ownership refusal is a definitive reply, not an uncertain write.
+		if info.FullMethod == action_servicepb.ActionService_CancelActionRequest_FullMethodName && errors.Is(err, store.ErrNotFound) {
+			actionstatus.MarkError(admittedContext, failure)
+		}
+		return nil, failure
 	}
 	return response, nil
 }

@@ -116,6 +116,10 @@ service ActionService {
   // the request already ended or passed the cutoff the `outcome` says so, and the receipt is unchanged.
   rpc CancelActionRequest(CancelActionRequestRequest) returns (CancelActionRequestResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Call directly as the submitting Identity to withdraw a request before dispatch is claimed. Check outcome: TOO_LATE cannot interrupt execution. Retrying the same request ID after cancellation returns ALREADY_CANCELLED. Another Identity or the Action Service profile gets NOT_FOUND."
+    };
   }
 
   rpc ListActionRequestEvents(ListActionRequestEventsRequest) returns (ListActionRequestEventsResponse) {
@@ -313,8 +317,10 @@ enum WatchUntil {
 }
 
 message CancelActionRequestRequest {
-  // UUID.
-  string request_id = 1;
+  string request_id = 1 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "ID of your original request to withdraw."
+  ];
 }
 
 message CancelActionRequestResponse {
