@@ -35,8 +35,8 @@ Use the configured proxy and CA trust. These services authenticate automatically
 | Environments | {{ environments_service_url }} |
 | Docs | {{ docs_service_url }} |
 
-`agentplane` uses `AGENTPLANE_*` settings; `AGENTPLANE_RPC_SERVICES` lists the services `agentplane rpc` calls. See
-`agentplane --help`. Notifications use the Session Dispatcher, authenticated with the Environment Runner SVID. The GitHub Observer
+`agentplane` uses `AGENTPLANE_*` settings. See `agentplane --help`. Notifications use the Session Dispatcher,
+authenticated with the Environment Runner SVID. The GitHub Observer
 HTTP listener is reserved for the signed GitHub webhook.
 
 For help, use `agentplane guide PATH` as printed, or omit PATH for the index.
