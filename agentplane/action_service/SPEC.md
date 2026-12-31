@@ -192,18 +192,19 @@ it in, and a caller-delegating executor must refuse requests whose required call
 
 The optional `session_delegation_service` setting admits only the Central Sampler's exact service
 SVID, `spiffe://agentplane/central-sampler`, on `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`, `SubmitActionRequest`,
-`QueryActionRequests`, `GetActionRequest`, and `WatchActionRequest`. These calls require typed Session
+`QueryActionRequests`, `GetActionRequest`, `WatchActionRequest`, `GetActionPolicy` and
+`ListActionRequestEvents`. These calls require typed Session
 provenance and a live effective Identity; the sampler gains no direct read, caller, or operator role.
 Its admitted service actor and Session UUID are retained as optional receipt attribution, while the
 effective Identity remains the owner and policy subject. The setting is disabled by default and
 requires listener SPIFFE client trust. It is a separate admission map: the MCP edge keeps its
 Connection-only methods and cannot use Session provenance.
 
-The Action Service's own SVID, `spiffe://agentplane/actions`, is admitted on `QueryActionRequests` alone, the
-calls its gRPC executor makes when the service mounts its own API as a `grpc` group. With typed Action
-provenance it calls as the effective Identity. Without delegation it reads every request, as an Action
-Service profile runs the Action, and may also read this API's reflection. It has no other read, caller, or
-operator role.
+When the Action Service mounts its own API as a `grpc` group, its SVID, `spiffe://agentplane/actions`,
+can read reflection and call annotated methods. With typed Action provenance it calls as the effective
+Identity. The Action Service profile sends no delegation: `QueryActionRequests` and
+`ListActionRequestEvents` read every request, and `GetActionPolicy` requires an explicit Identity UID.
+Only an Identity caller can omit the policy selector.
 
 An Identity caller is admitted while a live `PolicyBinding` of the policy namespace names its
 Identity incarnation, whether or not the binding grants an Action rule; the index answers only

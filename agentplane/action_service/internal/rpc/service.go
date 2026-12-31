@@ -26,12 +26,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-const (
-	// maxListLimit bounds a page of ListActionRequestEvents.
-	maxListLimit = 128
-	// defaultListLimit is the page of QueryActionRequests without a limit.
-	defaultListLimit = 50
-)
+const defaultListLimit = 50
 
 // Service is the ActionService server.
 type Service struct {
@@ -60,18 +55,6 @@ func parseRequestID(value string) (uuid.UUID, error) {
 		return uuid.Nil, invalidRequest("request_id must be a UUID")
 	}
 	return id, nil
-}
-
-// limit reads an optional page size, which must be 1 to most.
-func limit(field string, value *int32, most int) (*int, error) {
-	if value == nil {
-		return nil, nil
-	}
-	if *value < 1 || int(*value) > most {
-		return nil, invalidRequest("%s must be 1 to %d", field, most)
-	}
-	bound := int(*value)
-	return &bound, nil
 }
 
 // instant reads an optional end of a time window; nil leaves that end open.
@@ -156,12 +139,9 @@ func (s *Service) ListActionRequestEvents(ctx context.Context, request *action_s
 	if err != nil {
 		return nil, err
 	}
-	if request.GetAfterSequence() < 0 {
-		return nil, invalidRequest("after_sequence must not be negative")
-	}
 	filter := store.EventsFilter{AfterSequence: request.GetAfterSequence()}
-	if filter.Limit, err = limit("limit", request.Limit, maxListLimit); err != nil {
-		return nil, err
+	if request.Limit != nil {
+		filter.Limit = new(int(request.GetLimit()))
 	}
 	events, err := s.store.Events(ctx, id, grpcgate.Admitted(ctx).Principal, filter)
 	if err != nil {

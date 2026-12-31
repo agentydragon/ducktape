@@ -13,7 +13,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpctool"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -28,6 +30,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -376,8 +379,11 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 			_, err := sampler.CancelActionRequest(sessionCtx, &action_servicepb.CancelActionRequestRequest{RequestId: sessionReceipt.GetId()})
 			return err
 		},
-		"policy": func() error {
-			_, err := sampler.GetActionPolicy(sessionCtx, &action_servicepb.GetActionPolicyRequest{})
+		"policy watch": func() error {
+			stream, err := sampler.WatchActionPolicy(sessionCtx, &action_servicepb.WatchActionPolicyRequest{})
+			if err == nil {
+				_, err = stream.Recv()
+			}
 			return err
 		},
 		"mixed bearer and service certificate": func() error {
@@ -472,4 +478,94 @@ func newWorkloadCaller(t *testing.T) workloadauthtesting.Workload {
 func (r running) connectAs(t *testing.T, workload workloadauthtesting.Workload) action_servicepb.ActionServiceClient {
 	t.Helper()
 	return action_servicepb.NewActionServiceClient(dialServiceAs(t, r.address, r.ca, workload.URI))
+}
+
+func TestReflectedActionReads(t *testing.T) {
+	owner, other := newWorkloadCaller(t), newWorkloadCaller(t)
+	service := startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
+		c.settings.ConnectionDelegationService = new(peertls.MCPEdgeURI)
+		c.settings.SessionDelegationService = new(peertls.CentralSamplerURI)
+		c.settings.ServiceDelegation = &delegationconfig.ServiceDelegation{
+			Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: new(peertls.ActionsURI)}},
+		}
+	})
+	waitReady(t, service)
+	for _, w := range []workloadauthtesting.Workload{owner, other} {
+		waitAdmitted(t, service.connectAs(t, w))
+	}
+	id := uuid.New()
+	_, err := service.Store.Submit(t.Context(), store.IdentityPrincipal{Identity: store.Identity(owner.Identity)}, store.ActionRequestInput{
+		IdempotencyKey: "pending", Action: store.ActionIdentity{Group: "test-group", Name: "test-action"},
+		Arguments: json.RawMessage(`{}`), Title: "pending",
+	}, store.Admission{RequestID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, actor := range []string{peertls.CentralSamplerURI, peertls.MCPEdgeURI, peertls.ActionsURI} {
+		t.Run(actor, func(t *testing.T) {
+			conn := dialServiceAs(t, service.address, service.ca, actor)
+			tools, err := rpctool.NewCatalog([]rpctool.Peer{{
+				Group: "test-actions", Service: "agentplane.action_service.ActionService", Conn: conn,
+				RefreshInterval: time.Minute, RefreshTimeout: callDeadline, RequestTimeout: callDeadline,
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tools.Refresh(t.Context(), "test-actions"); err != nil {
+				t.Fatal(err)
+			}
+			call := func(ctx context.Context, name, args string, out proto.Message) error {
+				t.Helper()
+				for _, tool := range tools.Tools() {
+					if tool.Name == name && tool.Read {
+						value, err := tool.Call(ctx, json.RawMessage(args))
+						if err != nil {
+							return err
+						}
+						return protojson.Unmarshal(value.(json.RawMessage), out)
+					}
+				}
+				t.Fatalf("missing read tool %s", name)
+				return nil
+			}
+			as := func(w workloadauthtesting.Workload) context.Context {
+				t.Helper()
+				d := &delegationpb.Delegation{EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Uid: w.Identity.UID}}}
+				switch actor {
+				case peertls.ActionsURI:
+					return t.Context()
+				case peertls.CentralSamplerURI:
+					d.Provenance = &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: uuid.NewString()}}
+				case peertls.MCPEdgeURI:
+					d.Provenance = &delegationpb.Delegation_Connection{Connection: &delegationpb.ConnectionProvenance{ConnectionId: uuid.NewString(), GrantId: uuid.NewString()}}
+				}
+				raw, err := auth.MarshalDelegation(d)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return metadata.AppendToOutgoingContext(t.Context(), auth.DelegationMetadataKey, string(raw))
+			}
+			policy := new(action_servicepb.GetActionPolicyResponse)
+			args := "{}"
+			if actor == peertls.ActionsURI {
+				if err := call(t.Context(), "GetActionPolicy", args, policy); status.Code(err) != codes.InvalidArgument {
+					t.Fatalf("service without selector: %v", err)
+				}
+				args = `{"identity_uid":"` + owner.Identity.UID + `"}`
+			}
+			if err := call(as(owner), "GetActionPolicy", args, policy); err != nil || policy.GetActionPolicy().GetIdentity().GetUid() != owner.Identity.UID {
+				t.Fatalf("owner policy: %v, %v", policy, err)
+			}
+			events := new(action_servicepb.ListActionRequestEventsResponse)
+			page := `{"request_id":"` + id.String() + `","limit":1,"after_sequence":"0"}`
+			if err := call(as(owner), "ListActionRequestEvents", page, events); err != nil || len(events.Events) != 1 || events.Events[0].Sequence != 1 {
+				t.Fatalf("first page: %v, %v", events, err)
+			}
+			if actor != peertls.ActionsURI {
+				if err := call(as(other), "ListActionRequestEvents", page, events); status.Code(err) != codes.NotFound {
+					t.Fatalf("other Identity: %v, want NOT_FOUND", err)
+				}
+			}
+		})
+	}
 }

@@ -618,14 +618,15 @@ grants. An actor's own bindings or reader role never become the effective caller
 
 The optional `session_delegation_service` setting names only the Central Sampler SVID. It admits
 Session-provenance calls to `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`, `SubmitActionRequest`, `QueryActionRequests`,
-`GetActionRequest`, and `WatchActionRequest`; all other methods remain refused. The sampler receives
+`GetActionRequest`, `WatchActionRequest`, `GetActionPolicy` and `ListActionRequestEvents`. The sampler receives
 no direct service-reader or bearer role, and its effective Identity still needs its own live Action
 PolicyBinding. This receiver setting defaults to disabled. Release and pin the receiver image before
 enabling it or deploying a sampler client that calls these methods.
 
 The service always admits its own SVID to reflection on its own API, for the `grpc` executor. When
 `service_delegation` names that SVID, it also admits it to each Action method: with Action provenance as the
-request's caller or, under an Action Service profile, as itself, a reader of every request.
+request's caller or, under an Action Service profile, as itself. It can query every request and
+read its events. It must name an Identity to read policy.
 
 These settings require the listener's SPIFFE client trust and default to no service grants.
 Receiver settings no longer accept `reader_accounts` or `connection_delegation_actor`; Connection

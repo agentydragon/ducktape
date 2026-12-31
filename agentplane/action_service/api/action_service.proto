@@ -118,10 +118,12 @@ service ActionService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
-  // The request's retained events in `sequence` order after `after_sequence`. Advance `after_sequence` only after
-  // recording the events returned; asking again from the last sequence seen is a no-op.
   rpc ListActionRequestEvents(ListActionRequestEventsRequest) returns (ListActionRequestEventsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read an Action request's retained state changes in sequence order. Call directly for your Identity's requests; another Identity's request returns NOT_FOUND. The Action Service profile can read any request. After recording a page, pass its last sequence as after_sequence."
+    };
   }
 
   // The reviewed catalog: every ActionGroup with its Actions and their descriptions, the same for every caller but
@@ -172,6 +174,10 @@ service ActionService {
   // reads as having none. While `synced` is false every request takes the human path.
   rpc GetActionPolicy(GetActionPolicyRequest) returns (GetActionPolicyResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Check which Actions and arguments an Identity's current bindings auto-approve. Call directly with {} for your own policy. While synced is false, requests need human review. The Action Service profile has no Identity of its own and requires identity_uid."
+    };
   }
 
   // The same subject and viewer-specific policy as GetActionPolicy: the current snapshot followed by changed
@@ -329,12 +335,18 @@ enum CancellationOutcome {
 }
 
 message ListActionRequestEventsRequest {
-  // UUID.
-  string request_id = 1;
-  // Only events with a larger sequence, from 0; 0 reads from the first.
-  int64 after_sequence = 2;
-  // At most this many events, 1 to 128. Without it, every remaining event is returned.
-  optional int32 limit = 3;
+  string request_id = 1 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "The request ID from the receipt or QueryActionRequests."
+  ];
+  int64 after_sequence = 2 [
+    (buf.validate.field).int64.gte = 0,
+    (agentplane.proto.agent_field_description) = "Return events strictly after this sequence. Omit to start at the first event."
+  ];
+  optional int32 limit = 3 [
+    (buf.validate.field).int32 = { gte: 1 lte: 128 },
+    (agentplane.proto.agent_field_description) = "Page size. Omit to return all remaining events."
+  ];
 }
 
 message ListActionRequestEventsResponse {
@@ -415,8 +427,10 @@ message ExecutionProfile {
 message GetActionPolicyRequest {
   reserved 1, 2, 3;
   reserved "subject", "identity", "identity_selector";
-  // Canonical nonzero Identity UUID. Omit to read the authenticated Identity's policy.
-  optional string identity_uid = 4;
+  optional string identity_uid = 4 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "The Identity incarnation to inspect. Omit on a direct call to use your own Identity."
+  ];
 }
 
 message GetActionPolicyResponse {

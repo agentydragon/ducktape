@@ -515,6 +515,8 @@ func actionConnectionDelegation(
 // authenticates the actor; the delegated Identity remains subject to the caller's PolicyBindings.
 func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, error) {
 	methods := []string{
+		action_servicepb.ActionService_GetActionPolicy_FullMethodName,
+		action_servicepb.ActionService_ListActionRequestEvents_FullMethodName,
 		action_servicepb.ActionService_ListActionGroups_FullMethodName,
 		action_servicepb.ActionService_ListExecutionProfiles_FullMethodName,
 		action_servicepb.ActionService_GetExecutionProfile_FullMethodName,
