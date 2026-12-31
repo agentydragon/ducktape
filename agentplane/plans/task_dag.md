@@ -1466,9 +1466,10 @@ them: "how much sandboxing we would do around the node isolates and such" and "t
 or shouldn't be separated from sampler". Today every change of lease owner loses the Session's live cells
 and `store`/`load` values; rollouts caused 66% of the
 [observed losses](../sampler/debug/code_mode_host_loss/README.md). The [plan](../sampler/plans/code_mode_isolates.md) is a draft, not reviewed
-or built: `store`/`load` in PostgreSQL through the Sampler, reattachment after a lease handoff, bounded
-drains, placement as configuration (Sampler sidecar, shared pool or one supervisor per Session) and
-required memory and store limits. Isolates are per cell in Codex and in the plan. Its open decisions:
+or built: `store`/`load` values, cells and their calls in PostgreSQL rows, signalled with `NOTIFY` as
+Sampler commands are (the operator chose this over dialing supervisor replicas), bounded drains,
+placement as configuration (Sampler sidecar, shared pool or one supervisor per Session) and required
+memory and store limits. Isolates are per cell in Codex and in the plan. Its open decisions:
 which worker units and placements to build, who calls services in per-Session placement, when
 `store` writes become visible, and extending Codex's host or owning one.
 

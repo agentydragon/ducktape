@@ -9,8 +9,8 @@ proto_library(
 )
 
 proto_library(
-    name = "supervisor_proto",
-    srcs = ["supervisor.proto"],
+    name = "cell_proto",
+    srcs = ["cell.proto"],
     deps = [
         ":calls_proto",
         "@protobuf//:duration_proto",
@@ -20,14 +20,11 @@ proto_library(
 
 go_proto_library(
     name = "code_mode_go_proto",
-    compilers = [
-        "@io_bazel_rules_go//proto:go_proto",
-        "@io_bazel_rules_go//proto:go_grpc_v2",
-    ],
+    compilers = ["@io_bazel_rules_go//proto:go_proto"],
     importpath = "github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb",
     protos = [
         ":calls_proto",
-        ":supervisor_proto",
+        ":cell_proto",
     ],
     deps = [
         "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
