@@ -89,6 +89,7 @@ func AssertNoUnresolvedNestedIntents(t *testing.T, store *sessionstore.Store, ow
 
 // ExecutorIntent is a stored executor intent. Result is nil while the intent is unresolved.
 type ExecutorIntent struct {
+	ID      string
 	Request *executorintent.Request
 	Result  *executorintent.Result
 }
@@ -99,10 +100,10 @@ func ExecutorIntents(t *testing.T, store *sessionstore.Store, conversationID str
 	var intents []ExecutorIntent
 	postgres.Scan(t, store.DB(), func(rows *sql.Rows) error {
 		var requestWire, resultWire []byte
-		if err := rows.Scan(&requestWire, &resultWire); err != nil {
+		intent := ExecutorIntent{Request: &executorintent.Request{}}
+		if err := rows.Scan(&intent.ID, &requestWire, &resultWire); err != nil {
 			return err
 		}
-		intent := ExecutorIntent{Request: &executorintent.Request{}}
 		if err := proto.Unmarshal(requestWire, intent.Request); err != nil {
 			return err
 		}
@@ -114,7 +115,7 @@ func ExecutorIntents(t *testing.T, store *sessionstore.Store, conversationID str
 		}
 		intents = append(intents, intent)
 		return nil
-	}, "SELECT request_proto, result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='executor'", conversationID)
+	}, "SELECT id::text, request_proto, result_proto FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='executor'", conversationID)
 	return intents
 }
 

@@ -1,7 +1,6 @@
 package acceptance
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -36,23 +35,10 @@ func TestWaitStdinSteeringCompactionAndRestart(t *testing.T) {
 		t.Fatalf("repeated input receipt = %v, want %v", again, first)
 	}
 
-	// Each request within the turn extends the input the previous one sent.
 	var sampled []json.RawMessage
 	sample := func() *exchange {
 		t.Helper()
 		exchange := h.provider.next(t)
-		if len(sampled) > 0 {
-			var previous, items []json.RawMessage
-			if err := json.Unmarshal(sampled[len(sampled)-1], &previous); err != nil {
-				t.Fatal(err)
-			}
-			if err := json.Unmarshal(exchange.input, &items); err != nil {
-				t.Fatal(err)
-			}
-			if len(items) < len(previous) || !slices.EqualFunc(previous, items[:len(previous)], func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
-				t.Fatalf("request %d does not extend the previous request's input", len(sampled)+1)
-			}
-		}
 		sampled = append(sampled, exchange.input)
 		return exchange
 	}
@@ -137,11 +123,7 @@ text(result);`, *process)))
 	if len(sampled) < 5 {
 		t.Fatalf("the turn sent %d requests, want at least the first, the wait loop's and the steered ones", len(sampled))
 	}
-	for i, input := range sampled {
-		if bytes.Contains(input, []byte("Active execution handles: ")) {
-			t.Fatalf("request %d carries an execution handle inventory within its turn", i+1)
-		}
-	}
+	assertInputsExtend(t, sampled)
 
 	h.compact(t, sessionID, "compact")
 	exchange = h.provider.next(t)

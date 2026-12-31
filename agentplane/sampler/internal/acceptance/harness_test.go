@@ -6,7 +6,12 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -33,6 +38,7 @@ import (
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
@@ -51,6 +57,8 @@ type harness struct {
 	// caller authenticates HarnessHost calls as the Session Dispatcher.
 	caller  context.Context
 	replica *replica
+	// executor records the Sampler's executor calls and can lose their replies.
+	executor *executorTap
 	// stopExecutor ends the native executor and its processes, as losing the Environment would.
 	stopExecutor func()
 }
@@ -67,7 +75,8 @@ func newHarness(t *testing.T, configure ...func(*samplerconfig.Settings)) *harne
 	t.Helper()
 	dsn := integrationDatabase.Clone(t)
 	provider := newProvider(t)
-	executor, stopExecutor := startExecutor(t)
+	tap := &executorTap{}
+	executor, stopExecutor := startExecutor(t, tap)
 	config := testsupport.Settings()
 	config.Connections["provider"].BaseUrl = proto.String(provider.server.URL)
 	config.CodeModeHost = proto.String(runfile(t, codeModeHostRlocation))
@@ -95,6 +104,7 @@ func newHarness(t *testing.T, configure ...func(*samplerconfig.Settings)) *harne
 		store:        sessionstore.New(postgres.Open(t, dsn), settings.DatabaseOperationTimeout(), &settings),
 		provider:     provider,
 		caller:       transporttesting.PeerContext(t, t.Context(), transporttesting.NewCA(t).Issue(t, peertls.SessionsURI)),
+		executor:     tap,
 		stopExecutor: stopExecutor,
 	}
 	h.start(t)
@@ -141,8 +151,8 @@ func (h *harness) restart(t *testing.T) {
 	h.start(t)
 }
 
-// startExecutor serves the native executor on a loopback listener until stop or the test's end.
-func startExecutor(t *testing.T) (address string, stop func()) {
+// startExecutor serves the native executor behind tap on a loopback listener until stop or the test's end.
+func startExecutor(t *testing.T, tap *executorTap) (address string, stop func()) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -150,7 +160,9 @@ func startExecutor(t *testing.T) (address string, stop func()) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- directexecutor.Serve(ctx, listener, "test-incarnation-uid") }()
+	go func() {
+		done <- directexecutor.Serve(ctx, listener, "test-incarnation-uid", grpc.ChainUnaryInterceptor(tap.unary), grpc.ChainStreamInterceptor(tap.stream))
+	}()
 	stop = sync.OnceFunc(func() {
 		cancel()
 		if err := <-done; err != nil {
@@ -173,7 +185,14 @@ func runfile(t *testing.T, rlocation string) string {
 // createSession creates a central Session working in cwd on the Responses route test-model.
 func (h *harness) createSession(t *testing.T, cwd string) string {
 	t.Helper()
-	request := &harnesshostpb.CreateSessionRequest{
+	request := sessionRequest(cwd)
+	h.open(t, request)
+	return request.SessionId
+}
+
+// sessionRequest asks for a new central Session working in cwd on the Responses route test-model.
+func sessionRequest(cwd string) *harnesshostpb.CreateSessionRequest {
+	return &harnesshostpb.CreateSessionRequest{
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
@@ -184,10 +203,16 @@ func (h *harness) createSession(t *testing.T, cwd string) string {
 		},
 		ExecutionIdentity: &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"},
 	}
-	if _, err := h.replica.host.CreateSession(h.caller, request); err != nil {
+}
+
+// open sends CreateSession, which also attaches to the Session it already made.
+func (h *harness) open(t *testing.T, request *harnesshostpb.CreateSessionRequest) *harnesshostpb.CreateSessionResponse {
+	t.Helper()
+	response, err := h.replica.host.CreateSession(h.caller, request)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return request.SessionId
+	return response
 }
 
 // submitInput admits input and returns its admission.
@@ -305,4 +330,22 @@ func (h *harness) commandOutcome(t *testing.T, sessionID, commandID string) samp
 		t.Fatal(err)
 	}
 	return command.Outcome
+}
+
+// killCodeModeHost kills the replica's code-mode host and its process group, as a crash would.
+func (h *harness) killCodeModeHost(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(h.settings.GetLogs(), "code-mode-host.pid")
+	var pid int
+	eventually.Within(t, 15*time.Second, func() (bool, string) {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return false, fmt.Sprintf("the code-mode host wrote no PID: %v", err)
+		}
+		pid, err = strconv.Atoi(strings.TrimSpace(string(raw)))
+		return err == nil, fmt.Sprintf("code-mode host PID %q: %v", raw, err)
+	})
+	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
 }
