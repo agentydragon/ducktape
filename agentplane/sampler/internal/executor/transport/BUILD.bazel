@@ -30,7 +30,6 @@ go_test(
     race = "on",
     deps = [
         "//agentplane/env/api:executor_go_proto",
-        "//agentplane/proto:identity_go_proto",
         "//agentplane/sampler/internal/executorintent",
         "//agentplane/testing/executor",
         "@org_golang_google_grpc//:grpc",

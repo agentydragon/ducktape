@@ -39,8 +39,8 @@ pytest_plugins = ("agentplane.sampler.gateway_stack",)
 policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI)
 
 
-def _stale_scope(destination, expected_incarnation_uid: str, session_id: str) -> executor_pb2.ExecutionScope:
-    scope = executor_pb2.ExecutionScope(destination=destination, expected_incarnation_uid=expected_incarnation_uid)
+def _stale_scope(expected_incarnation_uid: str, session_id: str) -> executor_pb2.ExecutionScope:
+    scope = executor_pb2.ExecutionScope(expected_incarnation_uid=expected_incarnation_uid)
     scope.session_id = session_id
     return scope
 
@@ -118,7 +118,8 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         ) as gateway_channel:
             stale_stream = executor_pb2_grpc.ExecutorStub(gateway_channel).OpenSession(
                 executor_pb2.OpenSessionRequest(
-                    scope=_stale_scope(environment.destination, "stale-" + environment.pod_uid, session_id),
+                    environment_uid=environment.uid,
+                    scope=_stale_scope("stale-" + environment.pod_uid, session_id),
                     request_id=str(uuid4()),
                 )
             )

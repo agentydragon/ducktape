@@ -131,9 +131,7 @@ class TestGatewayContinuity:
         await gateway_a_runner.list_sessions(expected_incarnation_uid=environment.pod_uid)
         await check_runtime(gateway_b_runner)
 
-        scope = executor_pb2.ExecutionScope(
-            destination=environment.destination, expected_incarnation_uid=environment.pod_uid
-        )
+        scope = executor_pb2.ExecutionScope(expected_incarnation_uid=environment.pod_uid)
         scope.session_id = f"gateway-replica-{uuid4().hex}"
         workspace = tmp_path
         ready = workspace / "replica-process-ready"
@@ -174,7 +172,11 @@ class TestGatewayContinuity:
             assert (await management.GetEnvironment(request, timeout=5)).environment.uid == environment.uid
             opened = cast(
                 grpc.aio.UnaryStreamCall[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse],
-                executor_a.OpenSession(executor_pb2.OpenSessionRequest(scope=scope, request_id=uuid4().hex)),
+                executor_a.OpenSession(
+                    executor_pb2.OpenSessionRequest(
+                        environment_uid=environment.uid, scope=scope, request_id=uuid4().hex
+                    )
+                ),
             )
             opened_response = cast(executor_pb2.OpenSessionResponse, await opened.read())
             assert opened_response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
@@ -184,6 +186,7 @@ class TestGatewayContinuity:
                 executor_pb2.StartProcessResponse,
                 await executor_a.StartProcess(
                     executor_pb2.StartProcessRequest(
+                        environment_uid=environment.uid,
                         scope=scope,
                         execution_session_id=execution_session_id,
                         request_id=uuid4().hex,
@@ -199,7 +202,7 @@ class TestGatewayContinuity:
             async for attempt in assertion_attempts(timeout=15, interval=0.02, reraise=True):
                 with attempt:
                     assert ready.exists()
-            output = ProcessOutput(scope, execution_session_id, process_id)
+            output = ProcessOutput(environment.uid, scope, execution_session_id, process_id)
             async with asyncio.timeout(15):
                 prefix_cursor = await output.expect_prefix(executor_a, prefix.encode())
             process_identity = pid_marker.read_text().splitlines()
@@ -216,7 +219,10 @@ class TestGatewayContinuity:
                             grpc.aio.UnaryStreamCall[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse],
                             client.OpenSession(
                                 executor_pb2.OpenSessionRequest(
-                                    scope=scope, request_id=uuid4().hex, resume_session_id=execution_session_id
+                                    environment_uid=environment.uid,
+                                    scope=scope,
+                                    request_id=uuid4().hex,
+                                    resume_session_id=execution_session_id,
                                 )
                             ),
                         )
@@ -300,6 +306,7 @@ class TestGatewayContinuity:
                 executor_pb2.StartProcessResponse,
                 await executor_a.StartProcess(
                     executor_pb2.StartProcessRequest(
+                        environment_uid=environment.uid,
                         scope=scope,
                         execution_session_id=execution_session_id,
                         request_id=uuid4().hex,
@@ -316,7 +323,7 @@ class TestGatewayContinuity:
             )
             assert fresh_start.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
             assert fresh_start.process_id == fresh_process_id
-            fresh = ProcessOutput(scope, execution_session_id, fresh_process_id)
+            fresh = ProcessOutput(environment.uid, scope, execution_session_id, fresh_process_id)
             async with asyncio.timeout(15):
                 assert await fresh.read_to_exit(executor_a) == b"fresh"
             assert len(fresh_marker.read_text().splitlines()) == 1

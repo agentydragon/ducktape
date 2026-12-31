@@ -84,7 +84,7 @@ func (e *Transport) setScope(scope *executorpb.ExecutionScope) {
 
 // incarnationFenceError accepts only authenticated incarnation change details.
 func (e *Transport) incarnationFenceError(err error, scope *executorpb.ExecutionScope, method Method, intentID, processID, executionSessionID string, afterSequence *uint64, output *outputbuffer.Buffer, remoteOutcome executorintent.Outcome) *Failure {
-	changed, ok := environmentIncarnationChanged(err, scope)
+	changed, ok := environmentIncarnationChanged(err, e.environmentUID, scope)
 	if !ok {
 		return nil
 	}
@@ -113,8 +113,8 @@ func (e *Transport) stopCurrentSessionStream(ctx context.Context) error {
 	return nil
 }
 
-func environmentIncarnationChanged(err error, scope *executorpb.ExecutionScope) (*executorpb.EnvironmentIncarnationChanged, bool) {
-	if err == nil || scope == nil || scope.GetDestination() == nil || scope.GetDestination().GetTarget().GetUid() == "" || scope.GetExpectedIncarnationUid() == "" {
+func environmentIncarnationChanged(err error, environmentUID string, scope *executorpb.ExecutionScope) (*executorpb.EnvironmentIncarnationChanged, bool) {
+	if err == nil || scope == nil || environmentUID == "" || scope.GetExpectedIncarnationUid() == "" {
 		return nil, false
 	}
 	for current := err; current != nil; current = errors.Unwrap(current) {
@@ -127,7 +127,7 @@ func environmentIncarnationChanged(err error, scope *executorpb.ExecutionScope) 
 			if !ok {
 				continue
 			}
-			if changed.GetEnvironmentUid() != scope.GetDestination().GetTarget().GetUid() || changed.GetIncarnationUid() == "" || changed.GetIncarnationUid() == scope.GetExpectedIncarnationUid() {
+			if changed.GetEnvironmentUid() != environmentUID || changed.GetIncarnationUid() == "" || changed.GetIncarnationUid() == scope.GetExpectedIncarnationUid() {
 				continue
 			}
 			return changed, true

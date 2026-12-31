@@ -43,7 +43,7 @@ func callTyped[T executionResponse](e *Transport, ctx context.Context, method Me
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	journaled, setRequestID := intentRequest(request, executionScopeFromContext(ctx, e.ScopeSnapshot()), e.sessionID)
+	journaled, setRequestID := intentRequest(request, e.environmentUID, executionScopeFromContext(ctx, e.ScopeSnapshot()), e.sessionID)
 	intent, err := e.journal.BeginExecutorIntent(ctx, journaled)
 	if err != nil {
 		return operation, err
@@ -272,10 +272,9 @@ func (e *Transport) finishNested(ctx context.Context, intent string, result *exe
 	return e.journal.FinishExecutorIntent(journalCtx, intent, result)
 }
 
-// intentRequest fills request's scope, execution session and routed Environment UID and wraps it for the journal.
+// intentRequest fills request's routed Environment UID, scope and execution session and wraps it for the journal.
 // Its request ID is the journaled intent's ID, which setRequestID fills once the intent is recorded.
-func intentRequest(request proto.Message, scope *executorpb.ExecutionScope, sessionID string) (journaled *executorintent.Request, setRequestID func(string)) {
-	environmentUID := scope.GetDestination().GetTarget().GetUid()
+func intentRequest(request proto.Message, environmentUID string, scope *executorpb.ExecutionScope, sessionID string) (journaled *executorintent.Request, setRequestID func(string)) {
 	switch r := request.(type) {
 	case *executorpb.StartProcessRequest:
 		r.Scope, r.ExecutionSessionId, r.EnvironmentUid = scope, sessionID, environmentUID
