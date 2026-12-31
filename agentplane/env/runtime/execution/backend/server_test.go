@@ -231,7 +231,7 @@ func TestClaimHandshakeContextDoesNotEndEstablishedLease(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	defer server.Stop()
 	handshake, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	instance, err := claimContainer(handshake, socket, map[string]string{"PATH": "/usr/bin"}, "", "", nil)
+	instance, err := claimContainer(handshake, socket, map[string]string{"PATH": "/usr/bin"}, "", nil)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
