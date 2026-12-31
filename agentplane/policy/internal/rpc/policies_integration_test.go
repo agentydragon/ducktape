@@ -414,21 +414,6 @@ func TestDeletePolicySetIsRefusedWhileBindingsGrantIt(t *testing.T) {
 	}
 }
 
-// deleteGrantedSet deletes a PolicySet's record even while bindings grant it, which DeletePolicySet refuses: the
-// state that rows written before that refusal can hold.
-func deleteGrantedSet(t *testing.T, store *identitystore.Store, uid string) {
-	t.Helper()
-	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
-		record, err := tx.PolicyByUID(identitystore.Set, uuid.MustParse(uid))
-		if err != nil {
-			return err
-		}
-		return tx.Delete(record)
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // retiredServiceAccountSubject is the ServiceAccount subject an older client still encodes in the retired fields 1 and 2.
 func retiredServiceAccountSubject() *resourcepb.Subject {
 	subject := &resourcepb.Subject{}
@@ -760,16 +745,14 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{strings.Repeat("x", 257)}}}},
 	}}})
 	seedPolicy(t, f.store, &bad)
-	absent := createSet("absent", egressPolicySpec("original.example.org")).GetIdentity().GetUid()
 	created, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
 		Name: "mixed", Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "good"}, {Name: "postgres"}, {Name: "bad"}, {Name: "absent"}},
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "good"}, {Name: "postgres"}, {Name: "bad"}},
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	deleteGrantedSet(t, f.store, absent)
 	proxy, err := f.proxy.WatchPolicyBindings(ctx, &policypb.WatchPolicyBindingsRequest{
 		Selector: &policypb.WatchPolicyBindingsRequest_EveryBinding{EveryBinding: true},
 	})
@@ -795,10 +778,10 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		t.Fatalf("diagnostics opening = %v", frame)
 	}
 	details := before.GetEgressDiagnostics()
-	if !slices.Equal(details.GetMissingSets(), []string{absent}) ||
+	if len(details.GetMissingSets()) != 0 ||
 		len(details.GetInvalidSets()) != 1 || details.GetInvalidSets()[0].GetIdentity().GetName() != "bad" ||
 		!strings.Contains(details.GetInvalidSets()[0].GetReason(), "longer than") {
-		t.Fatalf("missing/invalid set diagnostics = %v", details)
+		t.Fatalf("invalid set diagnostics = %v", details)
 	}
 	resolved := details.GetResolvedSets()
 	if len(resolved) != 2 || !proto.Equal(resolved[0].GetIdentity(), good.GetIdentity()) ||
@@ -810,9 +793,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	if frame, err := operator.Recv(); err != nil || frame.GetCaughtUp() == nil {
 		t.Fatalf("diagnostics snapshot marker = %v, %v", frame, err)
 	}
-	// A later creation cannot satisfy the deleted pin. Fix a live set in
-	// place to force diagnostics to refresh without editing the binding.
-	createSet("absent", egressPolicySpec("later.example.org"))
+	// Fix a live set in place to force diagnostics to refresh without editing the binding.
 	if _, err := f.provider.UpdatePolicySet(ctx, &policypb.UpdatePolicySetRequest{Name: "bad", RecordUid: bad.UID.String(), Spec: egressPolicySpec("restored.example.org")}); err != nil {
 		t.Fatal(err)
 	}
@@ -824,7 +805,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	details = after.GetEgressDiagnostics()
 	if !proto.Equal(before.GetIdentity(), after.GetIdentity()) || before.GetGeneration() != after.GetGeneration() ||
 		before.GetResourceVersion() != after.GetResourceVersion() ||
-		details == nil || !slices.Equal(details.GetMissingSets(), []string{absent}) || len(details.GetInvalidSets()) != 0 || len(details.GetResolvedSets()) != 3 {
+		details == nil || len(details.GetMissingSets()) != 0 || len(details.GetInvalidSets()) != 0 || len(details.GetResolvedSets()) != 3 {
 		t.Fatalf("set-only update should refresh diagnostics without editing the binding: before=%v after=%v", before, after)
 	}
 }
@@ -922,11 +903,9 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 		t.Fatalf("stored binding record is %T", record.Proto)
 	}
 	check(&policypb.PolicyBinding{Spec: stored.GetSpec()}, first)
-	deleteGrantedSet(t, f.store, first)
-	second := createSet("base")
 	update.Spec.PolicySetRefs[0] = &resourcepb.SetReference{Name: "base"}
 	_, err = f.provider.UpdatePolicyBinding(ctx, update)
-	wantCode(t, "cannot follow a replacement in a mixed binding", err, codes.FailedPrecondition)
+	wantCode(t, "an edit cannot pin a set by name alone", err, codes.FailedPrecondition)
 	replayed, err := f.provider.CreatePolicyBinding(ctx, request)
 	if err != nil {
 		t.Fatal(err)
@@ -935,10 +914,11 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	edit := &policypb.UpdatePolicyBindingRequest{Name: request.Name, RecordUid: created.GetBinding().GetIdentity().GetUid(), Spec: proto.CloneOf(request.Spec)}
 	edit.Spec.ExpiresAt = timestamppb.New(time.Now().Add(time.Hour))
 	_, err = f.provider.UpdatePolicyBinding(ctx, edit)
-	wantCode(t, "name-only edit after replacement", err, codes.FailedPrecondition)
+	wantCode(t, "name-only edit", err, codes.FailedPrecondition)
 	edit.Spec.Subject.GetIdentity().Uid = subject.GetIdentity().GetIdentity().GetUid()
-	edit.Spec.PolicySetRefs = []*resourcepb.SetReference{{Name: "base", Uid: second}, {Uid: extra}}
-	edit.Spec.PolicySetRefs = append(edit.Spec.PolicySetRefs, &resourcepb.SetReference{Name: "base", Uid: first})
+	second := createSet("next")
+	edit.Spec.PolicySetRefs = []*resourcepb.SetReference{{Name: "next", Uid: second}, {Uid: extra}}
+	edit.Spec.PolicySetRefs = append(edit.Spec.PolicySetRefs, &resourcepb.SetReference{Name: "next", Uid: first})
 	_, err = f.provider.UpdatePolicyBinding(ctx, edit)
 	wantCode(t, "conflicting pins for the same name", err, codes.InvalidArgument)
 	edit.Spec.PolicySetRefs = edit.Spec.PolicySetRefs[:2]
@@ -949,7 +929,7 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	check(rebound.GetBinding(), second)
 	edit.Spec.PolicySetRefs[0].Uid = first
 	_, err = f.provider.UpdatePolicyBinding(ctx, edit)
-	wantCode(t, "stale rebind", err, codes.Aborted)
+	wantCode(t, "a pin to another set's UID", err, codes.Aborted)
 }
 
 func TestRetiredSetFieldsStayReserved(t *testing.T) {

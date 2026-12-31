@@ -120,11 +120,17 @@ func seedPolicy(t *testing.T, store *identitystore.Store, record *identitystore.
 		}
 		for _, ref := range binding.GetSpec().GetPolicySetRefs() {
 			if ref.GetName() != "" {
-				pin := uuid.NewString()
-				if target, err := store.Policy(t.Context(), identitystore.Set, ref.GetName()); err == nil {
-					pin = target.UID.String()
+				target, err := store.Policy(t.Context(), identitystore.Set, ref.GetName())
+				if errors.Is(err, identitystore.ErrPolicyNotFound) {
+					// Every reference has its set, so seed one the test leaves unseeded.
+					set := policySet(ref.GetName())
+					seedPolicy(t, store, set)
+					target, err = *set, nil
 				}
-				ref.Name, ref.Uid = "", pin
+				if err != nil {
+					t.Fatal(err)
+				}
+				ref.Name, ref.Uid = "", target.UID.String()
 			}
 		}
 	}

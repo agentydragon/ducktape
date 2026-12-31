@@ -66,6 +66,8 @@ func checkPolicyTableRebuild(t *testing.T, version int64) {
 	for _, write := range []string{
 		"INSERT INTO policy_set (uid, name, revision, generation, spec) VALUES (gen_random_uuid(), 'test-set', 1, 1, '')",
 		"UPDATE policy_binding SET identity_uid = gen_random_uuid(), all_identities = false",
+		"UPDATE policy_binding_set SET set_uid = gen_random_uuid()",
+		"DELETE FROM policy_set",
 	} {
 		postgres.RejectWrite(t, db, write)
 	}

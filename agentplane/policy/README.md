@@ -31,7 +31,8 @@ PolicyService reads its records from a table per kind ([schema](migrations/00049
 `policy_set` and `egress_credential` keep the spec as binary protobuf; `policy_binding` keeps subject, expiry and
 keyed grant as columns, with a `policy_binding_set` row per PolicySet reference in order and a
 `policy_binding_condition` row per reader condition. Binding times are stored at PostgreSQL's microsecond precision.
-Names are unique per table and a binding's Identity must exist ([keys](migrations/00052_policy_table_keys.sql)).
+Names are unique per table, and a binding's Identity and the PolicySets it names must exist
+([keys](migrations/00052_policy_table_keys.sql), [set key](migrations/00054_policy_binding_set_key.sql)).
 A binding's labels are not stored: an Identity-owned binding reads with its owner's UID label.
 
 Every write also fills the older `policy_object`, whose `record` column holds the

@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -65,47 +64,29 @@ func TestTheConditionFollowsTheSetsABindingPins(t *testing.T) {
 	f := newFixture(t)
 	f.create(f.policySet("test-early", testRule(), testRule()))
 	agent := f.policy.CreateIdentityAndWait(t, "test-agent")
-	f.create(f.policySet("test-late", testRule()))
-	old := f.policy.DatabasePolicySet(t, "test-late")
 	early := f.policy.DatabasePolicySet(t, "test-early")
+	f.start()
+	f.eventually("the first sync", f.health.Available)
+
+	// The binding stream can run ahead of the set stream, so a binding can name a set this reader has yet to see.
+	release := f.faults.delaySets()
+	f.create(f.policySet("test-late", testRule()))
+	late := f.policy.DatabasePolicySet(t, "test-late")
 	grant := f.policyBinding("test-grant", "test-early", "test-late")
 	grant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: agent.Name}}}
 	f.create(grant)
-	f.policy.DeletePolicySetRecord(t, old)
 	// Another reader's condition, which this one must leave alone.
 	f.policy.ReportBindingCondition(t, "test-grant", &resourcepb.Condition{
 		Type: "EnvironmentReady", Status: "True", Reason: "Applied", Message: "another service report",
 	})
-	f.start()
-
 	missing := f.eventuallyCondition("test-grant", func(c *resourcepb.Condition) bool { return c.Status == conditionFalse })
-	if missing.Status != conditionFalse || missing.Reason != resolution.PolicySetUnavailable ||
-		!strings.Contains(missing.Message, string(old.GetIdentity().GetUid())) || strings.Contains(missing.Message, string(early.GetIdentity().GetUid())) {
-		t.Errorf("a binding pinned to a deleted set: %+v", missing)
+	if missing.Reason != resolution.PolicySetUnavailable ||
+		!strings.Contains(missing.Message, string(late.GetIdentity().GetUid())) || strings.Contains(missing.Message, string(early.GetIdentity().GetUid())) {
+		t.Errorf("a binding naming a set the reader has yet to see: %+v", missing)
 	}
-	written := f.binding("test-grant")
 
-	late := f.policySet("test-late", testRule())
-	f.create(late)
-	// A set that appears after admission needs an explicit rebind.
-	late = f.policy.DatabasePolicySet(t, late.GetIdentity().GetName())
-	manager := f.policy.Manager()
-	got, err := manager.GetPolicyBinding(t.Context(), &policypb.GetPolicyBindingRequest{Name: written.GetIdentity().GetName()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec := got.GetBinding().GetSpec()
-	for _, ref := range spec.PolicySetRefs {
-		if ref.Uid == string(old.GetIdentity().GetUid()) {
-			ref.Uid = string(late.GetIdentity().GetUid())
-		}
-	}
-	if _, err := manager.UpdatePolicyBinding(t.Context(), &policypb.UpdatePolicyBindingRequest{
-		RecordUid: string(written.GetIdentity().GetUid()), Spec: spec,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	written = f.binding("test-grant")
+	release()
+	written := f.binding("test-grant")
 	ready := f.eventuallyCondition("test-grant", func(c *resourcepb.Condition) bool { return c.Status == conditionTrue })
 	if ready.Reason != testCondition.Reason || ready.ObservedGeneration != written.Generation {
 		t.Errorf("a binding whose sets all exist: %+v", ready)
@@ -119,9 +100,6 @@ func TestTheConditionFollowsTheSetsABindingPins(t *testing.T) {
 	if recounted.Status != conditionTrue || !proto.Equal(recounted.GetLastTransitionTime(), ready.GetLastTransitionTime()) {
 		t.Errorf("a set that changed without changing readiness: %+v", recounted)
 	}
-
-	f.policy.DeletePolicySetRecord(t, late)
-	f.eventuallyCondition("test-grant", func(c *resourcepb.Condition) bool { return c.Status == conditionFalse })
 }
 
 func TestTheConditionIsNotWrittenBeforeEveryKindHasListed(t *testing.T) {
