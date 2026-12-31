@@ -14,7 +14,7 @@ func copyPolicyTables(p *PolicyTx) error {
 		}
 		for _, record := range records {
 			truncateToMicroseconds(record)
-			if err := p.writeTable(record); err != nil {
+			if err := p.writeTable(record, true); err != nil {
 				return err
 			}
 		}

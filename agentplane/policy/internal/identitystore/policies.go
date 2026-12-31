@@ -391,34 +391,39 @@ func (p *PolicyTx) write(record *PolicyRecord, insert bool) error {
 	if err != nil {
 		return err
 	}
+	written := *record
+	written.Revision = revision
+	if err := p.writeTable(written, insert); err != nil {
+		return err
+	}
+	// CLEANUP(added 2026-12-31): stop writing policy_object once no replica of the release before this one serves
+	//   (its compatibility cut): those check policy_object's rows on every write. Nothing reads it, and a replica
+	//   of the release after this one leaves it stale, so these writes check nothing.
 	params := sqlcdb.InsertPolicyParams{
 		Kind: string(record.Kind), Name: record.Name, UID: record.UID, Revision: revision,
 		IdentityUID:   ownerID(record.IdentityUID),
 		IdentityOwned: record.IdentityOwned, BindingExpiresAt: expires, Record: stored,
 	}
 	if insert {
-		n, err := p.q.InsertPolicy(p.ctx, params)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return ErrPolicyExists
-		}
-	} else if err := expectPolicyWrite(p.q.UpdatePolicy(p.ctx, sqlcdb.UpdatePolicyParams(params))); err != nil {
+		err = p.q.InsertPolicy(p.ctx, params)
+	} else {
+		err = p.q.UpdatePolicy(p.ctx, sqlcdb.UpdatePolicyParams(params))
+	}
+	if err != nil {
 		return err
 	}
 	record.Revision = revision
-	return p.writeTable(*record)
+	return nil
 }
 
 func (p *PolicyTx) Delete(record PolicyRecord) error {
 	if _, err := p.nextRevision(); err != nil {
 		return err
 	}
-	if err := expectPolicyWrite(p.q.DeletePolicy(p.ctx, string(record.Kind), record.Name, record.UID)); err != nil {
+	if err := expectPolicyWrite(p.deleteTable(record)); err != nil {
 		return err
 	}
-	return p.deleteTable(record)
+	return p.q.DeletePolicy(p.ctx, string(record.Kind), record.Name, record.UID)
 }
 
 func expectPolicyWrite(result int64, err error) error {
@@ -518,14 +523,11 @@ func (p *PolicyTx) deleteIdentityBindings(uid uuid.UUID, validateOnly bool) erro
 	if validateOnly {
 		return nil
 	}
-	result, err := p.q.DeleteOwned(p.ctx, &uid)
-	if err != nil {
+	if err := p.q.DeleteOwned(p.ctx, &uid); err != nil {
 		return err
 	}
-	if err := p.q.DeleteOwnedPolicyBindings(p.ctx, &uid); err != nil {
-		return err
-	}
-	if result == 0 {
+	deleted, err := p.q.DeleteOwnedPolicyBindings(p.ctx, &uid)
+	if err != nil || deleted == 0 {
 		return err
 	}
 	if _, err := p.nextRevision(); err != nil {
