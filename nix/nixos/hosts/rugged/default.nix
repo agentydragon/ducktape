@@ -149,6 +149,7 @@ in
   # See nix/debug/rugged/osk/README.md for the OSK investigation
   # that motivates this temporary KDE probe.
   services.desktopManager.plasma6.enable = true;
+  programs.kde-pim.enable = false; # The Plasma test session does not need the mail and calendar suite.
   services.displayManager.defaultSession = "gnome";
   programs.ssh.askPassword = lib.mkForce "${pkgs.seahorse}/libexec/seahorse/ssh-askpass";
 
