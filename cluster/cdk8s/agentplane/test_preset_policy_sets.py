@@ -39,6 +39,45 @@ def test_no_launch_preset_grants_public_internet(staging_manifests: list[dict[st
     assert not _holders(staging_manifests, PUBLIC_INTERNET_POLICY)
 
 
+def test_agents_can_list_alertmanager_alerts(staging_manifests: list[dict[str, Any]]) -> None:
+    policy = "alertmanager-reads"
+    grant = find_resource(staging_manifests, "PolicySet", policy)["spec"]["forProvider"]["grants"]
+    assert grant == [
+        {
+            "http": {
+                "hosts": ["monitoring-alertmanager.monitoring.svc.cluster.local"],
+                "methods": ["GET"],
+                "paths": ["/api/v2/alerts"],
+                "clusterInternal": True,
+            }
+        }
+    ]
+    assert _holders(staging_manifests, policy) == {
+        "finance-agent",
+        "haku",
+        "public-coder",
+        "public-coder-ducktape",
+        "public-coder-ducktape-ssd",
+        "public-coder-threads",
+    }
+    for name in ("claude-ai", "haku-agent"):
+        binding = find_resource(staging_manifests, "PolicyBinding", name)
+        assert {"name": policy} in binding["spec"]["forProvider"]["policySetRefs"]
+    proxy = find_resource(staging_manifests, "CiliumNetworkPolicy", "egress-staging-credentials")
+    assert {
+        "toEndpoints": [
+            {
+                "matchLabels": {
+                    "k8s:io.kubernetes.pod.namespace": "monitoring",
+                    "alertmanager": "monitoring",
+                    "app.kubernetes.io/name": "alertmanager",
+                }
+            }
+        ],
+        "toPorts": [{"ports": [{"port": "9093", "protocol": "TCP"}]}],
+    } in proxy["spec"]["egress"]
+
+
 def test_financial_api_grants_are_limited_to_finance_and_haku(staging_manifests: list[dict[str, Any]]) -> None:
     for policy in ("aiquota-read", "coinbase", "ovh-billing"):
         assert _holders(staging_manifests, policy) == {"finance-agent", "haku"}, policy

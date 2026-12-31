@@ -41,7 +41,15 @@ Run checks in parallel where possible.
   condition is not paging. Do not treat silenced maintenance alerts as healthy
   without checking the silence reason, creator, matcher, and expiry.
 
-For the live Alertmanager API, use the least-invasive available path: a Kubernetes
+In Agentplane, check `agentplane egress rules` for `alertmanager-reads`. When bound, use the
+configured egress proxy to query the live list:
+
+```bash
+curl -fsS 'http://monitoring-alertmanager.monitoring.svc.cluster.local:9093/api/v2/alerts?active=true&silenced=true&inhibited=true'
+```
+
+The response labels and `status` fields distinguish active and suppressed alerts.
+For other Alertmanager API calls, use the least-invasive available path: a Kubernetes
 service-proxy Action if one exists, otherwise the `Bash(kubectl ...)` escape hatch outside the sandbox for
 a short `kubectl port-forward` or an ephemeral curl pod in `claude-sandbox`.
 The in-cluster service is typically
