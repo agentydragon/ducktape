@@ -341,21 +341,13 @@ type CodeModeToolSettlement struct {
 	Reply    *codemodepb.CallResult
 }
 
-// FinishCodeModeToolCall settles a linked intent and writes the worker's
-// answer in one transaction. A successor can settle the prior owner's intent
+// FinishCodeModeToolCall settles a linked intent and closes the worker inbox
+// entry in one transaction. A finished cell records the evidence without
+// requiring a worker reply. A successor can settle a prior owner's intent
 // after reconciling it; the prior owner cannot write after losing its lease.
 func (s *Store) FinishCodeModeToolCall(ctx context.Context, owner Owner, settled CodeModeToolSettlement, maxResultBytes uint64) error {
-	if settled.IntentID == "" || settled.Evidence.GetOutcome() == nil {
+	if settled.CellID == "" || settled.Seq <= 0 || settled.IntentID == "" || settled.Evidence.GetOutcome() == nil {
 		return protocol.ErrInvalid
-	}
-	switch settled.Reply.GetResult().(type) {
-	case *codemodepb.CallResult_ToolResultJson, *codemodepb.CallResult_Error, *codemodepb.CallResult_OutcomeUnknown:
-	default:
-		return protocol.ErrInvalid
-	}
-	wire, err := codeModeAnswerWire(settled.CellID, settled.Seq, settled.Reply, maxResultBytes)
-	if err != nil {
-		return err
 	}
 	return s.transaction(ctx, "sampler.code_mode_finish_tool_call", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerHeader(ctx, tx, owner)
@@ -384,9 +376,6 @@ func (s *Store) FinishCodeModeToolCall(ctx context.Context, owner Owner, settled
 		if intent.Kind != IntentTool || intent.ConversationID != conversation.ID {
 			return protocol.ErrPrecondition
 		}
-		if err := putCodeModeCallAnswer(ctx, q, session.ID, settled.CellID, settled.Seq, settled.Reply, wire); err != nil {
-			return err
-		}
 		if intent.resultProto != nil {
 			var previous intentrecord.ToolResult
 			if err := proto.Unmarshal(intent.resultProto, &previous); err != nil {
@@ -395,6 +384,36 @@ func (s *Store) FinishCodeModeToolCall(ctx context.Context, owner Owner, settled
 			if !proto.Equal(settled.Evidence, &previous) {
 				return protocol.ErrPrecondition
 			}
+		}
+		if call.Finished {
+			// Close the unanswered inbox entry with a small marker the worker
+			// will never read. Keep any reply committed before the cell ended.
+			marker, err := proto.Marshal(&codemodepb.CallResult{
+				Result: &codemodepb.CallResult_Committed{Committed: &codemodepb.Committed{}},
+			})
+			if err != nil {
+				return err
+			}
+			if _, err := q.InsertCodeModeCallAnswer(ctx, sqlcdb.InsertCodeModeCallAnswerParams{
+				SessionID: session.ID, CellID: settled.CellID, Seq: settled.Seq, ResultProto: marker,
+			}); err != nil {
+				return err
+			}
+		} else {
+			switch settled.Reply.GetResult().(type) {
+			case *codemodepb.CallResult_ToolResultJson, *codemodepb.CallResult_Error, *codemodepb.CallResult_OutcomeUnknown:
+			default:
+				return protocol.ErrInvalid
+			}
+			wire, err := codeModeAnswerWire(settled.CellID, settled.Seq, settled.Reply, maxResultBytes)
+			if err != nil {
+				return err
+			}
+			if err := putCodeModeCallAnswer(ctx, q, session.ID, settled.CellID, settled.Seq, settled.Reply, wire); err != nil {
+				return err
+			}
+		}
+		if intent.resultProto != nil {
 			return nil
 		}
 		if err := settleProtoIntent(ctx, tx, settled.IntentID, IntentTool, settled.Evidence); err != nil {
@@ -467,8 +486,9 @@ func putCodeModeCallAnswer(ctx context.Context, q *sqlcdb.Queries, session, id s
 
 // RecoverLostCodeModeCells marks expired claims interrupted. The row lock
 // and final event prevent any later worker write or second execution. It also
-// abandons up to limit unsettled tool calls from any finished cell, including
-// cells already finished by cancellation or by the supervisor's drain.
+// abandons up to limit unsettled tool calls in finished cells, once their
+// dispatching owner is fenced. A call still running under this owner can
+// record its real outcome after the cell ends.
 func (s *Store) RecoverLostCodeModeCells(ctx context.Context, owner Owner, limit int32) (int, error) {
 	if limit <= 0 {
 		return 0, protocol.ErrInvalid
@@ -507,7 +527,7 @@ func (s *Store) RecoverLostCodeModeCells(ctx context.Context, owner Owner, limit
 			}
 		}
 		recovered = len(rows)
-		return s.abandonFinishedCodeModeCalls(ctx, tx, conversation, session, limit)
+		return s.abandonFinishedCodeModeCalls(ctx, tx, conversation, session, owner.Generation, limit)
 	})
 	if err != nil {
 		return 0, err
@@ -515,11 +535,13 @@ func (s *Store) RecoverLostCodeModeCells(ctx context.Context, owner Owner, limit
 	return recovered, nil
 }
 
-// The owner lock serializes this with normal settlement. Only a terminal cell
-// qualifies; a live cell's unconfirmed call still needs an attempt to reconcile.
-func (s *Store) abandonFinishedCodeModeCalls(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, limit int32) error {
+// The owner lock serializes this with normal settlement. Only a prior owner's
+// call in a finished cell qualifies for abandonment.
+func (s *Store) abandonFinishedCodeModeCalls(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, ownerGeneration int, limit int32) error {
 	q := sqlcdb.New(tx)
-	rows, err := q.ListUnsettledCodeModeCallsInFinishedCells(ctx, session.ID, conversation.ID, limit)
+	rows, err := q.ListFencedCodeModeCallsInFinishedCells(ctx, sqlcdb.ListFencedCodeModeCallsInFinishedCellsParams{
+		SessionID: session.ID, ConversationID: conversation.ID, OwnerGeneration: int32(ownerGeneration), BatchLimit: limit,
+	})
 	if err != nil || len(rows) == 0 {
 		return err
 	}

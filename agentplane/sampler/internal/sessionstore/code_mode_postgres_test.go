@@ -405,3 +405,73 @@ func TestCodeModeRecoveryAbandonsDispatchedCallsInFinishedCells(t *testing.T) {
 		})
 	}
 }
+
+func TestCodeModeToolResultSurvivesCellCancellationByCurrentOwner(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	ctx := t.Context()
+	const cellID = "fixture-cancelled-tool"
+	if err := store.ScheduleCodeModeCell(ctx, owner, cellID, codeModeFixtureStart(), []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+	call, err := proto.Marshal(&codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
+		Request: &codemodepb.Call_InvokeTool{InvokeTool: &codemodepb.InvokeTool{
+			Name: "fixture_slow_tool", ArgumentsJson: []byte(`{}`),
+		}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `UPDATE code_mode_cell SET claimed_at=clock_timestamp(),
+		supervisor_incarnation=gen_random_uuid(), lease_holder=gen_random_uuid(),
+		lease_until=clock_timestamp()+interval '1 minute', last_event_seq=1 WHERE session_id=$1 AND cell_id=$2`, session.ID, cellID)
+	postgres.Exec(t, store.DB(), `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
+		VALUES ($1,$2,1,'call',$3)`, session.ID, cellID, call)
+	dispatch, err := store.PrepareCodeModeToolCall(ctx, owner, cellID, 1)
+	if err != nil || !dispatch.Dispatch {
+		t.Fatalf("prepare = %+v, %v", dispatch, err)
+	}
+	if err := store.CancelCodeModeCell(ctx, owner, cellID); err != nil {
+		t.Fatal(err)
+	}
+	terminal, err := proto.Marshal(&codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Finished{Finished: &codemodepb.Finished{
+		Status: codemodepb.Finished_STATUS_CANCELLED,
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Commit the supervisor's terminal state before the tool returns.
+	postgres.Exec(t, store.DB(), `WITH terminal AS (
+		UPDATE code_mode_cell SET lease_holder=NULL, finished_at=clock_timestamp(), last_event_seq=2
+		WHERE session_id=$1 AND cell_id=$2 AND cancel_requested RETURNING session_id,cell_id
+	) INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
+	SELECT session_id,cell_id,2,'finished',$3 FROM terminal`, session.ID, cellID, terminal)
+	if observation, err := store.ReadCodeModeCell(ctx, owner, cellID, 4); err != nil || !observation.Finished {
+		t.Fatalf("cancelled cell did not finish: %+v, %v", observation, err)
+	}
+	if _, err := store.RecoverLostCodeModeCells(ctx, owner, 4); err != nil {
+		t.Fatal(err)
+	}
+	if n := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE id=$1 AND result_proto IS NULL`, dispatch.IntentID); n != 1 {
+		t.Fatal("recovery abandoned the current owner's in-flight tool call")
+	}
+
+	known := &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Output{Output: []byte(`"fixture known result"`)}}
+	settled := CodeModeToolSettlement{CellID: cellID, Seq: 1, IntentID: dispatch.IntentID, Evidence: known}
+	for range 2 {
+		// There is no worker left to answer, so evidence must commit even without a reply.
+		if err := store.FinishCodeModeToolCall(ctx, owner, settled, 0); err != nil {
+			t.Fatalf("settle completed tool after cancellation: %v", err)
+		}
+	}
+	var evidence []byte
+	if err := store.DB().QueryRowContext(ctx, `SELECT result_proto FROM sampler_intent WHERE id=$1`, dispatch.IntentID).Scan(&evidence); err != nil {
+		t.Fatal(err)
+	}
+	var result intentrecord.ToolResult
+	if err := proto.Unmarshal(evidence, &result); err != nil || !proto.Equal(&result, known) {
+		t.Fatalf("settlement lost known evidence: %v, %v", &result, err)
+	}
+	if pending, err := store.UnansweredCodeModeCalls(ctx, owner, 4); err != nil || len(pending) != 0 {
+		t.Fatalf("settlement left a terminal inbox entry pending: %+v, %v", pending, err)
+	}
+}
