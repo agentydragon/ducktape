@@ -1,0 +1,186 @@
+package codestore
+
+import (
+	"database/sql"
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
+	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
+)
+
+var database *postgres.Database
+
+func TestMain(m *testing.M) {
+	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &database))
+}
+
+func seedSession(t *testing.T, db *sql.DB, session string, cells ...string) {
+	t.Helper()
+	postgres.Exec(t, db, `WITH c AS (
+		INSERT INTO sampler_conversation(id,api) VALUES (gen_random_uuid(),'responses') RETURNING id
+	) INSERT INTO sampler_session(id,conversation_id,service_spiffe_id,configuration,model,effort,source_id)
+	SELECT $1,id,'spiffe://agentplane/fixture-sessions','','fixture-model','medium','fixture-source' FROM c`, session)
+	postgres.Exec(t, db, `INSERT INTO code_mode_catalog(session_id,revision,tools)
+		VALUES ($1,'fixture-revision','[]')`, session)
+	for _, cell := range cells {
+		start, err := proto.Marshal(&codemodepb.CellStart{
+			Source: `text("fixture")`, CatalogRevision: "fixture-revision",
+			Limits: &codemodepb.CellLimits{UnreadOutputBytes: 4, StoreValueBytes: 24, StoreSessionKeys: 1, StoreSessionBytes: 32},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		postgres.Exec(t, db, `INSERT INTO code_mode_cell(session_id,cell_id,catalog_revision,start_proto)
+			VALUES ($1,$2,'fixture-revision',$3)`, session, cell, start)
+	}
+}
+
+func TestSupervisorsShareSessionLimit(t *testing.T) {
+	db := postgres.Open(t, database.Clone(t))
+	seedSession(t, db, "fixture-session", "fixture-cell-one", "fixture-cell-two")
+	const leaseTime = time.Minute
+	type result struct {
+		cell *Cell
+		err  error
+	}
+	results := make(chan result, 2)
+	begin := make(chan struct{})
+	for range 2 {
+		go func() {
+			<-begin
+			cell, err := New(db).Claim(t.Context(), uuid.New(), 1, 4, leaseTime)
+			results <- result{cell, err}
+		}()
+	}
+	close(begin)
+	var claimed *Cell
+	for range 2 {
+		r := <-results
+		if r.err != nil {
+			t.Fatal(r.err)
+		}
+		if r.cell != nil {
+			if claimed != nil {
+				t.Fatal("both supervisors exceeded the shared Session limit")
+			}
+			claimed = r.cell
+		}
+	}
+	if claimed == nil || claimed.ID != "fixture-cell-one" || claimed.Start.GetSource() != `text("fixture")` || string(claimed.Tools) != "[]" {
+		t.Fatalf("claim did not include the oldest cell and its input: %+v", claimed)
+	}
+
+	seedSession(t, db, "fixture-other-session", "fixture-other-cell")
+	other, err := New(db).Claim(t.Context(), uuid.New(), 1, 1, leaseTime)
+	if err != nil || other == nil || other.ID != "fixture-other-cell" {
+		t.Fatalf("full Session blocked another Session's claim: %+v, %v", other, err)
+	}
+}
+
+func TestExpiredCellIsNotClaimedAgain(t *testing.T) {
+	db := postgres.Open(t, database.Clone(t))
+	seedSession(t, db, "fixture-session", "fixture-cell")
+	store := New(db)
+	const leaseTime = time.Minute
+	cell, err := store.Claim(t.Context(), uuid.New(), 1, 1, leaseTime)
+	if err != nil || cell == nil {
+		t.Fatalf("claim = %+v, %v", cell, err)
+	}
+	postgres.Exec(t, db, `UPDATE code_mode_cell SET lease_until = clock_timestamp() - interval '1 second'
+		WHERE session_id = $1 AND cell_id = $2`, cell.SessionID, cell.ID)
+
+	if err := store.Renew(t.Context(), cell, leaseTime); !errors.Is(err, lease.ErrLost) {
+		t.Fatalf("expired renewal = %v; want lost lease", err)
+	}
+	replay, err := New(db).Claim(t.Context(), uuid.New(), 1, 1, leaseTime)
+	if err != nil || replay != nil {
+		t.Fatalf("expired cell was eligible for replay: %+v, %v", replay, err)
+	}
+}
+
+func TestSavedValueCommitsBeforeCellFinishes(t *testing.T) {
+	db := postgres.Open(t, database.Clone(t))
+	seedSession(t, db, "fixture-session", "fixture-cell-one", "fixture-cell-two")
+	first, second := New(db), New(db)
+	const leaseTime = time.Minute
+	writer, err := first.Claim(t.Context(), uuid.New(), 2, 2, leaseTime)
+	if err != nil || writer == nil {
+		t.Fatalf("writer claim = %+v, %v", writer, err)
+	}
+	reader, err := second.Claim(t.Context(), uuid.New(), 2, 2, leaseTime)
+	if err != nil || reader == nil {
+		t.Fatalf("reader claim = %+v, %v", reader, err)
+	}
+	const key = "fixture\x00"
+	if value, err := second.LoadValue(t.Context(), reader, key); err != nil || value != nil {
+		t.Fatalf("missing value = %q, %v", value, err)
+	}
+	if err := first.StoreValue(t.Context(), writer, key, []byte("null")); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := second.LoadValue(t.Context(), reader, key); err != nil || string(value) != "null" {
+		t.Fatalf("committed null = %q, %v", value, err)
+	}
+	if err := second.StoreValue(t.Context(), reader, "fixture-other", []byte("true")); !errors.Is(err, ErrStoreLimit) {
+		t.Fatalf("second key = %v; want quota error", err)
+	}
+	const opaque = `"\u0000\ud800"`
+	if err := second.StoreValue(t.Context(), reader, key, []byte(opaque)); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, `UPDATE code_mode_cell SET lease_until = clock_timestamp() - interval '1 second'
+		WHERE session_id = $1 AND cell_id = $2`, writer.SessionID, writer.ID)
+	if err := first.StoreValue(t.Context(), writer, key, []byte("false")); !errors.Is(err, lease.ErrLost) {
+		t.Fatalf("stale store = %v; want lost lease", err)
+	}
+	if value, err := second.LoadValue(t.Context(), reader, key); err != nil || string(value) != opaque {
+		t.Fatalf("value after lease loss = %q, %v", value, err)
+	}
+}
+
+func TestOutputBackpressureAndFinish(t *testing.T) {
+	db := postgres.Open(t, database.Clone(t))
+	seedSession(t, db, "fixture-session", "fixture-cell")
+	store := New(db)
+	cell, err := store.Claim(t.Context(), uuid.New(), 1, 1, time.Minute)
+	if err != nil || cell == nil {
+		t.Fatalf("claim = %+v, %v", cell, err)
+	}
+	output := &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{
+		MediaType: "text/plain", Data: []byte("hi"),
+	}}}
+	const maxEventBytes = 1024
+	if _, err := store.Append(t.Context(), cell, []*codemodepb.CellEvent{output, output, output}, maxEventBytes); !errors.Is(err, ErrOutputBackpressure) {
+		t.Fatalf("oversize batch = %v; want backpressure", err)
+	}
+	seq, err := store.Append(t.Context(), cell, []*codemodepb.CellEvent{output, output}, maxEventBytes)
+	if err != nil || len(seq) != 2 || seq[0] != 1 || seq[1] != 2 {
+		t.Fatalf("accepted batch = %v, %v; want [1 2]", seq, err)
+	}
+	if _, err := store.Append(t.Context(), cell, []*codemodepb.CellEvent{output}, maxEventBytes); !errors.Is(err, ErrOutputBackpressure) {
+		t.Fatalf("append at capacity = %v; want backpressure", err)
+	}
+	finish := &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}
+	if err := store.Finish(t.Context(), cell, finish, maxEventBytes); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(t.Context(), cell, finish, maxEventBytes); !errors.Is(err, lease.ErrLost) {
+		t.Fatalf("second finish = %v; want lost lease", err)
+	}
+	var data []byte
+	if err := db.QueryRowContext(t.Context(), `SELECT event_proto FROM code_mode_cell_event
+		WHERE session_id = $1 AND cell_id = $2 AND seq = 3`, cell.SessionID, cell.ID).Scan(&data); err != nil {
+		t.Fatal(err)
+	}
+	var final codemodepb.CellEvent
+	if err := proto.Unmarshal(data, &final); err != nil || !proto.Equal(final.GetFinished(), finish) {
+		t.Fatalf("committed final event = %v, %v", &final, err)
+	}
+}
