@@ -23,31 +23,27 @@ this Component from the repo source. A template update affects future Environmen
 incarnations; it does not upgrade a running Environment. Keep existing Environment UIDs and
 storage when suspending/resuming to adopt a new runner image.
 
-## Native executor rollout
+## Runtime execution rollout checks
 
-The Pod and VM templates explicitly select the native execution backend. This records the
-staging choice; it is not a rollout gate: the Runtime already defaults to native when the
-implementation field is absent. The shared image automation can advance the runner disk before
-this documentation change merges. A template or image update applies to new Environment incarnations,
-not an already-running one.
+Both Pod and VM Environments use the native execution service. The Codex harness uses it through
+`codexshim`.
 
 Before replacing an Environment, inventory active Sessions, execution handles, and authored data.
-A backend restart loses execution handles and does not replay uncertain work. Environment deletion
-can also remove its owned PVCs; follow [staging data preservation](../../../agentplane/docs/staging_data_preservation.md)
-and preserve the workspace and state before any deletion. The operator can delete Environments for
-this switchover, but that does not make authored contents disposable.
+A Runtime restart loses execution handles and does not replay uncertain work. Environment deletion
+can also remove its owned PVCs; follow
+[staging data preservation](../../../agentplane/docs/staging_data_preservation.md) and preserve the
+workspace and state before any deletion.
 
-Verify the runner-disk image tag and the staging root and delivery Flux revisions contain the
-intended implementation, then start a fresh disposable Pod Environment. Confirm that the Runtime and
+Verify the expected runner-disk image tag and the staging root and delivery Flux revisions, then
+start a fresh disposable Pod Environment. Confirm that the Runtime and
 executor companion are ready and that an execution session can start a process, read output,
 write stdin, and read a file. Exercise the Codex WebSocket surface as well as the typed execution
 API. Repeat with a VM Environment if the VM template is in use. Check for backend restarts and failed
 or uncertain executions before replacing additional Environments. Record the applied image, source
 revision, Environment identity and observed results.
 
-To select the Codex-backed implementation instead, change the template's `implementation` to
-`codex`, regenerate the staging manifest, and roll out a new Environment incarnation. Check the same
-execution flows after rollback. In-flight handles from the old backend cannot be resumed.
+To roll back an execution regression, restore a previous runner disk compatible with the deployed
+Runtime configuration. Verify the same execution checks in a fresh Environment on that disk.
 
 ## Runtime configuration v3 and systemd placement
 
@@ -71,16 +67,19 @@ pins together. Verify fresh Environments after Flux applies either rollback.
 
 ## Sessions and Environments rollout checks
 
-Check the staging root and delivery Kustomization revisions and ready `controlplane` EndpointSlices. Both APIs share `controlplane:8080`. During the rename, check the `sessions` compatibility Service resolves to the same ready Pods. Verify [per-Environment ownership](../../../agentplane/controlplane/environments/README.md#reconciliation-and-handoff) and [active Session continuity](../../../agentplane/controlplane/README.md#rollout-with-active-sessions).
+Check the staging root and delivery Kustomization revisions and ready `controlplane` EndpointSlices.
+Both APIs share `controlplane:8080`. Verify
+[per-Environment ownership](../../../agentplane/controlplane/environments/README.md#reconciliation-and-handoff)
+and [active Session continuity](../../../agentplane/controlplane/README.md#rollout-with-active-sessions).
 
 For Environment resource metrics changes, reconcile the ConfigMap and network policy, then verify the `controlplane` rollout. Settings load at startup. Check the `environments-metrics` Service targets, fresh Resources panel readings and controlplane logs for `Kubernetes host resource query failed`. To disable, remove the staging opt-in and verify the rollout again.
 
-From `environment-runtime` in a fresh disposable Pod Environment, run both read-only RPCs through
-the Environment relay.
+From `environment-runtime` in a fresh disposable Pod Environment, run both read-only RPCs using
+that Environment's configured service destinations.
 
 ```bash
-agentplane rpc sessions ListSessions '{"limit":50}' --limit 1
-agentplane rpc environments ListEnvironments '{"limit":50}' --limit 1
+agentplane rpc sessions ListSessions '{"limit":1}'
+agentplane rpc environments ListEnvironments '{"limit":1}'
 ```
 
 ## Action policies
