@@ -1,0 +1,107 @@
+package native
+
+import (
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/testing/limitstest"
+)
+
+func TestCallerOwnedProcesses(t *testing.T) {
+	server := newTestServer(t)
+	defer server.Close()
+	owner := Attribution{IdentityUID: "test-owner"}
+	first, err := server.Processes(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := StartRequest{Argv: []string{"/bin/sh", "-c", "printf out; printf err >&2; exit 7"}, Cwd: "file:///tmp"}
+	id, page, err := first.Start(t.Context(), start, time.Minute, OutputRequest{Wait: new(5 * time.Second)})
+	if err != nil || !page.Closed || page.ExitCode == nil || *page.ExitCode != 7 || string(page.Stdout) != "out" || string(page.Stderr) != "err" {
+		t.Fatalf("start: %+v, %v", page, err)
+	}
+	for _, other := range []Attribution{{SessionID: owner.IdentityUID}, {IdentityUID: "other"}} {
+		foreign, err := server.Processes(other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(foreign.List()) != 0 {
+			t.Fatal("foreign process listed")
+		}
+		_, read := foreign.Read(t.Context(), id, OutputRequest{})
+		_, terminate := foreign.Terminate(id)
+		for name, err := range map[string]error{"read": read, "write": foreign.Write(t.Context(), id, []byte("x")), "signal": foreign.Signal(id), "terminate": terminate, "release": foreign.Release(id)} {
+			if !errors.Is(err, ErrUnknownProcess) {
+				t.Errorf("foreign %s: %v", name, err)
+			}
+		}
+	}
+	second, err := server.Processes(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list := second.List(); len(list) != 1 || list[0].ID != id || !list[0].Closed {
+		t.Fatalf("list: %+v", list)
+	}
+	if err := second.Release(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.Read(t.Context(), id, OutputRequest{}); !errors.Is(err, ErrUnknownProcess) {
+		t.Fatalf("read after release: %v", err)
+	}
+}
+
+func TestProcessLimitsBeforeLaunch(t *testing.T) {
+	limits := limitstest.Native()
+	limits.UnaryProcesses = nil
+	disabled, err := NewWithLimits(limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer disabled.Close()
+	owner := Attribution{IdentityUID: "test-owner"}
+	if _, err := disabled.Processes(owner); !errors.Is(err, ErrProcessesDisabled) {
+		t.Fatalf("no policy: %v", err)
+	}
+	server := newTestServer(t)
+	defer server.Close()
+	r, err := server.Processes(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := StartRequest{Argv: []string{"/bin/true"}, Cwd: "file:///tmp"}
+	for _, bad := range []OutputRequest{{MaxBytes: new(int32(0))}, {MaxBytes: new(int32(8193))}, {Wait: new(6 * time.Second)}} {
+		if _, _, err := r.Start(t.Context(), req, time.Minute, bad); !errors.Is(err, ErrInvalidRequest) {
+			t.Fatalf("start: %v", err)
+		}
+	}
+	if _, _, err := r.Start(t.Context(), req, 2*time.Minute, OutputRequest{}); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("idle timeout: %v", err)
+	}
+	if len(r.List()) != 0 {
+		t.Fatal("invalid start launched a process")
+	}
+}
+
+func TestProcessIdleRefresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &Processes{table: &Session{processes: map[string]*process{}}, caller: Attribution{IdentityUID: "test-owner"}}
+		managed := &blockingRelease{released: make(chan struct{}, 1), unblock: make(chan struct{})}
+		close(managed.unblock)
+		p := &process{owner: r.caller, managed: managed, server: newServer(limitstest.Native()), idle: time.Second, expires: time.Now().Add(time.Second)}
+		r.table.processes["example"] = p
+		p.idleTimer = time.AfterFunc(p.idle, p.expireIdle)
+		time.AfterFunc(500*time.Millisecond, func() {
+			if _, err := r.lookup("example"); err != nil {
+				t.Error(err)
+			}
+		})
+		start := time.Now()
+		<-managed.released
+		if elapsed := time.Since(start); elapsed != 1500*time.Millisecond {
+			t.Fatalf("released after %v", elapsed)
+		}
+	})
+}

@@ -81,6 +81,7 @@ type ManagedCommand interface {
 type CommandLauncher func(context.Context, *exec.Cmd, bool) (ManagedCommand, error)
 
 type Server struct {
+	owned          *Session // Private process table, never published as an attachable execution session.
 	mu             sync.Mutex
 	limits         *envconfig.NativeExecutionLimits
 	sessions       map[string]*Session
@@ -123,6 +124,10 @@ type Session struct {
 	starts sync.WaitGroup
 }
 type process struct {
+	owner              Attribution
+	idle               time.Duration
+	expires            time.Time
+	idleTimer          *time.Timer
 	mu                 sync.Mutex
 	reapRequested      bool
 	reaped             bool
@@ -182,7 +187,11 @@ func NewWithLauncher(limits *envconfig.NativeExecutionLimits, launcher CommandLa
 }
 
 func newServer(limits *envconfig.NativeExecutionLimits) *Server {
-	return &Server{limits: limits, sessions: make(map[string]*Session), fatal: make(chan error, 1), waitChild: waitChild}
+	s := &Server{limits: limits, sessions: make(map[string]*Session), fatal: make(chan error, 1), waitChild: waitChild}
+	if limits.GetUnaryProcesses() != nil {
+		s.owned = &Session{server: s, processes: make(map[string]*process), starting: make(map[string]struct{}), changed: make(chan struct{})}
+	}
+	return s
 }
 
 // Fatal reports lost ownership of a child. The embedding owner must fence the
@@ -315,6 +324,9 @@ func (s *Server) Close() error {
 	}
 	s.closed = true
 	sessions := make([]*Session, 0, len(s.sessions))
+	if s.owned != nil {
+		sessions = append(sessions, s.owned)
+	}
 	for _, session := range s.sessions {
 		if session.expiry != nil {
 			session.expiry.Stop()
@@ -380,6 +392,7 @@ func (s *Session) close() {
 	for _, p := range ps {
 		p.mu.Lock()
 		p.outputDisabled = true
+		p.stopIdleLocked()
 		p.server.outputBytes.Add(-int64(p.bytes))
 		p.bytes = 0
 		p.chunks = nil
@@ -429,6 +442,10 @@ func openPTY() (*os.File, *os.File, error) {
 }
 
 func (s *Session) Start(r StartRequest) error {
+	return s.start(r, s.owner, 0)
+}
+
+func (s *Session) start(r StartRequest, owner Attribution, idle time.Duration) error {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return errors.New("child wait ownership requires linux amd64 or arm64")
 	}
@@ -580,6 +597,12 @@ func (s *Session) Start(r StartRequest) error {
 	delete(s.starting, r.ProcessID)
 	// A close that began during the launch waits on s.starts and then reclaims this process.
 	s.processes[r.ProcessID] = p
+	p.owner = owner
+	if idle > 0 {
+		p.idle = idle
+		p.expires = time.Now().Add(idle)
+		p.idleTimer = time.AfterFunc(idle, p.expireIdle)
+	}
 	s.signalChange()
 	var reads sync.WaitGroup
 	reads.Add(1)
@@ -615,7 +638,11 @@ func (s *Session) reserve(id string) error {
 	if s.closed {
 		return errors.New("session closed")
 	}
-	if len(s.processes)+len(s.starting) >= int(s.server.limits.GetMaxProcessesPerSession()) {
+	maximum := s.server.limits.GetMaxProcessesPerSession()
+	if s == s.server.owned {
+		maximum = s.server.limits.GetMaxProcesses()
+	}
+	if len(s.processes)+len(s.starting) >= int(maximum) {
 		return errors.New("process limit reached")
 	}
 	if _, ok := s.processes[id]; ok {
@@ -777,6 +804,7 @@ func (p *process) reapLocked() {
 
 func (p *process) maybeClose() {
 	if p.exited && p.streamsClosed && !p.closed {
+		p.stopIdleLocked()
 		p.closed = true
 		seq := p.next
 		p.next++

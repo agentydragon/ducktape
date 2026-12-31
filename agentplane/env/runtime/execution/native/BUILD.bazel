@@ -7,6 +7,7 @@ go_library(
     srcs = [
         "native.go",
         "output.go",
+        "registry.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native",
     deps = [
@@ -24,6 +25,7 @@ go_test(
         "native_stdin_test.go",
         "native_test.go",
         "output_test.go",
+        "registry_test.go",
     ],
     embed = [":native"],
     race = "on",
