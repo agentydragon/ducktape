@@ -22,6 +22,9 @@ func TestCompactionRequestRecordedAsJSONKeepsItsRouteSettings(t *testing.T) {
 			Replacement: &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_USER.Enum(), Template: proto.String("Handoff: {{.Summary}}")},
 		},
 	}
+	// Routes once left message_role unset, and their recipes named no replacement role.
+	unsetRole := proto.CloneOf(chat)
+	unsetRole.ChatCompaction.Replacement.MessageRole = nil
 	for name, test := range map[string]struct {
 		config  *samplerconfig.Model
 		control map[string]any
@@ -30,6 +33,10 @@ func TestCompactionRequestRecordedAsJSONKeepsItsRouteSettings(t *testing.T) {
 		"chat_completions": {config: chat, control: map[string]any{
 			"keep_recent_turns": 0, "keep_recent_tokens": 32, "chat_user_messages_only": true, "per_message_effort": false,
 			"replacement_role": "user", "replacement_template": "Handoff: {{.Summary}}",
+		}},
+		"chat_completions without a replacement role": {config: unsetRole, control: map[string]any{
+			"keep_recent_turns": 0, "keep_recent_tokens": 32, "chat_user_messages_only": true, "per_message_effort": false,
+			"replacement_template": "Handoff: {{.Summary}}",
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
