@@ -1483,8 +1483,21 @@ the Sampler gives Code Mode one tool per ready Action, each with its own descrip
 ([`codemode_actions.go`](../sampler/internal/residentruntime/session/codemode_actions.go)), and the MCP
 Edge lists the same Actions as MCP tools. `agentplane rpc` ([CLI SPEC](../cli/SPEC.md)) already reads
 descriptors by reflection and calls any unary method with a ProtoJSON request. Consider a few generic
-tools on that model, and whether plain `grpcurl` with the configured endpoints and credentials could
-replace or sit beside `agentplane rpc`. Not designed.
+tools on that model. Not designed.
+
+**`grpcurl` beside `agentplane rpc`: checked 2026-12-31 from a staging box** (grpcurl 1.9.4, the pinned
+nixpkgs version, against the sidecar's Egress rules route). It works with `-plaintext`, host:port from the
+service URL and, on sidecar platform routes, `-reflect-header 'agentplane-reflection-service: <full service
+name>'`; without the header the sidecar refuses reflection (`InvalidArgument`). `GetRules` output matched
+`agentplane rpc egress` exactly. `describe` prints proto text with the Action annotations, and grpcurl adds
+streaming RPCs and `-msg-template`. It honors `HTTPS_PROXY` (grpc-go CONNECT, as the CLI), so Sessions and
+Actions should work in managed Environments; not run there. It lacks the service-name lookup, the CLI's
+exit codes (it exits 64 + code), its error envelope and a default deadline (`-max-time`). A CONNECT refusal
+shows as a dial timeout and an unrouted service as "server does not support the reflection API". Not in any
+image: one line in [`tools.nix`](../env/images/tools.nix) adds it to Pod images and VM guests.
+**Recommendation:** add it beside `agentplane rpc`, with the endpoints from `AGENTPLANE_RPC_SERVICES`
+([#29507](https://github.com/agentydragon/ducktape/pull/29507)). Using grpcurl alone would need the sidecar to answer
+reflection without the header and one address for every service.
 
 ### `CLAUDE_REMOTE_EXECUTION_SPIKE` — gated native Claude remote tools
 
