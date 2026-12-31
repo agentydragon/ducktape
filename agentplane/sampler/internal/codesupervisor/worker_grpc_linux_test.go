@@ -77,7 +77,7 @@ func setupWorkerRPC(t *testing.T, store cells) (context.Context, *workerRPC, cod
 
 func TestWorkerRPCRejectsOnlyInvalidOrOversizedRequests(t *testing.T) {
 	ctx, rpc, client, expected := setupWorkerRPC(t, rpcStore{})
-	if _, err := client.Load(ctx, &codemodepb.WorkerLoad{}); status.Code(err) != codes.FailedPrecondition {
+	if _, err := client.Load(ctx, &codemodepb.WorkerLoad{Key: "fixture-missing"}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("load before Commands: %v", err)
 	}
 	commands, err := client.Commands(ctx, &codemodepb.WorkerReady{})
@@ -94,8 +94,14 @@ func TestWorkerRPCRejectsOnlyInvalidOrOversizedRequests(t *testing.T) {
 	if _, err := client.CallTool(ctx, &codemodepb.Call{}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("call with no request: %v", err)
 	}
-	if _, err := client.Store(ctx, &codemodepb.WorkerStore{}); status.Code(err) != codes.InvalidArgument {
+	if _, err := client.Store(ctx, &codemodepb.WorkerStore{Key: "fixture-empty"}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("store with no value: %v", err)
+	}
+	if _, err := client.Load(ctx, &codemodepb.WorkerLoad{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("load with no key: %v", err)
+	}
+	if _, err := client.Store(ctx, &codemodepb.WorkerStore{ValueJson: []byte("null")}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("store with no key: %v", err)
 	}
 	if _, err := client.Complete(ctx, &codemodepb.WorkerDone{}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("completion with no outcome: %v", err)

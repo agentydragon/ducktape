@@ -196,7 +196,8 @@ A process per cell is built (decision 1). The protocol would not change with ano
 | Worker per Session | Sessions, so Identities           | About 3 MiB per idle Session until reaped; reaping and claim preference                    |
 | Process per cell   | Every cell, even within a Session | About 5 ms more per `exec` and 3 MiB more per live cell than a shared worker; nothing idle |
 
-Each worker receives only its inputs and a private channel to the supervisor. It receives no
+Each worker receives its inputs over [gRPC on an inherited Unix socketpair](../docs/code_mode_worker_pipe.md).
+It receives no
 credentials, inherited network descriptors or shared writable files. The supervisor keeps its database
 connection outside the worker. An unprivileged pool or sidecar worker uses `no_new_privs` and a
 seccomp filter that denies network sockets. Together with a restricted filesystem, this does not
