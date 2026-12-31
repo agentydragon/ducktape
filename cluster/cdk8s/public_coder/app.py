@@ -179,8 +179,6 @@ def _openclaw_container() -> k8s.Container:
                     )
                 ),
             ),
-            # CLEANUP(added 2026-12-31): Remove with `platform_instructions.agent_cli_environment`'s URLs.
-            _env("AGENTPLANE_EGRESS_GRPC_URL", platform_routes.listener_url()),
             # Node does not honour proxy environment variables by default.
             _env("NODE_USE_ENV_PROXY", "1"),
             _env("HTTP_PROXY", _EGRESS_PROXY),

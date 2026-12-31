@@ -98,15 +98,10 @@ func ActionMethods(service *grpc.ServiceDesc) []string {
 // ReflectionCallers adds only discovery access. Tool calls still require
 // a live delegated Identity on an enabled tool method.
 func ReflectionCallers(settings *delegationconfig.ServiceDelegation, callers ...string) []string {
-	if toolHosts(settings) {
+	if settings.GetToolHosts() {
 		return append(callers, peertls.CentralSamplerURI, peertls.MCPEdgeURI)
 	}
 	return callers
-}
-
-// CLEANUP(added 2026-12-31): Read only tool_hosts once direct_tools leaves the settings proto.
-func toolHosts(settings *delegationconfig.ServiceDelegation) bool {
-	return settings.GetToolHosts() || settings.GetDirectTools()
 }
 
 // WithConfiguredDelegation extends existing Action delegation with distinct
@@ -114,7 +109,7 @@ func toolHosts(settings *delegationconfig.ServiceDelegation) bool {
 func (m Methods) WithConfiguredDelegation(settings *delegationconfig.ServiceDelegation, identities IdentityUIDReader, services ...*grpc.ServiceDesc) (Methods, error) {
 	config := ServiceDelegationFromConfig(settings, services...)
 	methods, err := m.WithServiceDelegation(config.Methods, config.Actors, identities)
-	if err != nil || !toolHosts(settings) {
+	if err != nil || !settings.GetToolHosts() {
 		return methods, err
 	}
 	for _, svc := range services {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -10,6 +11,7 @@ import pytest_bazel
 from cdk8s import App
 from more_itertools import one
 
+from cluster.cdk8s.agentplane import exposed_services
 from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.public_coder import app as public_coder_app, egress as public_coder_egress
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
@@ -76,7 +78,11 @@ def test_openclaw_can_query_only_rules_on_the_local_relay(
     assert listener["listen_address"].rsplit(":", 1)[0] == "127.0.0.1"
     app = one(c for c in pod["containers"] if c["name"] == "openclaw")
     env = {item["name"]: item.get("value") for item in app["env"]}
-    assert env["AGENTPLANE_EGRESS_GRPC_URL"] == f"http://{listener['listen_address']}"
+    services = json.loads(env[exposed_services.RPC_SERVICES_ENV])["services"]
+    assert (
+        one(entry["url"] for entry in services if entry["name"] == "egress_rules")
+        == f"http://{listener['listen_address']}"
+    )
     assert "AGENTPLANE_EGRESS_GRPC_CREDENTIAL" not in env
 
 

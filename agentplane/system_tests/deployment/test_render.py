@@ -39,6 +39,7 @@ from cluster.cdk8s.agentplane import (
     central_sampler,
     environment_pod,
     environment_vm,
+    exposed_services,
     history_service,
     llm_ingress,
     mcp_edge,
@@ -566,7 +567,8 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     rules_route = routes["egress-rules"]
     assert rules_route["transport"] == {"tls_connect": {"server_uri": "spiffe://agentplane/egress-proxy"}}
     assert rules_route["upstream"] in egress_config["tls_passthrough_targets"]
-    assert _host_port(runtime_env["AGENTPLANE_EGRESS_GRPC_URL"]) == pod_listener
+    services = json.loads(runtime_env[exposed_services.RPC_SERVICES_ENV])["services"]
+    assert _host_port(one(entry["url"] for entry in services if entry["name"] == "egress_rules")) == pod_listener
     assert "AGENTPLANE_EGRESS_GRPC_CREDENTIAL" not in runtime_env
     for name in ("sandbox", "sandbox-build"):
         pod_template = find_resource(docs, "PodTemplate", name)
@@ -685,14 +687,16 @@ def test_vm_fixture_guest_reaches_its_services_through_the_launcher_relay(
         _host_port(relay["listen_address"])[1],
     )
     harness_env = config["harness_environment"]["values"]
-    assert _host_port(harness_env["AGENTPLANE_EGRESS_GRPC_URL"]) == guest_listener
-    assert _host_port(harness_env["AGENTPLANE_ENVIRONMENTS_URL"]) == guest_listener
+    services = json.loads(harness_env[exposed_services.RPC_SERVICES_ENV])["services"]
+    service_urls = {entry["name"]: entry["url"] for entry in services}
+    assert _host_port(service_urls["egress_rules"]) == guest_listener
+    assert _host_port(service_urls["environments"]) == guest_listener
     sessions = session_dispatcher.sessions_service(vm_fixture.namespace)
     environment_route = relay["platform_routes"]["routes"]["environments"]
     assert environment_route["upstream"] == sessions.authority
     assert environment_route["transport"] == {"tls_connect": {"server_uri": SESSION_DISPATCHER_URI}}
     sessions_authority = sessions.authority
-    assert harness_env["AGENTPLANE_SESSIONS_URL"] == f"http://{sessions_authority}"
+    assert service_urls["sessions"] == f"http://{sessions_authority}"
     assert relay["workload_routes"][sessions_authority] == {
         "upstream": sessions_authority,
         "server_uri": SESSION_DISPATCHER_URI,

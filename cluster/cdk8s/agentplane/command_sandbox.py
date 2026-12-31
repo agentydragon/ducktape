@@ -188,8 +188,6 @@ def workload(
                         )
                     ),
                 ),
-                # CLEANUP(added 2026-12-31): Remove with `platform_instructions.agent_cli_environment`'s URLs.
-                k8s.EnvVar(name="AGENTPLANE_EGRESS_GRPC_URL", value=platform_routes.listener_url()),
             ],
         ),
         resources=resources,

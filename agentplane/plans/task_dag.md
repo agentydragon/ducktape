@@ -1541,11 +1541,11 @@ Design only. Keep current enforcement until a rollout is approved.
 place holding this, maybe some kinda small service mesh or something". "This" is the map from an
 exposed service to its endpoint. Settings hold copies of it: Action Service `grpc_endpoints` and
 `action_groups`, MCP Edge and Central Sampler `tool_peers`, sidecar `platform_routes`, central
-egress `tls_passthrough_targets`, the CLI's per-service URL variables and receivers'
-`direct_tools` grants. They come from [`actions.py`](../../cluster/cdk8s/agentplane/actions.py),
+egress `tls_passthrough_targets`, the CLI's `AGENTPLANE_RPC_SERVICES` and receivers'
+`tool_hosts` grants. They come from [`actions.py`](../../cluster/cdk8s/agentplane/actions.py),
 [`platform_routes.py`](../../cluster/cdk8s/agentplane/platform_routes.py),
 [`platform_instructions.py`](../../cluster/cdk8s/agentplane/platform_instructions.py) and the
-[`agentplane rpc` switch](../cli/rpc.go). Approved work (2026-12-31) renders them all from one
+[`agentplane rpc` config](../cli/config.proto). Approved work (2026-12-31) renders them all from one
 cdk8s list of exposed services. This node asks whether services should instead look the map up at
 run time, so a new service changes no settings. Weigh a lookup service or mesh against static
 settings: reviewable diffs, no extra dependency on the call path, behavior while the registry is
