@@ -65,3 +65,48 @@ func TestSharedListenerKeepsServiceGrantsSeparate(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionAdmissionAllowsOnlyAppAndConfiguredActionsServices(t *testing.T) {
+	appOnly, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, grantActions := range []bool{false, true} {
+		callers := []string{peertls.AppURI, peertls.GitHubObserverURI}
+		if grantActions {
+			callers = append(callers, peertls.ActionsURI)
+		}
+		methods, err := sessionMethods(&auth.SVIDResolver{}, callers, appOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, func(s *grpc.Server) {
+			dispatcherpb.RegisterSessionDispatcherServiceServer(s, &dispatcherpb.UnimplementedSessionDispatcherServiceServer{})
+		}, peertls.AppURI, peertls.ActionsURI, peertls.GitHubObserverURI)
+		for _, caller := range []string{peertls.AppURI, peertls.ActionsURI, peertls.GitHubObserverURI} {
+			conn := grpcmethods.AsCaller(server, caller)
+			for _, method := range []string{
+				dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName,
+				dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName,
+				dispatcherpb.SessionDispatcherService_ArchiveSession_FullMethodName,
+				dispatcherpb.SessionDispatcherService_UnarchiveSession_FullMethodName,
+			} {
+				want := codes.PermissionDenied
+				switch method {
+				case dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName,
+					dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName:
+					if caller == peertls.AppURI || caller == peertls.ActionsURI && grantActions {
+						want = codes.Unimplemented // reached the handler
+					}
+				default:
+					if caller == peertls.AppURI {
+						want = codes.Unimplemented
+					}
+				}
+				if got := status.Code((grpcmethods.Method{Name: method}).Call(t.Context(), conn)); got != want {
+					t.Errorf("%s calling %s with Actions configured=%t: %s, want %s", caller, method, grantActions, got, want)
+				}
+			}
+		}
+	}
+}

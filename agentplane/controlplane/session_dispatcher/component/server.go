@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -208,15 +209,11 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		MailboxNoticeDebounce: noticeDebounce,
 		Claims:                claims,
 	}
-	dispatcherRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers(s.GetDispatcherServiceCallers())
-	if err != nil {
-		return err
-	}
 	appOnly, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		return err
 	}
-	controlRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers([]string{peertls.AppURI})
+	sessionRPCs, err := sessionMethods(dispatcherSVIDs, s.GetDispatcherServiceCallers(), appOnly)
 	if err != nil {
 		return err
 	}
@@ -245,14 +242,12 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	methods[migrationspb.MigrationService_WatchMigrations_FullMethodName] = appOnly
 	methods[journalpb.JournalAuthorizationService_CheckJournalExporter_FullMethodName] = historyOnly
 	maps.Copy(methods, dispatcher.ProviderMethods(providers))
-	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
+	maps.Copy(methods, sessionRPCs)
 	reflectionRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers(auth.ReflectionCallers(s.GetDispatcherServiceDelegation(), peertls.ActionsURI))
 	if err != nil {
 		return err
 	}
 	methods[discovery.Method] = reflectionRule
-	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, controlRule))
-
 	if d := s.GetDispatcherServiceDelegation(); d != nil {
 		methods, err = methods.WithConfiguredDelegation(d, identities, &dispatcherpb.SessionDispatcherService_ServiceDesc)
 		if err != nil {
@@ -350,6 +345,27 @@ func registerReflection(server *grpc.Server) error {
 		apis = append(apis, &executorpb.Executor_ServiceDesc)
 	}
 	return discovery.Register(server, apis...)
+}
+
+func sessionMethods(subjects auth.SubjectResolver, serviceCallers []string, appOnly auth.Rule) (auth.Methods, error) {
+	subjectRule := auth.AnySubject(subjects)
+	dispatcherRule, err := subjectRule.AllowServiceCallers(serviceCallers)
+	if err != nil {
+		return nil, err
+	}
+	controlCallers := []string{peertls.AppURI}
+	// Action Service uses the same configured Dispatcher grant as SubmitInput.
+	// Other direct Dispatcher callers do not get Session admission control.
+	if slices.Contains(serviceCallers, peertls.ActionsURI) {
+		controlCallers = append(controlCallers, peertls.ActionsURI)
+	}
+	controlRule, err := subjectRule.AllowServiceCallers(controlCallers)
+	if err != nil {
+		return nil, err
+	}
+	methods := dispatcher.Methods(dispatcherRule)
+	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, controlRule))
+	return methods, nil
 }
 
 // Main loads deployment settings, runs migrations and serves until ctx is canceled.

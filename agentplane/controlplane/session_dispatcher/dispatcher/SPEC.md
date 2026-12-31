@@ -114,8 +114,9 @@ queue. It does not imply an active turn, an attached harness, or a running Envir
 
 The app's service identity may close, reopen, archive and unarchive a Session. An Identity may
 also call `CloseSession` and `ReopenSession` on its own Sessions and those it has `control` access to;
-archiving keeps a Session closed against them. Other Dispatcher services receive `PERMISSION_DENIED`
-on all four operations. Each operation is idempotent.
+archiving keeps a Session closed against them. The Action Service may close and reopen through
+approved Actions when it is a configured Dispatcher service caller. Other Dispatcher services
+receive `PERMISSION_DENIED` on all four operations. Each operation is idempotent.
 
 `CLOSED`:
 
