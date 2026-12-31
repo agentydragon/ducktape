@@ -19,6 +19,9 @@ from agentplane.testing.scripted_model import Reasoning, ScriptedModel, ShellCal
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 # gazelle:include_dep @pypi//protobuf
 
+# Admission, History replay and setup ordering happen before or outside the harness, so one harness covers them.
+ONE_HARNESS = pytest.mark.parametrize("harness", [session_pb2.HARNESS_CODEX], ids=["codex"])
+
 WAIT_COMMAND = 'sh -c \'printf "wait_started\\n"; sleep 3; printf "wait_finished\\n"\''
 
 
@@ -47,6 +50,7 @@ async def test_a_new_follow_resumes_from_the_cursor_without_gap_or_duplicate(
     assert len(events.of_kind(combined, "turn_started")) == 1
 
 
+@ONE_HARNESS
 async def test_replay_from_zero_returns_the_whole_log(
     driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
 ) -> None:
@@ -64,15 +68,13 @@ async def test_replay_from_zero_returns_the_whole_log(
     assert [entry.SerializeToString() for entry in replayed] == [entry.SerializeToString() for entry in first.seen]
 
 
+@ONE_HARNESS
 async def test_resending_a_command_id_delivers_it_once(
     driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
 ) -> None:
     first = await driver.attach("retry-1", spec=spec)
     await first.submit_input("input-1", "Reply with exactly: ONCE_OK")
     request = await model.request()
-    # Claude's exact confirmation evidence is its response-side model-message start; Codex obtains
-    # it at native turn start. Both have sent one upstream request before this reply, and both reach
-    # the one common harness-confirmation effect after it.
     await model.reply(request, Text("ONCE_OK"))
     confirmed = await first.until(events.is_kind("harness_user_message_confirmed"))
 
@@ -84,6 +86,7 @@ async def test_resending_a_command_id_delivers_it_once(
     assert len(events.of_kind([*first.seen, *second.seen], "command_admitted")) == 1
 
 
+@ONE_HARNESS
 async def test_followers_share_events_and_a_command_delivered_twice_at_once_runs_once(
     driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
 ) -> None:
@@ -185,6 +188,7 @@ async def test_resume_sends_the_model_the_reasoning_of_the_previous_harness(
     await second.until(events.turn_completed)
 
 
+@ONE_HARNESS
 async def test_setup_runs_in_thread_cwd_before_harness_and_replays_output(
     driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
 ) -> None:
