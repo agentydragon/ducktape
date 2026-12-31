@@ -26,8 +26,15 @@ go_test(
     srcs = ["server_test.go"],
     embed = [":typedbackend"],
     deps = [
+        "//agentplane/controlplane/environments/api:process_service_go_proto",
         "//agentplane/env/api:executor_go_proto",
+        "//agentplane/env/api:process_backend_go_proto",
         "//agentplane/env/runtime/execution/native",
         "//agentplane/env/runtime/execution/testing/limitstest",
+        "//agentplane/testing/grpcserver",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )

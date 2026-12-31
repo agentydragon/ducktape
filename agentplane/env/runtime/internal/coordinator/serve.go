@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/processbackendpb"
 
@@ -14,6 +15,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"google.golang.org/grpc"
 )
+
+func (r *Runtime) listenControl() (net.Listener, *grpc.Server, error) {
+	listener, server, err := r.control.Listen(r.executorProxy)
+	if err != nil {
+		return nil, nil, err
+	}
+	processbackendpb.RegisterProcessBackendServer(server, &processProxy{runtime: r})
+	return listener, server, nil
+}
 
 // Run starts the Session components and Gateway-facing control server.
 // Runtime owns the environment lifecycle and management-process lifetime.
@@ -34,11 +44,10 @@ func (r *Runtime) Run(ctx context.Context) error {
 		return errors.Join(fmt.Errorf("wait for initial Sessions drain: %w", err), r.Close(context.Background()))
 	}
 
-	publicListener, publicServer, err := r.control.Listen(r.executorProxy)
+	publicListener, publicServer, err := r.listenControl()
 	if err != nil {
 		return errors.Join(fmt.Errorf("listen for Gateway control: %w", err), r.Close(context.Background()))
 	}
-	processbackendpb.RegisterProcessBackendServer(publicServer, &processProxy{runtime: r})
 	publicServeErr := make(chan error, 1)
 	go func() {
 		if err := publicServer.Serve(publicListener); err != nil && !errors.Is(err, grpc.ErrServerStopped) {

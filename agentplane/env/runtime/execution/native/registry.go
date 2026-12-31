@@ -50,7 +50,8 @@ func (p *process) expireIdle() {
 	p.requestReapLocked()
 }
 
-// All access and enumeration go through the same attribution check.
+// Lookup and listing share this provisional ownership rule. Environments
+// checks the bound Identity independently before forwarding each call.
 func (r *Processes) owns(p *process) bool {
 	return p.owner == r.caller
 }
