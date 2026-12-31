@@ -36,6 +36,8 @@ func New(db *sql.DB, lookupUID LookupUID) Store {
 type Participant struct {
 	Operator bool
 	Agent    *identitypb.Identity
+	// AdminRead widens only the read scope; it never changes authorship.
+	AdminRead bool
 }
 
 func thread(row sqlcdb.Thread) *pb.Thread {
@@ -148,7 +150,7 @@ func (s Store) Revoke(ctx context.Context, r *pb.RevokeParticipantRequest) error
 
 func (s Store) List(ctx context.Context, p Participant, after string, limit int32, includeClosed bool) (*pb.ListThreadsResponse, error) {
 	rows, err := s.queries.ListThreads(ctx, sqlcdb.ListThreadsParams{
-		IsOperator: p.Operator, AgentName: p.Agent.GetName(), AgentUID: p.Agent.GetUid(), AfterID: after, IncludeClosed: includeClosed, PageSize: limit,
+		IsOperator: p.Operator || p.AdminRead, AgentName: p.Agent.GetName(), AgentUID: p.Agent.GetUid(), AfterID: after, IncludeClosed: includeClosed, PageSize: limit,
 	})
 	if err != nil {
 		return nil, err
@@ -163,7 +165,7 @@ func (s Store) List(ctx context.Context, p Participant, after string, limit int3
 }
 
 func (p Participant) lookup(id string) sqlcdb.GetThreadParams {
-	return sqlcdb.GetThreadParams{ThreadID: id, IsOperator: p.Operator, AgentName: p.Agent.GetName(), AgentUID: p.Agent.GetUid()}
+	return sqlcdb.GetThreadParams{ThreadID: id, IsOperator: p.Operator || p.AdminRead, AgentName: p.Agent.GetName(), AgentUID: p.Agent.GetUid()}
 }
 
 func message(row sqlcdb.Revision, t *pb.Thread) *pb.Message {
@@ -244,7 +246,9 @@ func (s Store) Write(ctx context.Context, p Participant, w Mutation) (*pb.Messag
 	}
 	defer tx.Rollback()
 	q := s.queries.WithTx(tx)
-	row, err := q.LockThread(ctx, sqlcdb.LockThreadParams(p.lookup(w.ThreadID)))
+	row, err := q.LockThread(ctx, sqlcdb.LockThreadParams{
+		ThreadID: w.ThreadID, IsOperator: p.Operator, AgentName: p.Agent.GetName(), AgentUID: p.Agent.GetUid(),
+	})
 	if err != nil {
 		return nil, err
 	}

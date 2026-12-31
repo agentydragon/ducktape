@@ -175,8 +175,7 @@ func (w *PolicyWatches) watchSets(ctx context.Context) (func() (frame[*policypb.
 }
 
 func (w *PolicyWatches) watchBindings(ctx context.Context) (func() (frame[*policypb.PolicyBinding], error), error) {
-	request := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_EveryBinding{EveryBinding: true}}
-	stream, err := w.policy.WatchPolicyBindings(ctx, request)
+	stream, err := w.policy.WatchPolicyBindings(ctx, w.bindingsRequest)
 	if err != nil {
 		return nil, err
 	}

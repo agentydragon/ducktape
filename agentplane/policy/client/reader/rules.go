@@ -12,11 +12,12 @@ import (
 
 // PolicyWatches follows a single pair of PolicyService streams for the rule indexes of one service.
 type PolicyWatches struct {
-	watches    *Watches
-	policy     policypb.PolicyServiceClient
-	identities []func([]auth.Identity, bool)
-	sets       []changes[*policypb.PolicySet]
-	bindings   []changes[*policypb.PolicyBinding]
+	watches         *Watches
+	policy          policypb.PolicyServiceClient
+	bindingsRequest *policypb.WatchPolicyBindingsRequest
+	identities      []func([]auth.Identity, bool)
+	sets            []changes[*policypb.PolicySet]
+	bindings        []changes[*policypb.PolicyBinding]
 }
 
 type changes[T any] struct {
@@ -28,10 +29,24 @@ type changes[T any] struct {
 // WatchPolicy starts following the policy namespace when w runs. Each registered rule index
 // receives the same set and binding events.
 func WatchPolicy(w *Watches, policy policypb.PolicyServiceClient, namespace string, identities *identitycache.Cache) (*PolicyWatches, error) {
+	return watchPolicy(w, policy, namespace, identities, &policypb.WatchPolicyBindingsRequest{
+		Selector: &policypb.WatchPolicyBindingsRequest_EveryBinding{EveryBinding: true},
+	})
+}
+
+// WatchIdentityPolicy only follows bindings addressed to Identities. A service
+// that reads Identity grants need not be admitted to the complete enforcement view.
+func WatchIdentityPolicy(w *Watches, policy policypb.PolicyServiceClient, namespace string, identities *identitycache.Cache) (*PolicyWatches, error) {
+	return watchPolicy(w, policy, namespace, identities, &policypb.WatchPolicyBindingsRequest{
+		Selector: &policypb.WatchPolicyBindingsRequest_EveryIdentity{EveryIdentity: true},
+	})
+}
+
+func watchPolicy(w *Watches, policy policypb.PolicyServiceClient, namespace string, identities *identitycache.Cache, bindingsRequest *policypb.WatchPolicyBindingsRequest) (*PolicyWatches, error) {
 	if policy == nil || namespace == "" || identities == nil {
 		return nil, errors.New("reader: PolicyService client, namespace and Identity view are required")
 	}
-	r := &PolicyWatches{watches: w, policy: policy}
+	r := &PolicyWatches{watches: w, policy: policy, bindingsRequest: bindingsRequest}
 	addPolicyFeed(w, PolicySets, namespace, r.watchSets, &r.sets)
 	addPolicyFeed(w, PolicyBindings, namespace, r.watchBindings, &r.bindings)
 	followView(w, identities, &r.identities)

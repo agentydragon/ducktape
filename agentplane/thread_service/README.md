@@ -17,6 +17,12 @@ MCP Edge and Central Sampler call Threads directly under the agent Identity.
 [Action provenance](../proto/delegation.proto) identifies the request and execution, without proving
 which Session authored the message.
 
+With `policy_namespace` configured, a current [Threads admin grant](../policy/SPEC.md#admin-grants)
+lets delegated Actions list and read across Threads. The call must come from the Action Service
+with Action provenance. Writes still require Thread membership, edits still require authorship, and
+the App keeps its existing lifecycle permissions. Reads of Identity bindings do not require
+permission to watch workload-only bindings.
+
 For an agent Thread, send `agent.uid` to `CreateThread` and `RevokeParticipant`. A supplied
 `agent.name` must match. Omit `agent` entirely to create an operator-only Thread.
 Creation resolves the UID through the current PolicyService Identity view and saves the

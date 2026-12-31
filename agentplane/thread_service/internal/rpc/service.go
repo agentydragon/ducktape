@@ -28,6 +28,8 @@ import (
 type Service struct {
 	pb.UnimplementedThreadServiceServer
 	Store store.Store
+	// ActionAdmin checks the effective caller’s Threads admin grant.
+	ActionAdmin func(auth.Identity) bool
 	// Changes wakes the inventory and individual Thread watches on commits and LISTEN reconnects.
 	Changes        *wakeups.Hub
 	Timeout, Lease time.Duration
@@ -85,6 +87,24 @@ func caller(ctx context.Context) (store.Participant, error) {
 		return store.Participant{}, status.Error(codes.PermissionDenied, "participant required")
 	}
 	return store.Participant{Agent: &identitypb.Identity{Name: id.Name, Uid: id.UID}}, nil
+}
+
+func (s *Service) reader(ctx context.Context) (store.Participant, error) {
+	p, err := caller(ctx)
+	if err != nil || s.ActionAdmin == nil {
+		return p, err
+	}
+	// WatchThread also calls ReadThread. Keep its membership scope.
+	method, _ := grpc.Method(ctx)
+	switch method {
+	case pb.ThreadService_ListThreads_FullMethodName, pb.ThreadService_ReadThread_FullMethodName, pb.ThreadService_ReadThreadMessage_FullMethodName:
+		admitted, _ := auth.Admitted(ctx)
+		if action, ok := admitted.(auth.DelegatedServiceIdentityAdmission); ok &&
+			action.Actor.SPIFFEID == peertls.ActionsURI && action.Provenance.GetAction() != nil {
+			p.AdminRead = s.ActionAdmin(action.EffectiveCaller)
+		}
+	}
+	return p, nil
 }
 
 func failure(err error) error {
@@ -155,7 +175,7 @@ func (s *Service) ListThreads(ctx context.Context, r *pb.ListThreadsRequest) (*p
 	if (r.AfterThreadId != "" && !valid(r.AfterThreadId)) || !validLimit(r.Limit) {
 		return nil, status.Error(codes.InvalidArgument, "invalid cursor or limit")
 	}
-	p, err := caller(ctx)
+	p, err := s.reader(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +189,7 @@ func (s *Service) ReadThread(ctx context.Context, r *pb.ReadThreadRequest) (*pb.
 	if !valid(r.ThreadId) || r.GetBeforePosition() < 0 || r.GetAfterChange() < 0 || !validLimit(r.Limit) {
 		return nil, status.Error(codes.InvalidArgument, "invalid thread, cursor or limit")
 	}
-	p, err := caller(ctx)
+	p, err := s.reader(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +203,7 @@ func (s *Service) ReadThreadMessage(ctx context.Context, r *pb.ReadThreadMessage
 	if !valid(r.ThreadId) || !valid(r.MessageId) || r.Revision < 0 {
 		return nil, status.Error(codes.InvalidArgument, "invalid thread, message or revision")
 	}
-	p, err := caller(ctx)
+	p, err := s.reader(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -3,7 +3,10 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_test(
     name = "integration_test",
     size = "medium",
-    srcs = ["service_test.go"],
+    srcs = [
+        "admin_test.go",
+        "service_test.go",
+    ],
     embed = [":rpc"],
     tags = ["requires_docker"],
     deps = [
