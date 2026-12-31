@@ -242,7 +242,7 @@ func (s *Service) ListSubscriptions(ctx context.Context, r *dispatcherpb.ListSub
 	if err != nil {
 		return nil, err
 	}
-	_, internal := caller.(store.ServiceCaller)
+	internal := store.Privileged(caller)
 	if r.AfterVersion < 0 {
 		return nil, status.Error(codes.InvalidArgument, "after_version must be nonnegative")
 	}

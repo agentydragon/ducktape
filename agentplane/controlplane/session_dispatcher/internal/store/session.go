@@ -174,26 +174,14 @@ func (s *Store) CreateSessionWithAdmissionCheck(ctx context.Context, sessionID, 
 	return s.openSession(ctx, sessionID, environmentUID, placement, spec, setupScript, execution, caller, check)
 }
 
-// authorizeRetry uses retained read authority: a receipt retry performs no new execution.
-func (o *Session) authorizeRetry(caller Caller) error {
-	switch c := caller.(type) {
-	case ServiceCaller:
-		return nil
-	case IdentityCaller:
-		if SameIdentity(o.ExecutionIdentity, c.Identity) {
-			return nil
-		}
-	}
-	return ErrNotFound
-}
-
 // AuthorizeCreateRetry adds exact creator recovery for Identity-created Sessions. It is used only
 // by CreateSession receipt recovery and the transactional duplicate path; ordinary Session reads
 // continue to authorize against the immutable execution Identity.
 func (o *Session) AuthorizeCreateRetry(caller Caller) error {
+	if Privileged(caller) {
+		return nil
+	}
 	switch c := caller.(type) {
-	case ServiceCaller:
-		return o.authorizeRetry(caller)
 	case IdentityCaller:
 		var creator *identitypb.Identity
 		switch attribution := o.Attribution.(type) {

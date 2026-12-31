@@ -15,6 +15,10 @@ import (
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -23,12 +27,91 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
+
+func TestDispatcherAdminDelegationControlsOtherIdentitiesSessions(t *testing.T) {
+	queueStore, databaseURL := testStoreWithURL(t, 5)
+	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel)
+	const sessionID = "test-dispatcher-admin-target"
+	if _, err := createSession(queueStore, admitted(t), sessionID, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	policy := policyservice.New(t, "test-dispatcher-admin-policies", peertls.SessionDispatcherURI)
+	minted, err := policy.Manager().CreateIdentity(t.Context(), &policypb.CreateIdentityRequest{
+		Name: "test-dispatcher-admin", Description: "test admin login",
+		OidcLogin: &resourcepb.OidcLogin{Issuer: "https://login.test.example", Subject: "test-admin"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, err := policy.View().WaitForUID(t.Context(), minted.GetIdentity().GetIdentity().GetUid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	admins := adminaccess.NewIndex()
+	admins.PutIdentity(login.UID)
+	setUID := uuid.NewString()
+	setService := func(kind resourcepb.AdminAccess_Service) {
+		admins.PutPolicySet(&policypb.PolicySet{
+			Identity: &policypb.PolicyResourceIdentity{Uid: setUID, Name: "test-admin"},
+			Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
+				{Permission: &resourcepb.Grant_Admin{Admin: &resourcepb.AdminAccess{Services: []resourcepb.AdminAccess_Service{kind}}}},
+			}},
+		})
+	}
+	setService(resourcepb.AdminAccess_SERVICE_HISTORY)
+	admins.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-admin-binding"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: login.UID}}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}},
+		},
+	})
+	service := &Service{
+		Store: queueStore, IdentityNames: identityNames(testExecutionIdentity()),
+		Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.ActionsURI),
+		AdminRules: admins, PolicyReady: func() error { return nil },
+	}
+	direct, err := auth.Services([]string{peertls.ActionsURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := AdmissionMethods(direct, direct)
+	methods, err = methods.WithServiceDelegation(
+		[]string{dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName, dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName},
+		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, policy.View(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
+	}, peertls.ActionsURI)
+	client := dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(server, peertls.ActionsURI))
+	action := grpcmethods.WithActionDelegation(t, t.Context(), login)
+	close := &dispatcherpb.CloseSessionRequest{SessionId: sessionID}
+	reopen := &dispatcherpb.ReopenSessionRequest{SessionId: sessionID}
+	if _, err := client.CloseSession(action, close); status.Code(err) != codes.NotFound {
+		t.Fatalf("other service's admin grant crosses Session ownership: %v", err)
+	}
+	setService(resourcepb.AdminAccess_SERVICE_SESSIONS)
+	if _, err := client.CloseSession(action, close); err != nil {
+		t.Fatalf("Dispatcher admin close: %v", err)
+	}
+	admins.DeleteBinding("test-admin-binding")
+	if _, err := client.ReopenSession(action, reopen); status.Code(err) != codes.NotFound {
+		t.Fatalf("revoked Dispatcher admin grant reopens a Session: %v", err)
+	}
+	if _, err := client.ReopenSession(t.Context(), reopen); err != nil {
+		t.Fatalf("existing direct Action Service caller: %v", err)
+	}
+}
 
 func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
