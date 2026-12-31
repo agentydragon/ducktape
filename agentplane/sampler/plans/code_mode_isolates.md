@@ -1,139 +1,230 @@
-# Running Code Mode isolates across sampler rollouts
+# Keeping Code Mode state across Sampler rollouts
 
-**Draft proposal.** Let a Session move between sampler replicas with its saved values and
-unread results intact. Give running JavaScript a bounded chance to finish. A rollout can
-interrupt a cell, and the next owner must be able to explain what happened.
+**Draft proposal; nothing is built.** Decision node:
+[`CODE_MODE_HOST_DESIGN`](../../plans/task_dag.md#code_mode_host_design--keep-codexs-code-mode-host-or-own-one).
+Let a Session move between Sampler replicas with its saved values and unread results intact, and give
+running JavaScript a bounded chance to finish. When a rollout does interrupt a cell, the next owner must
+be able to say what happened.
 
-For example, `exec` yields cell 7. During drain, the cell stores a build ID, prints its URL and
-finishes. After handoff, `wait(7)` should return the URL and completion status, and a fresh
-cell should be able to load the ID. Neither operation should need the old V8 isolate.
+For example, `exec` yields cell 7. During a drain, the cell stores a build ID, prints its URL and
+finishes. After the handoff, `wait(7)` returns the URL and the completion status, and a new cell can
+load the ID. Neither needs the old process.
 
-## Scope of the custom backend
+## Operator direction, 2026-12-31 UTC
 
-Keep the [helpers advertised to agents](../internal/toolcontract/exec_description.txt):
-tool discovery through `ALL_TOOLS`, parallel calls through `tools`, timers, `notify`, `exit`,
-`yield_control` and text, image, audio and generated image output. Change `load` and `store`
-to return promises as described in [Session store](#session-store).
+- "storing data in postgres for store/load and orderly drains for peaceful rolls"
+- "how much sandboxing we would do around the node isolates and such"; "to what degree it should or
+  shouldn't be separated from sampler"
+- "set ram and storage bytes limits for stuff like isolates and stores just to be slightly paranoid"
+- "if we were to run a deployment or pod per session, we could avoid even giving the process ability to
+  impersonate identities other than the one of the actual identity. It could work together with our
+  workload credentials system." / "On the other hand, it might mean some couping of sampler to
+  Kubernetes" / "We could also support multiple modes if that is useful" / "It might be good to not bake
+  in that decision, configurability is good"
 
-The sampler owns the output cursor and applies the observation deadline and output budget
-for each `exec` or `wait`. Cancelling a wait stops observation; terminating a cell sends
-`Cancel` to the supervisor. This covers the behavior of Codex's `Wait`, `CancelWait` and
-`YieldObservation` RPCs without separate supervisor methods.
+## Today
 
-Each cell delegates calls to one sampler owner. Skip Codex's filtered tool subscriptions
-and routing between multiple subscribers. Use gRPC alone, without the stdio transport or
-its capability negotiation. Leave out the plugin UI runtime and use service metrics
-instead of a dedicated process metrics RPC.
+Each Sampler replica starts the pinned upstream `codex-code-mode-host` (Codex 0.171.0) as a stdio child
+process ([`codemode/process.go`](../internal/codemode/process.go)) and runs every code-mode Session it
+owns in that one process ([SPEC](../SPEC.md#runtime-and-effects)).
 
-## Where the isolates run
+| Unit              | What it holds                                                                             | Where                                                                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Cell (one `exec`) | A fresh V8 isolate on its own OS thread                                                   | [`runtime/mod.rs`](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/runtime/mod.rs#L128)                |
+| Session           | `store`/`load` values, the cell table and the tool catalog revision, in the host's memory | [`session_runtime/mod.rs`](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/session_runtime/mod.rs#L40) |
+| Sampler replica   | The host process, shared by every Session and Identity the replica owns                   | [`codemode/manager.go`](../internal/codemode/manager.go)                                                                                 |
 
-[Today](../README.md) a shared child process runs a fresh V8 isolate per cell. Its lifetime
-ties saved values and live cells to one replica. In the [staging investigation](../debug/code_mode_host_loss/README.md),
-ownership changes accounted for all 260 observed losses; the host never crashed.
+So the isolate is per cell, not per Session, in Codex and in this proposal alike: each `exec` gets a fresh
+isolate, and the [advertised contract](../internal/toolcontract/exec_description.txt) says so. A cell
+starts with a copy of its Session's values
+([L170](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/session_runtime/mod.rs#L170))
+and the host merges the cell's writes when it finishes; a cancelled cell's writes are dropped
+([`commit_completion`](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/session_runtime/mod.rs#L286)).
+Codex's `main` branch is unchanged on these points.
 
-Run supervisors in a separate Deployment so sampler upgrades can leave live cells running.
-Keep the Session lease, PostgreSQL writes, tool authorization and dispatch in the sampler.
-Each worker is one supervisor process serving multiple cells. It calls back through the
-sampler for tools and notifications and needs no database credentials. Cells can invoke
-Actions or drive the executor. A runaway cell should not interrupt unrelated Action submissions.
+Every change of lease owner loses the Session's live cells, handles and saved values; the new owner
+settles them as lost (SPEC, the paragraph on the Code Mode host process generation). In the
+[staging investigation](../debug/code_mode_host_loss/README.md), owner changes caused all 260 observed
+losses and the host never crashed; rollouts caused 66%.
 
-An alternative is a sampler sidecar. It rolls with its Pod and shares the Pod network.
-In either layout, exhausting a supervisor's memory budget can kill multiple
-cells. Cap concurrent cells, V8 heap, external buffers, saved values and unread output.
-The pinned [Codex runtime](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/service.rs#L73)
-clears the requested heap limit, so setting a protocol field alone won't enforce it.
+Nothing limits one isolate's memory. Codex clears the requested heap limit
+([`service.rs`](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/service.rs#L73)),
+so the only bound is the Sampler container's 4 GiB, shared with the Go service. Saved values have no byte
+limit.
 
-## One thread per cell
+Other facts the design builds on:
 
-Follow [Codex's runtime](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/runtime/mod.rs#L128):
-create a fresh V8 isolate on a dedicated OS thread inside the supervisor for each cell.
-Bind callbacks to the Session, cell and generation before running JS. For example, a cell
-can request `load("build")` but cannot choose which Session supplies the value. Cells in
-one Session intentionally share saved values and can access the same workspace through
-authorized tools.
+- The Sampler records intents, provider recipes and conversation controls as binary protos
+  ([`intentrecord`](../internal/intentrecord/)), so a cell's tool intents already have a durable home.
+- Reflected RPC tools call the target service directly as the Session's Identity: the Sampler's service
+  SVID plus a [delegation envelope](../../docs/delegated_authorization.md)
+  ([`actions/client.go`](../internal/actions/client.go)). A delegating actor "can assert any live
+  Identity" on the methods it is trusted for.
+- [`internal/acceptance`](../internal/acceptance/) runs the Sampler's production parts in one process with
+  the real host, the native executor and PostgreSQL, including host-loss and store tests.
+- [Routing by `environment_uid`](../../plans/environment_route.md) is being built, and
+  [unary Executor RPCs](../../plans/executor_by_environment.md) are proposed. Processes owned by their
+  caller instead of by one execution session could outlive a handoff; today a lost host abandons them.
 
-Keep a termination handle outside the cell thread. On cancellation or drain deadline,
-signal the cell's pending waits and call V8's `terminate_execution()` to interrupt running
-JavaScript. A yield only wakes the observer. Test that stopping a busy loop leaves a sibling
-cell able to finish.
+## Scope of an owned host
 
-Isolates separate JS heaps, but all cells on a worker share the same process privileges
-and fate if V8 crashes. If a thread cannot stop within the cleanup budget, retire the worker.
-The sampler must reconcile every unfinished cell on that worker from its last durable events.
+Keep the helpers in the [advertised contract](../internal/toolcontract/exec_description.txt): `ALL_TOOLS`,
+`tools`, timers, `notify`, `exit`, `yield_control` and text, image, audio and generated-image output.
+`store` and `load` keep their names; their semantics are decision 4.
+
+The Sampler owns the output cursor and applies each `exec` or `wait`'s observation deadline and output
+budget. Cancelling a wait stops observation; terminating a cell sends `Cancel` to the supervisor. This
+covers Codex's `Wait`, `CancelWait` and `YieldObservation` without separate supervisor methods.
+
+Each cell delegates its calls to one Sampler owner. Leave out Codex's filtered tool subscriptions and
+routing between subscribers, the stdio transport and its capability negotiation, the plugin UI runtime
+and the process-metrics RPC (service metrics cover it). Generic gRPC tools in place of one tool per
+Action are a separate question,
+[`AGENT_GENERIC_RPC_TOOLS`](../../plans/task_dag.md#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
+
+## Terms
+
+- **Supervisor:** the gRPC server the Sampler dials. It places cells and owns their streams.
+- **Worker:** the OS process that runs isolates. A supervisor runs one or more.
+- **Cell:** one `exec`, in a fresh isolate on its own OS thread inside a worker.
+
+## Placement is configuration
+
+The [protocol](#sampler-to-supervisor-protocol) is the same wherever the supervisor runs. A required
+Sampler setting names the placement; the Sampler only picks an endpoint per cell.
+
+| Mode        | Supervisor runs                            | Rolls with         | Worker holds                       | Kubernetes                      |
+| ----------- | ------------------------------------------ | ------------------ | ---------------------------------- | ------------------------------- |
+| Sidecar     | Beside each Sampler replica, as today      | The Sampler Pod    | No credentials                     | Not needed: a local process     |
+| Shared pool | Its own replicas, serving many Sessions    | Its own image only | No credentials                     | Not needed: any set of hosts    |
+| Per Session | One per Session, started by its first cell | Its own image only | Optionally that Session's own SVID | Needed for a Pod; not a process |
+
+Only the shared pool and per-Session modes keep live cells through a Sampler rollout. A sidecar still
+keeps saved values and committed output, since those move to PostgreSQL in every mode.
+
+**Per Session.** The worker only ever serves one Identity. In the other modes every worker call goes
+back through the Sampler, which holds the delegating authority. A per-Session worker could instead present
+its own SVID from a [workload registration](../../docs/workload_authentication.md#workload-registrations)
+for the Session's Identity and call services directly, so a compromised worker could not assert another
+Identity. The costs:
+
+- **Kubernetes coupling.** If the Sampler created Pods, a Sampler install would need a cluster. Instead,
+  the per-Session supervisor could be an Environment from a code-mode template, bound to the Session's
+  Identity: Environments already creates Pods or VMs and requests their registrations, and the Sampler
+  stays off the Kubernetes API. Without Kubernetes, the mode runs as a local process. (This is the
+  draft's suggestion, not a decision.)
+- **Intent recording.** If the worker dispatches tools itself, the Sampler no longer records an intent
+  before dispatch. The worker would have to ask the Sampler to record it first, which keeps a round trip
+  and the Sampler in the path.
+- **A registration holder.** Registrations have three holder kinds today: Environment, Action box and
+  standing workload. A bare per-Session process would need a fourth; an Environment would not.
+
+## Isolation around the isolates
+
+Cells run raw JavaScript: no Node, file system or network
+([contract](../internal/toolcontract/exec_description.txt)). Codex links V8 with its in-process sandbox
+enabled ([test](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/runtime/mod.rs#L350)).
+The remaining risk is a V8 escape, or a cell exhausting shared memory.
+
+The boundary that matters is between Sessions, since they can belong to different Identities. Cells in
+one Session deliberately share saved values and reach the same workspace through authorized tools, so
+walling them off from each other buys little.
+
+In any worker:
+
+- Bind callbacks to the Session, cell and generation before running JavaScript. A cell can ask for
+  `load("build")` but cannot choose which Session answers.
+- Keep a termination handle outside the cell's OS thread. On cancellation or the drain deadline, settle
+  the cell's pending calls and call V8's `terminate_execution()`. A yield only wakes the observer.
+- If a cell does not stop within the cancellation budget, retire the worker. The Sampler reconciles every
+  unfinished cell on it from its last durable events.
+
+## Limits
+
+Every limit is a required setting with a validated range, passed to the component that enforces it
+([Agentplane settings](../../AGENTS.md#settings)). No limit has a default.
+
+| Setting owner | Limit                                                            | Enforced by                                                        |
+| ------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Supervisor    | V8 heap per isolate (ceiling)                                    | V8 heap limit, with a near-limit callback that terminates the cell |
+| Supervisor    | External memory per isolate (`ArrayBuffer`s)                     | The isolate's array buffer allocator                               |
+| Supervisor    | Memory per worker process                                        | cgroup or `RLIMIT_AS`; the Pod limit in Kubernetes modes           |
+| Supervisor    | Live cells per worker and per Session                            | Admission of `Start`                                               |
+| Supervisor    | Events buffered per cell while no Sampler is attached            | Backpressure on the cell                                           |
+| Supervisor    | Bytes per frame and per `Reply`                                  | The gRPC server                                                    |
+| Supervisor    | Cancellation budget; drain grace                                 | Worker retirement; drain                                           |
+| Sampler       | Heap, output bytes and run time per cell, sent in `Start`        | Supervisor; it rejects a `Start` above its own ceilings            |
+| Sampler       | Bytes per saved value, keys per Session, total bytes per Session | The store write, in the transaction that commits it                |
+| Sampler       | Unread output bytes per cell                                     | Output checkpoints                                                 |
+| Sampler       | Retention of results nobody collected                            | A cleanup of committed results                                     |
+
+Codex has no per-cell run time limit: a background cell runs until cancelled. A limit keeps one cell
+from holding worker capacity indefinitely.
 
 ## Session store
 
-Start with one PostgreSQL round trip per operation through the sampler. Store opaque bytes
-in `bytea` by logical Session and key. Fence writes by lease generation and enforce the
-Session byte budget in the same transaction as the write. An idle Session needs no resident
-coordinator.
+Saved values live in the Sampler's PostgreSQL database, keyed by Session and key, written only by the
+lease owner and fenced by lease generation. Store each value as the cell's UTF-8 JSON in a `json`
+column, as [Agentplane payload rules](../../AGENTS.md#postgresql-payloads) require for opaque JSON from
+agents. The Sampler returns it without parsing it. A missing key loads as `undefined` and stored JSON
+`null` as `null`. An idle Session needs nothing resident.
 
-`load()` and `store()` return promises so the cell can run other callbacks during I/O.
-The JS host encodes values as UTF-8 JSON. The sampler returns the exact bytes without
-parsing them. A missing key resolves to `undefined`, stored JSON `null` resolves to `null`,
-and invalid JSON (including empty bytes) rejects the load. Database errors reject the
-corresponding promise.
-
-If cell A completes `await store("build", id)`, a subsequent `await load("build")` in cell B
-reads that value or a newer one, even on a different worker after handoff. A write succeeds
-only after commit. Interruption after commit cannot undo it, even if A never receives the
-acknowledgment. Concurrent writes to a key take effect in database order. A load followed by
-a store is not an atomic increment.
-
-Await a write before issuing a read or tool call that depends on it. For example, if
-`await store("build", id)` rejects, the next line won't dispatch `await tools.poll_build({ id })`.
-Starting both calls in `Promise.all()` provides no such ordering guarantee.
+How cells see each other's writes is decision 4. Under either option, a write takes effect only once
+it commits, interruption after commit cannot undo it, and concurrent writes to a key apply in database
+order. A load followed by a store is not an atomic increment.
 
 ## Sampler to supervisor protocol
 
-The sampler opens one bidirectional [Run stream](../../code_mode/supervisor.proto) per
-cell over authenticated gRPC. Record the placement before sending `Start`. Deduplicate starts
-by Session, cell and supervisor incarnation. Reject conflicting starts and retain a tombstone
-for retired IDs through the retry window. A catalog cache miss must reject the start before
-execution so the sampler can supply the full catalog. A disconnected stream leaves JS running;
-only explicit `Cancel` asks the supervisor to stop it. Model-facing `wait` stays in the sampler.
+The Sampler opens one bidirectional [`Run`](../../code_mode/supervisor.proto) stream per cell over mutual
+TLS. It records the placement before sending `Start`. The supervisor deduplicates starts by Session, cell
+and supervisor incarnation, rejects conflicting starts and keeps a tombstone for retired IDs through the
+retry window. A catalog cache miss rejects the start before execution, so the Sampler can resend the full
+catalog. A disconnected stream leaves JavaScript running; only an explicit `Cancel` stops it.
+Model-facing `wait` stays in the Sampler.
 
-After handoff, `Attach` must find the original cell. Verify the sampler's lease authority
-before replacing the old stream. Reject a stale owner or a different supervisor incarnation.
-Replay events after the sampler's committed cursor. While detached, bound the buffer and
-apply backpressure. Release the cell once the sampler acknowledges `Finished`.
+After a handoff, `Attach` must find the original cell. The supervisor checks the new owner's lease
+generation before replacing the old stream, and rejects a stale owner or a different supervisor
+incarnation. It replays events after the Sampler's committed cursor, bounds what it buffers while
+detached, and releases the cell once the Sampler acknowledges `Finished`.
 
-An `Ack` advances the durable cursor. A [Reply](../../code_mode/calls.proto) settles a
-particular JS request. For example:
+An `Ack` advances the durable cursor. A [`Reply`](../../code_mode/calls.proto) settles one JavaScript
+request. For example, with per-call writes (decision 4, option B):
 
-1. Event 12 carries call 3, `store("build", 42)`. The sampler commits the value, result for
-   call 3 and cursor 12 together, then dies before replying.
-2. The new owner sends `Attach(committed_through=12)`. The supervisor returns
+1. Event 12 carries call 3, `store("build", 42)`. The Sampler commits the value, the result for call 3 and
+   cursor 12 together, then dies before replying.
+2. The new owner sends `Attach(committed_through=12)`. The supervisor answers
    `Attached(pending_call_ids=[3])`. Event 12 needs no replay.
-3. The sampler returns the recorded `Committed` reply for call 3. Repeating the write could
-   overwrite a newer value from another cell.
+3. The Sampler returns the recorded `Committed` reply for call 3. Writing again could overwrite a newer
+   value from another cell.
 
 ## What crosses a handoff
 
-- **Before tool dispatch**, record the tool intent separately from saved values. A saved build request
-  proves intent only. If dispatch may have succeeded, reconcile by remote ID where possible
-  and surface uncertainty otherwise. Never rerun the cell to reconstruct its state.
-- **At yield or completion**, commit bounded unread output and cell status together
-  before exposing the result. A background cell must report completion even without a pending
-  wait. Keep the model's cell ID stable across hosts. Advance the read cursor when the matching
-  tool output commits to conversation history. History then owns the delivered output.
-- **On interruption**, leave committed values in place. Return checkpointed unread output
-  as partial, identify uncertain calls and mark the cell interrupted. An external command
-  may still be running. Saved process IDs alone do not restore live handles.
+- **Before tool dispatch**, record the tool intent ([`intentrecord`](../internal/intentrecord/)) apart
+  from saved values. A saved build request proves intent only. If dispatch may have succeeded,
+  reconcile by remote ID where possible and report uncertainty otherwise. Never rerun the cell to
+  rebuild its state.
+- **At yield or completion**, commit bounded unread output and cell status together before showing the
+  result. A background cell reports completion even with no pending wait. The model's cell ID stays the
+  same across supervisors. The read cursor advances when the matching tool output commits to the
+  conversation; History then owns the delivered output.
+- **On interruption**, leave committed values in place. Return checkpointed unread output as partial,
+  name the uncertain calls and mark the cell interrupted. An external command may still be running.
+  Saved process IDs alone do not restore live process handles; caller-owned processes under the
+  [unary Executor proposal](../../plans/executor_by_environment.md) could.
 
 ## Drain and recovery
 
-When just the sampler drains, commit pending events and release ownership. The new owner
-reattaches to live cells, including background cells whose turn has ended. A sampler rollout
-does not require those cells to finish.
+When only the Sampler drains, it commits pending events and releases ownership. The new owner reattaches
+to live cells, including background cells whose turn has ended. A Sampler rollout does not require them
+to finish.
 
-When the supervisor drains, allow a bounded grace period for cells to finish. For a sidecar,
-use the [existing sampler shutdown budget](../SPEC.md) (40 seconds of drain by default) and
-keep the sidecar alive through sampler cleanup. At the deadline, cancel remaining cells and
-report interruptions. Reserve time before Pod termination to deliver the final event.
+When a supervisor drains, its cells get a bounded grace period. A sidecar fits inside the Sampler's
+required `shutdown_drain_timeout` and `shutdown_budget` (staging: 40 s and 55 s inside a 60 s
+termination grace) and stays up through the Sampler's cleanup. At the deadline the supervisor cancels the
+remaining cells and reports them interrupted, keeping time to deliver the final event.
 
-For example, a cell prints a build ID and then stalls waiting for a tool. When the drain
-deadline expires, the supervisor stops the isolate and ends the event stream for that cell:
+For example, a cell prints a build ID and then waits on a tool. At the drain deadline the supervisor
+stops the isolate and ends the cell's stream:
 
 ```textproto
 event { seq: 8 output { media_type: "text/plain" data: "Build 42 started" } }
@@ -147,45 +238,84 @@ event {
 }
 ```
 
-The sampler commits event 10 before acknowledging it. The next `wait` returns the unread
-portion of the output marked partial, the drain reason and any unresolved tool outcomes.
-If an earlier wait already returned event 8, omit that text. Do not rerun the cell.
+The Sampler commits event 10 before acknowledging it. The next `wait` returns the unread output marked
+partial, the drain reason and any unresolved tool outcomes. Text an earlier wait already returned is not
+repeated. The cell is not rerun.
 
-A disconnect alone triggers reattachment. If the supervisor disappears before delivering
-`Finished` and the original worker is confirmed lost, the sampler records an interruption
-with `INTERRUPTION_REASON_WORKER_LOST` from the last durable evidence. It cannot infer a drain
-deadline from a broken stream. Fence late writes from the lost generation.
+A disconnect alone triggers reattachment. If a supervisor disappears before delivering `Finished` and its
+worker is confirmed lost, the Sampler records `INTERRUPTION_REASON_WORKER_LOST` from the last durable
+evidence and fences late writes from the lost generation. A broken stream does not imply a drain
+deadline.
 
-## Draining a separate Deployment
+### Draining a shared pool
 
-With a shared Session store, a separate Code Mode Deployment can schedule and drain individual
-cells. For each new execution, pick a ready worker with capacity. A draining worker stops
-accepting executions, including from Sessions it already serves. Keep its control channel
-open for waits, cancellation and tool callbacks. Route these by Session, cell and worker
-generation until the sampler commits the terminal result.
+For each new cell, the Sampler picks a ready supervisor with capacity. A draining supervisor accepts no
+new cells, even from Sessions it already serves, but keeps serving waits, cancellation and tool calls for
+its live cells, routed by Session, cell and supervisor generation until their results commit.
 
-Cell 7 can finish on a draining worker while cell 8 from the same Session starts on a new
-replica. Once 7's result commits, the old worker can exit even if nobody has called
-`wait(7)` yet. The sampler serves that wait from storage. Only live cells and pending result
-commits hold up the drain, subject to the same deadline.
+Cell 7 can finish on a draining supervisor while cell 8 from the same Session starts on a new one. Once
+cell 7's result commits, the old supervisor may exit even if nobody has called `wait(7)`; the Sampler
+answers that wait from storage. Only live cells and uncommitted results hold up a drain, up to its
+deadline. Choosing a supervisor per cell, not per connection, spreads load again as cells finish.
 
-New placements gradually redistribute load as cells finish. A connection pool pinned to one
-backend can defeat this, so select a worker per execution. Long-running cells stay put.
+## Open decisions
 
-## Decisions to test
+Each has a recommendation; none is decided.
 
-1. Prototype the build example above. Kill the worker before dispatch, after dispatch and
-   after completion but before collection. Verify the saved state, unread output and absence
-   of duplicate dispatch. Repeat with two cells writing the same key.
-2. Compare extending Codex with owning the host. Can each enforce memory limits, export
-   output checkpoints, delegate store calls and report unobserved completions? Measure peak worker memory and checkpoint
-   latency before choosing quotas. Decide how long to retain uncollected results and what
-   `wait` reports after expiry.
-3. Compare interruptions per rollout, drain duration and load distribution across replicas
-   for the sidecar and separate Deployment. To keep cells alive through a sampler handoff,
-   test fenced reattachment and bounded buffering while the sampler is disconnected.
-4. [Codex sends large tool replies on separate streams](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-protocol/src/grpc/codex.code_mode.v1.proto#L28).
-   On our single `Run` stream, throttle a large `Reply` and cancel the same cell mid-transfer.
-   Verify that the supervisor stops the cell within the cancellation budget and the sampler
-   can collect its terminal status. If cancellation queues behind the payload, move bulk
-   replies to a separate stream.
+1. **Isolation unit.**
+   - One shared worker with per-cell isolates on OS threads, as Codex does. Isolates separate heaps
+     only: every Session on the worker shares its privileges, and a V8 crash takes them all down.
+   - A worker process per Session, with per-cell isolates inside it.
+   - A sandboxed process per cell, holding only its inputs and a private channel to the supervisor: no
+     network, no sibling processes, no shared writable files, credentials and the Sampler's socket kept
+     outside.
+
+   **Recommended:** a worker process per Session, with no network, no credentials and its own memory
+   limit. It separates Identities, and it is the unit per-Session placement needs anyway; a process per
+   cell would mostly separate cells that already share data. Measure worker start latency and idle
+   memory first (experiment 2).
+
+2. **Which placements to build.** The protocol supports all three. **Recommended:** build the shared pool
+   first, since it alone keeps live cells through Sampler rollouts with no new Kubernetes coupling. Keep
+   the sidecar for installs without a pool; add per-Session placement when the Identity boundary is
+   wanted.
+3. **Who calls services in per-Session placement.** Through the Sampler, as today, or directly with the
+   Session's own SVID. **Recommended:** through the Sampler first. Direct calls remove the delegating
+   authority from the code-mode path but need intent recording redesigned and a registration holder for
+   the worker.
+4. **When writes become visible.**
+   - A, like Codex: a cell starts with a snapshot of its Session's values, and its writes commit with its
+     terminal event in one transaction. `store` and `load` stay synchronous. A cancelled or interrupted
+     cell's writes are lost, as today. `Start` carries the snapshot, bounded by the Session's byte limit,
+     and `Finished` carries the writes, so the `Load` and `Store` calls go away.
+   - B, this draft's earlier choice: each `store` returns a promise that settles at commit, so writes
+     survive interruption and other cells see them at once. This changes the advertised helpers, and
+     models trained on Codex call `store` without `await`.
+
+   **Recommended:** A. It keeps the agent-facing contract, and the build example above behaves the same
+   when the cell finishes. Choose B only for a workflow that needs writes from interrupted cells.
+
+5. **Extend Codex's host or own one.** Upstream has the needed pieces but keeps values in memory, has no
+   store delegation, clears heap limits and reports no output checkpoints. Patching it means carrying the
+   patch across every Codex bump. Its runtime crate's entry points are crate-private, so reusing it as a
+   library is a fork in practice. **Recommended:** own the supervisor and worker, using Codex's runtime
+   as the reference for helper behavior.
+6. **Uncollected results.** How long to keep a finished cell's result that no `wait` collected, and what
+   `wait` reports after it expires.
+
+## Experiments before deciding
+
+Build these on [`internal/acceptance`](../internal/acceptance/), which already kills the host in
+`TestCodeModeHostLossSettlesAndResetsJavaScriptState`.
+
+1. Run the build example. Kill the worker before dispatch, after dispatch, and after completion but
+   before collection. Check saved values, unread output and that nothing dispatches twice. Repeat with
+   two cells writing the same key, under each option of decision 4.
+2. Measure worker start latency, idle memory and peak memory for a worker per Session against one shared
+   worker, at staging's Session count. Use the results to set the limits above.
+3. For each placement, count interruptions per rollout, drain duration and load spread across
+   supervisors. Test fenced reattachment and bounded buffering while the Sampler is detached.
+4. [Codex sends large tool replies on separate streams](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-protocol/src/grpc/codex.code_mode.v1.proto#L27).
+   On our single `Run` stream, throttle a large `Reply` and cancel the same cell mid-transfer. The
+   supervisor must stop the cell within the cancellation budget and the Sampler must collect its terminal
+   status. If cancellation queues behind the payload, move bulk replies to their own stream.

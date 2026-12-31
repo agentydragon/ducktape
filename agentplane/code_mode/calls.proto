@@ -3,8 +3,9 @@ syntax = "proto3";
 
 package agentplane.code_mode;
 
-// The supervisor allocates a unique ID per call within a cell. The sampler
-// derives Session and caller identity from the binding, never from JS.
+// The supervisor allocates a unique ID per call within a cell. The Sampler
+// derives Session and caller Identity from the binding, never from JS.
+// Load and Store are calls only if writes commit per call (plan decision 4, option B).
 message Call {
   uint64 call_id = 1;
   oneof request {
@@ -21,7 +22,7 @@ message Load {
 
 message Store {
   string key = 1;
-  // Opaque to the sampler. Load must return these exact bytes.
+  // UTF-8 JSON, opaque to the Sampler. Load must return these exact bytes.
   bytes value = 2;
 }
 

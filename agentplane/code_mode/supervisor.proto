@@ -4,13 +4,16 @@ syntax = "proto3";
 package agentplane.code_mode;
 
 import "agentplane/code_mode/calls.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 
-service CodeModeSupervisor {
+// The same protocol in every placement: sidecar, shared pool or one supervisor per Session.
+service CodeModeSupervisorService {
   // One stream per cell attachment. Disconnecting does not cancel execution.
-  rpc Run(stream SamplerFrame) returns (stream SupervisorFrame);
+  rpc Run(stream RunRequest) returns (stream RunResponse);
 }
 
-message SamplerFrame {
+message RunRequest {
   oneof frame {
     // Exactly one of Start or Attach must open the stream.
     Start start = 1;
@@ -25,7 +28,7 @@ message Binding {
   string session_id = 1;
   string cell_id = 2;
   string supervisor_incarnation = 3;
-  // Validate the sampler's authority before fencing any previous stream.
+  // Validate the Sampler's authority before fencing any previous stream.
   uint64 lease_generation = 4;
 }
 
@@ -36,14 +39,19 @@ message Start {
   string catalog_revision = 3;
   // Supply on cache miss. Revisions are scoped to the Session.
   optional bytes enabled_tools_json = 4;
-  CellLimits limits = 5;
+  CellLimits limits = 5 [(buf.validate.field).required = true];
 }
 
-// The supervisor enforces local ceilings even if a requested limit is absent.
+// Values come from the Sampler's required settings. The supervisor rejects a Start
+// whose limits exceed its own required ceilings.
 message CellLimits {
-  optional uint64 heap_bytes = 1;
-  optional uint64 output_bytes = 2;
-  optional uint64 wall_time_ms = 3;
+  uint64 heap_bytes = 1 [(buf.validate.field).uint64.gt = 0];
+  uint64 external_bytes = 2 [(buf.validate.field).uint64.gt = 0];
+  uint64 output_bytes = 3 [(buf.validate.field).uint64.gt = 0];
+  google.protobuf.Duration run_time = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
 }
 
 // Never creates a cell. Resume after the last contiguous durable event.
@@ -61,7 +69,7 @@ message Cancel {
   string reason = 1;
 }
 
-message SupervisorFrame {
+message RunResponse {
   oneof frame {
     Attached attached = 1; // First response on either path.
     Event event = 2;
