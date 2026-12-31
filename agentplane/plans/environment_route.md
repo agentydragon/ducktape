@@ -25,8 +25,8 @@ and refuse an Executor field that disagrees with `scope.destination`.
 HarnessHost requests carry `guard.environment_uid` on `CreateSession`, `FenceSession`, `SubmitInput`,
 `ChangeModel`, `ChangeReasoningEffort` and `InterruptTurn`; `destination_environment_uid` on
 `InspectHandoff`; `handoff.destination_environment_uid` on `RestoreHandoff`; and `environment_uid` on
-`ListSessions` and `WatchSessions`. The Sampler still sends `scope.destination` beside the Executor
-field. Python Executor tests send only `scope.destination`, which keeps that path covered until step 5.
+`ListSessions` and `WatchSessions`. Executor callers send no `scope.destination`; the proxies fill
+it for Runtimes that still require it.
 
 ## Contract
 
@@ -66,9 +66,8 @@ field. Python Executor tests send only `scope.destination`, which keeps that pat
 
 Expand, migrate, contract. One PR per step.
 
-5. **Scope destination out.** Runtimes accept a scope without `destination` and check a set one.
-   Next, the Sampler and the Python Executor tests stop sending it; the proxies fill it for older
-   Runtimes. Reserve field 1 and drop that fill
+5. **Scope destination out.** Runtimes accept a scope without `destination` and check a set one,
+   and no caller sends one. Reserve field 1 and drop the proxies' fill
    ([`forwarding/executor.go`](../controlplane/environments/runtimeproxy/forwarding/executor.go)) only
    when no running or stopped Environment keeps a Runtime image that requires it. Restarting
    Environments onto a new image, with the operator's OK, ends that wait sooner.

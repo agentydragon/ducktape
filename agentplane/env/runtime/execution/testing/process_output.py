@@ -12,14 +12,15 @@ from agentplane.env.api import executor_pb2, executor_pb2_grpc
 
 @dataclass
 class ProcessOutput:
+    environment_uid: str
     scope: executor_pb2.ExecutionScope
     execution_session_id: str
     process_id: str
-    metadata: tuple[tuple[str, str], ...] = ()
     cursor: int | None = field(default=None, init=False)
 
     async def _read(self, client: executor_pb2_grpc.ExecutorStub, wait_ms: int) -> executor_pb2.ReadProcessResponse:
         request = executor_pb2.ReadProcessRequest(
+            environment_uid=self.environment_uid,
             scope=self.scope,
             execution_session_id=self.execution_session_id,
             request_id=uuid4().hex,
@@ -28,9 +29,7 @@ class ProcessOutput:
             max_bytes=1024,
             wait_ms=wait_ms,
         )
-        response = cast(
-            executor_pb2.ReadProcessResponse, await client.ReadProcess(request, metadata=self.metadata, timeout=5)
-        )
+        response = cast(executor_pb2.ReadProcessResponse, await client.ReadProcess(request, timeout=5))
         assert response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED, response.status
         assert not response.HasField("failure"), response.failure
         # Zero means this read consumed nothing. Keep the cursor from the previous read.

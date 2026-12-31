@@ -37,10 +37,10 @@ func (e *Transport) openSessionWithHandshake(ctx context.Context, resume *string
 			return fence
 		}
 		scope := e.ScopeSnapshot()
-		if err := e.bindings.RebindIncarnation(ctx, scope.GetDestination().GetTarget().GetUid(), scope.GetExpectedIncarnationUid(), fence.CurrentIncarnationUID, ""); err != nil {
+		if err := e.bindings.RebindIncarnation(ctx, e.environmentUID, scope.GetExpectedIncarnationUid(), fence.CurrentIncarnationUID, ""); err != nil {
 			return fmt.Errorf("record execution Environment incarnation change: %w", err)
 		}
-		slog.Info("central sampler executor incarnation replaced", "session_id", scope.GetSessionId(), "environment_uid", scope.GetDestination().GetTarget().GetUid(),
+		slog.Info("central sampler executor incarnation replaced", "session_id", scope.GetSessionId(), "environment_uid", e.environmentUID,
 			"previous_incarnation_uid", scope.GetExpectedIncarnationUid(), "incarnation_uid", fence.CurrentIncarnationUID, "retired_execution_session_id", e.sessionID)
 		scope.ExpectedIncarnationUid = fence.CurrentIncarnationUID
 		e.setScope(scope)
@@ -63,7 +63,7 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 	scope := executionScopeFromContext(ctx, e.ScopeSnapshot())
 	handshakeCtx, cancelHandshake := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancelHandshake()
-	open := &executorpb.OpenSessionRequest{Scope: scope, ResumeSessionId: resume, EnvironmentUid: scope.GetDestination().GetTarget().GetUid()}
+	open := &executorpb.OpenSessionRequest{Scope: scope, ResumeSessionId: resume, EnvironmentUid: e.environmentUID}
 	journaled := &executorintent.Request{Operation: &executorintent.Request_OpenSession{OpenSession: open}}
 	if rebind, ok := incarnationRebindFromContext(ctx); ok {
 		journaled.RebindFromIncarnationUid = rebind.previousUID
@@ -147,7 +147,7 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 		cancel()
 		return e.finishOpenFailure(ctx, intent, opened, frameErr)
 	}
-	initialBinding := scope.GetDestination().GetTarget().GetUid() != "" && scope.GetExpectedIncarnationUid() == ""
+	initialBinding := e.environmentUID != "" && scope.GetExpectedIncarnationUid() == ""
 	if opened.ExecutionSessionId == "" || resume != nil && opened.ExecutionSessionId != *resume ||
 		initialBinding && (opened.GetIncarnationUid() == "" || resume != nil) ||
 		!initialBinding && opened.GetIncarnationUid() != scope.GetExpectedIncarnationUid() {
@@ -182,17 +182,17 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 			return fmt.Errorf("stop old execution session after verified incarnation change: %w", err)
 		}
 		if err := e.bindings.RebindIncarnationWithSession(ctx,
-			scope.GetDestination().GetTarget().GetUid(), rebind.previousUID, scope.GetExpectedIncarnationUid(),
+			e.environmentUID, rebind.previousUID, scope.GetExpectedIncarnationUid(),
 			opened.ExecutionSessionId, shellName); err != nil {
 			cancel()
 			return fmt.Errorf("record verified execution Environment incarnation change: %w", err)
 		}
-		slog.Info("central sampler executor incarnation replaced", "session_id", scope.GetSessionId(), "environment_uid", scope.GetDestination().GetTarget().GetUid(),
+		slog.Info("central sampler executor incarnation replaced", "session_id", scope.GetSessionId(), "environment_uid", e.environmentUID,
 			"previous_incarnation_uid", rebind.previousUID, "incarnation_uid", scope.GetExpectedIncarnationUid(), "retired_execution_session_id", e.sessionID)
 		e.setScope(scope)
 		e.lostSessionConfirmed = false
 	} else if initialBinding {
-		if err := e.bindings.BindInitialSession(ctx, scope.GetDestination().GetTarget().GetUid(), opened.GetIncarnationUid(), opened.ExecutionSessionId, shellName); err != nil {
+		if err := e.bindings.BindInitialSession(ctx, e.environmentUID, opened.GetIncarnationUid(), opened.ExecutionSessionId, shellName); err != nil {
 			cancel()
 			return fmt.Errorf("record initial execution Environment incarnation: %w", err)
 		}
@@ -202,7 +202,7 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 		cancel()
 		return err
 	}
-	slog.Info("central sampler executor session opened", "session_id", scope.GetSessionId(), "environment_uid", scope.GetDestination().GetTarget().GetUid(),
+	slog.Info("central sampler executor session opened", "session_id", scope.GetSessionId(), "environment_uid", e.environmentUID,
 		"incarnation_uid", scope.GetExpectedIncarnationUid(), "execution_session_id", opened.ExecutionSessionId, "resumed", resume != nil, "rebound", rebound)
 	done := make(chan struct{})
 	e.sessionID, e.sessionStream, e.sessionCancel, e.sessionDone, e.shell = opened.ExecutionSessionId, stream, cancel, done, shell
@@ -377,7 +377,7 @@ func (e *Transport) ensureSessionLocked(ctx context.Context, method Method, proc
 	if expectedUID, explicit := expectedIncarnationUIDFromContext(ctx); explicit {
 		currentScope := e.ScopeSnapshot()
 		if expectedUID != currentScope.GetExpectedIncarnationUid() {
-			if currentScope.GetExpectedIncarnationUid() == "" || currentScope.GetDestination().GetTarget().GetUid() == "" {
+			if currentScope.GetExpectedIncarnationUid() == "" || e.environmentUID == "" {
 				return &Failure{Kind: FailureScopeUnavailable, Method: method}
 			}
 			candidateScope := proto.CloneOf(currentScope)
@@ -493,7 +493,7 @@ func (e *Transport) reconnectLocked(ctx context.Context, notDispatchedProcessID 
 				return fmt.Errorf("retire lost executor session after %v: %w", err, retireErr)
 			}
 			scope := e.ScopeSnapshot()
-			slog.Warn("central sampler executor session lost", "session_id", scope.GetSessionId(), "environment_uid", scope.GetDestination().GetTarget().GetUid(),
+			slog.Warn("central sampler executor session lost", "session_id", scope.GetSessionId(), "environment_uid", e.environmentUID,
 				"incarnation_uid", scope.GetExpectedIncarnationUid(), "execution_session_id", retainedSession, "not_dispatched_process_id", notDispatchedProcessID)
 			e.lostSessionConfirmed = true
 			e.shell = nil

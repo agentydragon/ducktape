@@ -1087,7 +1087,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 	}
 	reconnectTimeout := 2 * time.Second
 	e := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{
-		scope:      &executorpb.ExecutionScope{Destination: request.Executor, ExpectedIncarnationUid: "original", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: request.SessionId}},
+		environmentUID: request.GetExecutor().GetTarget().GetUid(), scope: &executorpb.ExecutionScope{ExpectedIncarnationUid: "original", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: request.SessionId}},
 		rpcTimeout: 30 * time.Millisecond, reconnectTimeout: reconnectTimeout,
 	})
 	establishFakeExecutorSession(t, e, client)
@@ -1116,7 +1116,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 		t.Fatalf("expected generic and structured resume refusals followed by one resume: %+v", resumes)
 	}
 	for _, resume := range resumes {
-		if resume.GetResumeSessionId() != "retained-executor" || resume.Scope.GetExpectedIncarnationUid() != "original" || resume.Scope.GetDestination().GetTarget().GetUid() != "environment-uid" {
+		if resume.GetResumeSessionId() != "retained-executor" || resume.Scope.GetExpectedIncarnationUid() != "original" || resume.GetEnvironmentUid() != "environment-uid" {
 			t.Fatalf("resume changed native session or identity: %+v", resume)
 		}
 	}
@@ -1393,6 +1393,7 @@ func TestEffectJournalWaitsForConversationLock(t *testing.T) {
 }
 
 type fakeExecutorConfig struct {
+	environmentUID       string
 	scope                *executorpb.ExecutionScope
 	rpcTimeout           time.Duration
 	effectJournalTimeout time.Duration
@@ -1457,7 +1458,7 @@ func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore
 	bindings := &storeBindings{store: store, owner: owner, workspacePrepared: &executor.workspacePrepared}
 	executor.transport = transport.New(transport.Config{
 		Client: client, Journal: bindings, Bindings: bindings, ProcessChanges: processChanges,
-		Scope: config.scope, Lifetime: t.Context(), InitialSessionID: initialSessionID,
+		EnvironmentUID: config.environmentUID, Scope: config.scope, Lifetime: t.Context(), InitialSessionID: initialSessionID,
 		RPCTimeout: config.rpcTimeout, InitializeTimeout: config.initializeTimeout, ReconnectTimeout: config.reconnectTimeout,
 		EffectJournalTimeout: config.effectJournalTimeout,
 	})

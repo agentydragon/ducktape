@@ -71,7 +71,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	}
 	client := executorpb.NewExecutorClient(connection)
 	scope := &executorpb.ExecutionScope{
-		Destination: request.GetExecutor(), ExpectedIncarnationUid: request.GetExpectedIncarnationUid(), Attribution: &executorpb.ExecutionScope_SessionId{SessionId: session.ID},
+		ExpectedIncarnationUid: request.GetExpectedIncarnationUid(), Attribution: &executorpb.ExecutionScope_SessionId{SessionId: session.ID},
 	}
 	processChanges := &processChangeBroadcaster{}
 	executor := &Executor{
@@ -88,7 +88,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	bindings := &storeBindings{store: store, owner: owner, workspacePrepared: &executor.workspacePrepared}
 	executor.transport = transport.New(transport.Config{
 		Client: client, Connection: connection, Journal: bindings, Bindings: bindings, ProcessChanges: processChanges,
-		Scope: scope, Lifetime: ctx, InitialSessionID: initialSessionID,
+		EnvironmentUID: request.GetExecutor().GetTarget().GetUid(), Scope: scope, Lifetime: ctx, InitialSessionID: initialSessionID,
 		RPCTimeout:           settings.RPCTimeout(),
 		EffectJournalTimeout: settings.EffectJournalTimeout(),
 		CleanupTimeout:       settings.ExecutorCleanupTimeout(),

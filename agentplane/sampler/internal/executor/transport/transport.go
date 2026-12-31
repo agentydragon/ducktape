@@ -169,11 +169,13 @@ type Shell struct {
 }
 
 type Config struct {
-	Client               executorpb.ExecutorClient
-	Connection           Connection
-	Journal              Journal
-	Bindings             Bindings
-	ProcessChanges       ProcessChangeBroadcaster
+	Client         executorpb.ExecutorClient
+	Connection     Connection
+	Journal        Journal
+	Bindings       Bindings
+	ProcessChanges ProcessChangeBroadcaster
+	// EnvironmentUID names the Executor's Environment in every request's environment_uid.
+	EnvironmentUID       string
 	Scope                *executorpb.ExecutionScope
 	Lifetime             context.Context
 	InitialSessionID     string
@@ -191,9 +193,10 @@ type Transport struct {
 	bindings       Bindings
 	processChanges ProcessChangeBroadcaster
 
-	scopeMu sync.RWMutex
-	scope   *executorpb.ExecutionScope
-	shell   *Shell
+	environmentUID string
+	scopeMu        sync.RWMutex
+	scope          *executorpb.ExecutionScope
+	shell          *Shell
 
 	rpcMu                sync.Mutex
 	sessionStateMu       sync.Mutex
@@ -226,7 +229,7 @@ func New(config Config) *Transport {
 	return &Transport{
 		client: config.Client, connection: config.Connection, journal: config.Journal,
 		bindings: config.Bindings, processChanges: config.ProcessChanges,
-		scope: config.Scope, lifetime: config.Lifetime, sessionID: initialSessionID,
+		environmentUID: config.EnvironmentUID, scope: config.Scope, lifetime: config.Lifetime, sessionID: initialSessionID,
 		reconnectRequired: initialSessionID != "",
 		rpcTimeout:        config.RPCTimeout, initializeTimeout: config.InitializeTimeout,
 		effectJournalTimeout: config.EffectJournalTimeout,

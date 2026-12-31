@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	executorfake "github.com/agentydragon/ducktape/agentplane/testing/executor"
 	"google.golang.org/grpc"
@@ -166,8 +165,8 @@ func TestEnsureSessionPreservesIncarnationFenceAndJournalFailure(t *testing.T) {
 	}}
 	transport, _ := newTestTransport(client, journal, "", transportOptions{})
 	t.Cleanup(func() { _ = transport.Close() })
+	transport.environmentUID = "fake-environment"
 	transport.scope = &executorpb.ExecutionScope{
-		Destination:            &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: "fake-environment"}},
 		ExpectedIncarnationUid: "fake-original", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "fake-sampler-session"},
 	}
 
@@ -778,7 +777,8 @@ func TestFirstOpenBindsReturnedIncarnationAndFencesResume(t *testing.T) {
 	}
 	transport, journal := newTestTransport(client, nil, "", transportOptions{})
 	t.Cleanup(func() { _ = transport.Close() })
-	transport.setScope(&executorpb.ExecutionScope{Destination: &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"}}, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"}})
+	transport.environmentUID = "environment-uid"
+	transport.setScope(&executorpb.ExecutionScope{Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"}})
 	if err := transport.openSession(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -809,7 +809,8 @@ func TestOpenRejectsMissingOrMismatchedIncarnation(t *testing.T) {
 			}}
 			transport, journal := newTestTransport(client, nil, "", transportOptions{})
 			t.Cleanup(func() { _ = transport.Close() })
-			transport.setScope(&executorpb.ExecutionScope{Destination: &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"}}, ExpectedIncarnationUid: tc.expected, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"}})
+			transport.environmentUID = "environment-uid"
+			transport.setScope(&executorpb.ExecutionScope{ExpectedIncarnationUid: tc.expected, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"}})
 			if err := transport.openSession(t.Context(), nil); err == nil {
 				t.Fatal("accepted invalid incarnation response")
 			}

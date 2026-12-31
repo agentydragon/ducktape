@@ -2893,9 +2893,10 @@ old paths.
 **In progress (Plan lane, 2026-12-31 UTC; operator's go the same day).** Route HarnessHost,
 EnvironmentRuntime and Executor calls by a request field that an `environment_route` method option
 names, and drop caller routing headers. Landed: the protos, the Runtime and Central Sampler
-checks, proxies that route by the field alone, callers that set it, and the tests' incarnation fence
-as a request field. The [plan](environment_route.md) holds the contract and step 5: scope destination
-out. Its last part waits until no Environment keeps an older Runtime image. Step 2 unblocked
+checks, proxies that route by the field alone, callers that set it, the tests' incarnation fence
+as a request field, and Executor callers that send no `scope.destination`. The [plan](environment_route.md)
+holds the contract and the last step: reserve `scope.destination` once no Environment keeps an older
+Runtime image. Step 2 unblocked
 [`AGENT_EXECUTOR_GRPC`](#agent_executor_grpc--agents-call-their-environments-executor-over-grpc).
 
 **Exit:** every routed method names its field, and the Runtime Gateway and Environments route by it
