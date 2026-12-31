@@ -427,7 +427,7 @@ func TestReflectedToolsDuringCatalogOutage(t *testing.T) {
 	threadspb.RegisterThreadServiceServer(server, writer)
 	reflection.Register(server)
 	target := grpcserver.Serve(t, server)
-	hosts, err := directtools.Open(t.Context(), []*peertlsconfig.ToolPeer{{Group: proto.String("actions"), Title: proto.String("Test actions"), CallerProfileId: proto.String("self"), Service: proto.String(pb.ActionService_ServiceDesc.ServiceName), Target: &target}, {Group: proto.String("threads"), Title: proto.String("Test threads"), CallerProfileId: proto.String("self"), Service: proto.String(threadspb.ThreadService_ServiceDesc.ServiceName), Target: &target}}, func(string) (credentials.TransportCredentials, error) { return insecure.NewCredentials(), nil })
+	hosts, err := directtools.Open(t.Context(), []*peertlsconfig.ToolPeer{{Group: proto.String("actions"), Title: proto.String("Test actions"), Service: proto.String(pb.ActionService_ServiceDesc.ServiceName), Target: &target}, {Group: proto.String("threads"), Title: proto.String("Test threads"), Service: proto.String(threadspb.ThreadService_ServiceDesc.ServiceName), Target: &target}}, func(string) (credentials.TransportCredentials, error) { return insecure.NewCredentials(), nil })
 	if err != nil {
 		t.Fatal(err)
 	}

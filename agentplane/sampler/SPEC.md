@@ -239,7 +239,8 @@ Action's original JSON input schema stays under `arguments`, and the selected pr
 submission metadata. For reflected RPC tools, an omitted ID invokes the target directly as the
 Session Identity. If the binding is unavailable, that call fails. Submitting through Actions
 requires explicitly selecting the advertised service profile.
-Unprofiled Actions keep their original raw input shape.
+Direct tools keep the `arguments` wrapper even before Actions advertises a service profile.
+Other unprofiled Actions keep their original raw input shape.
 
 Profile descriptions give the model the profile's ID, mode, and server-provided description. A
 `caller_identity` profile makes the Session's retained Identity incarnation the effective principal;
