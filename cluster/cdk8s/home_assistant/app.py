@@ -42,7 +42,7 @@ from cluster.cdk8s.generation import copy_source_file, write_charts
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.home_assistant.db import DATABASE
 from cluster.cdk8s.home_assistant.namespace import NAMESPACE
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import initial_request_annotations
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
@@ -55,7 +55,7 @@ from cluster.cdk8s.vpa_policy import ContainerPolicy
 from homeassistant.provisioner.components import settings as components
 from util.yaml_file_settings import YamlFileSettings
 
-_OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/home-assistant/app"
+_OUTPUT_DIR = f"{LEGACY_ROOT}/home-assistant/app"
 _NAME = "home-assistant"
 _HOSTNAME = "home.allegedly.works"
 _APP_CPU_REQUEST = "250m"

@@ -22,14 +22,14 @@ from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import copy_source_file
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.volume_claim import volume_claim
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/activitywatch"
+OUTPUT_DIR = f"{LEGACY_ROOT}/activitywatch"
 _NAME = "activitywatch"
 _NAMESPACE = "activitywatch"
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/aw-server:unset"

@@ -57,13 +57,13 @@ from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.litellm import database
 from cluster.cdk8s.litellm.config import main_proxy_config
 from cluster.cdk8s.litellm.endpoint import NAME, NAMESPACE, SERVICE
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 from cluster.cdk8s.secret_ref import SecretKey, SecretRef
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
-APP_DIR = f"{HAND_WRITTEN_ROOT}/litellm/app"
+APP_DIR = f"{LEGACY_ROOT}/litellm/app"
 # The proxy's admin key: its env and its ServiceMonitor's scrape bearer.
 _MASTER_KEY = SecretRef(namespace=NAMESPACE, name="litellm-master-key").key("api-key")
 _LANGFUSE_OTEL_CONFIG = SecretRef(namespace=NAMESPACE, name="litellm-langfuse-otel-config")

@@ -1,12 +1,9 @@
 """The repo-relative trees local Flux Kustomization directories live in.
 
-The generator writes both roots; neither is committed (cluster/rendered/README.md).
-`GENERATED_ROOT` holds directories that never had a hand-written file,
-and new directories go there. `HAND_WRITTEN_ROOT` holds the output of directories that once had a
-hand-written file: their path stays, so Flux's `spec.path` does not change. It also holds every
-`image-pins` Component (image_pins.py), because Flux image automation writes only there. A
-directory under `GENERATED_ROOT` includes its Component across the roots
-(cluster/docs/cdk8s_remainder.md § Mixed-directory layout). A Kustomization's directory is
+The generator writes both roots; neither is committed (cluster/rendered/README.md). New directories
+go in `GENERATED_ROOT`. `cluster/k8s` has a constant for each thing that keeps it there. A directory
+under `GENERATED_ROOT` includes its image-pin Component across the roots
+(cluster/docs/cdk8s_remainder.md § Mixed-directory layout). Otherwise a Kustomization's directory is
 never split across the two.
 
 Dependency-free so `cluster/validation` can walk both without loading cdk8s.
@@ -16,8 +13,14 @@ from collections.abc import Iterator
 from pathlib import Path
 
 GENERATED_ROOT = "cluster/generated"
-HAND_WRITTEN_ROOT = "cluster/k8s"
-MANIFEST_ROOTS = (HAND_WRITTEN_ROOT, GENERATED_ROOT)
+# Every image-pin Component (image_pins.py): Flux image automation writes only under this path.
+IMAGE_PINS_ROOT = "cluster/k8s"
+# What the bootstrap `flux-system` Kustomization applies; its `spec.path` is in flux_bootstrap/gotk-sync.yaml.
+FLUX_ROOT = "cluster/k8s/flux"
+# Kustomization directories from before `GENERATED_ROOT`. They stay because moving one changes a
+# live `spec.path`.
+LEGACY_ROOT = "cluster/k8s"
+MANIFEST_ROOTS = (LEGACY_ROOT, GENERATED_ROOT)
 # Decommissioned or indefinitely suspended third-party apps, kept for manual revival
 # (`cluster/AGENTS.md` § Parked). Not a manifest root: Flux applies nothing here.
 PARKED_ROOT = "cluster/parked"

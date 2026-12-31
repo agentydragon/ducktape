@@ -39,7 +39,7 @@ from cluster.cdk8s.flux import (
 )
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -49,7 +49,7 @@ from util.settings_contract import env_name
 NAME = "ai-session-archive"
 NAMESPACE = session_backup_app.NAMESPACE
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/ai-session-archive-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/ai-session-archive-image-pins"
 HOSTNAME = "ai-session-archive.allegedly.works"
 DATABASE = cluster.PostgresRef.generated(name="session-archive-db-hdd", namespace=NAMESPACE)
 _WEB_IMAGE = f"{image_automation.GITLAB_REGISTRY}/ai-session-archive-web:unset"

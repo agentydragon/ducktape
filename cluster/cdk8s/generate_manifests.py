@@ -185,7 +185,7 @@ from cluster.cdk8s.litellm import (
     proxy as litellm_proxy,
     secrets as litellm_secrets,
 )
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT, PARKED_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT, PARKED_ROOT
 from cluster.cdk8s.matrix import matrix, user_provisioner as matrix_user_provisioner
 from cluster.cdk8s.monitoring import (
     aiquota_analytics,
@@ -278,7 +278,7 @@ def generate_manifests(root: Path) -> None:
     flux_output.mkdir(parents=True, exist_ok=True)
     flux_app = App(outdir=str(flux_output))
     flux_chart = flux.kustomizations_chart(flux_app)
-    host_firewall_dir = f"{HAND_WRITTEN_ROOT}/host-firewall"
+    host_firewall_dir = f"{LEGACY_ROOT}/host-firewall"
     host_firewall_artifact = artifact("host-firewall", host_firewall_dir)
     flux.flux_kustomization(
         flux_chart,
@@ -1064,7 +1064,7 @@ def generate_manifests(root: Path) -> None:
         cnpg_kustomization,
         seaweedfs_operator_kustomization,
     )
-    authentik_artifact = artifact("authentik", f"{HAND_WRITTEN_ROOT}/authentik")
+    authentik_artifact = artifact("authentik", f"{LEGACY_ROOT}/authentik")
     authentik_kustomization = authentik_flux_kustomizations.authentik(
         flux_chart, authentik_artifact, cnpg_kustomization, monitoring_crds_kustomization
     )

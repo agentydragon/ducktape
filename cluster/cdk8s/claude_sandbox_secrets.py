@@ -19,12 +19,12 @@ from external_secrets_crds.io.external_secrets import (
 
 from cluster.cdk8s.agent_rbac_base import NAMESPACE
 from cluster.cdk8s.external_creds import app as external_creds
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
 from cluster.cdk8s.reflector import mirror_annotations
 
 NAME = "claude-sandbox-secrets"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/claude-sandbox-secrets"
+OUTPUT_DIR = f"{LEGACY_ROOT}/agents/claude-sandbox-secrets"
 SOPS_FILES = ("cluster/cdk8s/claude-web-age-key.sops.yaml",)
 _BUILDBUDDY_API_KEY = "buildbuddy-api-key"
 

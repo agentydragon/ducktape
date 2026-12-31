@@ -19,11 +19,11 @@ from cluster.cdk8s.authentik.db import NAMESPACE
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.grocy import app as grocy  # `app` is the cdk8s App parameter here
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.providers.gateway_api.http_route import RouteFilter
 
 NAME = "proxy-routes"
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/authentik/proxy-routes"
+OUTPUT_DIR = f"{LEGACY_ROOT}/authentik/proxy-routes"
 
 # Route name -> public hostname.
 _ROUTES = {

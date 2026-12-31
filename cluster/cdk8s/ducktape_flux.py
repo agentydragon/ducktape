@@ -25,11 +25,11 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecSourceRe
 from cluster.cdk8s import agent_access_profiles as access, namespaces
 from cluster.cdk8s.flux import DUCKTAPE_SOURCE, NAMESPACE, Kustomization, flux_kustomization
 from cluster.cdk8s.generation import write_charts
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import FLUX_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.plaid_mcp import finance_config
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/flux/ducktape-flux"
+OUTPUT_DIR = f"{FLUX_ROOT}/ducktape-flux"
 # This repository, for every GitRepository that checks it out.
 REPOSITORY = "agentydragon/ducktape"
 REPOSITORY_URL = f"https://github.com/{REPOSITORY}.git"

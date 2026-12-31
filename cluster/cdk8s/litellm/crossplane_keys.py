@@ -40,13 +40,13 @@ from litellm_team_crds.io.crossplane.m.litellm import (
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.litellm.endpoint import API_BASE, NAMESPACE
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.reflector import mirror_annotations
 from model_catalog.catalog import SERVED_ROUTES
 from model_catalog.policies import AGENTPLANE_STAGING_MODEL_LANES, KEY_MODEL_LANES
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/litellm/crossplane-keys"
+OUTPUT_DIR = f"{LEGACY_ROOT}/litellm/crossplane-keys"
 KEY_FILES = (
     "cluster/cdk8s/litellm/litellm-claude-subscription-clients-key.sops.yaml",
     "cluster/cdk8s/litellm/litellm-codex-clients-key.sops.yaml",

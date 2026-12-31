@@ -25,7 +25,7 @@ from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.helm import helm_release, https_helm_repository
-from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.seaweedfs import s3
 from cluster.cdk8s.seaweedfs.endpoints import S3_HTTP_URL
@@ -33,7 +33,7 @@ from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.valkey import valkey_instance
 
-OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/langfuse"
+OUTPUT_DIR = f"{LEGACY_ROOT}/langfuse"
 SECRETS_FILE = "cluster/cdk8s/langfuse-secrets.sops.yaml"
 _NAME = "langfuse"
 BUCKET = _NAME

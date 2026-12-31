@@ -14,14 +14,14 @@ from cdk8s_plus_34 import k8s
 from cluster.cdk8s import namespaces, node_scheduling, pod_policy
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.manifest_roots import GENERATED_ROOT, IMAGE_PINS_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
 from cluster.cdk8s.vpa_policy import ContainerPolicy
 
 NAME = "roaming-node-controller"
 OUTPUT_DIR = f"{GENERATED_ROOT}/roaming-node-controller"
-PINS_DIR = f"{HAND_WRITTEN_ROOT}/roaming-node-controller-image-pins"
+PINS_DIR = f"{IMAGE_PINS_ROOT}/roaming-node-controller-image-pins"
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/roaming-node-controller:unset"
 _LABELS = {"app.kubernetes.io/name": NAME}
 # Where every kubelet renews the Lease the controller watches.
