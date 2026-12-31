@@ -189,15 +189,15 @@ it("shows the recorded pod argv through the existing Raw switch", async () => {
   expect(container.textContent).not.toContain("Formatted preview");
 });
 
-it("keeps an Identity caller's pending detail reviewable with its UID", async () => {
+it("keeps an Identity caller's pending detail reviewable", async () => {
   const row = clone(ActionRequestSchema, ROW);
   row.caller = undefined;
   row.callerIdentity = create(IdentitySchema, { name: "fake-detail-workload", uid: "fake-detail-workload-uid" });
   serve({ stored: row });
   const container = await mount(<App initialPath={`/actions/${row.id}`} />);
 
-  await vi.waitFor(() => expect(container.textContent).toContain("fake-detail-workload-uid"));
-  expect(container.textContent).toContain("Requested by Identity fake-detail-workload · UID fake-detail-workload-uid");
+  await vi.waitFor(() => expect(container.textContent).toContain("Requested by Identity fake-detail-workload"));
+  expect(container.textContent).not.toContain("fake-detail-workload-uid");
   expect(button(container, "Approve").disabled).toBe(false);
   expect(button(container, "Deny").disabled).toBe(false);
 });
@@ -234,9 +234,7 @@ it("shows the recorded calling Identity and requires review when a profile princ
   const container = await mount(<App initialPath={`/actions/${row.id}`} />);
 
   await vi.waitFor(() =>
-    expect(container.textContent).toContain(
-      "Selected principal · Calling Identity profile-caller · UID profile-caller-uid"
-    )
+    expect(container.textContent).toContain("Selected principal · Calling Identity profile-caller")
   );
   expect(button(container, "Approve").disabled).toBe(false);
   expect(button(container, "Deny").disabled).toBe(false);

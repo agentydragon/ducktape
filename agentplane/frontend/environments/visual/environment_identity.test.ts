@@ -126,7 +126,7 @@ visual("test_two_environments_using_one_identity", "both", async (page, capture)
 visual("test_identities_list", "both", async (page, capture) => {
   await mount(page, "/identities");
   const table = page.getByRole("table", { name: "Identities" });
-  await expect(table.getByRole("button", { name: "referenced-identity", exact: true })).toBeVisible();
+  await expect(table.getByRole("link", { name: "referenced-identity", exact: true })).toBeVisible();
   await expect(table.getByText("agentplane-visual/kube-reader").filter({ visible: true })).toBeVisible();
   await capture({ target: page.locator("#app") });
 });
@@ -136,7 +136,7 @@ visual("test_identities_list_last_seen", mobile, async (page, capture) => {
   await page.evaluate(() => window.identityControls.ageOutage(10000));
   await mount(page, "/identities");
   const table = page.getByRole("table", { name: "Identities" });
-  await expect(table.getByRole("button", { name: "referenced-identity", exact: true })).toBeVisible();
+  await expect(table.getByText("referenced-identity", { exact: true })).toBeVisible();
   await expect(page.getByText("Last seen 10 s ago")).toBeVisible();
   await expect(table.getByRole("button", { name: "Delete referenced-identity" })).toBeDisabled();
   await capture({ target: page.locator("#app") });

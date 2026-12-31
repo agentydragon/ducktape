@@ -168,6 +168,7 @@ ts_library(
         "//agentplane/frontend/notifications:notification_status",
         "//agentplane/frontend/notifications:session_notices",
         "//agentplane/frontend/references:directory",
+        "//agentplane/frontend/references:links",
         "//agentplane/frontend/references:paths",
         "//agentplane/frontend/sessions:history_sync_context",
         "//agentplane/frontend/sessions:home",

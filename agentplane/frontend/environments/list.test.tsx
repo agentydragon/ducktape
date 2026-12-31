@@ -123,7 +123,8 @@ async function renderCollapsed(
   newEnvironmentDefaults: NewEnvironmentDefaults = UNSET_DEFAULTS,
   identityNames: string[] = [],
   initialVolumes: Volume[] = [],
-  pools: StoragePool[] = testPools()
+  pools: StoragePool[] = testPools(),
+  initialPreset = "test-preset"
 ) {
   const volumes = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
     for (const value of initialVolumes) watch.send({ frame: { case: "upsert", value } });
@@ -196,7 +197,7 @@ async function renderCollapsed(
       </MemoryRouter>
     </QueryClientProvider>
   );
-  await choose(container, "Launch preset", "test-preset");
+  await choose(container, "Launch preset", initialPreset);
   return { container, onOpen, volumes: volumes.served, identities: identities.served, inventory: inventory.served };
 }
 
@@ -486,8 +487,7 @@ it("allows explicitly choosing a retained identity with its current grants", asy
 });
 
 it("launches a preset that names an Identity into that Identity, binding no policy sets", async () => {
-  const { container } = await render(UNSET_DEFAULTS, ["test-group"]);
-  await choose(container, "Launch preset", "test-group-preset");
+  const { container } = await renderCollapsed(UNSET_DEFAULTS, ["test-group"], [], testPools(), "test-group-preset");
   expect(input(container, "Identity name").value).toBe("test-group");
   expect(container.textContent).toContain("Uses this existing identity and its current grants.");
   expect(() => input(container, "Policy sets")).toThrow();
@@ -726,7 +726,7 @@ it("holds and reports only the Environment being suspended while another one is 
     );
   const row = (name: string) => {
     const found = [...container.querySelectorAll("tr")].find((tr) =>
-      [...tr.querySelectorAll("button")].some((button) => button.textContent === name)
+      tr.querySelector("td:nth-child(2)")?.textContent?.startsWith(name)
     );
     if (!found) throw new Error(`Missing row for ${name}`);
     return found;

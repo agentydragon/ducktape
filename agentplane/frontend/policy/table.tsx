@@ -5,6 +5,7 @@ import { type JSX, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 
 import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
+import { IdentityLink } from "../references/links";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import type { StreamStatus } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
@@ -23,7 +24,7 @@ function subjectLabel(binding: PolicyBinding): string {
   const subject = binding.spec?.subject;
   switch (subject?.selector.case) {
     case "identity":
-      return `identity ${subject.selector.value.uid}`;
+      return "Specific Identity";
     case "allIdentities":
       return subject.selector.value ? "all identities" : "invalid subject";
     default:
@@ -231,6 +232,11 @@ export function BindingsTable({
                     {name}
                   </Text>
                 </Tooltip>
+                {binding.spec?.subject?.selector.case === "identity" && binding.spec.subject.selector.value.uid && (
+                  <Text size="xs">
+                    For <IdentityLink uid={binding.spec.subject.selector.value.uid} />
+                  </Text>
+                )}
                 {onRevoke && <RevokeFailure binding={binding} />}
                 <Stack gap="xs" hiddenFrom="sm" mt="xs">
                   <Text size="xs" c="dimmed">

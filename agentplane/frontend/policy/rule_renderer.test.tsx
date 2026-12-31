@@ -216,7 +216,7 @@ it("renders every supported rule family with its configured scope and restrictio
       "test_home: call_service",
       "test-message-recipient",
       "bound Identity of the binding subject",
-      "bound Identity worker (UID 10000000-0000-4000-8000-000000000001)",
+      "bound Identity worker (pinned)",
       "test-session-owner",
       "target Identity the binding subject's own Identity",
       "Storage pool inventory",

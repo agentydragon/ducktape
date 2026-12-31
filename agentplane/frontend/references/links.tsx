@@ -5,7 +5,7 @@
  * `VolumeLabel` describes it instead.
  */
 import { Anchor, type MantineSize, Text } from "@mantine/core";
-import type { CSSProperties, JSX, SVGProps } from "react";
+import type { ComponentProps, CSSProperties, JSX, SVGProps } from "react";
 import { Link } from "react-router";
 
 import { volumeNoun } from "../environments/volume_purpose";
@@ -33,7 +33,13 @@ interface ReferenceProps {
   size?: MantineSize;
 }
 
-interface RecordedProps extends ReferenceProps {
+type LinkOptions = Pick<
+  ComponentProps<typeof Link>,
+  "className" | "style" | "onClick" | "state" | "aria-current" | "aria-label"
+>;
+
+interface RecordedProps extends ReferenceProps, LinkOptions {
+  inactive?: boolean;
   uid: string;
   /** The name a record carries beside the UID (an Action request's target), shown only when the UID does not resolve
    * to a current object. */
@@ -54,7 +60,11 @@ function Reference({
   resolution,
   path,
   size,
+  iconOnly,
+  inactive,
+  ...link
 }: RecordedProps & {
+  iconOnly?: boolean;
   icon: KindIcon;
   kind: string;
   resolution: Resolution;
@@ -63,18 +73,36 @@ function Reference({
 }): JSX.Element {
   // The icon names the kind, so a nameless reference is its short UID. Proto JSON leaves an unset name empty.
   const fallback = recordedName || uid.slice(0, 8);
+  if (inactive && resolution.kind === "waiting" && recordedName)
+    return (
+      <Unnamed
+        icon={KindIcon}
+        kind={kind}
+        uid={uid}
+        fallback={fallback}
+        resolution={{ kind: "unresolved" }}
+        size={size}
+      />
+    );
   if (resolution.kind !== "found")
     return <Unnamed icon={KindIcon} kind={kind} uid={uid} fallback={fallback} resolution={resolution} size={size} />;
   const label = resolution.name ?? fallback;
+  if (inactive)
+    return (
+      <Unnamed icon={KindIcon} kind={kind} uid={uid} fallback={label} resolution={{ kind: "unresolved" }} size={size} />
+    );
   return (
     <Anchor
       component={Link}
       to={path(label)}
       {...textProps(size)}
-      title={resolution.name ? undefined : `${kind} ${uid}`}
+      {...link}
+      style={{ ...NOWRAP, ...link.style }}
+      title={iconOnly ? `${kind}: ${label}` : resolution.name ? undefined : `${kind} ${uid}`}
+      aria-label={link["aria-label"] ?? (iconOnly ? `${kind}: ${label}` : undefined)}
     >
-      <KindIcon aria-hidden="true" style={ICON_STYLE} />
-      {label}
+      <KindIcon aria-hidden="true" style={iconOnly ? undefined : ICON_STYLE} />
+      {!iconOnly && label}
     </Anchor>
   );
 }
@@ -139,7 +167,7 @@ export function EnvironmentLink(props: RecordedProps): JSX.Element {
   );
 }
 
-export function IdentityLink(props: RecordedProps): JSX.Element {
+export function IdentityLink(props: RecordedProps & { iconOnly?: boolean }): JSX.Element {
   return (
     <Reference
       {...props}
@@ -184,7 +212,7 @@ export function VolumeLabel({ uid, size }: ReferenceProps & { uid: string }): JS
 
 /** A Session by ID, named by its title, or its short ID while it has none. Its route is its ID, so it links even
  * where no directory can name it. */
-export function SessionLink({ id, size }: ReferenceProps & { id: string }): JSX.Element {
+export function SessionLink({ id, ...props }: Omit<RecordedProps, "uid"> & { id: string }): JSX.Element {
   const resolution = useSessionResolution(id);
   return (
     <Reference
@@ -193,7 +221,7 @@ export function SessionLink({ id, size }: ReferenceProps & { id: string }): JSX.
       uid={id}
       resolution={resolution.kind === "unresolved" ? { kind: "found", name: undefined } : resolution}
       path={() => sessionPath(id)}
-      size={size}
+      {...props}
     />
   );
 }

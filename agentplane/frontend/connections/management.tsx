@@ -204,13 +204,13 @@ function ConnectionRow({
                 data={[
                   ...identities.map((identity) => ({
                     value: identityKey(identity),
-                    label: `${identity.name} · UID ${identity.uid}`,
+                    label: identity.name,
                   })),
                   ...(row.boundIdentity && !currentIdentityIsLive
                     ? [
                         {
                           value: currentKey!,
-                          label: `${row.boundIdentity.name} · UID ${row.boundIdentity.uid} (not live)`,
+                          label: `${row.boundIdentity.name} (not live)`,
                           disabled: true,
                         },
                       ]

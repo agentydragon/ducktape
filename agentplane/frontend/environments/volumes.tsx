@@ -413,12 +413,12 @@ function VolumeDetails({ volume: v }: { volume: Volume }): JSX.Element {
           {v.poolUid}
         </Field>
         {v.environmentUid && (
-          <Field label="Environment UID" mono>
-            {v.environmentUid}
+          <Field label="Environment">
+            <EnvironmentLink uid={v.environmentUid} />
           </Field>
         )}
-        <Field label="Identity UID" mono>
-          {v.identityUid}
+        <Field label="Identity">
+          <IdentityLink uid={v.identityUid} />
         </Field>
       </Stack>
       <Stack gap={2}>

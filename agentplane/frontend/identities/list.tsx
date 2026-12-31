@@ -9,6 +9,7 @@ import { EffectivePolicySets } from "../policy/effective_sets";
 import { policySetsByUid } from "../policy/metadata";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { PageTitleBar, TopbarTitle } from "../shell/topbar";
+import { IdentityLink } from "../references/links";
 import { IconTrash } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
@@ -56,9 +57,19 @@ function IdentityRow({
     <Table.Tr>
       <Table.Td>
         <Stack gap={4} align="flex-start">
-          <Button variant="subtle" px="xs" onClick={() => onOpen(name)}>
-            {name}
-          </Button>
+          {identity.identity && (
+            <IdentityLink
+              uid={identity.identity.uid}
+              recordedName={name}
+              inactive={!current}
+              size="sm"
+              onClick={(event) => {
+                if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                onOpen(name);
+              }}
+            />
+          )}
           <Text size="sm" px="xs">
             {identity.spec?.description}
           </Text>

@@ -14,6 +14,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 
+import { IdentityLink } from "../references/links";
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { required, timestampText } from "../transport/response_fields";
@@ -164,14 +165,24 @@ export function ConnectionConsent({
                     </Text>
                     {existing.grants.map((grant) => (
                       <Text key={grant.id} size="sm" style={{ overflowWrap: "anywhere" }}>
-                        Acts as {grant.identity?.name} · {grantStatusLabel(grant.status)} · client {grant.clientId} ·
-                        issuer {grant.issuer}
+                        Acts as{" "}
+                        {grant.identity?.uid ? (
+                          <IdentityLink uid={grant.identity.uid} recordedName={grant.identity.name} />
+                        ) : (
+                          grant.identity?.name || "an unrecorded Identity"
+                        )}{" "}
+                        · {grantStatusLabel(grant.status)} · client {grant.clientId} · issuer {grant.issuer}
                       </Text>
                     ))}
                     <Text size="sm">
-                      Fresh OAuth replaces this Connection’s authority with Identity {identityName || "(choose below)"}.
-                      Old grants are revoked when token exchange reserves the replacement, even if issuance then fails.
-                      History is preserved; already claimed work is not stopped.
+                      Fresh OAuth replaces this Connection’s authority with{" "}
+                      {selectedIdentity ? (
+                        <IdentityLink uid={selectedIdentity.uid} recordedName={selectedIdentity.name} />
+                      ) : (
+                        "the Identity chosen below"
+                      )}
+                      . Old grants are revoked when token exchange reserves the replacement, even if issuance then
+                      fails. History is preserved; already claimed work is not stopped.
                     </Text>
                     <Checkbox
                       label="I confirm replacing this Connection’s authority"
@@ -190,7 +201,7 @@ export function ConnectionConsent({
                 { value: "", label: "Choose an Identity" },
                 ...identities.map((candidate) => ({
                   value: candidate.name,
-                  label: `${candidate.name} · UID ${candidate.uid}`,
+                  label: candidate.name,
                 })),
               ]}
               value={identityName}

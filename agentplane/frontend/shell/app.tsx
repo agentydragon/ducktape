@@ -3,6 +3,7 @@ import { ThreadIndexProvider } from "../threads/index_provider";
 import { ActionRenderingChunk, ActionRenderingContext } from "../actions/rendering/dispatch";
 import { ActionIcon, Modal } from "@mantine/core";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { EnvironmentLink, SessionLink } from "../references/links";
 import { ReferenceDirectoryProvider } from "../references/directory";
 import { environmentPath, identityPath } from "../references/paths";
 import { IconMenu2 } from "../ui/icons";
@@ -17,7 +18,7 @@ import { SessionStatus_RequiredEnvironment } from "../../controlplane/session_di
 import { NotificationStatus } from "../notifications/notification_status";
 import { OpenInbox } from "../notifications/session_notices";
 import { useRequiredSessionsLive, RoutedSessionsLiveProvider } from "../sessions/live";
-import { EnvironmentsLiveProvider, useRequiredEnvironmentsLive } from "../environments/live";
+import { EnvironmentsLiveProvider } from "../environments/live";
 import { sessionEnvironmentUid } from "../sessions/placement";
 import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
@@ -251,10 +252,9 @@ function SessionInbox({ sessionId, onClose }: { sessionId: string; onClose: () =
   const thread = useRequiredSessionsLive().snapshot?.sessionItems.find((t) => t.metadata.sessionId === sessionId);
   const deleted = thread?.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED;
   const uid = thread?.session ? sessionEnvironmentUid(thread.session) : thread?.summary.environmentUid;
-  const environment = useRequiredEnvironmentsLive().snapshot?.find((candidate) => candidate.uid === uid);
   return (
     <NotificationStatus
-      environment={environment?.name || uid?.slice(0, 8) || sessionId}
+      environment={uid ? <EnvironmentLink uid={uid} /> : <SessionLink id={sessionId} />}
       sessionIds={[sessionId]}
       deletedEnvironmentSessionIds={deleted ? [sessionId] : []}
       opened

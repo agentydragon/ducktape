@@ -1,12 +1,13 @@
-import { Button, Stack, Table, Text, Title } from "@mantine/core";
+import { Stack, Table, Text, Title } from "@mantine/core";
 import type { JSX } from "react";
 import { RuntimeAdmission, type RuntimeAssignment } from "../../controlplane/environments/api/environment_service_pb";
+import { EnvironmentLink } from "../references/links";
 import { followConnect } from "../transport/connect";
 import { environments } from "../transport/environments_client";
 import { useStreamStatus } from "../transport/stream_status";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { LastSeen } from "../ui/last_seen";
-import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
+import { Placeholder, SkeletonText } from "../ui/placeholder";
 
 // Each stream keeps its own view by Environment UID, published at caught_up and after each later change.
 function followAssignments(handlers: ValueWatchHandlers<RuntimeAssignment[]>): () => void {
@@ -41,7 +42,7 @@ function followAssignments(handlers: ValueWatchHandlers<RuntimeAssignment[]>): (
   });
 }
 
-export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
+export function RuntimeAssignments(): JSX.Element {
   const { value: items, connection } = useWatchValue(followAssignments);
   const stale = connection.phase !== "live";
   const status = useStreamStatus("Runtime assignments", connection);
@@ -67,12 +68,7 @@ export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void 
               row={(width) => (
                 <>
                   <Table.Td>
-                    <Stack gap={2}>
-                      <SkeletonOf text="sm" width={width}>
-                        <Button variant="subtle" size="compact-sm" px={0} />
-                      </SkeletonOf>
-                      <SkeletonText size="xs" width="80%" />
-                    </Stack>
+                    <SkeletonText size="sm" width={width} />
                   </Table.Td>
                   <Table.Td>
                     <SkeletonText width="70%" />
@@ -100,21 +96,12 @@ export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void 
                   {items.map((assignment) => (
                     <Table.Tr key={assignment.environmentUid}>
                       <Table.Td>
-                        <Stack gap={2}>
-                          <Button
-                            variant="subtle"
-                            size="compact-sm"
-                            px={0}
-                            w="fit-content"
-                            disabled={stale}
-                            onClick={() => onOpen(assignment.environmentName)}
-                          >
-                            {assignment.environmentName || "Unnamed environment"}
-                          </Button>
-                          <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-                            {assignment.environmentUid}
-                          </Text>
-                        </Stack>
+                        <EnvironmentLink
+                          uid={assignment.environmentUid}
+                          recordedName={assignment.environmentName}
+                          size="sm"
+                          inactive={stale}
+                        />
                       </Table.Td>
                       <Table.Td style={{ whiteSpace: "nowrap" }}>
                         {assignment.host ? `${assignment.host}:${assignment.port}` : "—"}

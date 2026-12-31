@@ -1,6 +1,7 @@
 import { toJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
 import { Box, Button, Group, Stack, Text } from "@mantine/core";
-import { type JSX, type ReactNode, useState } from "react";
+import { EnvironmentLink, IdentityLink } from "../references/links";
+import { Fragment, type JSX, type ReactNode, useState } from "react";
 
 import { TargetSchema, type Credential, type Target } from "../../egress/api/egress_rules_pb";
 import {
@@ -191,37 +192,65 @@ function actionScope(actions: ActionPolicy["actions"]): LimitedText {
   return { value: limitedGroups.value, truncated: truncated || limitedGroups.truncated };
 }
 
-function boundIdentitySummary(identity: NonNullable<EnvironmentSelector["boundIdentity"]>): string {
+function BoundIdentity({ identity }: { identity: NonNullable<EnvironmentSelector["boundIdentity"]> }): ReactNode {
   if (identity.self) return "bound Identity of the binding subject";
-  return `bound Identity ${identity.name || "not configured"}${identity.uid ? ` (UID ${identity.uid})` : " (no UID pin)"}`;
+  return identity.uid ? (
+    <>
+      bound Identity <IdentityLink uid={identity.uid} recordedName={identity.name} /> (pinned)
+    </>
+  ) : (
+    <>bound Identity {identity.name || "not configured"} (no UID pin)</>
+  );
 }
 
-function selectorSummary(selector: EnvironmentSelector): string {
-  const fields: string[] = [];
-  if (selector.environment) {
-    fields.push(
-      `Environment ${selector.environment.name}${selector.environment.uid ? ` (UID ${selector.environment.uid})` : " (no UID pin)"}`
-    );
-  }
-  if (selector.boundIdentity) {
-    fields.push(boundIdentitySummary(selector.boundIdentity));
-  }
-  return fields.length ? fields.join(" and ") : "selector has no fields";
+function SelectedEnvironment({
+  environment,
+}: {
+  environment: NonNullable<EnvironmentSelector["environment"]>;
+}): ReactNode {
+  return environment.uid ? (
+    <>
+      Environment <EnvironmentLink uid={environment.uid} recordedName={environment.name} /> (pinned)
+    </>
+  ) : (
+    <>Environment {environment.name}, including a recreated Environment with the same name</>
+  );
+}
+
+function SelectorSummary({ selector }: { selector: EnvironmentSelector }): ReactNode {
+  if (!selector.environment && !selector.boundIdentity) return "selector has no fields";
+  return (
+    <>
+      {selector.environment && <SelectedEnvironment environment={selector.environment} />}
+      {selector.environment && selector.boundIdentity && " and "}
+      {selector.boundIdentity && <BoundIdentity identity={selector.boundIdentity} />}
+    </>
+  );
 }
 
 function environmentOperation(op: EnvironmentAccess_Operation): string {
   return EnvironmentAccess_Operation[op]?.replace(/^OPERATION_/, "").toLowerCase() ?? String(op);
 }
 
-function sessionScope(session: SessionAccess): string {
+function sessionScope(session: SessionAccess): ReactNode {
   const operations = session.operations.map(
     (op) => SessionAccess_Operation[op]?.replace(/^OPERATION_/, "").toLowerCase() ?? String(op)
   );
   const target = session.targetIdentity;
-  const identity = target?.self
-    ? "the binding subject's own Identity"
-    : `${target?.name || "unnamed"} (UID ${target?.uid || "not configured"})`;
-  return `Operations ${valueList(operations, "none configured")}; target Identity ${identity}`;
+  const identity = target?.self ? (
+    "the binding subject's own Identity"
+  ) : target?.uid ? (
+    <>
+      <IdentityLink uid={target.uid} recordedName={target.name} /> (pinned)
+    </>
+  ) : (
+    `${target?.name || "unnamed"} (no UID pin)`
+  );
+  return (
+    <>
+      Operations {valueList(operations, "none configured")}; target Identity {identity}
+    </>
+  );
 }
 
 function stackAccess(stacks: GitHubStackRule | undefined): string {
@@ -239,7 +268,7 @@ function stackAccess(stacks: GitHubStackRule | undefined): string {
     : operations;
 }
 
-function summarizeRule(rule: Grant): { type: string; scope: string; truncated: boolean } {
+function summarizeRule(rule: Grant): { type: string; scope: ReactNode; truncated: boolean } {
   const p = rule.permission;
   switch (p.case) {
     case "http": {
@@ -326,11 +355,25 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
     }
     case "environment": {
       const operations = limitList(p.value.operations.map(environmentOperation));
-      const selectors = limitList(p.value.environments.map(selectorSummary));
+      const selectors = p.value.environments;
+      const more = selectors.length - 2;
       return {
         type: "Environment access",
-        scope: `Operations ${operations.value}; any selector can match, with all its fields required: ${selectors.value}`,
-        truncated: operations.truncated || selectors.truncated,
+        scope: (
+          <>
+            Operations {operations.value}; any selector can match, with all its fields required:{" "}
+            {selectors.length
+              ? selectors.slice(0, 2).map((selector, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && ", "}
+                    <SelectorSummary selector={selector} />
+                  </Fragment>
+                ))
+              : "none"}
+            {more > 0 && ` (+${more} more)`}
+          </>
+        ),
+        truncated: operations.truncated || more > 0,
       };
     }
     case "session":
@@ -610,15 +653,12 @@ function renderRuleDetails({
                     </Text>
                     {selector.environment && (
                       <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                        Environment {selector.environment.name}
-                        {selector.environment.uid
-                          ? `, pinned to UID ${selector.environment.uid}`
-                          : ", including a recreated Environment with the same name"}
+                        <SelectedEnvironment environment={selector.environment} />
                       </Text>
                     )}
                     {selector.boundIdentity && (
                       <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                        {boundIdentitySummary(selector.boundIdentity)}
+                        <BoundIdentity identity={selector.boundIdentity} />
                       </Text>
                     )}
                     {!selector.environment && !selector.boundIdentity && (
@@ -739,7 +779,10 @@ export function PolicyRulePreview({
   egressResolution?: string;
 }): JSX.Element {
   const summary = summarizeRule(rule);
-  const scope = limitSummary(summary.scope, summary.truncated);
+  const scope =
+    typeof summary.scope === "string"
+      ? limitSummary(summary.scope, summary.truncated)
+      : { value: summary.scope, truncated: summary.truncated };
   return (
     <Stack gap={2} data-policy-rule-preview={rule.permission.case}>
       <Stack gap={0}>

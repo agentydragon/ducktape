@@ -57,11 +57,25 @@ const eventNames: ReadonlyMap<string, string> = new Map([
 function MailboxEntryLine({ entry }: { entry: MailboxEntry }): ReactNode {
   const content = entry.content;
   const what =
-    content.case === "event"
-      ? (eventNames.get(content.value.provider) ?? `an event from ${content.value.provider}`)
-      : content.case === "message"
-        ? `a message from ${content.value.sender?.name || content.value.senderEnvironmentName || "an unknown sender"}`
-        : "an entry this page cannot show";
+    content.case === "event" ? (
+      (eventNames.get(content.value.provider) ?? `an event from ${content.value.provider}`)
+    ) : content.case === "message" ? (
+      <>
+        a message from{" "}
+        {content.value.sender?.uid ? (
+          <IdentityLink uid={content.value.sender.uid} recordedName={content.value.sender.name} />
+        ) : content.value.senderEnvironmentUid ? (
+          <EnvironmentLink
+            uid={content.value.senderEnvironmentUid}
+            recordedName={content.value.senderEnvironmentName}
+          />
+        ) : (
+          content.value.sender?.name || content.value.senderEnvironmentName || "an unknown sender"
+        )}
+      </>
+    ) : (
+      "an entry this page cannot show"
+    );
   return (
     <Text size="sm">
       Entry {entry.cursor.toString()} is {what}.
@@ -89,7 +103,14 @@ function SubscriptionLine({ subscription }: { subscription: MailboxSubscription 
         : "waits for its provider to accept it";
   return (
     <Text size="sm">
-      {source ? `${sourceNames[source]} subscription` : "Subscription"} {subscription.subscriptionId} {state}.
+      {source ? `${sourceNames[source]} subscription` : "Subscription"} {subscription.subscriptionId} {state}
+      {subscription.source?.provider.case === "session" && (
+        <>
+          {" "}
+          for <SessionLink id={subscription.source.provider.value.sessionId} />
+        </>
+      )}
+      .
     </Text>
   );
 }

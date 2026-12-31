@@ -18,7 +18,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-it("shows the EnvironmentService Runtime assignment fields and opens its Environment", async () => {
+it("shows the observed Runtime assignment fields without a second Environment identifier", async () => {
   const assignment = create(RuntimeAssignmentSchema, {
     environmentUid: "environment-uid",
     environmentName: "worker-environment",
@@ -36,23 +36,16 @@ it("shows the EnvironmentService Runtime assignment fields and opens its Environ
     for (const value of [assignment]) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
-  const onOpen = vi.fn();
-  const container = await renderWithMantine(<RuntimeAssignments onOpen={onOpen} />);
+  const container = await renderWithMantine(<RuntimeAssignments />);
 
   expect(container.textContent).toContain("worker-environment");
-  expect(container.textContent).toContain("environment-uid");
+  expect(container.textContent).not.toContain("environment-uid");
   expect(container.textContent).toContain("42");
   expect(container.textContent).toContain("SERVING");
   expect(container.textContent).toContain("10.0.0.24:7443");
   expect(container.textContent).toContain("spiffe://agentplane.test/ns/environments/sa/worker");
   expect(container.textContent).toContain("runtime-boot-42");
 
-  const environment = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "worker-environment"
-  );
-  if (!environment) throw new Error("Missing Runtime assignment Environment link");
-  await act(async () => environment.click());
-  expect(onOpen).toHaveBeenCalledExactlyOnceWith("worker-environment");
   await act(async () => served[0]!.drop());
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
@@ -62,7 +55,6 @@ it("shows the EnvironmentService Runtime assignment fields and opens its Environ
   );
   expect(container.textContent).toContain("Last seen");
   expect(container.textContent).toContain("runtime-boot-42");
-  expect(environment.disabled).toBe(true);
   await act(async () => served[1]!.send({ frame: { case: "caughtUp", value: {} } }));
   expect(container.textContent).toContain("next-boot");
   expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
@@ -77,7 +69,7 @@ it("follows a stream that opens with upserts and then sends changes", async () =
       admission: RuntimeAdmission.SERVING,
     });
   const { served } = stubRpcWatchFetch(EnvironmentService.method.watchRuntimeAssignments);
-  const container = await renderWithMantine(<RuntimeAssignments onOpen={vi.fn()} />);
+  const container = await renderWithMantine(<RuntimeAssignments />);
   const watch = served[0]!;
 
   await act(async () => watch.send({ frame: { case: "upsert", value: assignment("uid-a", "test-environment-a") } }));

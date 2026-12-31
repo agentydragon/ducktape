@@ -6,7 +6,7 @@ import { NotificationStatus } from "../notifications/notification_status";
 import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text } from "@mantine/core";
 import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
 import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
-import { IdentityLink } from "../references/links";
+import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -388,7 +388,7 @@ export function EnvironmentPage({
             Notifications
           </Button>
           <NotificationStatus
-            environment={name}
+            environment={<EnvironmentLink uid={environment.uid} recordedName={environment.name} />}
             sessionIds={visibleSessions.map((session) => session.metadata.sessionId)}
             opened={notificationsOpen}
             onClose={() => setNotificationsOpen(false)}
@@ -496,7 +496,7 @@ export function EnvironmentPage({
         <Alert ref={createProgress.shownBy} color="yellow" role="status" title="Session creation">
           <Stack gap="xs">
             <Text size="sm">
-              Session {pendingCreate.sessionId}: {materializationLabel(pendingCreate.state)}
+              <SessionLink id={pendingCreate.sessionId} />: {materializationLabel(pendingCreate.state)}
               {pendingCreate.reason ? ` — ${pendingCreate.reason}` : ""}. Check before creating another session. An
               unconfirmed attempt is never retried automatically.
             </Text>

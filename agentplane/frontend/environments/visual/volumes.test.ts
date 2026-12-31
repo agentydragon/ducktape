@@ -106,7 +106,12 @@ visual("test_volumes_inventory", "both", async (page, capture) => {
   await deleteVolume.click();
   await dialog.getByRole("button", { name: "Delete volume", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(table.getByRole("link", { name: "ready-environment" })).toBeVisible();
+  const expandedEnvironmentLinks = table.getByRole("link", { name: "ready-environment" });
+  await expect(expandedEnvironmentLinks).toHaveCount(2);
+  for (const link of await expandedEnvironmentLinks.all()) {
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", "#/environments/ready-environment");
+  }
   await expect(table.getByText(uid.slice(0, 8), { exact: true })).toHaveCount(0);
   await expect(search).toHaveValue("DirectoryTree");
   await expect(details).toHaveAttribute("aria-expanded", "true");

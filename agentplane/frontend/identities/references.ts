@@ -23,6 +23,12 @@ export function identityBindings(identity: Identity, bindings: readonly PolicyBi
   };
 }
 
+export type IdentityReference =
+  | { kind: "binding"; name: string }
+  | { kind: "environment"; uid: string; name: string }
+  | { kind: "session"; id: string; unknownIdentity: boolean }
+  | { kind: "incomplete"; description: string };
+
 /** References the Environment delete will leave behind. The selected Environment itself is going away. */
 export function remainingIdentityReferences(
   identity: Identity,
@@ -30,27 +36,28 @@ export function remainingIdentityReferences(
   environments: readonly EnvironmentDescriptor[],
   sessions: readonly Session[],
   deleting: Pick<EnvironmentDescriptor, "uid"> | null
-): string[] {
+): IdentityReference[] {
   const { name, uid } = identity.identity ?? {};
-  if (!name || !uid) return ["an incomplete Identity reference"];
-  const references = identityBindings(identity, bindings).referencing.map(
-    (binding) => `PolicyBinding ${binding.identity?.name ?? "(unnamed)"}`
-  );
+  if (!name || !uid) return [{ kind: "incomplete", description: "an incomplete Identity reference" }];
+  const references = identityBindings(identity, bindings).referencing.map<IdentityReference>((binding) => ({
+    kind: "binding",
+    name: binding.identity?.name ?? "(unnamed)",
+  }));
   for (const environment of environments) {
     if (environment.identityUid !== uid) continue;
     if (!environment.name || !environment.uid) {
-      references.push("An Environment with an incomplete identity");
+      references.push({ kind: "incomplete", description: "an Environment with an incomplete identity" });
     } else if (!deleting || environment.uid !== deleting.uid) {
-      references.push(`Environment ${environment.name}`);
+      references.push({ kind: "environment", uid: environment.uid, name: environment.name });
     }
   }
   // Dispatcher retains Sessions independently of Environment deletion. Even a Session placed on the
   // selected Environment remains a reference, so a cleanup choice is withheld until it is retired.
   for (const session of sessions) {
     if (session.identity?.uid === uid) {
-      references.push(`Session ${session.sessionId}`);
+      references.push({ kind: "session", id: session.sessionId, unknownIdentity: false });
     } else if (!session.identity?.uid && session.identity?.name === name) {
-      references.push(`Session ${session.sessionId} (unknown Identity UID)`);
+      references.push({ kind: "session", id: session.sessionId, unknownIdentity: true });
     }
   }
   return references;
