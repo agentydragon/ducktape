@@ -1,7 +1,6 @@
 package recordstore
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -184,11 +183,7 @@ func (s *Store) write(
 		if err := s.syncRuntimeAssignment(ctx, q, current, next); err != nil {
 			return err
 		}
-		same, err := sameRecord(next, current)
-		if err != nil {
-			return err
-		}
-		if same {
+		if sameRecord(next, current) {
 			*environment = *current
 			return nil
 		}
@@ -244,20 +239,21 @@ func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, environment *en
 	return current, now, nil
 }
 
-func sameRecord(a, b *environmentapi.Environment) (bool, error) {
-	if identityUID(a) != identityUID(b) {
-		return false, nil
+var recordValuesEqual = func() func(a, b any) bool {
+	equal := equality.Semantic.Copy()
+	// Record reads project timestamps to whole seconds.
+	if err := equal.AddFuncs(func(a, b metav1.Time) bool { return a.Unix() == b.Unix() }); err != nil {
+		panic(err)
 	}
-	// An assignment-only change must advance the revision and notify watchers.
-	if equal, err := runtimeAssignmentsEqual(a.Status.RuntimeAssignment, b.Status.RuntimeAssignment); err != nil || !equal {
-		return false, err
-	}
-	first, err := record(a)
-	if err != nil {
-		return false, err
-	}
-	second, err := record(b)
-	return bytes.Equal(first, second), err
+	return equal.DeepEqual
+}()
+
+// The revision fences the write; it is not part of the value being written.
+// Runtime assignments are already normalized by lockRead and syncRuntimeAssignment.
+func sameRecord(a, b *environmentapi.Environment) bool {
+	left, right := *a, *b
+	left.Revision, right.Revision = "", ""
+	return recordValuesEqual(left, right)
 }
 
 func validateIdentityPin(environment *environmentapi.Environment) error {

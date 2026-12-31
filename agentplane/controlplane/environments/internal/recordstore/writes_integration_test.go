@@ -136,6 +136,39 @@ func TestWriteSpecKeepsTheRestOfTheRecord(t *testing.T) {
 	}
 }
 
+func TestWriteStatusUsesPersistedTimestampPrecision(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	environment := create(t, store, "test-timestamp-precision")
+	condition := metav1.Condition{
+		Type: "TestReady", Status: metav1.ConditionTrue, Reason: "TestReady",
+		LastTransitionTime: metav1.NewTime(time.Date(2026, 1, 2, 3, 4, 5, 123, time.UTC)),
+	}
+	environment.Status.Conditions = []metav1.Condition{condition}
+	if err := store.WriteStatus(ctx, environment); err != nil {
+		t.Fatal(err)
+	}
+	initial := environment.Revision
+
+	retry := get(t, store, environment)
+	retry.Status.Conditions = []metav1.Condition{condition}
+	retry.Status.IdleSuspendBlockers = []environmentapi.AutosuspendBlocker{}
+	if err := store.WriteStatus(ctx, retry); err != nil {
+		t.Fatal(err)
+	}
+	if retry.Revision != initial {
+		t.Fatalf("writing identical stored values advanced the revision from %s to %s", initial, retry.Revision)
+	}
+
+	retry.Status.Conditions[0].LastTransitionTime = metav1.NewTime(condition.LastTransitionTime.Add(time.Second))
+	if err := store.WriteStatus(ctx, retry); err != nil {
+		t.Fatal(err)
+	}
+	if retry.Revision == initial {
+		t.Fatal("changing a stored timestamp did not advance the revision")
+	}
+}
+
 func TestWriteStatusChangesOnlyTheStatus(t *testing.T) {
 	store := openMigrated(t)
 	environment := create(t, store, "test-box")
@@ -315,6 +348,7 @@ func TestDeleteDrainsPersistedRuntimeAssignment(t *testing.T) {
 func TestRuntimeAssignmentWritesFenceGenerationsAndRetainWithdrawal(t *testing.T) {
 	store := openMigrated(t)
 	environment := create(t, store, "assignment-fence")
+	originalVersion := environment.Revision
 	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{
 		Generation: 7, IncarnationUID: "pod-7", Host: "10.0.0.7", Port: environmentapi.EnvironmentRuntimeServicePort,
 		ExpectedPeerURI: "spiffe://runner/7", Admission: environmentapi.RuntimeServing, AcceptedBootID: "boot-7",
@@ -324,6 +358,9 @@ func TestRuntimeAssignmentWritesFenceGenerationsAndRetainWithdrawal(t *testing.T
 	}
 
 	version := environment.Revision
+	if version == originalVersion {
+		t.Fatal("an assignment-only write did not advance the revision")
+	}
 	conflicting := get(t, store, environment)
 	conflicting.Status.RuntimeAssignment.Host = "10.0.0.99"
 	if err := store.WriteStatus(t.Context(), conflicting); !errors.Is(err, ErrRuntimeAssignmentChanged) {
@@ -335,7 +372,7 @@ func TestRuntimeAssignmentWritesFenceGenerationsAndRetainWithdrawal(t *testing.T
 		t.Fatalf("older assignment error = %v", err)
 	}
 	if got := get(t, store, environment); got.Revision != version || got.Status.RuntimeAssignment.Generation != 7 || got.Status.RuntimeAssignment.Host != "10.0.0.7" {
-		t.Fatalf("rejected writes changed JSON record: %+v", got)
+		t.Fatalf("rejected writes changed the record: %+v", got)
 	}
 
 	withdrawn := get(t, store, environment)

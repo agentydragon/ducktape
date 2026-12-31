@@ -4,7 +4,6 @@ package recordstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -242,14 +241,6 @@ func (s *Store) ListPage(ctx context.Context, namespace, after string, limit int
 }
 
 func key(namespace, name string) string { return namespace + "/" + name }
-
-// record normalizes the values for equality checks, excluding separately compared fields.
-func record(environment *environmentapi.Environment) ([]byte, error) {
-	stored := environment.DeepCopy()
-	stored.Revision = ""
-	stored.Status.RuntimeAssignment = nil
-	return json.Marshal(stored)
-}
 
 // TryEnvironmentLock serializes control-plane writes to one Environment for the transaction.
 func TryEnvironmentLock(ctx context.Context, tx *sql.Tx, namespace, name string) (bool, error) {
