@@ -28,6 +28,8 @@ async def test_retained_volume_lifecycle_over_binary_connect(
                 ),
             )
         )
+    # A Volume belongs to an Identity, so the launch form creates one only for an existing Identity.
+    await gateway_service.policy_controller.create_identity("test-volume-owner", "Owns the retained test volume")
     prefix = "**/upstream/environments/agentplane.environments.v1.EnvironmentService/"
 
     def check_binary(response: Response, content_type: str = "application/proto") -> None:
@@ -42,6 +44,8 @@ async def test_retained_volume_lifecycle_over_binary_connect(
             await page.goto(f"{ingress.url}/#/environments")
         check_binary(await watching.value, "application/connect+proto")
         # The launch form starts with its Volumes section, which holds Create volume, collapsed.
+        await page.get_by_role("combobox", name="Identity name", exact=True).fill("test-volume-owner")
+        await page.get_by_role("option", name="test-volume-owner", exact=True).click()
         form = page.get_by_role("group", name="Environment", exact=True)
         await form.get_by_role("button", name=re.compile(r"^Volumes")).click()
         allocation = page.locator("details").filter(has=page.locator('summary:text-is("Create volume")'))
