@@ -66,8 +66,8 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 		created := &environmentapi.Environment{
 			Namespace: environment.Namespace, Name: environment.Name, UID: types.UID(uuid.NewString()), Generation: 1,
 			CreationTimestamp: metav1.NewTime(now).Rfc3339Copy(),
-			Preset:            environment.Preset, Labels: environment.Labels, Annotations: environment.Annotations,
-			Spec: *environment.Spec.DeepCopy(),
+			Preset:            environment.Preset,
+			Spec:              *environment.Spec.DeepCopy(),
 		}
 		backendProto, err := proto.Marshal(created.Spec.Backend.Message())
 		if err != nil {

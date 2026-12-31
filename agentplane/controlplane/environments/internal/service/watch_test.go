@@ -347,9 +347,9 @@ func TestWatchEnvironmentSendsCurrentStateUpdatesAndFreshReconnectSnapshot(t *te
 		t.Fatalf("initial watch snapshot = %v, want current Get snapshot %v", initial, got)
 	}
 
-	// A metadata-only change must not produce a duplicate snapshot just because observed_at changed.
+	// A change the API does not show must not produce a duplicate snapshot just because observed_at changed.
 	environment = f.environment(t)
-	environment.Annotations = map[string]string{"test.example/ignored": "changed"}
+	environment.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: "test-unshown-quiesce-target", AttemptedAt: metav1.Now()}
 	f.recordAndAwaitRead(t, environment)
 	environment = f.environment(t)
 	environment.Status.OperatingMode = environmentapi.OperatingModeRunning
@@ -666,9 +666,9 @@ func TestCollectionWatchUpsertsAndRemovesOnIdentityBindingLoss(t *testing.T) {
 	if len(initial) != 1 {
 		t.Fatalf("initial = %v", initial)
 	}
-	metadataEnvironment := f.environment(t)
-	metadataEnvironment.Annotations = map[string]string{"test.example/ignored": "changed"}
-	f.recordAndAwaitRead(t, metadataEnvironment)
+	unshown := f.environment(t)
+	unshown.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: "test-unshown-quiesce-target", AttemptedAt: metav1.Now()}
+	f.recordAndAwaitRead(t, unshown)
 	environment := f.environment(t)
 	environment.Spec.WakeOnSend = true
 	f.record(t, environment)

@@ -10,11 +10,9 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	detailspb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/details"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -53,7 +51,6 @@ func TestCreateRecordsANewEnvironmentUnderANewUID(t *testing.T) {
 	environment := launchable(t, store, "test-box")
 	environment.UID, environment.Revision = firstUID, "7"
 	environment.Generation = 5
-	environment.Labels = map[string]string{"test.example/label": "x"}
 	environment.Status.OperatingMode = environmentapi.OperatingModeRunning
 	deleted := metav1.Now()
 	environment.DeletionTimestamp = &deleted
@@ -64,8 +61,8 @@ func TestCreateRecordsANewEnvironmentUnderANewUID(t *testing.T) {
 		t.Fatalf("created UID %q, want a new UUID", environment.UID)
 	}
 	if environment.Generation != 1 || environment.CreationTimestamp.IsZero() || environment.DeletionTimestamp != nil ||
-		environment.Status.OperatingMode != "" || environment.Revision == "7" || environment.Labels["test.example/label"] != "x" {
-		t.Fatalf("created %+v, want generation 1, a creation time, a new version, the label and no status or deletion", environment)
+		environment.Status.OperatingMode != "" || environment.Revision == "7" {
+		t.Fatalf("created %+v, want generation 1, a creation time, a new version and no status or deletion", environment)
 	}
 	if got := get(t, store, environment); got.Revision != environment.Revision || got.UID != environment.UID ||
 		!got.CreationTimestamp.Equal(&environment.CreationTimestamp) {
@@ -120,13 +117,12 @@ func TestWriteSpecKeepsTheRestOfTheRecord(t *testing.T) {
 	before := version(t, environment)
 	stopped := environment.DeepCopy()
 	stopped.Spec.Running = false
-	stopped.Labels = map[string]string{"test.example/label": "x"}
 	stopped.Status.OperatingMode = environmentapi.OperatingModeSuspended
 	if err := store.WriteSpec(ctx, stopped); err != nil {
 		t.Fatal(err)
 	}
 	got := get(t, store, environment)
-	if got.Spec.Running || got.Generation != 2 || len(got.Labels) != 0 || got.Status.OperatingMode != environmentapi.OperatingModeRunning ||
+	if got.Spec.Running || got.Generation != 2 || got.Status.OperatingMode != environmentapi.OperatingModeRunning ||
 		version(t, got) <= before || got.Revision != stopped.Revision {
 		t.Fatalf("after a spec change read %+v, want the spec, generation 2, the stored status and a newer version", got)
 	}
@@ -145,13 +141,12 @@ func TestWriteStatusChangesOnlyTheStatus(t *testing.T) {
 	environment := create(t, store, "test-box")
 	changed := environment.DeepCopy()
 	changed.Spec.WakeOnSend = true
-	changed.Labels = map[string]string{"test.example/label": "x"}
 	changed.Status.OperatingMode = environmentapi.OperatingModeRunning
 	if err := store.WriteStatus(t.Context(), changed); err != nil {
 		t.Fatal(err)
 	}
 	got := get(t, store, environment)
-	if got.Spec.WakeOnSend || len(got.Labels) != 0 || got.Generation != 1 ||
+	if got.Spec.WakeOnSend || got.Generation != 1 ||
 		got.Status.OperatingMode != environmentapi.OperatingModeRunning {
 		t.Fatalf("after a status write read %+v, want only the status changed", got)
 	}
@@ -434,8 +429,8 @@ func TestWakeDebitCommitsOnlyWithGeneration(t *testing.T) {
 	}
 }
 
-// withEveryDetail sets each status field the details row held: conditions and idle blockers out of name order, both
-// Volume bindings, and who suspended the Environment.
+// withEveryDetail sets each status field with a table or column of its own: conditions and idle blockers out of name
+// order, both Volume bindings, and who suspended the Environment.
 func withEveryDetail(environment *environmentapi.Environment, by observedstate.SuspendedBy) *environmentapi.Environment {
 	changed := environment.DeepCopy()
 	backend := changed.Spec.Backend
@@ -466,54 +461,5 @@ func TestStatusReadsBackAsWritten(t *testing.T) {
 	}
 	if got := get(t, store, environment); !equality.Semantic.DeepEqual(got.Status, changed.Status) {
 		t.Fatalf("read status %+v, want %+v as written", got.Status, changed.Status)
-	}
-}
-
-// asOlderWriter leaves the Environment's rows as a writer without the typed columns would have written them.
-func asOlderWriter(t *testing.T, store *Store, uid types.UID) {
-	t.Helper()
-	var raw []byte
-	if err := store.db.QueryRowContext(t.Context(), `SELECT details_proto FROM environment_record_details WHERE environment_uid = $1`, uid).Scan(&raw); err != nil {
-		t.Fatal(err)
-	}
-	var d detailspb.RecordDetails
-	if err := proto.Unmarshal(raw, &d); err != nil {
-		t.Fatal(err)
-	}
-	d.TypedColumns = false
-	raw, err := proto.Marshal(&d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(t.Context(), `UPDATE environment_record_details SET details_proto = $2 WHERE environment_uid = $1`, uid, raw); err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range []string{
-		`UPDATE environment_spec SET harness_store_uid = NULL, workspace_volume_uid = NULL WHERE environment_uid = $1`,
-		`UPDATE environment_lifecycle SET operating_mode = NULL, suspended_by = NULL WHERE environment_uid = $1`,
-		`UPDATE environment_idle_blocker SET position = NULL WHERE environment_uid = $1`,
-		`DELETE FROM environment_condition WHERE environment_uid = $1`,
-		`DELETE FROM environment_volume_binding WHERE environment_uid = $1`,
-	} {
-		if _, err := store.db.ExecContext(t.Context(), statement, uid); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func TestReadsWhatAnOlderWriterRecorded(t *testing.T) {
-	for _, by := range []observedstate.SuspendedBy{observedstate.SuspendedByRequested, observedstate.SuspendedByIdle} {
-		t.Run(string(by), func(t *testing.T) {
-			store := openMigrated(t)
-			environment := create(t, store, "test-box")
-			if err := store.WriteStatus(t.Context(), withEveryDetail(environment, by)); err != nil {
-				t.Fatal(err)
-			}
-			want := get(t, store, environment)
-			asOlderWriter(t, store, environment.UID)
-			if got := get(t, store, environment); !equality.Semantic.DeepEqual(got, want) {
-				t.Fatalf("read %+v from the older writer's rows, want %+v", got, want)
-			}
-		})
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -50,11 +49,8 @@ func projectChildren(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.E
 	uid, status := string(s.UID), s.Status
 	l := sqlcdb.ProjectLifecycleParams{
 		EnvironmentUID: uid, IdleSuspendAt: instant(status.IdleSuspendAt), QuiescedIncarnationUID: status.QuiescedIncarnation,
-		StopAcknowledged: status.SuspendedBy != nil && *status.SuspendedBy == observedstate.SuspendedByRequested,
-		Quiescing:        status.StopStage == observedstate.StopStageQuiescing, TeardownStarted: status.StopStage == observedstate.StopStageDeleting,
-		StoppedConfirmed:       status.StopStage == observedstate.StopStageStopped,
-		DeletionSessionsSealed: meta.IsStatusConditionTrue(status.Conditions, environmentapi.ConditionQuiesced),
-		OperatingMode:          nonemptyText(string(status.OperatingMode)),
+		Quiescing: status.StopStage == observedstate.StopStageQuiescing, TeardownStarted: status.StopStage == observedstate.StopStageDeleting,
+		StoppedConfirmed: status.StopStage == observedstate.StopStageStopped, OperatingMode: nonemptyText(string(status.OperatingMode)),
 	}
 	if by := status.SuspendedBy; by != nil {
 		l.SuspendedBy = new(string(*by))
@@ -80,7 +76,7 @@ func projectChildren(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.E
 	}
 	for i, b := range status.IdleSuspendBlockers {
 		if err := q.ProjectIdleBlocker(ctx, sqlcdb.ProjectIdleBlockerParams{
-			EnvironmentUID: uid, Position: sql.NullInt16{Int16: int16(i), Valid: true}, Reason: string(b.Reason), SessionID: b.SessionID,
+			EnvironmentUID: uid, Position: int16(i), Reason: string(b.Reason), SessionID: b.SessionID,
 		}); err != nil {
 			return err
 		}

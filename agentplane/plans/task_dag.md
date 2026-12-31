@@ -3464,26 +3464,14 @@ evidence. Preserve correlation and fragment ordering during reconstruction.
 
 ```mermaid
 flowchart LR
-    ENVIRONMENT_DETAILS_COLUMNS[In flight: Environment details read from columns only] --> ENVIRONMENT_DETAILS_DROP[Blocked: drop the details table]
+    ENVIRONMENT_DETAILS_DROP[Blocked: drop the Environment details table]
 ```
 
-#### `ENVIRONMENT_DETAILS_COLUMNS` — Environment details read from columns only
+#### `ENVIRONMENT_DETAILS_DROP` — drop the Environment details table
 
-**In flight (2026-12-31, thread "Move Environment details into typed columns"):** release 1 (Goose 58) adds
-typed columns for what `environment_record_details.details_proto` held. Writers fill both and mark the details row
-`typed_columns`; readers take marked rows from the columns, unmarked ones from the proto. Labels and annotations
-have no writer or reader and stay in the proto until removed. **Hold:** start once release 1 serves staging.
-Then one PR: a Goose Go migration rewrites unmarked rows into the columns (one staging Environment on
-2026-12-31, so a startup migration); `environment_idle_blocker.position` `NOT NULL` + `UNIQUE (environment_uid, position)`;
-`environment_lifecycle.{stop_acknowledged,deletion_sessions_sealed}` drop `NOT NULL`; readers use columns only;
-writers stop writing the details row and those two columns; `Labels`/`Annotations` leave `environmentapi.Environment`;
-delete `detailFields` (`CLEANUP` in `recordstore/details.go`). **Exit:** that PR serves staging.
-
-#### `ENVIRONMENT_DETAILS_DROP` — drop the details table
-
-**Blocked on `ENVIRONMENT_DETAILS_COLUMNS` serving staging.** Data PR, merged by the operator: `DROP TABLE
-environment_record_details`; drop `environment_lifecycle.{stop_acknowledged,deletion_sessions_sealed}`; delete
-`recordstore/details/details.proto` with the last code that decodes it. **Exit:** staging serves it.
+**Blocked on Goose 59 serving staging** (2026-12-31, thread "Move Environment details into typed columns"): from there no
+writer fills `environment_record_details` or `environment_lifecycle.{stop_acknowledged,deletion_sessions_sealed}`, and no
+reader reads them. Data PR, merged by the operator: drop the table and both columns. **Exit:** staging serves it.
 
 ### Existing Go layout work
 
