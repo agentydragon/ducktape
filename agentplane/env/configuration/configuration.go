@@ -152,8 +152,6 @@ func resolveEnvironment(f *envconfig.Configuration) (*supervision.SystemdLaunche
 
 func readConfiguration(path string) (*envconfig.Configuration, error) {
 	file := &envconfig.Configuration{}
-	// Refuse retired or misspelled Codex readiness keys, including files that
-	// supply both an old key and its replacement.
 	if err := protosettings.Load(path, file); err != nil {
 		return nil, fmt.Errorf("invalid Environment Runtime configuration: %w", err)
 	}
