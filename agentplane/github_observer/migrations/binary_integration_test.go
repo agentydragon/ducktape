@@ -130,6 +130,32 @@ func TestBinaryUpgradeAcrossWriters(t *testing.T) {
 	if _, err := provider.UpTo(ctx, 72); err != nil {
 		t.Fatal(err)
 	}
+	// An unexpected old receipt after cutover must block contraction.
+	postgres.Exec(t, db, receipt, 2, "push", `{"ref":"refs/heads/test","after":"late"}`)
+	if _, err := provider.UpTo(ctx, 73); err == nil {
+		t.Fatal("contract discarded a late receipt")
+	}
+	if err := DrainOverlap(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT payload_proto FROM github_commit_current").Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := storagecodec.ReadObservation(wire); err != nil || string(got) != `{"id":2,"status":"completed"}` {
+		t.Fatalf("contracted current check = %s, %v", got, err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT fact_proto FROM github_delivery WHERE position=25").Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := storagecodec.ReadFact(wire); err != nil || string(got) != `{"check_run":{"id":1,"pull_requests":{}}}` {
+		t.Fatalf("contracted replay-only fact = %s, %v", got, err)
+	}
+	if got := postgres.Count(t, db, `SELECT count(*) FROM github_delivery WHERE push_after='late' AND position=2 AND fact_proto IS NOT NULL`); got != 1 {
+		t.Fatal("contract lost late push")
+	}
 }
 
 func TestObservationBatchSkipsLockedRowsAndResumes(t *testing.T) {
