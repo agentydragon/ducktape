@@ -25,7 +25,7 @@ import (
 func testCatalog(t *testing.T) *catalog.Catalog {
 	t.Helper()
 	groups := newCatalog(t, `{
-	"test-mcp": {"title": "test MCP group", "description": "test MCP group description", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "test MCP executor", "config": {"url": "https://mcp.test.example/mcp"}}, "direct_tools": ["test-read", "test-undiscovered"]},
+	"test-mcp": {"title": "test MCP group", "description": "test MCP group description", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "test MCP executor", "mcp_config": {"streamable_http": {"url": "https://mcp.test.example/mcp", "no_auth": {}}}}, "direct_tools": ["test-read", "test-undiscovered"]},
 	"test-offline": {"title": "test offline group", "description": "test offline group description", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "test offline executor"}, "available": false, "direct_tools": ["test-read"]},
 	"test-sandbox": {"title": "test sandbox group", "description": "test sandbox group description", "executor": {"executor_kind": "EXECUTOR_KIND_POD", "description": "test pod executor", "namespace": "test-namespace", "templates": {"test-template": "a test box"}, "max_timeout": "1800s"}}
 }`)

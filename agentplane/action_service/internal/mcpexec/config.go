@@ -4,19 +4,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/oauth2"
@@ -31,17 +28,17 @@ type server interface {
 
 // stdioServer is a command this service runs, speaking MCP on its standard input and output.
 type stdioServer struct {
-	Command string            `json:"command"`
-	Args    []string          `json:"args"`
-	Env     map[string]string `json:"env"`
-	Cwd     *string           `json:"cwd"`
+	Command string
+	Args    []string
+	Env     map[string]string
+	Cwd     *string
 }
 
 // httpServer is a server reached over MCP's streamable HTTP transport.
 type httpServer struct {
-	URL string `json:"url"`
+	URL string
 	// Headers are sent on every request beside the credential, such as the toolset selection a server keys on.
-	Headers map[string]string `json:"headers"`
+	Headers map[string]string
 	// credential is Authorization's: none, the linked account's token, or a mounted bearer token.
 	credential credential
 }
@@ -71,11 +68,8 @@ func linkedAccountOf(s server) (linkedAccount, bool) {
 	return account, linked
 }
 
-func parseServer(config catalog.MCPConfig) (server, error) {
-	if config.Typed == nil {
-		return parseLegacyServer(config.Legacy)
-	}
-	switch transport := config.Typed.GetTransport().(type) {
+func parseServer(config *actionconfig.McpExecutorConfig) (server, error) {
+	switch transport := config.GetTransport().(type) {
 	case *actionconfig.McpExecutorConfig_Stdio:
 		s := transport.Stdio
 		return stdioServer{Command: s.GetCommand(), Args: s.GetArgs(), Env: s.GetEnv(), Cwd: s.Cwd}, nil
@@ -98,71 +92,6 @@ func parseServer(config catalog.MCPConfig) (server, error) {
 	}
 }
 
-// CLEANUP(added 2026-12-31): Remove the legacy parser with Executor.config once the staging settings and rollback
-// image use mcp_config.
-// parseLegacyServer reads an untyped config and refuses unknown fields, null required values, and Authorization
-// headers, which the credential setting owns. Its errors name fields, never values: config can hold a credential.
-func parseLegacyServer(config json.RawMessage) (server, error) {
-	var tag struct {
-		Transport *string `json:"transport"`
-		Auth      *string `json:"auth"`
-	}
-	if err := json.Unmarshal(config, &tag); err != nil || tag.Transport == nil {
-		return nil, errors.New("transport must be stdio or streamable-http")
-	}
-	switch *tag.Transport {
-	case "stdio":
-		var fields struct {
-			stdioServer
-			Transport string `json:"transport"`
-		}
-		if err := decodeStrict(config, &fields, "cwd"); err != nil {
-			return nil, err
-		}
-		if fields.Command == "" {
-			return nil, errors.New("command is required")
-		}
-		return fields.stdioServer, nil
-	case "streamable-http":
-	default:
-		return nil, errors.New("transport must be stdio or streamable-http")
-	}
-	if tag.Auth == nil {
-		return nil, errors.New("auth must be none, oauth or static_bearer")
-	}
-	var fields struct {
-		httpServer
-		Transport  string  `json:"transport"`
-		Auth       string  `json:"auth"`
-		ServerID   *string `json:"server_id"`
-		BearerFile *string `json:"bearer_file"`
-	}
-	if err := decodeStrict(config, &fields, "server_id", "bearer_file"); err != nil {
-		return nil, err
-	}
-	s := fields.httpServer
-	switch *tag.Auth {
-	case "none":
-		if fields.ServerID != nil || fields.BearerFile != nil {
-			return nil, errors.New("auth none takes no server_id or bearer_file")
-		}
-		s.credential = noCredential{}
-	case "oauth":
-		if fields.ServerID == nil || !catalog.IsKey(*fields.ServerID) || fields.BearerFile != nil {
-			return nil, errors.New("auth oauth takes a server_id that is a key, and no bearer_file")
-		}
-		s.credential = linkedAccount{serverID: *fields.ServerID}
-	case "static_bearer":
-		if fields.BearerFile == nil || fields.ServerID != nil {
-			return nil, errors.New("auth static_bearer takes a bearer_file, and no server_id")
-		}
-		s.credential = mountedBearer{path: *fields.BearerFile}
-	default:
-		return nil, errors.New("auth must be none, oauth or static_bearer")
-	}
-	return checkedHTTPServer(s)
-}
-
 func checkedHTTPServer(s httpServer) (server, error) {
 	if err := checkEndpoint(s.URL); err != nil {
 		return nil, err
@@ -173,33 +102,6 @@ func checkedHTTPServer(s httpServer) (server, error) {
 		}
 	}
 	return s, nil
-}
-
-// decodeStrict decodes config into fields, refusing a field fields does not have and a null in any field but those
-// nullable names.
-func decodeStrict(config json.RawMessage, fields any, nullable ...string) error {
-	var values map[string]json.RawMessage
-	if err := json.Unmarshal(config, &values); err != nil {
-		return errors.New("config must be a JSON object")
-	}
-	for name, value := range values {
-		if string(value) == "null" && !slices.Contains(nullable, name) {
-			return fmt.Errorf("%s must not be null", name)
-		}
-	}
-	decoder := json.NewDecoder(bytes.NewReader(config))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(fields); err != nil {
-		// The decoder's errors name the field; a type error can quote the value.
-		var typeError *json.UnmarshalTypeError
-		if errors.As(err, &typeError) {
-			// The field is named within the decoded struct, which embeds the server's own.
-			field := strings.TrimPrefix(strings.TrimPrefix(typeError.Field, "stdioServer."), "httpServer.")
-			return fmt.Errorf("%s has the wrong type", field)
-		}
-		return errors.New("config holds a field this transport does not take")
-	}
-	return nil
 }
 
 // checkEndpoint refuses a URL that is not http or https, or has no host, or carries credentials, a query or a

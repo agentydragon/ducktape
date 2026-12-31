@@ -110,13 +110,13 @@
      ],
      "executor": {
       "config": {
-       "auth": "oauth",
-       "headers": {
-        "X-MCP-Toolsets": "default,actions"
-       },
-       "server_id": "test-mcp",
-       "transport": "streamable-http",
-       "url": "https://mcp.test.example/mcp"
+       "streamable_http": {
+        "headers": {
+         "X-MCP-Toolsets": "default,actions"
+        },
+        "oauth_server_id": "test-mcp",
+        "url": "https://mcp.test.example/mcp"
+       }
       },
       "description": "test MCP executor",
       "kind": "mcp"
@@ -133,17 +133,17 @@
       "get_file"
      ],
      "executor": {
-      "config": {
-       "auth": "oauth",
-       "headers": {
-        "X-MCP-Toolsets": "default,actions"
-       },
-       "server_id": "test-mcp",
-       "transport": "streamable-http",
-       "url": "https://mcp.test.example/mcp"
-      },
       "description": "test MCP executor",
-      "executor_kind": "EXECUTOR_KIND_MCP"
+      "executor_kind": "EXECUTOR_KIND_MCP",
+      "mcp_config": {
+       "streamable_http": {
+        "headers": {
+         "X-MCP-Toolsets": "default,actions"
+        },
+        "oauth_server_id": "test-mcp",
+        "url": "https://mcp.test.example/mcp"
+       }
+      }
      },
      "title": "test group"
     }
@@ -535,7 +535,10 @@
      "direct_tools": null,
      "executor": {
       "config": {
-       "server_id": "test-group"
+       "streamable_http": {
+        "oauth_server_id": "test-group",
+        "url": "https://mcp.test.example/mcp"
+       }
       },
       "description": "test MCP executor",
       "kind": "mcp"
@@ -547,61 +550,19 @@
     "test-group": {
      "description": "test group description",
      "executor": {
-      "config": {
-       "server_id": "test-group"
-      },
       "description": "test MCP executor",
-      "executor_kind": "EXECUTOR_KIND_MCP"
+      "executor_kind": "EXECUTOR_KIND_MCP",
+      "mcp_config": {
+       "streamable_http": {
+        "oauth_server_id": "test-group",
+        "url": "https://mcp.test.example/mcp"
+       }
+      }
      },
      "title": "test group"
     }
    },
    "name": "a server_id equal to the key",
-   "views": [
-    {
-     "actions": [],
-     "available": true,
-     "description": "test group description",
-     "executor_description": "test MCP executor",
-     "executor_kind": "mcp",
-     "health": null,
-     "key": "test-group",
-     "title": "test group"
-    }
-   ]
-  },
-  {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {},
-     "available": true,
-     "description": "test group description",
-     "direct_tools": null,
-     "executor": {
-      "config": {
-       "server_id": null
-      },
-      "description": "test MCP executor",
-      "kind": "mcp"
-     },
-     "title": "test group"
-    }
-   },
-   "input": {
-    "test-group": {
-     "description": "test group description",
-     "executor": {
-      "config": {
-       "server_id": null
-      },
-      "description": "test MCP executor",
-      "executor_kind": "EXECUTOR_KIND_MCP"
-     },
-     "title": "test group"
-    }
-   },
-   "name": "a null server_id",
    "views": [
     {
      "actions": [],
@@ -741,9 +702,9 @@
      "description": "test group description",
      "direct_tools": null,
      "executor": {
-      "config": {},
       "description": "test MCP executor",
-      "executor_kind": "EXECUTOR_KIND_MCP"
+      "executor_kind": "EXECUTOR_KIND_MCP",
+      "mcp_config": {}
      },
      "title": "test group"
     }
@@ -1492,9 +1453,9 @@
     "test-group": {
      "description": "test group description",
      "executor": {
-      "config": null,
       "description": "test MCP executor",
-      "executor_kind": "EXECUTOR_KIND_MCP"
+      "executor_kind": "EXECUTOR_KIND_MCP",
+      "mcp_config": null
      },
      "title": "test group"
     }
@@ -1508,9 +1469,9 @@
     "test-group": {
      "description": "test group description",
      "executor": {
-      "config": [],
       "description": "test MCP executor",
-      "executor_kind": "EXECUTOR_KIND_MCP"
+      "executor_kind": "EXECUTOR_KIND_MCP",
+      "mcp_config": []
      },
      "title": "test group"
     }
@@ -1524,11 +1485,14 @@
     "test-group": {
      "description": "test group description",
      "executor": {
-      "config": {
-       "server_id": "other"
-      },
       "description": "test MCP executor",
-      "executor_kind": "EXECUTOR_KIND_MCP"
+      "executor_kind": "EXECUTOR_KIND_MCP",
+      "mcp_config": {
+       "streamable_http": {
+        "oauth_server_id": "other",
+        "url": "https://mcp.test.example/mcp"
+       }
+      }
      },
      "title": "test group"
     }
@@ -1542,11 +1506,14 @@
     "test-group": {
      "description": "test group description",
      "executor": {
-      "config": {
-       "server_id": 1
-      },
       "description": "test MCP executor",
-      "executor_kind": "EXECUTOR_KIND_MCP"
+      "executor_kind": "EXECUTOR_KIND_MCP",
+      "mcp_config": {
+       "streamable_http": {
+        "oauth_server_id": 1,
+        "url": "https://mcp.test.example/mcp"
+       }
+      }
      },
      "title": "test group"
     }
@@ -1579,10 +1546,10 @@
     "test-group": {
      "description": "test group description",
      "executor": {
-      "config": {},
       "description": "test pod executor",
       "executor_kind": "EXECUTOR_KIND_POD",
       "max_timeout": "1800s",
+      "mcp_config": {},
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -1619,10 +1586,10 @@
     "test-group": {
      "description": "test group description",
      "executor": {
-      "config": null,
       "description": "test pod executor",
       "executor_kind": "EXECUTOR_KIND_POD",
       "max_timeout": "1800s",
+      "mcp_config": null,
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"

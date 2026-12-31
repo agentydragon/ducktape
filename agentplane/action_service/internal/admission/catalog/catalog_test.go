@@ -203,10 +203,9 @@ func TestExecutorKindValidation(t *testing.T) {
 // Refusals of the schema and of New.
 func TestRefusalsDoNotEchoValues(t *testing.T) {
 	for name, document := range map[string]string{
-		"server_id":                 `{"g": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e", "config": {"server_id": "never-print-this"}}}}`,
-		"server_id of another type": `{"g": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e", "config": {"server_id": ["never-print-this"]}}}}`,
-		"long title":                `{"g": {"title": "never-print-this` + strings.Repeat("x", 200) + `", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}}}`,
-		"direct tool":               `{"g": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}, "direct_tools": ["never-print-this.x"]}}`,
+		"oauth_server_id": `{"g": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e", "mcp_config": {"streamable_http": {"url": "https://mcp.test/mcp", "oauth_server_id": "never-print-this"}}}}}`,
+		"long title":      `{"g": {"title": "never-print-this` + strings.Repeat("x", 200) + `", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}}}`,
+		"direct tool":     `{"g": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}, "direct_tools": ["never-print-this.x"]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := parse(document)

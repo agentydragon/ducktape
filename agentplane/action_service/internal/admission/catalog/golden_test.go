@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/yamltest"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // golden.json holds explicit catalog and argument-validation contract vectors for this Go service.
@@ -40,19 +41,24 @@ func TestActionGroupsMatchGoContract(t *testing.T) {
 			if len(vector.Held) == 0 {
 				t.Fatal("accepted vector has no expected catalog")
 			}
-			jsonassert.SameMarshaledValue(t, "catalog", dump(c), vector.Held)
+			jsonassert.SameMarshaledValue(t, "catalog", dump(t, c), vector.Held)
 		})
 	}
 }
 
 // dump is the catalog's settings with defaults and absent values made explicit.
-func dump(c *Catalog) map[string]any {
+func dump(t *testing.T, c *Catalog) map[string]any {
+	t.Helper()
 	groups := map[string]any{}
 	for key, g := range c.groups {
 		var executor map[string]any
 		switch binding := g.Executor.(type) {
 		case MCPBinding:
-			executor = map[string]any{"kind": "mcp", "description": binding.Description, "config": binding.Config.Legacy}
+			config, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(binding.Config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			executor = map[string]any{"kind": "mcp", "description": binding.Description, "config": json.RawMessage(config)}
 		case PodBinding:
 			executor = map[string]any{
 				"kind": "pod", "description": binding.Description, "namespace": binding.Namespace,

@@ -39,13 +39,8 @@ const testGroup = "test-group"
 
 func mcpGroup(t *testing.T, config string) *catalog.Catalog {
 	t.Helper()
-	return mcpGroupWithSettings(t, "config", config)
-}
-
-func mcpGroupWithSettings(t *testing.T, field, config string) *catalog.Catalog {
-	t.Helper()
 	document := `{"` + testGroup + `": {"title": "t", "description": "d",
-		"executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e", "` + field + `": ` + config + `}}}`
+		"executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e", "mcp_config": ` + config + `}}}`
 	settings, err := settingstest.ActionGroups(document, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +54,7 @@ func mcpGroupWithSettings(t *testing.T, field, config string) *catalog.Catalog {
 
 // httpConfig is the config of a streamable HTTP server at url that takes no credential.
 func httpConfig(url string) string {
-	return `{"transport": "streamable-http", "url": "` + url + `", "auth": "none"}`
+	return `{"streamable_http": {"url": "` + url + `", "no_auth": {}}}`
 }
 
 func group(t *testing.T, groups *catalog.Catalog) *catalog.Group {

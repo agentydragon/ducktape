@@ -19,8 +19,6 @@ from pydantic import (
     model_serializer,
 )
 
-from agentplane.action_service import config_pb2 as action_config_pb2
-from agentplane.action_service.api import executor_kind_pb2
 from agentplane.net.peertls import config_pb2
 from cluster.cdk8s import config_format_fixture_pb2
 from cluster.cdk8s.config_format import compact_json_config, json_config, yaml_config
@@ -207,11 +205,9 @@ def test_message_maps_render_sorted_by_key_at_any_depth(format: str) -> None:
 def test_struct_keys_render_in_key_order_at_any_depth(format: str) -> None:
     keys = [f"key-{letter}" for letter in "mkbxcqadzhfp"]
     nested = {key: [dict.fromkeys(keys, 1)] for key in keys}
-    executor = action_config_pb2.Executor(
-        executor_kind=executor_kind_pb2.EXECUTOR_KIND_MCP, description="Test executor"
-    )
-    executor.config.update(nested)
-    rendered = _render(format, executor)["config"]
+    message = config_format_fixture_pb2.Outer()
+    message.config.update(nested)
+    rendered = _render(format, message)["config"]
     assert list(rendered) == sorted(keys)
     assert list(rendered["key-m"][0]) == sorted(keys)
 

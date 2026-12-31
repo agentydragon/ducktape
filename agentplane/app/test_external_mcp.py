@@ -242,7 +242,11 @@ async def external_mcp(
                         description="Fixture tools for approval and shell review",
                         presentation_binding_id="test-shell-tools",
                         presentation_contracts={_PODS_EXEC: "shell.pods_exec"},
-                        config={"transport": "streamable-http", "url": f"{echo_origin}/mcp", "auth": "none"},
+                        mcp_config=action_config_pb2.McpExecutorConfig(
+                            streamable_http=action_config_pb2.McpStreamableHttpConfig(
+                                url=f"{echo_origin}/mcp", no_auth=action_config_pb2.McpStreamableHttpConfig.NoAuth()
+                            )
+                        ),
                     ),
                     direct_tools=[_ACTION_NAME],
                 )

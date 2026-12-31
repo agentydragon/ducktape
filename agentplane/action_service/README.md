@@ -651,14 +651,14 @@ path. The listener verifies every presented certificate before method authorizat
 
 ## MCP executor transports
 
-The Go `mcpexec.Executor` keeps one MCP session for each configured group. Its
-`catalog.MCPBinding.config` accepts a stdio launch (`command`, optional `args`, `env`, `cwd`, and
-`transport: stdio`) or a streamable-HTTP endpoint ([configuration](internal/mcpexec/config.go)):
+The Go `mcpexec.Executor` keeps one MCP session for each configured group. An MCP executor's
+`mcp_config` selects `stdio` (`command`, optional `args`, `env`, `cwd`) or `streamable_http`:
 
 ```yaml
-transport: streamable-http
-url: http://127.0.0.1:8000/mcp
-auth: none # or `oauth` with `server_id`, or `static_bearer` with `bearer_file`
+mcp_config:
+  streamable_http:
+    url: https://mcp.test/mcp
+    no_auth: {}
 ```
 
 HTTP uses the Go MCP SDK's Streamable HTTP client transport and session, including JSON/SSE
@@ -667,11 +667,11 @@ validation, result recording, and ambiguous-call failure path; a failed `tools/c
 exchange is not retried. The Execution's `result` is the tool's `CallToolResult` in MCP wire shape
 (`content` blocks of every type, `structuredContent`, `isError`, `_meta`), tool errors included.
 HTTP config rejects userinfo and URL queries/fragments, stdio launch fields, and `Authorization`
-in configured headers. `auth: none` sends no credentials. `auth: oauth` names a
-configured `mcp_servers` linkage through `server_id`; the Go SDK's OAuth handler reads that
-linkage's current access token for each request, and the group stays unavailable until the linkage
-authority reports a current link ([§ Action catalog](#action-catalog)). `auth: static_bearer`
-reads `bearer_file`, a mounted secret, once when the transport is built and sends it as the bearer
+in configured headers. `no_auth` sends no credentials. `oauth_server_id` names a
+configured `mcp_servers` linkage; the Go SDK's OAuth handler reads that linkage's current
+access token for each request, and the group stays unavailable until the linkage authority
+reports a current link ([§ Action catalog](#action-catalog)). `static_bearer_file` names a mounted
+Secret read when the transport is built; the client sends it as the bearer
 on every request; an unreadable or empty file makes the group unavailable. The production
 composition uses this same transport selection. Invalid discovered schemas or duplicate supported tool names
 make the entire group unavailable, clearing stale Actions. Invalid live schemas are refused before
