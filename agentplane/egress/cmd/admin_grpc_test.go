@@ -217,7 +217,15 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 	}
 
 	allowed := dial(t, serviceTLS(peertls.ActionsURI))
-	requireAdminOnly(t, allowed)
+	requireServing(t, allowed)
+	health, err := egressadminpb.NewEgressAdminServiceClient(allowed).GetHealth(t.Context(), &egressadminpb.GetHealthRequest{})
+	if err != nil || !health.GetReady() {
+		t.Fatalf("Action Service admin health: %v, %v", health, err)
+	}
+	rules, err := egressrulespb.NewEgressRulesServiceClient(allowed).GetRules(t.Context(), &egressrulespb.GetRulesRequest{})
+	if err != nil || rules.GetIdentity() != nil || len(rules.GetPolicies()) != 0 {
+		t.Fatalf("the Action Service did not receive empty rules: %v, %v", rules, err)
+	}
 	if _, err := egressadminpb.NewEgressAdminServiceClient(allowed).GetHealth(
 		metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+testToken),
 		&egressadminpb.GetHealthRequest{},
