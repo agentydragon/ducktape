@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -93,6 +94,9 @@ func (s *Service) poolReader(ctx context.Context, list bool, createKey string) (
 	}
 	if caller.service != nil {
 		if list {
+			if caller.service.SPIFFEID == peertls.ActionsURI {
+				return "", nil
+			}
 			return "", s.volumeManager(ctx)
 		}
 		return s.poolManager(ctx)
