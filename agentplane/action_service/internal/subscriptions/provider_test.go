@@ -96,19 +96,20 @@ func TestOwnerAndLostReceipt(t *testing.T) {
 	if writes.DataPoints[0].Value != 2 || lag.DataPoints[0].Count != 2 {
 		t.Fatalf("expected only confirmed deliveries: %v", data)
 	}
-	if len(r.requests) != 3 || !proto.Equal(r.requests[1], r.requests[2]) || r.requests[1].SourceEventKey != request+":2" || r.requests[0].SourceEventKey != request+":1" {
+	if len(r.requests) != 3 || !proto.Equal(r.requests[1], r.requests[2]) || r.requests[1].SourceEventKey != request+":2:protojson-v1" || r.requests[0].SourceEventKey != request+":1:protojson-v1" {
 		t.Fatalf("unexpected replay %v", r.requests)
 	}
-	for i, want := range []string{"decision_pending", "denied"} {
+	for i, want := range []string{"ACTION_STATE_DECISION_PENDING", "ACTION_STATE_DENIED"} {
 		got := r.requests[i]
 		if got.Provider != "actions" || len(got.SubscriptionIds) != 1 || got.SubscriptionIds[0] != watch.SubscriptionId {
 			t.Fatalf("misrouted event %d: %v", i+1, got)
 		}
 		var payload struct {
-			Sequence int64  `json:"sequence"`
-			State    string `json:"state"`
+			Sequence int64           `json:"sequence,string"`
+			State    string          `json:"state"`
+			Actor    json.RawMessage `json:"actor"`
 		}
-		if err := json.Unmarshal(got.Payload, &payload); err != nil || payload.Sequence != int64(i+1) || payload.State != want {
+		if err := json.Unmarshal(got.Payload, &payload); err != nil || payload.Sequence != int64(i+1) || payload.State != want || string(payload.Actor) != "null" {
 			t.Fatalf("replayed event %d: %s, err=%v", i+1, got.Payload, err)
 		}
 	}

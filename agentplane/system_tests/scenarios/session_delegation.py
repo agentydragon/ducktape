@@ -198,7 +198,8 @@ async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
                 inbox = json_format.Parse(raw, session_dispatcher_pb2.ReadMailboxResponse())
                 events = [entry.event for entry in inbox.entries if entry.event.provider == "actions"]
                 assert events
-                assert json.loads(events[-1].payload)["state"] == "succeeded", events
+                action_event = json_format.Parse(events[-1].payload, action_service_pb2.ActionEvent())
+                assert action_event.state == action_service_pb2.ACTION_STATE_SUCCEEDED, events
 
         assert list(events[-1].subscription_ids) == [subscription]
         await command(

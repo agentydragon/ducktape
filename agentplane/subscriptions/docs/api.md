@@ -39,10 +39,17 @@ event can match multiple subscriptions. Payload content remains provider-defined
   "event": {
     "actions": { "requestId": "d49b85b5-849f-4e7d-a644-d4a8b8c16127", "sequence": 1 }
   },
-  "payload": { "sequence": 1, "state": "decision_pending", "at": "2026-10-04T12:00:00Z", "actor": null },
+  "payload": { "sequence": "1", "state": "ACTION_STATE_DECISION_PENDING", "at": "2026-10-04T12:00:00Z", "actor": null },
   "subscriptionIds": ["ecf2527e-12cc-4506-b21c-7f82669466ce"]
 }
 ```
+
+New Action payloads are ProtoJSON of [`ActionEvent`](../../action_service/api/action_service.proto)
+with proto field names. `sequence` is a decimal string, `state` is a protobuf enum name, and `at`
+is a UTC RFC 3339 timestamp. `actor` is null unless an authenticated actor caused the event; its
+variants are `caller` (optionally with `caller_uid`), `caller_identity`, and `operator`.
+The source event key is `<request_id>:<sequence>:protojson-v1`. Retained entries keep their
+original payload and key; a replay across the cutover can leave one entry in each format.
 
 For Session status, use `"source": {"session": {"sessionId": "WATCHED_SESSION_ID"}}`. The outer
 `sessionId` selects a different receiving inbox. Both creation and renewal require inbox ownership

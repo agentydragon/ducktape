@@ -2,8 +2,10 @@
 package subscriptions
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -18,6 +20,7 @@ import (
 	npb "github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -91,12 +94,22 @@ func (p provider) publish(ctx context.Context, w *pb.ProviderSubscription, subsc
 		if event.Sequence != after+1 {
 			return errors.New("non-contiguous Action history")
 		}
-		payload, err := actionevent.ActionEvent(event).MarshalJSON()
+		wire, err := actionevent.ActionEvent(event).Proto()
 		if err != nil {
 			return err
 		}
+		payload, err := (protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}).Marshal(wire)
+		if err != nil {
+			return err
+		}
+		// ProtoJSON whitespace can vary between builds. Dispatcher replays compare bytes.
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, payload); err != nil {
+			return err
+		}
+		// A replay from the JSON cutover must not conflict with the legacy key in a retained mailbox.
 		got, err := p.client.Deliver(ctx, &pb.DeliverProviderObservationRequest{
-			Provider: "actions", SourceEventKey: fmt.Sprintf("%s:%d", id, event.Sequence), Payload: payload, SubscriptionIds: []string{w.SubscriptionId},
+			Provider: "actions", SourceEventKey: fmt.Sprintf("%s:%d:protojson-v1", id, event.Sequence), Payload: compact.Bytes(), SubscriptionIds: []string{w.SubscriptionId},
 		})
 		if err != nil {
 			return err
