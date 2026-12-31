@@ -56,7 +56,10 @@ type gitProblem struct {
 	fatal bool
 }
 
-type gitCheckingPRs struct{ active bool }
+type (
+	gitRepositoryUnavailable struct{ err error }
+	gitCheckingPRs           struct{ active bool }
+)
 
 type gitRemovedCloneWorkspace string
 
@@ -66,6 +69,7 @@ func (gitOutcome) gitEvent()               {}
 func (gitProblem) gitEvent()               {}
 func (gitCheckingPRs) gitEvent()           {}
 func (gitRemovedCloneWorkspace) gitEvent() {}
+func (gitRepositoryUnavailable) gitEvent() {}
 
 func inspectWorktree(ctx context.Context, tree gitWorktree, primary bool, use worktreeUse) gitFinding {
 	result := func(status verdict, reason string) gitFinding {
@@ -203,7 +207,7 @@ func startGitCleanup(ctx context.Context, plan gitPlan) <-chan gitEvent {
 func runGitCleanup(ctx context.Context, plan gitPlan, events chan<- gitEvent) {
 	repo, err := openGitRepository(ctx, plan.path)
 	if err != nil {
-		events <- gitProblem{err, true}
+		events <- gitRepositoryUnavailable{fmt.Errorf("Git scan for %q: %w", plan.path, err)}
 		return
 	}
 	repo.events = events

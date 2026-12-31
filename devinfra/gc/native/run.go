@@ -228,6 +228,16 @@ func runCleanup(
 				}
 			case gitRemovedCloneWorkspace:
 				releaseBases(string(item), "eligible after independent clone cleanup")
+			case gitRepositoryUnavailable:
+				if ctx.Err() != nil {
+					continue
+				}
+				report.log.Warn("Git scan skipped", "error", item.err)
+				if prepare == nil && cache == nil {
+					cleanupErr = errors.Join(cleanupErr, item.err)
+				} else {
+					report.skippedScans = append(report.skippedScans, item.err)
+				}
 			case gitProblem:
 				report.log.Warn("Git cleanup", "error", item.err)
 				if item.fatal {

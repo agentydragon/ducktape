@@ -35,8 +35,10 @@ In a terminal, scans and removals show live progress counts on stderr. The summa
 the path to the per-item log. Add `--all` to print findings and removal outcomes to stdout.
 
 Git or filesystem failures inspecting a worktree, branch, or foreign clone go to review
-with the error, leaving that item intact while other items continue. Failures that block the
-entire command exit nonzero with a diagnostic. A skipped deletion, such as when a Bazel lock
+with the error, leaving that item intact while other items continue. If the Git repository
+or its default branch cannot be resolved, `all` counts and explains the skipped Git scan
+and continues with Bazel cleanup. Failures that block the entire command exit nonzero
+with a diagnostic. A skipped deletion, such as when a Bazel lock
 is busy or a candidate has changed, appears in the summary. A failed removal exits nonzero.
 
 **The tool automates what's easy to automate; you apply intelligence where the automation
