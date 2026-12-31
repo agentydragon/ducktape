@@ -91,13 +91,13 @@ func TestCreateSessionWritesUIDOnlyPlacements(t *testing.T) {
 }
 
 func TestCreateSessionRejectsRetiredIdentityField(t *testing.T) {
-	ctx := admitted(t)
 	service, _, environment, identity := createSessionIdentityFixture(t)
+	client := createSessionValidationClient(t, service)
 	req := nativeCreateRequest(uuid.NewString(), environment.UID, identity)
 	req.IdentityUid = nil
 	nested := protowire.AppendString(protowire.AppendTag(nil, 2, protowire.BytesType), identity.GetUid())
 	req.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 9, protowire.BytesType), nested))
-	if _, err := service.CreateSession(ctx, req); status.Code(err) != codes.InvalidArgument {
+	if _, err := client.CreateSession(t.Context(), req); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("CreateSession with only the retired identity field = %v; want INVALID_ARGUMENT", err)
 	}
 }
