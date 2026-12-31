@@ -14,8 +14,6 @@ import "google/protobuf/timestamp.proto";
 // PolicyService exposes observed PolicyBindings and PolicySets. A watch opens with one `upsert` per resource, then
 // `caught_up`, then reports resource changes; reconnecting opens again.
 service PolicyService {
-  option (agentplane.proto.action_group) = "policy";
-
   rpc WatchPolicyBindings(WatchPolicyBindingsRequest) returns (stream WatchPolicyBindingsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }

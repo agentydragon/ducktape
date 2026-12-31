@@ -17,8 +17,6 @@ import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 
 service HistoryService {
-  option (agentplane.proto.action_group) = "history";
-
   rpc ReadSessionEvents(ReadSessionEventsRequest) returns (ReadSessionEventsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ

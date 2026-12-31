@@ -12,8 +12,6 @@ import "agentplane/proto/browser_access.proto";
 import "buf/validate/validate.proto";
 
 service EgressAdminService {
-  option (agentplane.proto.action_group) = "egress_admin";
-
   rpc ListDecisions(ListDecisionsRequest) returns (ListDecisionsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ

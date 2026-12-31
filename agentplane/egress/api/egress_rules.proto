@@ -7,8 +7,6 @@ import "agentplane/proto/action.proto";
 import "agentplane/proto/identity.proto";
 
 service EgressRulesService {
-  option (agentplane.proto.action_group) = "egress_rules";
-
   // No request field selects a subject: the caller is the Identity its verified credential or delegation proves.
   rpc GetRules(GetRulesRequest) returns (GetRulesResponse) {
     option (agentplane.proto.action) = {

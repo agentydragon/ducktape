@@ -450,8 +450,7 @@ and description are the group's own, so one service can be mounted as several gr
 or several. Its Actions are the service's annotated unary methods, reflected on each read, and each
 allows only the group's `service_profile_id`: agents call the same methods directly as themselves. A receiver's `service_delegation` covers its Action
 methods without listing them ([`ServiceDelegationFromConfig`](../identity/auth/service.go)), so a new Action
-needs no delegation setting. The group takes no per-Action settings. The service
-needs no `action_group` to publish Actions. Discovery exposes the full RPC method, and requests retain
+needs no delegation setting. The group takes no per-Action settings. Discovery exposes the full RPC method, and requests retain
 the method recorded at admission. The App keys its presentations by that method, so one renderer serves
 every mount. A `history_wait` group names its History endpoint the same way.
 
