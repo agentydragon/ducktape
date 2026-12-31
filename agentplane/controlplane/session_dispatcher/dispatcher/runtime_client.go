@@ -60,14 +60,6 @@ func (target harnessHostTarget) withClient(ctx context.Context, call func(contex
 	return call(metadata.NewOutgoingContext(ctx, metadata.MD{}), harnesshostpb.NewHarnessHostClient(conn))
 }
 
-func (r *HarnessHostClient) CreateSession(ctx context.Context, environment EnvironmentSnapshot, sessionID string, spec *sessionpb.SessionSpec, setupScript *string, execution store.SessionExecution) error {
-	target, err := r.proxyTarget(environment)
-	if err != nil {
-		return err
-	}
-	return target.createSession(ctx, sessionID, spec, setupScript, execution)
-}
-
 func (target harnessHostTarget) createSession(ctx context.Context, sessionID string, spec *sessionpb.SessionSpec, setupScript *string, execution store.SessionExecution) error {
 	return target.withClient(ctx, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
 		_, err := client.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{
@@ -76,14 +68,6 @@ func (target harnessHostTarget) createSession(ctx context.Context, sessionID str
 		})
 		return err
 	})
-}
-
-func (r *HarnessHostClient) Deliver(ctx context.Context, environment EnvironmentSnapshot, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
-	target, err := r.proxyTarget(environment)
-	if err != nil {
-		return nil, err
-	}
-	return target.deliver(ctx, sessionID, command)
 }
 
 func (target harnessHostTarget) deliver(ctx context.Context, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {

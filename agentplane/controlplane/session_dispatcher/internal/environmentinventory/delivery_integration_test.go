@@ -93,7 +93,7 @@ type deliveryFixture struct {
 	environment *identitypb.EnvironmentTarget
 	identity    *identitypb.Identity
 	runtime     *deliveryRuntime
-	sender      *dispatcher.HarnessHostClient
+	sender      *dispatcher.SessionDeliveryRouter
 	catalog     *observedCatalog
 }
 
@@ -144,15 +144,16 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	harnesshostpb.RegisterHarnessHostServer(server, receiver)
 	target := grpcserver.Serve(t, server)
 	dsn := deliveryDatabase.Clone(t)
+	queueStore := store.NewIsolatedStoreForTest(postgres.Open(t, dsn), 256)
 	return &deliveryFixture{
 		plane: plane,
-		ctx:   ctx, queueStore: store.NewIsolatedStoreForTest(postgres.Open(t, dsn), 256), dsn: dsn, records: records, environment: environment,
+		ctx:   ctx, queueStore: queueStore, dsn: dsn, records: records, environment: environment,
 		identity: identity, runtime: receiver,
 		catalog: &observedCatalog{Watched: Watched{Inventory: catalog}},
-		sender: &dispatcher.HarnessHostClient{
+		sender: &dispatcher.SessionDeliveryRouter{Store: queueStore, Host: &dispatcher.HarnessHostClient{
 			Timeout: 5 * time.Second, GatewayTarget: target,
 			GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.RuntimeProxyURI),
-		},
+		}},
 	}
 }
 
