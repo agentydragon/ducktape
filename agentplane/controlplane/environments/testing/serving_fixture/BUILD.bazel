@@ -6,5 +6,9 @@ go_binary(
     srcs = ["main.go"],
     pure = "on",
     visibility = ["//agentplane/controlplane/environments/testing:__pkg__"],
-    deps = ["//agentplane/controlplane/environments/testing/serving_fixture/environment_fixture"],
+    deps = [
+        "//agentplane/controlplane/environments/testing/serving_fixture/environment_fixture",
+        "@com_github_go_logr_logr//:logr",
+        "@io_k8s_sigs_controller_runtime//pkg/log",
+    ],
 )
