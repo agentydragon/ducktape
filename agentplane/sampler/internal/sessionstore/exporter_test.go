@@ -61,7 +61,7 @@ func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequ
 	identity := announcement.GetSession().GetExecutionIdentity()
 	authorization := md.Get("authorization")
 	delegations := md.Get(workloadauth.DelegationMetadataKey)
-	if identity.GetUid() == "" {
+	if identity == nil || identity.GetName() == "" || identity.GetUid() == "" {
 		return status.Error(codes.Unauthenticated, "fixture announcement has no execution Identity")
 	}
 	// The Sampler SVID authenticates the service; the call carries only the Delegation envelope.

@@ -56,9 +56,6 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 	if request.GetExecutionIdentity().GetUid() == "" {
 		return nil, protocol.ErrInvalid
 	}
-	// Identities are recorded by UID alone.
-	request = proto.CloneOf(request)
-	request.ExecutionIdentity = &identitypb.Identity{Uid: request.GetExecutionIdentity().GetUid()}
 	if _, err := newNativeContext(api); err != nil {
 		return nil, err
 	}
@@ -77,15 +74,18 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 			if existing.OwnerKey != ownerKey {
 				return ErrForbidden
 			}
-			previous, err := existing.configurationWithIdentity()
-			if err != nil {
+			previous := &sessionconfig.Configuration{}
+			if err := proto.Unmarshal(existing.Configuration, previous); err != nil {
 				return err
 			}
 			// The incarnation is a mutable Executor binding, not immutable admission data.
 			// Creation retries remain identical after the first open establishes the fence.
+			// Retries match the Identity by UID, with or without its name on either side.
 			previous.ExpectedIncarnationUid = ""
+			previous.ExecutionIdentity = &identitypb.Identity{Uid: previous.GetExecutionIdentity().GetUid()}
 			admission := proto.CloneOf(request)
 			admission.ExpectedIncarnationUid = ""
+			admission.ExecutionIdentity = &identitypb.Identity{Uid: request.GetExecutionIdentity().GetUid()}
 			if !proto.Equal(previous, admission) {
 				return ErrConflict
 			}
@@ -101,6 +101,12 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		// The previous image refuses a receipt without the Identity's name.
+		// CLEANUP(added 2026-12-31): Store the Identity by its UID alone once staging runs only images
+		//   with this commit.
+		if request.GetExecutionIdentity().GetName() == "" {
+			return protocol.ErrInvalid
 		}
 		conversationID := uuid.NewString()
 		// Freeze the effective prompt at first admission. Session.Configuration below keeps the raw
@@ -195,8 +201,7 @@ func (s *Store) StampCodeHostInstance(ctx context.Context, owner Owner, instance
 	})
 }
 
-// Decode a fresh copy so callers can overlay live state without changing the retained launch. The
-// copy names the execution Identity by UID alone, as CreateSession stores it.
+// Decode a fresh copy so callers can overlay live state without changing the retained launch.
 func (session *Session) configurationWithIdentity() (*sessionconfig.Configuration, error) {
 	if session == nil {
 		return nil, protocol.ErrInvalid
@@ -205,13 +210,9 @@ func (session *Session) configurationWithIdentity() (*sessionconfig.Configuratio
 	if err := proto.Unmarshal(session.Configuration, request); err != nil {
 		return nil, fmt.Errorf("decode stored session configuration: %w", err)
 	}
-	uid := request.GetExecutionIdentity().GetUid()
-	if uid == "" {
+	if request.GetExecutionIdentity().GetUid() == "" {
 		return nil, protocol.ErrInvalid
 	}
-	// CLEANUP(added 2026-12-31): Drop this reduction with a migration that rewrites the configurations
-	//   stored with the Identity's name, once staging runs only images with this commit.
-	request.ExecutionIdentity = &identitypb.Identity{Uid: uid}
 	return request, nil
 }
 

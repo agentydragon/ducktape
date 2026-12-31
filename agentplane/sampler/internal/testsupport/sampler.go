@@ -30,7 +30,7 @@ func SessionConfig(setup string) *sessionconfig.Configuration {
 // FillSessionConfigurationDefaults supplies fixture identity, executor, and placement when absent.
 func FillSessionConfigurationDefaults(request *sessionconfig.Configuration) {
 	if request.GetExecutionIdentity() == nil {
-		request.ExecutionIdentity = &identitypb.Identity{Uid: "fixture-session-identity-uid"}
+		request.ExecutionIdentity = &identitypb.Identity{Name: "fixture-session-identity", Uid: "fixture-session-identity-uid"}
 	}
 	if request.GetExecutor() == nil {
 		request.Executor = &identitypb.EnvironmentDestination{
