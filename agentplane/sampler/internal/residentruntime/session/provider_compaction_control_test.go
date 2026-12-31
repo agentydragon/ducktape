@@ -23,11 +23,11 @@ import (
 )
 
 func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
-	for _, field := range []string{"keep_recent_turns", "per_message_effort", "keep_recent_tokens", "replacement_template", "legacy_chat_policy"} {
+	for _, field := range []string{"keep_recent_turns", "per_message_effort", "keep_recent_tokens", "replacement_role", "replacement_template"} {
 		t.Run(field, func(t *testing.T) {
 			store := storetest.New(t, integrationDatabase)
 			api, effort := protocol.APIStyleAnthropicMessages, "high"
-			if field == "keep_recent_tokens" || field == "replacement_template" || field == "legacy_chat_policy" {
+			if field == "keep_recent_tokens" || field == "replacement_role" || field == "replacement_template" {
 				api, effort = protocol.APIStyleChatCompletions, ""
 			}
 			session, err := storetest.CreateSession(t, store, &sessionconfig.Configuration{
@@ -80,9 +80,6 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentCompaction, connection, config)
-			if field == "legacy_chat_policy" {
-				request.CompactionControl.ChatUserMessagesOnly = false
-			}
 			intentID, _, err := store.BeginCompaction(t.Context(), owner, request, conversation.Context(), plan.Preparation, *storetest.AttemptPolicy())
 			if err != nil {
 				t.Fatal(err)
@@ -104,6 +101,8 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 				config.AnthropicMessages.PerMessageEffort = proto.Bool(false)
 			case "keep_recent_tokens":
 				config.ChatCompaction.KeepRecentTokens = proto.Int32(64)
+			case "replacement_role":
+				config.ChatCompaction.Replacement.MessageRole = samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum()
 			case "replacement_template":
 				config.ChatCompaction.Replacement.Template = proto.String("<checkpoint>{{.Summary}}</checkpoint>")
 			}

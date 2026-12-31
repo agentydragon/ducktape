@@ -324,11 +324,12 @@ type ProviderRequest struct {
 	ProfileID       content.ContentID `json:"profile_id"`
 	SourceContextID string            `json:"source_context_id,omitempty"`
 	// RetryCondition is read from a JSON request's source_native_context_id and source_control.
-	RetryCondition    *intentrecord.RetryCondition       `json:"-"`
-	ProjectionKey     providerrequest.ProjectionKey      `json:"projection_key,omitempty"`
-	PrefixIDs         []content.ContentID                `json:"prefix_ids,omitempty"`
-	SuffixIDs         []content.ContentID                `json:"suffix_ids,omitempty"`
-	CompactionControl *providerrequest.CompactionControl `json:"compaction_control,omitempty"`
+	RetryCondition *intentrecord.RetryCondition  `json:"-"`
+	ProjectionKey  providerrequest.ProjectionKey `json:"projection_key,omitempty"`
+	PrefixIDs      []content.ContentID           `json:"prefix_ids,omitempty"`
+	SuffixIDs      []content.ContentID           `json:"suffix_ids,omitempty"`
+	// CompactionSettings is read from a JSON request's compaction_control.
+	CompactionSettings *intentrecord.CompactionSettings `json:"-"`
 }
 
 // IntentResultStatus is a provider attempt's result_status: how the Sampler itself settled it. It is also the

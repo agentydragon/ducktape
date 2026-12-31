@@ -125,7 +125,7 @@ func ProviderRequestIntent(kind PendingIntentKind, connection *samplerconfig.Con
 	}}
 	if kind == PendingIntentCompaction {
 		request.ProjectionKey = providerrequest.ProjectionFor(config)
-		request.CompactionControl = dispatch.CompactionControl
+		request.CompactionSettings = dispatch.CompactionSettings
 	}
 	return request
 }
@@ -164,14 +164,22 @@ func decodeProviderIntentRequest(kind PendingIntentKind, requestJSON, recipeProt
 		}
 		if request.ProviderRequest != nil {
 			var pin struct {
-				ContextID     string               `json:"source_native_context_id"`
-				SourceControl *legacySourceControl `json:"source_control"`
+				ContextID         string                   `json:"source_native_context_id"`
+				SourceControl     *legacySourceControl     `json:"source_control"`
+				CompactionControl *legacyCompactionControl `json:"compaction_control"`
 			}
 			if err := json.Unmarshal(requestJSON, &pin); err != nil {
 				return IntentPayload{}, err
 			}
 			if pin.ContextID != "" && pin.SourceControl != nil {
 				request.RetryCondition = pin.SourceControl.retryCondition(pin.ContextID)
+			}
+			if pin.CompactionControl != nil {
+				settings, err := pin.CompactionControl.settings(request.API)
+				if err != nil {
+					return IntentPayload{}, err
+				}
+				request.CompactionSettings = settings
 			}
 		}
 		return request, nil
@@ -195,14 +203,7 @@ func (r *ProviderRequest) proto() (*intentrecord.ProviderRequest, error) {
 		Api: api, Connection: r.Connection, ProviderModel: r.ProviderModel, Url: r.URL,
 		ProtocolHeaders: r.ProtocolHeaders, RouteHeaders: r.RouteHeaders, ProfileId: string(r.ProfileID), ContextId: r.ContextID,
 		SourceContextId: r.SourceContextID, ProjectionKey: string(r.ProjectionKey), PrefixIds: contentIDArray(r.PrefixIDs),
-		SuffixIds: contentIDArray(r.SuffixIDs), RetryCondition: r.RetryCondition,
-	}
-	if control := r.CompactionControl; control != nil {
-		stored.CompactionControl = &intentrecord.CompactionControl{
-			KeepRecentTurns: int32(control.KeepRecentTurns), KeepRecentTokens: int32(control.KeepRecentTokens),
-			ChatUserMessagesOnly: control.ChatUserMessagesOnly, PerMessageEffort: control.PerMessageEffort,
-			ReplacementRole: control.ReplacementRole, ReplacementTemplate: control.ReplacementTemplate,
-		}
+		SuffixIds: contentIDArray(r.SuffixIDs), RetryCondition: r.RetryCondition, CompactionSettings: r.CompactionSettings,
 	}
 	return stored, nil
 }
@@ -223,13 +224,7 @@ func providerRequestFrom(stored *intentrecord.ProviderRequest) (*ProviderRequest
 		ProfileID: content.ContentID(stored.GetProfileId()), SourceContextID: stored.GetSourceContextId(),
 		RetryCondition: stored.GetRetryCondition(), ProjectionKey: providerrequest.ProjectionKey(stored.GetProjectionKey()),
 		PrefixIDs: contentIDsFrom(stored.GetPrefixIds()), SuffixIDs: contentIDsFrom(stored.GetSuffixIds()),
-	}
-	if control := stored.GetCompactionControl(); control != nil {
-		request.CompactionControl = &providerrequest.CompactionControl{
-			KeepRecentTurns: int(control.GetKeepRecentTurns()), KeepRecentTokens: int(control.GetKeepRecentTokens()),
-			ChatUserMessagesOnly: control.GetChatUserMessagesOnly(), PerMessageEffort: control.GetPerMessageEffort(),
-			ReplacementRole: control.GetReplacementRole(), ReplacementTemplate: control.GetReplacementTemplate(),
-		}
+		CompactionSettings: stored.GetCompactionSettings(),
 	}
 	return request, nil
 }
@@ -244,6 +239,44 @@ func contentIDsFrom(values []string) []content.ContentID {
 		ids = append(ids, content.ContentID(value))
 	}
 	return ids
+}
+
+// legacyCompactionControl is a JSON request's compaction_control. Its chat_user_messages_only marked the releases
+// that kept only user messages; every release since Dec 30 does, so it is not read.
+type legacyCompactionControl struct {
+	KeepRecentTurns     int32  `json:"keep_recent_turns"`
+	KeepRecentTokens    int32  `json:"keep_recent_tokens"`
+	PerMessageEffort    bool   `json:"per_message_effort"`
+	ReplacementRole     string `json:"replacement_role"`
+	ReplacementTemplate string `json:"replacement_template"`
+}
+
+var legacyChatRoles = map[string]intentrecord.ChatRole{
+	"assistant": intentrecord.ChatRole_CHAT_ROLE_ASSISTANT,
+	"user":      intentrecord.ChatRole_CHAT_ROLE_USER,
+}
+
+func (control *legacyCompactionControl) settings(api protocol.APIStyle) (*intentrecord.CompactionSettings, error) {
+	switch api {
+	case protocol.APIStyleAnthropicMessages:
+		return &intentrecord.CompactionSettings{Api: &intentrecord.CompactionSettings_AnthropicMessages{
+			AnthropicMessages: &intentrecord.AnthropicCompactionSettings{
+				KeepRecentTurns: control.KeepRecentTurns, PerMessageEffort: control.PerMessageEffort,
+			},
+		}}, nil
+	case protocol.APIStyleChatCompletions:
+		role, ok := legacyChatRoles[control.ReplacementRole]
+		if !ok {
+			return nil, fmt.Errorf("JSON compaction settings have unknown replacement role %q", control.ReplacementRole)
+		}
+		return &intentrecord.CompactionSettings{Api: &intentrecord.CompactionSettings_ChatCompletions{
+			ChatCompletions: &intentrecord.ChatCompactionSettings{
+				KeepRecentTokens: control.KeepRecentTokens, ReplacementRole: role, ReplacementTemplate: control.ReplacementTemplate,
+			},
+		}}, nil
+	default:
+		return nil, fmt.Errorf("JSON %s request has compaction settings", api)
+	}
 }
 
 // legacySourceControl is a JSON request's source_control.

@@ -24,11 +24,14 @@ import "google/protobuf/timestamp.proto";
 //     native records; there is no suffix. The next request with the same projection_key projects only the items
 //     the conversation gained since source_context_id.
 //   - Chat Completions compaction: the prefix is the system message, the history is the conversation's messages
-//     and the suffix is the summary instruction. compaction_control holds the route's compaction settings, which
+//     and the suffix is the summary instruction. compaction_settings holds the route's compaction settings, which
 //     decide how the summary replaces the conversation.
 //   - Anthropic Messages compaction: the history is the settled messages the summary replaces, which the
 //     compaction plan chose rather than projected, so source_context_id is empty.
 message ProviderRequest {
+  reserved 14;
+  reserved "compaction_control";
+
   Api api = 1;
   // The connection, from the Sampler's settings, that the call goes through.
   string connection = 2;
@@ -58,7 +61,7 @@ message ProviderRequest {
   // The conversation state the request was rendered from. Absent when the request is never retried.
   RetryCondition retry_condition = 13;
   // Set for a compaction request on a route whose compaction the Sampler applies itself.
-  CompactionControl compaction_control = 14;
+  CompactionSettings compaction_settings = 15;
 }
 
 enum Api {
@@ -80,22 +83,40 @@ message RetryCondition {
   agentplane.sampler.internal.conversationstate.ExecutionSnapshot execution_snapshot = 3;
 }
 
-// CompactionControl is the route's compaction settings when a compaction request was recorded. The Sampler applies
-// the provider's summary under them, so recovery finishes a compaction only while the route still has them.
-message CompactionControl {
-  // Anthropic Messages: the recent turns kept verbatim after the summary.
+// CompactionSettings is the route's compaction settings when a compaction request was recorded. The Sampler applies
+// the provider's summary under them, so recovery finishes a compaction only while the route still has them. A
+// Responses route compacts on the provider and has none.
+message CompactionSettings {
+  oneof api {
+    AnthropicCompactionSettings anthropic_messages = 1;
+    ChatCompactionSettings chat_completions = 2;
+  }
+}
+
+// AnthropicCompactionSettings: Anthropic summarizes under its own compaction directive and returns one signed
+// compaction message, so the Sampler chooses only which messages it summarizes and how effort continues after them.
+message AnthropicCompactionSettings {
+  // The recent turns kept verbatim after the summary.
   int32 keep_recent_turns = 1;
-  // Chat Completions: the recent tokens of conversation kept verbatim after the summary.
-  int32 keep_recent_tokens = 2;
-  // Chat Completions: the replacement keeps only user messages. A request recorded without it, by a release that
-  // kept every message, is not finished.
-  bool chat_user_messages_only = 3;
-  // Anthropic Messages: the route sets effort per message, so the replacement context applies the effort in force
-  // again at the next user message.
-  bool per_message_effort = 4;
-  // Chat Completions: the role and template of the message that carries the summary.
-  string replacement_role = 5;
-  string replacement_template = 6;
+  // The route sets effort per message, so the replacement context applies the effort in force again at the next user
+  // message.
+  bool per_message_effort = 2;
+}
+
+// ChatCompactionSettings: Chat Completions has no native compaction. The Sampler prompts for a summary and replaces
+// the conversation with the user's most recent messages and a message that carries the summary.
+message ChatCompactionSettings {
+  // The token budget for the user's most recent messages, kept verbatim; the oldest kept one may be truncated.
+  int32 keep_recent_tokens = 1;
+  // The role and template of the message that carries the summary.
+  ChatRole replacement_role = 2;
+  string replacement_template = 3;
+}
+
+enum ChatRole {
+  CHAT_ROLE_UNSPECIFIED = 0;
+  CHAT_ROLE_ASSISTANT = 1;
+  CHAT_ROLE_USER = 2;
 }
 
 // NoProviderRequest is the own request of a sampling or compaction intent begun without a provider request, which

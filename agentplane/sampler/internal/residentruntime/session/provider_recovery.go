@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 var (
@@ -193,8 +194,7 @@ func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner,
 	if !sessionstore.ProviderRequestProjectionMatches(config, stored) {
 		return nil, r.failProviderFrontier(ctx, owner, session, frontier, "provider parser profile changed during recovery")
 	}
-	if frontier.Kind == sessionstore.PendingIntentCompaction && ((expected.CompactionControl == nil) != (stored.CompactionControl == nil) ||
-		expected.CompactionControl != nil && *expected.CompactionControl != *stored.CompactionControl) {
+	if frontier.Kind == sessionstore.PendingIntentCompaction && !proto.Equal(expected.CompactionSettings, stored.CompactionSettings) {
 		return nil, r.failProviderFrontier(ctx, owner, session, frontier, "compaction policy changed during recovery")
 	}
 	return frontier, nil
