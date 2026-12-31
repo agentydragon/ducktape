@@ -132,6 +132,34 @@ Cluster policy/ESO manifests reach their first real cluster in staging. Check re
 negative authorization and the image/config combination there; a successful render alone
 does not exercise any of those.
 
+## Remaining staging canary checks
+
+- **Langfuse attribution.** Give the checker temporary HTTPS GET access to the Langfuse Public API via
+  Agentplane egress, with a dedicated Basic-auth key pair for `langfuse-litellm-project`. Limit egress to
+  the trace and observation reads. Look up the existing [Sampler canary turn](../sampler/docs/anthropic_haiku_canary.md)
+  and verify the Identity UID, Session, step, and attempt on the generation. The Environment calls
+  should carry only their verified Identity, with no Sampler Session or attempt. No new provider call is needed.
+- **Live denial.** Have an existing staging Environment without the Haiku route grant send one native
+  Messages request through staging ingress before making another paid call. Expect HTTP 403 before dispatch to LiteLLM. The live
+  `public-coder` binding includes `llm-routes-haiku-canary`, so it cannot serve as the denied caller.
+- **Compaction across a Sampler restart.** Propose a temporary staging-only Sampler model alias for one
+  disposable Session. Grant that selection only to the canary Identity. Keep `provider_model` on the
+  existing Haiku route through `llm-ingress`, set the alias's `auto_compact_tokens` to 12,500, and cap
+  both sampling and compaction output at 512 tokens. Leave the shared 900,000-token Haiku threshold
+  unchanged. The staging Sampler has no authorized manual compaction caller.
+
+  Seed the Session with a synthetic label and enough synthetic text to cross the threshold in one short
+  turn. The earlier canary turn used about 11,500 context tokens before adding the seed. Check usage before
+  sending the second input, then wait for one successful `KIND_COMPACTION` result and the turn to settle.
+  Verify the resulting context is below the threshold. Recycle the serving Sampler replica gracefully
+  while the test Session is idle, then send one short follow-up. Confirm a new runtime served it, the
+  retained History still shows compaction, the signed block was replayed unchanged, and the label survived.
+
+  The expected path makes four provider calls. To enforce four attempts, run on an isolated canary Sampler
+  with `provider_retry_window: 0s` and `provider_attempt_budget: 1`, and keep LiteLLM's single-attempt route.
+  Stop on any failed check. Close the Session before withdrawing the alias and its grant. No staging change
+  is part of this proposal.
+
 ## Unscheduled follow-up: relay Anthropic error headers
 
 Have routed Messages return Anthropic's own `request-id` and `Retry-After` on upstream
