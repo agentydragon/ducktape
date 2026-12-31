@@ -59,7 +59,10 @@ py_library(
     name = "sso_providers",
     srcs = ["sso_providers.py"],
     data = ["//tf/gitops/sso-providers:inline_source"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
+    visibility = [
+        "//cluster/cdk8s:__pkg__",
+        "//cluster/cdk8s/agentplane:__pkg__",
+    ],
     deps = [
         "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s:manifest_roots",
