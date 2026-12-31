@@ -123,10 +123,12 @@ func configuredExecutionLimits() json.RawMessage {
 func configurationPodExecutor() map[string]any {
 	return map[string]any{
 		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect,
-		"owner":     map[string]any{"companion": map[string]any{"socket": "/run/test/executor.sock"}},
-		"shell":     map[string]string{"name": "bash", "path": "/bin/bash"},
-		"transport": configurationExecutorTransport(),
-		"limits":    configuredExecutionLimits(),
+		"owner":                                map[string]any{"companion": map[string]any{"socket": "/run/test/executor.sock"}},
+		"shell":                                map[string]string{"name": "bash", "path": "/bin/bash"},
+		"transport":                            configurationExecutorTransport(),
+		"limits":                               configuredExecutionLimits(),
+		"max_open_connections":                 17,
+		"max_outstanding_calls_per_connection": 23,
 	}
 }
 
@@ -137,10 +139,12 @@ func configurationExecutorTransport() map[string]any {
 func configurationVMExecutor(environment map[string]any) {
 	environment["executor"] = map[string]any{
 		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect,
-		"owner":     map[string]any{"systemd": map[string]any{}},
-		"shell":     map[string]string{"name": "bash", "path": "/run/current-system/sw/bin/bash"},
-		"transport": configurationExecutorTransport(),
-		"limits":    configuredExecutionLimits(),
+		"owner":                                map[string]any{"systemd": map[string]any{}},
+		"shell":                                map[string]string{"name": "bash", "path": "/run/current-system/sw/bin/bash"},
+		"transport":                            configurationExecutorTransport(),
+		"limits":                               configuredExecutionLimits(),
+		"max_open_connections":                 17,
+		"max_outstanding_calls_per_connection": 23,
 	}
 	resources := environment["resources"].(map[string]any)
 	resources["executor"] = map[string]any{"cpu_quota_micros": 100000, "memory_max_bytes": 67108864, "pids_max": 128, "read_bps": 52428800, "write_bps": 20971520, "read_iops": 1000, "write_iops": 500}
@@ -890,8 +894,10 @@ func TestExecutorConnectionLimit(t *testing.T) {
 	for _, tc := range []struct {
 		limit any
 		want  int
-	}{{nil, 32}, {5, 5}, {0, 0}, {-1, 0}} {
-		if tc.limit != nil {
+	}{{nil, 0}, {5, 5}, {0, 0}, {-1, 0}} {
+		if tc.limit == nil {
+			delete(executor, "max_open_connections")
+		} else {
 			executor["max_open_connections"] = tc.limit
 		}
 		writeJSONFixture(t, path, value)
@@ -915,15 +921,21 @@ func TestExecutorOutstandingCallLimit(t *testing.T) {
 	for _, tc := range []struct {
 		limit any
 		want  int
-	}{{nil, 64}, {2, 2}, {0, 0}, {-1, 0}} {
-		if tc.limit != nil {
+	}{{nil, 0}, {2, 2}, {0, 0}, {-1, 0}} {
+		if tc.limit == nil {
+			delete(executor, "max_outstanding_calls_per_connection")
+		} else {
 			executor["max_outstanding_calls_per_connection"] = tc.limit
 		}
 		writeJSONFixture(t, path, value)
 		config, _, _, err := load(path, launch)
 		if tc.want == 0 {
-			if rules := settingstest.RuleIDs(t, err); !slices.Equal(rules, []string{"int32.gt"}) {
-				t.Errorf("limit %v violated %v, want int32.gt", tc.limit, rules)
+			want := "int32.gt"
+			if tc.limit == nil {
+				want = "required"
+			}
+			if rules := settingstest.RuleIDs(t, err); !slices.Equal(rules, []string{want}) {
+				t.Errorf("limit %v violated %v, want %s", tc.limit, rules, want)
 			}
 		} else if err != nil || config.ExecutionBackend.MaxOutstandingCallsPerConnection != tc.want || config.ExecutionBackend.MaxOpenConnections != 5 {
 			t.Errorf("limit %v: got %+v, %v; want %d calls and 5 connections", tc.limit, config.ExecutionBackend, err, tc.want)
