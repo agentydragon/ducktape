@@ -21,6 +21,9 @@ message Settings {
   // Services that may call the Action methods as an Identity. Absent, none may.
   agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 9;
 
+  // Watch Identity admin grants in this PolicyService namespace when set.
+  string policy_namespace = 10;
+
   reserved 6;
   reserved watch_poll_interval;
 }

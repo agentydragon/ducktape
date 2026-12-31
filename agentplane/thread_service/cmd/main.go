@@ -19,7 +19,10 @@ import (
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
@@ -33,6 +36,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/threadconfig"
+	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -73,6 +77,24 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 		return err
 	}
 	defer stop()
+	var actionAdmin func(auth.Identity) bool
+	if namespace := c.GetPolicyNamespace(); namespace != "" {
+		health := watchhealth.New()
+		watches := reader.NewWatches(health)
+		feeds, err := reader.WatchIdentityPolicy(watches, policy, namespace, ids)
+		if err != nil {
+			return err
+		}
+		admins := adminaccess.NewIndex()
+		reader.WatchRules(feeds, admins)
+		watchCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); watches.Run(watchCtx) }()
+		defer func() { health.MarkDraining(); cancel(); <-done }()
+		actionAdmin = func(id auth.Identity) bool {
+			return health.Available() && adminaccess.Granted(admins, reader.Identity{UID: id.UID}, resourcepb.AdminAccess_SERVICE_THREADS)
+		}
+	}
 	subjects, err := policyservice.SVIDResolver(policy, c.GetNamespaces(), ids)
 	if err != nil {
 		return err
@@ -98,7 +120,7 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 		return fmt.Errorf("Threads PostgreSQL listener unavailable: %w", err)
 	}
 	defer changes.Close()
-	pb.RegisterThreadServiceServer(server, &rpc.Service{Store: store.New(db, ids.LookupUID), Changes: changes, Timeout: timeout, Lease: c.GetWatchLease().AsDuration()})
+	pb.RegisterThreadServiceServer(server, &rpc.Service{Store: store.New(db, ids.LookupUID), ActionAdmin: actionAdmin, Changes: changes, Timeout: timeout, Lease: c.GetWatchLease().AsDuration()})
 	if err := discovery.Register(server, &pb.ThreadService_ServiceDesc); err != nil {
 		return err
 	}
