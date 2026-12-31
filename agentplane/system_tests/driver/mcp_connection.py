@@ -12,7 +12,6 @@ from uuid import uuid4
 import httpx
 import httpx2
 from fastmcp.client.auth.oauth import TokenStorageAdapter
-from google.protobuf.json_format import ParseDict
 from key_value.aio.stores.memory import MemoryStore
 from mcp.client.auth.oauth2 import OAuthClientProvider
 from mcp.client.auth.utils import extract_resource_metadata_from_www_auth
@@ -21,9 +20,12 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.auth import AuthorizationCodeResult, OAuthClientMetadata
 from pydantic import AnyUrl
 
-from agentplane.app.testing.connect import rpc
+from agentplane.app.testing.connect import rpc_proto
 from agentplane.mcp_edge.api import connection_service_pb2
 from agentplane.proto import identity_pb2
+
+# The generated message stubs inherit methods from protobuf, which the mypy aspect resolves from direct dependencies.
+# gazelle:include_dep @pypi//protobuf
 
 REDIRECT_URI = "http://127.0.0.1:49152/test-mcp-callback"
 
@@ -101,14 +103,14 @@ async def _authorize(
     )
     handle = consent.fragment.removeprefix("/connection-enrollments/")
     _require(bool(handle) and "/" not in handle, "MCP consent omitted its enrollment handle")
-    response = await rpc(
+    response = await rpc_proto(
         operator,
         "connections",
         "PreviewConnectionEnrollment",
         connection_service_pb2.PreviewConnectionEnrollmentRequest(handle=handle),
     )
     _require(response.status_code == 200, "MCP consent preview was refused")
-    preview = ParseDict(response.json(), connection_service_pb2.PreviewConnectionEnrollmentResponse())
+    preview = connection_service_pb2.PreviewConnectionEnrollmentResponse.FromString(response.content)
     decision = connection_service_pb2.DecideConnectionEnrollmentRequest(
         handle=handle,
         expected_version=preview.version,
@@ -117,9 +119,9 @@ async def _authorize(
             new_connection=connection_service_pb2.NewConnection(display_name="Test external Session coordinator"),
         ),
     )
-    response = await rpc(operator, "connections", "DecideConnectionEnrollment", decision)
+    response = await rpc_proto(operator, "connections", "DecideConnectionEnrollment", decision)
     _require(response.status_code == 200, "MCP consent decision was refused")
-    decided = ParseDict(response.json(), connection_service_pb2.DecideConnectionEnrollmentResponse())
+    decided = connection_service_pb2.DecideConnectionEnrollmentResponse.FromString(response.content)
     _require(decided.HasField("redirect_url"), "MCP consent did not return an authorization URL")
     state, code = await authorize_upstream(decided.redirect_url, upstream_browser)
     callback = await browser.get(edge.join("/auth/callback").copy_merge_params({"state": state, "code": code}))

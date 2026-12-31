@@ -23,7 +23,7 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, stop_after_delay, wait_fixed
 
 from agentplane.app.api import app_service_pb2
-from agentplane.app.testing.connect import procedure
+from agentplane.app.testing.connect import rpc_proto
 from agentplane.app.testing.connect_stream import ConnectStreamError, data_frames, rpc_stream
 from agentplane.app.testing.models import SessionView, session_view_from_proto_json
 from agentplane.controlplane.environments.api import environment_service_pb2
@@ -92,15 +92,7 @@ class Client:
         TraceContextTextMapPropagator().inject(request.headers)
 
     async def _rpc(self, service: str, method: str, request: Message) -> bytes:
-        response = await self._http.post(
-            procedure(service, method),
-            content=request.SerializeToString(),
-            headers={
-                "Connect-Protocol-Version": "1",
-                "Content-Type": "application/proto",
-                "Accept": "application/proto",
-            },
-        )
+        response = await rpc_proto(self._http, service, method, request)
         response.raise_for_status()
         return response.content
 

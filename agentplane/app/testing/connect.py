@@ -34,3 +34,12 @@ async def rpc(
     headers["Connect-Protocol-Version"] = "1"
     body = MessageToDict(payload) if isinstance(payload, Message) else payload or {}
     return await client.post(procedure(service, method), json=body, headers=headers, **kwargs)
+
+
+async def rpc_proto(client: httpx.AsyncClient, service: str, method: str, request: Message) -> httpx.Response:
+    """Send a binary unary request like the browser, leaving status handling to the caller."""
+    return await client.post(
+        procedure(service, method),
+        content=request.SerializeToString(),
+        headers={"Connect-Protocol-Version": "1", "Content-Type": "application/proto", "Accept": "application/proto"},
+    )
