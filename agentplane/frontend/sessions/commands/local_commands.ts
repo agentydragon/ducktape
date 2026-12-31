@@ -524,6 +524,24 @@ export class LocalCommands {
     if (sessionId !== this.sessionId) throw new Error("Dispatcher watch belongs to a different Session");
     return [this.watch, ...(this.watch.siblings ?? [])].find((cursor) => sameFilter(cursor, ids))?.token ?? null;
   }
+
+  async discardDispatchWatchResumeToken(sessionId: string, ids: readonly string[], token: string): Promise<void> {
+    if (sessionId !== this.sessionId || !token) throw new Error("Invalid Dispatcher watch cursor");
+    const matches = (cursor: WatchCursor) => cursor.token === token && sameFilter(cursor, ids);
+    try {
+      await this.transaction((data) => {
+        const watch = data.watch;
+        const token = matches(watch) ? null : watch.token;
+        const siblings = watch.siblings?.filter((cursor) => !matches(cursor));
+        if (token !== watch.token || siblings?.length !== watch.siblings?.length) {
+          data.watch = { ...watch, token, siblings };
+        }
+      });
+    } catch (error) {
+      this.reportStorageFailure(error);
+    }
+  }
+
   async saveDispatchWatchResumeToken(
     sessionId: string,
     ids: readonly string[],

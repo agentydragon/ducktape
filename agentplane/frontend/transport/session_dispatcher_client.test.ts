@@ -82,12 +82,12 @@ it("resumes from the last applied token and keeps partial snapshots across disco
   expect(sessionWatch(2).request.resumeToken).toBe("test-caught-up-token");
 });
 
-it("clears a resume token rejected with INVALID_ARGUMENT", async () => {
+it.each([Code.InvalidArgument, Code.OutOfRange])("clears a rejected inventory token (%s)", async (code) => {
   follow();
   await settle();
   sessionWatch(0).send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-rejected-token" });
   await settle();
-  sessionWatch(0).refuse(Code.InvalidArgument, "test token scope changed");
+  sessionWatch(0).refuse(code, "test token rejected");
   await vi.advanceTimersByTimeAsync(3_000);
   const latest = sessionWatch(sessionsWatches.length - 1);
   expect(latest.request.resumeToken).toBe("");
