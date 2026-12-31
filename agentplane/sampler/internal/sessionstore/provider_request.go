@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
@@ -131,28 +132,45 @@ func ProviderRequestIntent(kind PendingIntentKind, connection *samplerconfig.Con
 }
 
 // encodeProviderIntentRequest is the stored request of a sampling or compaction intent: the ProviderRequest its
-// recipe stores, or the NoProviderRequest an intent without one stores itself.
+// recipe stores beside its columns, or the NoProviderRequest an intent without one stores itself.
 func encodeProviderIntentRequest(request IntentPayload) ([]byte, error) {
 	if request.ProviderRequest == nil {
 		return proto.Marshal(&intentrecord.NoProviderRequest{})
 	}
-	stored, err := request.ProviderRequest.proto()
-	if err != nil {
-		return nil, err
+	stored := &intentrecord.ProviderRequest{
+		ProtocolHeaders: request.ProtocolHeaders, RouteHeaders: request.RouteHeaders, CompactionSettings: request.CompactionSettings,
 	}
-	return proto.MarshalOptions{Deterministic: true}.Marshal(stored)
+	if condition := request.RetryCondition; condition != nil {
+		stored.RetryExecutionSnapshot = condition.ExecutionSnapshot
+	}
+	return proto.Marshal(stored)
 }
 
-// decodeProviderIntentRequest reads a sampling or compaction intent's request from its recipe's binary request or,
-// for one written before requests were protos, from its JSON. An intent with neither stores a NoProviderRequest.
-func decodeProviderIntentRequest(kind PendingIntentKind, requestJSON, recipeProto []byte) (IntentPayload, error) {
-	switch {
-	case recipeProto != nil:
-		stored := &intentrecord.ProviderRequest{}
-		if err := proto.Unmarshal(recipeProto, stored); err != nil {
-			return IntentPayload{}, fmt.Errorf("decode stored provider request: %w", err)
+// loadProviderIntentRequest reads a sampling or compaction intent's request from its own JSON, which an earlier
+// release recorded when it differed from the recipe, and its attempt's recipe, if it has one.
+func loadProviderIntentRequest(ctx context.Context, q *sqlcdb.Queries, kind PendingIntentKind, intentJSON []byte, stepID string, recipeID *string) (IntentPayload, error) {
+	var recipe *sqlcdb.SamplerRequestRecipe
+	if recipeID != nil {
+		row, err := q.ProviderRecipe(ctx, stepID, *recipeID)
+		if err != nil {
+			return IntentPayload{}, err
 		}
-		request, err := providerRequestFrom(stored)
+		recipe = &row
+	}
+	return decodeProviderIntentRequest(kind, intentJSON, recipe)
+}
+
+// decodeProviderIntentRequest reads a sampling or compaction intent's request from its recipe's columns and binary
+// request or, for one written before requests were protos, from the intent's or the recipe's JSON. An intent with
+// none stores a NoProviderRequest.
+func decodeProviderIntentRequest(kind PendingIntentKind, intentJSON []byte, recipe *sqlcdb.SamplerRequestRecipe) (IntentPayload, error) {
+	requestJSON := intentJSON
+	if requestJSON == nil && recipe != nil {
+		requestJSON = recipe.RequestJson
+	}
+	switch {
+	case recipe != nil && recipe.RequestProto != nil:
+		request, err := providerRequestFrom(recipe)
 		if err != nil {
 			return IntentPayload{}, err
 		}
@@ -188,43 +206,26 @@ func decodeProviderIntentRequest(kind PendingIntentKind, requestJSON, recipeProt
 	}
 }
 
-var storedAPIs = map[protocol.APIStyle]intentrecord.Api{
-	protocol.APIStyleResponses:         intentrecord.Api_API_RESPONSES,
-	protocol.APIStyleChatCompletions:   intentrecord.Api_API_CHAT_COMPLETIONS,
-	protocol.APIStyleAnthropicMessages: intentrecord.Api_API_ANTHROPIC_MESSAGES,
-}
-
-func (r *ProviderRequest) proto() (*intentrecord.ProviderRequest, error) {
-	api, ok := storedAPIs[r.API]
-	if !ok {
-		return nil, fmt.Errorf("provider request has unknown API %q", r.API)
+func providerRequestFrom(recipe *sqlcdb.SamplerRequestRecipe) (*ProviderRequest, error) {
+	api := protocol.APIStyle(recipe.Api)
+	if _, err := providerrequest.For(api); err != nil {
+		return nil, fmt.Errorf("stored provider request has unknown API %q", recipe.Api)
 	}
-	stored := &intentrecord.ProviderRequest{
-		Api: api, Connection: r.Connection, ProviderModel: r.ProviderModel, Url: r.URL,
-		ProtocolHeaders: r.ProtocolHeaders, RouteHeaders: r.RouteHeaders, ProfileId: string(r.ProfileID), ContextId: r.ContextID,
-		SourceContextId: r.SourceContextID, ProjectionKey: string(r.ProjectionKey), PrefixIds: contentIDArray(r.PrefixIDs),
-		SuffixIds: contentIDArray(r.SuffixIDs), RetryCondition: r.RetryCondition, CompactionSettings: r.CompactionSettings,
-	}
-	return stored, nil
-}
-
-func providerRequestFrom(stored *intentrecord.ProviderRequest) (*ProviderRequest, error) {
-	var api protocol.APIStyle
-	for style, value := range storedAPIs {
-		if value == stored.GetApi() {
-			api = style
-		}
-	}
-	if api == "" {
-		return nil, fmt.Errorf("stored provider request has unknown API %v", stored.GetApi())
+	stored := &intentrecord.ProviderRequest{}
+	if err := proto.Unmarshal(recipe.RequestProto, stored); err != nil {
+		return nil, fmt.Errorf("decode stored provider request: %w", err)
 	}
 	request := &ProviderRequest{
-		API: api, Connection: stored.GetConnection(), ProviderModel: stored.GetProviderModel(), URL: stored.GetUrl(),
-		ProtocolHeaders: stored.GetProtocolHeaders(), RouteHeaders: stored.GetRouteHeaders(), ContextID: stored.GetContextId(),
-		ProfileID: content.ContentID(stored.GetProfileId()), SourceContextID: stored.GetSourceContextId(),
-		RetryCondition: stored.GetRetryCondition(), ProjectionKey: providerrequest.ProjectionKey(stored.GetProjectionKey()),
-		PrefixIDs: contentIDsFrom(stored.GetPrefixIds()), SuffixIDs: contentIDsFrom(stored.GetSuffixIds()),
-		CompactionSettings: stored.GetCompactionSettings(),
+		API: api, Connection: recipe.Connection, ProviderModel: recipe.ProviderModel, URL: recipe.URL,
+		ProtocolHeaders: stored.GetProtocolHeaders(), RouteHeaders: stored.GetRouteHeaders(), ContextID: deref(recipe.ContextID),
+		ProfileID: content.ContentID(recipe.ProfileID), SourceContextID: deref(recipe.SourceContextID),
+		ProjectionKey: providerrequest.ProjectionKey(recipe.ProjectionKey), PrefixIDs: contentIDsFrom(recipe.PrefixIds),
+		SuffixIDs: contentIDsFrom(recipe.SuffixIds), CompactionSettings: stored.GetCompactionSettings(),
+	}
+	if recipe.RetryContextID != nil {
+		request.RetryCondition = &RetryCondition{
+			ContextID: *recipe.RetryContextID, PendingEffort: recipe.RetryPendingEffort, ExecutionSnapshot: stored.GetRetryExecutionSnapshot(),
+		}
 	}
 	return request, nil
 }
@@ -285,8 +286,8 @@ type legacySourceControl struct {
 	ExecutionSnapshot *modelExecutionSnapshot `json:"execution_snapshot,omitempty"`
 }
 
-func (pin *legacySourceControl) retryCondition(contextID string) *intentrecord.RetryCondition {
-	condition := &intentrecord.RetryCondition{ConversationContextId: contextID, PendingEffort: pin.PendingEffort}
+func (pin *legacySourceControl) retryCondition(contextID string) *RetryCondition {
+	condition := &RetryCondition{ContextID: contextID, PendingEffort: pin.PendingEffort}
 	if snapshot := pin.ExecutionSnapshot; snapshot != nil {
 		condition.ExecutionSnapshot = &conversationstate.ExecutionSnapshot{}
 		for _, cell := range snapshot.Cells {

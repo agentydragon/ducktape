@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
@@ -36,15 +35,7 @@ func beginWorkingSetFixture(t *testing.T, ctx context.Context, store *Store, ses
 	if len(wire) == 0 || !bytes.Equal(wire, retained.Body) {
 		t.Fatalf("provider body (%d bytes) differs from cold historical render (%d bytes)", len(wire), len(retained.Body))
 	}
-	intent, err := sqlcdb.New(store.DB()).GetIntent(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stored, err := decodeProviderIntentRequest(PendingIntentSampling, intent.Request, intent.RecipeProto)
-	if err != nil || stored.ProviderRequest == nil {
-		t.Fatalf("stored request=%+v err=%v", stored, err)
-	}
-	return id, wire, stored.ProviderRequest
+	return id, wire, storedProviderRequest(t, store, PendingIntentSampling, id).ProviderRequest
 }
 
 func finishWorkingSetFixture(t *testing.T, ctx context.Context, store *Store, owner Owner, id string) {

@@ -91,7 +91,7 @@ func (request *IntentPayload) prepareForInsert(ctx context.Context, tx *sql.Tx, 
 			return nil, err
 		}
 		// A request rendered from no native context is never retried.
-		if condition := conversation.retryCondition(); policy != nil && condition.GetConversationContextId() != "" {
+		if condition := conversation.retryCondition(); policy != nil && condition.ContextID != "" {
 			prepared.RetryCondition = condition
 		}
 		request.ProviderRequest = &prepared
@@ -108,7 +108,7 @@ func (s *Store) beginIntent(ctx context.Context, tx *sql.Tx, owner Owner, conver
 		if err != nil {
 			return nil, err
 		}
-		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, request.ProviderRequest, session, *policy, nil); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, request.ProviderRequest, session, *policy, nil, false); err != nil {
 			return nil, err
 		}
 	} else {
@@ -403,7 +403,7 @@ func (s *Store) BeginCompaction(ctx context.Context, owner Owner, request Intent
 		if err != nil {
 			return err
 		}
-		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, request.ProviderRequest, session, policy, nil); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, request.ProviderRequest, session, policy, nil, false); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)

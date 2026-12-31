@@ -9,7 +9,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/conversationstate"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
@@ -120,18 +119,16 @@ func (conversation *Conversation) contextControl(native protocol.Context) *conve
 }
 
 // retryCondition is the conversation state a provider request rendered now depends on.
-func (conversation *Conversation) retryCondition() *intentrecord.RetryCondition {
+func (conversation *Conversation) retryCondition() *RetryCondition {
 	control := conversation.contextControl(conversation.Context())
-	return &intentrecord.RetryCondition{
-		ConversationContextId: conversation.nativeContextID(), PendingEffort: control.PendingEffort,
-		ExecutionSnapshot: control.ExecutionSnapshot,
-	}
+	return &RetryCondition{ContextID: conversation.nativeContextID(), PendingEffort: control.PendingEffort, ExecutionSnapshot: control.ExecutionSnapshot}
 }
 
-// sameConversationState reports whether two retry conditions hold the same state, whatever their contexts.
-func sameConversationState(a, b *intentrecord.RetryCondition) bool {
-	return (a.PendingEffort == nil) == (b.PendingEffort == nil) && (a.PendingEffort == nil || *a.PendingEffort == *b.PendingEffort) &&
-		proto.Equal(a.GetExecutionSnapshot(), b.GetExecutionSnapshot())
+// sameState reports whether two retry conditions hold the same state, whatever their contexts.
+func (condition *RetryCondition) sameState(other *RetryCondition) bool {
+	return (condition.PendingEffort == nil) == (other.PendingEffort == nil) &&
+		(condition.PendingEffort == nil || *condition.PendingEffort == *other.PendingEffort) &&
+		proto.Equal(condition.ExecutionSnapshot, other.ExecutionSnapshot)
 }
 
 func (conversation *Conversation) checkpointControl(native protocol.Context, head string) *conversationstate.ContextControl {

@@ -10,77 +10,48 @@ import "agentplane/sampler/internal/conversationstate/conversation_state.proto";
 import "agentplane/sampler/internal/executorintent/executor_intent.proto";
 import "google/protobuf/timestamp.proto";
 
-// ProviderRequest is a model provider call that the Sampler records before dispatching it. The first send, every
-// retry, recovery after a restart and request inspection all render the same request body from it, so the body
-// itself is not stored. Authentication is deliberately absent. Requests are marshalled deterministically, so that
-// SQL finds an identical recipe by its bytes.
+// A recorded provider call is a sampler_request_recipe row plus the ProviderRequest in its request_proto. The Sampler
+// records it before dispatching the call. The first send, every retry, recovery after a restart and request
+// inspection all render the same request body from it, so the body itself is not stored. Authentication is
+// deliberately absent.
 //
-// The body is the profile plus a message list: the prefix records, then the history records, then the suffix
-// records. Every ID names a row of sampler_content, except context IDs, which name rows of sampler_context. For
-// example:
+// The row's columns are the record of everything SQL reads: the route (api, connection, provider_model, url), the
+// references the body is rendered from, projection_key, and the retry condition's retry_context_id and
+// retry_pending_effort. The body is the profile (profile_id) plus a message list: the prefix records (prefix_ids),
+// then the history records (the items of context_id), then the suffix records (suffix_ids). For example:
 //
 //   - Responses sampling: the profile holds the model, instructions, tools and options; the prefix holds the input
 //     items the Sampler puts before the conversation; the history is the conversation's items, projected from its
-//     native records; there is no suffix. The next request with the same projection_key projects only the items
-//     the conversation gained since source_context_id.
+//     native context source_context_id; there is no suffix. The next request with the same projection_key projects
+//     only the items the conversation gained since source_context_id.
 //   - Chat Completions compaction: the prefix is the system message, the history is the conversation's messages
 //     and the suffix is the summary instruction. compaction_settings holds the route's compaction settings, which
 //     decide how the summary replaces the conversation.
 //   - Anthropic Messages compaction: the history is the settled messages the summary replaces, which the
-//     compaction plan chose rather than projected, so source_context_id is empty.
+//     compaction plan chose rather than projected, so source_context_id is NULL.
+//
+// A retry resends the recorded body only while the conversation is still in the state the request was rendered from:
+// retry_context_id is its native context (its transcript, or the view its last compaction started; a sampling retry
+// also accepts a context with the same records), retry_pending_effort the Anthropic effort change waiting for its
+// next user message, and retry_execution_snapshot below the cells and processes its compaction summary may mention.
+// retry_context_id is NULL for a request that is never retried.
+//
+// ProviderRequest holds the rest, which SQL does not read.
 message ProviderRequest {
-  reserved 14;
-  reserved "compaction_control";
+  reserved 1 to 4, 7 to 14;
+  reserved "api", "connection", "provider_model", "url", "profile_id", "context_id", "source_context_id", "projection_key",
+    "prefix_ids", "suffix_ids", "retry_condition", "compaction_control";
 
-  Api api = 1;
-  // The connection, from the Sampler's settings, that the call goes through.
-  string connection = 2;
-  // The model name the provider receives.
-  string provider_model = 3;
-  // The endpoint called. Recovery and model changes compare it with the route's current endpoint.
-  string url = 4;
   // Headers the API adapter sets, such as the content type and the protocol version. Recovery requires the adapter
   // to still set exactly these.
   map<string, string> protocol_headers = 5;
   // Headers the route's settings add (its extra_headers). A retry or recovery sends these recorded values even after
   // the settings change.
   map<string, string> route_headers = 6;
-  // The request profile: every body field except the message list.
-  string profile_id = 7;
-  // The context whose items are the history records, already in the provider's form.
-  string context_id = 8;
-  // The conversation's native context that the history was projected from. Empty when the history was not
-  // projected.
-  string source_context_id = 9;
-  // How native records become provider records: the API's projection version and, for Responses, its dialect and
-  // exec tool encoding. Recovery requires the route to still project the same way.
-  string projection_key = 10;
-  // Records before and after the history that belong to this request alone, not to the conversation.
-  repeated string prefix_ids = 11;
-  repeated string suffix_ids = 12;
-  // The conversation state the request was rendered from. Absent when the request is never retried.
-  RetryCondition retry_condition = 13;
   // Set for a compaction request on a route whose compaction the Sampler applies itself.
   CompactionSettings compaction_settings = 15;
-}
-
-enum Api {
-  API_UNSPECIFIED = 0;
-  API_RESPONSES = 1;
-  API_CHAT_COMPLETIONS = 2;
-  API_ANTHROPIC_MESSAGES = 3;
-}
-
-// RetryCondition is the conversation state that a provider request was rendered from. A retry resends the recorded
-// body only while the conversation is still in this state.
-message RetryCondition {
-  // The conversation's native context when the request was recorded: its transcript, or the view its last
-  // compaction started. A sampling retry also accepts a context with the same records.
-  string conversation_context_id = 1;
-  // The Anthropic effort change waiting for the conversation's next user message, if any.
-  optional string pending_effort = 2;
-  // The live cells and processes that the context's compaction summary may mention.
-  agentplane.sampler.internal.conversationstate.ExecutionSnapshot execution_snapshot = 3;
+  // The live cells and processes that the retry condition requires. Unset when the request is never retried.
+  agentplane.sampler.internal.conversationstate.ExecutionSnapshot retry_execution_snapshot = 16;
 }
 
 // CompactionSettings is the route's compaction settings when a compaction request was recorded. The Sampler applies

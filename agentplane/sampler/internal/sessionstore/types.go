@@ -323,13 +323,25 @@ type ProviderRequest struct {
 	ContextID       string            `json:"context_id,omitempty"`
 	ProfileID       content.ContentID `json:"profile_id"`
 	SourceContextID string            `json:"source_context_id,omitempty"`
-	// RetryCondition is read from a JSON request's source_native_context_id and source_control.
-	RetryCondition *intentrecord.RetryCondition  `json:"-"`
+	// RetryCondition is nil for a request that is never retried. It is read from a JSON request's
+	// source_native_context_id and source_control.
+	RetryCondition *RetryCondition               `json:"-"`
 	ProjectionKey  providerrequest.ProjectionKey `json:"projection_key,omitempty"`
 	PrefixIDs      []content.ContentID           `json:"prefix_ids,omitempty"`
 	SuffixIDs      []content.ContentID           `json:"suffix_ids,omitempty"`
 	// CompactionSettings is read from a JSON request's compaction_control.
 	CompactionSettings *intentrecord.CompactionSettings `json:"-"`
+}
+
+// RetryCondition is the conversation state that a provider request was rendered from, which a retry requires; see
+// intentrecord.ProviderRequest.
+type RetryCondition struct {
+	// ContextID is the conversation's native context.
+	ContextID string
+	// PendingEffort is the Anthropic effort change waiting for the conversation's next user message, if any.
+	PendingEffort *string
+	// ExecutionSnapshot is the live cells and processes that the context's compaction summary may mention.
+	ExecutionSnapshot *conversationstate.ExecutionSnapshot
 }
 
 // IntentResultStatus is a provider attempt's result_status: how the Sampler itself settled it. It is also the

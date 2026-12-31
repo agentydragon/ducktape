@@ -3,7 +3,7 @@
 import gzip
 import json
 from compression import zstd
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from itertools import batched
 from typing import Any
 
@@ -14,13 +14,6 @@ from agentplane.proto import event_log_pb2
 from agentplane.sampler.api import sampler_pb2
 from agentplane.sampler.internal.executorintent import executor_intent_pb2
 from agentplane.sampler.internal.intentrecord import intent_record_pb2
-
-# The sampler_conversation.api value of each recorded provider request API.
-_CONVERSATION_APIS = {
-    intent_record_pb2.API_RESPONSES: "responses",
-    intent_record_pb2.API_CHAT_COMPLETIONS: "chat_completions",
-    intent_record_pb2.API_ANTHROPIC_MESSAGES: "anthropic_messages",
-}
 
 
 @dataclass(frozen=True)
@@ -43,7 +36,8 @@ class IntentSnapshot:
     # None for an intent begun without a provider request.
     request: intent_record_pb2.ProviderRequest | None
     result: intent_record_pb2.ProviderResult | None
-    body: dict[str, Any] | None = None
+    # The provider body rendered from the recipe; None without a provider request.
+    body: dict[str, Any] | None
 
 
 @dataclass(frozen=True)
@@ -217,9 +211,7 @@ class Store:
         assert api == "anthropic_messages", f"unsupported sampler API {api}"
         return self._restore_anthropic_record(content_id)
 
-    def _restore_request(self, request: intent_record_pb2.ProviderRequest, record_ids: list[str]) -> dict[str, Any]:
-        profile_id = request.profile_id
-        api = _CONVERSATION_APIS[request.api]
+    def _restore_request(self, api: str, profile_id: str, record_ids: list[str]) -> dict[str, Any]:
         if api == "chat_completions":
             profile = self._content(profile_id, "chat_completions_request")
             return {**profile, "messages": [self._restore_record(api, key) for key in record_ids]}
@@ -393,7 +385,8 @@ class Store:
             rows = (
                 await connection.execute(
                     text(
-                        "SELECT i.id::text, i.effect_kind, r.request_proto AS request, i.result_proto AS result "
+                        "SELECT i.id::text, i.effect_kind, r.request_proto AS request, i.result_proto AS result, "
+                        "r.api, r.profile_id, r.context_id, r.prefix_ids, r.suffix_ids "
                         "FROM sampler_intent i "
                         "LEFT JOIN sampler_provider_attempt a ON a.intent_id=i.id "
                         "LEFT JOIN sampler_request_recipe r USING (step_id,recipe_id) "
@@ -401,42 +394,27 @@ class Store:
                     )
                 )
             ).all()
-        intents = [
+        recipes = [row for row in rows if row.request is not None]
+        contexts = await self._context_record_ids([row.context_id for row in recipes if row.context_id])
+        await self._prefetch_content(
+            [
+                *(root for row in recipes for root in (row.profile_id, *row.prefix_ids, *row.suffix_ids)),
+                *(record for ids in contexts.values() for record in ids),
+            ]
+        )
+        return [
             IntentSnapshot(
                 id=row[0],
                 kind=row.effect_kind,
                 request=None if row.request is None else intent_record_pb2.ProviderRequest.FromString(row.request),
                 result=None if row.result is None else intent_record_pb2.ProviderResult.FromString(row.result),
+                body=None
+                if row.request is None
+                else self._restore_request(
+                    row.api, row.profile_id, [*row.prefix_ids, *contexts.get(row.context_id, []), *row.suffix_ids]
+                ),
             )
             for row in rows
-        ]
-        requests = [intent.request for intent in intents if intent.request is not None]
-        contexts = await self._context_record_ids([request.context_id for request in requests if request.context_id])
-        await self._prefetch_content(
-            [
-                *(
-                    root
-                    for request in requests
-                    for root in (request.profile_id, *request.prefix_ids, *request.suffix_ids)
-                ),
-                *(record for ids in contexts.values() for record in ids),
-            ]
-        )
-        return [
-            intent
-            if intent.request is None
-            else replace(
-                intent,
-                body=self._restore_request(
-                    intent.request,
-                    [
-                        *intent.request.prefix_ids,
-                        *contexts.get(intent.request.context_id, []),
-                        *intent.request.suffix_ids,
-                    ],
-                ),
-            )
-            for intent in intents
         ]
 
     async def executor_intents(self) -> list[ExecutorIntentSnapshot]:

@@ -1141,12 +1141,13 @@ entries are immutable. Compaction starts a replacement view while retaining shar
 A `sampler_model_step` owns the command and retry budget. Every `sampler_provider_attempt` retains its
 intent ID, dispatch order, predecessor, lease and retry state. The generic intent keeps effect
 settlement and the journal links used for partial-stream recovery. Attempts on the same step share
-the recipe on ordinary retries. A host reset can require a fresh recipe under the same step and budget.
+the recipe on ordinary retries: a retry links its predecessor's recipe by ID. A host reset can require a fresh
+recipe under the same step and budget.
 Request inspection verifies Session ownership and resolves the attempt ID to its recipe.
 
-A recipe's request is a binary `ProviderRequest`
-([`intent_record.proto`](internal/intentrecord/intent_record.proto)), marshalled deterministically so
-that a retry finds an identical recipe by its bytes.
+A recipe's typed columns are its record: everything SQL reads, including the retry condition's context
+and pending effort. Its `request_proto` is a binary `ProviderRequest`
+([`intent_record.proto`](internal/intentrecord/intent_record.proto)) holding the rest.
 [Intent reads](internal/sessionstore/intents.go) prefer the intent's own input when present: JSON an
 earlier release recorded, or `NoProviderRequest` for an attempt without a recipe. Otherwise the linked
 recipe supplies the input. A retry saves the superseded attempt's budget in `budget_at_retry`.
