@@ -60,7 +60,7 @@ service PolicyService {
   rpc DeletePolicySet(DeletePolicySetRequest) returns (DeletePolicySetResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Delete the PolicySet with this exact record UID. The Crossplane provider recreates sets it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
+      description: "Delete the PolicySet with this exact record UID. Refused with FAILED_PRECONDITION, naming them, while PolicyBindings grant it. The Crossplane provider recreates sets it declares. Only the Action Service profile can run it; PolicyService refuses caller Identities."
     };
   }
   rpc GetPolicyBinding(GetPolicyBindingRequest) returns (GetPolicyBindingResponse) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/google/uuid"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -538,9 +540,34 @@ func (s *Service) deletePolicy(ctx context.Context, kind identitystore.PolicyKin
 		if record.UID != expected {
 			return identitystore.ErrPolicyChanged
 		}
+		if kind == identitystore.Set {
+			names, err := tx.BindingsNamingSet(record.UID)
+			if err != nil {
+				return err
+			}
+			if len(names) != 0 {
+				return setReferencesError(names)
+			}
+		}
 		return tx.Delete(record)
 	})
 	return policyError(ctx, err)
+}
+
+// setReferencesError refuses to delete a PolicySet that bindings still grant, naming them. The Crossplane provider
+// retries the delete, so a declared set goes once its bindings do.
+func setReferencesError(names []string) error {
+	failure := &errdetails.PreconditionFailure{}
+	for _, name := range names {
+		failure.Violations = append(failure.Violations, &errdetails.PreconditionFailure_Violation{
+			Type: "PolicyBinding", Subject: name, Description: "grants this PolicySet",
+		})
+	}
+	refusal, err := status.New(codes.FailedPrecondition, "PolicySet is granted by PolicyBindings: "+strings.Join(names, ", ")).WithDetails(failure)
+	if err != nil {
+		return status.Errorf(codes.Internal, "PolicySet refusal could not be encoded: %v", err)
+	}
+	return refusal.Err()
 }
 
 func checkedPolicySet(name string, spec *resourcepb.PolicySetSpec) error {

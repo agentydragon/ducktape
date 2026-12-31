@@ -2987,7 +2987,7 @@ flowchart LR
     ENVIRONMENT_RECORD_GRANULARITY -. record shape to declare .-> ENVIRONMENT_DECLARATIONS
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
     UID_CANONICAL_REFERENCES[In progress: UIDs as canonical references, names for lookup]
-    POLICY_DELETE_REFERENCED[Unscheduled: deleting a policy record that others name]
+    POLICY_DELETE_REFERENCED[Unscheduled: deleting an egress credential that others name]
     RECORD_COLOCATION_DESIGN -. same block or cascade question .-> POLICY_DELETE_REFERENCED
     LINKED_DELETE_RULES[Decision: one deletion rule per kind of link]
     LINKED_DELETE_RULES -. rule for configuration references .-> POLICY_DELETE_REFERENCED
@@ -3050,10 +3050,10 @@ or wire removal. Reserve retired protobuf numbers and names. Drop stored project
 after the last supported writer stops producing them. Test fresh install and upgrade with
 a same-name replacement. Track each cleanup until no service treats the name as the key.
 
-### `POLICY_DELETE_REFERENCED` — what deleting a policy record that others name does
+### `POLICY_DELETE_REFERENCED` — what deleting an egress credential that others name does
 
-**Decision requested 2026-12-05.** No recommendation yet. For referenced
-[PolicySets](../policy/internal/rpc/policy_crud.go) and
+**Decision requested 2026-12-05.** No recommendation yet. PolicySets already refuse
+([spec](../policy/SPEC.md#grants)). For referenced
 [egress credentials](../policy/internal/rpc/egress_credentials.go), choose a rule under
 `LINKED_DELETE_RULES` alongside `RECORD_COLOCATION_DESIGN` and `ENVIRONMENT_DELETE_OPEN_SESSIONS`.
 Deletion of managed credentials already fails.

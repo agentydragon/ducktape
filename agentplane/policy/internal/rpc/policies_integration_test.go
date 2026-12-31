@@ -361,6 +361,74 @@ func TestAllIdentitiesBindingIsManagerOnly(t *testing.T) {
 	}
 }
 
+// A PolicySet stays while any binding grants it; the refusal names those bindings.
+func TestDeletePolicySetIsRefusedWhileBindingsGrantIt(t *testing.T) {
+	f := openPolicyFixture(t)
+	ctx := testContext(t)
+	if _, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "agent", Description: "bound"}); err != nil {
+		t.Fatal(err)
+	}
+	sets := map[string]string{}
+	for _, name := range []string{"granted", "other"} {
+		created, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: name, Spec: egressPolicySpec("example.org")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sets[name] = created.GetPolicySet().GetIdentity().GetUid()
+	}
+	bindings := map[string]string{}
+	for name, spec := range map[string]*resourcepb.PolicyBindingSpec{
+		"to-agent": {
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}},
+			PolicySetRefs: []*resourcepb.SetReference{{Name: "other"}, {Name: "granted"}},
+		},
+		"to-everyone": {
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "granted"}},
+		},
+		"other-only": {
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "other"}},
+		},
+	} {
+		created, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{Name: name, Spec: spec})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bindings[name] = created.GetBinding().GetIdentity().GetUid()
+	}
+	deleteGranted := &policypb.DeletePolicySetRequest{RecordUid: sets["granted"]}
+	_, err := f.provider.DeletePolicySet(ctx, deleteGranted)
+	wantCode(t, "delete of a granted PolicySet", err, codes.FailedPrecondition)
+	if got, want := refusalViolations(err), []string{"PolicyBinding/to-agent", "PolicyBinding/to-everyone"}; !slices.Equal(got, want) {
+		t.Fatalf("refusal names %v, want %v", got, want)
+	}
+	if _, err := f.provider.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: "granted"}); err != nil {
+		t.Fatalf("refused delete removed the set: %v", err)
+	}
+	for _, name := range []string{"to-agent", "to-everyone"} {
+		if _, err := f.provider.DeletePolicyBinding(ctx, &policypb.DeletePolicyBindingRequest{RecordUid: bindings[name]}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.provider.DeletePolicySet(ctx, deleteGranted); err != nil {
+		t.Fatalf("delete once no binding grants the set: %v", err)
+	}
+}
+
+// deleteGrantedSet deletes a PolicySet's record even while bindings grant it, which DeletePolicySet refuses: the
+// state that rows written before that refusal can hold.
+func deleteGrantedSet(t *testing.T, store *identitystore.Store, uid string) {
+	t.Helper()
+	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
+		record, err := tx.PolicyByUID(identitystore.Set, uuid.MustParse(uid))
+		if err != nil {
+			return err
+		}
+		return tx.Delete(record)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // retiredServiceAccountSubject is the ServiceAccount subject an older client still encodes in the retired fields 1 and 2.
 func retiredServiceAccountSubject() *resourcepb.Subject {
 	subject := &resourcepb.Subject{}
@@ -701,9 +769,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.provider.DeletePolicySet(ctx, &policypb.DeletePolicySetRequest{Name: "absent", RecordUid: absent}); err != nil {
-		t.Fatal(err)
-	}
+	deleteGrantedSet(t, f.store, absent)
 	proxy, err := f.proxy.WatchPolicyBindings(ctx, &policypb.WatchPolicyBindingsRequest{
 		Selector: &policypb.WatchPolicyBindingsRequest_EveryBinding{EveryBinding: true},
 	})
@@ -856,9 +922,7 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 		t.Fatalf("stored binding record is %T", record.Proto)
 	}
 	check(&policypb.PolicyBinding{Spec: stored.GetSpec()}, first)
-	if _, err := f.provider.DeletePolicySet(ctx, &policypb.DeletePolicySetRequest{Name: "base", RecordUid: first}); err != nil {
-		t.Fatal(err)
-	}
+	deleteGrantedSet(t, f.store, first)
 	second := createSet("base")
 	update.Spec.PolicySetRefs[0] = &resourcepb.SetReference{Name: "base"}
 	_, err = f.provider.UpdatePolicyBinding(ctx, update)

@@ -360,7 +360,7 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 	viewed := namespace.identities.CreateIdentityAndWait(t, "test-viewed")
 	binding := namespace.binding(t, "test-binding", viewed, "test-set", "test-refused-set", "test-missing-set")
 	// Delete a set after the binding pinned it.
-	namespace.identities.DeleteDatabasePolicySet(t, missing)
+	namespace.identities.DeletePolicySetRecord(t, missing)
 	index := namespace.watch(t)
 	// Preserve the real UID and binding pin, but simulate an older watch record
 	// that would now be refused by PolicyService on write.

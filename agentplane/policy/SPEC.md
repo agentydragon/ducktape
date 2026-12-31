@@ -78,6 +78,7 @@ also fixes the historical create digest independently of the pinned record.
 ## Grants
 
 A `PolicyBinding` grants until deletion or expiry. It pins each PolicySet by UID.
+`DeletePolicySet` refuses with `FAILED_PRECONDITION`, naming the bindings, while any binding pins the set.
 The subject pins one Identity by UID, or is `allIdentities: true`. Only policy managers can use
 `subject: {allIdentities: true}` on CreatePolicyBinding or UpdatePolicyBinding.
 This grants the referenced sets to every live Identity in the policy namespace,
