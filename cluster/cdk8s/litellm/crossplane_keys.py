@@ -43,7 +43,7 @@ from cluster.cdk8s.litellm.endpoint import API_BASE, NAMESPACE
 from cluster.cdk8s.manifest_roots import LEGACY_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.reflector import mirror_annotations
-from model_catalog.catalog import SERVED_ROUTES
+from model_catalog.catalog import HAIKU_5_5_API, SERVED_ROUTES
 from model_catalog.policies import AGENTPLANE_STAGING_MODEL_LANES, KEY_MODEL_LANES
 
 OUTPUT_DIR = f"{LEGACY_ROOT}/litellm/crossplane-keys"
@@ -230,7 +230,8 @@ def chart(app: App) -> Chart:
         ),
         _DynamicKey(
             name="agentplane-staging",
-            models=_lane_models(*AGENTPLANE_STAGING_MODEL_LANES),
+            # The ingress grants this route through its separate Haiku canary PolicySet.
+            models=[*_lane_models(*AGENTPLANE_STAGING_MODEL_LANES), HAIKU_5_5_API.id],
             consumer="agentplane-staging",
         ),
         _DynamicKey(
