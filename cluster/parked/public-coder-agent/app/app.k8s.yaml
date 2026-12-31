@@ -513,10 +513,6 @@ spec:
               value: agentplane-credential-github-pat
             - name: GH_PAT
               value: agentplane-credential-github-pat
-            - name: CLICKHOUSE_PUBLIC_CODER_USER
-              value: public_coder_analytics
-            - name: CLICKHOUSE_PUBLIC_CODER_PASSWORD
-              value: agentplane-credential-public-coder-clickhouse
             - name: AIQUOTA_API_BEARER_TOKEN
               value: agentplane-credential-aiquota-read
             - name: BRAVE_API_KEY

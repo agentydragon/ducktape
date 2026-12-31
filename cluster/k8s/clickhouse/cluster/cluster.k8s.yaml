@@ -69,7 +69,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   annotations:
-    description: Binds Haku and public-coder to secret-free ClickHouse status.
+    description: Binds Haku and claude-ai to secret-free ClickHouse status.
   name: agent-clickhouse-diagnostics-reader
   namespace: clickhouse
 roleRef:
@@ -322,19 +322,6 @@ spec:
           secretKeyRef:
             key: password
             name: clickhouse-langfuse-credentials
-      public_coder_analytics/grants/query:
-        - GRANT SELECT ON aiquota.aiquota_windows
-        - GRANT SELECT ON aiquota.raw_http_observations
-      public_coder_analytics/networks/ip:
-        - 0.0.0.0/0
-        - ::/0
-      public_coder_analytics/password:
-        valueFrom:
-          secretKeyRef:
-            key: password
-            name: clickhouse-public-coder-credentials
-      public_coder_analytics/profile: readonly
-      public_coder_analytics/quota: readonly
     profiles:
       grafana_readonly/max_execution_time: 60
       grafana_readonly/max_memory_usage: 1073741824
