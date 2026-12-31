@@ -2,7 +2,7 @@
 SELECT name, uid FROM policy_set WHERE name = ANY(sqlc.arg(names)::text[]);
 
 -- name: PolicyObjects :many
--- Only migrations 50 and 51 read policy_object.
+-- Only migrations 50, 51 and 53 read policy_object.
 SELECT kind, name, uid, revision, identity_uid, identity_owned, record FROM policy_object WHERE kind = $1 ORDER BY name;
 
 -- name: PolicyRevision :one

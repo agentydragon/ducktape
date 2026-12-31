@@ -98,7 +98,7 @@ func ownerID(id uuid.NullUUID) *uuid.UUID {
 	return &id.UUID
 }
 
-// objectRecord reads a policy_object row. Only migrations 50 and 51 read policy_object.
+// objectRecord reads a policy_object row. Only migrations 50, 51 and 53 read policy_object.
 func objectRecord(row sqlcdb.PolicyObjectsRow) (PolicyRecord, error) {
 	p := PolicyRecord{Kind: PolicyKind(row.Kind), Name: row.Name, UID: row.UID, Revision: row.Revision, IdentityOwned: row.IdentityOwned}
 	if row.IdentityUID != nil {

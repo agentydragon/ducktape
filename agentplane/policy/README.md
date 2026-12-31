@@ -36,7 +36,7 @@ A binding's labels are not stored: an Identity-owned binding reads with its owne
 
 Every write also fills the older `policy_object`, whose `record` column holds the
 [record](internal/identitystore/records/records.proto), so that the previous image can still serve. Only migrations
-50 and 51 read it.
+50, 51 and 53 read it.
 [Storage discussion](https://github.com/agentydragon/ducktape/pull/23566#issuecomment-7646948321)
 
 ## Running
