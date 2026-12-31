@@ -47,14 +47,15 @@ func (p *provider) serve(w http.ResponseWriter, r *http.Request) {
 		Input json.RawMessage `json:"input"`
 	}
 	exchange := &exchange{reply: make(chan []responses.Item, 1)}
-	if err := json.Unmarshal(raw, &body); err == nil {
-		exchange.input = body.Input
-		err = json.Unmarshal(body.Input, &exchange.items)
-	}
-	if err != nil {
+	if err := json.Unmarshal(raw, &body); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if err := json.Unmarshal(body.Input, &exchange.items); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	exchange.input = body.Input
 	select {
 	case p.exchanges <- exchange:
 	case <-r.Context().Done():
