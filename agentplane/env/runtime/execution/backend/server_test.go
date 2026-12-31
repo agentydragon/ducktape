@@ -56,37 +56,29 @@ func TestShellValidateExecutable(t *testing.T) {
 }
 
 func TestStartOwnedUsesManagedProcessAdmission(t *testing.T) {
-	for _, test := range []struct {
-		implementation string
-		binary         string
-		limits         string
-		wantCommand    []string
-	}{
-		{ImplementationNative, "/bin/agentplane-execution-service", `{"sessions":3}`, []string{"/bin/agentplane-execution-service", "serve", "--listen", "ws://127.0.0.1:4501", "--limits-json", `{"sessions":3}`}},
-		{ImplementationCodex, "/bin/codex", "", []string{"/bin/codex", "exec-server", "--listen", "ws://127.0.0.1:4501"}},
-	} {
-		t.Run(test.implementation, func(t *testing.T) {
-			wantErr := errors.New("managed admission refused")
-			var observed supervision.ProcessConfig
-			start := StartOwned(StartConfig{
-				Config: Config{Owner: OwnerSystemd, Placement: PlacementDirect, URL: "ws://127.0.0.1:4501", Implementation: test.implementation, LimitsJSON: test.limits},
-				Binary: test.binary, StateDir: "/state",
-				Environment: map[string]string{"PATH": "/bin", "OPENAI_API_KEY": "secret"},
-				LaunchProcess: func(_ context.Context, config supervision.ProcessConfig) (*supervision.ManagedProcess, error) {
-					observed = config
-					return nil, wantErr
-				},
-			})
-			if _, err := start(t.Context()); !errors.Is(err, wantErr) {
-				t.Fatalf("managed start error = %v, want %v", err, wantErr)
-			}
-			if observed.StopGrace != executorStopGrace || observed.FenceTimeout != fenceDeadline || observed.Dir != "/state" || !slices.Equal(observed.Command, test.wantCommand) {
-				t.Fatalf("managed process configuration = %+v", observed)
-			}
-			if _, found := observed.Env["OPENAI_API_KEY"]; found || observed.Env["PATH"] != "/bin" {
-				t.Fatal("managed executor received an unexpected environment")
-			}
-		})
+	const endpoint = "ws://127.0.0.1:4501"
+	const binary = "/test/bin/executor"
+	const limits = `{"native":{"max_sessions":3}}`
+	wantCommand := []string{binary, "serve", "--listen", endpoint, "--limits-json", limits}
+	wantErr := errors.New("managed admission refused")
+	var observed supervision.ProcessConfig
+	start := StartOwned(StartConfig{
+		Config: Config{Owner: OwnerSystemd, Placement: PlacementDirect, URL: endpoint, LimitsJSON: limits},
+		Binary: binary, StateDir: "/state",
+		Environment: map[string]string{"PATH": "/bin", "OPENAI_API_KEY": "secret"},
+		LaunchProcess: func(_ context.Context, config supervision.ProcessConfig) (*supervision.ManagedProcess, error) {
+			observed = config
+			return nil, wantErr
+		},
+	})
+	if _, err := start(t.Context()); !errors.Is(err, wantErr) {
+		t.Fatalf("managed start error = %v, want %v", err, wantErr)
+	}
+	if observed.StopGrace != executorStopGrace || observed.FenceTimeout != fenceDeadline || observed.Dir != "/state" || !slices.Equal(observed.Command, wantCommand) {
+		t.Fatalf("managed process configuration = %+v", observed)
+	}
+	if _, found := observed.Env["OPENAI_API_KEY"]; found || observed.Env["PATH"] != "/bin" {
+		t.Fatal("managed executor received an unexpected environment")
 	}
 }
 
@@ -318,10 +310,7 @@ func TestOnlyACompanionMayAskForAnEphemeralPort(t *testing.T) {
 }
 
 func TestCommandPassesConfiguredShell(t *testing.T) {
-	got, err := Command(ImplementationNative, "/bin/executor", "ws://127.0.0.1:4501", "", &Shell{Name: "bash", Path: "/run/current-system/sw/bin/bash"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := Command("/bin/executor", "ws://127.0.0.1:4501", "", &Shell{Name: "bash", Path: "/run/current-system/sw/bin/bash"})
 	want := []string{"/bin/executor", "serve", "--listen", "ws://127.0.0.1:4501", "--shell-name", "bash", "--shell-path", "/run/current-system/sw/bin/bash"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("command = %q, want %q", got, want)

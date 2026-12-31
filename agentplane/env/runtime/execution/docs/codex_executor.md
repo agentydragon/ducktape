@@ -1,9 +1,8 @@
 # Codex executor isolation
 
 Environment Runtime owns the executor and passes its WebSocket endpoint to the shared Codex
-app-server through `CODEX_EXEC_SERVER_URL`. See [backend selection](../README.md#backend-configuration)
-for the native default and upstream Codex option, and [execution isolation](../ISOLATION.md) for
-the harness and command budgets.
+app-server through `CODEX_EXEC_SERVER_URL`. See [backend configuration](../README.md#backend-configuration)
+and [execution isolation](../ISOLATION.md) for the harness and command budgets.
 
 ## Pods
 
@@ -24,8 +23,7 @@ agentplane-execution-service companion --socket /run/agentplane/executor/control
 Tests start the companion with `--listen ws://127.0.0.1:0` and `--health-listen 127.0.0.1:0`. The companion then
 opens both listeners itself, keeps the executor's open for its whole life and reports both addresses in `Inspect`
 (`listen_url`, `health_address`), so no other process can take either port between choosing and binding it. The
-native backend inherits the executor listener as `--listen fd:3`; the Codex backend takes only a URL, so a claim
-for it on port 0 is refused. Pods keep a fixed port.
+backend inherits the executor listener as `--listen fd:3`. Pods keep a fixed port.
 
 `RunnerPodTemplate.executor_resources` overrides only the companion's Kubernetes
 requests and limits. Runtime's overrides apply to its own container. Both run as UID and GID 1000
@@ -39,7 +37,7 @@ writable by the Sandbox UID in a shared mount remain writable in either containe
 separates their process and resource domains.
 
 The embedded Execution Service claims the companion over gRPC on its ownership Unix socket. The claim
-selects which backend the companion starts and supplies its environment and any configured native limits.
+supplies the executor environment and any configured execution limits.
 PID 1 reaps the executor and its orphans. An escaped descendant can keep stdout or stderr open,
 so PID 1 exits without joining those readers.
 
@@ -87,7 +85,7 @@ With `placement: "systemd"`, each native command runs in a transient unit under
 `agentplane-commands.slice`, using the distinct `resources.executor_workload` budget.
 Native leader exit still fences the entire leaf.
 
-Runtime starts `agentplane-execution-service serve` or `codex exec-server` as a systemd transient
+Runtime starts `agentplane-execution-service serve` as a systemd transient
 service with `Restart=no`, bound to the Runtime service unit. The guest supplies systemd,
 agent UID/GID and block devices. Templates supply resource limits.
 See [native supervision](../../supervision/docs/supervision.md) for the backend and ownership boundary.
@@ -98,11 +96,9 @@ See [native supervision](../../supervision/docs/supervision.md) for the backend 
    fresh idle companion generation before admitting an incarnation. In VMs it fences old owned
    systemd services in the expected slices.
 2. When adopting an incarnation with an executor configured, Runtime starts the embedded Execution
-   Service and waits for the selected backend. The native readiness probe uses gRPC health without
-   opening an execution session. The upstream Codex readiness probe initializes a WebSocket session
-   and requires `environment/status` to report ready. Runtime starts the app-server when requested,
+   Service and waits for gRPC health to report the backend ready without opening an execution session. Runtime starts the app-server when requested,
    with the configured executor URL.
-3. Execution Service repeats the applicable checks every five seconds with a three-second deadline.
+3. Execution Service repeats the health check every five seconds with a three-second deadline.
    Three consecutive failures end its lifetime. The service gives backend stop and fencing up to
    90 seconds. Runtime requires the old service to prove its fence before attempting one replacement
    while the same incarnation remains RUNNING. A failed fence or replacement fails Runtime. Runtime

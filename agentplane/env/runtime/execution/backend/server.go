@@ -26,9 +26,6 @@ import (
 )
 
 const (
-	ImplementationNative = "native"
-	ImplementationCodex  = "codex"
-
 	healthInterval     = 5 * time.Second
 	healthDeadline     = 3 * time.Second
 	healthFailureLimit = 3
@@ -118,8 +115,7 @@ func (s Shell) ValidateExecutable() error {
 
 // Transport bounds Runtime forwarding on the held OpenSession streams.
 type Transport struct {
-	NativeSendTimeout, CodexSendTimeout, CodexDialTimeout time.Duration
-	CodexNotificationQueueCapacity                        int
+	NativeSendTimeout time.Duration
 }
 
 // Config describes the executor's process owner separately from command placement.
@@ -132,7 +128,6 @@ type Config struct {
 	Shell            *Shell
 	Owner            Owner
 	URL              string
-	Implementation   string
 	Placement        string
 	WorkloadLauncher *supervision.SystemdLauncher
 	LimitsJSON       string
@@ -151,14 +146,11 @@ func (c Config) Validate(harnessLauncher *supervision.SystemdLauncher) error {
 		return errors.New("unknown command placement")
 	}
 	if c.Placement == PlacementSystemd {
-		if c.Implementation == ImplementationCodex || c.Owner != OwnerSystemd || c.WorkloadLauncher == nil {
-			return errors.New("systemd command placement requires a native executor with a systemd owner and workload limits")
+		if c.Owner != OwnerSystemd || c.WorkloadLauncher == nil {
+			return errors.New("systemd command placement requires a systemd owner and workload limits")
 		}
 	} else if c.WorkloadLauncher != nil {
 		return errors.New("workload launcher requires systemd command placement")
-	}
-	if _, err := ResolveImplementation(c.Implementation); err != nil {
-		return err
 	}
 	if err := ValidateURL(c.URL); err != nil {
 		return err
@@ -196,30 +188,8 @@ func (c Config) Validate(harnessLauncher *supervision.SystemdLauncher) error {
 	return nil
 }
 
-// ResolveImplementation defaults an unspecified implementation to the native executor.
-func ResolveImplementation(value string) (string, error) {
-	switch value {
-	case "", ImplementationNative:
-		return ImplementationNative, nil
-	case ImplementationCodex:
-		return ImplementationCodex, nil
-	default:
-		return "", fmt.Errorf("unknown execution backend implementation %q", value)
-	}
-}
-
-// Command builds the supervised process command for the selected execution implementation.
-func Command(implementation, binary, endpoint, limitsJSON string, shell *Shell) ([]string, error) {
-	implementation, err := ResolveImplementation(implementation)
-	if err != nil {
-		return nil, err
-	}
-	if implementation == ImplementationCodex {
-		if limitsJSON != "" {
-			return nil, errors.New("execution limits are configurable only for the native implementation")
-		}
-		return []string{binary, "exec-server", "--listen", endpoint}, nil
-	}
+// Command builds the supervised execution service command.
+func Command(binary, endpoint, limitsJSON string, shell *Shell) []string {
 	command := []string{binary, "serve", "--listen", endpoint}
 	if shell != nil {
 		command = append(command, "--shell-name", shell.Name, "--shell-path", shell.Path)
@@ -227,7 +197,7 @@ func Command(implementation, binary, endpoint, limitsJSON string, shell *Shell) 
 	if limitsJSON != "" {
 		command = append(command, "--limits-json", limitsJSON)
 	}
-	return command, nil
+	return command
 }
 
 type StartConfig struct {
@@ -263,7 +233,7 @@ func StartOwned(config StartConfig) Start {
 		}
 		switch config.Config.Owner {
 		case OwnerCompanion:
-			return claimContainer(ctx, config.Config.ContainerSocket, env, config.Config.Implementation, config.Config.LimitsJSON, config.Config.Shell)
+			return claimContainer(ctx, config.Config.ContainerSocket, env, config.Config.LimitsJSON, config.Config.Shell)
 		case OwnerSystemd:
 		default:
 			return nil, errors.New("execution backend requires an explicit owner")
@@ -271,10 +241,7 @@ func StartOwned(config StartConfig) Start {
 		if config.Supervisor == nil && config.LaunchProcess == nil {
 			return nil, errors.New("execution backend supervisor is not configured")
 		}
-		command, err := Command(config.Config.Implementation, config.Binary, config.Config.URL, config.Config.LimitsJSON, config.Config.Shell)
-		if err != nil {
-			return nil, err
-		}
+		command := Command(config.Binary, config.Config.URL, config.Config.LimitsJSON, config.Config.Shell)
 		var commandListener *net.UnixListener
 		if config.Config.Placement == PlacementSystemd {
 			if err := config.Config.CommandTimeouts.Validate(); err != nil {
@@ -286,6 +253,7 @@ func StartOwned(config StartConfig) Start {
 			if err := config.CommandSupervisor.WaitCommandScope(ctx); err != nil {
 				return nil, fmt.Errorf("command scope readiness: %w", err)
 			}
+			var err error
 			commandListener, err = supervision.ListenCommandSocket("/run/agentplane-environment-runtime-lifetime/execution-commands.sock")
 			if err != nil {
 				return nil, err
@@ -487,7 +455,7 @@ func FenceContainer(ctx context.Context, socket, previous string) error {
 	})
 }
 
-func claimContainer(ctx context.Context, socket string, env map[string]string, implementation, limitsJSON string, shell *Shell) (*supervision.Instance, error) {
+func claimContainer(ctx context.Context, socket string, env map[string]string, limitsJSON string, shell *Shell) (*supervision.Instance, error) {
 	connection, err := executorcontrol.Dial(socket)
 	if err != nil {
 		return nil, err
@@ -495,7 +463,7 @@ func claimContainer(ctx context.Context, socket string, env map[string]string, i
 	// The handshake is bounded by ctx; the established stream lives until Stop.
 	leaseCtx, cancelLease := context.WithCancel(context.Background())
 	stopHandshake := context.AfterFunc(ctx, cancelLease)
-	request := &controlpb.ClaimRequest{Environment: env, Implementation: implementation, LimitsJson: limitsJSON}
+	request := &controlpb.ClaimRequest{Environment: env, LimitsJson: limitsJSON}
 	if shell != nil {
 		request.ShellName, request.ShellPath = shell.Name, shell.Path
 	}

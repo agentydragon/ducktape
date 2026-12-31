@@ -110,7 +110,7 @@ func TestConfigurationRejectsSVIDProxyPortOutsideRange(t *testing.T) {
 
 func configurationPodExecutor() map[string]any {
 	return map[string]any{
-		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect, "implementation": backend.ImplementationNative,
+		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect,
 		"owner":     map[string]any{"companion": map[string]any{"socket": "/run/test/executor.sock"}},
 		"shell":     map[string]string{"name": "bash", "path": "/bin/bash"},
 		"transport": configurationExecutorTransport(),
@@ -118,12 +118,12 @@ func configurationPodExecutor() map[string]any {
 }
 
 func configurationExecutorTransport() map[string]any {
-	return map[string]any{"native_send_timeout": "10s", "codex_send_timeout": "10s", "codex_dial_timeout": "20s", "codex_notification_queue_capacity": 4}
+	return map[string]any{"native_send_timeout": "10s"}
 }
 
 func configurationVMExecutor(environment map[string]any) {
 	environment["executor"] = map[string]any{
-		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect, "implementation": backend.ImplementationNative,
+		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect,
 		"owner":     map[string]any{"systemd": map[string]any{}},
 		"shell":     map[string]string{"name": "bash", "path": "/run/current-system/sw/bin/bash"},
 		"transport": configurationExecutorTransport(),
@@ -147,15 +147,13 @@ func TestConfigurationExecutorShell(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	for _, kind := range []string{"pid1", "systemd"} {
 		for _, test := range []struct {
-			name, implementation, want string
-			shell                      map[string]string
+			name, want string
+			shell      map[string]string
 		}{
 			{name: "native shell", shell: map[string]string{"name": "zsh", "path": "/bin/zsh"}},
-			{name: "missing native shell", want: "requires an executor shell"},
+			{name: "missing shell", want: "environment.executor.shell"},
 			{name: "relative shell", shell: map[string]string{"name": "bash", "path": "bin/bash"}, want: "environment.executor.shell.path"},
 			{name: "unsupported shell", shell: map[string]string{"name": "fish", "path": "/bin/fish"}, want: "environment.executor.shell.name"},
-			{name: "upstream discovers its shell", implementation: backend.ImplementationCodex},
-			{name: "upstream rejects configured shell", implementation: backend.ImplementationCodex, shell: map[string]string{"name": "bash", "path": "/bin/bash"}, want: "Codex takes none"},
 		} {
 			t.Run(kind+"/"+test.name, func(t *testing.T) {
 				value, path, launch := configurationFixture(t)
@@ -165,9 +163,6 @@ func TestConfigurationExecutorShell(t *testing.T) {
 					configurationVMExecutor(env)
 				}
 				executor := env["executor"].(map[string]any)
-				if test.implementation != "" {
-					executor["implementation"] = test.implementation
-				}
 				delete(executor, "shell")
 				if test.shell != nil {
 					executor["shell"] = test.shell
@@ -185,11 +180,7 @@ func TestConfigurationExecutorShell(t *testing.T) {
 					t.Fatal(err)
 				}
 				got := config.ExecutionBackend.Shell
-				if test.shell == nil {
-					if got != nil {
-						t.Fatalf("unexpected shell %v", got)
-					}
-				} else if got == nil || got.Name != test.shell["name"] || got.Path != test.shell["path"] {
+				if got == nil || got.Name != test.shell["name"] || got.Path != test.shell["path"] {
 					t.Fatalf("shell = %v, want %v", got, test.shell)
 				}
 			})
@@ -207,10 +198,6 @@ func TestConfigurationVMSystemdExecutorPlacement(t *testing.T) {
 		{name: "separate shared workload budget"},
 		{"missing workload budget", func(_, resources map[string]any) { delete(resources, "executor_workload") }, "budget must be supplied together"},
 		{"direct with workload budget", func(executor, _ map[string]any) { executor["placement"] = backend.PlacementDirect }, "budget must be supplied together"},
-		{"Codex with systemd", func(executor, _ map[string]any) {
-			executor["implementation"] = backend.ImplementationCodex
-			delete(executor, "shell")
-		}, "requires a native executor with a systemd owner"},
 		{"workload exceeds memory headroom", func(_, resources map[string]any) {
 			resources["executor_workload"].(map[string]any)["memory_max_bytes"] = 33554433
 		}, "remaining service memory high"},
@@ -863,28 +850,41 @@ func TestExecutorTransport(t *testing.T) {
 			t.Fatalf("transport %+v, want %+v", got, want)
 		}
 	}
-	check(backend.Transport{NativeSendTimeout: 10 * time.Second, CodexSendTimeout: 10 * time.Second, CodexDialTimeout: 20 * time.Second, CodexNotificationQueueCapacity: 4})
+	check(backend.Transport{NativeSendTimeout: 10 * time.Second})
 	delete(executor, "transport")
 	writeJSONFixture(t, path, value)
 	if _, _, _, err := load(path, launch); err == nil {
 		t.Error("accepted an executor without transport")
 	}
-	policy := map[string]any{"native_send_timeout": "100ms", "codex_send_timeout": "200ms", "codex_dial_timeout": "300ms", "codex_notification_queue_capacity": 7}
+	policy := map[string]any{"native_send_timeout": "100ms"}
 	executor["transport"] = policy
-	check(backend.Transport{NativeSendTimeout: 100 * time.Millisecond, CodexSendTimeout: 200 * time.Millisecond, CodexDialTimeout: 300 * time.Millisecond, CodexNotificationQueueCapacity: 7})
-	for name, original := range policy {
-		invalid := []any{nil, "0s", "-1s", "2147483648s"}
-		if name == "codex_notification_queue_capacity" {
-			invalid = []any{nil, 0, -1, 65537}
+	check(backend.Transport{NativeSendTimeout: 100 * time.Millisecond})
+	for _, bad := range []any{nil, "0s", "-1s", "2147483648s"} {
+		policy["native_send_timeout"] = bad
+		writeJSONFixture(t, path, value)
+		if _, _, _, err := load(path, launch); err == nil {
+			t.Errorf("accepted native_send_timeout=%v", bad)
 		}
-		for _, bad := range invalid {
-			policy[name] = bad
-			writeJSONFixture(t, path, value)
-			if _, _, _, err := load(path, launch); err == nil {
-				t.Errorf("accepted %s=%v", name, bad)
-			}
-		}
-		policy[name] = original
+	}
+}
+
+func TestLegacyExecutorSettingsAreAccepted(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, launch := configurationFixture(t)
+	executor := configurationPodExecutor()
+	executor["implementation"] = "native"
+	executor["transport"] = map[string]any{
+		"native_send_timeout": "10s", "codex_send_timeout": "200ms",
+		"codex_dial_timeout": "300ms", "codex_notification_queue_capacity": 7,
+	}
+	value["environment"] = map[string]any{"supervision": "pid1", "executor": executor}
+	writeJSONFixture(t, path, value)
+	config, _, _, err := load(path, launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := config.ExecutionBackend.Transport.NativeSendTimeout; got != 10*time.Second {
+		t.Fatalf("send timeout = %v, want 10s", got)
 	}
 }
 
@@ -978,15 +978,6 @@ func TestVMExecutionLimits(t *testing.T) {
 			t.Fatalf("limits %v: rule IDs %v, want %s", invalid.native, rules, invalid.rule)
 		}
 	}
-	shell := executor["shell"]
-	executor["implementation"] = "codex"
-	delete(executor, "shell")
-	writeJSONFixture(t, path, value)
-	if _, _, _, err := load(path, launch); err == nil {
-		t.Fatal("accepted native limits with Codex backend")
-	}
-	executor["implementation"] = "native"
-	executor["shell"] = shell
 	executor["limits"] = map[string]any{"native": map[string]any{"max_sessions": 0}}
 	writeJSONFixture(t, path, value)
 	if _, _, _, err := load(path, launch); err == nil {

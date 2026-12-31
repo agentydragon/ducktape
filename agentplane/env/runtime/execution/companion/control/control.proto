@@ -27,7 +27,8 @@ message InspectResponse {
 
 message ClaimRequest {
   map<string, string> environment = 1;
-  string implementation = 2;
+  reserved 2;
+  reserved "implementation";
   // Native executor settings resolved from the Environment Runtime configuration.
   string limits_json = 3;
   string shell_name = 4;

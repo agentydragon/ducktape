@@ -8,7 +8,6 @@ import textwrap
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Literal
 from uuid import uuid4
 
 import grpc.aio
@@ -46,7 +45,6 @@ def config(
     tmp_path: Path,
     executor_companion: ExecutorCompanion,
     environment: EnvironmentCluster,
-    executor_implementation: Literal["native", "codex"],
 ) -> RunnerTestConfig:
     runner_config = launches.config(
         harness,
@@ -58,7 +56,7 @@ def config(
         executor_socket=executor_companion.socket,
     )
     process_env = {**runner_config.harness_environment, "PATH": "/usr/bin:/bin"}
-    return replace(runner_config, harness_environment=process_env, executor_implementation=executor_implementation)
+    return replace(runner_config, harness_environment=process_env)
 
 
 async def _wait_for_status(path: Path, accept: Callable[[ExecutorCompanionStatus], bool]) -> ExecutorCompanionStatus:
@@ -129,20 +127,8 @@ async def _reply_to_tool(
     assert done.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
 
 
-@pytest.mark.parametrize(
-    ("executor_implementation", "backend_command"),
-    [
-        pytest.param("native", "/execution-service serve", id="native"),
-        pytest.param("codex", "/opt/codex/bin/codex exec-server", id="codex-exec-server"),
-    ],
-)
-async def test_codex_shell_uses_selected_backend(
-    driver: RunnerDriver,
-    model: ScriptedModel,
-    spec: session_pb2.SessionSpec,
-    executor_companion: ExecutorCompanion,
-    executor_implementation: Literal["native", "codex"],
-    backend_command: str,
+async def test_codex_shell_uses_native_backend(
+    driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
 ) -> None:
     # The app-server's PID namespace can also see the companion's processes. Check PID 1
     # from inside the tool to detect an accidental fallback to app-server-local execution.
@@ -151,7 +137,7 @@ async def test_codex_shell_uses_selected_backend(
         for cmdline in /proc/[0-9]*/cmdline; do
             args=$(tr '\000' ' ' 2>/dev/null <"$cmdline") || continue
             case "$args" in
-                "/execution-service serve --listen "*|"/opt/codex/bin/codex exec-server --listen "*)
+                "/execution-service serve --listen fd:3 "*)
                     printf 'EXECUTOR=%s\n' "$args"
                     exit 0
                     ;;
@@ -162,13 +148,7 @@ async def test_codex_shell_uses_selected_backend(
     session = await driver.attach("codex-executor-smoke", spec=spec)
     await session.submit_input("input-1", "Run the shell tool and report its output.")
     await _reply_to_tool(
-        model,
-        session,
-        "call-executor",
-        command,
-        "EXECUTOR_CHECKED",
-        # The native backend inherits the companion's listener; Codex's exec-server is given the URL.
-        f"EXECUTOR={backend_command} --listen {'fd:3' if executor_implementation == 'native' else executor_companion.url}",
+        model, session, "call-executor", command, "EXECUTOR_CHECKED", "EXECUTOR=/execution-service serve --listen fd:3"
     )
 
 

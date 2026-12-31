@@ -26,7 +26,7 @@ func TestRuntimeExecutionServiceConfigCarriesResolvedReadiness(t *testing.T) {
 			URL: "ws://127.0.0.1:4501", ContainerSocket: "/run/executor.sock", Readiness: want,
 		},
 	}
-	config.ExecutionBackend.Transport = backend.Transport{NativeSendTimeout: time.Second, CodexSendTimeout: 2 * time.Second, CodexDialTimeout: 3 * time.Second, CodexNotificationQueueCapacity: 7}
+	config.ExecutionBackend.Transport = backend.Transport{NativeSendTimeout: time.Second}
 	config.ExecutionBackend.CommandTimeouts.Startup = 45 * time.Second
 	resolved, err := runtimeExecutionServiceConfig(config, "test-incarnation", nil, nil, nil)
 	if err != nil {

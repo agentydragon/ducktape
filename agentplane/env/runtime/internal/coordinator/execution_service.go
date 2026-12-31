@@ -194,7 +194,7 @@ func runtimeExecutionServiceConfig(config Config, incarnationUID string, process
 		EnvironmentUID: config.Launch.GetEnvironment().GetUid(), IncarnationUID: incarnationUID,
 		StateDir:    filepath.Join(config.StateDir, "execution"),
 		ExecutorURL: config.ExecutionBackend.URL, LimitsJSON: config.ExecutionBackend.LimitsJSON, Environment: config.HarnessEnvironment,
-		Implementation: config.ExecutionBackend.Implementation, Readiness: config.ExecutionBackend.Readiness,
+		Readiness:       config.ExecutionBackend.Readiness,
 		CommandTimeouts: config.ExecutionBackend.CommandTimeouts,
 	}
 	switch serviceConfig.Owner {
@@ -205,10 +205,6 @@ func runtimeExecutionServiceConfig(config Config, incarnationUID string, process
 		}
 		serviceConfig.Binary = "/run/agentplane/environment/bin/agentplane-execution-service"
 		serviceConfig.WorkingDirectory = config.StateDir
-		serviceConfig.CodexBinary = "/run/current-system/sw/bin/codex"
-		if config.Codex != nil {
-			serviceConfig.CodexBinary = config.Codex.Binary
-		}
 	case backend.OwnerCompanion:
 		if config.ExecutionBackend.ContainerSocket == "" {
 			return service.Config{}, errors.New("companion executor owner requires its ownership socket")

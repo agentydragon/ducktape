@@ -7,15 +7,12 @@ clients live with the typed protocol. [SPEC.md](SPEC.md) defines admission, life
 
 ## Backend configuration
 
-`environment.executor.implementation` defaults to `native`, which launches
-`agentplane-execution-service serve`. Selecting `codex` explicitly launches upstream `codex exec-server`
-and adapts the typed API to its WebSocket protocol. Both owners support that compatibility option
-with direct command placement. Omitting `environment.executor` selects local tools at configuration
-time. An executor failure cannot switch a running environment to local tools.
+Configuring `environment.executor` starts `agentplane-execution-service serve`. Omitting it
+selects local tools at configuration time. An executor failure cannot switch a running
+Environment to local tools.
 
-The native implementation requires `environment.executor.shell` with a supported shell name and
-an absolute executable path in the executor's environment. The upstream Codex implementation
-reports the shell it discovers itself.
+The executor requires `environment.executor.shell` with a supported shell name and an absolute
+executable path in the executor's environment.
 
 Native execution limits are optional overrides in the Runtime configuration, for example:
 
@@ -24,7 +21,6 @@ Native execution limits are optional overrides in the Runtime configuration, for
   "shell": { "name": "bash", "path": "/bin/bash" },
   "url": "ws://127.0.0.1:4501",
   "owner": { "companion": { "socket": "/run/agentplane/executor/control.sock" } },
-  "implementation": "native",
   "placement": "direct",
   "limits": {
     "native": { "max_sessions": 128, "max_output_bytes": 67108864 },
@@ -35,15 +31,14 @@ Native execution limits are optional overrides in the Runtime configuration, for
 
 Unspecified limits use `native.DefaultLimits` and `codexshim.DefaultLimits`. Values are counts or
 bytes, except native retention settings, which are seconds. Unknown fields and invalid values are
-rejected. The `codex` limit block configures the native backend's WebSocket shim. Neither limit
-block applies to the upstream backend. Changes take effect on backend restart.
+rejected. The `codex` limit block configures the WebSocket shim. Changes take effect on backend restart.
 
 See the [owner and placement rules](../docs/config.md#file-fields) and the
 [operator guide](docs/codex_executor.md) for the Pod companion command, VM placement and recovery.
 [Isolation and resources](ISOLATION.md) explains the shared resource and trust boundaries.
 
-`//agentplane/env/e2e:test_executor_container` exercises native and upstream Codex backend selection,
-process output, Session resume, filesystem access, incarnation fencing and shutdown through Runtime.
+`//agentplane/env/e2e:test_executor_container` checks that Codex shell tools run in the companion
+and that the companion fences and replaces a lost executor without restarting the app-server.
 
 TODO: Reconsider embedding the native execution server in Environment Runtime once the ownership,
 resource isolation, and failure behavior of that arrangement have been evaluated.
@@ -61,7 +56,7 @@ Find instances at or above 90% of `environment.executor.max_open_connections`:
 agentplane_executor_connections_active / agentplane_executor_connections_limit >= 0.9
 ```
 
-Each gauge covers one live adapter (`implementation="native"` or `"codex"`). Active includes
+Each gauge covers one live adapter (`implementation="native"`). Active includes
 opening and established connections. Resuming a session reuses its slot. The gauges disappear
 when the adapter closes. Missing data can also mean export is disabled.
 
@@ -81,7 +76,6 @@ and per-connection outstanding-call limits are outside this counter.
 - `envpolicy/` translates the Executor environment policy for Codex and builds native child environments.
 - `native/`: process, session and file ownership.
 - `typedbackend/` and `typedproxy/`: internal typed operations and Runtime admission.
-- `adapter/`: typed Executor RPCs and health probing over the Codex exec-server protocol (the `codex` implementation).
 - `codexshim/`: Codex WebSocket compatibility surface.
 - `backend/`: shared backend configuration, launch, health monitoring and fencing.
 - `companion/`: Pod PID-1 ownership protocol and its client, shared reaper integration.

@@ -2453,7 +2453,7 @@ flowchart LR
     ENVIRONMENT_ROUTE_FIELD -. moved the fence into requests .-> RUNTIME_INCARNATION_FENCE_DESIGN
     AGENT_EXECUTOR_GRPC[Next: agents call their Environment's Executor over gRPC]
     UNARY_EXECUTOR_API_DESIGN[Decision: unary forms of the streaming Executor RPCs]
-    UPSTREAM_CODEX_EXECUTOR_RETIREMENT[Decided, needs go: retire the upstream Codex exec-server backend]
+    UPSTREAM_CODEX_EXECUTOR_RETIREMENT[Step 1 landed: retire the upstream Codex exec-server settings]
     UPSTREAM_CODEX_EXECUTOR_RETIREMENT -. unary forms then cover native only .-> UNARY_EXECUTOR_API_DESIGN
     AGENT_EXECUTOR_GRPC -. central Sessions could drop attachments .-> SESSION_ATTACHMENT_CONTRACT
 ```
@@ -2954,19 +2954,12 @@ so the unary forms need only the native backend.
 
 ### `UPSTREAM_CODEX_EXECUTOR_RETIREMENT` — retire the upstream Codex exec-server backend
 
-**Decided, not started; operator, 2026-12-31 08:07 UTC: "Retire".** Building it needs the
-operator's go. Today `environment.executor.implementation: codex` launches upstream
-`codex exec-server` and adapts the typed API to its WebSocket protocol
-([backend configuration](../env/runtime/execution/README.md#backend-configuration)). No deployment
-selects it: staging, the Pod template and the system-test chart write `native`. The Codex harness
-keeps working: it reaches the native backend through `codexshim`.
+**Step 1 landed; operator approved retirement 2026-12-31 UTC.** Runtime no longer launches the
+upstream `codex exec-server` implementation or reads its settings. The Codex harness still reaches
+the native executor through `codexshim`. The schema still accepts the legacy settings written by
+staging, the Pod template and test launch configs.
 
-1. **Runtime.** Delete the `codex` implementation: the
-   [`adapter`](../env/runtime/execution/adapter/) package, every `ImplementationCodex` branch, its
-   tests (`codex-exec-server` in `test_executor_container`, the `executor_implementation` fixture)
-   and its docs. The Runtime stops requiring `Executor.implementation` and the transport settings
-   only the adapter reads (`codex_send_timeout`, `codex_dial_timeout`,
-   `codex_notification_queue_capacity`).
+1. **Runtime (done).** Removed the upstream exec-server adapter and backend selection.
 2. **Config.** Once no Environment keeps a Runtime image that requires them, cdk8s and the test
    launch configs stop writing those fields and `config.proto` reserves them. Restarting
    Environments sooner needs the operator's OK.

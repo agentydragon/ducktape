@@ -6,7 +6,6 @@ py_library(
     name = "executor_companion",
     srcs = ["executor_companion.py"],
     data = [
-        "//agentplane/env/native/codex:pinned_cli",  # keep: pinned Codex process mounted by the fixture
         "//agentplane/env/runtime/execution/cmd:agentplane-execution-service",  # keep: companion process launched by the fixture
     ],
     visibility = [
@@ -21,7 +20,6 @@ py_library(
         "//devinfra/oci",
         "//testing:container_logs",
         "//third_party/containers:debian_slim",
-        "//util:net",
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//pytest",

@@ -64,53 +64,6 @@ func startCompanion(t *testing.T, config Config) (context.Context, controlpb.Com
 	return ctx, client, initial
 }
 
-func TestCompanionRefusesUnavailableCodexAndKeepsServing(t *testing.T) {
-	dir := t.TempDir()
-	socket := filepath.Join(dir, "control.sock")
-	ctx, client, initial := startCompanion(t, Config{
-		Socket: socket, CodexBinary: filepath.Join(dir, "absent-codex"), Listen: "ws://127.0.0.1:4501",
-	})
-	info, err := os.Stat(socket)
-	if err != nil || info.Mode().Perm() != 0600 {
-		t.Fatalf("ownership socket mode = %v, %v; want 0600", info, err)
-	}
-	health := &http.Client{Timeout: 5 * time.Second}
-	checkHealth := func() {
-		t.Helper()
-		response, err := health.Get("http://" + initial.GetHealthAddress() + "/healthz")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer response.Body.Close()
-		if response.StatusCode != http.StatusOK {
-			t.Fatalf("unclaimed companion health = %d, want 200", response.StatusCode)
-		}
-	}
-	checkHealth()
-
-	for attempt := 1; attempt <= 2; attempt++ {
-		stream, err := client.Claim(ctx, &controlpb.ClaimRequest{
-			Environment: map[string]string{"PATH": "/usr/bin"}, Implementation: "codex",
-		})
-		if err != nil {
-			t.Fatalf("claim %d: %v", attempt, err)
-		}
-		_, err = stream.Recv()
-		if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "absent-codex") {
-			t.Errorf("claim %d returned %v, want a refusal with its reason", attempt, err)
-		}
-		checkHealth()
-	}
-
-	current, err := client.Inspect(ctx, &controlpb.InspectRequest{})
-	if err != nil {
-		t.Fatalf("inspect after refusals: %v", err)
-	}
-	if current.GetOwned() || current.GetGeneration() == "" {
-		t.Errorf("inspect after refusals = %+v, want an idle generation", current)
-	}
-}
-
 func TestCompanionBindsSocketPathAtTheUnixPathLimit(t *testing.T) {
 	dir, err := os.MkdirTemp("/tmp", "cs")
 	if err != nil {
@@ -123,7 +76,7 @@ func TestCompanionBindsSocketPathAtTheUnixPathLimit(t *testing.T) {
 		t.Fatalf("socket path length = %d, want %d", len(socket), sunPathMax)
 	}
 	startCompanion(t, Config{
-		Socket: socket, CodexBinary: filepath.Join(dir, "absent-codex"), Listen: "ws://127.0.0.1:4501",
+		Socket: socket, Listen: "ws://127.0.0.1:4501",
 	})
 	info, err := os.Stat(socket)
 	if err != nil || info.Mode().Perm() != 0600 {
@@ -175,7 +128,7 @@ func TestClaimStreamOwnsExecutorUntilCanceledOrFenced(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, inspector, _ := startCompanion(t, Config{
-		Socket: socket, Binary: binary, CodexBinary: binary, Listen: "ws://127.0.0.1:4501",
+		Socket: socket, Binary: binary, Listen: "ws://127.0.0.1:4501",
 	})
 	if _, err := inspector.Fence(ctx, &controlpb.FenceRequest{}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("empty fence generation returned %v, want InvalidArgument", err)
@@ -254,7 +207,7 @@ func TestExecutorExitDoesNotWaitForAnEscapedOutputHolder(t *testing.T) {
 	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ctx, client, _ := startCompanion(t, Config{Socket: socket, Binary: binary, CodexBinary: binary, Listen: "ws://127.0.0.1:4501"})
+	ctx, client, _ := startCompanion(t, Config{Socket: socket, Binary: binary, Listen: "ws://127.0.0.1:4501"})
 	stream, err := client.Claim(ctx, &controlpb.ClaimRequest{
 		Environment: map[string]string{"PATH": "/usr/bin:/bin", "HOLDER_FILE": holder, "EXIT_FILE": exit},
 	})
@@ -311,7 +264,7 @@ func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend
 		t.Fatal(err)
 	}
 	ctx, client, before := startCompanion(t, Config{
-		Socket: socket, Binary: binary, CodexBinary: binary, Listen: "ws://127.0.0.1:0",
+		Socket: socket, Binary: binary, Listen: "ws://127.0.0.1:0",
 	})
 
 	// The companion reports the ports it chose, and keeps the executor's before any backend runs: nothing else
@@ -328,14 +281,6 @@ func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend
 		t.Fatalf("another process bound the executor port %s while no backend ran", executorURL.Host)
 	}
 
-	// Only the native backend inherits it, as descriptor 3.
-	codexClaim, err := client.Claim(ctx, &controlpb.ClaimRequest{Implementation: "codex"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := codexClaim.Recv(); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("codex claim on an ephemeral port returned %v, want InvalidArgument", err)
-	}
 	stream, err := client.Claim(ctx, &controlpb.ClaimRequest{
 		Environment: map[string]string{"PATH": "/usr/bin:/bin", "ARGS_FILE": args, "HELD_FILE": held, "READY_FILE": ready, "EXIT_FILE": exit},
 	})
@@ -360,7 +305,7 @@ func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend
 
 func TestCommandPassesClaimedShellAndLimits(t *testing.T) {
 	c := &companionControl{config: Config{Binary: "/bin/executor"}, executor: executorEndpoint{url: "ws://127.0.0.1:4501"}}
-	command, files, err := c.command(&controlpb.ClaimRequest{Implementation: "native", ShellName: "bash", ShellPath: "/run/current-system/sw/bin/bash", LimitsJson: `{"native":{"max_sessions":3}}`})
+	command, files, err := c.command(&controlpb.ClaimRequest{ShellName: "bash", ShellPath: "/run/current-system/sw/bin/bash", LimitsJson: `{"native":{"max_sessions":3}}`})
 	if err != nil {
 		t.Fatal(err)
 	}

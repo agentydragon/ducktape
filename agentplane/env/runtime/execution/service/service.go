@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/adapter"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedproxy"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
@@ -66,9 +65,9 @@ func runOwned(ctx context.Context, config Config, ready func(executorpb.Executor
 		Config: backend.Config{
 			CommandTimeouts: config.CommandTimeouts,
 			URL:             config.ExecutorURL, Owner: config.Owner, ContainerSocket: config.ContainerSocket, Shell: config.Shell,
-			Implementation: config.Implementation, LimitsJSON: config.LimitsJSON, Placement: config.Placement,
+			LimitsJSON: config.LimitsJSON, Placement: config.Placement,
 		},
-		Binary: config.binary(), StateDir: config.WorkingDirectory, Environment: config.Environment, Supervisor: supervisor, CommandSupervisor: config.CommandSupervisor, LaunchProcess: launchProcess,
+		Binary: config.Binary, StateDir: config.WorkingDirectory, Environment: config.Environment, Supervisor: supervisor, CommandSupervisor: config.CommandSupervisor, LaunchProcess: launchProcess,
 	}), ready)
 }
 
@@ -78,10 +77,6 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 		return err
 	}
 	config.Readiness = readinessConfig
-	config.Implementation, err = backend.ResolveImplementation(config.Implementation)
-	if err != nil {
-		return err
-	}
 	lifetime, cancel := context.WithCancel(ctx)
 	defer cancel()
 	instance, err := start(lifetime)
@@ -112,29 +107,25 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 		case <-lifetime.Done():
 		}
 	}()
-	var backendConn *grpc.ClientConn
-	checkBackend := adapter.ProbeAt(config.ExecutorURL)
-	if config.Implementation == backend.ImplementationNative {
-		endpoint, err := url.Parse(config.ExecutorURL)
+	endpoint, err := url.Parse(config.ExecutorURL)
+	if err != nil {
+		return err
+	}
+	backendConn, err := grpc.NewClient("passthrough:///"+endpoint.Host, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return err
+	}
+	defer backendConn.Close()
+	healthClient := healthpb.NewHealthClient(backendConn)
+	checkBackend := func(ctx context.Context) error {
+		result, err := healthClient.Check(ctx, &healthpb.HealthCheckRequest{})
 		if err != nil {
 			return err
 		}
-		backendConn, err = grpc.NewClient("passthrough:///"+endpoint.Host, grpc.WithTransportCredentials(insecure.NewCredentials()))
-		if err != nil {
-			return err
+		if result.GetStatus() != healthpb.HealthCheckResponse_SERVING {
+			return errors.New("typed execution backend is not serving")
 		}
-		defer backendConn.Close()
-		healthClient := healthpb.NewHealthClient(backendConn)
-		checkBackend = func(ctx context.Context) error {
-			result, err := healthClient.Check(ctx, &healthpb.HealthCheckRequest{})
-			if err != nil {
-				return err
-			}
-			if result.GetStatus() != healthpb.HealthCheckResponse_SERVING {
-				return errors.New("typed execution backend is not serving")
-			}
-			return nil
-		}
+		return nil
 	}
 	readiness, endReadiness := context.WithTimeout(lifetime, config.Readiness.Timeout)
 	err = retry.Do(readiness, retry.NewConstant(config.Readiness.ProbeInterval), func(ctx context.Context) error {
@@ -179,27 +170,11 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 	}
 	go monitor("execution backend stopped responding", checkBackend)
 
-	var executionAdapter interface {
-		executorpb.ExecutorServer
-		Close() error
-	}
-	if config.Implementation == backend.ImplementationCodex {
-		executionAdapter, err = adapter.New(adapter.Config{
-			SendTimeout:               config.Transport.CodexSendTimeout,
-			DialTimeout:               config.Transport.CodexDialTimeout,
-			NotificationQueueCapacity: config.Transport.CodexNotificationQueueCapacity,
-			Context:                   lifetime, Admit: config.admit,
-			MaxOpenConnections:               config.MaxOpenConnections,
-			MaxOutstandingCallsPerConnection: config.MaxOutstandingCallsPerConnection,
-			Acquire:                          func(context.Context) (string, error) { return config.ExecutorURL, nil },
-		})
-	} else {
-		executionAdapter, err = typedproxy.New(lifetime, executorpb.NewExecutorClient(backendConn), typedproxy.Limits{
-			SendTimeout:                      config.Transport.NativeSendTimeout,
-			MaxOpenConnections:               config.MaxOpenConnections,
-			MaxOutstandingCallsPerConnection: config.MaxOutstandingCallsPerConnection,
-		}, config.admit)
-	}
+	executionAdapter, err := typedproxy.New(lifetime, executorpb.NewExecutorClient(backendConn), typedproxy.Limits{
+		SendTimeout:                      config.Transport.NativeSendTimeout,
+		MaxOpenConnections:               config.MaxOpenConnections,
+		MaxOutstandingCallsPerConnection: config.MaxOutstandingCallsPerConnection,
+	}, config.admit)
 	if err != nil {
 		return err
 	}

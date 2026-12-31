@@ -48,7 +48,6 @@ type Config struct {
 	Listen       string
 	Binary       string
 	HealthListen string
-	CodexBinary  string
 }
 
 // Run must own PID 1 in a private container PID namespace. Returning exits that
@@ -307,36 +306,22 @@ func (s *companionControl) Claim(request *controlpb.ClaimRequest, stream grpc.Se
 	}
 }
 
-// command is the backend's command line and the descriptors it inherits. Only the native backend can inherit
-// the held listener of an ephemeral executor port.
+// command is the backend's command line and the listener descriptor it inherits for an ephemeral port.
 func (s *companionControl) command(request *controlpb.ClaimRequest) ([]string, []*os.File, error) {
-	binary, endpoint := s.config.Binary, s.executor.url
+	endpoint := s.executor.url
 	var files []*os.File
 	if s.executor.listener != nil {
-		if request.GetImplementation() == backend.ImplementationCodex {
-			return nil, nil, errors.New("an executor started on port 0 serves only the native backend")
-		}
 		file, err := s.executor.listener.File()
 		if err != nil {
 			return nil, nil, fmt.Errorf("duplicate the executor listener: %w", err)
 		}
 		files, endpoint = []*os.File{file}, backend.InheritedListener
 	}
-	if request.GetImplementation() == backend.ImplementationCodex {
-		binary = s.config.CodexBinary
-	}
 	var shell *backend.Shell
 	if request.GetShellName() != "" || request.GetShellPath() != "" {
 		shell = &backend.Shell{Name: request.GetShellName(), Path: request.GetShellPath()}
 	}
-	command, err := backend.Command(request.GetImplementation(), binary, endpoint, request.GetLimitsJson(), shell)
-	if err != nil {
-		for _, file := range files {
-			_ = file.Close()
-		}
-		return nil, nil, err
-	}
-	return command, files, nil
+	return backend.Command(s.config.Binary, endpoint, request.GetLimitsJson(), shell), files, nil
 }
 
 type companionOwnership struct {
