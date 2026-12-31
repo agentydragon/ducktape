@@ -54,8 +54,8 @@ func recordRecoveryOperationFailure(ctx context.Context, operation samplermetric
 }
 
 const (
-	codeHostLossNotice       = "The JavaScript host that held this Session's store()/load() values has been lost. Prior values and live-cell handles are unavailable. No missing operation was replayed. Check files and external jobs before repeating work. Rebuild JavaScript state in a new exec cell."
-	codeHostUndispatchedCall = "The JavaScript host was lost before this call was dispatched. No JavaScript cell or executor operation was started for this call. Prior store()/load() values are unavailable; recreate required state in a new exec cell."
+	codeHostLossNotice       = "The JavaScript host that held this Session's store()/load() values has been lost. That host's prior values and live-cell handles are unavailable. No missing operation was replayed. Check files and external jobs before repeating work. Rebuild JavaScript state in a new exec cell."
+	codeHostUndispatchedCall = "The JavaScript host was lost before this call was dispatched. No JavaScript cell or executor operation was started for this call. That host's prior store()/load() values are unavailable; recreate required state in a new exec cell."
 )
 
 // lostIntent is an unresolved intent that no owner can finish any more.
@@ -75,9 +75,9 @@ func (intent lostIntent) describe() string {
 	return fmt.Sprintf("%s %s (intent %s)", intent.Kind, intent.Operation, intent.ID)
 }
 
-// lostIntents lists the unresolved intents, oldest first, with what each dispatched.
+// lostIntents lists unresolved intents whose outcome cannot follow an owner handoff.
 func lostIntents(ctx context.Context, tx *sql.Tx, conversationID string) ([]lostIntent, error) {
-	rows, err := sqlcdb.New(tx).LockUnresolvedIntents(ctx, conversationID)
+	rows, err := sqlcdb.New(tx).LockUnresolvedNonPoolIntents(ctx, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +101,7 @@ func lostCellCallMessage(nested []lostIntent) string {
 		}
 		message += " Calls it dispatched whose outcome is unknown: " + strings.Join(names, ", ") + "."
 	}
-	return message + " Nothing was replayed; remote effects may have occurred. Prior store()/load() values and live-cell handles are unavailable; check effects before retrying and rebuild JavaScript state in a new exec cell."
+	return message + " Nothing was replayed; remote effects may have occurred. That host's prior store()/load() values and live-cell handles are unavailable; check effects before retrying and rebuild JavaScript state in a new exec cell."
 }
 
 // Recovery has no completed cell boundary to cite. Pair the same failure with
@@ -160,9 +160,10 @@ func readCodeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (codeHostSt
 }
 
 // ReconcileCodeHostLoss runs before any next model step. When the recorded JavaScript host is
-// not this runtime's, or an older owner generation left an intent or cell unresolved, it settles
-// that work under the current owner fence instead of blocking: every unresolved intent is
-// abandoned as an unknown remote outcome, live cells and process handles are abandoned with their
+// not this runtime's, or an older owner generation left volatile work unresolved, it settles
+// that work under the current owner fence instead of blocking. Linked Code Mode intents stay
+// unresolved for worker call reconciliation. Other unresolved intents are abandoned as
+// unknown remote outcomes; live legacy cells and process handles are abandoned with their
 // retained cursor and output, pending model tool calls get truthful outputs paired to their exact
 // call IDs, the JavaScript epoch advances and a model-visible notice is appended. Nothing is
 // replayed; the turn then continues so the model decides. A Session blocked on this state is
@@ -546,7 +547,7 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 			return err
 		}
 		for _, call := range calls {
-			message := "Aborted by operator recovery; remote effects may have occurred and were not replayed. The continuation uses a new JavaScript session, so prior store() and load() values are unavailable."
+			message := "Aborted by operator recovery; remote effects may have occurred and were not replayed. The continuation uses a new JavaScript session, so prior store() and load() values from the in-memory host are unavailable."
 			if call.CallID == rejectedCallID {
 				message = "Tool call rejected before dispatch: " + rejectionReason + ". No runtime or executor operation was dispatched for this call."
 			}
@@ -554,12 +555,12 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 				return err
 			}
 		}
-		notice := "An operator recovered this session after reviewing its boundary evidence. Unfinished JavaScript cells and executor operations were abandoned without replay; their remote outcome is unknown. The continuation uses a new JavaScript session, so prior store()/load() values and live-cell handles are unavailable. Recreate any required state in a new exec cell before continuing."
+		notice := "An operator recovered this session after reviewing its boundary evidence. Unfinished JavaScript cells and executor operations were abandoned without replay; their remote outcome is unknown. The continuation uses a new JavaScript session, so prior store()/load() values and live-cell handles from the in-memory host are unavailable. Recreate any required state in a new exec cell before continuing."
 		if len(unresolved) == 0 && !liveCell && !liveProcess && rejectedCallID == "" && len(calls) == 0 {
-			notice = "An operator recovered this session after reviewing its boundary evidence. No unresolved runtime handles or intents remained at recovery; earlier unknown outcomes are not confirmed and no operation was replayed. The continuation uses a new JavaScript session, so prior store()/load() values are unavailable."
+			notice = "An operator recovered this session after reviewing its boundary evidence. No unresolved runtime handles or intents remained at recovery; earlier unknown outcomes are not confirmed and no operation was replayed. The continuation uses a new JavaScript session, so prior store()/load() values from the in-memory host are unavailable."
 		}
 		if pendingSampling {
-			notice = "An operator abandoned an interrupted provider response after reviewing its retained request and stream evidence. The provider may have completed or charged for the request; its completion and external effects are unknown. The observed stream prefix was not committed as model output, and no sampler tool call from this response was dispatched. The response will not be replayed. Continue from the last committed conversation after new user input. This recovery starts a fresh JavaScript session; prior store()/load() values are unavailable."
+			notice = "An operator abandoned an interrupted provider response after reviewing its retained request and stream evidence. The provider may have completed or charged for the request; its completion and external effects are unknown. The observed stream prefix was not committed as model output, and no sampler tool call from this response was dispatched. The response will not be replayed. Continue from the last committed conversation after new user input. This recovery starts a fresh JavaScript session; prior store()/load() values from the in-memory host are unavailable."
 		}
 		if err := conversation.apply(func(state protocol.Context) error {
 			return state.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: notice}}, protocol.RecordOrigin{})
@@ -911,7 +912,16 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 	if interrupted {
 		notice = "Automatic recovery after an interrupt. Cleanup could not be confirmed."
 	}
-	notice += " Operations were not replayed. External changes may have occurred. Prior JavaScript store()/load() values and live-cell handles are unavailable. Inspect the current state before retrying anything with side effects."
+	notice += " Operations were not replayed. External changes may have occurred."
+	q := sqlcdb.New(tx)
+	hadCodeHost, err := q.HasRecordedCodeHost(ctx, conversation.ID)
+	if err != nil {
+		return false, err
+	}
+	if hadCodeHost || len(cells) > 0 {
+		notice += " The in-memory JavaScript host's store()/load() values and live-cell handles are unavailable."
+	}
+	notice += " Inspect the current state before retrying anything with side effects."
 	if len(operations) > 0 {
 		notice += " Unconfirmed operations: " + strings.Join(operations, ", ") + ". For Action submissions, look up the request using the tool intent ID as the idempotency key."
 	}
@@ -932,7 +942,6 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 	}); err != nil {
 		return false, err
 	}
-	q := sqlcdb.New(tx)
 	if err := q.CountAutomaticRecovery(ctx, sqlcdb.CountAutomaticRecoveryParams{
 		Intents: int64(len(intents)), Cells: int64(len(cells)), Processes: int64(len(processes)), Repeated: session.awaitingNativeRecoveryTurn,
 	}); err != nil {

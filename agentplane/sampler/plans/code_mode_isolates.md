@@ -184,6 +184,11 @@ confirm the V8 sandbox is enabled before executing JavaScript. Keep the unprivil
 V8 memory limits, and Pod memory backstop described below. Building and publishing the worker does
 not activate it on staging; activation is a separate configuration change.
 
+Before activating the pool, verify that a Sampler owner handoff keeps an unresolved worker tool
+intent available to the successor under the same ID without redispatching it or reporting
+loss of the live cell or its saved values. Legacy host recovery must continue to report actual
+loss of in-memory state.
+
 The boundary that matters is between Sessions, since they can belong to different Identities. Cells in
 one Session deliberately share saved values and reach the same workspace through authorized tools, so
 walling them off from each other buys little.

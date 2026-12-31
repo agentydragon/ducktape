@@ -17,16 +17,22 @@ UPDATE sampler_native_recovery_totals SET recoveries = recoveries + 1,
     abandoned_processes = abandoned_processes + sqlc.arg(processes)::bigint,
     repeated_recoveries = repeated_recoveries + sqlc.arg(repeated)::boolean::integer;
 
--- name: LockUnresolvedIntents :many
-SELECT id, generation, effect_kind, request_proto FROM sampler_intent
-WHERE conversation_id = sqlc.arg(conversation_id) AND result_proto IS NULL ORDER BY id FOR UPDATE;
+-- Linked Code Mode calls settle through the worker's durable inbox. The next owner can
+-- reconcile the same intent, so it must never be abandoned by legacy boundary recovery.
+-- name: LockUnresolvedNonPoolIntents :many
+SELECT i.id, i.generation, i.effect_kind, i.request_proto FROM sampler_intent i
+WHERE i.conversation_id = sqlc.arg(conversation_id) AND i.result_proto IS NULL
+    AND NOT EXISTS (SELECT 1 FROM code_mode_call_intent link WHERE link.intent_id = i.id)
+ORDER BY i.id FOR UPDATE;
 
--- An older generation is fenced out, so its unresolved intents and live cells can never settle on their own;
--- a same-generation host failure likewise orphans them. A provider attempt an older generation abandoned at
+-- An older generation is fenced out, so its unresolved non-pool intents and live legacy cells
+-- cannot settle on their own. A same-generation host failure likewise orphans them.
+-- A provider attempt an older generation abandoned at
 -- its drain deadline waits for this takeover. settleable_block repeats RecoverableSessions' predicate.
 -- name: CodeHostState :one
 SELECT c.code_host_instance,
-    (EXISTS (SELECT 1 FROM sampler_intent i WHERE i.conversation_id = c.id AND i.result_proto IS NULL AND i.generation < sqlc.arg(generation))
+    (EXISTS (SELECT 1 FROM sampler_intent i WHERE i.conversation_id = c.id AND i.result_proto IS NULL AND i.generation < sqlc.arg(generation)
+        AND NOT EXISTS (SELECT 1 FROM code_mode_call_intent link WHERE link.intent_id = i.id))
     OR EXISTS (SELECT 1 FROM sampler_cell cell WHERE cell.conversation_id = c.id AND cell.status = 'live' AND cell.generation < sqlc.arg(generation))
     OR EXISTS (SELECT 1 FROM sampler_session s
         JOIN sampler_model_step step ON step.conversation_id = s.conversation_id AND step.command_id = s.active_command
@@ -52,6 +58,9 @@ SET retry_not_before = NULL, retry_suppression = 'host_loss', has_retry_suppress
 FROM sampler_model_step s
 WHERE a.step_id = s.step_id AND s.conversation_id = sqlc.arg(conversation_id) AND s.command_id = sqlc.arg(command_id)::text
     AND (a.retry_not_before IS NOT NULL OR a.failure_class = 'draining');
+
+-- name: HasRecordedCodeHost :one
+SELECT (code_host_instance IS NOT NULL)::bool FROM sampler_conversation WHERE id = sqlc.arg(conversation_id);
 
 -- name: ResetCodeHost :exec
 UPDATE sampler_conversation SET code_session_epoch = code_session_epoch + 1, code_host_instance = NULL WHERE id = sqlc.arg(conversation_id);
@@ -103,12 +112,13 @@ SELECT EXISTS (
 
 -- Provider requests have no executor mutation to replay. The current owner separately abandons their fenced
 -- intent before creating a budgeted successor; native effects must still be reconciled before any command
--- can continue.
+-- can continue. Linked Code Mode calls have their own reconciliation under the new owner.
 -- name: HasEarlierUnresolvedEffect :one
 SELECT EXISTS (
-    SELECT 1 FROM sampler_intent
-    WHERE conversation_id = sqlc.arg(conversation_id) AND generation <> sqlc.arg(generation) AND result_proto IS NULL
-        AND effect_kind NOT IN ('sampling', 'compaction')
+    SELECT 1 FROM sampler_intent i
+    WHERE i.conversation_id = sqlc.arg(conversation_id) AND i.generation <> sqlc.arg(generation) AND i.result_proto IS NULL
+        AND i.effect_kind NOT IN ('sampling', 'compaction')
+        AND NOT EXISTS (SELECT 1 FROM code_mode_call_intent link WHERE link.intent_id = i.id)
 );
 
 -- Work scans select on durable pending work only. The conversation's `stopped` flag stays set after a rejected
