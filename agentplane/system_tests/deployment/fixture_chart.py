@@ -126,6 +126,7 @@ from cluster.cdk8s.agentplane import (
     environment_guest,
     environment_pod,
     environment_vm,
+    exposed_services,
     github_observer,
     history_service,
     launcher_relay,
@@ -147,6 +148,7 @@ from cluster.cdk8s.agentplane.environment import (
     CentralSamplerProps,
     EgressProps,
     Environment,
+    ExposedServiceKey,
     LlmIngressProps,
     McpEdgeProps,
     ReplicaProfile,
@@ -409,15 +411,20 @@ def actions_props(
             ),
         },
         oauth_secret_items=oauth_secret_items,
-        # One Identity drives a Session of another through these groups.
-        sessions=_SERVICE_GROUP,
-        history=_SERVICE_GROUP,
+        exposed_services=frozenset(
+            {
+                # One Identity drives a Session of another through these groups.
+                ExposedServiceKey.SESSIONS,
+                ExposedServiceKey.HISTORY,
+                # It reads its grant's PolicySet, and PolicyService refuses it a grant.
+                ExposedServiceKey.POLICY,
+                # An Identity reads its own egress rules and decisions through these.
+                ExposedServiceKey.EGRESS_RULES,
+                ExposedServiceKey.EGRESS_ADMIN,
+            }
+        ),
+        exposed_service_profiles=_SERVICE_GROUP,
         history_wait=_SERVICE_GROUP,
-        # It reads its grant's PolicySet, and PolicyService refuses it a grant.
-        policy=_SERVICE_GROUP,
-        # An Identity reads its own egress rules and decisions through these.
-        egress_rules=_SERVICE_GROUP,
-        egress_admin=_SERVICE_GROUP,
     )
 
 
@@ -767,6 +774,8 @@ def add_backend_services(
         history=history_service.service(NAMESPACE),
         dispatcher=session_dispatcher.sessions_service(NAMESPACE),
         egress=egress.admin(NAMESPACE),
+        service_action_groups=exposed_services.service_action_groups(env),
+        grpc_endpoints=exposed_services.grpc_endpoints(env),
         connect_github_observer=include_observer,
         placement=None,
         registry_secret_name=None,

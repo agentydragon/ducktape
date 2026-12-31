@@ -64,7 +64,7 @@ from agentplane.proto import database_pool_pb2
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import actions, database, llm_ingress, policy_controller, session_dispatcher, workload_tls
 from cluster.cdk8s.agentplane.egress_credentials import BUILDBUDDY_API_KEY_SECRET, GITHUB_PAT_SECRET
-from cluster.cdk8s.agentplane.environment import Environment
+from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey
 from cluster.cdk8s.agentplane.kubernetes_account_ref import KubernetesAccountRef
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
@@ -591,7 +591,10 @@ class Egress(Construct):
             read_header_timeout=duration_pb2.Duration(seconds=READ_HEADER_TIMEOUT_SECONDS),
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
             # The egress_admin group's Action Service profile reads every caller's decisions.
-            admin_grpc_service_callers=[APP_URI, *([ACTIONS_URI] if env.actions.egress_admin is not None else [])],
+            admin_grpc_service_callers=[
+                APP_URI,
+                *([ACTIONS_URI] if ExposedServiceKey.EGRESS_ADMIN in env.actions.exposed_services else []),
+            ],
             # MCP Edge and the Sampler call the egress APIs as the agent; the Action Service may call as the requesting
             # Identity.
             service_delegation=delegation_pb2.ServiceDelegation(

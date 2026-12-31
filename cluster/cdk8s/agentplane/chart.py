@@ -28,13 +28,13 @@ from cluster.cdk8s.agentplane import (
     environment_guest,
     environment_pod,
     environment_vm,
+    exposed_services,
     frontend,
     github_observer,
     history_service,
     launcher_relay,
     llm_ingress,
     mcp_edge,
-    policy_controller,
     runtime_gateway,
     session_dispatcher,
     telemetry,
@@ -112,12 +112,9 @@ def environment_chart(
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,
         upstream_ca_secrets=egress_upstream_ca_secrets,
         tls_passthrough_services=[
-            history_service.service(env.namespace),
+            *exposed_services.proxy_passthrough_services(env.namespace),
             llm_ingress.service(env.namespace),
-            session_dispatcher.sessions_service(env.namespace),
-            actions.service(env.namespace),
             docs.tls_service(env.namespace),
-            policy_controller.tls_service(env.namespace),
         ],
     ).add_platform_resources()
     workload_pod.add_tool_config(chart, env)
@@ -146,13 +143,7 @@ def environment_chart(
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()
-    tool_peers = actions.configure_tools(
-        chart,
-        env,
-        history_service.service(env.namespace),
-        session_dispatcher.sessions_service(env.namespace),
-        egress.admin(env.namespace),
-    )
+    tool_peers = exposed_services.configure_tools(chart, env)
     if env.central_sampler is not None:
         central_sampler_workload.CentralSampler(
             chart,
@@ -218,6 +209,8 @@ def environment_chart(
         history=history_service.service(env.namespace),
         dispatcher=session_dispatcher.sessions_service(env.namespace),
         egress=egress.admin(env.namespace),
+        service_action_groups=exposed_services.service_action_groups(env),
+        grpc_endpoints=exposed_services.grpc_endpoints(env),
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()

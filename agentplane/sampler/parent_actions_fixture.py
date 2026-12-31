@@ -13,10 +13,12 @@ from python.runfiles import Runfiles
 
 from agentplane.action_service import config_pb2
 from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
-from agentplane.action_service.catalog import SERVICE_BY_GROUP
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.egress.testing.sidecar_process import workload_cli_origin
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
@@ -38,6 +40,12 @@ _ENDPOINT_BY_GROUP = {
     "sessions": "sessions",
     "history": "history",
     "history_wait": "history",
+}
+# The service each grpc group's executor names.
+_SERVICE_BY_GROUP = {
+    "environments": environment_service_pb2.DESCRIPTOR.services_by_name["EnvironmentService"].full_name,
+    "sessions": session_dispatcher_pb2.DESCRIPTOR.services_by_name["SessionDispatcherService"].full_name,
+    "history": history_service_pb2.DESCRIPTOR.services_by_name["HistoryService"].full_name,
 }
 
 
@@ -135,7 +143,7 @@ async def workload_actions(
                             executor_kind=executor_kind_pb2.EXECUTOR_KIND_GRPC,
                             description="Execute with the selected authority.",
                             endpoint=endpoint,
-                            service=SERVICE_BY_GROUP[group],
+                            service=_SERVICE_BY_GROUP[group],
                         )
                     ),
                 )

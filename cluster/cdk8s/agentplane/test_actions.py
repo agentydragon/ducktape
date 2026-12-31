@@ -30,6 +30,7 @@ from cluster.cdk8s.agentplane import (
     actions,
     central_sampler,
     egress,
+    exposed_services,
     github_observer,
     history_service,
     mcp_edge,
@@ -40,7 +41,7 @@ from cluster.cdk8s.agentplane import (
     threads,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.environment import Environment, ServiceActionGroupProps
+from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey, ServiceActionGroupProps
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.service_ref import Pods
@@ -77,6 +78,8 @@ def _render_actions(app: App, env: Environment, *, connect_github_observer: bool
         history=history_service.service(env.namespace),
         dispatcher=session_dispatcher.sessions_service(env.namespace),
         egress=egress.admin(env.namespace),
+        service_action_groups=exposed_services.service_action_groups(env),
+        grpc_endpoints=exposed_services.grpc_endpoints(env),
         connect_github_observer=connect_github_observer,
         placement=None,
         registry_secret_name=None,
@@ -300,15 +303,15 @@ def test_staging_peers_and_endpoints_use_the_mounted_workload_credentials(
     history = history_service.service(namespace)
     # The Deployment that serves each group's service, and its server identity.
     servers = {
-        actions.ENVIRONMENTS_GROUP: (dispatcher, SESSION_DISPATCHER_URI),
-        actions.SESSIONS_GROUP: (dispatcher, SESSION_DISPATCHER_URI),
-        actions.HISTORY_GROUP: (history, HISTORY_SERVICE_URI),
+        ExposedServiceKey.ENVIRONMENTS: (dispatcher, SESSION_DISPATCHER_URI),
+        ExposedServiceKey.SESSIONS: (dispatcher, SESSION_DISPATCHER_URI),
+        ExposedServiceKey.HISTORY: (history, HISTORY_SERVICE_URI),
         actions.HISTORY_WAIT_GROUP: (history, HISTORY_SERVICE_URI),
-        actions.THREADS_GROUP: (threads.service(namespace), THREADS_URI),
-        actions.ACTIONS_GROUP: (actions.service(namespace), ACTIONS_URI),
-        actions.POLICY_GROUP: (policy_controller.tls_service(namespace), POLICY_CONTROLLER_URI),
-        actions.EGRESS_RULES_GROUP: (egress.admin(namespace), EGRESS_PROXY_URI),
-        actions.EGRESS_ADMIN_GROUP: (egress.admin(namespace), EGRESS_PROXY_URI),
+        ExposedServiceKey.THREADS: (threads.service(namespace), THREADS_URI),
+        ExposedServiceKey.ACTIONS: (actions.service(namespace), ACTIONS_URI),
+        ExposedServiceKey.POLICY: (policy_controller.tls_service(namespace), POLICY_CONTROLLER_URI),
+        ExposedServiceKey.EGRESS_RULES: (egress.admin(namespace), EGRESS_PROXY_URI),
+        ExposedServiceKey.EGRESS_ADMIN: (egress.admin(namespace), EGRESS_PROXY_URI),
     }
     endpoints = staging_settings["grpc_endpoints"]
     service_groups = {
@@ -347,30 +350,23 @@ _TEST_GROUP = ServiceActionGroupProps(caller_profile_id="test-caller", service_p
 
 
 def test_session_delegation_network_caller_requires_the_group() -> None:
-    env_without_actions = replace(
-        staging.ENV,
-        actions=replace(
-            staging.ENV.actions,
-            environments=None,
-            sessions=None,
-            threads=None,
-            history=None,
-            history_wait=None,
-            actions=None,
-            policy=None,
-            egress_rules=None,
-            egress_admin=None,
-        ),
+    without_actions = replace(
+        staging.ENV.actions, exposed_services=frozenset(), exposed_service_profiles=None, history_wait=None
     )
+    env_without_actions = replace(staging.ENV, actions=without_actions)
     assert actions.history_service_callers(env_without_actions) == {}
 
-    env_with_sessions = replace(env_without_actions, actions=replace(env_without_actions.actions, sessions=_TEST_GROUP))
-    assert actions.history_service_callers(env_with_sessions) == {}
-    for with_history in (
-        replace(env_without_actions.actions, history=_TEST_GROUP),
-        replace(env_without_actions.actions, history_wait=_TEST_GROUP),
+    def offering(key: ExposedServiceKey) -> Environment:
+        return replace(
+            staging.ENV,
+            actions=replace(without_actions, exposed_services=frozenset({key}), exposed_service_profiles=_TEST_GROUP),
+        )
+
+    assert actions.history_service_callers(offering(ExposedServiceKey.SESSIONS)) == {}
+    for env_with_history in (
+        offering(ExposedServiceKey.HISTORY),
+        replace(staging.ENV, actions=replace(without_actions, history_wait=_TEST_GROUP)),
     ):
-        env_with_history = replace(env_without_actions, actions=with_history)
         caller = one(actions.history_service_callers(env_with_history))
         assert caller.namespace == env_with_history.namespace
         assert caller.name == actions.NAME
@@ -379,38 +375,33 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
 @pytest.mark.parametrize(
     ("group_key", "expected_group_services"),
     [
-        (actions.ENVIRONMENTS_GROUP, {session_dispatcher.NAME}),
-        (actions.SESSIONS_GROUP, {session_dispatcher.NAME}),
-        (actions.HISTORY_GROUP, {history_service.NAME}),
+        (ExposedServiceKey.ENVIRONMENTS, {session_dispatcher.NAME}),
+        (ExposedServiceKey.SESSIONS, {session_dispatcher.NAME}),
+        (ExposedServiceKey.HISTORY, {history_service.NAME}),
         (actions.HISTORY_WAIT_GROUP, {history_service.NAME}),
         # Threads adds the Action Service's egress itself.
-        (actions.THREADS_GROUP, set()),
-        (actions.ACTIONS_GROUP, {actions.NAME}),
+        (ExposedServiceKey.THREADS, set()),
+        (ExposedServiceKey.ACTIONS, {actions.NAME}),
         # The Action Service reaches PolicyService for its own reads whatever the groups.
-        (actions.POLICY_GROUP, set()),
-        (actions.EGRESS_RULES_GROUP, {egress.NAME}),
-        (actions.EGRESS_ADMIN_GROUP, {egress.NAME}),
+        (ExposedServiceKey.POLICY, set()),
+        (ExposedServiceKey.EGRESS_RULES, {egress.NAME}),
+        (ExposedServiceKey.EGRESS_ADMIN, {egress.NAME}),
     ],
 )
 def test_service_action_groups_scope_endpoints_and_egress(
     scratch_app: App, group_key: str, expected_group_services: set[str]
 ) -> None:
-    group = staging.ENV.actions.sessions
-    assert group is not None
+    profiles = staging.ENV.actions.exposed_service_profiles
+    assert profiles is not None
+    history_wait = group_key == actions.HISTORY_WAIT_GROUP
     env = replace(
         staging.ENV,
         namespace=f"only-{group_key.replace('_', '-')}",
         actions=replace(
             staging.ENV.actions,
-            environments=group if group_key == actions.ENVIRONMENTS_GROUP else None,
-            sessions=group if group_key == actions.SESSIONS_GROUP else None,
-            threads=group if group_key == actions.THREADS_GROUP else None,
-            history=group if group_key == actions.HISTORY_GROUP else None,
-            history_wait=group if group_key == actions.HISTORY_WAIT_GROUP else None,
-            actions=group if group_key == actions.ACTIONS_GROUP else None,
-            policy=group if group_key == actions.POLICY_GROUP else None,
-            egress_rules=group if group_key == actions.EGRESS_RULES_GROUP else None,
-            egress_admin=group if group_key == actions.EGRESS_ADMIN_GROUP else None,
+            exposed_services=frozenset() if history_wait else frozenset({ExposedServiceKey(group_key)}),
+            exposed_service_profiles=None if history_wait else profiles,
+            history_wait=profiles if history_wait else None,
         ),
     )
     docs = _render_actions(scratch_app, env)
@@ -435,13 +426,13 @@ def test_service_action_groups_scope_endpoints_and_egress(
         for rule in policy["ingress"]
         for endpoint in rule.get("fromEndpoints", [])
     )
-    assert admits_itself == (group_key == actions.ACTIONS_GROUP)
+    assert admits_itself == (group_key == ExposedServiceKey.ACTIONS)
     threads_chart = Chart(scratch_app, "threads-test", disable_resource_name_hashes=True)
     threads.Threads(threads_chart, "threads", env, callers=[])
     # A receiver lets the Action Service run its Actions as their caller only while their group is on.
-    assert ("service_delegation" in settings) == (group_key == actions.ACTIONS_GROUP)
+    assert ("service_delegation" in settings) == (group_key == ExposedServiceKey.ACTIONS)
     assert ("service_delegation" in mounted_settings.threads(threads_chart.to_json())) == (
-        group_key == actions.THREADS_GROUP
+        group_key == ExposedServiceKey.THREADS
     )
     policy_chart = Chart(scratch_app, "policy-test", disable_resource_name_hashes=True)
     policy_controller.PolicyController(
@@ -455,10 +446,10 @@ def test_service_action_groups_scope_endpoints_and_egress(
         workload_reader_namespaces={},
     )
     policy_settings = mounted_settings.policy_controller(policy_chart.to_json())
-    assert ("service_delegation" in policy_settings) == (group_key == actions.POLICY_GROUP)
+    assert ("service_delegation" in policy_settings) == (group_key == ExposedServiceKey.POLICY)
     # Only the policy group's Action Service profile writes Identities, grants and policy records.
     policy_writers = {*policy_settings["writer_services"], *policy_settings.get("policy_manager_services", [])}
-    assert (ACTIONS_URI in policy_writers) == (group_key == actions.POLICY_GROUP)
+    assert (ACTIONS_URI in policy_writers) == (group_key == ExposedServiceKey.POLICY)
     egress_chart = Chart(scratch_app, "egress-test", disable_resource_name_hashes=True)
     egress.Egress(
         egress_chart,
@@ -471,10 +462,12 @@ def test_service_action_groups_scope_endpoints_and_egress(
     ).add_platform_resources()
     egress_docs = egress_chart.to_json()
     egress_settings = mounted_settings.egress(egress_docs)
-    egress_group = group_key in {actions.EGRESS_RULES_GROUP, actions.EGRESS_ADMIN_GROUP}
+    egress_group = group_key in {ExposedServiceKey.EGRESS_RULES, ExposedServiceKey.EGRESS_ADMIN}
     assert ("service_delegation" in egress_settings) == egress_group
     # Only the egress_admin group's Action Service profile reads every caller's decisions.
-    assert (ACTIONS_URI in egress_settings["admin_grpc_service_callers"]) == (group_key == actions.EGRESS_ADMIN_GROUP)
+    assert (ACTIONS_URI in egress_settings["admin_grpc_service_callers"]) == (
+        group_key == ExposedServiceKey.EGRESS_ADMIN
+    )
     egress_ingress = find_resource(egress_docs, "CiliumNetworkPolicy", egress.NAME)["spec"]["ingress"]
     admits_actions = any(
         endpoint.get("matchLabels") == own_pods
@@ -483,12 +476,12 @@ def test_service_action_groups_scope_endpoints_and_egress(
         for endpoint in rule.get("fromEndpoints", [])
     )
     assert admits_actions == egress_group
-    assert actions.session_dispatcher_delegation_enabled(env) == (group_key == actions.SESSIONS_GROUP)
+    assert actions.session_dispatcher_delegation_enabled(env) == (group_key == ExposedServiceKey.SESSIONS)
     assert bool(actions.history_service_callers(env)) == (
-        group_key in {actions.HISTORY_GROUP, actions.HISTORY_WAIT_GROUP}
+        group_key in {ExposedServiceKey.HISTORY, actions.HISTORY_WAIT_GROUP}
     )
     assert actions.environment_service_delegation_enabled(env) == (
-        group_key in {actions.ENVIRONMENTS_GROUP, actions.SESSIONS_GROUP}
+        group_key in {ExposedServiceKey.ENVIRONMENTS, ExposedServiceKey.SESSIONS}
     )
 
 

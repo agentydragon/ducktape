@@ -11,7 +11,7 @@ from agentplane.net.peertls.config import ACTIONS_URI, POLICY_CONTROLLER_URI, SE
 from agentplane.thread_service import config_pb2
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, policy_controller, session_dispatcher, workload_tls
-from cluster.cdk8s.agentplane.environment import Environment
+from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
@@ -75,7 +75,7 @@ class Threads(Construct):
             service_delegation=delegation_pb2.ServiceDelegation(
                 direct_tools=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
             )
-            if env.actions.threads is not None
+            if ExposedServiceKey.THREADS in env.actions.exposed_services
             else None,
         )
         SettingsFile(

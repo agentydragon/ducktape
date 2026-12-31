@@ -37,7 +37,7 @@ from cluster.cdk8s.agentplane import (
     session_dispatcher,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.environment import Environment
+from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
@@ -84,12 +84,12 @@ def environment_service_authority(
 ) -> EnvironmentServiceAuthority:
     """Compose only the EnvironmentService slice of the Gateway's existing grants. Environment creation, deletion and
     Volume calls accept only a direct service caller, so the Environment Service refuses them for an Identity."""
-    environments = env.actions.environments is not None
+    environments = ExposedServiceKey.ENVIRONMENTS in env.actions.exposed_services
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Environment inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its Environment grants and registrations name.
         service_readers=frozenset({APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI})
-        | (frozenset({ACTIONS_URI}) if environments or env.actions.sessions is not None else frozenset()),
+        | (frozenset({ACTIONS_URI}) if actions.environment_service_delegation_enabled(env) else frozenset()),
         service_managers=frozenset({APP_URI}),
         volume_managers=env.volume_managers,
         direct_creators=env.direct_creators,
@@ -100,7 +100,7 @@ def environment_service_authority(
         wake_executors=frozenset({SESSIONS_URI}),
         service_delegation=(
             delegation_pb2.ServiceDelegation(
-                direct_tools=env.actions.environments is not None,
+                direct_tools=environments,
                 actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
                 methods=_ENVIRONMENT_SERVICE_DELEGATED_METHODS,
             )

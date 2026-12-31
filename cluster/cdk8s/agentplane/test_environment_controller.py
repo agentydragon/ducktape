@@ -41,7 +41,7 @@ from cluster.cdk8s.agentplane import (
     staging,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
+from cluster.cdk8s.agentplane.environment import ActionsProps, ExposedServiceKey, ServiceActionGroupProps
 from cluster.cdk8s.testing.manifests import find_resource, mounted_config_yaml
 
 
@@ -213,7 +213,7 @@ def test_actions_environment_peer_shares_dispatcher_listener(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
     settings = ParseDict(mounted_settings.actions(staging_manifests), config_pb2.Settings())
-    peer = settings.grpc_endpoints[settings.action_groups[actions.ENVIRONMENTS_GROUP].executor.endpoint]
+    peer = settings.grpc_endpoints[settings.action_groups[ExposedServiceKey.ENVIRONMENTS].executor.endpoint]
     assert peer.target == _environments_grpc_target(staging_manifests)
     receiver = controller_settings.environment_service
     assert peer.HasField("tls")
@@ -224,7 +224,7 @@ def test_actions_environment_peer_shares_dispatcher_listener(
     client_certificate = find_resource(staging_manifests, "Certificate", f"{actions.NAME}-workload")
     assert client_certificate["spec"]["uris"] == [peer.tls.client_uri]
     assert settings.HasField("subscription_dispatcher")
-    sessions = settings.grpc_endpoints[settings.action_groups[actions.SESSIONS_GROUP].executor.endpoint]
+    sessions = settings.grpc_endpoints[settings.action_groups[ExposedServiceKey.SESSIONS].executor.endpoint]
     for dispatcher in (settings.subscription_dispatcher, sessions):
         assert dispatcher.target == peer.target
         assert dispatcher.tls.server_uri == SESSION_DISPATCHER_URI
@@ -233,12 +233,18 @@ def test_actions_environment_peer_shares_dispatcher_listener(
 _TEST_GROUP = ServiceActionGroupProps(caller_profile_id="test-caller", service_profile_id="test-service")
 
 
+def _offering(key: ExposedServiceKey) -> ActionsProps:
+    return replace(
+        staging.ENV.actions, exposed_services=frozenset({key}), exposed_service_profiles=_TEST_GROUP, history_wait=None
+    )
+
+
 def test_environments_group_grants_no_storage_or_lifecycle_authority() -> None:
     """The group offers every Action under both profiles; the Environment Service refuses the Action Service's pool
     reads, and Volume, create and delete calls under either profile."""
     env = replace(
         staging.ENV,
-        actions=replace(staging.ENV.actions, environments=_TEST_GROUP, sessions=None, history=None, history_wait=None),
+        actions=_offering(ExposedServiceKey.ENVIRONMENTS),
         volume_managers=frozenset(),
         direct_creators=frozenset(),
         service_deleters=frozenset(),
@@ -252,10 +258,7 @@ def test_environments_group_grants_no_storage_or_lifecycle_authority() -> None:
 
 
 def test_sessions_group_reads_environments_as_the_action_service() -> None:
-    env = replace(
-        staging.ENV,
-        actions=replace(staging.ENV.actions, environments=None, sessions=_TEST_GROUP, history=None, threads=None),
-    )
+    env = replace(staging.ENV, actions=_offering(ExposedServiceKey.SESSIONS))
     authority = environment_controller.environment_service_authority(
         env, operator_service_callers=frozenset(), wake_service_callers=frozenset(), delegate_to_actions=False
     )
@@ -337,7 +340,7 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         runtime_gateway.service(staging.ENV.namespace).pods,
         environment_pod.pods(staging.ENV.namespace),
     ]
-    if staging.ENV.actions.environments is not None or staging.ENV.actions.sessions is not None:
+    if actions.environment_service_delegation_enabled(staging.ENV):
         callers.append(actions.service(staging.ENV.namespace).pods)
     policies = [doc["spec"] for doc in staging_manifests if doc["kind"] == "CiliumNetworkPolicy"]
     # Cilium unions the separate platform-route and workload policies. Check both ends
