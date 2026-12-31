@@ -190,9 +190,10 @@ _HISTORY_WAIT = ServiceActionGroupProps(
 _ACTION_EXECUTION_PROFILES = {
     _CALLER_IDENTITY_PROFILE: action_config_pb2.ExecutionProfile(
         execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
+        allow_named_identity=True,
         description=(
-            "Delegate the Identity that submitted this Action. "
-            "Each backend applies its ordinary Identity and resource checks; lists show the resources visible to that Identity."
+            "Delegate the submitting Identity or name the operator Identity that must approve and run the Action. "
+            "The receiver applies the delegated Identity's grants."
         ),
     ),
     _ACTION_SERVICE_PROFILE: action_config_pb2.ExecutionProfile(
@@ -1104,6 +1105,7 @@ def environment() -> Environment:
             ],
             exposed_services=frozenset(ExposedServiceKey),
             exposed_service_profile_id=_ACTION_SERVICE_PROFILE,
+            exposed_caller_profile_id=_CALLER_IDENTITY_PROFILE,
             history_wait=_HISTORY_WAIT,
         ),
         mcp_edge=McpEdgeProps(
