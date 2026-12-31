@@ -1,0 +1,44 @@
+"""Execution limits selected by the standard Environment deployment preset."""
+
+from google.protobuf.duration_pb2 import Duration
+
+from agentplane.env import config_pb2
+
+
+def standard_execution_limits() -> config_pb2.ExecutionLimits:
+    return config_pb2.ExecutionLimits(
+        native=config_pb2.NativeExecutionLimits(
+            max_sessions=256,
+            max_processes_per_session=512,
+            max_files_per_session=128,
+            max_writes_per_process=4_096,
+            max_processes=1_024,
+            max_output_bytes_per_process=1_048_576,
+            max_output_bytes=134_217_728,
+            max_writes=65_536,
+            max_read_bytes=1_048_576,
+            max_stdin_queue_bytes_per_process=4_194_304,
+            max_stdin_queue_bytes=67_108_864,
+            max_stdin_queue_chunks_per_process=128,
+            session_retention=Duration(seconds=3_600),
+            process_retention=Duration(seconds=30),
+        ),
+        codex=config_pb2.CodexProtocolLimits(
+            max_message_bytes=16_777_216,
+            max_concurrent_requests=64,
+            max_open_files=128,
+            max_buffered_http_bytes=8_388_608,
+            max_walk_depth=64,
+            max_walk_directories=10_000,
+            max_walk_entries=50_000,
+            max_walk_response_bytes=4_194_304,
+            max_discovery_roots=128,
+            max_discovery_depth=6,
+            max_discovery_directories=2_000,
+            max_discovery_entries=20_000,
+            max_discovery_file_bytes=1_048_576,
+            max_discovery_bundle_bytes=16_777_216,
+            max_read_file_bytes=536_870_912,
+            max_read_directory_entries=50_000,
+        ),
+    )

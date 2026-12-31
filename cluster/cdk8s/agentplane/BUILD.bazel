@@ -1055,6 +1055,7 @@ py_library(
         "//agentplane/app:config_pb2",
         "//agentplane/egress:config_pb2",
         "//agentplane/env:config_pb2",
+        "//agentplane/env:execution_limits",
         "//agentplane/history_service:config_pb2",
         "//agentplane/identity/operator:config_pb2",
         "//agentplane/llm_ingress:config_pb2",

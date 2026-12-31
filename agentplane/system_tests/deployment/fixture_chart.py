@@ -67,6 +67,7 @@ from agentplane.action_service.api import execution_profile_mode_pb2, executor_k
 from agentplane.app import config_pb2 as app_config, public_config_pb2
 from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.env import config_pb2 as env_config
+from agentplane.env.execution_limits import standard_execution_limits
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.llm_ingress import config_pb2 as llm_ingress_config
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
@@ -484,8 +485,10 @@ def environment(
         vm_environments=runtime is EnvironmentRuntime.KUBEVIRT,
         runtime_deadlines=_RUNTIME_DEADLINES,
         pod_executor_transport=_EXECUTOR_TRANSPORT,
+        pod_execution_limits=standard_execution_limits(),
         vm_resources=vm_configuration.RESOURCES if runtime is not EnvironmentRuntime.POD else None,
         vm_executor=env_config.Executor(
+            limits=standard_execution_limits(),
             transport=_EXECUTOR_TRANSPORT,
             shell=env_config.ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
             url="ws://127.0.0.1:4501",

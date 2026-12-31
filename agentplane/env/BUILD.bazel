@@ -12,6 +12,19 @@ py_library(
     ],
 )
 
+py_library(
+    name = "execution_limits",
+    srcs = ["execution_limits.py"],
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
+    deps = [
+        "//agentplane/env:config_pb2",
+        "@pypi//protobuf",
+    ],
+)
+
 proto_library(
     name = "config_proto",
     srcs = ["config.proto"],

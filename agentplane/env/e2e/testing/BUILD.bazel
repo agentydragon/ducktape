@@ -81,6 +81,7 @@ py_library(
         ":config",
         "//agentplane/controlplane/environments/testing/environmentcluster:identity",
         "//agentplane/env:config_pb2",
+        "//agentplane/env:execution_limits",
         "//agentplane/env/native/claude/testing:model",
         "//agentplane/env/native/codex/testing:model",
         "//agentplane/proto:session_pb2",
