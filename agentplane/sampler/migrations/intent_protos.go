@@ -213,10 +213,12 @@ func convertIntentRequest(kind, wire string) (proto.Message, error) {
 		var legacy struct {
 			Kind   string `json:"kind"`
 			Method string `json:"method"`
-			// Only an initialize recorded these.
-			ExecutionScope  json.RawMessage `json:"execution_scope"`
-			ResumeSessionID json.RawMessage `json:"resume_session_id"`
-			Params          json.RawMessage `json:"params"`
+			// Only an initialize recorded these; incarnation_rebind_from when it moved its Session to a new
+			// incarnation of the Environment.
+			ExecutionScope        json.RawMessage `json:"execution_scope"`
+			ResumeSessionID       json.RawMessage `json:"resume_session_id"`
+			IncarnationRebindFrom json.RawMessage `json:"incarnation_rebind_from"`
+			Params                json.RawMessage `json:"params"`
 		}
 		if err := decodeStrict(wire, &legacy); err != nil {
 			return nil, err
@@ -754,6 +756,8 @@ func providerOutcome(wire, api string) (*intentrecord.ProviderResult, error) {
 			HTTPStatus        int32           `json:"http_status"`
 			ProviderRequestID string          `json:"provider_request_id"`
 			Response          json.RawMessage `json:"response"`
+			// A compaction from Nov 13 to Dec 22 also recorded the compacted context, which its conversation took over.
+			Replacement json.RawMessage `json:"replacement"`
 		}
 		if err := decodeStrict(wire, &legacy); err != nil {
 			return nil, err
