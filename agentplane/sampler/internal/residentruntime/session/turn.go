@@ -363,8 +363,7 @@ func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, live 
 }
 
 func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session, intentID string, call protocol.ToolInvocation) (samplingStep, error) {
-	content, err := live.code.Execute(samplermetrics.WithRequest(ctx, intentID), call)
-	result := sessionstore.ToolResult{Output: content}
+	result, err := r.invokeCodeMode(samplermetrics.WithRequest(ctx, intentID), owner, live.code, call)
 	if err != nil {
 		var preparation *execPreparationError
 		var hostError *codemode.ResponseError

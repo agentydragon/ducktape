@@ -12,6 +12,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime",
     deps = [
         "//agentplane/postgres/wakeups",
+        "//agentplane/sampler/internal/codemodepool",
         "//agentplane/sampler/internal/executor",
         "//agentplane/sampler/internal/residentruntime/session",
         "//agentplane/sampler/internal/sessionstore",
