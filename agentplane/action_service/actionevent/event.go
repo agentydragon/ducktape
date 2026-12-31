@@ -1,27 +1,17 @@
-// Package actionevent preserves the Session mailbox payload across provider handoff.
+// Package actionevent converts validated Action history to its wire message.
 package actionevent
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionstate"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var errInvalidActionActor = errors.New("invalid Action actor")
-
-type actionActorIdentity struct {
-	Name string `json:"name"`
-	UID  string `json:"uid"`
-}
-
-type actionActorAccount struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-}
 
 // ValidateActionActor validates a recorded identity. It grants no read or decision authority.
 func ValidateActionActor(principal *action_servicepb.Principal) error {
@@ -49,33 +39,6 @@ func ValidateActionActor(principal *action_servicepb.Principal) error {
 	return nil
 }
 
-// EncodeActionActor writes the legacy flat JSON document. Nil remains JSON null.
-func EncodeActionActor(principal *action_servicepb.Principal) ([]byte, error) {
-	if principal == nil {
-		return []byte("null"), nil
-	}
-	if err := ValidateActionActor(principal); err != nil {
-		return nil, err
-	}
-	switch identity := principal.GetPrincipal().(type) {
-	case *action_servicepb.Principal_Caller:
-		return json.Marshal(struct {
-			Account actionActorAccount `json:"account"`
-		}{actionActorAccount{Namespace: identity.Caller.GetNamespace(), Name: identity.Caller.GetName()}})
-	case *action_servicepb.Principal_CallerIdentity:
-		return json.Marshal(struct {
-			Identity actionActorIdentity `json:"identity"`
-		}{actionActorIdentity{Name: identity.CallerIdentity.GetName(), UID: identity.CallerIdentity.GetUid()}})
-	case *action_servicepb.Principal_Operator:
-		return json.Marshal(struct {
-			Issuer  string `json:"issuer"`
-			Subject string `json:"subject"`
-		}{identity.Operator.GetIssuer(), identity.Operator.GetSubject()})
-	default:
-		panic("validated principal has unknown variant")
-	}
-}
-
 // ActionEvent is an event of an Action request as the Action Service returns it, and the payload of the
 // mailbox entry it becomes.
 type ActionEvent struct {
@@ -87,23 +50,14 @@ type ActionEvent struct {
 	Actor *action_servicepb.Principal
 }
 
-func (e ActionEvent) MarshalJSON() ([]byte, error) {
-	layout := "2006-01-02T15:04:05"
-	if e.At.Nanosecond() != 0 {
-		layout += ".000000"
-	}
-	state, known := actionstate.Stored(e.State)
-	if !known {
+func (e ActionEvent) Proto() (*action_servicepb.ActionEvent, error) {
+	if !actionstate.Valid(e.State) {
 		return nil, fmt.Errorf("unknown Action state %v", e.State)
 	}
-	actor, err := EncodeActionActor(e.Actor)
-	if err != nil {
+	if err := ValidateActionActor(e.Actor); err != nil {
 		return nil, err
 	}
-	return json.Marshal(struct {
-		Sequence int64           `json:"sequence"`
-		State    string          `json:"state"`
-		At       string          `json:"at"`
-		Actor    json.RawMessage `json:"actor"`
-	}{e.Sequence, state, e.At.Format(layout + "Z07:00"), actor})
+	return &action_servicepb.ActionEvent{
+		Sequence: e.Sequence, State: e.State, At: timestamppb.New(e.At), Actor: e.Actor,
+	}, nil
 }
