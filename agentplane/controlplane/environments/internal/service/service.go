@@ -58,6 +58,7 @@ type Service struct {
 	lifecycle              *resume.Manager
 	serviceReaders         sets.Set[string]
 	serviceManagers        sets.Set[string]
+	suspenders             sets.Set[string]
 	volumeManagers         sets.Set[string]
 	directCreators         sets.Set[string]
 	deleters               sets.Set[string]
@@ -104,6 +105,7 @@ func New(
 		minimumIdleSuspend:     options.MinimumIdleSuspendAfter,
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
+		suspenders:             options.ServiceManagers.Union(options.Operators),
 		volumeManagers:         options.VolumeManagers,
 		directCreators:         options.DirectCreators,
 		deleters:               options.Deleters,
@@ -134,6 +136,8 @@ type Options struct {
 	VolumeManagers    sets.Set[string]
 	DirectCreators    sets.Set[string]
 	Deleters          sets.Set[string]
+	// Operators may suspend any Environment. Resume authority is the lifecycle manager's OperatorServiceCallers.
+	Operators sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
 	WakeExecutors      sets.Set[string]
 	StoragePoolWriters sets.Set[string]

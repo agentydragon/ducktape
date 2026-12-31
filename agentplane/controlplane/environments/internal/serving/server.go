@@ -191,6 +191,7 @@ func New(
 		VolumeManagers:          sets.New(settings.GetVolumeManagers()...),
 		DirectCreators:          sets.New(settings.GetDirectCreators()...),
 		Deleters:                sets.New(settings.GetServiceDeleters()...),
+		Operators:               sets.New(settings.GetServiceOperators()...),
 		WakeExecutors:           sets.New(settings.GetWakeExecutors()...),
 		StoragePoolWriters:      sets.New(settings.GetStoragePoolWriters()...),
 		IdentityBinders:         sets.New(settings.GetIdentityBinders()...),

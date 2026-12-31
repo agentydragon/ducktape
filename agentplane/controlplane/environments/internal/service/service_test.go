@@ -995,6 +995,35 @@ func TestRevalidateDescriptorRefreshesIdentityAfterSameUIDChange(t *testing.T) {
 	}
 }
 
+func TestOperatorCanSuspendButNotConfigure(t *testing.T) {
+	objects := baseReader(t)
+	methods, err := (Callers{Operators: []string{peertls.ActionsURI}}).Methods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{
+		Claims: environmentclaims.Disabled(), Operators: sets.New(peertls.ActionsURI),
+	})
+	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	}))
+	operator := serviceContext(t, peertls.ActionsURI)
+	configure := &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: environmentUID, WakeOnSend: true}
+	if _, err := rpc.SetEnvironmentWakeOnSend(operator, configure); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("operator gained configure: %v", err)
+	}
+	suspend := &environmentpb.SuspendEnvironmentRequest{EnvironmentUid: environmentUID}
+	if _, err := rpc.SuspendEnvironment(serviceContext(t, peertls.GitHubObserverURI), suspend); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("service without operator role suspend: %v", err)
+	}
+	if _, err := rpc.SuspendEnvironment(operator, suspend); err != nil {
+		t.Fatal(err)
+	}
+	if objects.environment(t, environmentName).Spec.Running {
+		t.Fatal("operator suspend was not applied")
+	}
+}
+
 func TestInventoryReaderDoesNotGrantServiceResumeAuthority(t *testing.T) {
 	environment := environmentObject(environmentUID)
 	environment.Spec.WakeGeneration = 7
