@@ -4603,7 +4603,6 @@ data:
             "server_uri": "spiffe://agentplane/session-dispatcher",
             "service": "agentplane.environments.v1.EnvironmentService",
             "group": "environments",
-            "caller_profile_id": "caller_identity",
             "title": "Environments"
           },
           {
@@ -4611,7 +4610,6 @@ data:
             "server_uri": "spiffe://agentplane/session-dispatcher",
             "service": "agentplane.runner_gateway.dispatcher.SessionDispatcherService",
             "group": "sessions",
-            "caller_profile_id": "caller_identity",
             "title": "Sessions"
           },
           {
@@ -4619,7 +4617,6 @@ data:
             "server_uri": "spiffe://agentplane/history-ingress",
             "service": "agentplane.history_service.HistoryService",
             "group": "history",
-            "caller_profile_id": "caller_identity",
             "title": "History"
           },
           {
@@ -4627,7 +4624,6 @@ data:
             "server_uri": "spiffe://agentplane/threads",
             "service": "agentplane.thread_service.api.threads.ThreadService",
             "group": "threads",
-            "caller_profile_id": "caller_identity",
             "title": "Threads"
           },
           {
@@ -4635,7 +4631,6 @@ data:
             "server_uri": "spiffe://agentplane/actions",
             "service": "agentplane.action_service.ActionService",
             "group": "actions",
-            "caller_profile_id": "caller_identity",
             "title": "Actions"
           },
           {
@@ -4643,7 +4638,6 @@ data:
             "server_uri": "spiffe://agentplane/policy-controller",
             "service": "agentplane.policy.v1.PolicyService",
             "group": "policy",
-            "caller_profile_id": "caller_identity",
             "title": "Policy"
           },
           {
@@ -4651,7 +4645,6 @@ data:
             "server_uri": "spiffe://agentplane/egress-proxy",
             "service": "agentplane.egress.EgressRulesService",
             "group": "egress_rules",
-            "caller_profile_id": "caller_identity",
             "title": "Egress rules"
           },
           {
@@ -4659,7 +4652,6 @@ data:
             "server_uri": "spiffe://agentplane/egress-proxy",
             "service": "agentplane.egress.EgressAdminService",
             "group": "egress_admin",
-            "caller_profile_id": "caller_identity",
             "title": "Egress decisions and health"
           }
         ]
@@ -11224,7 +11216,6 @@ data:
           endpoint: actions
           service: agentplane.action_service.ActionService
         available: true
-        caller_profile_id: caller_identity
         service_profile_id: action_service
       egress_admin:
         title: Egress decisions and health
@@ -11235,7 +11226,6 @@ data:
           endpoint: egress
           service: agentplane.egress.EgressAdminService
         available: true
-        caller_profile_id: caller_identity
         service_profile_id: action_service
       egress_rules:
         title: Egress rules
@@ -11246,7 +11236,6 @@ data:
           endpoint: egress
           service: agentplane.egress.EgressRulesService
         available: true
-        caller_profile_id: caller_identity
         service_profile_id: action_service
       environments:
         title: Environments
@@ -11257,7 +11246,6 @@ data:
           endpoint: sessions
           service: agentplane.environments.v1.EnvironmentService
         available: true
-        caller_profile_id: caller_identity
         service_profile_id: action_service
       github:
         title: GitHub MCP
@@ -11442,7 +11430,6 @@ data:
           endpoint: history
           service: agentplane.history_service.HistoryService
         available: true
-        caller_profile_id: caller_identity
         service_profile_id: action_service
       history_wait:
         title: History waits
@@ -11490,7 +11477,6 @@ data:
           endpoint: policy
           service: agentplane.policy.v1.PolicyService
         available: true
-        caller_profile_id: caller_identity
         service_profile_id: action_service
       sandbox:
         title: Sandbox
@@ -11521,7 +11507,6 @@ data:
           endpoint: sessions
           service: agentplane.runner_gateway.dispatcher.SessionDispatcherService
         available: true
-        caller_profile_id: caller_identity
         service_profile_id: action_service
       ssh:
         title: SSH
@@ -11580,7 +11565,6 @@ data:
           endpoint: threads
           service: agentplane.thread_service.api.threads.ThreadService
         available: true
-        caller_profile_id: caller_identity
         service_profile_id: action_service
     execution_profiles:
       action_service:
@@ -12356,49 +12340,41 @@ data:
         server_uri: spiffe://agentplane/session-dispatcher
         service: agentplane.environments.v1.EnvironmentService
         group: environments
-        caller_profile_id: caller_identity
         title: Environments
       - target: controlplane.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/session-dispatcher
         service: agentplane.runner_gateway.dispatcher.SessionDispatcherService
         group: sessions
-        caller_profile_id: caller_identity
         title: Sessions
       - target: history-service.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/history-ingress
         service: agentplane.history_service.HistoryService
         group: history
-        caller_profile_id: caller_identity
         title: History
       - target: threads.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/threads
         service: agentplane.thread_service.api.threads.ThreadService
         group: threads
-        caller_profile_id: caller_identity
         title: Threads
       - target: actions.agentplane-staging.svc.cluster.local:8080
         server_uri: spiffe://agentplane/actions
         service: agentplane.action_service.ActionService
         group: actions
-        caller_profile_id: caller_identity
         title: Actions
       - target: policy-controller.agentplane-staging.svc.cluster.local:8083
         server_uri: spiffe://agentplane/policy-controller
         service: agentplane.policy.v1.PolicyService
         group: policy
-        caller_profile_id: caller_identity
         title: Policy
       - target: egress-admin.agentplane-staging.svc.cluster.local:8081
         server_uri: spiffe://agentplane/egress-proxy
         service: agentplane.egress.EgressRulesService
         group: egress_rules
-        caller_profile_id: caller_identity
         title: Egress rules
       - target: egress-admin.agentplane-staging.svc.cluster.local:8081
         server_uri: spiffe://agentplane/egress-proxy
         service: agentplane.egress.EgressAdminService
         group: egress_admin
-        caller_profile_id: caller_identity
         title: Egress decisions and health
 immutable: false
 ---
