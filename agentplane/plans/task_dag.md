@@ -1872,9 +1872,8 @@ Missing:
 
 1. **RPCs.** Keep `expires_at` as the only way to specify a deadline. The initial request fixes
    the timestamp. Approval and retries preserve it: a request for access until 14:00 approved
-   at 13:45 grants 15 minutes. Add an update that sets a new expiry and a paged list of an
-   Identity's grants, since Actions cannot use the watch.
-2. **Actions.** Annotate list and update. They join the [`policy` group](../policy/SPEC.md#actions),
+   at 13:45 grants 15 minutes. Add an update that sets a new expiry.
+2. **Actions.** Annotate the update in the [`policy` group](../policy/SPEC.md#actions),
    whose grant and revoke already run only under the Action Service's profile, so each needs approval.
 3. **Approval card.** Show who asks, the target Identity, what each PolicySet allows, the expiry and
    the reason. Warn if a set would let the Identity approve Actions or change policy. After approval
@@ -3050,6 +3049,7 @@ already checks both grants for native and central placement by Identity callers.
 ```mermaid
 flowchart LR
     ADMIN_GRANT_NARROWING[Unscheduled: consider admin grants per operation or object]
+    IDENTITY_GRANT_VISIBILITY[Unscheduled: reconsider who may read an Identity's grants]
     UNIFY_ADMIN_AND_AGENT_IDENTITIES[Unscheduled design: separate authentication from admin privileges]
     POLICY_WATCH_FRESHNESS[Decide how long services may use policy after losing their watch]
     APP_IDENTITIES_UI[Paused: remaining identity slices in the app]
@@ -3085,6 +3085,14 @@ flowchart LR
 Rai, 2026-12-31 08:53 UTC:
 
 > yeah we do it first with those broad kinds, and leave a todo for later to consider making it narrower
+
+### `IDENTITY_GRANT_VISIBILITY` — reconsider who may read an Identity's grants
+
+**Unscheduled.** `ListPolicyBindings` uses the same read admission as `GetIdentity`.
+Reconsider whether callers should be able to list any Identity's grants if RBAC becomes private.
+Rai, 2026-12-31 12:48 UTC:
+
+> Matching get identity sg, leave to-do to maybe reconsider later if I wanted to hide rbacs
 
 ### `UNIFY_ADMIN_AND_AGENT_IDENTITIES` — separate authentication from admin privileges
 
