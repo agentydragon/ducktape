@@ -71,11 +71,10 @@ type ExecuteOperation struct {
 }
 
 type ExecuteRequest struct {
-	ToolCallID      string          `json:"tool_call_id"`
-	Source          string          `json:"source"`
-	EnabledTools    json.RawMessage `json:"enabled_tools"`
-	YieldTimeMS     int             `json:"yield_time_ms"`
-	MaxOutputTokens *int            `json:"max_output_tokens"`
+	ToolCallID   string          `json:"tool_call_id"`
+	Source       string          `json:"source"`
+	EnabledTools json.RawMessage `json:"enabled_tools"`
+	YieldTimeMS  int             `json:"yield_time_ms"`
 }
 
 type WaitOperation struct {

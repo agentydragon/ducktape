@@ -48,7 +48,7 @@ func TestJSONExecPreparesNativeCodeWithoutChangingSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	operation := prepared.operation.(codemode.ExecuteOperation)
-	if operation.Request.Source != source || operation.Request.ToolCallID != "call" || operation.Request.YieldTimeMS != 0 || *operation.Request.MaxOutputTokens != 123 {
+	if operation.Request.Source != source || operation.Request.ToolCallID != "call" || operation.Request.YieldTimeMS != 0 || prepared.maxTokens == nil || *prepared.maxTokens != 123 {
 		t.Fatalf("JSON source or options changed: %+v", operation.Request)
 	}
 	prepared, err = runtime.prepareCall(context.Background(), protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", Input: `{"code":"text(1)"}`})
@@ -515,6 +515,54 @@ func TestCodeModeCallerCancellationKeepsSharedHostAndDropsLateResponse(t *testin
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("session B response was not routed after A cancellation")
+	}
+}
+
+func TestModelFacingCodeModeOutputUsesConfiguredBudgetUnlessOverridden(t *testing.T) {
+	for _, test := range []struct {
+		name, input    string
+		wantTruncation bool
+	}{
+		{"configured default", `{"code":"text('fixture result')"}`, true},
+		{"explicit override", `{"code":"text('fixture result')","max_output_tokens":100}`, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "budget-test", Input: test.input}
+			store, owner, runtime, live, code, peer := newCodeModeAdvanceFixture(t, call)
+			code.budgets.CodeModeDefaultOutputTokens = 5
+			rawText := strings.Repeat("fixture output ", 15)
+			observation := wiretest.MustMarshalJSON(t, map[string]any{"Result": map[string]any{
+				"cell_id": "budget-cell", "content_items": []protocol.ContentPart{{Type: "input_text", Text: rawText}},
+			}})
+			result, err := advanceWithFakeOperation(t, runtime, live, code, peer, "session/execute", func(id int64) {
+				started := wiretest.MustMarshalJSON(t, codemode.HostResponse{Type: "execution/started", CellID: "budget-cell"})
+				if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
+					t.Fatal(err)
+				}
+				if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: observation}}); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if err != nil || result != "cell" {
+				t.Fatalf("advance=(%q, %v), want completed tool output", result, err)
+			}
+			conversation, err := store.Read(t.Context(), owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			items := testsupport.ResponsesItems(t, conversation.Transcript)
+			item := items[len(items)-1]
+			if item.CallID != call.CallID || len(item.Output) != 2 {
+				t.Fatalf("unexpected tool output: %+v", item)
+			}
+			if actual := item.Output[1].Text; test.wantTruncation {
+				if !strings.Contains(actual, "Warning: truncated output") || strings.Contains(actual, rawText) {
+					t.Fatalf("configured default did not truncate host output: %q", actual)
+				}
+			} else if actual != rawText {
+				t.Fatalf("per-call override changed output: %q", actual)
+			}
+		})
 	}
 }
 

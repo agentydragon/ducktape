@@ -826,13 +826,16 @@ reconnect window or its retried read also fails, it marks that process abandoned
 observed cursor and buffered output, then lets the scheduler continue. Failures to persist operation results,
 native frames, or ownership state remain operational failures rather than catchable remote tool
 errors.
-The Sampler's required `tool_budgets` block controls nested tool waits and image sizes:
+The Sampler's required `tool_budgets` block controls nested tool waits, image sizes, and model-facing Code Mode output:
 
 - `foreground_yield_ms` (minimum 250) caps `exec_command` and nonempty `write_stdin`.
 - `background_yield_ms` (minimum 5000) caps empty `write_stdin` polls.
 - `view_image_bytes` limits raw file bytes before and during reading (1–33554432).
 - `prompt_image_input_bytes` limits each inline image's base64 payload before decoding
   (1–1073741824). The separate Code Mode frame and image resizing limits still apply.
+- `code_mode_default_output_tokens` is the positive token budget for model-facing Code Mode
+  `exec` and `wait` output when the call doesn't supply one. The Sampler applies it after the
+  host returns its raw observation.
 
 Nested `view_image` has no external effect: missing, unreadable, oversized
 or non-image files reject the cell's tool promise with upstream's message and resolve the intent.

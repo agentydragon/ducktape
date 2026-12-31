@@ -62,6 +62,7 @@ func WithRequiredLimits(config *samplerconfig.Settings) *samplerconfig.Settings 
 		config.ToolBudgets = &samplerconfig.ToolBudgets{
 			ForegroundYieldMs: proto.Int32(30_000), BackgroundYieldMs: proto.Int32(300_000),
 			ViewImageBytes: proto.Int32(32 << 20), PromptImageInputBytes: proto.Int32(1 << 30),
+			CodeModeDefaultOutputTokens: proto.Int32(10_000),
 		}
 	}
 	if config.BufferLimits == nil {

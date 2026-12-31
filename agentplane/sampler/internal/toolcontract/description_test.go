@@ -7,12 +7,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
 func TestExecDescriptionDeclaresEveryNestedToolInput(t *testing.T) {
 	definitions := testToolDefinitions()
-	description, err := ExecToolDescription(definitions, protocol.ExecEncodingFreeform)
+	description, err := ExecToolDescription(definitions, protocol.ExecEncodingFreeform, 1234)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,5 +300,25 @@ func TestActionHostDefinitionRetainsCompleteCatalogSchema(t *testing.T) {
 	}
 	if definition.InputSchema != nil || definition.OutputSchema != nil {
 		t.Fatal("passed an unsupported complete schema to the pinned host")
+	}
+}
+
+func TestCodeModeModelSurfaceDescribesConfiguredOutputBudget(t *testing.T) {
+	for _, encoding := range []protocol.ExecEncoding{protocol.ExecEncodingFreeform, protocol.ExecEncodingJSON} {
+		surface, err := ModelSurface(encoding, settings.ToolBudgets{
+			ForegroundYieldMS: 625, BackgroundYieldMS: 7000,
+			ViewImageBytes: 2048, PromptImageInputBytes: 4096, CodeModeDefaultOutputTokens: 1234,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, value := range []string{surface.Description, surface.WaitDescription, string(surface.WaitParameters)} {
+			if !strings.Contains(value, "Defaults to 1234 tokens.") {
+				t.Fatalf("%s protocol omitted the configured token budget: %s", encoding, value)
+			}
+		}
+		if encoding == protocol.ExecEncodingJSON && !strings.Contains(surface.Description, "max_output_tokens (default 1234)") {
+			t.Fatal("JSON exec resume does not advertise the configured budget")
+		}
 	}
 }

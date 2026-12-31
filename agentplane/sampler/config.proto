@@ -350,6 +350,11 @@ message ToolBudgets {
       lte: 1073741824
     }
   ];
+  // Model-facing token budget for Code Mode exec and wait when the call omits one.
+  int32 code_mode_default_output_tokens = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
 }
 
 message BufferLimits {

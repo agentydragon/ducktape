@@ -28,5 +28,8 @@ go_test(
     name = "toolcontract_test",
     srcs = ["description_test.go"],
     embed = [":toolcontract"],
-    deps = ["//agentplane/sampler/protocol"],
+    deps = [
+        "//agentplane/sampler/internal/settings",
+        "//agentplane/sampler/protocol",
+    ],
 )
