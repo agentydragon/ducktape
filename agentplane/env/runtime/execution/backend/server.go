@@ -193,10 +193,13 @@ func (c Config) Validate(harnessLauncher *supervision.SystemdLauncher) error {
 
 // Command builds the supervised execution service command.
 func Command(binary, endpoint string, limits *envconfig.ExecutionLimits, shell *Shell) ([]string, error) {
-	command := []string{binary, "serve", "--listen", endpoint}
-	if shell != nil {
-		command = append(command, "--shell-name", shell.Name, "--shell-path", shell.Path)
+	if shell == nil {
+		return nil, errors.New("executor shell is required")
 	}
+	if err := shell.validate(); err != nil {
+		return nil, err
+	}
+	command := []string{binary, "serve", "--listen", endpoint, "--shell-name", shell.Name, "--shell-path", shell.Path}
 	if limits == nil {
 		return nil, errors.New("execution limits are required")
 	}

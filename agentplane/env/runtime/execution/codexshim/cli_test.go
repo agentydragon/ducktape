@@ -31,7 +31,7 @@ func TestPinnedCodexHarness(t *testing.T) {
 	}
 	defer core.Close()
 	var starts atomic.Int32
-	server := httptest.NewServer(Handler{Server: core, Limits: limitstest.Codex(), observe: func(method string) {
+	server := httptest.NewServer(Handler{Server: core, ShellName: "sh", ShellPath: "/bin/sh", Limits: limitstest.Codex(), observe: func(method string) {
 		if method == "process/start" {
 			starts.Add(1)
 		}

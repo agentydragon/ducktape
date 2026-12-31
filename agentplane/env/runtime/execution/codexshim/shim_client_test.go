@@ -25,7 +25,7 @@ func serveShim(t *testing.T, limits *envconfig.CodexProtocolLimits) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	server := httptest.NewServer(Handler{Server: core, Limits: limits})
+	server := httptest.NewServer(Handler{Server: core, ShellName: "sh", ShellPath: "/bin/sh", Limits: limits})
 	t.Cleanup(server.Close)
 	return "ws" + strings.TrimPrefix(server.URL, "http")
 }

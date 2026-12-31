@@ -63,8 +63,8 @@ func runServer(args []string) int {
 	flags.SetOutput(io.Discard)
 	ws := flags.String("listen", "", "Codex WebSocket URL")
 	limitsProto := flags.String("limits-proto", "", "internal startup payload: base64url-encoded ExecutionLimits protobuf")
-	shellName := flags.String("shell-name", "bash", "shell name")
-	shellPath := flags.String("shell-path", "/bin/bash", "absolute shell path")
+	shellName := flags.String("shell-name", "", "shell name")
+	shellPath := flags.String("shell-path", "", "absolute shell path")
 	var d supervision.CommandTimeouts
 	d.BindFlags(flags)
 	commandSocket := flags.String("command-socket", "", "Runtime-owned command launcher socket")
@@ -77,21 +77,10 @@ func runServer(args []string) int {
 			return 64
 		}
 	}
-	shellFlags := 0
-	flags.Visit(func(f *flag.Flag) {
-		if f.Name == "shell-name" || f.Name == "shell-path" {
-			shellFlags++
-		}
-	})
-	if shellFlags == 1 {
-		fmt.Fprintln(os.Stderr, "executor shell name and path must be supplied together")
+	shell := backend.Shell{Name: *shellName, Path: *shellPath}
+	if err := shell.ValidateExecutable(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 64
-	}
-	if shellFlags > 0 {
-		if err := (backend.Shell{Name: *shellName, Path: *shellPath}).ValidateExecutable(); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 64
-		}
 	}
 	limits, err := decodeLimits(*limitsProto)
 	if err != nil {
@@ -124,14 +113,11 @@ func runServer(args []string) int {
 	}
 	defer listener.Close()
 	rpc := grpc.NewServer(requestvalidation.ServerOptions()...)
-	pb.RegisterExecutorServer(rpc, typedbackend.New(core, &pb.ExecutionShell{Name: *shellName, Path: *shellPath}))
+	pb.RegisterExecutorServer(rpc, typedbackend.New(core, &pb.ExecutionShell{Name: shell.Name, Path: shell.Path}))
 	healthService := health.NewServer()
 	healthService.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(rpc, healthService)
-	shim := codexshim.Handler{Server: core, Limits: limits.GetCodex()}
-	if shellFlags > 0 {
-		shim.ShellName, shim.ShellPath = *shellName, *shellPath
-	}
+	shim := codexshim.Handler{Server: core, Limits: limits.GetCodex(), ShellName: shell.Name, ShellPath: shell.Path}
 	web := &http.Server{Handler: h2c.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
 			rpc.ServeHTTP(w, r)

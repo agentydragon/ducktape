@@ -153,6 +153,8 @@ func TestClaimStreamOwnsExecutorUntilCanceledOrFenced(t *testing.T) {
 			defer release()
 			leaseClient := controlpb.NewCompanionControlServiceClient(connection)
 			stream, err := leaseClient.Claim(leaseCtx, &controlpb.ClaimRequest{
+				ShellName:   "sh",
+				ShellPath:   "/bin/sh",
 				Limits:      limitstest.Execution(),
 				Environment: map[string]string{"PATH": "/usr/bin:/bin", "READY_FILE": ready, "EXIT_FILE": exit},
 			})
@@ -216,6 +218,8 @@ func TestExecutorExitDoesNotWaitForAnEscapedOutputHolder(t *testing.T) {
 	}
 	ctx, client, _ := startCompanion(t, Config{Socket: socket, Binary: binary, Listen: "ws://127.0.0.1:4501"})
 	stream, err := client.Claim(ctx, &controlpb.ClaimRequest{
+		ShellName:   "sh",
+		ShellPath:   "/bin/sh",
 		Limits:      limitstest.Execution(),
 		Environment: map[string]string{"PATH": "/usr/bin:/bin", "HOLDER_FILE": holder, "EXIT_FILE": exit},
 	})
@@ -290,6 +294,8 @@ func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend
 	}
 
 	stream, err := client.Claim(ctx, &controlpb.ClaimRequest{
+		ShellName:   "sh",
+		ShellPath:   "/bin/sh",
 		Limits:      limitstest.Execution(),
 		Environment: map[string]string{"PATH": "/usr/bin:/bin", "ARGS_FILE": args, "HELD_FILE": held, "READY_FILE": ready, "EXIT_FILE": exit},
 	})
@@ -300,8 +306,8 @@ func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend
 		t.Fatalf("claim = %+v, %v", claim, err)
 	}
 	eventually.PathExists(t, ready, 10*time.Millisecond, 5*time.Second)
-	if got, err := os.ReadFile(args); err != nil || !strings.HasPrefix(string(got), "serve --listen fd:3 --limits-proto ") {
-		t.Fatalf("backend arguments %q (%v), want serve --listen fd:3 --limits-proto", got, err)
+	if got, err := os.ReadFile(args); err != nil || !strings.HasPrefix(string(got), "serve --listen fd:3 --shell-name sh --shell-path /bin/sh --limits-proto ") {
+		t.Fatalf("backend arguments %q (%v), want serve --listen fd:3 --shell-name sh --shell-path /bin/sh --limits-proto", got, err)
 	}
 	if _, err := os.Stat(held); err != nil {
 		t.Fatalf("backend did not inherit a socket as descriptor 3: %v", err)

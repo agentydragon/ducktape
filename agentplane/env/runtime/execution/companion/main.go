@@ -317,11 +317,8 @@ func (s *companionControl) command(request *controlpb.ClaimRequest) ([]string, [
 		}
 		files, endpoint = []*os.File{file}, backend.InheritedListener
 	}
-	var shell *backend.Shell
-	if request.GetShellName() != "" || request.GetShellPath() != "" {
-		shell = &backend.Shell{Name: request.GetShellName(), Path: request.GetShellPath()}
-	}
-	command, err := backend.Command(s.config.Binary, endpoint, request.GetLimits(), shell)
+	shell := backend.Shell{Name: request.GetShellName(), Path: request.GetShellPath()}
+	command, err := backend.Command(s.config.Binary, endpoint, request.GetLimits(), &shell)
 	if err != nil {
 		for _, file := range files {
 			_ = file.Close()

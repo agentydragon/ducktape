@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -455,19 +454,8 @@ func streamProcess(ctx context.Context, ws *websocket.Conn, s *native.Session, i
 }
 
 func (h Handler) environmentInfo() map[string]any {
-	shell := h.ShellPath
-	name := h.ShellName
-	if shell == "" {
-		shell = os.Getenv("SHELL")
-	}
-	if shell == "" {
-		shell = "/bin/sh"
-	}
-	if name == "" {
-		name = filepath.Base(shell)
-	}
 	cwd, _ := os.Getwd()
 	home, _ := os.UserHomeDir()
 	uri := func(p string) string { return (&url.URL{Scheme: "file", Path: p}).String() }
-	return map[string]any{"shell": map[string]any{"name": name, "path": shell}, "cwd": uri(cwd), "userHomeDir": uri(home), "platformOs": "linux", "executorVersion": "0.0.0", "capabilities": map[string]any{"httpHeaderEnvVars": true, "fileWriteStreaming": true}}
+	return map[string]any{"shell": map[string]any{"name": h.ShellName, "path": h.ShellPath}, "cwd": uri(cwd), "userHomeDir": uri(home), "platformOs": "linux", "executorVersion": "0.0.0", "capabilities": map[string]any{"httpHeaderEnvVars": true, "fileWriteStreaming": true}}
 }
