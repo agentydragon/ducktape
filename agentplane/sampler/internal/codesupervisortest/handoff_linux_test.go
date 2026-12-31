@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codesupervisor"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codeworkerfixture"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
@@ -95,8 +96,19 @@ func TestWorkerSurvivesOwnerHandoffAndNextSupervisorReadsSavedValue(t *testing.T
 		text("fixture before handoff");
 		const reply = await tools.fixture_gate({});
 		text(reply.value);
+		store("fixture-unawaited", {value:"fixture finished store"});
 	`)
-	waiting := observe(first, func(got sessionstore.CodeModeObservation) bool { return len(got.Events) >= 2 })
+	waiting := observe(first, func(got sessionstore.CodeModeObservation) bool { return got.Finished || len(got.Events) >= 2 })
+	if !codeworkerfixture.LandlockAvailable(t) {
+		if len(waiting.Events) != 1 || waiting.Events[0].Event.GetFinished().GetError() != "worker launch failed" {
+			t.Fatalf("unsupported kernel did not refuse the worker: %v", waiting.Events)
+		}
+		stopFirst()
+		return
+	}
+	if waiting.Finished {
+		t.Fatalf("worker exited before the call: %v", waiting.Events)
+	}
 	if got := string(waiting.Events[0].Event.GetOutput().GetData()); got != "fixture before handoff" {
 		t.Fatalf("output before handoff = %q; events = %v", got, waiting.Events)
 	}
@@ -126,11 +138,15 @@ func TestWorkerSurvivesOwnerHandoffAndNextSupervisorReadsSavedValue(t *testing.T
 
 	stopSecond := runSupervisor(t, ctx, db, hub)
 	const second = "fixture-handoff-second"
-	start(second, `text((await load("fixture-key")).value);`)
+	start(second, `
+		text((await load("fixture-key")).value);
+		text((await load("fixture-unawaited")).value);
+	`)
 	following := observe(second, finished)
-	if len(following.Events) != 2 ||
+	if len(following.Events) != 3 ||
 		string(following.Events[0].Event.GetOutput().GetData()) != "fixture durable store" ||
-		following.Events[1].Event.GetFinished().GetStatus() != codemodepb.Finished_STATUS_SUCCEEDED {
+		string(following.Events[1].Event.GetOutput().GetData()) != "fixture finished store" ||
+		following.Events[2].Event.GetFinished().GetStatus() != codemodepb.Finished_STATUS_SUCCEEDED {
 		t.Fatalf("events from the second worker = %v", following.Events)
 	}
 	if got := postgres.Count(t, db, `SELECT count(DISTINCT supervisor_incarnation) FROM code_mode_cell
@@ -158,7 +174,7 @@ func runSupervisor(t *testing.T, ctx context.Context, db *sql.DB, hub *wakeups.H
 		RescanInterval: durationpb.New(time.Second), DbOperationTimeout: durationpb.New(time.Second),
 		OutputFlushInterval: durationpb.New(time.Millisecond), CancelBudget: durationpb.New(time.Second),
 		DrainGrace: durationpb.New(time.Second), WorkerStartTimeout: durationpb.New(time.Second),
-		MaxOutputBatchBytes: 1024, MaxWorkerMessageBytes: 4096, MaxWorkerPendingRequests: 4,
+		MaxOutputBatchBytes: 1024, MaxWorkerMessageBytes: 4096, MaxWorkerPendingRequests: 4, MaxWorkerLogBytes: 4096,
 		WorkerReapTimeout: durationpb.New(time.Second),
 	})
 	if err != nil {

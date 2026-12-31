@@ -7,7 +7,9 @@ unsafe extern "C" {
 pub fn initialize() {
     static INITIALIZE: Once = Once::new();
     INITIALIZE.call_once(|| {
-        v8::V8::initialize_platform(v8::new_default_platform(0, false).make_shared());
+        // V8 must not create threads before the calling thread enters Landlock.
+        v8::V8::set_flags_from_string("--single-threaded");
+        v8::V8::initialize_platform(v8::new_single_threaded_default_platform(false).make_shared());
         v8::V8::initialize();
         // SAFETY: this entry point is supplied by the pinned V8 archive.
         // V8 is initialized before the query.

@@ -5,10 +5,14 @@ package codesupervisor
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codeworkerfixture"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
@@ -51,6 +55,16 @@ func startRustWorker(t *testing.T, source string) (Worker, <-chan string, contex
 	host, closeHost := newHost(ctx, store, fakeWakeups{}, cell, limits)
 	t.Cleanup(closeHost)
 	worker, err := launcher.Launch(ctx, host)
+	if !codeworkerfixture.LandlockAvailable(t) {
+		if err == nil {
+			worker.Kill()
+			t.Fatal("worker accepted a cell without Landlock ABI 6")
+		}
+		if err.Error() != "Code Mode worker exited before startup" {
+			t.Fatalf("worker startup refusal = %v", err)
+		}
+		return nil, nil, nil
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +77,9 @@ func TestProcessLauncherRunsRustWorker(t *testing.T) {
 		text("fixture-start");
 		text(await load("fixture-null"));
 	`)
+	if worker == nil {
+		return // Startup refusal was checked on this runner.
+	}
 	if got := receive(t, output); got != "fixture-start" {
 		t.Fatalf("first output = %q", got)
 	}
@@ -79,6 +96,9 @@ func TestProcessLauncherStopsRunningJavaScript(t *testing.T) {
 	    text("fixture-running");
 	    for (;;) {}
 	`)
+	if worker == nil {
+		return // Startup refusal was checked on this runner.
+	}
 	if got := receive(t, output); got != "fixture-running" {
 		t.Fatalf("output = %q", got)
 	}
@@ -93,8 +113,47 @@ func TestProcessLauncherReportsHeapExhaustion(t *testing.T) {
 		const retained = [];
 		for (;;) retained.push(new Array(128).fill(retained.length));
 	`)
+	if worker == nil {
+		return // Startup refusal was checked on this runner.
+	}
 	got := receive(t, worker.Done())
 	if got.GetStatus() != codemodepb.Finished_STATUS_FAILED || got.GetError() != "JavaScript memory limit exceeded" {
 		t.Fatalf("worker finished = %v", got)
+	}
+}
+
+func TestWorkerLogDrainsWithoutRetainingAboveTheLimit(t *testing.T) {
+	capture := &workerLog{limit: 5}
+	for _, write := range []string{"fixture", "more"} {
+		wrote, err := capture.Write([]byte(write))
+		if err != nil || wrote != len(write) {
+			t.Fatalf("draining worker output wrote %d: %v", wrote, err)
+		}
+	}
+	if capture.data.String() != "fixtu" || !capture.truncated {
+		t.Fatalf("log capture = %q, truncated = %v", capture.data.String(), capture.truncated)
+	}
+}
+
+func TestWorkerLockdownDeniesFileAndParentSignal(t *testing.T) {
+	path, err := runfiles.Rlocation("_main/agentplane/code_mode/rust_worker/sandbox_probe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := filepath.Join(t.TempDir(), "fixture-private")
+	if err := os.WriteFile(fixture, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), path, fixture)
+	output, err := cmd.CombinedOutput()
+	if !codeworkerfixture.LandlockAvailable(t) {
+		failure, ok := err.(*exec.ExitError)
+		if !ok || failure.ExitCode() != 77 {
+			t.Fatalf("unsupported kernel did not refuse lockdown: %v: %s", err, output)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("worker isolation probe: %v: %s", err, output)
 	}
 }

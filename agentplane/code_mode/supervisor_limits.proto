@@ -106,4 +106,6 @@ message SupervisorLimits {
       lte: {seconds: 31536000}
     }
   ];
+  // Combined worker stdout and stderr retained for one structured log record.
+  int32 max_worker_log_bytes = 21 [(buf.validate.field).int32 = {gt: 0, lte: 1048576}];
 }

@@ -38,12 +38,16 @@ go_test(
         "supervisor_test.go",
         "worker_grpc_linux_test.go",
     ],
-    data = ["//agentplane/code_mode/rust_worker:code_mode_worker"],
+    data = [
+        "//agentplane/code_mode/rust_worker:code_mode_worker",
+        "//agentplane/code_mode/rust_worker:sandbox_probe",
+    ],
     embed = [":codesupervisor"],
     deps = [
         "//agentplane/code_mode:code_mode_go_proto",
         "//agentplane/postgres/lease",
         "//agentplane/sampler/internal/codestore",
+        "//agentplane/sampler/internal/codeworkerfixture",
         "@build_buf_go_protovalidate//:protovalidate",
         "@com_github_google_uuid//:uuid",
         "@io_bazel_rules_go//go/runfiles",

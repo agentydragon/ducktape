@@ -119,7 +119,10 @@ fn dispatch(
     };
     let required = matches!(
         op,
-        Operation::Output { .. } | Operation::Yield | Operation::Notify { .. }
+        Operation::Output { .. }
+            | Operation::Yield
+            | Operation::Notify { .. }
+            | Operation::Store { .. }
     );
     let Some(resolver) = v8::PromiseResolver::new(scope) else {
         return;
