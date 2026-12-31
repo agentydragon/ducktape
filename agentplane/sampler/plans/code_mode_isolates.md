@@ -28,6 +28,7 @@ load the ID. Neither needs the old process.
   we've been following in other services has been pg notify signalling". The operator then approved
   replacing direct dialing with the [PostgreSQL protocol](#protocol-rows-and-notifications) below.
 - Which placement to build first, on the decision board: "Pool", the shared pool Deployment.
+- Own the host or patch Codex's, on the decision board: "Own".
 
 ## Goals
 
@@ -57,6 +58,12 @@ starts with a copy of its Session's values
 and the host merges the cell's writes when it finishes; a cancelled cell's writes are dropped
 ([`commit_completion`](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/code-mode-runtime/src/session_runtime/mod.rs#L286)).
 Codex's `main` branch is unchanged on these points.
+
+This plan covers only the Sampler's host. Wrapped Codex in an Environment runs its own code mode
+inside its app-server, for models whose catalog entry sets `tool_mode: code_mode_only`
+([protocol roster](../../env/native/docs/protocol_roster.md)). As of Codex 0.162.1 its code-mode
+workers are children of the app-server, inside the Environment and charged to the harness budget
+([Codex executor](../../env/runtime/execution/docs/codex_executor.md#scope-in-codex-01621)).
 
 Every change of lease owner loses the Session's live cells, handles and saved values; the new owner
 settles them as lost (SPEC, the paragraph on the Code Mode host process generation). In the
@@ -360,11 +367,11 @@ Each open one has a recommendation.
    **Recommended:** A. It keeps the agent-facing contract, and the build example above behaves the same
    when the cell finishes. Choose B only for a workflow that needs writes from interrupted cells.
 
-5. **Extend Codex's host or own one.** Upstream has the needed pieces but keeps values in memory, speaks
-   only stdio or gRPC, has no store delegation, clears heap limits and keeps output only in memory.
-   Patching it means carrying the patch across every Codex bump. Its runtime crate's entry points are
-   crate-private, so reusing it as a library is a fork in practice. **Recommended:** own the supervisor
-   and worker, using Codex's runtime as the reference for helper behavior.
+5. **Extend Codex's host or own one.** **Decided:** own the supervisor and worker, using Codex's
+   runtime as the reference for helper behavior. Upstream keeps values and output in memory, speaks only
+   stdio or gRPC, has no store delegation and clears heap limits. Patching it would mean carrying the
+   patch across every Codex bump, and its runtime crate's entry points are crate-private, so reusing it
+   as a library is a fork in practice.
 6. **Uncollected results.** How long to keep a finished cell's rows that no `wait` collected, and what
    `wait` reports after they expire.
 
