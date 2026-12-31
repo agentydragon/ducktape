@@ -3,13 +3,13 @@
  * Environment no longer exists: the sidebar's navigation and the landing page's whole content.
  */
 import { EnvironmentStatusTrigger } from "../environments/status_tooltip";
-import { ActionIcon, Button, Skeleton, Switch, Text, TextInput, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Menu, Skeleton, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 import { useIdentityResolution } from "../references/directory";
-import { environmentPath, identityPath } from "../references/paths";
+import { environmentPath, identityPath, sessionPath } from "../references/paths";
 import { IconArchive, IconArchiveOff, IconChevronDown, IconHistory, IconSearch, IdentityIcon } from "../ui/icons";
-import { type JSX, useId, useState } from "react";
+import { type JSX, useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
 import { type SessionListItem } from "./inventory";
@@ -39,6 +39,14 @@ import {
   sessionDisplayStatus,
 } from "./session_status";
 import { timestampLabel } from "./session_presentation";
+import { sessionEnvironmentUid } from "./placement";
+import { SessionMenuItems } from "./session_menu";
+
+type SessionPanel = "notifications" | "delivery" | "debug";
+type OpenSession = (sessionItem: SessionListItem, panel?: SessionPanel) => void;
+type MenuPoint = { x: number; y: number };
+const LONG_PRESS_MS = 500;
+const TOUCH_SLOP_PX = 10;
 
 function GroupStateIcon({
   inventory,
@@ -129,7 +137,7 @@ function SessionRow({
   current: boolean;
   detailed: boolean;
   notices: SessionNotices;
-  onOpen: (sessionItem: SessionListItem) => void;
+  onOpen: OpenSession;
   setArchived: (sessionItem: SessionListItem, archived: boolean) => Promise<void>;
 }): JSX.Element {
   const sessionId = sessionItem.metadata.sessionId;
@@ -146,6 +154,23 @@ function SessionRow({
   const readonly = historical || (environment === null && !sessionItem.session?.status?.acceptsDetachedInput);
   const status = sessionDisplayStatus(sessionItem, fresh);
   const archiveBlock = archiveBlockReason(sessionItem, fresh);
+  const [menuPoint, setMenuPoint] = useState<MenuPoint | null>(null);
+  const press = useRef<{ id: number; point: MenuPoint; timer: number } | null>(null);
+  const suppressClick = useRef(false);
+  const cancelPress = () => {
+    if (press.current !== null) window.clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  useEffect(
+    () => () => {
+      if (press.current !== null) window.clearTimeout(press.current.timer);
+    },
+    []
+  );
+  const openPanel = (panel: SessionPanel) => {
+    setMenuPoint(null);
+    onOpen(sessionItem, panel);
+  };
   const className = [
     "agentplane-sidebar-list-row",
     current ? "current" : "",
@@ -157,66 +182,143 @@ function SessionRow({
     .join(" ");
   // The Archive button is inside the keyboard-activated row, so only the row itself should navigate.
   return (
-    <div
-      className={className}
-      role="button"
-      tabIndex={0}
-      title={
-        historical ? "Historical transcript — read only" : readonly ? "Environment deleted — read only" : undefined
-      }
-      onClick={() => onOpen(sessionItem)}
-      onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onOpen(sessionItem);
+    <>
+      <div
+        className={className}
+        role="button"
+        tabIndex={0}
+        aria-haspopup="menu"
+        aria-expanded={menuPoint !== null}
+        title={
+          historical ? "Historical transcript — read only" : readonly ? "Environment deleted — read only" : undefined
         }
-      }}
-    >
-      <SessionStatusIndicator
-        sessionId={sessionId}
-        kind={status.kind}
-        label={status.label}
-        stale={status.stale}
-        closed={status.closed}
-        status={notices.bySession.get(sessionId)}
-        live={notices.live.has(sessionId)}
-      />
-      <span className="agentplane-sidebar-list-row-text">
-        <span className="agentplane-sidebar-list-row-name">{label}</span>
-        {sessionMaterializationLabel(sessionItem) && (
-          <span className="agentplane-sidebar-list-row-detail">{sessionMaterializationLabel(sessionItem)}</span>
-        )}
-        {detailed && (
-          <span className="agentplane-sidebar-list-row-detail agentplane-session-metadata">
-            <span>{harnessLabel(harness)}</span>
-            <span title={model}>{model}</span>
-            <span>{lastEventAt ? <TimeAgo value={lastEventAt} /> : "no events yet"}</span>
-          </span>
-        )}
-        <ChangeFailure error={archiving.error} span size="xs" className="agentplane-sidebar-list-row-failure" />
-      </span>
-      <Tooltip label={archived ? "Unarchive" : (archiveBlock ?? "Archive")} withArrow>
-        <ActionIcon
-          ref={archiving.shownBy}
-          className="agentplane-sidebar-list-row-action"
-          size="xs"
-          variant="subtle"
-          loading={archiving.pending}
-          disabled={!archiving.pending && !archived && archiveBlock !== null}
-          aria-label={
-            archived ? `Unarchive ${label}` : archiveBlock ? `${archiveBlock} · ${label}` : `Archive ${label}`
+        onClick={() => {
+          if (suppressClick.current || menuPoint !== null) {
+            suppressClick.current = false;
+            return;
           }
-          title={!archived ? (archiveBlock ?? undefined) : undefined}
-          onClick={(event) => {
-            event.stopPropagation();
-            archive.mutate(!archived);
-          }}
-        >
-          {archived ? <IconArchiveOff /> : <IconArchive />}
-        </ActionIcon>
-      </Tooltip>
-    </div>
+          onOpen(sessionItem);
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          cancelPress();
+          setMenuPoint({ x: event.clientX, y: event.clientY });
+        }}
+        onPointerDown={(event) => {
+          suppressClick.current = false;
+          if (
+            event.pointerType !== "touch" ||
+            !event.isPrimary ||
+            (event.target instanceof Element && event.target.closest("button, a"))
+          )
+            return;
+          const point = { x: event.clientX, y: event.clientY };
+          const timer = window.setTimeout(() => {
+            press.current = null;
+            suppressClick.current = true;
+            setMenuPoint(point);
+          }, LONG_PRESS_MS);
+          press.current = { id: event.pointerId, point, timer };
+        }}
+        onPointerMove={(event) => {
+          const active = press.current;
+          if (
+            active?.id === event.pointerId &&
+            Math.hypot(event.clientX - active.point.x, event.clientY - active.point.y) > TOUCH_SLOP_PX
+          )
+            cancelPress();
+        }}
+        onPointerUp={cancelPress}
+        onPointerCancel={cancelPress}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+            event.preventDefault();
+            const { left, bottom } = event.currentTarget.getBoundingClientRect();
+            setMenuPoint({ x: left, y: bottom });
+            return;
+          }
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onOpen(sessionItem);
+          }
+        }}
+      >
+        <SessionStatusIndicator
+          sessionId={sessionId}
+          kind={status.kind}
+          label={status.label}
+          stale={status.stale}
+          closed={status.closed}
+          status={notices.bySession.get(sessionId)}
+          live={notices.live.has(sessionId)}
+        />
+        <span className="agentplane-sidebar-list-row-text">
+          <span className="agentplane-sidebar-list-row-name">{label}</span>
+          {sessionMaterializationLabel(sessionItem) && (
+            <span className="agentplane-sidebar-list-row-detail">{sessionMaterializationLabel(sessionItem)}</span>
+          )}
+          {detailed && (
+            <span className="agentplane-sidebar-list-row-detail agentplane-session-metadata">
+              <span>{harnessLabel(harness)}</span>
+              <span title={model}>{model}</span>
+              <span>{lastEventAt ? <TimeAgo value={lastEventAt} /> : "no events yet"}</span>
+            </span>
+          )}
+          <ChangeFailure error={archiving.error} span size="xs" className="agentplane-sidebar-list-row-failure" />
+        </span>
+        <Tooltip label={archived ? "Unarchive" : (archiveBlock ?? "Archive")} withArrow>
+          <ActionIcon
+            ref={archiving.shownBy}
+            className="agentplane-sidebar-list-row-action"
+            size="xs"
+            variant="subtle"
+            loading={archiving.pending}
+            disabled={!archiving.pending && !archived && archiveBlock !== null}
+            aria-label={
+              archived ? `Unarchive ${label}` : archiveBlock ? `${archiveBlock} · ${label}` : `Archive ${label}`
+            }
+            title={!archived ? (archiveBlock ?? undefined) : undefined}
+            onClick={(event) => {
+              event.stopPropagation();
+              archive.mutate(!archived);
+            }}
+          >
+            {archived ? <IconArchiveOff /> : <IconArchive />}
+          </ActionIcon>
+        </Tooltip>
+      </div>
+      <Menu opened={menuPoint !== null} onClose={() => setMenuPoint(null)} position="bottom-start" shadow="md">
+        <Menu.Target>
+          <div
+            aria-hidden="true"
+            style={{
+              position: "fixed",
+              left: menuPoint?.x,
+              top: menuPoint?.y,
+              width: 1,
+              height: 1,
+              pointerEvents: "none",
+            }}
+          />
+        </Menu.Target>
+        <Menu.Dropdown>
+          {menuPoint !== null && (
+            <SessionMenuItems
+              sessionItem={sessionItem}
+              environment={environment ?? undefined}
+              environmentUid={
+                (sessionItem.session && sessionEnvironmentUid(sessionItem.session)) || summary.environmentUid
+              }
+              harness={harness}
+              onNotifications={() => openPanel("notifications")}
+              onDeliveryHistory={() => openPanel("delivery")}
+              onDebug={() => openPanel("debug")}
+            />
+          )}
+        </Menu.Dropdown>
+      </Menu>
+    </>
   );
 }
 
@@ -240,7 +342,7 @@ function SessionGroupSection({
   detailed: boolean;
   notices: SessionNotices;
   onNavigate: () => void;
-  onOpen: (sessionItem: SessionListItem) => void;
+  onOpen: OpenSession;
   setArchived: (sessionItem: SessionListItem, archived: boolean) => Promise<void>;
 }): JSX.Element {
   const deleted = environmentInventoryFresh(inventory) && !group.historical && group.environment === null;
@@ -346,9 +448,10 @@ export function SessionList({
     if (updated) setHistoricalArchived(updated.sessionId, updated.archived);
   }
 
-  function openSession(sessionItem: SessionListItem): void {
+  function openSession(sessionItem: SessionListItem, panel?: SessionPanel): void {
     onNavigate();
-    void navigate("/sessions/" + encodeURIComponent(sessionItem.metadata.sessionId));
+    const path = sessionPath(sessionItem.metadata.sessionId);
+    void navigate(panel ? path + "?sessionPanel=" + panel : path);
   }
 
   const archiveFilter = (

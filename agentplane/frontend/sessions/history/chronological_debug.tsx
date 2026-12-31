@@ -207,11 +207,16 @@ function ObservationHistory({
 export function ChronologicalDebugProvider({
   sessionId,
   children,
+  openedFromMenu = false,
+  onCloseMenu,
 }: {
   sessionId: string;
   children: ReactNode;
+  openedFromMenu?: boolean;
+  onCloseMenu?: () => void;
 }): JSX.Element {
   const [selection, setSelection] = useState<ReadSessionObservationsRequest | null>(null);
+  const request = selection ?? (openedFromMenu ? observationRequest(sessionId) : null);
   const open = (cursor?: string): void => {
     // The archive query has an exclusive bound. Keep its full signed-64-bit precision.
     const next = cursor === undefined ? null : BigInt(cursor) + 1n;
@@ -225,15 +230,16 @@ export function ChronologicalDebugProvider({
     <OpenDebug.Provider value={open}>
       {children}
       <Drawer
-        opened={selection !== null}
-        onClose={() => setSelection(null)}
+        opened={request !== null}
+        onClose={() => {
+          setSelection(null);
+          if (openedFromMenu) onCloseMenu?.();
+        }}
         title="Chronological debug"
         position="right"
         size="lg"
       >
-        {selection !== null && (
-          <ObservationHistory sessionId={sessionId} request={selection} setRequest={setSelection} />
-        )}
+        {request !== null && <ObservationHistory sessionId={sessionId} request={request} setRequest={setSelection} />}
       </Drawer>
     </OpenDebug.Provider>
   );

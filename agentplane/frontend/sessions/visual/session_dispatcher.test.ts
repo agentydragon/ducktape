@@ -1,11 +1,50 @@
 import { expect } from "playwright/test";
 import { vi } from "vitest";
-import { appMount, visual, desktop } from "../../../../testing/frontend_visual/visual_page";
+import { appMount, visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
 import type {} from "./session_dispatcher.fixture";
 
 vi.setConfig({ testTimeout: 60000 });
 
 const mount = appMount((route) => window.dispatcher.mountApp(route));
+
+visual("test_session_sidebar_context_menu", desktop, async (page, capture) => {
+  const id = await page.evaluate(() => window.dispatcher.IDLE_SESSION);
+  await mount(page, `/sessions/${id}`);
+  const row = page.getByRole("navigation").locator(".agentplane-sidebar-list-row").filter({ hasText: "Idle session" });
+  await row.click({ button: "right" });
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "Archive", exact: true })).toBeEnabled();
+  await expect(menu.getByRole("menuitem", { name: "Close Session", exact: true })).toBeVisible();
+  await capture({ target: menu });
+  await page.keyboard.press("Escape");
+  await expect(menu).not.toBeVisible();
+  await row.press("Shift+F10");
+  await menu.getByRole("menuitem", { name: "Delivery history", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Delivery history" })).toBeVisible();
+});
+
+visual("test_session_sidebar_touch_menu", mobile, async (page, capture) => {
+  await mount(page, "/");
+  await page.getByRole("button", { name: "Toggle navigation" }).click();
+  const row = page.getByRole("navigation").locator(".agentplane-sidebar-list-row").filter({ hasText: "Idle session" });
+  await expect(row).toBeVisible();
+  await page.clock.install();
+  const touch = { pointerType: "touch", pointerId: 1, isPrimary: true, clientX: 100, clientY: 160 };
+  await row.dispatchEvent("pointerdown", touch);
+  await row.dispatchEvent("pointermove", { ...touch, clientY: 195 });
+  await page.clock.fastForward(600);
+  const menu = page.getByRole("menu");
+  await expect(menu).not.toBeVisible();
+  await row.dispatchEvent("pointerup", touch);
+  await row.dispatchEvent("pointerdown", touch);
+  await page.clock.fastForward(600);
+  await row.dispatchEvent("pointerup", touch);
+  await row.dispatchEvent("click");
+  await page.clock.fastForward(250);
+  await expect(menu.getByRole("menuitem", { name: "Archive", exact: true })).toBeVisible();
+  await expect(row).toBeVisible();
+  await capture({ target: menu });
+});
 
 visual("test_dispatcher_sessions_without_history", desktop, async (page, capture) => {
   await page.evaluate(() => {
