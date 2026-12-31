@@ -1,6 +1,8 @@
 """Inline Crossplane ownership of sso-providers using its existing PostgreSQL state."""
 
 from cdk8s import App, Chart
+from cdk8s_plus_34 import k8s
+from constructs import Construct
 
 from cluster.cdk8s import opentofu
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
@@ -10,9 +12,56 @@ WORKSPACE_NAME = "crossplane-sso-providers"
 OUTPUT_DIR = f"{GENERATED_ROOT}/authentik/tf/{WORKSPACE_NAME}"
 KUBERNETES_IDENTITY = "opentofu-sso-providers"
 
+_IDENTITY_GROUP = "agentplane.m.allegedly.works"
+_IDENTITY_RESOURCE = "identities"
+_IDENTITY_WRITER = "sso-provider-identity-writer"
+
+
+def add_identity_admission(scope: Construct, *, namespace: str, name: str, workspace_username: str) -> None:
+    # Binding the CR name is not sufficient: the provider uses the external name to find the actual Identity.
+    k8s.KubeValidatingAdmissionPolicy(
+        scope,
+        "sso-provider-identity-admission",
+        metadata=k8s.ObjectMeta(name=_IDENTITY_WRITER),
+        spec=k8s.ValidatingAdmissionPolicySpec(
+            failure_policy="Fail",
+            match_constraints=k8s.MatchResources(
+                resource_rules=[
+                    k8s.NamedRuleWithOperations(
+                        api_groups=[_IDENTITY_GROUP],
+                        api_versions=["*"],
+                        operations=["CREATE", "UPDATE"],
+                        resources=[_IDENTITY_RESOURCE],
+                    )
+                ]
+            ),
+            match_conditions=[
+                k8s.MatchCondition(name="namespace", expression=f"request.namespace == '{namespace}'"),
+                k8s.MatchCondition(name="workspace", expression=f"request.userInfo.username == '{workspace_username}'"),
+            ],
+            validations=[
+                k8s.Validation(
+                    expression=(
+                        f"object.metadata.name == '{name}'"
+                        " && (!has(object.metadata.annotations)"
+                        " || !('crossplane.io/external-name' in object.metadata.annotations)"
+                        f" || object.metadata.annotations['crossplane.io/external-name'] == '{name}')"
+                    ),
+                    message=f"The SSO Workspace can declare only Identity {name}.",
+                )
+            ],
+        ),
+    )
+    k8s.KubeValidatingAdmissionPolicyBinding(
+        scope,
+        "sso-provider-identity-admission-binding",
+        metadata=k8s.ObjectMeta(name=_IDENTITY_WRITER),
+        spec=k8s.ValidatingAdmissionPolicyBindingSpec(policy_name=_IDENTITY_WRITER, validation_actions=["Deny"]),
+    )
+
 
 def chart(app: App) -> Chart:
-    return opentofu.gitops_workspace_chart(
+    result = opentofu.gitops_workspace_chart(
         app,
         module_name=NAME,
         identity_name=KUBERNETES_IDENTITY,
@@ -53,3 +102,10 @@ def chart(app: App) -> Chart:
             ("quest-diagnostics-secrets", "quest-diagnostics", (), ("quest-diagnostics-oidc",)),
         ),
     )
+    add_identity_admission(
+        result,
+        namespace="agentplane-staging",
+        name="operator-agentydragon",
+        workspace_username=f"system:serviceaccount:{opentofu.NAMESPACE}:{KUBERNETES_IDENTITY}",
+    )
+    return result

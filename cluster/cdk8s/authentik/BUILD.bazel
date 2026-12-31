@@ -49,6 +49,8 @@ py_library(
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:opentofu",
         "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
     ],
 )
 
@@ -79,6 +81,32 @@ py_library(
         "//cluster/cdk8s/providers/prometheus_operator:podmonitor",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_sso_identity_admission",
+    size = "medium",
+    srcs = ["test_sso_identity_admission.py"],
+    data = [
+        "//cluster/providers/agentplane/apis/v1alpha1:identity_crd",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+    env = {
+        "IDENTITY_CRD": "$(rlocationpath //cluster/providers/agentplane/apis/v1alpha1:identity_crd)",
+        "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
+    },
+    deps = [
+        ":sso_providers",
+        "//:conftest",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//cluster/cdk8s:conftest",
+        "@pypi//cdk8s",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//more_itertools",
+        "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
         "@rules_python//python/runfiles",
     ],
 )
