@@ -892,6 +892,8 @@ flowchart LR
     PLATFORM_SERVICE_NAMES_DESIGN[Decision, unscheduled: reserved sidecar names for platform services]
     PLATFORM_SERVICE_ROUTING_DESIGN[Decision, unscheduled: direct platform access vs central egress]
     PLATFORM_SERVICE_NAMES_DESIGN -. related naming and transport choices .-> PLATFORM_SERVICE_ROUTING_DESIGN
+    SERVICE_ENDPOINT_REGISTRY_DESIGN[Unscheduled: consider one place holding service endpoints]
+    SERVICE_ENDPOINT_REGISTRY_DESIGN -. related lookup and transport choices .-> PLATFORM_SERVICE_ROUTING_DESIGN
     SESSION_RUNTIME_MODEL_DESIGN[Decision, unscheduled: Sessions, harness placement and execution attachments]
     AGENT_AUTHORED_CONVERSATIONS_DESIGN[Decision, unscheduled: conversations agents act on through tools]
     AUTHORED_THREAD_SEARCH[Low priority: search all accessible Threads]
@@ -1481,6 +1483,24 @@ Decide whether deployments may omit central egress. Review caller proof, authori
 logging, configuration updates and outage behavior alongside `PLATFORM_SERVICE_NAMES_DESIGN`.
 Require a test plan for runner control, History push and reconnect, agent calls and denials.
 Design only. Keep current enforcement until a rollout is approved.
+
+### `SERVICE_ENDPOINT_REGISTRY_DESIGN` — consider one place holding service endpoints
+
+**Unscheduled; operator, 2026-12-31.** The operator asked to consider "if we might wanna make one
+place holding this, maybe some kinda small service mesh or something". "This" is the map from an
+exposed service to its endpoint. Settings hold copies of it: Action Service `grpc_endpoints` and
+`action_groups`, MCP Edge and Central Sampler `tool_peers`, sidecar `platform_routes`, central
+egress `tls_passthrough_targets`, the CLI's per-service URL variables and receivers'
+`direct_tools` grants. They come from [`actions.py`](../../cluster/cdk8s/agentplane/actions.py),
+[`platform_routes.py`](../../cluster/cdk8s/agentplane/platform_routes.py),
+[`platform_instructions.py`](../../cluster/cdk8s/agentplane/platform_instructions.py) and the
+[`agentplane rpc` switch](../cli/rpc.go). Approved work (2026-12-31) renders them all from one
+cdk8s list of exposed services. This node asks whether services should instead look the map up at
+run time, so a new service changes no settings. Weigh a lookup service or mesh against static
+settings: reviewable diffs, no extra dependency on the call path, behavior while the registry is
+down, caller proof, and the
+[install with no Kubernetes cluster](../docs/principles.md#composable-services-not-a-platform-you-sign-up-for-whole).
+Consider only; no design or build is approved.
 
 ### `ACTION_CONTRACT_COVERAGE` — check native Actions across service and UI boundaries
 
