@@ -44,7 +44,7 @@ DaemonSets, pinned to the mesh roster by a test.
 ## Resolution
 
 Superseded on 2026-11-14 by the
-[roaming node controller](../../roaming_node_controller/README.md): an offline laptop
+[roaming node controller](../../controllers/roaming_node_controller/README.md): an offline laptop
 is tainted `node.kubernetes.io/out-of-service`, so DaemonSets stop counting it and pod
 GC force-deletes its stuck pods. The `maxUnavailable` floors, their test and Helm
 `disableWait` were removed. **Still exposed:** a DaemonSet that tolerates every taint

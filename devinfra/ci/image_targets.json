@@ -36,8 +36,8 @@
       "registries": ["gitlab"]
     },
     "roaming-node-controller": {
-      "target": "//cluster/roaming_node_controller:image",
-      "test": "//cluster/roaming_node_controller/...",
+      "target": "//cluster/controllers/roaming_node_controller:image",
+      "test": "//cluster/controllers/roaming_node_controller/...",
       "registries": ["gitlab"]
     },
     "loki-read-proxy": {

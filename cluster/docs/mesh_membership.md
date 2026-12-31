@@ -30,7 +30,7 @@ Pydantic schema and validation: `cluster/scripts/nebula_mesh.py`, exercised by
 
 A `role: "laptop"` entry is also a roaming Kubernetes node. Its NixOS host config
 taints it `node-role.kubernetes.io/roaming=true:NoSchedule`, which is what the
-[roaming node controller](../roaming_node_controller/README.md) keys on to mark it
+[roaming node controller](../controllers/roaming_node_controller/README.md) keys on to mark it
 out of service while offline.
 
 ## Schema cheatsheet
