@@ -537,12 +537,13 @@ Use the pool UID returned by `ListStoragePools` or `GetStoragePool` (by name) fo
 `DeleteVolume`. Each list accepts the previous page's `next_after_uid` as `after_uid`.
 These Actions grant no streaming or attachment capability.
 
-Review a creation as a single request with a caller-minted UUID, immutable pool UID, purpose,
-layout and exact positive byte count. For example:
+Review a creation as a single request with a caller-minted UUID, the Identity whose Environments may attach it,
+immutable pool UID, purpose, layout and exact positive byte count. For example:
 
 ```json
 {
   "uid": "b89feaa4-47cf-4711-9cc4-e404b4d41714",
+  "identity_uid": "5d0f7a52-2c1e-4b9e-9b3a-0f6c2f1d7e40",
   "pool_uid": "39116e9c-6f2d-4d70-8fbd-ce81eaf29870",
   "purpose": "VOLUME_PURPOSE_WORKSPACE",
   "layout": "VOLUME_LAYOUT_DIRECTORY_TREE",

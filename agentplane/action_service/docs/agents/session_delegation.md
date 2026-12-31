@@ -80,7 +80,8 @@ Request `environments/CreateEnvironment`. An operator reviews it. Supply:
   not available yet; ask the operator for one.
 - `spec`: `workspace.volume_uid` and `harness_store_uid`, plus `kubernetes_pod.resources` with
   `requests` and `limits` such as `{"cpu": "2", "memory": "8Gi"}`. Create both Volumes with
-  `environments/CreateVolume` and layout `VOLUME_LAYOUT_DIRECTORY_TREE`. Choose the pool with
+  `environments/CreateVolume`, layout `VOLUME_LAYOUT_DIRECTORY_TREE` and `identity_uid` set to the
+  `acting_identity_uid`: a Volume attaches only to an Environment of its Identity. Choose the pool with
   `environments__ListStoragePools`.
 
 For a VM, use `"kubernetes_vm": {}` instead of `kubernetes_pod`, and create the workspace Volume with layout

@@ -18,6 +18,9 @@ sqlc_go_library(
         "storage_pool.initial_ceiling_bytes": "*int64",
         "environment_volume.environment_uid": "*string",
         "environment_volume.pool_uid": "github.com/google/uuid.UUID",
+        # CLEANUP(added 2026-12-31): uuid.UUID once identity_uid is NOT NULL, after staging's Volumes from before
+        #   migration 00057 are deleted.
+        "environment_volume.identity_uid": "github.com/google/uuid.NullUUID",
         "session_record.harness_store_uid": "github.com/google/uuid.UUID",
         "environment_volume.uid": "github.com/google/uuid.UUID",
         "environment_volume_kubernetes_claim.volume_uid": "github.com/google/uuid.UUID",

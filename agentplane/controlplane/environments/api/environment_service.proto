@@ -133,7 +133,7 @@ service EnvironmentService {
   rpc SetEnvironmentIdentity(SetEnvironmentIdentityRequest) returns (SetEnvironmentIdentityResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Bind a stopped Environment to an existing acting Identity, or omit acting_identity_uid to unbind it. Its Volumes carry over, so the new Identity reads what the old one left. Sessions keep the Identity they were created with and their next command fails; create new Sessions as the new Identity. FAILED_PRECONDITION until the Environment is stopped. Repeating the current binding succeeds."
+      description: "Bind a stopped Environment to an existing acting Identity, or omit acting_identity_uid to unbind it. Its Volumes move to the new Identity with it, so the new Identity reads what the old one left; unbinding leaves them with the old one. Sessions keep the Identity they were created with and their next command fails; create new Sessions as the new Identity. FAILED_PRECONDITION until the Environment is stopped. Repeating the current binding succeeds."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -175,7 +175,7 @@ service EnvironmentService {
   rpc CreateVolume(CreateVolumeRequest) returns (CreateVolumeResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Allocate a retained volume. Choose a fresh UUID. After an uncertain result, retry with the same UUID and identical pool, purpose, layout and byte count. Does not attach the volume."
+      description: "Allocate a retained volume for one Identity: only Environments running as that Identity can attach it. Choose a fresh UUID. After an uncertain result, retry with the same UUID and identical Identity, pool, purpose, layout and byte count. Does not attach the volume."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -842,6 +842,12 @@ message CreateVolumeRequest {
   string pool_uid = 6 [(buf.validate.field).string.uuid = true];
   agentplane.proto.VolumePurpose purpose = 7 [(buf.validate.field).enum = {defined_only: true not_in: [0]}];
   agentplane.proto.VolumeLayout layout = 8 [(buf.validate.field).enum = {defined_only: true not_in: [0]}];
+  // CLEANUP(added 2026-12-31): Make it required once staging's Volumes from before Volume Identities are deleted.
+  string identity_uid = 9 [
+    (buf.validate.field).string.uuid = true,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (agentplane.proto.agent_field_description) = "The live Identity whose Environments may attach the volume."
+  ];
 }
 
 message Volume {
@@ -854,6 +860,9 @@ message Volume {
   string environment_uid = 6;
   bool deleting = 8;
   string pool_uid = 9;
+  // The Identity whose Environments may attach the Volume; it follows the attached Environment to a new Identity.
+  // Empty only on a Volume created before Volumes had one, which any Environment may attach.
+  string identity_uid = 17;
   oneof backing {
     KubernetesVolumeBacking kubernetes = 10;
   }

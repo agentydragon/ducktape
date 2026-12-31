@@ -1,13 +1,13 @@
 -- name: InsertVolume :execrows
-INSERT INTO environment_volume (uid, purpose, layout, filesystem, storage_class, capacity_bytes, pool_uid)
-VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (uid) DO NOTHING;
+INSERT INTO environment_volume (uid, purpose, layout, filesystem, storage_class, capacity_bytes, pool_uid, identity_uid)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (uid) DO NOTHING;
 
 -- name: InsertClaim :execrows
 INSERT INTO environment_volume_kubernetes_claim (volume_uid, namespace, name, claim_uid)
 VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING;
 
 -- name: Volume :one
-SELECT v.purpose, v.layout, v.filesystem, v.storage_class, v.capacity_bytes, v.pool_uid, c.namespace, c.name, c.claim_uid
+SELECT v.purpose, v.layout, v.filesystem, v.storage_class, v.capacity_bytes, v.pool_uid, v.identity_uid, c.namespace, c.name, c.claim_uid
 FROM environment_volume v LEFT JOIN environment_volume_kubernetes_claim c ON c.volume_uid = v.uid
 WHERE v.uid = $1 AND NOT v.retired;
 
@@ -30,8 +30,12 @@ UPDATE environment_volume v SET environment_uid=$1
 FROM environment_volume_kubernetes_claim c
 WHERE v.uid=$2 AND v.uid=c.volume_uid AND c.namespace=$3
 AND v.purpose=$4 AND v.layout=$5 AND v.filesystem=$6
+AND (v.identity_uid IS NULL OR v.identity_uid=$7)
 AND v.environment_uid IS NULL AND NOT v.deleting AND NOT v.retired
 RETURNING c.namespace,c.name,c.claim_uid;
+
+-- name: MoveEnvironmentVolumes :exec
+UPDATE environment_volume SET identity_uid=$2 WHERE environment_uid=$1 AND NOT retired;
 
 -- name: AllocationStarted :one
 SELECT allocation_started_at IS NOT NULL OR allocation_uncertain

@@ -576,3 +576,34 @@ func TestCreateVolumeRequiresExistingPool(t *testing.T) {
 		t.Fatalf("rejected request left a Volume: %v", err)
 	}
 }
+
+func TestVolumesAttachOnlyToEnvironmentsOfTheirIdentity(t *testing.T) {
+	policy := newPolicy(t)
+	objects := baseReader(t)
+	rpc, _ := serveDiscoveryWithOptions(t, policy, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{}, nil, nil)
+	owner := policy.CreateIdentityAndWait(t, "test-volume-owner")
+	other := policy.CreateIdentityAndWait(t, "test-other-identity")
+	ctx := serviceContext(t, peertls.ActionsURI)
+	pool := createVolumePool(t, rpc, "fast")
+	create := func(purpose volumepb.VolumePurpose) string {
+		t.Helper()
+		created, err := rpc.CreateVolume(ctx, &pb.CreateVolumeRequest{
+			Uid: uuid.NewString(), IdentityUid: owner.UID, PoolUid: pool, Purpose: purpose,
+			Layout: volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE, CapacityBytes: 1 << 30,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if created.GetVolume().GetIdentityUid() != owner.UID {
+			t.Fatalf("created Volume has Identity %q, want %q", created.GetVolume().GetIdentityUid(), owner.UID)
+		}
+		return created.GetVolume().GetUid()
+	}
+	spec := recordstoretesting.PodSpec(create(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE), create(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE))
+	if _, err := rpc.CreateEnvironment(ctx, &pb.CreateEnvironmentRequest{Name: "test-other-identity-environment", ActingIdentityUid: other.UID, Spec: spec}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("attach as another Identity: %v", err)
+	}
+	if _, err := rpc.CreateEnvironment(ctx, &pb.CreateEnvironmentRequest{Name: "test-owner-environment", ActingIdentityUid: owner.UID, Spec: spec}); err != nil {
+		t.Fatalf("attach as the Volumes' Identity: %v", err)
+	}
+}

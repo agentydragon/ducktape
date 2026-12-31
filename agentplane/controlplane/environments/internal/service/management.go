@@ -212,7 +212,7 @@ func managementError(ctx context.Context, err error) error {
 	case errors.As(err, &conflict), errors.Is(err, recordstore.ErrNameTaken):
 		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.As(err, &running), errors.As(err, &unknown), errors.As(err, &teardown), errors.As(err, &notStopped),
-		recordstore.IsConflict(err):
+		errors.Is(err, recordstore.ErrVolumeIdentity), recordstore.IsConflict(err):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	default:
 		slog.ErrorContext(ctx, "environment management failed", "error", err)

@@ -74,9 +74,10 @@ binding, not proof that a current or prior runtime used that Identity. PolicySer
   at admission, placement and command delivery; their next command fails `execution_identity_changed`.
   On bind, the service registers a claim on the selected Identity and stores both its name
   and UID in the Environment spec. A same-name replacement has a different UID.
-- Workspace and state volumes carry over a rebind: the next Identity reads whatever the previous one
-  left, including privileged files. Accepted risk (operator, 2026-11-10); the app warns when an
-  identity change is requested (`frontend/environments/identity.tsx`).
+- Workspace and state volumes carry over a rebind: their [Identity](#volume-identity) becomes the new one in the same
+  write, and the next Identity reads whatever the previous one left, including privileged files. Accepted risk
+  (operator, 2026-11-10); the app warns when an identity change is requested (`frontend/environments/identity.tsx`).
+  Unbinding leaves the Volumes with the old Identity.
 - `GetEnvironment` and `WatchEnvironment` take the Environment UID. Identity
   callers get `NOT_FOUND` for missing, replaced, deleting or unreadable targets.
   Broad service readers may see targets during creation and deletion.
@@ -113,7 +114,7 @@ ends the stream; reconnecting opens a replacement inventory.
 
 Use an authorized manager SVID as described by `agentplane environments --help`.
 For example, `agentplane rpc environments ListVolumes '{}'` lists one page (continue with
-`afterUid`). Use `GetVolume` with `uid`, or `CreateVolume` with `uid`, `purpose`, `layout`,
+`afterUid`). Use `GetVolume` with `uid`, or `CreateVolume` with `uid`, `identityUid`, `purpose`, `layout`,
 `poolUid` and `capacityBytes`. For `CreateEnvironment` supply `name`, `actingIdentityUid`
 and a [`spec`](#environment-specs).
 
@@ -186,9 +187,21 @@ it to Kubernetes-specific storage and retire that constraint before adding a
 second backend. A PVC pin is optional during provisioning, so the resolved
 class must be available even without a pin.
 
+### Volume Identity
+
+Each Volume belongs to one Identity, named by `identity_uid` on `CreateVolume`, which must be a live Identity
+(`INVALID_ARGUMENT` otherwise). A Volume attaches only to an Environment running as its Identity; another
+Environment's `CreateEnvironment` fails `FAILED_PRECONDITION`. When an Environment is rebound, its attached Volumes
+move to the new Identity with it. A Volume never moves on its own, and its Identity's deletion is not blocked by it:
+a Volume of a deleted Identity can only be deleted.
+
+**Deviation:** `identity_uid` is still optional. A Volume created without one, as every Volume from before Volume
+Identities was, attaches to any Environment and takes the Identity of an Environment it moves with. Making it required
+waits until those Volumes are deleted on staging.
+
 ### Volume creation and recovery
 
-Each create supplies a stable UUID, a nonzero VolumePurpose and VolumeLayout, a pool UID
+Each create supplies a stable UUID, its Identity, a nonzero VolumePurpose and VolumeLayout, a pool UID
 and positive capacity in bytes. For example, a workspace can request HDD storage
 and a harness store SSD storage. Both request ReadWriteOnce. BlockFilesystem uses
 block mode; DirectoryTree and RawDiskImage use filesystem mode.
@@ -219,7 +232,7 @@ the continuation index and enforces it on writes.
 
 The [spec](#environment-specs) on `CreateEnvironment` names both Volumes.
 Their UIDs must be canonical and distinct. Each Volume must have a pinned
-claim in the managed namespace and the purpose and layout the spec needs.
+claim in the managed namespace, the purpose and layout the spec needs, and the Environment's Identity.
 Allocate each new Volume in a pool with `CreateVolume`
 or reuse a compatible retained Volume. A launch never allocates Volumes.
 
