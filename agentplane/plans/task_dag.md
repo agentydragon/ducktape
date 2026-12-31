@@ -1023,23 +1023,15 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
 
 ### `SERVICE_CALLER_METHOD_MAP` — one map of callers to RPCs
 
-**Candidate; operator, 2026-12-28.** [Environments settings](../controlplane/environments/config.proto)
-hold a separate caller list for nearly every permission, so granting a service caller an RPC often
-adds a setting in proto, Go and [cdk8s](../../cluster/cdk8s/agentplane/environment_controller.py).
-Replace the lists with a map from caller to allowed gRPC methods. Delegation to Actions needs no
-entry: each receiver's `service_delegation` covers its Action methods
-([`ServiceDelegationFromConfig`](../identity/auth/service.go)).
+**Candidate; operator, 2026-12-28.** Review the smaller direct service caller lists in Policy, History,
+Sampler and Dispatcher. Where a list still grants several RPCs together, use a map from caller to
+allowed gRPC methods. Use the deployed [EnvironmentService caller map](../controlplane/environments/SPEC.md#environmentservice-listener)
+as the reference. Wake and explicit resume authority remain separate.
 
-- Keep methods a service calls with its own authority separate from methods it calls on behalf of
-  an Identity. The second kind still checks that Identity's grants.
-- A method's `action` annotation marks it delegatable; `service_delegation.methods` adds the
-  others. Refuse unknown methods at startup. The server already [expands its lists per method](../controlplane/environments/internal/service/methods.go);
-  remove the handler checks that repeat them.
-- Keep `wake_service_callers` and `service_operators` separate from the RPC map (operator, 2026-12-31).
-  Their behavior is outside this rollout.
-
-Start with Environments. Policy, History, Sampler and Dispatcher have smaller versions. Settings
-files outlive a rollout, so add the map, move writers, then remove the lists.
+Keep direct service authority separate from delegation: each receiver's `service_delegation` covers
+its Action methods and still checks the effective Identity's grants. Refuse unknown method names at
+startup. For each remaining service, add the reader, switch its settings writers, then remove the
+lists after the rollout gate.
 
 **Exit:** granting a service caller an existing RPC changes one settings entry. Denied callers,
 unknown methods and direct use of a delegated-only method are tested.
