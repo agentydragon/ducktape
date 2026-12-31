@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -151,7 +152,7 @@ func (s *Service) ListDecisions(ctx context.Context, request *egressadminpb.List
 	if err != nil {
 		return nil, err
 	}
-	if err := requireReadable(ctx, subject); err != nil {
+	if err := s.requireReadable(ctx, subject); err != nil {
 		return nil, err
 	}
 	records, err := s.decisions.Recent(ctx, subject)
@@ -297,9 +298,9 @@ func windowChange(previous, current []*egressadminpb.Decision) windowUpdate {
 	return update
 }
 
-// requireReadable admits a service peer to every subject's decisions and an Identity, delegated or calling from its
-// workload, to its own.
-func requireReadable(ctx context.Context, subject decision.Subject) error {
+// requireReadable gives direct readers and Actions acting as an Egress admin the full decision scope.
+// Other Identities can only read their own decisions.
+func (s *Service) requireReadable(ctx context.Context, subject decision.Subject) error {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return err
@@ -310,6 +311,9 @@ func requireReadable(ctx context.Context, subject decision.Subject) error {
 		return nil
 	case auth.DelegatedServiceIdentityAdmission:
 		uid = caller.EffectiveCaller.UID
+		if caller.Actor.SPIFFEID == peertls.ActionsURI && caller.Provenance.GetAction() != nil && s.credentials.IsEgressAdmin(uid) {
+			return nil
+		}
 	case auth.IdentityAdmission:
 		uid = caller.Caller.Identity.UID
 	default:

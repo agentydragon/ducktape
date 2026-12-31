@@ -13,8 +13,12 @@ import (
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_adminpb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -215,6 +219,87 @@ func TestListDecisionsReadsTheSelectedSubject(t *testing.T) {
 		store.asked[2] != (decision.Identity{UID: "identity-uid"}) {
 		t.Fatalf("asked for %v", store.asked)
 	}
+}
+
+func TestOnlyAnActionDelegatingAnEgressAdminReadsOtherDecisions(t *testing.T) {
+	operator := &identitypb.Identity{Name: "test-egress-operator", Uid: uuid.NewString()}
+	index := policy.NewIndex()
+	index.Health.MarkSynced()
+	index.Admins.PutIdentity(operator.GetUid())
+	setUID := uuid.NewString()
+	putGrant := func(service resourcepb.AdminAccess_Service) {
+		index.Admins.PutPolicySet(&policypb.PolicySet{
+			Identity: &policypb.PolicyResourceIdentity{Name: "test-service-admin", Uid: setUID},
+			Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{
+				Permission: &resourcepb.Grant_Admin{Admin: &resourcepb.AdminAccess{Services: []resourcepb.AdminAccess_Service{service}}},
+			}}},
+		})
+	}
+	index.Admins.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-operator-admin"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: operator.GetUid()}}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}},
+		},
+	})
+	methods, err := Methods([]string{peertls.ActionsURI}, workload{uid: operator.GetUid()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err = methods.WithServiceDelegation([]string{egressadminpb.EgressAdminService_ListDecisions_FullMethodName},
+		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}, {SPIFFEID: peertls.GitHubObserverURI}}, oneIdentity{operator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(ServiceOptions{Decisions: &changingDecisions{}, Credentials: index})
+	conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.EgressProxyURI, methods, func(server *grpc.Server) {
+		egressadminpb.RegisterEgressAdminServiceServer(server, service)
+	}, peertls.ActionsURI, peertls.GitHubObserverURI)
+	delegated := func(envelope *delegationpb.Delegation, actor string) context.Context {
+		t.Helper()
+		envelope.EffectiveCaller = &delegationpb.Delegation_Identity{Identity: operator}
+		encoded, err := auth.MarshalDelegation(envelope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return grpcmethods.Caller(metadata.AppendToOutgoingContext(t.Context(), auth.DelegationMetadataKey, string(encoded)), actor)
+	}
+	action := &delegationpb.Delegation{Provenance: &delegationpb.Delegation_Action{Action: &delegationpb.ActionProvenance{
+		RequestId: uuid.NewString(), ExecutionId: uuid.NewString(),
+	}}}
+	session := &delegationpb.Delegation{Provenance: &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: uuid.NewString()}}}
+	asAdmin := delegated(action, peertls.ActionsURI)
+	client := egressadminpb.NewEgressAdminServiceClient(conn)
+	filter := ofSubject("test-egress", "test-foreign")
+	list := func(ctx context.Context, filter *egressadminpb.DecisionFilter, want codes.Code) {
+		t.Helper()
+		_, err := client.ListDecisions(ctx, &egressadminpb.ListDecisionsRequest{Filter: filter})
+		if got := status.Code(err); got != want {
+			t.Errorf("ListDecisions: got %v, want %v", err, want)
+		}
+	}
+
+	putGrant(resourcepb.AdminAccess_SERVICE_HISTORY)
+	list(asAdmin, filter, codes.PermissionDenied)
+	putGrant(resourcepb.AdminAccess_SERVICE_EGRESS)
+	list(asAdmin, filter, codes.OK)
+	list(delegated(action, peertls.GitHubObserverURI), filter, codes.PermissionDenied)
+	list(delegated(session, peertls.ActionsURI), filter, codes.PermissionDenied)
+	list(t.Context(), filter, codes.PermissionDenied)
+	index.Admins.DeleteBinding("test-operator-admin")
+	list(asAdmin, filter, codes.PermissionDenied)
+	list(asAdmin, ofExactIdentity(operator.GetUid()), codes.OK)
+	list(grpcmethods.Caller(t.Context(), peertls.ActionsURI), filter, codes.OK)
+}
+
+type oneIdentity struct{ identity *identitypb.Identity }
+
+func (i oneIdentity) GetIdentityName(_ context.Context, uid string) (string, bool, error) {
+	return i.identity.GetName(), uid == i.identity.GetUid(), nil
+}
+
+func (i oneIdentity) GetIdentityUID(_ context.Context, name string) (string, bool, error) {
+	return i.identity.GetUid(), name == i.identity.GetName(), nil
 }
 
 func TestAWorkloadReadsItsOwnDecisionsAndHealth(t *testing.T) {
