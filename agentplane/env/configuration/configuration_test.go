@@ -997,6 +997,16 @@ func TestVMExecutionLimits(t *testing.T) {
 		{"missing retention", func(p *envconfig.ExecutionLimits) { p.Native.SessionRetention = nil }, "required"},
 		{"missing codex limit", func(p *envconfig.ExecutionLimits) { p.Codex.MaxOpenFiles = nil }, "required"},
 		{"missing codex block", func(p *envconfig.ExecutionLimits) { p.Codex = nil }, "required"},
+		{"missing unary wait", func(p *envconfig.ExecutionLimits) { p.Native.UnaryProcesses.MaxWait = nil }, "required"},
+		{"zero unary idle timeout", func(p *envconfig.ExecutionLimits) {
+			p.Native.UnaryProcesses.MaxIdleTimeout = durationpb.New(0)
+		}, "duration.gt_lte"},
+		{"unary start wait above maximum", func(p *envconfig.ExecutionLimits) {
+			p.Native.UnaryProcesses.StartWait = durationpb.New(p.Native.UnaryProcesses.MaxWait.AsDuration() + time.Nanosecond)
+		}, "unary_process_limits.start_wait"},
+		{"unary page exceeds native read", func(p *envconfig.ExecutionLimits) {
+			p.Native.UnaryProcesses.MaxOutputBytes = new(p.Native.GetMaxReadBytes() + 1)
+		}, "native_execution_limits.unary_read_budget"},
 	} {
 		t.Run(invalid.name, func(t *testing.T) {
 			bad := proto.CloneOf(limits)
@@ -1007,6 +1017,11 @@ func TestVMExecutionLimits(t *testing.T) {
 				t.Fatalf("rule IDs %v, want %s", rules, invalid.rule)
 			}
 		})
+	}
+	limits.Native.UnaryProcesses = nil
+	save(limits)
+	if config, _, _, err := load(path, launch); err != nil || config.ExecutionBackend.Limits.Native.UnaryProcesses != nil {
+		t.Fatalf("configuration without unary processes: %v, %v", config, err)
 	}
 	delete(executor, "limits")
 	writeJSONFixture(t, path, value)

@@ -14,24 +14,17 @@ Environment to local tools.
 The executor requires `environment.executor.shell` with a supported shell name and an absolute
 executable path in the executor's environment.
 
-Native execution limits are optional overrides in the Runtime configuration, for example:
+The Runtime requires both `environment.executor.limits.native` and `limits.codex` (the WebSocket
+shim). See the [deployment preset](../../execution_limits.py) for a complete example and the
+[settings schema](../../config.proto) for validation. Durations use protobuf notation, such as
+`"30s"`. Changes take effect on backend restart.
 
-```json
-"executor": {
-  "shell": { "name": "bash", "path": "/bin/bash" },
-  "url": "ws://127.0.0.1:4501",
-  "owner": { "companion": { "socket": "/run/agentplane/executor/control.sock" } },
-  "placement": "direct",
-  "limits": {
-    "native": { "max_sessions": 128, "max_output_bytes": 67108864 },
-    "codex": { "max_message_bytes": 16777216, "max_concurrent_requests": 64 }
-  }
-}
-```
-
-Omitted values keep the defaults in [the settings schema](../../config.proto). Native retention
-is configured as a protobuf duration (for example, `"30s"`). Unknown fields and invalid values are
-rejected. The `codex` limit block configures the WebSocket shim. Changes take effect on backend restart.
+The optional `limits.native.unary_processes` block supplies the policy for caller-owned process
+calls. Without it only the session-based API has limits configured. The block requires four
+positive values: `start_wait` for short commands, `max_wait` for a single start or read,
+`max_idle_timeout` for a process, and `max_output_bytes` shared across the streams in one reply.
+The start wait must fit within the maximum wait and the output budget within the native
+`max_read_bytes`. Configuring limits grants no access to the Executor.
 
 See the [owner and placement rules](../docs/config.md#file-fields) and the
 [operator guide](docs/codex_executor.md) for the Pod companion command, VM placement and recovery.

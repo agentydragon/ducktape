@@ -500,6 +500,12 @@ message NativeExecutionLimits {
   reserved 13, 14;
   reserved session_retention_seconds, process_retention_seconds;
 
+  option (buf.validate.message).cel = {
+    id: "native_execution_limits.unary_read_budget"
+    message: "unary process output must fit a native read"
+    expression: "!has(this.unary_processes) || this.unary_processes.max_output_bytes <= this.max_read_bytes"
+  };
+
   int32 max_sessions = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
@@ -573,6 +579,46 @@ message NativeExecutionLimits {
       message: "process_retention must be whole seconds"
       expression: "this == duration(string(this.getSeconds()) + 's')"
     }
+  ];
+
+  // Omission disables caller-owned unary processes, independently of OpenSession.
+  UnaryProcessLimits unary_processes = 17;
+}
+
+message UnaryProcessLimits {
+  option (buf.validate.message).cel = {
+    id: "unary_process_limits.start_wait"
+    message: "start_wait must not exceed max_wait"
+    expression: "this.start_wait <= this.max_wait"
+  };
+
+  // Default wait for a short command's exit and output on StartProcess.
+  google.protobuf.Duration start_wait = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  // Upper bound for a single start or read wait, including all wakeups.
+  google.protobuf.Duration max_wait = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  google.protobuf.Duration max_idle_timeout = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  // Raw output bytes per response, shared across all streams.
+  int32 max_output_bytes = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
   ];
 }
 
