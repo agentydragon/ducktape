@@ -54,11 +54,19 @@ func withOptions(options background.Options) migrate.Schema {
 }
 
 // Up applies the sampler-owned Goose migrations; serving replicas then run the Background ones.
-func Up(ctx context.Context, db *sql.DB) error { return schema.Up(ctx, db) }
+func Up(ctx context.Context, db *sql.DB) error { return upWithGrants(ctx, db, schema) }
+
+func upWithGrants(ctx context.Context, db *sql.DB, schema migrate.Schema) error {
+	if err := schema.Up(ctx, db); err != nil {
+		return err
+	}
+	return grantCodeModeSupervisor(ctx, db, schema.LockID, codeModeSupervisorRole)
+}
 
 // UpWithOptions is Up with the serving Runner's limits for finishing a backfill.
 func UpWithOptions(options background.Options) func(context.Context, *sql.DB) error {
-	return withOptions(options).Up
+	schema := withOptions(options)
+	return func(ctx context.Context, db *sql.DB) error { return upWithGrants(ctx, db, schema) }
 }
 
 // Provider reads the Goose versions the database has applied and this binary knows.

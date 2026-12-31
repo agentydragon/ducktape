@@ -4,6 +4,7 @@ load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 go_library(
     name = "migrations",
     srcs = [
+        "code_mode_grants.go",
         "conversation_state.go",
         "intent_protos.go",
         "migrations.go",
@@ -19,6 +20,7 @@ go_library(
     deps = [
         "//agentplane/env/api:executor_go_proto",
         "//agentplane/history_service/api:session_ingress_go_proto",
+        "//agentplane/postgres",
         "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
         "//agentplane/proto:identity_go_proto",
@@ -39,6 +41,7 @@ go_test(
     size = "medium",
     srcs = [
         "baseline_integration_test.go",
+        "code_mode_grants_test.go",
         "code_mode_test.go",
         "conversation_state_test.go",
         "intent_protos_test.go",
@@ -47,10 +50,12 @@ go_test(
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/code_mode:code_mode_go_proto",
         "//agentplane/env/api:executor_go_proto",
         "//agentplane/history_service/api:session_ingress_go_proto",
         "//agentplane/postgres/background",
         "//agentplane/proto:identity_go_proto",
+        "//agentplane/sampler/internal/codestore",
         "//agentplane/sampler/internal/conversationstate",
         "//agentplane/sampler/internal/executorintent",
         "//agentplane/sampler/internal/intentrecord",
