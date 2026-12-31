@@ -12854,6 +12854,18 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
+  name: llm-routes-haiku-canary
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - llmRoute:
+          names:
+            - anthropic-api/ant-messages/claude-haiku-5-5
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
   name: storage-pool-read
   namespace: agentplane-staging
 spec:
@@ -15921,6 +15933,7 @@ spec:
       - name: llm-routes-anthropic
       - name: llm-routes-openai
       - name: llm-routes-google
+      - name: llm-routes-haiku-canary
       - name: cluster-diagnostics
       - name: k8s-account-public-coder
       - name: ducktape-pr-failed-jobs
@@ -15962,6 +15975,8 @@ spec:
       llm-routes-anthropic:
         resolve: Always
       llm-routes-google:
+        resolve: Always
+      llm-routes-haiku-canary:
         resolve: Always
       llm-routes-local:
         resolve: Always
