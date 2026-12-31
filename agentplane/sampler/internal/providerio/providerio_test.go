@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -163,58 +162,52 @@ func TestReadSSERecordsParsedEventsWithoutWireEvidence(t *testing.T) {
 }
 
 func TestProviderResponseHeaderTimeoutCoversHeaderWait(t *testing.T) {
-	started := make(chan struct{})
-	client := &http.Client{Transport: httptransport.RoundTripperFunc(func(request *http.Request) (*http.Response, error) {
-		close(started)
-		<-request.Context().Done()
-		return nil, request.Context().Err()
-	})}
+	synctest.Test(t, func(t *testing.T) {
+		started := make(chan struct{})
+		client := &http.Client{Transport: httptransport.RoundTripperFunc(func(request *http.Request) (*http.Response, error) {
+			close(started)
+			<-request.Context().Done()
+			return nil, request.Context().Err()
+		})}
 
-	client = WithProviderResponseHeaderTimeout(client, 25*time.Millisecond)
-	response, err := client.Get("https://fixture.invalid")
-	if response != nil {
-		_ = response.Body.Close()
-		t.Fatal("received response headers from a stalled provider")
-	}
-	var timeout *protocol.ProviderPhaseTimeoutError
-	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutResponseHeader {
-		t.Fatalf("response-header error=%v, want typed response-header timeout", err)
-	}
-	channeltest.ClosedWithin(t, time.Second, started, "transport request start")
+		client = WithProviderResponseHeaderTimeout(client, time.Second)
+		response, err := client.Get("https://fixture.invalid")
+		if response != nil {
+			_ = response.Body.Close()
+			t.Fatal("received response headers from a stalled provider")
+		}
+		var timeout *protocol.ProviderPhaseTimeoutError
+		if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutResponseHeader {
+			t.Fatalf("response-header error=%v, want typed response-header timeout", err)
+		}
+		channeltest.ClosedWithin(t, time.Second, started, "transport request start")
+	})
 }
 
 func TestProviderResponseHeaderTimeoutBoundsBlockedRequestBody(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-	}))
-	defer server.Close()
-
-	// The timeout starts with the round trip. Reuse a pooled connection so the transport reaches the
-	// body before the deadline instead of spending it on the dial: a slow dial times out before the
-	// body is read, which is not the blocked-body case this test covers.
-	warm, err := server.Client().Get(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = io.Copy(io.Discard, warm.Body)
-	_ = warm.Body.Close()
-	body := &blockedBody{started: make(chan struct{}), closed: make(chan struct{})}
-	request, err := http.NewRequest(http.MethodPost, server.URL, body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.ContentLength = -1
-	response, err := WithProviderResponseHeaderTimeout(server.Client(), 250*time.Millisecond).Do(request)
-	if response != nil {
-		_ = response.Body.Close()
-		t.Fatal("received response headers while the request body was blocked")
-	}
-	var timeout *protocol.ProviderPhaseTimeoutError
-	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutResponseHeader {
-		t.Fatalf("blocked request-body error=%v, want typed response-header timeout", err)
-	}
-	channeltest.ClosedWithin(t, time.Second, body.started, "request body read")
-	channeltest.ClosedWithin(t, time.Second, body.closed, "blocked body closure after timeout")
+	synctest.Test(t, func(t *testing.T) {
+		body := &blockedBody{started: make(chan struct{}), closed: make(chan struct{})}
+		client := &http.Client{Transport: httptransport.RoundTripperFunc(func(request *http.Request) (*http.Response, error) {
+			// The transport cannot return until the wrapper closes the blocked body.
+			_, err := io.Copy(io.Discard, request.Body)
+			return nil, err
+		})}
+		request, err := http.NewRequest(http.MethodPost, "https://fixture.invalid", body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := WithProviderResponseHeaderTimeout(client, time.Second).Do(request)
+		if response != nil {
+			_ = response.Body.Close()
+			t.Fatal("received response headers while the request body was blocked")
+		}
+		var timeout *protocol.ProviderPhaseTimeoutError
+		if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutResponseHeader {
+			t.Fatalf("blocked request-body error=%v, want typed response-header timeout", err)
+		}
+		channeltest.ClosedWithin(t, time.Second, body.started, "request body read")
+		channeltest.ClosedWithin(t, time.Second, body.closed, "blocked body closure after timeout")
+	})
 }
 
 type blockedBody struct {
