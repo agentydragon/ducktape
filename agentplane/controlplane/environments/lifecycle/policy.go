@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -288,6 +289,9 @@ func (s *Policy) EligibilityFor(ctx context.Context, view *environmentapi.Enviro
 		}
 		return denied(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_CALLER_NOT_EXECUTION_ACCOUNT), nil
 	case IdentityWakeCaller:
+		if operator && s.ActionAdmin(ctx, caller.Identity.GetUid()) {
+			return allowed(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_ALLOWED_TRUSTED_OPERATOR), nil
+		}
 		return s.identityEligibility(ctx, view, caller.Identity)
 	case ServiceWakeCaller:
 		if operator {
@@ -354,6 +358,19 @@ func (s *Policy) identityHolds(
 	return found && bound != nil && view.Spec.Identity.Matches(bound.GetUid()), nil
 }
 
+// ActionAdmin reports a fresh Environments admin grant for the Action caller.
+// Its receiver selects the methods that accept the grant.
+func (s *Policy) ActionAdmin(ctx context.Context, uid string) bool {
+	admitted, err := auth.Admitted(ctx)
+	if err != nil {
+		return false
+	}
+	caller, ok := admitted.(auth.DelegatedServiceIdentityAdmission)
+	return ok && caller.Actor.SPIFFEID == peertls.ActionsURI && caller.Provenance.GetAction() != nil &&
+		caller.EffectiveCaller.UID == uid && s.policyReady != nil && s.policyReady() == nil &&
+		access.IsAdmin(s.environmentRules, reader.Identity{UID: uid})
+}
+
 // CheckGrant requires the caller's current Identity to hold operation on the target. A caller that cannot read the
 // target finds it missing.
 func (s *Policy) CheckGrant(
@@ -371,6 +388,9 @@ func (s *Policy) CheckGrant(
 		return rpcerror.Fail(ctx, codes.Unavailable, "caller Identity state is unavailable", err)
 	}
 	if live {
+		if s.ActionAdmin(ctx, caller.GetUid()) {
+			return nil
+		}
 		granted, err := s.identityHolds(ctx, view, caller, operation)
 		if err != nil || granted {
 			return err
@@ -428,7 +448,7 @@ func (s *Policy) AdmittedResumeCaller(ctx context.Context) (WakeCaller, bool, er
 		if !validIdentity(identity) {
 			return nil, false, status.Error(codes.Unauthenticated, errInvalidCaller.Error())
 		}
-		return IdentityWakeCaller{Identity: identity}, false, nil
+		return IdentityWakeCaller{Identity: identity}, s.ActionAdmin(ctx, identity.GetUid()), nil
 	default:
 		return nil, false, status.Error(codes.Unauthenticated, errInvalidCaller.Error())
 	}

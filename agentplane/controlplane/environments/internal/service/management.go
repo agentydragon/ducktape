@@ -18,17 +18,21 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
-// managementCaller requires a direct service, including on methods that admit delegation.
-func managementCaller(ctx context.Context) (string, error) {
+// managementCaller accepts a direct service or a delegated Action with the Environments admin grant.
+func (s *Service) managementCaller(ctx context.Context) (recordstore.CreateActor, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
-		return "", err
+		return recordstore.CreateActor{}, err
 	}
-	service, ok := admission.(auth.ServiceAdmission)
-	if !ok {
-		return "", status.Error(codes.PermissionDenied, "environment management requires a direct caller")
+	switch caller := admission.(type) {
+	case auth.ServiceAdmission:
+		return recordstore.CreateActor{ServiceSPIFFEID: caller.Caller.SPIFFEID}, nil
+	case auth.DelegatedServiceIdentityAdmission:
+		if uid := caller.EffectiveCaller.UID; s.lifecycle.ActionAdmin(ctx, uid) {
+			return recordstore.CreateActor{ServiceSPIFFEID: caller.Actor.SPIFFEID, IdentityUID: uid}, nil
+		}
 	}
-	return service.Caller.SPIFFEID, nil
+	return recordstore.CreateActor{}, status.Error(codes.PermissionDenied, "environment management requires a service or an Environments admin Action")
 }
 
 func (s *Service) managementAccess() (*management.Access, error) {
@@ -36,7 +40,7 @@ func (s *Service) managementAccess() (*management.Access, error) {
 }
 
 func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
-	caller, err := managementCaller(ctx)
+	caller, err := s.managementCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +48,7 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 	if err != nil {
 		return nil, err
 	}
-	created, err := access.Create(ctx, management.Actor{ServiceSPIFFEID: caller}, request)
+	created, err := access.Create(ctx, caller, request)
 	if err != nil {
 		return nil, managementError(ctx, err)
 	}
@@ -111,7 +115,7 @@ func (s *Service) SuspendEnvironment(ctx context.Context, request *environmentpb
 }
 
 func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*environmentpb.DeleteEnvironmentResponse, error) {
-	if _, err := managementCaller(ctx); err != nil {
+	if _, err := s.managementCaller(ctx); err != nil {
 		return nil, err
 	}
 	target, err := s.requestTarget(ctx, request)
@@ -136,7 +140,7 @@ func (s *Service) SetEnvironmentIdleSuspend(ctx context.Context, request *enviro
 }
 
 func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environmentpb.SetEnvironmentIdentityRequest) (*environmentpb.SetEnvironmentIdentityResponse, error) {
-	if _, err := managementCaller(ctx); err != nil {
+	if _, err := s.managementCaller(ctx); err != nil {
 		return nil, err
 	}
 	target, err := s.requestTarget(ctx, request)

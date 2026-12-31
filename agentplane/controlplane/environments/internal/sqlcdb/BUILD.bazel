@@ -16,6 +16,7 @@ sqlc_go_library(
         "storage_pool.uid": "github.com/google/uuid.UUID",
         "storage_pool.ceiling_bytes": "*int64",
         "storage_pool.initial_ceiling_bytes": "*int64",
+        "environment_create_receipt.creator_identity_uid": "*string",
         "environment_volume.environment_uid": "*string",
         "environment_spec.harness_store_uid": "*string",
         "environment_spec.workspace_volume_uid": "*string",

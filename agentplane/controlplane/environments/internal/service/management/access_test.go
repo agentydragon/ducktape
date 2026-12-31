@@ -103,7 +103,7 @@ type faultyRecords struct {
 	beforeWriteSpec func(ctx context.Context, environment *environmentapi.Environment) error
 }
 
-func (r faultyRecords) CreateWithReceipt(ctx context.Context, environment *environmentapi.Environment, caller string, request *environmentpb.CreateEnvironmentRequest) error {
+func (r faultyRecords) CreateWithReceipt(ctx context.Context, environment *environmentapi.Environment, caller recordstore.CreateActor, request *environmentpb.CreateEnvironmentRequest) error {
 	if err := r.Records.CreateWithReceipt(ctx, environment, caller, request); err != nil || r.afterCreate == nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func newAccess(t *testing.T, environments ...*environmentapi.Environment) (*Acce
 
 // accessOver is Access through records, as actor, with the Identity "agent" live.
 // appCreator records the creation receipts of these tests.
-var appCreator = Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}
+var appCreator = recordstore.CreateActor{ServiceSPIFFEID: "spiffe://agentplane/app"}
 
 func accessOver(t *testing.T, rows environmentRows, records Records) *Access {
 	t.Helper()
@@ -177,8 +177,32 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	if err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("same Create retry = %#v, %v", retry, err)
 	}
-	if _, err := access.Create(context.Background(), Actor{ServiceSPIFFEID: "spiffe://agentplane/github-observer"}, request); !isConflict(err) {
+	if _, err := access.Create(context.Background(), recordstore.CreateActor{ServiceSPIFFEID: "spiffe://agentplane/github-observer"}, request); !isConflict(err) {
 		t.Fatalf("different caller adopted name: %v", err)
+	}
+}
+
+func TestDelegatedCreateReceiptBelongsToTheOperatorIdentity(t *testing.T) {
+	access, rows := newAccess(t)
+	owner := agentUID(t, access)
+	request := &environmentpb.CreateEnvironmentRequest{
+		Name: "test-admin-created-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace, owner),
+	}
+	setCreateIdentityUID(t, access, request)
+	actor := recordstore.CreateActor{ServiceSPIFFEID: peertls.ActionsURI, IdentityUID: uuid.NewString()}
+	created, err := access.Create(t.Context(), actor, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry, err := access.Create(t.Context(), actor, request)
+	if err != nil || retry.GetUid() != created.GetUid() {
+		t.Fatalf("same Identity's retry = %v, %v", retry, err)
+	}
+	other := recordstore.CreateActor{ServiceSPIFFEID: peertls.ActionsURI, IdentityUID: uuid.NewString()}
+	for _, caller := range []recordstore.CreateActor{other, {ServiceSPIFFEID: peertls.ActionsURI}} {
+		if _, err := access.Create(t.Context(), caller, request); !isConflict(err) {
+			t.Fatalf("different caller adopted the operator's receipt: %v", err)
+		}
 	}
 }
 

@@ -21,11 +21,15 @@ func (s *Service) poolManager(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	caller, ok := a.(auth.ServiceAdmission)
-	if !ok {
-		return "", status.Error(codes.PermissionDenied, "storage pool manager required")
+	switch caller := a.(type) {
+	case auth.ServiceAdmission:
+		return caller.Caller.SPIFFEID, nil
+	case auth.DelegatedServiceIdentityAdmission:
+		if uid := caller.EffectiveCaller.UID; s.lifecycle.ActionAdmin(ctx, uid) {
+			return "identity:" + uid, nil
+		}
 	}
-	return caller.Caller.SPIFFEID, nil
+	return "", status.Error(codes.PermissionDenied, "storage pool manager required")
 }
 
 func poolUID(raw string) (uuid.UUID, error) {
@@ -95,6 +99,9 @@ func (s *Service) poolReader(ctx context.Context, list bool, createKey string) (
 		if list {
 			return "", nil
 		}
+		return s.poolManager(ctx)
+	}
+	if s.lifecycle.ActionAdmin(ctx, caller.identity.UID) {
 		return s.poolManager(ctx)
 	}
 	if createKey != "" {

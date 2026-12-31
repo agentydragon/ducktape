@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/adminaccess/adminrule"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"k8s.io/apimachinery/pkg/types"
@@ -21,6 +22,7 @@ var Ready = reader.Condition{
 // current Environment on every lookup, so boundIdentity:self follows the caller's Identity.
 type Rule struct {
 	StoragePoolRead bool
+	Admin           bool
 	Operations      []resourcepb.EnvironmentAccess_Operation
 	Environments    []*resourcepb.EnvironmentSelector
 }
@@ -28,7 +30,7 @@ type Rule struct {
 // NewIndex returns the shared Identity grant index for environment rules.
 func NewIndex() *reader.Index[Rule] {
 	return reader.NewIndex(func(g *resourcepb.Grant) bool {
-		return g.GetEnvironment() != nil || g.GetReadStoragePoolInventory() != nil
+		return g.GetEnvironment() != nil || g.GetReadStoragePoolInventory() != nil || slices.Contains(g.GetAdmin().GetServices(), resourcepb.AdminAccess_SERVICE_ENVIRONMENTS)
 	}, ParseRule)
 }
 
@@ -40,11 +42,36 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 	if pool := g.GetReadStoragePoolInventory(); pool != nil && len(pool.ProtoReflect().GetUnknown()) == 0 && len(g.ProtoReflect().GetUnknown()) == 0 {
 		return Rule{StoragePoolRead: true}, nil
 	}
+	if g.GetAdmin() != nil {
+		rule, err := adminrule.ParseRule(g)
+		return Rule{Admin: rule.Services.Has(resourcepb.AdminAccess_SERVICE_ENVIRONMENTS)}, err
+	}
 	rule := g.GetEnvironment()
 	if err := resolution.CheckEnvironment(rule, false); err != nil {
 		return Rule{}, err
 	}
 	return Rule{Operations: rule.Operations, Environments: rule.Environments}, nil
+}
+
+// IsAdmin checks a grant to the exact live Identity. It does not authorize an RPC
+// on its own; the receiver must also check the method, actor and provenance.
+func IsAdmin(index *reader.Index[Rule], caller reader.Identity) bool {
+	if index == nil || caller.UID == "" {
+		return false
+	}
+	for _, binding := range index.Bindings(caller) {
+		if binding.Binding.GetSpec().GetSubject().GetIdentity() == nil {
+			continue
+		}
+		for _, set := range binding.Sets {
+			for _, rule := range set.Rules {
+				if rule.Rule.Admin {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // Grant is how a caller's Identity grants an operation on an Environment.

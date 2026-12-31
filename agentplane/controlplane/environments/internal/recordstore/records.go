@@ -29,8 +29,14 @@ func IsConflict(err error) bool {
 	return errors.Is(err, ErrChanged) || errors.Is(err, ErrVolumeConflict)
 }
 
+// CreateActor distinguishes direct service creates from creates delegated to an Identity.
+type CreateActor struct {
+	ServiceSPIFFEID string
+	IdentityUID     string
+}
+
 // CreateWithReceipt commits the launch and its immutable retry evidence together.
-func (r Records) CreateWithReceipt(ctx context.Context, environment *environmentapi.Environment, caller string, request *environmentpb.CreateEnvironmentRequest) error {
+func (r Records) CreateWithReceipt(ctx context.Context, environment *environmentapi.Environment, caller CreateActor, request *environmentpb.CreateEnvironmentRequest) error {
 	original := proto.CloneOf(request)
 	original.ActingIdentityUid = "" // Stored separately as the initial Identity pin.
 	wire, err := proto.Marshal(original)
@@ -38,7 +44,10 @@ func (r Records) CreateWithReceipt(ctx context.Context, environment *environment
 		return err
 	}
 	receipt := &sqlcdb.ProjectCreateReceiptParams{
-		CreatorSpiffeID: caller, InitialIdentityUID: request.GetActingIdentityUid(), RequestProto: wire,
+		CreatorSpiffeID: caller.ServiceSPIFFEID, InitialIdentityUID: request.GetActingIdentityUid(), RequestProto: wire,
+	}
+	if caller.IdentityUID != "" {
+		receipt.CreatorIdentityUID = &caller.IdentityUID
 	}
 	return r.Store.create(ctx, environment, receipt)
 }
@@ -80,8 +89,8 @@ func (r Records) RequestDeletion(ctx context.Context, environment *environmentap
 	return r.Store.RequestDeletion(ctx, environment)
 }
 
-// creation returns only the authenticated service's immutable receipt for this UID.
-func (r Records) creation(ctx context.Context, uid, caller string) (*environmentpb.CreateEnvironmentRequest, error) {
+// creation returns only the authenticated caller's immutable receipt for this UID.
+func (r Records) creation(ctx context.Context, uid string, caller CreateActor) (*environmentpb.CreateEnvironmentRequest, error) {
 	row, err := r.Store.queries.GetEnvironmentReceipt(ctx, uid)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -89,7 +98,11 @@ func (r Records) creation(ctx context.Context, uid, caller string) (*environment
 	if err != nil {
 		return nil, err
 	}
-	if row.CreatorSpiffeID != caller {
+	var identityUID string
+	if row.CreatorIdentityUID != nil {
+		identityUID = *row.CreatorIdentityUID
+	}
+	if row.CreatorSpiffeID != caller.ServiceSPIFFEID || identityUID != caller.IdentityUID {
 		return nil, nil
 	}
 	var original environmentpb.CreateEnvironmentRequest
@@ -101,7 +114,7 @@ func (r Records) creation(ctx context.Context, uid, caller string) (*environment
 }
 
 // MatchesCreation compares the receipt with the complete original request.
-func (r Records) MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error) {
+func (r Records) MatchesCreation(ctx context.Context, uid string, caller CreateActor, request *environmentpb.CreateEnvironmentRequest) (bool, error) {
 	original, err := r.creation(ctx, uid, caller)
 	if err != nil || original == nil {
 		return false, err

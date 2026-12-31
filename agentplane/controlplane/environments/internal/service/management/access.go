@@ -44,15 +44,12 @@ type Access struct {
 // Records reads and writes the Environments, as recordstore.Records does.
 type Records interface {
 	environmentreader.Records
-	MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error)
+	MatchesCreation(ctx context.Context, uid string, caller recordstore.CreateActor, request *environmentpb.CreateEnvironmentRequest) (bool, error)
 	WriteBinding(context.Context, *environmentapi.Environment, func(context.Context) error) error
-	CreateWithReceipt(ctx context.Context, environment *environmentapi.Environment, caller string, request *environmentpb.CreateEnvironmentRequest) error
+	CreateWithReceipt(ctx context.Context, environment *environmentapi.Environment, caller recordstore.CreateActor, request *environmentpb.CreateEnvironmentRequest) error
 	WriteSpec(ctx context.Context, environment *environmentapi.Environment, change func(*environmentapi.EnvironmentSpec)) error
 	RequestDeletion(ctx context.Context, environment *environmentapi.Environment) error
 }
-
-// Actor is the service principal whose idempotent creation receipt is recorded.
-type Actor struct{ ServiceSPIFFEID string }
 
 // New creates access to the Environments of namespace. records reads and writes the Environments; identities
 // resolves the live incarnation of Identities in namespace; claims holds the Identity claims of the Environments it
@@ -75,7 +72,7 @@ func New(
 
 // Create validates and creates a running Environment, applying the process defaults and recording an
 // immutable creator/request intent so an identical retry by the same creator is idempotent.
-func (a *Access) Create(ctx context.Context, creator Actor, request *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
+func (a *Access) Create(ctx context.Context, creator recordstore.CreateActor, request *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
 	if err := auth.ValidateServiceCallers([]string{creator.ServiceSPIFFEID}); err != nil {
 		return nil, err
 	}
@@ -119,7 +116,7 @@ func (a *Access) Create(ctx context.Context, creator Actor, request *environment
 	if err != nil {
 		return nil, err
 	}
-	if err := a.records.CreateWithReceipt(ctx, resource, creator.ServiceSPIFFEID, request); err != nil {
+	if err := a.records.CreateWithReceipt(ctx, resource, creator, request); err != nil {
 		existing, retryErr := a.retry(ctx, creator, request)
 		if retryErr != nil {
 			return nil, retryErr
@@ -397,7 +394,7 @@ func (a *Access) requireIdentity(ctx context.Context, name string) (auth.Identit
 
 // retry returns the Environment an earlier identical create by creator made, nil when the name is free, and a
 // conflict when the name is taken by anything else.
-func (a *Access) retry(ctx context.Context, creator Actor, request *environmentpb.CreateEnvironmentRequest) (*environmentapi.Environment, error) {
+func (a *Access) retry(ctx context.Context, creator recordstore.CreateActor, request *environmentpb.CreateEnvironmentRequest) (*environmentapi.Environment, error) {
 	name := request.GetName()
 	resource, err := a.read(ctx, name)
 	if err != nil {
@@ -410,7 +407,7 @@ func (a *Access) retry(ctx context.Context, creator Actor, request *environmentp
 	if resource.DeletionTimestamp != nil {
 		return nil, &EnvironmentConflictError{Name: name}
 	}
-	matches, err := a.records.MatchesCreation(ctx, string(resource.UID), creator.ServiceSPIFFEID, request)
+	matches, err := a.records.MatchesCreation(ctx, string(resource.UID), creator, request)
 	if err != nil {
 		return nil, err
 	}
