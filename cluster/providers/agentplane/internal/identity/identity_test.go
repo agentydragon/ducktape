@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -30,6 +31,7 @@ const policyNamespace = "fake-policy-namespace"
 type fakeRecord struct {
 	uid         string
 	description string
+	oidcLogin   *resourcepb.OidcLogin
 	// key is the idempotency key of the CreateIdentity that made the record; empty for a record another caller made.
 	key    string
 	claims int
@@ -61,7 +63,7 @@ func (f *fakePolicyService) GetIdentity(_ context.Context, in *policypb.GetIdent
 	}
 	return &policypb.GetIdentityResponse{Identity: &policypb.Identity{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: in.GetName(), Uid: record.uid},
-		Spec:     &resourcepb.IdentitySpec{Description: record.description},
+		Spec:     &resourcepb.IdentitySpec{Description: record.description, OidcLogin: record.oidcLogin},
 	}}, nil
 }
 
@@ -70,11 +72,14 @@ func (f *fakePolicyService) CreateIdentity(_ context.Context, in *policypb.Creat
 	switch {
 	case exists && (in.GetIdempotencyKey() == "" || record.key != in.GetIdempotencyKey()):
 		return nil, status.Error(codes.AlreadyExists, "an Identity of that name exists")
-	case exists && record.description != in.GetDescription():
+	case exists && (record.description != in.GetDescription() || !proto.Equal(record.oidcLogin, in.GetOidcLogin())):
 		return nil, status.Error(codes.AlreadyExists, "this idempotency_key created another request")
 	case !exists:
 		f.minted++
-		record = &fakeRecord{uid: fmt.Sprintf("record-uid-%d", f.minted), description: in.GetDescription(), key: in.GetIdempotencyKey()}
+		record = &fakeRecord{
+			uid: fmt.Sprintf("record-uid-%d", f.minted), description: in.GetDescription(),
+			oidcLogin: proto.CloneOf(in.GetOidcLogin()), key: in.GetIdempotencyKey(),
+		}
 		f.records[in.GetName()] = record
 	}
 	return &policypb.CreateIdentityResponse{Identity: &policypb.Identity{
@@ -280,6 +285,46 @@ func TestChangedDescriptionIsRefusedAndTheRecordIsLeftAlone(t *testing.T) {
 	syncedFalse(t, get(t, kube, cr))
 	if record := policy.records["fake-agent"]; record.description != "Before" || record.uid != original || policy.minted != 1 {
 		t.Fatalf("record = %+v after %d minted, want it untouched", record, policy.minted)
+	}
+}
+
+func TestOperatorLoginIsPassedOnCreateAndChangesAreRefused(t *testing.T) {
+	operator := &v1alpha1.OperatorLogin{Issuer: "https://login.test.example", Subject: "test-subject"}
+	want := &resourcepb.OidcLogin{Issuer: operator.Issuer, Subject: operator.Subject}
+	for _, tt := range []struct {
+		name  string
+		login *v1alpha1.OperatorLogin
+	}{
+		{"changed issuer", &v1alpha1.OperatorLogin{Issuer: "https://other.test.example", Subject: operator.Subject}},
+		{"changed subject", &v1alpha1.OperatorLogin{Issuer: operator.Issuer, Subject: "test-other-subject"}},
+		{"removed login", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			policy := newFakePolicyService()
+			cr := newIdentity("Test operator")
+			cr.Spec.ForProvider.OperatorLogin = operator
+			r, kube := newReconcilerFor(t, policy, cr)
+			settle(t, r, cr)
+			record := policy.records[cr.Name]
+			if record == nil || !proto.Equal(record.oidcLogin, want) {
+				t.Fatalf("created record = %+v, want login %v", record, want)
+			}
+			stored := get(t, kube, cr)
+			if synced := stored.GetCondition(xpv2.TypeSynced); synced.Status != corev1.ConditionTrue {
+				t.Fatalf("Identity with unchanged login is not synced: %+v", synced)
+			}
+			stored.Spec.ForProvider.OperatorLogin = tt.login
+			if err := kube.Update(t.Context(), stored); err != nil {
+				t.Fatal(err)
+			}
+			if err := reconcileOnce(t, r, cr); err != nil {
+				t.Fatal(err)
+			}
+			syncedFalse(t, get(t, kube, cr))
+			if got := policy.records[cr.Name]; got != record || !proto.Equal(got.oidcLogin, want) || policy.minted != 1 {
+				t.Fatalf("changed login altered record: %+v after %d minted", got, policy.minted)
+			}
+		})
 	}
 }
 

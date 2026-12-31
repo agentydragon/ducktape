@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
@@ -19,6 +20,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
@@ -95,11 +97,19 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.Identity) (managed.
 			name, record.GetIdentity().GetUid(), recorded.UID)
 	}
 	cr.Status.AtProvider = v1alpha1.IdentityObservation{Name: name, UID: recorded.UID}
-	upToDate := record.GetSpec().GetDescription() == cr.Spec.ForProvider.Description
+	upToDate := record.GetSpec().GetDescription() == cr.Spec.ForProvider.Description &&
+		proto.Equal(record.GetSpec().GetOidcLogin(), oidcLogin(cr.Spec.ForProvider.OperatorLogin))
 	if upToDate {
 		cr.Status.SetConditions(xpv2.Available())
 	}
 	return managed.ExternalObservation{ResourceExists: true, ResourceUpToDate: upToDate}, nil
+}
+
+func oidcLogin(login *v1alpha1.OperatorLogin) *resourcepb.OidcLogin {
+	if login == nil {
+		return nil
+	}
+	return &resourcepb.OidcLogin{Issuer: login.Issuer, Subject: login.Subject}
 }
 
 // Create creates the record. Its answer cannot be kept: Crossplane reverts status writes made in Create.
@@ -114,15 +124,16 @@ func (e *external) Create(ctx context.Context, cr *v1alpha1.Identity) (managed.E
 	}
 	if _, err := e.policy.CreateIdentity(ctx, &policypb.CreateIdentityRequest{
 		Name: name, Description: cr.Spec.ForProvider.Description, IdempotencyKey: key,
+		OidcLogin: oidcLogin(cr.Spec.ForProvider.OperatorLogin),
 	}); err != nil {
 		return managed.ExternalCreation{}, fmt.Errorf("create Identity %q: %w", name, err)
 	}
 	return managed.ExternalCreation{}, nil
 }
 
-// Update refuses: PolicyService has no way to change a record's description, and a new record would have a new UID.
+// Update refuses because a changed spec requires a new Identity incarnation.
 func (*external) Update(context.Context, *v1alpha1.Identity) (managed.ExternalUpdate, error) {
-	return managed.ExternalUpdate{}, errors.New("forProvider.description is immutable: restore the recorded description, or delete this object and apply it again to create a new Identity with a new UID")
+	return managed.ExternalUpdate{}, errors.New("forProvider.description and forProvider.operatorLogin are immutable: restore the recorded spec, or delete this object and apply it again to create a new Identity with a new UID")
 }
 
 // Delete deletes exactly the incarnation this object recorded. PolicyService refuses with FAILED_PRECONDITION while
