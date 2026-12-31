@@ -336,7 +336,7 @@ A unit whose location matters stays in its module:
 The last three also need a module in which every use of `import.meta` is a plain read of `url`, `resolve` or a property
 that the `host` section names. Code that writes to `import.meta` or passes it on could change it. In a browser without
 an import map, a bare name that the browser rejects may be listed under `modules`, because the rejection is the same in
-every file ([test](tests/publication/unresolved_dynamic_import_test.mjs)).
+every file ([test](tests/publication/dynamic_import_request_test.mjs)).
 
 **Premises** for a graph that uses `import()` or `import.meta`:
 
