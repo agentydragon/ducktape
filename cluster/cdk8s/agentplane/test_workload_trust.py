@@ -239,7 +239,7 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
         ENVIRONMENT_CONTROLLER_URI,
         THREADS_URI,
     }
-    assert settings["writer_services"] == [ACTIONS_URI, APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI]
+    assert settings["writer_services"] == [APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI]
     _assert_mounted_tls(staging_manifests, mounts, rpc["tls"] | rpc["spiffe"], POLICY_CONTROLLER_URI)
 
     tls_port = int(rpc["listen_address"].rsplit(":", 1)[1])

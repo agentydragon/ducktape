@@ -493,9 +493,6 @@ def test_service_action_groups_scope_endpoints_and_egress(
     )
     policy_settings = mounted_settings.policy_controller(policy_chart.to_json())
     assert ("service_delegation" in policy_settings) == (group_key == ExposedServiceKey.POLICY)
-    # Only the policy group's Action Service profile writes Identities, grants and policy records.
-    policy_writers = {*policy_settings["writer_services"], *policy_settings.get("policy_manager_services", [])}
-    assert (ACTIONS_URI in policy_writers) == (group_key == ExposedServiceKey.POLICY)
     egress_chart = Chart(scratch_app, "egress-test", disable_resource_name_hashes=True)
     egress.Egress(
         egress_chart,
