@@ -100,3 +100,18 @@ tokens, 0 cache-read tokens, and 6 output tokens.
 
 The [automated checks](https://app.buildbuddy.io/invocation/cf217bb9-6644-4572-b865-94e2af482f6c)
 verified delegated attribution and denial before an upstream dispatch with a fake upstream.
+
+## Staging smoke attempt — 2027-01-01
+
+The Agentplane Action for the batched Langfuse lookup
+(`1e7c84ba-0d5c-4928-bc7c-82e3942bbe50`, inbox cursors 1168–1173)
+ran at 00:13 UTC. The Action service recorded completion, but the tool returned
+an error and the command exited 1. Its result did not include an HTTP status,
+trace ID, or observation ID. The cause and the persisted attribution remain unverified.
+The historical Sampler turn above is still available at History cursors 5–32.
+
+The run stopped at that lookup. The disposable ungranted Environment was created
+but sent no denial request. No Sampler restart, model alias, or new provider call
+was made. Cleanup began with requests to revoke the temporary Langfuse access and
+stop the Environment, which must be torn down before its volumes can be removed.
+The read binding expires at 00:29:43 UTC.
