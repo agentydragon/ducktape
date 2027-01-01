@@ -9,6 +9,37 @@
 3. Bring the [ownership options](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness) to the operator. Keep both journals, read older entries from the producer, or transfer an exact protected prefix to History. Prefer a bounded local tail when History can preserve originals. Account for independent restores, export-disabled deployments and [whole-Session deletion](service_and_storage_boundaries.md#delete-one-session-by-id) across both stores.
 4. Decide tail and batch limits from the preview. Keep the full transcript, recent tail, unexported entries and [continuation state](../sampler/docs/continuation_storage.md#retention-design) for the first trial. Continuous reclamation and [releasing the transcript or last local entry](service_and_storage_boundaries.md#minimal-sampler-retention) need separate recovery designs.
 
+### Staging preview, 2027-01-01
+
+The exact audit completed at 13:09 UTC on the PostgreSQL primary (Action
+`0f9c4b13-0450-477b-aeff-08bc1c0378a1`). Serving Sampler and History revisions were
+`82b1aa0` and `cc8e443`. The audit used independent read-only snapshots, a
+4,096-entry retained tail, and limits of 200 Sessions, 10,000 entries per Session,
+and 256 MiB of encoded bytes per Session.
+
+| Matched scope            | Sessions with a nonzero exact prefix | Whole local rows (total) | APB blocks (included) | Local encoded bytes |
+| ------------------------ | -----------------------------------: | -----------------------: | --------------------: | ------------------: |
+| All inspected            |                                  181 |                   22,731 |                21,657 |         124,406,578 |
+| Quiescent when inspected |                                  175 |                   22,156 |                21,082 |         120,186,171 |
+
+The audit matched 1,782,337 entries across the sampled Sessions. The 200-Session
+list was truncated, and 176 of the inspected Sessions hit an inspection limit.
+Among first stopping reasons, 19 Sessions were bounded by the tail, four stopped
+at a block crossing the tail, and one reached the audited boundary with a
+matching unprotected prefix. The tail held 750,622 entries and measured export
+lag was zero. No binding, inline diagnostic, gap, History settlement, removal,
+missing entry, or mismatch stopped a prefix within the inspected bounds.
+
+191 Sessions were quiescent. Reasons for excluding the other nine Sessions from
+the quiescent subset overlap: six had a live owner; four each had an active turn,
+active command, queued command, or unresolved intent; three had a recovery block.
+These counts describe the inspected snapshots, not all Sessions or the state under
+a reclamation lock.
+
+The audit established zero reclaimable bytes. Exact matching does not verify
+durable protection, and local encoded bytes do not measure physical space that
+deletion would free. The operator hold below remains in force.
+
 ## Implementation and validation gates
 
 **One idle Session only.** Require operator selection of History ownership, explicit approval for the bounded trial, release of the backup hold and [verified recovery from a staging base backup and archived WAL](storage_representations.md#verify-archive-recoverability). PostgreSQL fixture restores cannot discharge this gate.
