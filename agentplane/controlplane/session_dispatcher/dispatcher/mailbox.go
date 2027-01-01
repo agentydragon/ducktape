@@ -398,12 +398,7 @@ func (s *Service) WatchMailboxStatus(request *dispatcherpb.WatchMailboxStatusReq
 		}
 		select {
 		case <-leaseCtx.Done():
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return streaming.SendWithin(ctx, s.watchWriteTimeout(), stream.Send, &dispatcherpb.WatchMailboxStatusResponse{
-				Frame: &dispatcherpb.WatchMailboxStatusResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
-			})
+			return ctx.Err()
 		case <-mailboxChanged:
 		case <-commandChanged:
 		}

@@ -238,8 +238,7 @@ service SessionDispatcherService {
     };
   }
   // Current mailbox counters and notice delivery state, resent when they change. Operator
-  // diagnostics: entries come from `FollowMailbox`. The stream ends with `reconnect_required` when
-  // its lease expires.
+  // diagnostics: entries come from `FollowMailbox`. Reconnect after any end for the current value.
   rpc WatchMailboxStatus(WatchMailboxStatusRequest) returns (stream WatchMailboxStatusResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -1025,9 +1024,10 @@ message WatchMailboxStatusRequest {
 }
 
 message WatchMailboxStatusResponse {
+  reserved 2;
+  reserved "reconnect_required";
   oneof frame {
     MailboxStatus status = 1;
-    google.protobuf.Empty reconnect_required = 2;
   }
 }
 
