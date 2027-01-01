@@ -363,6 +363,7 @@ ts_library(
         "//agentplane/frontend/thread_sessions:attachments",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/ui:back_button",
         "//agentplane/frontend/ui:brand_icons",
         "//agentplane/frontend/ui:icons",
         "//agentplane/frontend/ui:last_seen",

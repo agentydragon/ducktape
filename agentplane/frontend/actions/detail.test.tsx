@@ -137,7 +137,7 @@ it("opens cached stream details without a reload and Back returns to the origina
   expect(container.querySelector(".agentplane-command-call")).not.toBeNull();
   expect(container.textContent).toContain("exact-command");
 
-  const back = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === "Back");
+  const back = container.querySelector<HTMLButtonElement>('button[aria-label="Back to the previous page"]');
   if (!back) throw new Error("missing action detail Back button");
   await act(async () => back.click());
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/sessions/example-thread");
@@ -325,7 +325,7 @@ it("loads uncached deep links and falls back to the Actions page on Back", async
   await vi.waitFor(() => expect(fetched(sent)).toBe(true));
   await vi.waitFor(() => expect(container.textContent).toContain("exact-command"));
 
-  const back = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === "Back");
+  const back = container.querySelector<HTMLButtonElement>('button[aria-label="Back to Actions"]');
   if (!back) throw new Error("missing action detail Back button");
   await act(async () => back.click());
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/actions");

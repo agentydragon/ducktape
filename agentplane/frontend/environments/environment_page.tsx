@@ -8,6 +8,7 @@ import { HeaderMenuTrigger } from "../ui/header_menu/trigger";
 import { IconPlus, IconTrash } from "../ui/icons";
 import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
 import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
+import { BackButton } from "../ui/back_button";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -375,11 +376,7 @@ export function EnvironmentPage({
           status={
             displayedEnvironment && <EnvironmentStatusTrigger stale={!environment} environment={displayedEnvironment} />
           }
-          parent={
-            <Anchor component="button" type="button" size="sm" c="dimmed" onClick={onBack}>
-              Environments
-            </Anchor>
-          }
+          parent={<BackButton label="Back to Environments" onClick={onBack} />}
           name={name}
         />
       </TopbarTitle>
