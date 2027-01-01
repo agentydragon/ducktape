@@ -13,7 +13,6 @@ func RequireSubcommand(cmd *cobra.Command, _ []string) error {
 	return UsageFailure("%s needs a command", cmd.CommandPath())
 }
 
-// group is a command that only holds subcommands.
 func Group(use, short, long string, children ...*cobra.Command) *cobra.Command {
 	command := &cobra.Command{Use: use, Short: short, Long: long, Args: cobra.NoArgs, RunE: RequireSubcommand}
 	command.AddCommand(children...)

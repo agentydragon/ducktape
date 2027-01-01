@@ -12,10 +12,7 @@ import (
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 )
-
-const maxEnvironmentPage = 100
 
 func (a *commands) environmentsCommand() *cobra.Command {
 	return invocation.Group("environments", "Discover existing environments this account may use",
@@ -39,13 +36,11 @@ func (a *commands) resumeEnvironmentCommand() *cobra.Command {
 		if response.GetEnvironmentUid() != request.GetEnvironmentUid() {
 			return invocation.InvalidResponse("ResumeEnvironment returned a different target")
 		}
-		if a.JSON() {
-			return a.writeProtoJSON(response)
-		}
-		if _, err := fmt.Fprintln(a.Stdout(), environmentResumeText(response)); err != nil {
-			return invocation.ClientFailure(invocation.ExitRefused, "INTERNAL", "write stdout: %v", err)
-		}
-		return nil
+		return invocation.ShowProto(a.Invocation, []*environmentpb.ResumeEnvironmentResponse{response},
+			func(response *environmentpb.ResumeEnvironmentResponse) (string, error) {
+				return environmentResumeText(response), nil
+			},
+			protojson.MarshalOptions{UseProtoNames: true})
 	})
 	command := &cobra.Command{
 		Use:   "resume UID --resume-token TOKEN",
@@ -164,17 +159,11 @@ func LookupByName(ctx context.Context, client environmentpb.EnvironmentServiceCl
 }
 
 func (a *commands) showEnvironment(environment *environmentpb.EnvironmentDescriptor) error {
-	if a.JSON() {
-		return a.writeProtoJSON(environment)
-	}
-	if _, err := fmt.Fprintln(a.Stdout(), environmentText(environment)); err != nil {
-		return invocation.ClientFailure(invocation.ExitRefused, "INTERNAL", "write stdout: %v", err)
-	}
-	return nil
-}
-
-func (a *commands) writeProtoJSON(message proto.Message) error {
-	return invocation.ShowProto(a.Invocation, []proto.Message{message}, nil, protojson.MarshalOptions{UseProtoNames: true})
+	return invocation.ShowProto(a.Invocation, []*environmentpb.EnvironmentDescriptor{environment},
+		func(environment *environmentpb.EnvironmentDescriptor) (string, error) {
+			return environmentText(environment), nil
+		},
+		protojson.MarshalOptions{UseProtoNames: true})
 }
 
 func environmentText(environment *environmentpb.EnvironmentDescriptor) string {
