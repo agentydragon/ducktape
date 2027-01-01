@@ -1515,27 +1515,36 @@ def _add_accounts_and_identities(chart: Chart, env: Environment) -> list[Service
 
     accounts: list[ServiceAccount] = []
 
-    def add_account(account: KubernetesAccountRef, description: str) -> None:
+    def add_account(account: KubernetesAccountRef, description: str, *, dedicated_policy_set: bool) -> None:
         rendered = KubernetesAccount(
             chart,
             f"kubernetes-account-{account.name}",
             account=account,
             policy_namespace=env.namespace,
             description=description,
+            dedicated_policy_set=dedicated_policy_set,
         )
         accounts.append(rendered.service_account)
 
-    add_account(shared_diagnostics(env.namespace), "Read-only namespace diagnostics every agent may use.")
+    add_account(
+        shared_diagnostics(env.namespace),
+        "Read-only namespace diagnostics every agent may use.",
+        dedicated_policy_set=False,
+    )
     for preset in ("public-coder", "finance-agent", "haku"):
         add_account(
-            kubernetes_account_ref.account(env.namespace, preset), f"The '{preset}' preset's Kubernetes identity."
+            kubernetes_account_ref.account(env.namespace, preset),
+            f"The '{preset}' preset's Kubernetes identity.",
+            dedicated_policy_set=True,
         )
 
     # Preserve manifest order: the standing account follows the Identity resources.
     _add_preset_identities(chart, env)
     _add_standing_identity(chart, env)
     add_account(
-        kubernetes_account_ref.account(env.namespace, "claude-ai"), "The claude-ai agent's own Kubernetes identity."
+        kubernetes_account_ref.account(env.namespace, "claude-ai"),
+        "The claude-ai agent's own Kubernetes identity.",
+        dedicated_policy_set=True,
     )
     return accounts
 

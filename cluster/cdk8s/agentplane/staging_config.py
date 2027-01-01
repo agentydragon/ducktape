@@ -27,7 +27,6 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
     HAKU_SHARED_CORE_POLICIES,
     OVH_BILLING_POLICY,
     SANDBOX_SELF_SET,
-    SEAWEEDFS_STATUS_POLICY,
 )
 from cluster.cdk8s.agentplane.app_settings import (
     DUCKTAPE_PR_INSTRUCTIONS,
@@ -91,14 +90,15 @@ _FINANCE_AGENT_IDENTITY = "finance-agent"
 def preset_identities(namespace: str) -> list[PresetIdentity]:
     """One Identity per group of launch presets, so a group's Sessions send each other inbox messages without a grant.
 
-    Every binding starts with the defaults, so it shows all a launch grants: the baseline sets and the shared
-    diagnostics account (operator, 2026-11-12).
+    Every binding starts with the defaults, including baseline access to shared diagnostics.
     """
-    defaults = [*DEFAULT_POLICIES, kubernetes_account_ref.shared_diagnostics(namespace).credential_name]
 
     def identity(name: str, uid: UUID, description: str, policy_sets: list[str]) -> PresetIdentity:
         return PresetIdentity(
-            name=name, uid=uid, description=description, policy_sets=list(dict.fromkeys([*defaults, *policy_sets]))
+            name=name,
+            uid=uid,
+            description=description,
+            policy_sets=list(dict.fromkeys([*DEFAULT_POLICIES, *policy_sets])),
         )
 
     return [
@@ -117,7 +117,6 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 SANDBOX_SELF_SET,
                 # Every LLM route set (operator, 2026-12-29: "my public coder preset can have all of those allowed").
                 *llm_route_sets.account_route_sets(),
-                SEAWEEDFS_STATUS_POLICY,
                 kubernetes_account_ref.account(namespace, "public-coder").credential_name,
                 DUCKTAPE_PR_FAILED_JOBS_SET,
             ],
@@ -138,7 +137,6 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 llm_route_sets.LOCAL,
                 llm_route_sets.ANTHROPIC,
                 DUCKTAPE_PR_FAILED_JOBS_SET,
-                SEAWEEDFS_STATUS_POLICY,
                 COINBASE_POLICY,
                 OVH_BILLING_POLICY,
                 kubernetes_account_ref.account(namespace, "haku").credential_name,
@@ -162,7 +160,6 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
                 # Operator, 2026-12-30: "Finance agent should get all routes".
                 *llm_route_sets.account_route_sets(),
-                SEAWEEDFS_STATUS_POLICY,
                 COINBASE_POLICY,
                 OVH_BILLING_POLICY,
                 kubernetes_account_ref.account(namespace, "finance-agent").credential_name,

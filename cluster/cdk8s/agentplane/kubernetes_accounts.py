@@ -73,11 +73,18 @@ class KubernetesAccounts(Construct):
 
 class KubernetesAccount(Construct):
     """A Flux-owned account: the ServiceAccount, the credential the
-    proxy impersonates it with, and the one-rule `PolicySet` a binding names to act as it. Every
+    proxy impersonates it with, and optionally a dedicated one-rule `PolicySet`. Every
     object but the ServiceAccount is in `policy_namespace`."""
 
     def __init__(
-        self, scope: Construct, id: str, *, account: KubernetesAccountRef, policy_namespace: str, description: str
+        self,
+        scope: Construct,
+        id: str,
+        *,
+        account: KubernetesAccountRef,
+        policy_namespace: str,
+        description: str,
+        dedicated_policy_set: bool,
     ) -> None:
         super().__init__(scope, id)
         self.service_account = ServiceAccount(
@@ -110,12 +117,13 @@ class KubernetesAccount(Construct):
                 ],
             ),
         )
-        self.use = PolicySet(
-            self,
-            "use",
-            metadata=ApiObjectMetadata(name=account.credential_name, namespace=policy_namespace),
-            spec=PolicySetSpec(
-                for_provider=PolicySetSpecForProvider(grants=[egress.kubernetes_account_rule(account)]),
-                reference_policies=follow_git_credentials(self.credential.name),
-            ),
-        )
+        if dedicated_policy_set:
+            PolicySet(
+                self,
+                "use",
+                metadata=ApiObjectMetadata(name=account.credential_name, namespace=policy_namespace),
+                spec=PolicySetSpec(
+                    for_provider=PolicySetSpecForProvider(grants=[egress.kubernetes_account_rule(account)]),
+                    reference_policies=follow_git_credentials(self.credential.name),
+                ),
+            )
