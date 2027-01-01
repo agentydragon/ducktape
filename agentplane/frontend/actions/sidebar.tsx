@@ -164,7 +164,7 @@ function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX
                 <Text size="xs" style={{ overflowWrap: "anywhere" }}>
                   Execution profile · {request.executionProfile.id}
                 </Text>
-                {principal && <SelectedPrincipal principal={principal} />}
+                {principal && <SelectedPrincipal principal={principal} showApprovalRequirement />}
               </>
             )}
             {!expanded && profileReviewRequired && (
