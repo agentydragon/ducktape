@@ -7,24 +7,15 @@ from collections.abc import Mapping
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.env import config_pb2
 from agentplane.env.config import CA_BUNDLE, JAVA_TRUST_STORE
-from agentplane.env.execution_limits import standard_codex_readiness
 
 # Aliased: the Environment Runtime's schema module is also `config_pb2`.
 from agentplane.net.peertls import config_pb2 as peertls_config
-from agentplane.net.peertls.config import HISTORY_SERVICE_URI
-from agentplane.session_instructions.platform_instructions import SessionRuntime
-from cluster.cdk8s.agentplane import (
-    history_service,
-    launcher_relay,
-    llm_ingress,
-    platform_routes,
-    telemetry,
-    workload_pod,
-)
-from cluster.cdk8s.agentplane.codex_config import CodexConfigValue, codex_config
+from cluster.cdk8s.agentplane import launcher_relay, platform_routes, telemetry, workload_pod
+from cluster.cdk8s.agentplane.codex_config import CodexConfigValue
 from cluster.cdk8s.agentplane.environment import Environment
+from cluster.cdk8s.agentplane.environment_runtime_settings import runtime_settings
 from cluster.cdk8s.agentplane.guest_contract import KUBEVIRT
-from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, platform_instructions, service_urls
+from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, service_urls
 from cluster.cdk8s.config_format import compact_json_config
 
 _ENVIRONMENT_RUNTIME_PORT = 9090
@@ -40,7 +31,6 @@ def guest_config_data(
     resources = env.vm_resources
     if resources is None:
         raise ValueError("VM Environmentes require vm_resources")
-    namespace = env.namespace
     gateway = launcher_relay.GUEST_GATEWAY
     disks = KUBEVIRT["disks"]
     state = KUBEVIRT["state"]
@@ -58,12 +48,11 @@ def guest_config_data(
         **dict.fromkeys(workload_pod.NO_PROXY_VAR_NAMES, no_proxy),
         **dict.fromkeys((*workload_pod.CA_BUNDLE_VAR_NAMES, "NIX_SSL_CERT_FILE", "PIP_CERT"), str(CA_BUNDLE)),
     }
-    llm_url = llm_ingress.proxied_url(namespace)
-    config = config_pb2.Configuration(
-        version=3,
-        deadlines=env.runtime_deadlines,
+    config = runtime_settings(
+        env,
         session_reconcile_concurrency=session_reconcile_concurrency,
-        codex_readiness=codex_readiness if codex_readiness is not None else standard_codex_readiness(),
+        codex_readiness=codex_readiness,
+        codex_config_values=codex_config_values,
         state_dir=state["mount"],
         workspace_root=disks["workspace"]["mount"],
         control=config_pb2.EnvironmentRuntimeControl(
@@ -80,16 +69,9 @@ def guest_config_data(
                 )
             ),
         ),
-        ingress=config_pb2.Endpoint(
-            target=history_service.service(namespace).authority,
-            svid=config_pb2.SVIDEndpoint(
-                server_uri=HISTORY_SERVICE_URI, proxy_address=guest_address(workload_pod.SIDECAR_LISTEN_PORT)
-            ),
-        ),
+        history_proxy_address=guest_address(workload_pod.SIDECAR_LISTEN_PORT),
         model_config_target=guest_address(PLATFORM_ROUTES_PORT),
-        platform_instructions=platform_instructions(
-            env, session_runtime=SessionRuntime.NATIVE_HARNESS, egress_host=gateway
-        ),
+        egress_host=gateway,
         environment_runtime_environment=config_pb2.EnvironmentVariables(values=network),
         harness_environment=config_pb2.EnvironmentVariables(
             values={
@@ -104,10 +86,8 @@ def guest_config_data(
                 "JAVA_TOOL_OPTIONS": f"-Djavax.net.ssl.trustStore={JAVA_TRUST_STORE} -Djavax.net.ssl.trustStoreType=PKCS12",
             }
         ),
-        claude=config_pb2.Harness(
-            binary="/run/current-system/sw/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"
-        ),
-        codex=codex_config(binary="/run/current-system/sw/bin/codex", llm_url=llm_url, config=codex_config_values),
+        claude_binary="/run/current-system/sw/bin/claude",
+        codex_binary="/run/current-system/sw/bin/codex",
         environment=config_pb2.Environment(
             supervision="systemd",
             resources=resources,

@@ -29,7 +29,6 @@ from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
 from agentplane.env.execution_limits import (
     STANDARD_MAX_OPEN_CONNECTIONS,
     STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION,
-    standard_codex_readiness,
     standard_executor_health,
     standard_executor_readiness,
     standard_executor_shutdown,
@@ -37,22 +36,12 @@ from agentplane.env.execution_limits import (
 
 # Aliased: the Environment Runtime's schema module is also `config_pb2`.
 from agentplane.net.peertls import config_pb2 as peertls_config
-from agentplane.net.peertls.config import HISTORY_SERVICE_URI
-from agentplane.session_instructions.platform_instructions import SessionRuntime
 from cluster.cdk8s import cilium
-from cluster.cdk8s.agentplane import (
-    egress,
-    environment_vm,
-    history_service,
-    llm_ingress,
-    platform_routes,
-    telemetry,
-    workload_pod,
-    workload_routes,
-)
-from cluster.cdk8s.agentplane.codex_config import CodexConfigValue, codex_config
+from cluster.cdk8s.agentplane import egress, environment_vm, platform_routes, telemetry, workload_pod, workload_routes
+from cluster.cdk8s.agentplane.codex_config import CodexConfigValue
 from cluster.cdk8s.agentplane.environment import Environment
-from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, platform_instructions, service_urls
+from cluster.cdk8s.agentplane.environment_runtime_settings import runtime_settings
+from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, service_urls
 from cluster.cdk8s.config_format import compact_json_config, json_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy, isolate_ingress
@@ -213,12 +202,11 @@ class PodSetup(Construct):
                 ]
             )
         )
-        llm_url = llm_ingress.proxied_url(self.env.namespace)
-        config = config_pb2.Configuration(
-            version=3,
-            deadlines=self.env.runtime_deadlines,
+        config = runtime_settings(
+            self.env,
             session_reconcile_concurrency=self.session_reconcile_concurrency,
-            codex_readiness=self.codex_readiness if self.codex_readiness is not None else standard_codex_readiness(),
+            codex_readiness=self.codex_readiness,
+            codex_config_values=self.codex_config_values,
             state_dir=_STATE_DIR,
             # Session working directories must be on the workspace claim: the executor sees no other claim.
             workspace_root=_WORKSPACE_DIR,
@@ -234,20 +222,15 @@ class PodSetup(Construct):
                     )
                 ),
             ),
-            ingress=config_pb2.Endpoint(
-                target=history_service.service(self.env.namespace).authority,
-                svid=config_pb2.SVIDEndpoint(
-                    server_uri=HISTORY_SERVICE_URI, proxy_address=f"127.0.0.1:{workload_pod.SIDECAR_LISTEN_PORT}"
-                ),
-            ),
+            history_proxy_address=f"127.0.0.1:{workload_pod.SIDECAR_LISTEN_PORT}",
             model_config_target=PLATFORM_ROUTES_LISTEN_ADDRESS,
-            platform_instructions=platform_instructions(self.env, session_runtime=SessionRuntime.NATIVE_HARNESS),
+            egress_host="127.0.0.1",
             harness_environment=config_pb2.EnvironmentVariables(
                 inherit=tuple(dict.fromkeys((*self.env.harness_inherited_env, *harness_env))),
                 values={"HOME": _HOME_DIR},
             ),
-            claude=config_pb2.Harness(binary="/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"),
-            codex=codex_config(binary="/bin/codex", llm_url=llm_url, config=self.codex_config_values),
+            claude_binary="/bin/claude",
+            codex_binary="/bin/codex",
             environment=config_pb2.Environment(
                 supervision="pid1",
                 executor=config_pb2.Executor(
