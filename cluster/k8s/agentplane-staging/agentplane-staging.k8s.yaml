@@ -2733,6 +2733,7 @@ data:
       actors:
         - spiffe_id: spiffe://agentplane/actions
       tool_hosts: true
+    stale_policy_cutoff: 300s
 immutable: false
 ---
 apiVersion: v1
