@@ -8,7 +8,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/sourcecodec"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -122,29 +121,20 @@ func subjectKeyView(key githubstate.SubjectKey) (*notificationspb.GitHubSubject,
 	}
 }
 
-func sourceView(source sourceadapter.Source) (*notificationspb.Source, error) {
-	switch source := source.(type) {
-	case sourceadapter.ActionsSource:
-		return &notificationspb.Source{Provider: &notificationspb.Source_Actions{Actions: &notificationspb.ActionsSource{
-			RequestId: source.RequestID.String(), AfterSequence: source.AfterSequence,
-		}}}, nil
-	case sourceadapter.GitHubSource:
-		subject, err := subjectView(source.Subject)
+func sourceView(source githubmodel.Source) (*notificationspb.Source, error) {
+	subject, err := subjectView(source.Subject)
+	if err != nil {
+		return nil, err
+	}
+	github := &notificationspb.GitHubSource{Repository: source.Repository, Subject: subject}
+	for _, filter := range source.Events {
+		event, err := sourcecodec.EventName(filter.Event)
 		if err != nil {
 			return nil, err
 		}
-		github := &notificationspb.GitHubSource{Repository: source.Repository, Subject: subject}
-		for _, filter := range source.Events {
-			event, err := sourcecodec.EventName(filter.Event)
-			if err != nil {
-				return nil, err
-			}
-			github.Events = append(github.Events, &notificationspb.GitHubEventFilter{Event: event, Actions: filter.Actions})
-		}
-		return &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: github}}, nil
-	default:
-		return nil, fmt.Errorf("stored source %T is unknown", source)
+		github.Events = append(github.Events, &notificationspb.GitHubEventFilter{Event: event, Actions: filter.Actions})
 	}
+	return &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: github}}, nil
 }
 
 // refreshStatusView is the message for a shared row's refresh state; nil when the status carries no such row.
@@ -225,16 +215,9 @@ func providerStatusView(subscription subscriptionstore.Subscription) (*notificat
 	if err != nil {
 		return nil, err
 	}
-	var github *notificationspb.GitHubStatus
-	switch status := subscription.SourceStatus.(type) {
-	case sourceadapter.ActionsStatus:
-	case sourceadapter.GitHubStatus:
-		github, err = githubStatusView(&status.Status)
-		if err != nil {
-			return nil, err
-		}
-	default:
-		return nil, fmt.Errorf("subscription %s: unknown source status %T", subscription.ID, status)
+	github, err := githubStatusView(subscription.SourceStatus)
+	if err != nil {
+		return nil, err
 	}
 	return &notificationspb.Subscription{
 		Id: subscription.ID.String(), Source: source, LastSuccessAt: seen.lastSuccessAt,

@@ -29,11 +29,10 @@ recording, ingestion, observation projection and retention. It holds the databas
 shared runner, `internal/subscriptionstore.Store` and the `internal/mailbox` appender.
 Source-owned projectors build the event to append and the checkpoint step in the same operation.
 
-Subscription creation accepts the closed `sourceadapter.Authorization` sum:
-`ActionsAuthorization` or `GitHubAuthorization`. Before taking locks, `sourceadapter.PrepareSubscription`
-checks the authorization against the source and encodes the creation. The resulting
-value carries the same GitHub access and subject through locking, binding and initialization. `internal/subscriptionstore` owns
-idempotency replay, quotas and the subscription insert. Replay returns before
+Subscription creation accepts a GitHub source and the authorized App, installation and repository.
+Before taking locks, `sourceadapter.PrepareSubscription` validates that access and encodes the creation.
+The resulting value carries the same GitHub access and subject through locking, binding and initialization.
+`internal/subscriptionstore` owns idempotency replay, quotas and the subscription insert. Replay returns before
 source grants or snapshots are written; new GitHub subscriptions establish their
 grant before the subscription insert. Binding values use the existing relational
 columns in `model.SubscriptionBinding`.
@@ -42,9 +41,8 @@ The common `model` package retains owner, destination and provider-neutral persi
 throughout the transaction, codecs, fanout and projection. Subscription lifecycle and persistence types
 belong to `internal/subscriptionstore`; shared values stay at the common owner.
 GitHub-only values and their codecs belong in
-`internal/sources/github/{model,storagecodec}`. Mixed RPC/subscription sums belong
-at an explicit typed adapter boundary that can import both domains. Neither domain
-imports that adapter. Providers remain explicitly wired.
+`subscriptions/github/model` and `internal/sources/github/storagecodec`.
+The adapter binds GitHub access and typed storage to the subscription transaction.
 
 ## Mailbox append, then checkpoint
 

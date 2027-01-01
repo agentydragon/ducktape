@@ -9,7 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
@@ -76,10 +75,10 @@ func TestReviewPermissionFailureDoesNotBlockCommentsOrCommitResources(t *testing
 		t.Fatalf("entries = %d, want comment and CI despite review failure", got)
 	}
 	view := h.subscription(subscription.ID)
-	if view.SourceStatus.(sourceadapter.GitHubStatus).Status.Reviews == nil || view.SourceStatus.(sourceadapter.GitHubStatus).Status.Reviews.Failure == nil || view.SourceStatus.(sourceadapter.GitHubStatus).Status.Reviews.Failure.Kind != model.FailureAccessDenied {
-		t.Fatalf("review refresh = %+v, want independent denial", view.SourceStatus.(sourceadapter.GitHubStatus).Status.Reviews)
+	if view.SourceStatus.Reviews == nil || view.SourceStatus.Reviews.Failure == nil || view.SourceStatus.Reviews.Failure.Kind != model.FailureAccessDenied {
+		t.Fatalf("review refresh = %+v, want independent denial", view.SourceStatus.Reviews)
 	}
-	if view.Failure != nil || view.SourceStatus.(sourceadapter.GitHubStatus).Status.Subject.Failure != nil || view.SourceStatus.(sourceadapter.GitHubStatus).Status.CheckRuns.Failure != nil || view.SourceStatus.(sourceadapter.GitHubStatus).Status.CommitStatuses.Failure != nil {
+	if view.Failure != nil || view.SourceStatus.Subject.Failure != nil || view.SourceStatus.CheckRuns.Failure != nil || view.SourceStatus.CommitStatuses.Failure != nil {
 		t.Fatalf("review failure escaped its category: %+v", view)
 	}
 }

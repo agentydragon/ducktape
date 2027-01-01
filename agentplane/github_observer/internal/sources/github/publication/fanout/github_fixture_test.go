@@ -11,7 +11,6 @@ import (
 	"time"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox/testing"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
@@ -218,7 +217,7 @@ func (g githubFixture) followIn(t *testing.T, label string, source githubmodel.S
 		t.Fatal(err)
 	}
 	id := uuid.New()
-	if err := g.followSource(t, id, sourceadapter.WrapGitHubSource(source), sourceadapter.GitHubAuthorization{Access: g.access()}); err != nil {
+	if err := g.followSource(t, id, source, g.access()); err != nil {
 		t.Fatal(err)
 	}
 	sessionID := g.sessionForLabel(label)
@@ -235,7 +234,7 @@ func (g githubFixture) sessionForLabel(label string) string {
 }
 
 // followSource binds Dispatcher watch id to the source under the authorization, with a week's lease.
-func (g githubFixture) followSource(t *testing.T, id uuid.UUID, source sourceadapter.Source, authorization sourceadapter.Authorization) error {
+func (g githubFixture) followSource(t *testing.T, id uuid.UUID, source githubmodel.Source, authorization githubstate.AccessKey) error {
 	t.Helper()
 	return g.Follow(t.Context(), id, g.owner, source, authorization, time.Now().Add(7*24*time.Hour))
 }

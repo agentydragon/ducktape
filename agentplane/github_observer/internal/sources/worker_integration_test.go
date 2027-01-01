@@ -11,13 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources"
+	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/testlog"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/migrations"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -61,10 +62,10 @@ func (p *fakeProvider) returns(err error) {
 
 // harness is a source Worker over real PostgreSQL with a fake Provider. Each test starts from no subscriptions.
 type harness struct {
-	db      *sql.DB
-	store   *subscriptionstore.Store
-	worker  *sources.Worker
-	actions *fakeProvider
+	db       *sql.DB
+	store    *subscriptionstore.Store
+	worker   *sources.Worker
+	provider *fakeProvider
 }
 
 func newHarness(t *testing.T) *harness {
@@ -74,11 +75,11 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	store := subscriptionstore.New(db, transaction.New(db))
-	actions := &fakeProvider{}
+	provider := &fakeProvider{}
 	return &harness{
-		db: db, store: store, actions: actions,
+		db: db, store: store, provider: provider,
 		worker: &sources.Worker{
-			Store: store, Providers: map[string]sources.Provider{"actions": actions}, FailureRetry: testFailureRetry,
+			Store: store, Providers: map[string]sources.Provider{"github": provider}, FailureRetry: testFailureRetry,
 		},
 	}
 }
@@ -86,8 +87,8 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) subscribe(t *testing.T) subscriptionstore.Subscription {
 	t.Helper()
 	id := uuid.New()
-	source := sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()})
-	if err := h.store.Follow(t.Context(), id, testOwner, source, sourceadapter.ActionsAuthorization{}, time.Now().Add(24*time.Hour)); err != nil {
+	source := githubmodel.Source{Repository: "test-owner/test-repo", Subject: githubmodel.BranchSubject{Name: "test-" + id.String()}}
+	if err := h.store.Follow(t.Context(), id, testOwner, source, githubstate.AccessKey{AppID: 1, InstallationID: 2, RepositoryID: 3}, time.Now().Add(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	return h.subscription(t, id)
@@ -163,7 +164,7 @@ func TestProviderFailuresAreShownOnTheSubscriptionAndRetried(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			h := newHarness(t)
 			subscription := h.subscribe(t)
-			h.actions.returns(c.failure)
+			h.provider.returns(c.failure)
 
 			before := time.Now()
 			worked, err := h.worker.ProcessOne(t.Context())
@@ -211,7 +212,7 @@ func TestARepeatedSourceFailureBacksOffUpToTheMaximum(t *testing.T) {
 			subscription.ID, since); err != nil {
 			t.Fatal(err)
 		}
-		h.actions.returns(step.failure)
+		h.provider.returns(step.failure)
 		before := time.Now()
 		if worked, err := h.worker.ProcessOne(t.Context()); err != nil || !worked {
 			t.Fatalf("%s: source step = %v, %v", step.name, worked, err)
@@ -229,7 +230,7 @@ func TestADeferredSourceShowsNoFailureAndWaitsForItsTime(t *testing.T) {
 	h := newHarness(t)
 	subscription := h.subscribe(t)
 	until := time.Now().Add(2 * time.Hour).Truncate(time.Microsecond)
-	h.actions.returns(&sources.ProviderDeferred{Until: until, Reason: subscriptionstore.DueLeaseDeferral})
+	h.provider.returns(&sources.ProviderDeferred{Until: until, Reason: subscriptionstore.DueLeaseDeferral})
 
 	worked, err := h.worker.ProcessOne(t.Context())
 	if err != nil || !worked {
@@ -250,7 +251,7 @@ func TestAProviderBreakingItsContractIsReturnedAfterTheSubscriptionIsReleased(t 
 	h := newHarness(t)
 	subscription := h.subscribe(t)
 	bug := errors.New("provider bug")
-	h.actions.returns(bug)
+	h.provider.returns(bug)
 
 	worked, err := h.worker.ProcessOne(t.Context())
 
@@ -266,7 +267,7 @@ func TestAProviderBreakingItsContractIsReturnedAfterTheSubscriptionIsReleased(t 
 func TestAProviderWhoseClaimWasLostLeavesTheSubscriptionToItsNewOwner(t *testing.T) {
 	h := newHarness(t)
 	subscription := h.subscribe(t)
-	h.actions.on(func(_ context.Context, claim subscriptionstore.Claim, _ subscriptionstore.DueSubscription) error {
+	h.provider.on(func(_ context.Context, claim subscriptionstore.Claim, _ subscriptionstore.DueSubscription) error {
 		if _, err := h.db.ExecContext(t.Context(),
 			`UPDATE subscription SET claim = $2, claim_until = now() + interval '1 hour' WHERE id = $1`, claim.SubscriptionID, uuid.New()); err != nil {
 			t.Error(err)
@@ -288,7 +289,7 @@ func TestShuttingDownWhileReadingASourceGivesTheSubscriptionBackWithoutShowingTh
 	h := newHarness(t)
 	subscription := h.subscribe(t)
 	started := make(chan struct{})
-	h.actions.on(func(ctx context.Context, _ subscriptionstore.Claim, _ subscriptionstore.DueSubscription) error {
+	h.provider.on(func(ctx context.Context, _ subscriptionstore.Claim, _ subscriptionstore.DueSubscription) error {
 		close(started)
 		<-ctx.Done()
 		return ctx.Err()
@@ -318,7 +319,7 @@ func TestShuttingDownWhileReadingASourceGivesTheSubscriptionBackWithoutShowingTh
 func TestExpiryDuringProviderReadDoesNotAnnounceARetry(t *testing.T) {
 	h := newHarness(t)
 	sub := h.subscribe(t)
-	h.actions.on(func(ctx context.Context, _ subscriptionstore.Claim, _ subscriptionstore.DueSubscription) error {
+	h.provider.on(func(ctx context.Context, _ subscriptionstore.Claim, _ subscriptionstore.DueSubscription) error {
 		if _, err := h.db.ExecContext(ctx, "UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1", sub.ID); err != nil {
 			t.Fatal(err)
 		}

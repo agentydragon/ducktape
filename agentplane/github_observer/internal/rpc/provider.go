@@ -6,7 +6,6 @@ import (
 	"time"
 
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
@@ -74,8 +73,7 @@ func (s *Provider) prepareWatch(ctx context.Context, provider string, watch *pb.
 	if owner.Identity.UID == "" {
 		return nil, errors.New("missing Session Identity")
 	}
-	source := sourceadapter.WrapGitHubSource(github)
-	auth, err := s.authorizeWatch(ctx, source)
+	auth, err := s.authorizeWatch(ctx, github)
 	if err != nil {
 		if !watch.GetAccepted() && accessDenied(err) {
 			return nil, notificationprovider.ErrDenied
@@ -83,6 +81,6 @@ func (s *Provider) prepareWatch(ctx context.Context, provider string, watch *pb.
 		return nil, err
 	}
 	return func(ctx context.Context) error {
-		return s.store.Follow(ctx, id, owner, source, auth, expires)
+		return s.store.Follow(ctx, id, owner, github, auth, expires)
 	}, nil
 }

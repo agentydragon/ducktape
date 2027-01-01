@@ -8,8 +8,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
-
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/google/uuid"
 )
@@ -24,19 +22,19 @@ func requireEqual(t *testing.T, got, want any) {
 func TestRepeatedFollowsOfAWatchKeepOneRowAndItsProgress(t *testing.T) {
 	f := newFixture(t)
 	id := uuid.New()
-	source := actionsSource()
+	source := testSource()
 	expires := time.Now().Add(time.Hour)
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(func() {
-			if err := f.Follow(t.Context(), id, f.owner(), source, sourceadapter.ActionsAuthorization{}, expires); err != nil {
+			if err := f.Follow(t.Context(), id, f.owner(), source, testAccess, expires); err != nil {
 				t.Error(err)
 			}
 		})
 	}
 	wg.Wait()
 	watch := f.get(t, id)
-	if !sourceadapter.SourcesEqual(watch.Source, source) {
+	if !watch.Source.Equal(source) {
 		t.Fatalf("watch = %+v", watch)
 	}
 	if got := postgres.Count(t, f.db, `SELECT count(*) FROM subscription WHERE id = $1`, id); got != 1 {
@@ -44,18 +42,18 @@ func TestRepeatedFollowsOfAWatchKeepOneRowAndItsProgress(t *testing.T) {
 	}
 
 	// A later scan never resets progress the worker recorded.
-	postgres.Exec(t, f.db, `UPDATE subscription SET actions_after_sequence = 9 WHERE id = $1`, id)
-	if err := f.Follow(t.Context(), id, f.owner(), source, sourceadapter.ActionsAuthorization{}, time.Now().Add(2*time.Hour)); err != nil {
+	postgres.Exec(t, f.db, `UPDATE subscription SET github_commit_after_sequence = 9 WHERE id = $1`, id)
+	if err := f.Follow(t.Context(), id, f.owner(), source, testAccess, time.Now().Add(2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if got := postgres.Count(t, f.db, `SELECT count(*) FROM subscription WHERE id = $1 AND actions_after_sequence = 9`, id); got != 1 {
+	if got := postgres.Count(t, f.db, `SELECT count(*) FROM subscription WHERE id = $1 AND github_commit_after_sequence = 9`, id); got != 1 {
 		t.Fatal("a repeated Follow reset the watch's progress")
 	}
 }
 
 func TestRefreshFollowExtendsOnlyTheOwnersWatch(t *testing.T) {
 	f := newFixture(t)
-	watch := f.follow(t, actionsSource())
+	watch := f.follow(t, testSource())
 	other := Owner{Identity: model.Identity{Name: "other-identity", UID: "other-identity-uid"}}
 	for name, c := range map[string]struct {
 		id    uuid.UUID
@@ -81,7 +79,7 @@ func TestRefreshFollowExtendsOnlyTheOwnersWatch(t *testing.T) {
 
 func TestRefreshingAnExpiredWatchMakesItDue(t *testing.T) {
 	f := newClaimFixture(t)
-	watch := f.follow(t, actionsSource())
+	watch := f.follow(t, testSource())
 	postgres.Exec(t, f.db, `UPDATE subscription SET next_attempt = now() + interval '1 hour', expires_at = now() - interval '1 second' WHERE id = $1`, watch.ID)
 	f.requireNoSourceDue(t)
 	if ok, err := f.RefreshFollow(t.Context(), watch.ID, f.owner(), time.Now().Add(time.Hour)); err != nil || !ok {
@@ -92,7 +90,7 @@ func TestRefreshingAnExpiredWatchMakesItDue(t *testing.T) {
 
 func TestACurrentSourceFailureShowsWhenItWillBeRetried(t *testing.T) {
 	f := newFixture(t)
-	subscription := f.follow(t, actionsSource())
+	subscription := f.follow(t, testSource())
 	if subscription.Failure != nil || subscription.RetryAt != nil || subscription.LastSuccessAt != nil {
 		t.Fatalf("a new subscription shows %+v", subscription)
 	}

@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
@@ -24,7 +23,7 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 
 	listed := []subscriptionstore.Subscription{g.get(t, first.ID), g.get(t, second.ID)}
 	requireEqual(t, listed[0].SourceStatus, listed[1].SourceStatus)
-	if kind := listed[0].SourceStatus.(sourceadapter.GitHubStatus).Status.Access[0].Failure.Kind; kind != model.FailureRateLimited {
+	if kind := listed[0].SourceStatus.Access[0].Failure.Kind; kind != model.FailureRateLimited {
 		t.Errorf("failure kind = %q, want %q", kind, model.FailureRateLimited)
 	}
 	for _, subscription := range listed {
@@ -52,7 +51,7 @@ func TestRepositoryRenamePreservesSubscriptionSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The binding is numeric; the subscription retains the name requested by its caller.
-	if source := g.get(t, sub.ID).Source.(sourceadapter.GitHubSource); source.Repository != testRepositoryName {
+	if source := g.get(t, sub.ID).Source; source.Repository != testRepositoryName {
 		t.Errorf("subscription follows %q, want the name it was created with", source.Repository)
 	}
 }

@@ -50,7 +50,7 @@ func TestMailboxRetryMetricsCountCommittedRetriesAndActiveSubscriptions(t *testi
 	}
 	fail := func(message string, expire bool) Subscription {
 		t.Helper()
-		sub := f.follow(t, actionsSource())
+		sub := f.follow(t, testSource())
 		claim := f.sourceClaim(t)
 		due := f.source(t, claim)
 		if expire {
@@ -71,10 +71,10 @@ func TestMailboxRetryMetricsCountCommittedRetriesAndActiveSubscriptions(t *testi
 	// Expired mid-read.
 	fail(model.MailboxSessionClosed, true)
 	want := map[string]int64{
-		"agentplane_github_observer_mailbox_retries_total/session_closed/actions": 2,
-		"agentplane_github_observer_mailbox_retries_total/other/actions":          1,
-		"agentplane_github_observer_mailbox_retry_subscriptions/session_closed":   2,
-		"agentplane_github_observer_mailbox_retry_subscriptions/other":            1,
+		"agentplane_github_observer_mailbox_retries_total/session_closed/github": 2,
+		"agentplane_github_observer_mailbox_retries_total/other/github":          1,
+		"agentplane_github_observer_mailbox_retry_subscriptions/session_closed":  2,
+		"agentplane_github_observer_mailbox_retry_subscriptions/other":           1,
 	}
 	requireEqual(t, collect(), want)
 
@@ -92,7 +92,7 @@ func TestMailboxRetryMetricsCountCommittedRetriesAndActiveSubscriptions(t *testi
 		t.Fatal(err)
 	}
 	requireEqual(t, collect(), map[string]int64{
-		"agentplane_github_observer_mailbox_retries_total/session_closed/actions": 2,
-		"agentplane_github_observer_mailbox_retries_total/other/actions":          1,
+		"agentplane_github_observer_mailbox_retries_total/session_closed/github": 2,
+		"agentplane_github_observer_mailbox_retries_total/other/github":          1,
 	})
 }

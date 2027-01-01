@@ -1,7 +1,6 @@
 package sourceadapter
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 
@@ -13,98 +12,56 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const (
-	actionsProvider = "actions"
-	githubProvider  = "github"
-)
+const GitHubProvider = "github"
 
-// PrepareSubscription validates the creation and its authorization before
-// taking any locks. Even a replay requires matching authorization.
-func PrepareSubscription(creation Subscribe, authorization Authorization) (PreparedSubscription, error) {
+// PrepareSubscription validates and encodes the creation before taking any locks.
+func PrepareSubscription(creation Subscribe, access githubstate.AccessKey) (PreparedSubscription, error) {
 	if err := creation.Validate(); err != nil {
 		return PreparedSubscription{}, err
 	}
-	stored := &storagepb.SubscriptionCreation{LifetimeDays: creation.LifetimeDays}
-	var prepared PreparedSubscription
-	switch source := creation.Source.(type) {
-	case ActionsSource:
-		if _, ok := authorization.(ActionsAuthorization); !ok {
-			return PreparedSubscription{}, errors.New("an Action subscription needs Action authorization")
-		}
-		prepared.SourceProvider = actionsProvider
-		prepared.actionsAfterSequence = sql.NullInt64{Int64: source.AfterSequence, Valid: true}
-		stored.Source = &storagepb.SubscriptionCreation_Actions{Actions: &storagepb.ActionsSource{
-			RequestId: source.RequestID[:], AfterSequence: source.AfterSequence,
-		}}
-	case GitHubSource:
-		authorized, ok := authorization.(GitHubAuthorization)
-		if !ok {
-			return PreparedSubscription{}, errors.New("a GitHub subscription is bound to the access it was authorized under")
-		}
-		access := authorized.Access
-		if access.AppID <= 0 || access.InstallationID <= 0 || access.RepositoryID <= 0 {
-			return PreparedSubscription{}, model.Invalid("GitHub access names an App, installation and repository above 0")
-		}
-		subject, err := githubstate.NewSubjectKey(access.RepositoryID, source.Subject)
-		if err != nil {
-			return PreparedSubscription{}, err
-		}
-		github, err := githubstoragecodec.EncodeSubscriptionSource(source.Source)
-		if err != nil {
-			return PreparedSubscription{}, err
-		}
-		prepared.SourceProvider = githubProvider
-		prepared.github = &githubSubscription{source: source, access: access, subject: subject}
-		stored.Source = &storagepb.SubscriptionCreation_Github{Github: github}
-	default:
-		return PreparedSubscription{}, fmt.Errorf("unsupported subscription source %T", creation.Source)
+	if access.AppID <= 0 || access.InstallationID <= 0 || access.RepositoryID <= 0 {
+		return PreparedSubscription{}, model.Invalid("GitHub access names an App, installation and repository above 0")
 	}
-	encoded, err := proto.Marshal(stored)
+	subject, err := githubstate.NewSubjectKey(access.RepositoryID, creation.Source.Subject)
 	if err != nil {
 		return PreparedSubscription{}, err
 	}
-	prepared.CreationProto = encoded
-	return prepared, nil
+	github, err := githubstoragecodec.EncodeSubscriptionSource(creation.Source)
+	if err != nil {
+		return PreparedSubscription{}, err
+	}
+	encoded, err := proto.Marshal(&storagepb.SubscriptionCreation{
+		LifetimeDays: creation.LifetimeDays, Github: github,
+	})
+	if err != nil {
+		return PreparedSubscription{}, err
+	}
+	return PreparedSubscription{CreationProto: encoded, source: creation.Source, access: access, subject: subject}, nil
 }
 
 func decodeSubscriptionCreation(data []byte, provider string) (Subscribe, error) {
+	if provider != GitHubProvider {
+		return Subscribe{}, fmt.Errorf("unexpected stored subscription provider %q", provider)
+	}
 	var stored storagepb.SubscriptionCreation
 	if err := proto.Unmarshal(data, &stored); err != nil {
 		return Subscribe{}, err
 	}
-	creation := Subscribe{LifetimeDays: stored.GetLifetimeDays()}
-	var storedProvider string
-	switch source := stored.GetSource().(type) {
-	case *storagepb.SubscriptionCreation_Actions:
-		if source.Actions == nil {
-			return Subscribe{}, errors.New("actions source is required")
-		}
-		requestID, err := uuid.FromBytes(source.Actions.GetRequestId())
-		if err != nil {
-			return Subscribe{}, fmt.Errorf("actions request_id: %w", err)
-		}
-		storedProvider = actionsProvider
-		creation.Source = WrapActionsSource(model.ActionsSource{RequestID: requestID, AfterSequence: source.Actions.GetAfterSequence()})
-	case *storagepb.SubscriptionCreation_Github:
-		github, err := githubstoragecodec.DecodeSubscriptionSource(source.Github)
-		if err != nil {
-			return Subscribe{}, err
-		}
-		storedProvider = githubProvider
-		creation.Source = WrapGitHubSource(github)
-	default:
-		return Subscribe{}, errors.New("subscription source is required")
+	if stored.GetGithub() == nil {
+		return Subscribe{}, errors.New("GitHub subscription source is required")
 	}
-	if err := creation.Validate(); err != nil {
+	github, err := githubstoragecodec.DecodeSubscriptionSource(stored.GetGithub())
+	if err != nil {
 		return Subscribe{}, err
 	}
-	if storedProvider != provider {
-		return Subscribe{}, fmt.Errorf("typed subscription source provider %q does not match stored discriminator %q", storedProvider, provider)
+	creation := Subscribe{LifetimeDays: stored.GetLifetimeDays(), Source: github}
+	if err := creation.Validate(); err != nil {
+		return Subscribe{}, err
 	}
 	return creation, nil
 }
 
-// DecodeStoredSubscriptionCreation checks the relational discriminator against the typed protobuf.
+// DecodeStoredSubscriptionCreation checks the relational discriminator and typed protobuf.
 func DecodeStoredSubscriptionCreation(id uuid.UUID, typed []byte, provider string) (Subscribe, error) {
 	creation, err := decodeSubscriptionCreation(typed, provider)
 	if err != nil {

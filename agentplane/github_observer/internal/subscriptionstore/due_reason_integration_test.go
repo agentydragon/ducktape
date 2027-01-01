@@ -12,7 +12,7 @@ import (
 // A deadline reads with the reason it was written with, until something moves it without one.
 func TestDueReasonFollowsTheDeadlineItWasWrittenWith(t *testing.T) {
 	f := newClaimFixture(t)
-	sub := f.follow(t, actionsSource())
+	sub := f.follow(t, testSource())
 	makeDue := func() {
 		t.Helper()
 		postgres.Exec(t, f.db, `UPDATE subscription SET next_attempt = now(), due_reason_at = now() WHERE id = $1`, sub.ID)

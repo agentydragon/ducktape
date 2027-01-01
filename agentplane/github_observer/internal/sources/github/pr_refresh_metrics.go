@@ -95,10 +95,7 @@ func selectedPRResources(id uuid.UUID, encoded []byte) (map[githubmodel.EventNam
 	if err != nil {
 		return nil, err
 	}
-	source, ok := creation.Source.(sourceadapter.GitHubSource)
-	if !ok {
-		return nil, fmt.Errorf("subscription %s has no GitHub source", id)
-	}
+	source := creation.Source
 	if _, ok := source.Subject.(githubmodel.PullRequestSubject); !ok {
 		return nil, fmt.Errorf("subscription %s has no pull request subject", id)
 	}
@@ -106,7 +103,7 @@ func selectedPRResources(id uuid.UUID, encoded []byte) (map[githubmodel.EventNam
 	selected := map[githubmodel.EventName]bool{
 		githubmodel.EventCheckRun:          ci.CheckRuns,
 		githubmodel.EventStatus:            ci.CommitStatuses,
-		githubmodel.EventPullRequestReview: reviewsSelected(source.Source),
+		githubmodel.EventPullRequestReview: reviewsSelected(source),
 	}
 	for _, event := range source.CommentEvents() {
 		selected[event] = true

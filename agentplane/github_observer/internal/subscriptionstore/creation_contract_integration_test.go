@@ -3,7 +3,6 @@ package subscriptionstore
 import (
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
@@ -13,7 +12,7 @@ func TestSubscriptionCreationUsesTypedStorageAndEnforcesConstraints(t *testing.T
 		t.Fatalf("fresh database has %d subscriptions, want none", got)
 	}
 
-	source := actionsSource()
+	source := testSource()
 	subscription := g.follow(t, source)
 	var protoBytes []byte
 	var provider string
@@ -21,13 +20,13 @@ func TestSubscriptionCreationUsesTypedStorageAndEnforcesConstraints(t *testing.T
 		Scan(&protoBytes, &provider); err != nil {
 		t.Fatal(err)
 	}
-	if len(protoBytes) == 0 || provider != "actions" {
+	if len(protoBytes) == 0 || provider != "github" {
 		t.Fatalf("stored typed subscription creation has %d protobuf bytes and provider %q", len(protoBytes), provider)
 	}
-	if !sourceadapter.SourcesEqual(subscription.Source, source) {
+	if !subscription.Source.Equal(source) {
 		t.Fatalf("typed-only read = %+v; want original subscription source %+v", subscription, source)
 	}
-	for _, assignment := range []string{"source_provider = 'unknown'", "creation_proto = NULL", "source_provider = NULL", "actions_after_sequence = NULL"} {
+	for _, assignment := range []string{"source_provider = 'unknown'", "creation_proto = NULL", "source_provider = NULL", "github_app_id = NULL"} {
 		t.Run(assignment, func(t *testing.T) {
 			postgres.RejectWrite(t, g.db, "UPDATE subscription SET "+assignment+" WHERE id = $1", subscription.ID)
 		})

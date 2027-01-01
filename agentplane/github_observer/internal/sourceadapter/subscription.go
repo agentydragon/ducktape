@@ -1,29 +1,13 @@
 package sourceadapter
 
 import (
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
-// Source is the closed set of subscription sources accepted by GitHub Observer.
-type Source interface{ isSource() }
-
-// ActionsSource and GitHubSource wrap values owned by their source domains.
-type (
-	ActionsSource struct{ model.ActionsSource }
-	GitHubSource  struct{ githubmodel.Source }
-)
-
-func (ActionsSource) isSource() {}
-func (GitHubSource) isSource()  {}
-
-// WrapActionsSource and WrapGitHubSource create the closed source variants.
-func WrapActionsSource(value model.ActionsSource) ActionsSource { return ActionsSource{value} }
-func WrapGitHubSource(value githubmodel.Source) GitHubSource    { return GitHubSource{value} }
-
 // Subscribe holds the immutable creation parameters stored with a subscription.
 type Subscribe struct {
-	Source       Source
+	Source       githubmodel.Source
 	LifetimeDays int64
 }
 
@@ -32,29 +16,5 @@ func (s Subscribe) Validate() error {
 	if s.LifetimeDays < 1 || s.LifetimeDays > 30 {
 		return model.Invalid("lifetime_days must be 1 to 30")
 	}
-	switch source := s.Source.(type) {
-	case ActionsSource:
-		if source.AfterSequence < 0 {
-			return model.Invalid("after_sequence must not be negative")
-		}
-		return nil
-	case GitHubSource:
-		return source.Source.Validate()
-	default:
-		return model.Invalid("source must be an Action request or a GitHub subject")
-	}
-}
-
-// SourcesEqual reports whether two closed source selections have the same identity.
-func SourcesEqual(a, b Source) bool {
-	switch a := a.(type) {
-	case ActionsSource:
-		b, ok := b.(ActionsSource)
-		return ok && a.ActionsSource == b.ActionsSource
-	case GitHubSource:
-		b, ok := b.(GitHubSource)
-		return ok && a.Source.Equal(b.Source)
-	default:
-		return false
-	}
+	return s.Source.Validate()
 }

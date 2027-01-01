@@ -2,22 +2,14 @@ package rpc
 
 import (
 	"context"
-	"errors"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
+	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 )
 
-func (s *Provider) authorizeWatch(ctx context.Context, watch sourceadapter.Source) (sourceadapter.Authorization, error) {
-	source, ok := watch.(sourceadapter.GitHubSource)
-	if !ok {
-		return nil, errors.New("expected a GitHub source")
-	}
+func (s *Provider) authorizeWatch(ctx context.Context, source githubmodel.Source) (githubstate.AccessKey, error) {
 	if s.github == nil {
-		return nil, errGitHubDisabled
+		return githubstate.AccessKey{}, errGitHubDisabled
 	}
-	authorized, err := s.github.Authorize(ctx, source.Source)
-	if err != nil {
-		return nil, err
-	}
-	return sourceadapter.GitHubAuthorization{Access: authorized}, nil
+	return s.github.Authorize(ctx, source)
 }

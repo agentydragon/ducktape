@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/durations"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
@@ -70,15 +69,13 @@ func (p *Provider) Process(ctx context.Context, claim subscriptionstore.Claim, d
 		p.metrics.finish(ctx, started, reconciliationOutcome(ctx, result))
 	}()
 
-	source, sourceOK := due.Source.(sourceadapter.GitHubSource)
-	state, stateOK := due.SourceState.(sourceadapter.GitHubDueState)
-	if !sourceOK || !stateOK {
+	if due.Access == nil {
 		return fmt.Errorf("subscription %s is not a bound GitHub subscription", due.ID)
 	}
-	if state.Access.AppID != p.appID {
+	if due.Access.AppID != p.appID {
 		return &sources.ProviderError{Kind: model.FailureSourceChanged, Message: "GitHub App changed; recreate the subscription"}
 	}
-	err := p.reconcile(ctx, claim, due, source.Source, state.Access)
+	err := p.reconcile(ctx, claim, due, due.Source, *due.Access)
 	var deferred *githubstate.RefreshDeferredError
 	if errors.As(err, &deferred) {
 		reason := deferralReason(deferred)
