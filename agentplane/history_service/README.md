@@ -11,7 +11,7 @@ messages for semantic reads.
 
 The required `rpc.auth` enables SPIFFE client trust; `policy_service` and
 `ingress.writer_namespaces` are required for live workload credential checks.
-`reader_service_callers` grants named service SPIFFE IDs the backend-wide read scope. The independent
+`service_caller_methods` grants named service SPIFFE IDs backend-wide access to the listed read RPCs. The independent
 `service_delegation` setting grants exact service actors History's Action methods and the read methods
 it lists as a live effective Identity. Those calls read that Identity's retained Sessions and any
 Sessions it can read through `session_access`. An Action Service call with Action provenance and a
@@ -26,7 +26,7 @@ Managed Pod and VM CLI environments list `history` in `AGENTPLANE_RPC_SERVICES` 
 platform gRPC listener, `http://<local gateway>:3130`. The listener routes History RPCs through an
 mTLS CONNECT to the History Service; the sidecar presents the Environment workload SVID, and this
 service scopes the read to the Identity UID in that credential. No projected History token
-or `reader_service_callers` grant is needed for this path.
+or `service_caller_methods` grant is needed for this path.
 
 The service binary embeds Goose migrations and applies them during normal startup before serving
 or starting the fold. `history-service --migrate-only` initializes fixture databases using the same
@@ -300,8 +300,7 @@ not reveal gaps from another principal; configured backend service readers retai
 service-wide opening cursor. Each RPC resolves its workload credential through PolicyService,
 which checks the live registration. Watch/follow streams end at their lease so continued
 reads require a newly authorized call.
-Backend reads are granted by `reader_service_callers`; there is no `reader_accounts` setting, and the
-strict settings model refuses the key. Errors carry a gRPC status and fixed detail:
+Backend reads are granted by `service_caller_methods`. Errors carry a gRPC status and fixed detail:
 
 | Status              | Cause                                                                                                                                                                                                                                                                                                                                                 |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -422,7 +421,7 @@ runtime and resource metrics). Counters include `_total` in their instrument nam
 162-event journal through the deployed ingress, seals it, and checks exact protobuf readback of the
 whole journal and a page starting at cursor 18. It starts no harness and calls no provider.
 Supply an explicit new Session UUID and certificate/key files for `spiffe://agentplane/central-sampler`
-(the configured ingress actor) and an exact `reader_service_callers` service (App by default).
+(the configured ingress actor) and a service with the required `service_caller_methods` reads (App by default).
 Each connection verifies the History server URI using the workload trust bundle; a localhost
 port-forward can supply the target. The shared TLS client validates the local certificate URI and
 reloads rotating files. This tool sends no bearer metadata and has no token fallback. Supply files

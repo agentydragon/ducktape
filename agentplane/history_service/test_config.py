@@ -81,7 +81,9 @@ def _policy_service_as_app(settings: config_pb2.Settings) -> None:
 
 
 def _agent_reader(settings: config_pb2.Settings) -> None:
-    settings.reader_service_callers.append("spiffe://agentplane/agents/worker")
+    settings.service_caller_methods.callers["spiffe://agentplane/agents/test-worker"].methods.append(
+        "/agentplane.history_service.HistoryService/GetSessionSummary"
+    )
 
 
 def _listener_without_spiffe(settings: config_pb2.Settings) -> None:

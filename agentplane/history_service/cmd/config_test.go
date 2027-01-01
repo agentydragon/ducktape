@@ -64,7 +64,9 @@ func TestServiceReaderAndDelegationTrustRequireExactSPIFFECallers(t *testing.T) 
   tls: {cert_file: /test/tls.crt, key_file: /test/tls.key}
   spiffe:
     ca_file: /test/workload-ca.crt
-reader_service_callers: [spiffe://agentplane/app, spiffe://agentplane/actions]
+service_caller_methods:
+  callers:
+    spiffe://agentplane/app: {methods: [/agentplane.history_service.HistoryService/GetSessionSummary]}
 service_delegation:
   actors: [{spiffe_id: spiffe://agentplane/actions}]
   methods: [/agentplane.history_service.HistoryService/ReadSessionEvents]
@@ -81,7 +83,11 @@ service_delegation:
 		t.Fatal(err)
 	}
 	s := c.settings
-	if !slices.Equal(s.GetReaderServiceCallers(), []string{"spiffe://agentplane/app", "spiffe://agentplane/actions"}) ||
+	methods, err := c.historyMethods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !methods.AllowsService(historypb.HistoryService_GetSessionSummary_FullMethodName, peertls.AppURI) ||
 		len(s.GetServiceDelegation().GetActors()) != 1 ||
 		s.GetServiceDelegation().GetActors()[0].GetSpiffeId() != "spiffe://agentplane/actions" ||
 		s.GetIngress().GetSamplerServiceActor() != "spiffe://agentplane/central-sampler" || !s.GetIngress().GetAllowSamplerProtection() {
@@ -106,7 +112,6 @@ func TestServiceCallerMethods(t *testing.T) {
 	const secondCaller = "spiffe://agentplane/controlplane-observer"
 	const summary = historypb.HistoryService_GetSessionSummary_FullMethodName
 	const events = historypb.HistoryService_ReadSessionEvents_FullMethodName
-	const legacy = "reader_service_callers: [" + firstCaller + "]\n"
 	const mapFile = "service_caller_methods:\n  callers:\n" +
 		"    " + firstCaller + ": {methods: [" + summary + "]}\n" +
 		"    " + secondCaller + ": {methods: [" + summary + ", " + events + "]}\n"
@@ -114,7 +119,7 @@ func TestServiceCallerMethods(t *testing.T) {
 		name, config                               string
 		summary, events, otherSummary, otherEvents bool
 	}{
-		{name: "legacy readers can use all reads", config: legacy, summary: true, events: true},
+		{name: "omitted map grants no direct reads"},
 		{name: "each caller has its own methods", config: mapFile, summary: true, otherSummary: true, otherEvents: true},
 		{name: "empty map grants no direct reads", config: "service_caller_methods: {}\n"},
 	} {
@@ -150,7 +155,6 @@ func TestServiceCallerMethods(t *testing.T) {
 		{"repeated method", strings.Replace(mapFile, summary, summary+", "+summary, 1)},
 		{"empty row", strings.Replace(mapFile, summary, "", 1)},
 		{"invalid service ID", strings.Replace(mapFile, firstCaller, "spiffe://agentplane/agents/test-worker", 1)},
-		{"both formats", legacy + mapFile},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := loadTestConfig(t, requiredFile+tc.file); err == nil {
