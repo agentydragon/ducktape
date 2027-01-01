@@ -222,7 +222,11 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	recordReader, err := s.ServicesOrWorkloads(s.readerServiceIDs)
+	// Actions follows the policy watches and reads through its Identity cache on a miss.
+	// Other record reads from its reflected Actions must carry the effective Identity.
+	recordReader, err := s.ServicesOrWorkloads(slices.DeleteFunc(slices.Clone(s.readerServiceIDs), func(id string) bool {
+		return id == peertls.ActionsURI
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -278,6 +282,10 @@ func (s *Service) Methods() (auth.Methods, error) {
 	}
 	for _, method := range recordReadMethods {
 		methods[method] = recordReader
+	}
+	methods[policypb.PolicyService_GetIdentity_FullMethodName], err = s.ServicesOrWorkloads(s.readerServiceIDs)
+	if err != nil {
+		return nil, err
 	}
 	for _, method := range writerServiceMethods {
 		methods[method] = writer
