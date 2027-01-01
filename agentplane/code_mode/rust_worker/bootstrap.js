@@ -11,8 +11,9 @@
   delete globalThis.__ap_tools;
   delete globalThis.__ap_image_details;
 
-  // Fixed ArrayBuffers use the capped embedder allocator. The V8 page
-  // allocator used for resizable/growable backing stores has no such hook.
+  // Fixed buffers use the capped embedder allocator; resizable and growable
+  // backing stores use V8's page allocator. Remove these wrappers, including
+  // the prototype constructor aliases, only when both paths share the cell's cap.
   const construct = Reflect.construct;
   for (const name of ["ArrayBuffer", "SharedArrayBuffer"]) {
     const ctor = globalThis[name];
@@ -28,12 +29,15 @@
     Object.defineProperty(ctor.prototype, "constructor", { value: fixed });
     Object.defineProperty(globalThis, name, { value: fixed });
   }
-  // WebAssembly memories also allocate backing pages directly.
+  // WebAssembly memories allocate backing pages directly. Restore WebAssembly
+  // only when those pages also count against the cell's cap.
   Object.defineProperty(globalThis, "WebAssembly", { value: undefined, writable: false, configurable: false });
 
   const encode = JSON.stringify.bind(JSON);
   const output = (op, payload) => {
     const [, acknowledged] = dispatch(encode({ op, ...payload }));
+    // Output helpers are synchronous; the worker reports failed acknowledgements.
+    // Drop the catch if the helpers return the acknowledgement for callers to await.
     acknowledged.catch(() => {});
   };
   const media = (op, family, value) => {
@@ -71,6 +75,8 @@
   const tools = Object.create(null);
   for (const definition of catalog) {
     const { name, namespace } = definition.tool_name;
+    // Encoding undefined would omit arguments_json, which the worker requires.
+    // Drop the default if the wire treats absent arguments as an empty object.
     tools[definition.name] = async (args = {}) =>
       callback("tool", {
         name,
@@ -91,6 +97,8 @@
     load: async (key) => callback("load", { key: String(key) }),
     store: async (key, value) => callback("store", { key: String(key), value_json: encode(value) }),
     yield_control: () => {
+      // The worker checks this acknowledgement while yield_control is synchronous.
+      // Drop the catch if callers receive and await the acknowledgement instead.
       callback("yield", {}).catch(() => {});
     },
     setTimeout: (fn, millis = 0) => {

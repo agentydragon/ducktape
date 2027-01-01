@@ -144,6 +144,11 @@ fn dispatch(
         throw(scope, "invalid Code Mode operation data");
         return;
     };
+    // Output and yield don't return a Promise to JavaScript, so cell completion
+    // must wait for their acknowledgements. It must also wait for bare store()
+    // and notify() calls or the final write or notification can be lost. Stop
+    // draining a callback only if callers must await it or its effect can finish
+    // after cell completion without the cell's lease.
     let required = matches!(
         op,
         Operation::Text { .. }
