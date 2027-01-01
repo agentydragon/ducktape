@@ -38,6 +38,10 @@ func forwardProcess[Request interface {
 	return call(backend.Processes, outgoing, req)
 }
 
+func (p *processProxy) GetExecutor(ctx context.Context, req *pb.GetExecutorRequest) (*api.GetExecutorResponse, error) {
+	return forwardProcess(ctx, p, req, pb.ProcessBackendClient.GetExecutor)
+}
+
 func (p *processProxy) StartProcess(ctx context.Context, req *pb.StartProcessRequest) (*api.StartProcessResponse, error) {
 	return forwardProcess(ctx, p, req, pb.ProcessBackendClient.StartProcess)
 }

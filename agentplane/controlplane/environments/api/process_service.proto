@@ -10,6 +10,13 @@ import "google/protobuf/duration.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/processpb";
 
 service ProcessService {
+  rpc GetExecutor(GetExecutorRequest) returns (GetExecutorResponse) {
+    option (agentplane.proto.environment_route) = {field: "environment_uid"};
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Get the command shell and process limits of your bound Environment."
+    };
+  }
   rpc StartProcess(StartProcessRequest) returns (StartProcessResponse) {
     option (agentplane.proto.environment_route) = {field: "environment_uid"};
     option (agentplane.proto.action) = {
@@ -59,6 +66,19 @@ service ProcessService {
       description: "Discard a closed process and its retained output."
     };
   }
+}
+
+message GetExecutorRequest {
+  string environment_uid = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetExecutorResponse {
+  string shell_name = 1;
+  string shell_path = 2;
+  google.protobuf.Duration start_wait = 3;
+  google.protobuf.Duration max_wait = 4;
+  google.protobuf.Duration max_idle_timeout = 5;
+  int32 max_output_bytes = 6;
 }
 
 message StartProcessRequest {

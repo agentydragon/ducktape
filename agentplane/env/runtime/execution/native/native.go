@@ -197,6 +197,10 @@ func newServer(limits *envconfig.NativeExecutionLimits) *Server {
 	return s
 }
 
+func (r *Processes) Limits() *envconfig.UnaryProcessLimits {
+	return proto.CloneOf(r.table.server.limits.GetUnaryProcesses())
+}
+
 // Fatal reports lost ownership of a child. The embedding owner must fence the
 // whole process domain rather than continuing to accept work.
 func (s *Server) Fatal() <-chan error { return s.fatal }

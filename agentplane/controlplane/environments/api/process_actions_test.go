@@ -25,6 +25,7 @@ func TestProcessActions(t *testing.T) {
 		"SignalProcess":    {false, process},
 		"TerminateProcess": {false, process},
 		"ReleaseProcess":   {false, process},
+		"GetExecutor":      {true, `{"environment_uid":"ef001c61-80dd-4ac6-810e-70d80804de50"}`},
 		"ListProcesses":    {true, `{"environment_uid":"ef001c61-80dd-4ac6-810e-70d80804de50"}`},
 	}
 	for _, m := range methods {

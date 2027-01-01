@@ -17,11 +17,25 @@ import (
 type ProcessServer struct {
 	pb.UnimplementedProcessBackendServer
 	Native *native.Server
+	Shell  *executorpb.ExecutionShell
 }
 
 func (s *ProcessServer) caller(scope *executorpb.ExecutionScope) (*native.Processes, error) {
 	r, err := s.Native.Processes(attribution(scope))
 	return r, processError(err)
+}
+
+func (s *ProcessServer) GetExecutor(_ context.Context, req *pb.GetExecutorRequest) (*api.GetExecutorResponse, error) {
+	processes, err := s.caller(req.GetScope())
+	if err != nil {
+		return nil, err
+	}
+	limits := processes.Limits()
+	return &api.GetExecutorResponse{
+		ShellName: s.Shell.GetName(), ShellPath: s.Shell.GetPath(),
+		StartWait: limits.GetStartWait(), MaxWait: limits.GetMaxWait(),
+		MaxIdleTimeout: limits.GetMaxIdleTimeout(), MaxOutputBytes: limits.GetMaxOutputBytes(),
+	}, nil
 }
 
 func processError(err error) error {
