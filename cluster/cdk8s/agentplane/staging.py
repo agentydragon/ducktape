@@ -997,7 +997,17 @@ def environment(*, code_mode_pool: bool = False) -> Environment:
                 store_session_bytes=1 << 20,
                 call_result_bytes=512 << 10,
             ),
-            code_mode_pool_reader=sampler_config.CodeModePoolReaderLimits(recovery_batch=16, max_event_window=32),
+            code_mode_pool_reader=sampler_config.CodeModePoolReaderLimits(
+                recovery_batch=16,
+                max_event_window=32,
+                result_retention=sampler_config.CodeModeResultRetention(
+                    max_uncollected_age=duration_pb2.Duration(seconds=3600),
+                    uncollected_bytes_per_session=8 << 20,
+                    sweep_interval=duration_pb2.Duration(seconds=60),
+                    sessions_per_sweep=32,
+                    cells_per_session=32,
+                ),
+            ),
             tool_budgets=sampler_config.ToolBudgets(
                 foreground_yield_ms=30_000,
                 background_yield_ms=300_000,
