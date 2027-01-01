@@ -61,6 +61,7 @@ func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, option
 	}
 	t := &tools{
 		core:              core,
+		logger:            options.Logger,
 		docsURL:           options.DocsURL,
 		docsTimeout:       options.DocsTimeout,
 		maxWaitSeconds:    options.MaxWaitSeconds,

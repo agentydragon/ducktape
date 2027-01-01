@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionwatch"
 )
 
 // errDisconnected ends a wait whose caller went away; there is no one to answer.
@@ -57,10 +58,17 @@ func (t *tools) read(ctx context.Context, requestID string, wait waitOptions) (*
 	stream, err := t.core.WatchActionRequest(watchCtx, &pb.WatchActionRequestRequest{RequestId: requestID, Until: until})
 	var last *pb.ActionRequest
 	for err == nil {
-		var frame *pb.WatchActionRequestResponse
-		if frame, err = stream.Recv(); err == nil {
-			last = frame.GetActionRequest()
+		var frame actionwatch.Frame
+		frame, err = actionwatch.Recv(stream, requestID)
+		if err != nil {
+			break
 		}
+		// Edge answers from the last frame at EOF or deadline, even for a
+		// malformed stream. Report the violation without logging the payload.
+		if frame.ValidationErr != nil {
+			t.logger.ErrorContext(ctx, "invalid Action watch receipt", "error", frame.ValidationErr)
+		}
+		last = frame.Receipt
 	}
 	// The deadline travels to the core as grpc-timeout, so the core can end the stream DEADLINE_EXCEEDED before this
 	// side's clock reaches it.

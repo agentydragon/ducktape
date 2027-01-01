@@ -18,6 +18,7 @@ go_library(
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/client/actionresult",
+        "//agentplane/action_service/client/actionwatch",
         "//agentplane/action_service/client/directtools",
         "//agentplane/action_service/client/executionprofile",
         "//agentplane/canonicaluuid",

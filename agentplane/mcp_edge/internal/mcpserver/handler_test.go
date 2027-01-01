@@ -407,6 +407,39 @@ func TestAWaitDeadlineAnswersTheCurrentReceipt(t *testing.T) {
 	}
 }
 
+func TestAWaitUsesTheLastReceiptOnlyOnCleanStreamEnd(t *testing.T) {
+	const tool = "get_action_request"
+	for _, tc := range []struct {
+		name      string
+		last      pb.ActionState
+		end       codes.Code
+		wantState string
+		wantError string
+	}{
+		{name: "denied", last: pb.ActionState_ACTION_STATE_DENIED, wantState: "denied"},
+		{name: "early EOF", last: pb.ActionState_ACTION_STATE_RUNNING, wantState: "running"},
+		{name: "disconnect", last: pb.ActionState_ACTION_STATE_RUNNING, end: codes.Unavailable, wantError: string(updatesLost)},
+		{name: "permission revoked", last: pb.ActionState_ACTION_STATE_RUNNING, end: codes.PermissionDenied, wantError: maskedError(tool).Error()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := &recordingCore{}
+			watch := sendThenFail(tc.end, testRequest(pb.ActionState_ACTION_STATE_DECISION_PENDING), testRequest(tc.last))
+			session := newHarness(t, recorder.core(nil, watch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
+			result := callTool(t, session, tool, `{"request_id": "`+testRequestID+`", "wait": {"wait_seconds": 10}}`)
+			if tc.wantError != "" {
+				if !result.IsError || text(t, result) != tc.wantError {
+					t.Fatalf("answer = %q (error %v), want %q", text(t, result), result.IsError, tc.wantError)
+				}
+			} else if got := receiptState(t, result); got != tc.wantState {
+				t.Fatalf("state = %q, want %q", got, tc.wantState)
+			}
+			if calls, _ := withoutCatalogRPC(recorder.recorded()); !slices.Equal(calls, []string{"WatchActionRequest"}) {
+				t.Fatalf("calls = %v, want a single watch", calls)
+			}
+		})
+	}
+}
+
 func TestAWatchTheCoreEndsEarlyReturnsTheDefinedToolError(t *testing.T) {
 	for _, tc := range []struct {
 		code codes.Code
