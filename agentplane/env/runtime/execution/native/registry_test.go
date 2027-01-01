@@ -19,7 +19,7 @@ func TestCallerOwnedProcesses(t *testing.T) {
 	}
 	start := StartRequest{Argv: []string{"/bin/sh", "-c", "printf out; printf err >&2; exit 7"}, Cwd: "file:///tmp"}
 	id, page, err := first.Start(t.Context(), start, time.Minute, OutputRequest{Wait: new(5 * time.Second)})
-	if err != nil || !page.Closed || page.ExitCode == nil || *page.ExitCode != 7 || string(page.Stdout) != "out" || string(page.Stderr) != "err" {
+	if err != nil || !page.Closed || page.ExitCode == nil || *page.ExitCode != 7 || streamText(page, "stdout") != "out" || streamText(page, "stderr") != "err" {
 		t.Fatalf("start: %+v, %v", page, err)
 	}
 	for _, other := range []Attribution{{SessionID: owner.IdentityUID}, {IdentityUID: "other"}} {

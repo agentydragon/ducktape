@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	process "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/processpb"
@@ -141,5 +142,46 @@ func TestTextPagesAndBackendReplacement(t *testing.T) {
 	}
 	if _, ok := st.Details()[0].(*process.ExecutorRestarted); !ok {
 		t.Fatalf("loss detail: %v", st.Details())
+	}
+}
+
+func TestOutputWaitForCompleteRune(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const text = "🙂"
+		start := time.Now()
+		read := func(_ context.Context, _ string, req native.OutputRequest) (native.OutputPage, error) {
+			count := 1
+			switch req.MinBytes {
+			case 0:
+			case 2:
+				<-time.After(time.Millisecond)
+				count = 2
+			case 3:
+				if *req.Wait != 4*time.Millisecond {
+					t.Fatalf("wait reset to %v", *req.Wait)
+				}
+				<-time.After(2 * time.Millisecond)
+				count = len(text)
+			default:
+				t.Fatalf("unexpected byte threshold %d", req.MinBytes)
+			}
+			return native.OutputPage{NextOffset: uint64(count), Chunks: []native.Chunk{{Stream: "stdout", Data: []byte(text[:count])}}}, nil
+		}
+		out, err := readOutput(t.Context(), read, "test-id", native.OutputRequest{Wait: new(5 * time.Millisecond)})
+		if err != nil || time.Since(start) != 3*time.Millisecond || out.GetStdout() != text || out.GetNextOffset() != 4 || out.More {
+			t.Fatalf("after %v: %v, %v", time.Since(start), out, err)
+		}
+	})
+}
+
+func TestOutputCursorBeforePartialRune(t *testing.T) {
+	page := native.OutputPage{Chunks: []native.Chunk{
+		{Stream: "stdout", Data: []byte("abc\xf0")},
+		{Stream: "stderr", Data: []byte("err")},
+		{Stream: "stdout", Data: []byte{0x9f}},
+	}, NextOffset: 18}
+	out := processOutput(page)
+	if out.GetStdout() != "abc" || out.GetStderr() != "" || out.NextOffset != 13 || !out.More {
+		t.Fatalf("interleaved output = %v", out)
 	}
 }

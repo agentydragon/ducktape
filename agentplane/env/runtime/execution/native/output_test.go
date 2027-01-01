@@ -26,7 +26,7 @@ func TestStartOutputPage(t *testing.T) {
 	}
 	page, err := session.ReadPage(t.Context(), "p", PageRequest{MaxBytes: 64, Wait: 5 * time.Second, WaitForClose: true})
 	if err != nil || !page.Closed || !page.Exited || page.ExitCode == nil || *page.ExitCode != 7 ||
-		string(page.Stdout) != "marker-out" || string(page.Stderr) != "marker-err" || page.More {
+		streamText(page, "stdout") != "marker-out" || streamText(page, "stderr") != "marker-err" || page.More {
 		t.Fatalf("start output = %+v, %v", page, err)
 	}
 }
@@ -58,20 +58,20 @@ func TestOutputPageByteCursor(t *testing.T) {
 		return page
 	}
 	first := read(0)
-	if string(first.Stdout) != "abc" || first.NextOffset != 3 || !first.More {
+	if streamText(first, "stdout") != "abc" || first.NextOffset != 3 || !first.More {
 		t.Fatalf("first page = %+v", first)
 	}
 	second := read(first.NextOffset)
-	if string(second.Stdout) != "de" || string(second.Stderr) != "f" || second.NextOffset != 6 || !second.More {
+	if streamText(second, "stdout") != "de" || streamText(second, "stderr") != "f" || second.NextOffset != 6 || !second.More {
 		t.Fatalf("split page = %+v", second)
 	}
 	feedOutput(p, "stdout", "i")
 	lagged := read(first.NextOffset)
-	if lagged.SkippedBytes != 2 || string(lagged.Stderr) != "fgh" || lagged.NextOffset != 8 || !lagged.More {
+	if lagged.SkippedBytes != 2 || streamText(lagged, "stderr") != "fgh" || lagged.NextOffset != 8 || !lagged.More {
 		t.Fatalf("after eviction = %+v", lagged)
 	}
 	last := read(lagged.NextOffset)
-	if last.More || string(last.Stdout) != "i" || last.NextOffset != 9 || last.SkippedBytes != 0 {
+	if last.More || streamText(last, "stdout") != "i" || last.NextOffset != 9 || last.SkippedBytes != 0 {
 		t.Fatalf("last page = %+v", last)
 	}
 }
@@ -83,13 +83,13 @@ func TestOutputPageWait(t *testing.T) {
 		time.AfterFunc(2*time.Millisecond, func() { feedOutput(p, "stdout", "x") })
 		time.AfterFunc(4*time.Millisecond, func() { feedOutput(p, "stderr", "y") })
 		page, err := s.ReadPage(t.Context(), "p", PageRequest{MaxBytes: 3, Wait: 5 * time.Millisecond, WaitForClose: true})
-		if err != nil || time.Since(start) != 5*time.Millisecond || string(page.Stdout) != "x" || string(page.Stderr) != "y" || page.Closed {
+		if err != nil || time.Since(start) != 5*time.Millisecond || streamText(page, "stdout") != "x" || streamText(page, "stderr") != "y" || page.Closed {
 			t.Fatalf("partial start after %v = %+v, %v", time.Since(start), page, err)
 		}
 		start = time.Now()
 		time.AfterFunc(time.Millisecond, func() { feedOutput(p, "stdout", "z") })
 		page, err = s.ReadPage(t.Context(), "p", PageRequest{MaxBytes: 3, Offset: page.NextOffset, Wait: time.Second})
-		if err != nil || time.Since(start) != time.Millisecond || string(page.Stdout) != "z" {
+		if err != nil || time.Since(start) != time.Millisecond || streamText(page, "stdout") != "z" {
 			t.Fatalf("first output after %v = %+v, %v", time.Since(start), page, err)
 		}
 		ctx, cancel := context.WithCancel(t.Context())
@@ -101,13 +101,37 @@ func TestOutputPageWait(t *testing.T) {
 	})
 }
 
+func TestOutputWaitForMinBytes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, p := pageFixture(8)
+		feedOutput(p, "stdout", "a")
+		time.AfterFunc(time.Millisecond, func() { feedOutput(p, "stderr", "b") })
+		time.AfterFunc(2*time.Millisecond, func() { feedOutput(p, "stdout", "c") })
+		start := time.Now()
+		page, err := s.ReadPage(t.Context(), "p", PageRequest{MaxBytes: 8, MinBytes: 2, Offset: 1, Wait: time.Second})
+		if err != nil || time.Since(start) != 2*time.Millisecond || page.NextOffset != 3 || len(page.Chunks) != 2 {
+			t.Fatalf("after %v: %+v, %v", time.Since(start), page, err)
+		}
+	})
+}
+
+func streamText(page OutputPage, stream string) string {
+	var b strings.Builder
+	for _, c := range page.Chunks {
+		if c.Stream == stream {
+			b.Write(c.Data)
+		}
+	}
+	return b.String()
+}
+
 func TestStartOutputBudget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, p := pageFixture(8)
 		start := time.Now()
 		time.AfterFunc(time.Millisecond, func() { feedOutput(p, "pty", "abcd") })
 		page, err := s.ReadPage(t.Context(), "p", PageRequest{MaxBytes: 3, Wait: time.Second, WaitForClose: true})
-		if err != nil || time.Since(start) != time.Millisecond || string(page.PTY) != "abc" || !page.More || page.Closed {
+		if err != nil || time.Since(start) != time.Millisecond || streamText(page, "pty") != "abc" || !page.More || page.Closed {
 			t.Fatalf("full page after %v = %+v, %v", time.Since(start), page, err)
 		}
 	})
