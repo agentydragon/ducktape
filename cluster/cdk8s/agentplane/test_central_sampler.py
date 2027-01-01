@@ -44,7 +44,6 @@ from model_catalog.catalog import (
     BASALT_CONTEXT_TOKENS,
     BASALT_MUSE,
     BASALT_QWEN4_ABLITERATED,
-    HAIKU_5_5_API,
     OPENAI_API_ROUTES,
     QWEN4_OUTPUT_TOKENS,
     Provider,
@@ -566,7 +565,6 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
                 )
                 assert not model.HasField("auto_compact_tokens")
     assert "anthropic-api" not in staging.ENV.central_sampler.connections
-    assert HAIKU_5_5_API.id not in models
     assert {route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider is Provider.OPENAI} == set(
         OPENAI_API_ROUTES
     )

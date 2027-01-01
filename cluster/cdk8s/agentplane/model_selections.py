@@ -12,7 +12,6 @@ from model_catalog.catalog import (
     BASALT_ROUTES,
     GPT6_2_ASTRA_RESPONSES,
     GPT6_RESPONSES_ROUTES,
-    HAIKU_5_5_API,
     OPENAI_API_ROUTES,
     Route,
 )
@@ -53,10 +52,7 @@ CHATGPT_SUB_ROUTES = tuple(route for route in GPT6_RESPONSES_ROUTES if route != 
 # mounted key, so they skip LLM ingress and its LLM route grants. Off (operator, 2026-12-31) until they go through
 # LLM ingress.
 CENTRAL_SAMPLER_DIRECT_ANTHROPIC = False
-# Staging retired its Haiku route; enabling the other direct routes does not restore it.
-DIRECT_ANTHROPIC_ROUTES = (
-    tuple(route for route in ANTHROPIC_API_ROUTES if route != HAIKU_5_5_API) if CENTRAL_SAMPLER_DIRECT_ANTHROPIC else ()
-)
+DIRECT_ANTHROPIC_ROUTES = ANTHROPIC_API_ROUTES if CENTRAL_SAMPLER_DIRECT_ANTHROPIC else ()
 
 _COMMON_ROUTES = (*CHATGPT_SUB_ROUTES, *OPENAI_API_ROUTES, *_AGENTPLANE_ANTIGRAVITY_ROUTES)
 STAGING_APP_MODELS = HarnessRoutes(

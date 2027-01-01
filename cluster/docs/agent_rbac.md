@@ -207,13 +207,14 @@ An agent reaches an account only through an `egress` rule naming the account's
 
 In staging, the Role limits `resourceNames` to the ServiceAccounts the chart creates.
 The namespace’s `default` account and any other undeclared accounts are excluded.
-Launches select the shared diagnostics account and the preset's own account through
-`k8s-account-<name>` PolicySets. The proxy presents the corresponding ServiceAccount to
-Kubernetes. Changing its native RBAC affects existing callers as soon as Flux applies it.
+The staging `baseline` PolicySet grants use of the shared diagnostics account.
+Dedicated `k8s-account-<name>` PolicySets grant use of the other accounts.
+The proxy presents the corresponding ServiceAccount to Kubernetes.
+Changing the account's native RBAC affects existing callers as soon as Flux applies it.
 
 Every Flux `PolicyBinding` names an `Identity`. The chart renders account permissions directly as native RBAC.
 
-The chart renders a ServiceAccount, static RBAC, credential and one-rule use set `k8s-account-<name>` for each:
+The chart renders a ServiceAccount, static RBAC, and an egress credential for each account:
 
 - `shared-diagnostics` gives every Sandbox Identity shared read-only namespace diagnostics.
 - Each preset (`public-coder`, `finance-agent`, `haku`) has its own account with cluster diagnostics.
@@ -221,7 +222,7 @@ The chart renders a ServiceAccount, static RBAC, credential and one-rule use set
   It has the cluster reader without the additional named CPAP and BuildBuddy reads.
 
 Sandbox Pods and Action command boxes project no Kubernetes-audience token: an agent reaches the
-API server only through the proxy as an account its use set names, and learns the
+API server only through the proxy as an account its policy grants, and learns the
 `kubectl --server <host> --token <placeholder>` invocation from that credential's description on
 the rules endpoint. A Sandbox with no use rule has no Kubernetes access. Direct ServiceAccount
 authentication between Agentplane platform components remains supported independently.
@@ -239,7 +240,7 @@ Roles and bindings for static subjects.
 
 [Launch identities](../cdk8s/agentplane/staging_config.py) and
 [standing callers](../cdk8s/agentplane/actions_staging_policies.py) select egress independently.
-For example, the `cluster-diagnostics` PolicySet allows specific SeaweedFS HTTP reads.
+For example, the staging `baseline` PolicySet allows specific SeaweedFS HTTP reads.
 The Kubernetes `cluster-diagnostics-reader` ClusterRole has its own explicit bindings.
 
 | Access path                                   | Logical profile or contract                                                                           |
