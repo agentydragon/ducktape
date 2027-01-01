@@ -12,13 +12,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	"github.com/mennanov/fmutils"
+	"github.com/agentydragon/ducktape/agentplane/grpc/fieldmask"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
-	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -178,20 +177,6 @@ func (s *Service) GetExecutionProfile(_ context.Context, request *action_service
 	return &action_servicepb.GetExecutionProfileResponse{ExecutionProfile: profile}, nil
 }
 
-// fieldMask applies after authorization and before comparing watched views. It keeps key, the resource's identifier.
-func fieldMask(requested *fieldmaskpb.FieldMask, resource proto.Message, key string) (fmutils.NestedMask, error) {
-	if requested == nil {
-		return nil, nil
-	}
-	mask := proto.CloneOf(requested)
-	if len(mask.Paths) == 0 || !mask.IsValid(resource) {
-		return nil, status.Errorf(codes.InvalidArgument, "invalid field_mask for %s: %q", resource.ProtoReflect().Descriptor().Name(), mask.Paths)
-	}
-	mask.Paths = append(mask.Paths, key)
-	mask.Normalize()
-	return fmutils.NestedMaskFromPaths(mask.Paths), nil
-}
-
 func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchActionGroupsResponse]) error {
 	kinds := request.GetExecutorKinds()
 	for _, kind := range kinds {
@@ -199,7 +184,7 @@ func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsR
 			return status.Errorf(codes.InvalidArgument, "invalid executor kind %d", kind)
 		}
 	}
-	mask, err := fieldMask(request.GetFieldMask(), &action_servicepb.ActionGroup{}, "key")
+	mask, err := fieldmask.ForResource(request.GetFieldMask(), &action_servicepb.ActionGroup{}, "key")
 	if err != nil {
 		return err
 	}
@@ -271,7 +256,7 @@ func (s *Service) sendGroupOpening(ctx, writeCtx context.Context, stream grpc.Se
 }
 
 func (s *Service) WatchExecutionProfiles(request *action_servicepb.WatchExecutionProfilesRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchExecutionProfilesResponse]) error {
-	mask, err := fieldMask(request.GetFieldMask(), &action_servicepb.ExecutionProfile{}, "id")
+	mask, err := fieldmask.ForResource(request.GetFieldMask(), &action_servicepb.ExecutionProfile{}, "id")
 	if err != nil {
 		return err
 	}

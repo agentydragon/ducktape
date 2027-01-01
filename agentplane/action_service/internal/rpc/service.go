@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	"github.com/agentydragon/ducktape/agentplane/grpc/fieldmask"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -70,7 +71,7 @@ func instant(field string, value *timestamppb.Timestamp) (*time.Time, error) {
 }
 
 func (s *Service) QueryActionRequests(ctx context.Context, request *action_servicepb.QueryActionRequestsRequest) (*action_servicepb.QueryActionRequestsResponse, error) {
-	mask, err := fieldMask(request.GetFieldMask(), &action_servicepb.ActionRequest{}, "id")
+	mask, err := fieldmask.ForResource(request.GetFieldMask(), &action_servicepb.ActionRequest{}, "id")
 	if err != nil {
 		return nil, err
 	}

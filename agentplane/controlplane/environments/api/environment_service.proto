@@ -14,6 +14,7 @@ import "agentplane/proto/browser_access.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/empty.proto";
+import "google/protobuf/field_mask.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -303,6 +304,8 @@ message ListEnvironmentsRequest {
   uint32 limit = 1 [(buf.validate.field).uint32 = { gte: 1 lte: 100 }];
   // Opaque. An Environment-owned account resolves one candidate.
   string page_token = 2 [(agentplane.proto.agent_field_description) = "Copy next_page_token from the previous page."];
+  // Paths are relative to each EnvironmentDescriptor, not the response wrapper.
+  google.protobuf.FieldMask field_mask = 3 [(agentplane.proto.agent_field_description) = "The fields of each Environment to return, as comma-separated lowerCamelCase paths such as name,observedState.readiness,configuration.workspace. Omit for every field; uid is always returned."];
 }
 
 message ListEnvironmentsResponse {
@@ -376,6 +379,8 @@ message EnvironmentRemoval {
 
 message GetEnvironmentRequest {
   string environment_uid = 3 [(buf.validate.field).string.min_len = 1];
+  // Paths are relative to the EnvironmentDescriptor.
+  google.protobuf.FieldMask field_mask = 4 [(agentplane.proto.agent_field_description) = "The fields of the Environment to return, as comma-separated lowerCamelCase paths such as name,observedState.readiness,configuration.workspace. Omit for every field; uid is always returned."];
 }
 
 message GetEnvironmentResponse {
@@ -396,6 +401,8 @@ message WatchEnvironmentIdentityRecordRequest {
 
 message GetEnvironmentByNameRequest {
   string name = 1 [(buf.validate.field).string.min_len = 1];
+  // Paths are relative to the EnvironmentDescriptor.
+  google.protobuf.FieldMask field_mask = 2 [(agentplane.proto.agent_field_description) = "The fields of the Environment to return, as comma-separated lowerCamelCase paths such as name,observedState.readiness,configuration.workspace. Omit for every field; uid is always returned."];
 }
 
 message GetEnvironmentByNameResponse {

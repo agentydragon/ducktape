@@ -3,14 +3,15 @@ import { nativeRead, type NativeRead } from "../rpc";
 
 export const listEnvironmentsRead: NativeRead<typeof EnvironmentService.method.listEnvironments> = nativeRead(
   EnvironmentService.method.listEnvironments,
-  // The limit and page token only shape the returned page, so the read names neither.
-  { limit: true, pageToken: true },
+  // Pagination and projection only shape the output, so the read names none of them.
+  { limit: true, pageToken: true, fieldMask: true },
   () => "All eligible environments"
 );
 
 export const getEnvironmentRead: NativeRead<typeof EnvironmentService.method.getEnvironment> = nativeRead(
   EnvironmentService.method.getEnvironment,
-  { environmentUid: true },
+  // The projection only shapes the output; the UID identifies the target.
+  { environmentUid: true, fieldMask: true },
   ({ environmentUid }) => `Environment ${environmentUid}`
 );
 
