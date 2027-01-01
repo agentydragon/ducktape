@@ -48,6 +48,7 @@ _TLS_PORT = 8083
 # Per replica, and the service holds no other database connections.
 _DATABASE_CONNECTIONS = 8
 _BINDING_SWEEP_INTERVAL = duration_pb2.Duration(seconds=60)
+_POLICY_EXPIRY_INTERVAL = duration_pb2.Duration(seconds=60)
 # Bounds each Environment check, which answers a grant, revocation or registration request.
 _ENVIRONMENT_SERVICE_TIMEOUT = duration_pb2.Duration(seconds=15)
 _BINDING_EXPIRY_METRIC = "agentplane_policy_binding_expiry_overdue_seconds"
@@ -147,6 +148,7 @@ class PolicyController(Construct):
             },
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval=_BINDING_SWEEP_INTERVAL,
+            policy_expiry_interval=_POLICY_EXPIRY_INTERVAL,
             watch_write_timeout=duration_pb2.Duration(seconds=5),
             # Direct tool hosts call as the agent. Approved Actions can write using a named Identity's Policy admin grant.
             service_delegation=delegation_pb2.ServiceDelegation(

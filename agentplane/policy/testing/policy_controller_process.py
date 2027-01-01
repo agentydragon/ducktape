@@ -296,6 +296,7 @@ async def policy_controller(
             else None,
             database_max_connections=4,
             binding_sweep_interval=duration_pb2.Duration(seconds=60),
+            policy_expiry_interval=duration_pb2.Duration(seconds=60),
         )
         config = directory / "policy-controller.yaml"
         config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))

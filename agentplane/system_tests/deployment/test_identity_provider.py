@@ -88,6 +88,7 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
         claim_owner_kinds={SESSIONS_URI: config_pb2.CLAIM_OWNER_KIND_SESSION},
         database_max_connections=4,
         binding_sweep_interval=duration_pb2.Duration(seconds=60),
+        policy_expiry_interval=duration_pb2.Duration(seconds=60),
     )
     provider = provider_config_pb2.Settings(
         policy_service=peertls_config_pb2.PolicyServicePeer(
