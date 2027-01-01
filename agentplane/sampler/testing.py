@@ -87,7 +87,7 @@ def settings(
     host: str,
     logs: Path,
     *,
-    gateway: config_pb2.Gateway | None = None,
+    identity_executor: config_pb2.IdentityExecutor | None = None,
     history_target: str | None = None,
     history_tls: peertls_config_pb2.ClientTLS | None = None,
 ) -> config_pb2.Settings:
@@ -111,7 +111,7 @@ def settings(
         logs=str(logs),
         history_target=history_target,
         history_tls=history_tls,
-        gateway=gateway,
+        identity_executor=identity_executor,
         insecure_localtest_direct_executor=(
             config_pb2.DirectExecutor(target=executor_target) if executor_target is not None else None
         ),

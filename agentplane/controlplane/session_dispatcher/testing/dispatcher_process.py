@@ -31,11 +31,11 @@ from agentplane.net.peertls import (
 from agentplane.policy.testing.policy_controller_process import PolicyController
 from agentplane.postgres.background import testing as background_testing
 from agentplane.proto.database_pool_pb2 import DatabasePool
-from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service
+from agentplane.testing.go_process import GoProcess, RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from util.net import listen_tcp
+from util.net import Listener, listen_tcp
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -68,13 +68,21 @@ def _migrate(binary: Path, database_url: str, log_path: Path) -> None:
 class DispatcherProcess:
     """Control plane process plus an independently restartable inventory peer."""
 
-    process: asyncio.subprocess.Process
+    _running: GoProcess
     target: str
     environment_service: EnvironmentServiceProcess
     policy_controller: PolicyController
     service_certificates: dict[str, tuple[Path, Path]]
     _restart: RestartGoProcess
     stop: Callable[[], Awaitable[None]]
+
+    @property
+    def process(self) -> asyncio.subprocess.Process:
+        return self._running.process
+
+    async def crash(self, *, while_stopped: WhileStopped | None = None) -> None:
+        await self._running.kill()
+        await self.restart(while_stopped=while_stopped)
 
     @property
     def client_tls(self) -> peertls_config_pb2.ClientTLS:
@@ -115,8 +123,7 @@ class DispatcherProcess:
 
     async def restart(self, *, while_stopped: WhileStopped | None = None) -> None:
         """Replace the process while retaining its listener, database and deployment settings."""
-        started = await self._restart(while_stopped)
-        self.process = started.process
+        self._running = await self._restart(while_stopped)
 
 
 @asynccontextmanager
@@ -152,6 +159,7 @@ async def run_dispatcher(
     policy_controller: PolicyController,
     *,
     central_sampler: config_pb2.CentralSampler | None = None,
+    rpc_listener: Listener | None = None,
     actions_delegation: delegation_pb2.ServiceDelegation | None = None,
 ) -> AsyncIterator[DispatcherProcess]:
     """Serve Sessions and Environments alongside a second inventory peer."""
@@ -163,7 +171,8 @@ async def run_dispatcher(
     # Keep client certificates available even when a test stops the Dispatcher early.
     with tempfile.TemporaryDirectory() as settings_dir:
         async with AsyncExitStack() as stack:
-            rpc_listener = stack.enter_context(listen_tcp())
+            if rpc_listener is None:
+                rpc_listener = stack.enter_context(listen_tcp())
             settings_directory = Path(settings_dir)
             environment_runtime_ca_file, _ = write_ca(
                 environment_service.ca, settings_directory, "environment-runtime-ca"
@@ -213,6 +222,7 @@ async def run_dispatcher(
             settings_path.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
             environment = {
                 **environment_service.fixture_env,
+                "ENVIRONMENTS_TEST_SAMPLER_EXECUTOR": "1" if central_sampler is not None else "0",
                 "AGENTPLANE_SESSIONS_CONFIG_FILE": str(settings_path),
                 "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": go_postgres_url(database_url),
             }
@@ -224,7 +234,7 @@ async def run_dispatcher(
                 )
             )
             yield DispatcherProcess(
-                process=started.process,
+                _running=started,
                 target=f"localhost:{rpc_listener.port}",
                 environment_service=environment_service,
                 policy_controller=policy_controller,

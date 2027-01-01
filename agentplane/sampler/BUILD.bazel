@@ -311,6 +311,7 @@ py_library(
         "//testing:postgres",
         "//testing:postgres_fixtures",
         "//testing:sqlalchemy_engines",
+        "//util:net",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//sqlalchemy",

@@ -25,7 +25,7 @@ Actions retains typed delegation. The App-only `GetRuntimeDiagnostics` reads thr
 replica-local Runtime transport with incarnation and boot fences and never wakes an environment.
 
 The standalone [Runtime Gateway](../runtime_gateway/SPEC.md) serves HarnessHost
-for Sessions and Executor for Central Sampler at `runtime-gateway:8082`. Each replica watches
+for Sessions at `runtime-gateway:8082`. Each replica watches
 assignments from Environments and authenticates the assigned Runtime boots locally.
 
 Managed Environment CLIs list `environments` and `executor` in `AGENTPLANE_RPC_SERVICES` at the local platform listener.
@@ -153,7 +153,7 @@ flowchart LR
     sampler -.->|optional Action and agent tools: service mTLS and Session delegation, gRPC| actions
     sampler -.->|optional agent tools, reflection and annotated unary RPCs: sampler SVID + typed Session delegation| threads & policy & egressRules & hs
     sampler -.->|optional agent tools via controlplane:8080: sampler SVID + typed Session delegation| gw & environmentService
-    sampler -->|Executor gRPC, sampler SVID mTLS| runtimeGateway
+    sampler -->|Executor, delegated Session Identity| environmentService
     sampler -->|mTLS sampler SVID + typed Session delegation: journal push| hs
     cleanup[Manual Sampler journal Job] -->|sampler SVID mTLS for prefix protection on apply| hs
     cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
@@ -404,7 +404,7 @@ uses no History bearer credential or projected audience token and adds no `reade
 ### Sessions and Environments admission
 
 Sessions admits exact service SVIDs for Dispatcher component calls. Runtime Gateway grants native
-HarnessHost to Sessions and Executor to Central Sampler.
+HarnessHost to Sessions. Environments admits the Central Sampler as a delegate of the Session Identity for Executor.
 Dispatcher also admits live workload Identity SVIDs and configured service delegation.
 EnvironmentService has its own receiver with per-RPC service grants and separate lifecycle policy.
 App and GitHub Observer have exact service-SVID automatic wake-broker grants, separately from
@@ -428,8 +428,8 @@ flowchart LR
     actions -->|controlplane:8080; direct service mTLS: service-profile Actions| environments
     actions -->|controlplane:8080; service mTLS + typed Identity envelope: session delegation| environments
     dispatcher -->|HarnessHost| gateway[Runtime Gateway]
-    controller[Environment Controller service] -->|controller methods| proxy[Environments lifecycle proxy]
-    sampler[Central sampler service] -->|Executor| gateway
+    controller[Environment Controller service] -->|controller methods| proxy[Environments runtime proxy]
+    sampler[Central sampler service] -->|Executor with Session delegation| proxy
     gateway -->|fenced mTLS| runtime[Native Runtime]
     proxy -->|fenced mTLS| runtime
 ```
@@ -441,7 +441,7 @@ flowchart LR
     dispatcher[Sessions Dispatcher]
     sampler[Central sampler and shared Codex host]
     db[(Sampler PostgreSQL)]
-    proxy[Runtime Gateway :8082]
+    proxy[Environments on controlplane:8080]
     runtime[Environment Runtime]
     execution[Execution Service]
     executor[Execution backend]
@@ -452,7 +452,7 @@ flowchart LR
     sampler -->|continuation, commands and ownership leases| db
     db -->|NOTIFY: central_sampler_work| sampler
     db -->|NOTIFY: central_sampler_outbox| sampler
-    sampler -->|Executor RPCs: mTLS, sampler SVID| proxy
+    sampler -->|Executor RPCs: mTLS, delegated Session Identity| proxy
     proxy -->|mTLS Executor gRPC| runtime
     runtime -->|direct Executor calls| execution
     execution -->|loopback gRPC or Codex WebSocket| executor
@@ -544,15 +544,15 @@ flowchart LR
 ## Environment control and native Sessions
 
 The [method grants](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
-separate lifecycle operations and Identity Executor on Environments from HarnessHost and
-Central Sampler Executor on Runtime Gateway. The gateway watches assignments; the controller binds the workload.
+separate lifecycle operations and Identity Executor on Environments from HarnessHost
+on Runtime Gateway. The gateway watches assignments; the controller binds the workload.
 
 ```mermaid
 flowchart LR
     app[App service SVID] -->|EnvironmentService.GetRuntimeDiagnostics| environmentService
     dispatcher[Sessions service SVID] -->|HarnessHost creation, commands and watches| runtimeGateway
     controller[Environment Controller SVID] -->|lifecycle operations| environmentService
-    sampler[Central sampler SVID] -->|Executor| runtimeGateway
+    sampler[Central sampler SVID] -->|Executor with Session delegation| environmentService
     sidecar[Environment sidecar or VM relay] -.->|Executor: workload SVID via CONNECT| environmentService
     environmentService -.->|Executor: bound Identity| runtime
     subgraph environment_runtime[Environment Runtime process]

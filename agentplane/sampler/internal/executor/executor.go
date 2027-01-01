@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
-	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
@@ -57,9 +56,6 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	)
 	if route := settings.GetIdentityExecutor(); route != nil {
 		connection, err = dialIdentityExecutor(route.GetTarget(), settings.RPCTimeout(), peertls.ClientTLSFromConfig(route.GetTls()), request.GetExecutionIdentity().GetUid(), session.ID)
-	} else if gateway := settings.GetGateway(); gateway != nil {
-		// Keep this transport for OpenSession and every operation on its handles.
-		connection, err = svidclient.Dial(gateway.GetTarget(), settings.RPCTimeout(), peertls.ClientTLSFromConfig(gateway.GetTls()))
 	} else {
 		connection, err = grpc.NewClient(settings.GetInsecureLocaltestDirectExecutor().GetTarget(), grpctracing.ClientOptions(insecure.NewCredentials(),
 			grpc.WithDisableRetry(),
