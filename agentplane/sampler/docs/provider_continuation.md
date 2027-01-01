@@ -114,7 +114,7 @@ route catalog nor the test credentials changed.
 | Responses request bytes and usage        | See the matched fake HTTP measurement below. For subscription traffic, CLIProxyAPI's upstream WebSocket is the blind spot: ingress and Langfuse see earlier copies, and the counter counts requests by outcome, not bytes. Staging generations report usage but lack a paired full replay. The stored API case ended before inference. The [test key's catalog lane](../../../model_catalog/policies.py) admits the subscription alias rather than the requested direct API alias.                                                                                                                           |
 | Direct API WebSocket latency             | No comparison was run. Keep the current HTTP transport: no approved matched benchmark shows a benefit beyond HTTP continuation, and WebSocket Langfuse generations lack step/attempt attribution. Revisit when a matched latency and attribution test is justified.                                                                                                                                                                                                                                                                                                                                          |
 | Anthropic live thread                    | [Failed before provider traffic](https://app.buildbuddy.io/invocation/5beb7e0e-26a5-4068-b486-0364ba647be5). `ANTHROPIC_API_KEY` was absent in the test worker. The [deployed secret sync](../../../cluster/cdk8s/litellm/buildbuddy_crossplane.py) declares the OpenAI test credential only.                                                                                                                                                                                                                                                                                                                |
-| Anthropic tool thread bytes and pairing  | See the matched fake Messages measurements below. In the signed-thinking tool fixture, continuation omits the prior assistant block and sends the matching tool result; the full request retains both. The live threaded tool exchange remains unverified.                                                                                                                                                                                                                                                                                                                                                   |
+| Anthropic tool thread bytes and pairing  | See the matched fake Messages measurements below. In the signed-thinking tool fixture, continuation omits the prior assistant block and sends the matching tool result; the full request retains both. The [staging ingress exchange](#staging-ingress-checks--2027-01-01) verified tool pairing with no signed thinking in those responses.                                                                                                                                                                                                                                                                 |
 | Anthropic lost thread                    | A fake provider refuses one continued request with HTTP 404 `thread_not_found`. Its next request is a full thread create with system and all retained messages, inside the same Sampler attempt.                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Anthropic unthreaded compaction          | [Staging evidence](anthropic_haiku_canary.md#staging-compaction-and-replay-evidence--2026-12-31) verifies signed provider compaction and replay with tool pairing. The fake provider codec fixture separately verifies that a signed compaction block prevents opening a thread.                                                                                                                                                                                                                                                                                                                             |
 
@@ -135,3 +135,26 @@ ingress checks the delegated Identity's route grant. WebSockets associate the ge
 the Identity and Session at handshake; HTTP can also carry the step and attempt. The
 [staging Anthropic observations](anthropic_haiku_canary.md#staging-langfuse-attribution--2027-01-01)
 verify those stored fields.
+
+## Staging ingress checks — 2027-01-01
+
+Both checks used the existing `public-coder` Environment Identity grant, with no
+changes to the route catalog, credentials, or grants.
+
+- **Messages:** Action `e2572786-3fa4-4642-b916-cca535f598e6` (cursors 1445–1448)
+  got a streamed `tool_use` and continued with its matching `tool_result`.
+  The provider recalled the result, and the probe executed the tool once.
+  Requests `req_011Cib3Wysm9A19M4x6XLYF9` and `req_011Cib3X2u5VRb8Kr8cHH43Z`
+  reported 435/31 and 482/13 input/output tokens, respectively, with no cache
+  read or write. The continued body was 547 bytes; a constructed full replay
+  was 1,072 bytes and was not sent. Neither response emitted signed thinking.
+  An initial request (`req_011Cib3RkE5qJiqJgsuiwJeu`, Action
+  `6b5a5ba1-b570-4a35-a273-4975600c6504`) got a tool call, but the
+  probe rejected an empty streamed input delta before continuation. A fake
+  SSE case reproduced the parser error and verified the correction before the
+  successful run.
+- **Stored Responses:** Action `29ac0959-5e8f-44d6-bf84-198c3df4f303` (cursors
+  1431–1434) sent one stored request. It received HTTP 429 from the LiteLLM path
+  (request `req_afbaa3bffe9c4eddb03dd3cf846b2f8a`, LiteLLM call
+  `aab66ae5-b332-40ee-8918-1ef1cc8227f6`). No stored response ID or usage
+  was available, and the probe made no retry.

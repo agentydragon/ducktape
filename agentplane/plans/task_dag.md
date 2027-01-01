@@ -965,11 +965,11 @@ flowchart LR
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
     SAMPLER_READ_LOCKS[Conditional: shorten transcript loads under lock]
     CENTRAL_SAMPLER_STREAM_LAG[Remeasure provider streaming through the UI]
-    SAMPLER_OPENAI_INCREMENTAL_INPUT[Blocked: verify stored HTTP and subscription proxy behavior]
+    SAMPLER_OPENAI_INCREMENTAL_INPUT[Blocked: stored HTTP rate limit and subscription proxy evidence]
     SAMPLER_RESPONSES_WS_LANES[Unscheduled: evaluate WebSocket lanes and forks]
     SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
     SESSION_FORK[Unscheduled nice-to-have: branch a Session into a new Session]
-    SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[Blocked: live tool-thread check needs a test credential]
+    SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[Remaining: live signed thinking in a continued tool thread]
     SAMPLER_ANTHROPIC_MIDTURN_EFFORT[Unscheduled: Anthropic effort changes at the next tool-result step]
     SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
     LITELLM_WS_FRAME_METADATA[Unscheduled: upstream per-frame metadata for LiteLLM WebSocket turns]
@@ -1398,13 +1398,11 @@ termination grace; it cannot guarantee every response completes.
 
 ### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — verify the remaining Responses route behavior
 
-**Blocked on test-route access and proxy evidence (2027-01-01).** The paid stored HTTP case
-stopped at LiteLLM model authorization. Subscription continuation and Session attribution
-already have [staging evidence](../sampler/docs/provider_continuation.md#subscription-continuation-on-staging);
-the [remaining gaps](../sampler/docs/provider_continuation.md#continuation-checks--2027-01-01)
-are the live stored chain and observing metadata and interrupt acknowledgement at the
-subscription backend. Revisit upstream bytes and usage if the relevant hop can report them.
-Changing either test credential or the stored-route catalog is a separate operator decision.
+**Blocked (2027-01-01).** The [staging ingress check](../sampler/docs/provider_continuation.md#staging-ingress-checks--2027-01-01)
+used the existing direct API route grant. The first stored request returned HTTP 429
+before the chain started. Subscription continuation and Session attribution already have
+[staging evidence](../sampler/docs/provider_continuation.md#subscription-continuation-on-staging).
+Backend metadata and interrupt acknowledgement remain unobserved through the live proxies.
 
 ### `SAMPLER_RESPONSES_WS_LANES` — evaluate WebSocket lanes and forks
 
@@ -1435,12 +1433,11 @@ on hosted harnesses, and implementation nodes for both.
 
 ### `SAMPLER_ANTHROPIC_INCREMENTAL_INPUT` — verify the live Anthropic tool thread
 
-**Blocked on the BuildBuddy test credential (2027-01-01).** The saved
-[evidence](../sampler/docs/provider_continuation.md#continuation-checks--2027-01-01) covers
-staging signed compaction and replay, and forced lost-thread recovery at a fake provider.
-The paid acceptance test had no `ANTHROPIC_API_KEY`. Exit with one authorized run that
-checks continued recall across a real streamed tool exchange after the test runner gets
-the scoped credential. Keep compaction unthreaded.
+**Tool exchange verified in staging (2027-01-01).** The [staging ingress check](../sampler/docs/provider_continuation.md#staging-ingress-checks--2027-01-01)
+streamed a real tool call and recalled its paired result on continuation with one tool execution.
+The provider emitted no signed thinking in this exchange; the fake tool fixture and the
+separate live signed replay are the available signature evidence. Keep this narrower live
+gap visible; no repeat is scheduled. Compaction remains unthreaded.
 
 ### `SAMPLER_ANTHROPIC_MIDTURN_EFFORT` — apply Anthropic effort changes at the next tool-result step
 
@@ -1917,9 +1914,11 @@ routes, and the canary grant is scoped to `public-coder`. The direct staging fla
 contains the ungranted Identity's ingress refusal, signed compaction/replay, and four
 Langfuse observations with verified attribution. The test Environment and both claims are gone.
 
-**Remaining: bounded restart with the live provider.** Review the
-[isolated fixture proposal](../sampler/docs/anthropic_haiku_canary.md#isolated-restart-proposal)
-before running it. Recreation of the shared Sampler is outside this check.
+**Bounded restart incomplete (2027-01-01).** The [isolated fixture](../sampler/docs/anthropic_haiku_canary.md#isolated-restart-result--2027-01-01)
+passed replacement and replay with a fake provider. In the single live run, the
+Sampler rejected a valid signed summary that was larger than the retained context.
+It stopped before restarting or requesting a replay. A future run needs a longer
+synthetic seed and separate approval.
 Catalog expansion and removal of direct staging plumbing remain separate operator decisions.
 
 ### `OPERATOR_APPROVAL_SIGNING` — fewer things can approve an Action as the operator

@@ -173,9 +173,33 @@ compaction or any unexpected request, and record request IDs, usage and the Hist
 cursor showing replay. The [fake crash test](https://app.buildbuddy.io/invocation/11c361c7-48e4-45e4-95f7-cb6f9db8ac7c)
 already proves process replacement with isolated state.
 
-This construction checks the live provider against a restarted Sampler. Its ingress
-call is attributed to the Environment Identity; it does not reproduce the shared
-Sampler's delegated production transport. That transport has separate live evidence
-above. Review the scope before the run. If there is no suitable existing Environment,
-request approval for one temporary test Pod with the existing `public-coder` workload
-identity and ephemeral storage, and verify ingress access before allowing any POST.
+Ingress attributes the fixture to the Environment Identity. The shared
+Sampler's delegated transport has its own staged evidence above. Use the
+private workspace fixture only; do not create a Pod or restart the Environment.
+
+## Isolated restart result — 2027-01-01
+
+The loopback cap test delivered exactly four requests to a fake upstream,
+refused a fifth, and did not follow redirects. A separate synthetic run
+replaced the Sampler process and replayed the unchanged signed compaction in
+three requests (recall at fixture journal cursor 57).
+
+The single live run used an existing `public-coder` Environment. The loopback
+forwarder and private Postgres stayed outside the fixture Sampler process.
+Requests were attributed through ingress to the Environment Identity. Both
+requests were limited to 512 output tokens, with zero transient retries and a
+host-loss budget of one.
+
+| Request             | Anthropic request ID           | LiteLLM call ID                        |  Input | Output |
+| ------------------- | ------------------------------ | -------------------------------------- | -----: | -----: |
+| Seed                | `req_011Cib4NwfhigjzeuMgicomY` | `a5063880-bcf9-455b-9f51-079aea3f5072` | 10,223 |      6 |
+| Provider compaction | `req_011Cib4P2MydWN5ryEw7YWhh` | `722dfefd-b589-46c1-a661-b51820b0fb02` | 10,287 |    260 |
+
+The compaction usage comes from its reported iteration; both requests reported
+zero cache-read and cache-write tokens. The provider supplied a signed summary,
+but the Sampler rejected it because it did not shrink the serialized messages.
+The seed was too short: the large fixed system and tool prefix did not count
+as messages eligible for replacement. The fixture stopped before recycling the
+Sampler or submitting a replay, so there is no live replay cursor. It shut down
+Postgres and the forwarder and removed the private run files. Any future test
+needs a longer synthetic message that leaves room for a shorter signed summary.
