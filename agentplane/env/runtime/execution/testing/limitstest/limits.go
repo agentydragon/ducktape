@@ -33,6 +33,7 @@ func Native() *envconfig.NativeExecutionLimits {
 			MaxWait:        durationpb.New(5 * time.Second),
 			MaxIdleTimeout: durationpb.New(time.Minute),
 			MaxOutputBytes: new(int32(8_192)),
+			Retention:      durationpb.New(2 * time.Minute),
 		},
 	}
 }

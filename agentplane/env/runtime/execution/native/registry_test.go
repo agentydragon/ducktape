@@ -85,6 +85,64 @@ func TestProcessLimitsBeforeLaunch(t *testing.T) {
 	}
 }
 
+func TestClosedProcessRetention(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		limits := limitstest.Native()
+		server := newServer(limits)
+		r, err := server.Processes(Attribution{IdentityUID: "test-owner"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, err := server.OpenSession("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		closed := func(table *Session) string {
+			id := server.newProcessID()
+			p := &process{
+				id: id, server: server, session: table, owner: r.caller,
+				exited: true, streamsClosed: true, reaped: true,
+				chunks: []Chunk{{Stream: "stdout", Data: []byte("out")}}, bytes: 3,
+			}
+			server.outputBytes.Add(int64(p.bytes))
+			table.mu.Lock()
+			table.processes[id] = p
+			table.mu.Unlock()
+			p.mu.Lock()
+			p.maybeClose()
+			p.mu.Unlock()
+			return id
+		}
+		legacy := closed(session)
+		kept := closed(r.table)
+		released := closed(r.table)
+		if err := r.Release(released); err != nil {
+			t.Fatal(err)
+		}
+		if got := server.outputBytes.Load(); got != 6 {
+			t.Fatalf("bytes after explicit release = %d, want 6", got)
+		}
+		short := limits.ProcessRetention.AsDuration()
+		time.Sleep(short)
+		synctest.Wait()
+		if _, err := session.get(legacy); !errors.Is(err, ErrUnknownProcess) {
+			t.Fatalf("session process after retention: %v", err)
+		}
+		page, err := r.Read(t.Context(), kept, OutputRequest{})
+		if err != nil || !page.Closed || streamText(page, "stdout") != "out" {
+			t.Fatalf("unary output after session retention: %+v, %v", page, err)
+		}
+		time.Sleep(limits.UnaryProcesses.Retention.AsDuration() - short)
+		synctest.Wait()
+		if _, err := r.Read(t.Context(), kept, OutputRequest{}); !errors.Is(err, ErrUnknownProcess) {
+			t.Fatalf("unary process after retention: %v", err)
+		}
+		if got := server.outputBytes.Load(); got != 0 {
+			t.Fatalf("bytes after expiry = %d, want 0", got)
+		}
+	})
+}
+
 func TestProcessIdleRefresh(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		server := newServer(limitstest.Native())

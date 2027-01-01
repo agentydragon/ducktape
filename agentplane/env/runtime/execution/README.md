@@ -23,6 +23,8 @@ The optional `limits.native.unary_processes` block supplies the policy for calle
 calls. Without it only the session-based API has limits configured. The block requires four
 positive values: `start_wait` for short commands, `max_wait` for a single start or read,
 `max_idle_timeout` for a process, and `max_output_bytes` shared across the streams in one reply.
+Its positive `retention` duration controls how long closed processes remain readable. Until
+both placements supply it, omission inherits the session API's `limits.native.process_retention`.
 The start wait must fit within the maximum wait and the output budget within the native
 `max_read_bytes`. Configuring limits grants no access to the Executor.
 

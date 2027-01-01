@@ -88,7 +88,9 @@ process. Omit wait for the configured start wait or a nonblocking read. Closing 
 drains previously admitted text before EOF. Neither start nor write is replayed on loss.
 
 Using a running process refreshes its idle deadline. Listing does not. Idle expiry terminates
-the process. Closed output remains available until release or the process retention limit.
+the process. Once the process exits and both streams close, `unary_processes.retention` sets
+the deadline for reclaiming its slot and output. Reads cannot extend that deadline.
+`ReleaseProcess` frees both immediately. Session processes use `process_retention` separately.
 
 ## Sessions and effects
 
