@@ -32,7 +32,6 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
-    GITHUB_OBSERVER_URI,
     POLICY_CONTROLLER_URI,
     RUNTIME_PROXY_URI,
     SESSION_DISPATCHER_URI,
@@ -260,7 +259,7 @@ class ControlPlane(Construct):
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             gateway_tls=client.client_tls(RUNTIME_PROXY_URI, client_uri=SESSIONS_URI),
             gateway_target=runtime_gateway.service(namespace).authority,
-            service_caller_methods=service_caller_methods((APP_URI, GITHUB_OBSERVER_URI)),
+            service_caller_methods=service_caller_methods(app=APP_URI),
             dispatcher_service_delegation=dispatcher_service_delegation,
             # The defaults the file has always spelled out.
             max_queued_per_session=1000,

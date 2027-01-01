@@ -1,9 +1,6 @@
 """Exact direct service grants used by the Session Dispatcher settings writers."""
 
-from collections.abc import Iterable
-
 from agentplane.controlplane.session_dispatcher import config_pb2
-from agentplane.net.peertls.config import APP_URI
 
 _SERVICE = "/agentplane.runner_gateway.dispatcher.SessionDispatcherService"
 _GENERAL_METHODS = (
@@ -48,10 +45,8 @@ _APP_METHODS = (
 )
 
 
-def service_caller_methods(general_callers: Iterable[str]) -> config_pb2.ServiceCallerMethods:
-    """Give the App admission and catalog RPCs alongside the ordinary Dispatcher grants."""
+def service_caller_methods(*, app: str) -> config_pb2.ServiceCallerMethods:
+    """Grant the App its ordinary Dispatcher, admission, and catalog RPCs."""
     grants = config_pb2.ServiceCallerMethods()
-    for caller in general_callers:
-        grants.callers[caller].methods.extend(f"{_SERVICE}/{method}" for method in _GENERAL_METHODS)
-    grants.callers[APP_URI].methods.extend(f"{_SERVICE}/{method}" for method in _APP_METHODS)
+    grants.callers[app].methods.extend(f"{_SERVICE}/{method}" for method in (*_GENERAL_METHODS, *_APP_METHODS))
     return grants

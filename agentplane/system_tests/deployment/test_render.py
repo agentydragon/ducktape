@@ -861,27 +861,16 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     controller = mounted_settings.environments(docs)
     assert "dispatcher_service_callers" not in gateway
     dispatcher_callers = gateway["service_caller_methods"]["callers"]
-    assert set(dispatcher_callers) == {*certificate["uris"], GITHUB_OBSERVER_URI}
+    assert set(dispatcher_callers) == set(certificate["uris"])
     prefix = "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/"
-    common = set(dispatcher_callers[GITHUB_OBSERVER_URI]["methods"])
     app = set(dispatcher_callers[one(certificate["uris"])]["methods"])
-    assert len(common) == 28
-    assert all(method.startswith(prefix) for method in common)
-    assert {prefix + "CreateSession", prefix + "AppendMailboxEvent", prefix + "WatchSessions"} <= common
-    assert common < app
-    assert app - common == {
+    assert len(app) == 36
+    assert all(method.startswith(prefix) for method in app)
+    assert {
         prefix + name
-        for name in (
-            "ArchiveHistoricalSession",
-            "ArchiveSession",
-            "CloseSession",
-            "ReopenSession",
-            "SetupThreadSubscription",
-            "UnarchiveHistoricalSession",
-            "UnarchiveSession",
-            "WatchHistoricalSessions",
-        )
-    }
+        for name in ("AppendMailboxEvent", "CloseSession", "CreateSession", "SetupThreadSubscription", "WatchSessions")
+    } <= app
+    assert prefix + "DeliverProviderObservation" not in app
     callers = controller["environment_service"]["service_caller_methods"]["callers"]
     assert (
         "/agentplane.environments.v1.EnvironmentService/ListEnvironments"
