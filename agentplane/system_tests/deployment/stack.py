@@ -41,7 +41,7 @@ from agentplane.system_tests.driver.environment_records import records_command
 from agentplane.system_tests.driver.fixture_database import POSTGRES, POSTGRES_NAME
 from agentplane.system_tests.driver.policy_service import policy_manager_client
 from agentplane.system_tests.driver.tracing import tracer
-from agentplane.system_tests.k3s import baseline, pki_infrastructure
+from agentplane.system_tests.k3s import baseline, kernel_stalls, pki_infrastructure
 from agentplane.system_tests.k3s.baseline import K3s, run
 from agentplane.system_tests.k3s.namespaces import CREDENTIALS_NAMESPACE
 from agentplane.system_tests.vm import guest_root
@@ -645,6 +645,8 @@ def running_stack(
             k3s.report_storage("before-import")
             cleanup.callback(k3s.report_storage, "final")
             cleanup.enter_context(k3s.sample_working_sets())
+            if os.environ.get("AGENTPLANE_K3S_OWNS_KERNEL") == "1":
+                cleanup.enter_context(kernel_stalls.record_kernel_log(undeclared_outputs_dir() / "kernel.log"))
             cluster = Cluster(
                 kubeconfig=k3s.kubeconfig, namespace=fixture.namespace, kubectl_command=(str(k3s.binary), "kubectl")
             )

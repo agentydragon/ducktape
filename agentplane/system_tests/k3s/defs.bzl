@@ -66,6 +66,8 @@ def k3s_recycling_key(vm):
 KUBEVIRT_STOPPED_RECYCLING_KEY = "kvm-docker-stopped-api-v1-" + K3S_LINUX_AMD64_SHA256
 
 POD_EXEC_PROPERTIES = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
+    # BuildBuddy runs these actions alone in a Firecracker VM, so the test may change kernel settings.
+    "test.env-overrides": K3S_PERSISTENCE_PROPERTIES["test.env-overrides"] + ",AGENTPLANE_K3S_OWNS_KERNEL=1",
     "test.runner-recycling-key": k3s_recycling_key(vm = False),
 }
 
