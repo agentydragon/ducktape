@@ -237,6 +237,9 @@ class ControlPlane(Construct):
                 # besides those.
                 methods=("/agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches",),
             )
+        service_callers = {APP_URI, GITHUB_OBSERVER_URI}
+        if actions.session_dispatcher_delegation_enabled(env) and actions.offers_reflected_service_profile(env):
+            service_callers.add(ACTIONS_URI)
         sessions_settings = config_pb2.Settings(
             database_pool=database_pool_pb2.DatabasePool(max_open=8, max_idle=4),
             background_migrations=database.background_migrations(),
@@ -259,7 +262,7 @@ class ControlPlane(Construct):
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             gateway_tls=client.client_tls(RUNTIME_PROXY_URI, client_uri=SESSIONS_URI),
             gateway_target=runtime_gateway.service(namespace).authority,
-            dispatcher_service_callers=sorted({APP_URI, GITHUB_OBSERVER_URI, ACTIONS_URI}),
+            dispatcher_service_callers=sorted(service_callers),
             dispatcher_service_delegation=dispatcher_service_delegation,
             # The defaults the file has always spelled out.
             max_queued_per_session=1000,
