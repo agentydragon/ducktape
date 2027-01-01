@@ -44,6 +44,23 @@ ts_library(
 )
 
 agentplane_ts_visual_test(
+    suite = "approval_notice",
+    title = "approval notification text",
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:execution_profile_mode_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/actions:notifications",
+        "//agentplane/frontend/actions/testing:proto_fixtures",
+        "//agentplane/frontend/actions/testing:rpc_fixtures",
+        "//agentplane/frontend/testing:mount",
+    ],
+)
+
+agentplane_ts_visual_test(
     suite = "action_presentation",
     title = "action presentation",
     deps = [
