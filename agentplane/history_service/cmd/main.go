@@ -219,12 +219,9 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	}
 	methods[discovery.Method] = reflectionRule
 	// A watch or follow carries no deadline of its own, so the request timeout bounds its admission.
-	historyMethods := rpc.Methods(svids)
-	if callers := c.settings.GetReaderServiceCallers(); len(callers) > 0 {
-		historyMethods, err = historyMethods.WithServiceCallers(rpc.ReadMethods(), callers)
-		if err != nil {
-			return fmt.Errorf("configure History service readers: %w", err)
-		}
+	historyMethods, err := c.historyMethods(svids)
+	if err != nil {
+		return err
 	}
 	if settings := c.settings.GetServiceDelegation(); settings != nil {
 		historyMethods, err = historyMethods.WithConfiguredDelegation(settings, identities, &historypb.HistoryService_ServiceDesc)

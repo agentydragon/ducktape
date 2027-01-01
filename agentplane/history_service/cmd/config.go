@@ -3,12 +3,15 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -63,8 +66,8 @@ func loadConfig() (config, error) {
 // validate checks what config.proto cannot express; protosettings.Load has applied the schema's rules.
 func (c config) validate() error {
 	s := c.settings
-	if err := auth.ValidateServiceCallers(s.GetReaderServiceCallers()); err != nil {
-		return fmt.Errorf("invalid reader_service_callers: %w", err)
+	if _, err := c.historyMethods(nil); err != nil {
+		return err
 	}
 	if d := s.GetServiceDelegation(); d != nil {
 		if err := auth.ServiceDelegationFromConfig(d).Validate(); err != nil {
@@ -80,6 +83,40 @@ func (c config) validate() error {
 		}
 	}
 	return nil
+}
+
+// historyMethods binds direct readers while keeping the Identity and delegation rules independent.
+func (c config) historyMethods(subjects auth.SubjectResolver) (auth.Methods, error) {
+	methods := rpc.Methods(subjects)
+	legacy := c.settings.GetReaderServiceCallers()
+	grants := c.settings.GetServiceCallerMethods()
+	if grants == nil {
+		methods, err := methods.WithServiceCallers(rpc.ReadMethods(), legacy)
+		if err != nil {
+			return nil, fmt.Errorf("reader_service_callers: %w", err)
+		}
+		return methods, nil
+	}
+	if len(legacy) != 0 {
+		return nil, errors.New("service_caller_methods and reader_service_callers cannot be combined")
+	}
+	byMethod := make(map[string][]string)
+	for _, caller := range slices.Sorted(maps.Keys(grants.GetCallers())) {
+		for _, name := range grants.GetCallers()[caller].GetMethods() {
+			if _, ok := methods[name]; !ok {
+				return nil, fmt.Errorf("service_caller_methods: unknown HistoryService read RPC %q", name)
+			}
+			byMethod[name] = append(byMethod[name], caller)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(byMethod)) {
+		var err error
+		methods, err = methods.WithServiceCallers([]string{name}, byMethod[name])
+		if err != nil {
+			return nil, fmt.Errorf("service_caller_methods: %w", err)
+		}
+	}
+	return methods, nil
 }
 
 func (c config) policyService() identitycache.Peer {

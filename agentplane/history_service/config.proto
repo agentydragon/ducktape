@@ -20,6 +20,8 @@ message Settings {
     expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/history-ingress'"
   };
 
+  // CLEANUP(added 2027-01-01): Remove after the staging History image reads service_caller_methods
+  // and all settings writers, including test fixtures, have switched to it.
   // Exact component SVIDs granted backend-wide History read access.
   repeated string reader_service_callers = 1 [(buf.validate.field).repeated = {
     unique: true
@@ -107,6 +109,21 @@ message Settings {
   agentplane.proto.DatabasePool ingress_database_pool = 25 [(buf.validate.field).required = true];
   // Bounds each Follow page.
   FollowLimits follow_limits = 26 [(buf.validate.field).required = true];
+
+  // Direct backend-wide admission to the listed HistoryService reads. An empty map admits no direct callers.
+  // Independent of effective-Identity delegation and journal ingress.
+  ServiceCallerMethods service_caller_methods = 27;
+}
+
+message ServiceCallerMethods {
+  message Grant {
+    // Fully qualified HistoryService RPC names.
+    repeated string methods = 1 [(buf.validate.field).repeated = {
+      min_items: 1
+      unique: true
+    }];
+  }
+  map<string, Grant> callers = 1 [(buf.validate.field).map.keys = {string: {[agentplane.net.peertls.service_spiffe_id]: true}}];
 }
 
 message FollowLimits {

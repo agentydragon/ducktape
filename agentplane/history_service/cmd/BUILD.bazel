@@ -102,6 +102,7 @@ go_test(
         "//agentplane/history_service/testing:integration_migrations",
         "//agentplane/history_service/testing/spans",
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:delegation_go_proto",
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/identity/auth/listener",
         "//agentplane/identity/auth/testing",
