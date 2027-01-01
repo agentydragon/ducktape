@@ -142,6 +142,7 @@ ts_library(
     srcs = ["mount.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",
         "//:node_modules/react",
