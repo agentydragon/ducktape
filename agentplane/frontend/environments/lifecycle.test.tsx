@@ -7,7 +7,11 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { EnvironmentDescriptorSchema, VolumeSchema } from "../../controlplane/environments/api/environment_service_pb";
+import {
+  EnvironmentDescriptorSchema,
+  type Volume,
+  VolumeSchema,
+} from "../../controlplane/environments/api/environment_service_pb";
 import { IdentitySchema } from "../../policy/api/policy_service_pb";
 import {
   SessionSchema,
@@ -20,7 +24,7 @@ const mocks = vi.hoisted(() => ({
   inventory: null as unknown,
   identities: null as unknown,
   policy: null as unknown,
-  volumes: [] as import("../../controlplane/environments/api/environment_service_pb").Volume[],
+  volumes: [] as Volume[],
   sessions: vi.fn(),
   checkIdentityDelete: vi.fn(),
   deleteIdentity: vi.fn(),
