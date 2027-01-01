@@ -15,7 +15,6 @@ go_library(
         "@com_github_spf13_cobra//:cobra",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//encoding/protojson",
-        "@org_golang_google_protobuf//proto",
     ],
 )
 

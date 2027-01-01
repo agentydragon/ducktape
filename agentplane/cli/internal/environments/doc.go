@@ -1,7 +1,3 @@
-// Package environments owns environment discovery and explicit resume commands.
-// Command takes invocation services and returns a Cobra subtree that consumes
-// exact targets and fresh resume tokens and produces the existing text/ProtoJSON
-// and lifecycle errors. Flags, deadlines, target checks and uncertain resume exit
-// codes are preserved; resume is submitted once.
-// Signal handling, transport setup and envelopes stay in invocation.
+// Package environments serves discovery and explicit resume commands. Resume
+// requires the exact Environment UID and a fresh token; it is never retried.
 package environments

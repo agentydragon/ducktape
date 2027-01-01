@@ -1,15 +1,9 @@
-"""Agentplane's part of an Environment VM: the runner on the NixOS guest (agentplane/env/images/vm.nix), in a
-KubeVirt VM (agentplane/controlplane/environments/SPEC.md § VMs). VmSetup renders it as the ConfigMap the
-Environment Controller reads at each start.
+"""VM setup ConfigMap read by the Environment Controller at each start.
 
-The guest gets what a runner Pod's container gets, as the disks vm.nix reads by serial: the public
-launch config (platform instructions included), the egress trust bundle, the runner
-and `agentplane` command on their own read-only disk, and the Environment-owned workspace disk, which
-survives VM replacements. The controller attaches its PVC and
-adds the state PVC as a virtiofs filesystem named after its volume, along with the Environment's
-own launch file as one more disk. The egress relay the guest dials at the masquerade gateway is the launcher policy's
-(launcher_relay.py); the VM carries the runner Pods' labels, so the runner fence applies to its
-launcher.
+The guest mounts config, trust and Runtime disks by serial (`agentplane/env/images/vm.nix`).
+The controller adds the per-Environment launch disk, the persistent workspace disk and state via
+virtiofs. Runner labels put the launcher under the runner network fence; the guest reaches the
+relay at the masquerade gateway (`launcher_relay.py`).
 """
 
 from __future__ import annotations
@@ -52,9 +46,6 @@ def _memory_quantity(memory_bytes: int) -> str:
 
 
 class VmSetup(ConfigMap):
-    """The VM, from an explicitly composed guest ConfigMap. Each image is its own key, as in
-    environment_pod.PodSetup; the controller adds the state and workspace volumes."""
-
     def __init__(
         self,
         scope: Construct,
