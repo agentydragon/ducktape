@@ -362,14 +362,6 @@ func (c Config) sessionMethods(subjects auth.SubjectResolver) (auth.Methods, err
 		return nil, err
 	}
 	grants := c.settings.GetServiceCallerMethods()
-	legacy := c.settings.GetDispatcherServiceCallers()
-	if grants == nil {
-		return sessionMethods(subjects, legacy, appOnly)
-	}
-	if len(legacy) != 0 {
-		return nil, errors.New("service_caller_methods and dispatcher_service_callers cannot be combined")
-	}
-
 	subject := auth.AnySubject(subjects)
 	admission := dispatcher.AdmissionMethods(appOnly, subject)
 	methods := dispatcher.Methods(subject)
@@ -395,27 +387,6 @@ func (c Config) sessionMethods(subjects auth.SubjectResolver) (auth.Methods, err
 			return nil, fmt.Errorf("service_caller_methods: %w", err)
 		}
 	}
-	return methods, nil
-}
-
-func sessionMethods(subjects auth.SubjectResolver, serviceCallers []string, appOnly auth.Rule) (auth.Methods, error) {
-	subjectRule := auth.AnySubject(subjects)
-	dispatcherRule, err := subjectRule.AllowServiceCallers(serviceCallers)
-	if err != nil {
-		return nil, err
-	}
-	controlCallers := []string{peertls.AppURI}
-	// Action Service uses the same configured Dispatcher grant as SubmitInput.
-	// Other direct Dispatcher callers do not get Session admission control.
-	if slices.Contains(serviceCallers, peertls.ActionsURI) {
-		controlCallers = append(controlCallers, peertls.ActionsURI)
-	}
-	controlRule, err := subjectRule.AllowServiceCallers(controlCallers)
-	if err != nil {
-		return nil, err
-	}
-	methods := dispatcher.Methods(dispatcherRule)
-	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, controlRule))
 	return methods, nil
 }
 

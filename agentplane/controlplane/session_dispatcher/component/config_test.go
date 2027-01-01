@@ -176,7 +176,6 @@ func TestInvalidSettingsAreRefusedWithoutEchoingTheDatabaseURL(t *testing.T) {
 		"no Gateway caller SVID":       strings.Replace(requiredFile, ", "+sessionsSVID+"}", "}", 1),
 		"listener SVID without TLS":    strings.Replace(requiredFile, "  tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}\n", "", 1),
 		"listener without SPIFFE":      strings.Replace(requiredFile, "  spiffe: {ca_file: /tmp/workload-ca}\n", "", 1),
-		"invalid service caller":       requiredFile + "dispatcher_service_callers: [not-an-account]\n",
 		"partial subscription limits":  requiredFile + "subscription_limits: {active_per_session: 2}\n",
 		"negative subscription limit":  requiredFile + "subscription_limits: {sessions_per_identity: 2, active_per_session: -1}\n",
 		"two documents":                requiredFile + "---\n",
@@ -278,7 +277,6 @@ func TestDispatcherDirectCallerMap(t *testing.T) {
 		"other service":   strings.Replace(grant, prefix+"ListSubscriptions", "/agentplane.environments.v1.EnvironmentService/GetEnvironment", 1),
 		"App-only method": strings.Replace(grant, "ListSubscriptions", "ArchiveSession", 1),
 		"invalid caller":  strings.Replace(grant, observer, "spiffe://agentplane/test/identity", 1),
-		"both formats":    grant + "dispatcher_service_callers: [" + app + "]\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := loadTestConfig(t, requiredFile+invalid); err == nil {
@@ -303,15 +301,17 @@ func TestHostProcessTargetsAreAccepted(t *testing.T) {
 
 func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
 	settings := strings.Replace(requiredFile, "listen_address: ':8080'", "listen_address: 127.0.0.1:9000", 1)
-	c, err := loadTestConfig(t, settings+"dispatcher_service_callers: [spiffe://agentplane/app]\n",
+	const grant = "service_caller_methods:\n  callers:\n" +
+		"    spiffe://agentplane/app: {methods: [/agentplane.runner_gateway.dispatcher.SessionDispatcherService/SubmitInput]}\n"
+	c, err := loadTestConfig(t, settings+grant,
 		settingPrefix+"RPC__LISTEN_ADDRESS=127.0.0.1:9999",
-		settingPrefix+"DISPATCHER_SERVICE_CALLERS=spiffe://agentplane/actions",
+		settingPrefix+"SERVICE_CALLER_METHODS={}",
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.settings.GetRpc().GetListenAddress() != "127.0.0.1:9000" ||
-		!slices.Equal(c.settings.GetDispatcherServiceCallers(), []string{peertls.AppURI}) {
+		!slices.Equal(c.dispatcherServices(), []string{peertls.AppURI}) {
 		t.Fatalf("settings file values changed under environment overrides: %v", c.settings)
 	}
 }
