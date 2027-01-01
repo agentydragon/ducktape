@@ -32,8 +32,8 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
   step 3's canary, then step 4 retires the Action Service profile and the receivers' by-name admissions. In flight.
 - [Code Mode pool activation](#code_mode_pool_activation--run-code-mode-cells-in-the-owned-postgresql-pool),
   then removing the pinned upstream host. In flight.
-- `CLEANUP` tombstones in code: Web Push JSON, `action_request.acting_identity_uid` and the Volume
-  `storage_class` column. Workers hold Web Push and `storage_class` (dispatcher thread, 20:12 UTC).
+- `CLEANUP` tombstones in code: Web Push JSON and the Volume `storage_class` column
+  (assigned to workers, dispatcher thread, 20:12 UTC).
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs) for Policy, History,
   Sampler and Dispatcher.
 - [UIDs as canonical references](#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup).

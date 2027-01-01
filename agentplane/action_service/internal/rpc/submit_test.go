@@ -445,13 +445,9 @@ sessions:
 		t.Fatalf("another operator can deny: %v, %v", denied, err)
 	}
 	request.IdempotencyKey = "test-operator-self"
-	// The test database can omit the old column after the new code is deployed.
-	if _, err := s.db.ExecContext(t.Context(), "ALTER TABLE action_request DROP COLUMN acting_identity_uid"); err != nil {
-		t.Fatal(err)
-	}
 	read, err := s.client.GetActionRequest(as(t, callerCertificate), &action_servicepb.GetActionRequestRequest{RequestId: received.GetId()})
 	if err != nil || read.GetActionRequest().GetRunAsIdentityUid() != uid {
-		t.Fatalf("named receipt after dropping the old column: %v, %v", read, err)
+		t.Fatalf("named receipt: %v, %v", read, err)
 	}
 	request.RunAsIdentityUid = nil
 	self, err := s.submitAs(t, s.operatorToken, request)
