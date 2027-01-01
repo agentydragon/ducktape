@@ -373,6 +373,8 @@ export const notificationRoutes: Route[] = [
             frame: {
               case: "upsert" as const,
               value: {
+                subscriptionId: "authored-subscription",
+                version: 1n,
                 source: {
                   provider: {
                     case: "threads" as const,

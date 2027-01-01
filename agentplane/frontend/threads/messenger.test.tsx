@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted } from "../../../util/frontend/testing/react";
 import {
+  DispatchSchema,
   WatchSubscriptionsResponseSchema,
   type WatchSubscriptionsResponse,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
@@ -23,12 +24,17 @@ import { pendingThread } from "../thread_sessions/attachments";
 import type * as AuthoredClientModule from "./client";
 import type * as ComposerDraftsModule from "../composer/drafts";
 import type * as ConnectModule from "../transport/connect";
+import type * as DispatcherModule from "../sessions/dispatcher_client";
+import type { SessionListItem } from "../sessions/inventory";
+import { observedHostedSession, sessionListFixture } from "../sessions/testing/state";
 
 const mocks = vi.hoisted(() => ({
   messages: [] as FrameHandlers<{ thread: Thread; messages: Message[] }>[],
   delivery: [] as (FrameHandlers<WatchSubscriptionsResponse> & { onOpen?: () => void })[],
   setup: vi.fn<() => Promise<void>>(),
   publish: vi.fn<typeof AuthoredClientModule.publish>(),
+  interrupt: vi.fn<typeof DispatcherModule.interruptTurn>(async () => create(DispatchSchema)),
+  activity: null as { activity_current: boolean; sessionItems: SessionListItem[] } | null,
 }));
 vi.mock("./client", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthoredClientModule>()),
@@ -44,7 +50,7 @@ vi.mock("../thread_sessions/attachments", async (importOriginal) => ({
   ...(await importOriginal<typeof AttachmentsModule>()),
   setupThread: mocks.setup,
 }));
-// The messenger's only Connect watch is its Thread's subscriptions.
+// Drive connection and checkpoint events on the shared Session attachment watch.
 vi.mock("../transport/connect", async (importOriginal) => ({
   ...(await importOriginal<typeof ConnectModule>()),
   followConnect: (_open: unknown, handlers: (typeof mocks.delivery)[number]) => {
@@ -56,9 +62,13 @@ vi.mock("./index_provider", async (importOriginal) => ({
   ...(await importOriginal<typeof IndexProviderModule>()),
   useThreadSessions: () => [{ sessionId: SESSION_ID }],
 }));
+vi.mock("../sessions/dispatcher_client", async (importOriginal) => ({
+  ...(await importOriginal<typeof DispatcherModule>()),
+  interruptTurn: mocks.interrupt,
+}));
 vi.mock("../sessions/live", () => ({
   useAttachedSession: vi.fn(),
-  useRequiredSessionsLive: () => ({ snapshot: null, health: null, stream: liveStream("Threads") }),
+  useRequiredSessionsLive: () => ({ snapshot: mocks.activity, health: null, stream: liveStream("Threads") }),
 }));
 vi.mock("../composer/drafts", async (importOriginal) => ({
   ...(await importOriginal<typeof ComposerDraftsModule>()),
@@ -86,6 +96,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   mocks.messages.length = 0;
   mocks.delivery.length = 0;
+  mocks.activity = null;
+  mocks.interrupt.mockClear();
 });
 afterEach(async () => {
   await cleanupMounted();
@@ -247,4 +259,54 @@ it("holds Save edit while the edit is sent, then leaves editing", async () => {
   await act(async () => saved());
   expect(view.container.querySelector('button[aria-label="Save edit"]')).toBeNull();
   expect(view.container.querySelector('button[aria-label="Send"]')?.hasAttribute("data-loading")).toBe(false);
+});
+
+it("interrupts only while both the attachment and the observed turn are current", async () => {
+  const turn = "fake-observed-turn";
+  mocks.activity = {
+    activity_current: true,
+    sessionItems: [
+      sessionListFixture({
+        metadata: { sessionId: SESSION_ID },
+        session: observedHostedSession(SESSION_ID, { activeTurnId: turn }),
+      }),
+    ],
+  };
+  const { container } = await render();
+  const interrupt = () => container.querySelector<HTMLButtonElement>('button[aria-label="Interrupt"]')!;
+  await deliverMessages(LIVE);
+  await deliverSubscription(true);
+  expect(interrupt().disabled).toBe(false);
+  await act(async () => interrupt().click());
+  expect(mocks.interrupt).toHaveBeenCalledWith(SESSION_ID, expect.any(String), turn);
+
+  const watch = mocks.delivery.at(-1)!;
+  await act(async () => watch.onConnection(outage()));
+  expect(interrupt().disabled).toBe(true);
+  await act(async () => {
+    watch.onOpen?.();
+    watch.onConnection(LIVE);
+    await watch.onFrame(
+      create(WatchSubscriptionsResponseSchema, {
+        frame: {
+          case: "upsert",
+          value: {
+            subscriptionId: "fake-subscription",
+            sessionId: SESSION_ID,
+            source: { provider: { case: "threads", value: { threadId: THREAD_ID } } },
+            accepted: true,
+            cancelled: true,
+          },
+        },
+      })
+    );
+  });
+  expect(interrupt().disabled).toBe(true);
+  await act(async () =>
+    watch.onFrame(create(WatchSubscriptionsResponseSchema, { frame: { case: "caughtUp", value: {} } }))
+  );
+  expect(container.textContent).toContain("Delivery stopped");
+  expect(interrupt().disabled).toBe(true);
+  await act(async () => interrupt().click());
+  expect(mocks.interrupt).toHaveBeenCalledTimes(1);
 });

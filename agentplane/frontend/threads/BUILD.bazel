@@ -112,6 +112,9 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/composer:drafts",
+        "//agentplane/frontend/sessions:dispatcher_client",
+        "//agentplane/frontend/sessions:inventory",
+        "//agentplane/frontend/sessions/testing:state",
         "//agentplane/frontend/testing:stream_status",
         "//agentplane/frontend/testing:topbar",
         "//agentplane/frontend/thread_sessions:attachments",
@@ -258,12 +261,9 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
-        "//agentplane/frontend/notifications:dispatcher_subscriptions",
         "//agentplane/frontend/notifications:session_notices",
         "//agentplane/frontend/sessions:live",
-        "//agentplane/frontend/thread_sessions:attachments",
-        "//agentplane/frontend/transport:stream_reader",
-        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/thread_sessions:watch",
         "//agentplane/thread_service/api:threads_pb",
     ],
 )
@@ -317,6 +317,25 @@ ts_library(
         "//agentplane/frontend/storage:history_cache",
         "//agentplane/frontend/transport:stream_reader",
         "//agentplane/thread_service/api:threads_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "attachment_watch_test",
+    srcs = ["attachment_watch.test.tsx"],
+    deps = [
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/testing:rpc_watch",
+        "//agentplane/frontend/thread_sessions:attachments",
+        "//agentplane/frontend/thread_sessions:links",
+        "//agentplane/frontend/thread_sessions:watch",
+        "//agentplane/frontend/transport:stream_status",
+        "//util/frontend:react_test_utils",
     ],
 )
 

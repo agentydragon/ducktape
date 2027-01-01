@@ -33,8 +33,8 @@ The lists sort by last activity (creation time for an empty Thread), then Thread
 They retain the last complete window through reconnects and expansion until `caught_up`.
 Rows show the time since last activity (e.g., `11 h`), with the exact time on hover.
 Both lists load older Threads on scroll.
-The lists share attachment watches and up to four concurrent preview reads. Each preview is cached
-by Thread ID and change number.
+The lists share up to four concurrent preview reads. Each preview is cached by Thread ID and
+change number.
 Message previews render single-line Markdown. Attached Sessions show their activity and archive markers
 when their subscriptions are available. Session links follow Dispatcher subscription updates
 and expire at the subscription deadline.
@@ -74,8 +74,10 @@ available and secondary details may wrap directly beneath the title; names and r
 Sessions with a More menu show the Environment and harness beside the name when both fit. Otherwise
 they show the Environment if it fits, then the harness if only that fits. Both remain in More.
 
-The messenger watches delivery subscriptions and applies message edits and revocation at
-Thread checkpoints. Reconnecting resumes after the last complete checkpoint. The messenger saves the
+The Thread lists, messenger and Session inspector share one attachment watch per Session. They keep
+the last complete set through a reconnect until the next `caught_up`. Interrupt requires a current
+attachment and an observed active turn. The messenger applies message edits and revocation at
+Thread checkpoints. Its message stream resumes after the last complete checkpoint. The messenger saves the
 latest 50 messages and their checkpoint together in the signed-in operator’s IndexedDB History cache.
 On return it shows saved messages while catching up and waits for a live checkpoint before sending or
 editing. Without a saved copy it reads the latest page. Loading earlier messages keeps the watch open.
@@ -95,8 +97,9 @@ Back to Thread waits for the operator’s titles and shows the Thread ID only if
 Thread URLs contain only the Thread ID. The messenger discovers attached Sessions from subscriptions,
 even outside the loaded Thread list. A single Session’s status precedes the title; with multiple
 Sessions, each status sits beside its Inspect Session link.
-The inspector hides direct message input while checking subscriptions. With a current or pending
-Thread attachment, only checking **Send directly to Session** reveals the input. If lookup fails,
+The inspector updates its link and direct input guard as attachments change. It hides input while checking
+subscriptions unless the user opted in. With a current or pending Thread attachment, only checking
+**Send directly to Session** reveals the input. If the initial lookup fails,
 the inspector uses the link from Inspect Session or pending setup, leaving standalone input available.
 This choice lasts for the current visit and is never saved.
 The Session and Thread composers start at four rows.

@@ -1,45 +1,33 @@
 import { Anchor } from "@mantine/core";
-import { type JSX, useState, useEffect } from "react";
+import type { JSX } from "react";
 import { Link, useLocation } from "react-router";
-import { followConnect } from "../transport/connect";
-import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
-import { type MailboxSubscription } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
-import type { StreamConnection } from "../transport/stream_reader";
+import type { StreamStatus } from "../transport/stream_status";
 import { useOperatorThreadStates } from "../threads/operator_thread_states";
 import { Placeholder } from "../ui/placeholder";
 import { sessionPath } from "../references/paths";
 import { IconArrowLeft, IconArrowRight, IconMessages, SessionIcon } from "../ui/icons";
-import { attachedID, attachments, currentAttachment, deliveryStopped, pendingThread, threadPath } from "./attachments";
+import { attachedID, currentAttachment, deliveryStopped, pendingThread, threadPath } from "./attachments";
+import { useSessionAttachments } from "./watch";
 
 interface ThreadAttachment {
   id?: string;
-  guarded: boolean;
+  guarded?: boolean;
   failed?: boolean;
+  status?: StreamStatus | null;
 }
 
 export function useThreadAttachment(session: string): ThreadAttachment | undefined {
   const pending = sessionStorage.getItem(pendingThread(session));
   const { state } = useLocation() as { state: { fromThread?: string } | null };
-  const fallback = pending ?? state?.fromThread;
-  const [attachment, setAttachment] = useState<ThreadAttachment>();
-  useEffect(() => {
-    const controller = new AbortController();
-    void attachments(session, controller.signal)
-      .then((items) => {
-        if (controller.signal.aborted) return;
-        const current = currentAttachment(items);
-        const item = current ?? items[0];
-        setAttachment({ id: pending ?? (item && attachedID(item)), guarded: !!pending || !!current });
-      })
-      .catch(() => {
-        // Standalone Sessions may have no mailbox or subscription service. Preserve the
-        // guard when Inspect Session already established the link before navigating.
-        if (!controller.signal.aborted) setAttachment({ id: fallback, guarded: !!fallback, failed: true });
-      });
-    return () => controller.abort();
-  }, [session, pending, fallback]);
-  return attachment;
+  const { items, current, failed, status } = useSessionAttachments(session);
+  if (pending) return { id: pending, guarded: true, failed };
+  if (items) {
+    const active = currentAttachment(items);
+    const item = active ?? items[0];
+    return { id: item && attachedID(item), guarded: active ? true : current ? false : undefined, status };
+  }
+  if (failed) return { id: state?.fromThread, guarded: !!state?.fromThread, failed: true };
+  return undefined;
 }
 
 export function BackToThread({ id }: { id: string }): JSX.Element {
@@ -108,81 +96,20 @@ interface ThreadDelivery {
   stale: boolean;
 }
 
-export function useDelivery(id: string, session: string): ThreadDelivery {
-  const [connection, setConnection] = useState<StreamConnection | null>(null);
-  // This Thread's subscription as the watch last caught up on it: "" while it delivers, else what holds it up;
-  // undefined if there is none, or before the watch first catches up.
-  const [delivery, setDelivery] = useState<string>();
-  const [currentSession, setCurrentSession] = useState<string>();
-  const [observed, setObserved] = useState(false);
-  const [caughtUp, setCaughtUp] = useState(false);
-  const status = useOptionalStreamStatus("Thread delivery", connection);
-  // Discovery can replace or detach a Session without remounting the conversation.
-  const [target, setTarget] = useState(session);
-  if (session !== target) {
-    setTarget(session);
-    setConnection(null);
-    setDelivery(undefined);
-    setCurrentSession(undefined);
-    setObserved(false);
-    setCaughtUp(false);
-  }
-  useEffect(() => {
-    if (!session) return;
-    let expiry: number | undefined;
-    let current: MailboxSubscription | undefined;
-    let ready = false;
-    function publish() {
-      window.clearTimeout(expiry);
-      setObserved(true);
-      if (!current) {
-        setCurrentSession(undefined);
-        setDelivery(undefined);
-        return;
-      }
-      const stopped = deliveryStopped(current);
-      setCurrentSession(!stopped && current.accepted !== false ? session : undefined);
-      setDelivery(
-        stopped
-          ? "Delivery stopped"
-          : current.accepted === false
-            ? "Subscription declined"
-            : current.accepted
-              ? ""
-              : "Waiting for notifications"
-      );
-      if (!stopped && current.expiresAt)
-        expiry = window.setTimeout(
-          publish,
-          Math.min(2147483647, Number(current.expiresAt.seconds) * 1000 - Date.now())
-        );
+export function useThreadDelivery(id: string, session: string): ThreadDelivery {
+  const { items, current, status } = useSessionAttachments(session);
+  const subscription = items?.filter((item) => attachedID(item) === id).at(-1);
+  let delivery: string | undefined;
+  let currentSession: string | undefined;
+  if (subscription) {
+    if (deliveryStopped(subscription)) {
+      delivery = "Delivery stopped";
+    } else if (subscription.accepted === false) {
+      delivery = "Subscription declined";
+    } else {
+      currentSession = session;
+      delivery = subscription.accepted ? "" : "Waiting for notifications";
     }
-    const stop = followConnect(
-      (options) => sessionDispatcherClient.watchSubscriptions({ sessionId: session }, options),
-      {
-        onOpen: () => {
-          current = undefined;
-          ready = false;
-          setCaughtUp(false);
-          window.clearTimeout(expiry);
-        },
-        onConnection: setConnection,
-        onFrame: ({ frame }) => {
-          if (frame.case === "upsert" && attachedID(frame.value) === id) {
-            current = frame.value;
-            if (ready) publish();
-          } else if (frame.case === "caughtUp") {
-            ready = true;
-            publish();
-            setCaughtUp(true);
-          }
-        },
-      }
-    );
-    return () => {
-      stop();
-      window.clearTimeout(expiry);
-    };
-  }, [session, id]);
-  return { delivery, currentSession, observed, status, stale: !caughtUp || connection?.phase !== "live" };
+  }
+  return { delivery, currentSession, observed: items !== null, status, stale: !current };
 }

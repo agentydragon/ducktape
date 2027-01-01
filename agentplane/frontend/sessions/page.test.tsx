@@ -358,7 +358,9 @@ beforeEach(async () => {
         batchGetAcknowledgements(request, signal)
       ),
       rpcRoute(AppService.method.listCommandNoticeAcknowledgements, (request) => listAcknowledgements(request)),
-      rpcRoute(SessionDispatcherService.method.listSubscriptions, () => ({ subscriptions: [] })),
+      rpcWatchRoute(SessionDispatcherService.method.watchSubscriptions, (watch) =>
+        watch.send({ frame: { case: "caughtUp", value: {} } })
+      ).route,
       rpcRoute(SessionDispatcherService.method.batchGetDispatches, (request) => {
         receiptBatchRequests.push(request);
         const sessionId = request.sessionId || SESSION.metadata.sessionId;
