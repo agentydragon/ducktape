@@ -12,10 +12,7 @@ from agentplane_m_identity_crds.works.allegedly.m.agentplane import (
     IdentitySpec,
     IdentitySpecForProvider,
 )
-from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
-    PolicyBindingSpecForProviderSubject,
-    PolicyBindingSpecForProviderSubjectIdentity,
-)
+from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import PolicyBindingSpecForProviderSubject
 from cdk8s import ApiObjectMetadata
 from constructs import Construct
 
@@ -33,4 +30,4 @@ class Identity(_Identity):
 
     def binding_subject(self) -> PolicyBindingSpecForProviderSubject:
         """This Identity as a `PolicyBinding`'s subject, which the binding's namespace must be."""
-        return PolicyBindingSpecForProviderSubject(identity=PolicyBindingSpecForProviderSubjectIdentity(name=self.name))
+        return PolicyBindingSpecForProviderSubject(identity_name=self.name)
