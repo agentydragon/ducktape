@@ -37,6 +37,10 @@ Make operational limits such as timeouts, queue capacities and maximum buffer si
 fields in service configuration. Set their values in the deployment and test fixtures, validate
 their ranges at startup, and pass them to the component that enforces them.
 
+Don't hardcode magic behavior either. Anything that decides what is or is not passed, such as which
+environment variables a process receives, is configured like the limits above. Never build in skips,
+such as filters on tokens in variable names.
+
 New or migrated deployment settings use a typed `Settings` model; `yaml_config` and `SettingsFile`
 render static settings as a required, read-only YAML file. The config-file path is the only bootstrap
 environment variable, with no generic per-setting environment or CLI override layer. A service may
