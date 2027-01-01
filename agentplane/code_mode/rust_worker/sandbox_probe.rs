@@ -1,39 +1,21 @@
 use std::fs::File;
 use std::io;
 use std::path::Path;
+use std::process::Command;
 
 fn main() -> io::Result<()> {
-    let fixture = std::env::args_os().nth(1).expect("fixture path");
-    // A container entry point can be PID 1. Fork while single-threaded to
-    // give the sandboxed child a visible parent without relying on newer
-    // glibc process-spawn interfaces absent from the supervisor image.
-    // SAFETY: this standalone binary has not started any threads or workers.
-    let child = unsafe { libc::fork() };
-    if child < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if child == 0 {
+    let mut args = std::env::args_os().skip(1);
+    let fixture = args.next().expect("fixture path");
+    if args.next().is_some_and(|arg| arg == "--probe-child") {
         return run_probe(Path::new(&fixture));
     }
-    let mut status = 0;
-    loop {
-        // SAFETY: child is the positive PID returned by fork and status is writable.
-        if unsafe { libc::waitpid(child, &mut status, 0) } >= 0 {
-            break;
-        }
-        let err = io::Error::last_os_error();
-        if err.kind() != io::ErrorKind::Interrupted {
-            return Err(err);
-        }
-    }
-    if !libc::WIFEXITED(status) {
-        return Err(io::Error::other(
-            "Landlock probe child terminated by a signal",
-        ));
-    }
-    let code = libc::WEXITSTATUS(status);
-    if code != 0 {
-        std::process::exit(code);
+    // PID 1 has no visible parent; give the restricted probe one.
+    let status = Command::new(std::env::current_exe()?)
+        .arg(fixture)
+        .arg("--probe-child")
+        .status()?;
+    if !status.success() {
+        std::process::exit(status.code().unwrap_or(1));
     }
     println!("Landlock preflight denied file access and signaling the parent");
     Ok(())

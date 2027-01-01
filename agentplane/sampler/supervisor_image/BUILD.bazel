@@ -1,13 +1,21 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
+_IMAGE_EXECUTABLES = [
+    "//agentplane/code_mode/rust_worker:code_mode_worker",
+    "//agentplane/sampler/supervisor:code_mode_supervisor",
+]
+
+# The staging rehearsal mounts this probe into the same image.
+_ELF_TEST_EXECUTABLES = _IMAGE_EXECUTABLES + [
+    "//agentplane/code_mode/rust_worker:sandbox_probe",
+]
+
 pkg_files(
     name = "executables",
-    srcs = [
-        "//agentplane/code_mode/rust_worker:code_mode_worker",
-        "//agentplane/sampler/supervisor:code_mode_supervisor",
-    ],
+    srcs = _IMAGE_EXECUTABLES,
     attributes = pkg_attributes(mode = "0755"),
     prefix = "/usr/local/bin",
     strip_prefix = strip_prefix.files_only(),
@@ -21,10 +29,25 @@ pkg_tar(
 oci_image(
     name = "image",
     # The V8 worker dynamically links glibc and libstdc++.
-    base = "@distroless_cc_debian12_linux_amd64",
+    base = "@distroless_cc_debian13_linux_amd64",
     entrypoint = ["/usr/local/bin/code_mode_supervisor"],
     labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
     tars = [":executable_layer"],
     user = "1000:1000",
     visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "elf_compatibility_test",
+    srcs = ["elf_compatibility_test.go"],
+    data = [":image"] + _ELF_TEST_EXECUTABLES,
+    env = {
+        "SUPERVISOR_ELF_TEST_IMAGE": "$(rlocationpath :image)",
+        "SUPERVISOR_ELF_TEST_EXECUTABLES": " ".join(["$(rlocationpath %s)" % binary for binary in _ELF_TEST_EXECUTABLES]),
+    },
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    deps = ["@io_bazel_rules_go//go/runfiles"],
 )
