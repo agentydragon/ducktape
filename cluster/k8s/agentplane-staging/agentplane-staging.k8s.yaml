@@ -5901,6 +5901,9 @@ data:
           invocation details or logs from the allowed BuildBuddy API host. The proxy substitutes the
           cluster-held API key; never read, print, or persist the real key or bypass the proxy.
 
+          For staging Kubernetes diagnostics, use the shared diagnostics ServiceAccount. Run
+          `agentplane egress rules` for its API server and current credential placeholder.
+
           Check `agentplane egress rules` before GitHub access. Use the exact credential placeholder
           listed for the repository and operation; the proxy substitutes it. Never use the operator's
           credentials. Work in a checkout of the target repository, not inside another repository.
@@ -5963,6 +5966,9 @@ data:
           credential placeholder as the `x-buildbuddy-api-key` header through the proxy when reading
           invocation details or logs from the allowed BuildBuddy API host. The proxy substitutes the
           cluster-held API key; never read, print, or persist the real key or bypass the proxy.
+
+          For staging Kubernetes diagnostics, use the shared diagnostics ServiceAccount. Run
+          `agentplane egress rules` for its API server and current credential placeholder.
 
           Check `agentplane egress rules` before GitHub access. Use the exact credential placeholder
           listed for the repository and operation; the proxy substitutes it. Never use the operator's
@@ -6079,6 +6085,9 @@ data:
           credential placeholder as the `x-buildbuddy-api-key` header through the proxy when reading
           invocation details or logs from the allowed BuildBuddy API host. The proxy substitutes the
           cluster-held API key; never read, print, or persist the real key or bypass the proxy.
+
+          For staging Kubernetes diagnostics, use the shared diagnostics ServiceAccount. Run
+          `agentplane egress rules` for its API server and current credential placeholder.
 
           Check `agentplane egress rules` before GitHub access. Use the exact credential placeholder
           listed for the repository and operation; the proxy substitutes it. Never use the operator's
@@ -13994,9 +14003,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14018,9 +14024,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14046,9 +14049,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14072,9 +14072,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14096,9 +14093,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14124,9 +14118,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14148,9 +14139,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14176,9 +14164,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14200,9 +14185,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14228,9 +14210,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14252,9 +14231,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14280,9 +14256,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14304,9 +14277,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14332,9 +14302,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14356,9 +14323,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14384,9 +14348,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14408,9 +14369,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14436,9 +14394,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14460,9 +14415,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14488,9 +14440,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14512,9 +14461,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14540,9 +14486,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14564,9 +14507,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14592,9 +14532,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14616,9 +14553,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14644,9 +14578,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14668,9 +14599,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14696,9 +14624,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14720,9 +14645,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14748,9 +14670,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14772,9 +14691,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14800,9 +14716,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14824,9 +14737,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14852,9 +14762,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14876,9 +14783,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14904,9 +14808,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14928,9 +14829,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -14956,9 +14854,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -14980,9 +14875,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15008,9 +14900,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15032,9 +14921,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15060,9 +14946,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15084,9 +14967,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15112,9 +14992,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15136,9 +15013,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15164,9 +15038,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15188,9 +15059,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15216,9 +15084,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15240,9 +15105,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15268,9 +15130,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15292,9 +15151,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15320,9 +15176,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15344,9 +15197,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15372,9 +15222,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15396,9 +15243,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15424,9 +15268,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15448,9 +15289,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15476,9 +15314,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15500,9 +15335,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15528,9 +15360,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15552,9 +15381,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15580,9 +15406,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15606,9 +15429,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15630,9 +15450,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15672,9 +15489,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15696,9 +15510,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15724,9 +15535,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15747,9 +15555,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15766,9 +15571,6 @@ subjects:
     name: finance-agent
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15783,9 +15585,6 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: finance-agent
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15808,9 +15607,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15831,9 +15627,6 @@ subjects:
     name: haku
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
     name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
@@ -15852,9 +15645,6 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: haku
-    namespace: agentplane-staging-k8s-accounts
-  - kind: ServiceAccount
-    name: public-coder
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: shared-diagnostics
@@ -15930,51 +15720,6 @@ spec:
       - header: Authorization
         method: schemeToken
         scheme: Bearer
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  annotations:
-    description: The 'public-coder' preset's Kubernetes identity.
-  name: public-coder
-  namespace: agentplane-staging-k8s-accounts
-automountServiceAccountToken: false
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: EgressCredential
-metadata:
-  name: k8s-account-public-coder
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/public-coder ServiceAccount: The 'public-coder' preset's Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-public-coder for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-    source:
-      kubernetesServiceAccount:
-        name: public-coder
-        namespace: agentplane-staging-k8s-accounts
-    targets:
-      - header: Authorization
-        method: schemeToken
-        scheme: Bearer
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: k8s-account-public-coder
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - http:
-          clusterInternal: true
-          credentialRef:
-            name: k8s-account-public-coder
-          hosts:
-            - kubernetes.default.svc.cluster.local
-  referencePolicies:
-    credentials:
-      k8s-account-public-coder:
-        resolve: Always
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -16095,7 +15840,6 @@ spec:
       - name: llm-routes-anthropic
       - name: llm-routes-openai
       - name: llm-routes-google
-      - name: k8s-account-public-coder
       - name: ducktape-pr-failed-jobs
     subject:
       identityName: public-coder
@@ -16118,8 +15862,6 @@ spec:
       github-agentydragon-agent:
         resolve: Always
       inference-experiments:
-        resolve: Always
-      k8s-account-public-coder:
         resolve: Always
       llm-routes-anthropic:
         resolve: Always
@@ -18827,14 +18569,6 @@ rules:
       - ""
     resourceNames:
       - shared-diagnostics
-    resources:
-      - serviceaccounts
-    verbs:
-      - impersonate
-  - apiGroups:
-      - ""
-    resourceNames:
-      - public-coder
     resources:
       - serviceaccounts
     verbs:
