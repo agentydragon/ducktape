@@ -368,6 +368,7 @@ func TestProcessServiceAcrossReplicas(t *testing.T) {
 		return g, process.NewProcessServiceClient(grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, rules, g.RegisterProxy, bound.URI, other.URI, peertls.ActionsURI, peertls.CentralSamplerURI, peertls.MCPEdgeURI))
 	}
 	first, a := replica()
+	config.ProcessDelegation = &delegationconfig.ServiceDelegation{ToolHosts: proto.Bool(true)}
 	second, b := replica()
 	f.environment.Spec.Running = true
 	f.environment.Spec.Identity = &environmentapi.IdentityRef{UID: bound.Identity.UID}
@@ -399,6 +400,9 @@ func TestProcessServiceAcrossReplicas(t *testing.T) {
 	write := &process.WriteProcessRequest{EnvironmentUid: uid, ProcessId: id, Text: "marker-out", CloseStdin: true}
 	release := &process.ReleaseProcessRequest{EnvironmentUid: uid, ProcessId: id}
 	list := &process.ListProcessesRequest{EnvironmentUid: uid}
+	if _, err := b.ListProcesses(delegated, list); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("Action Service admitted by tool-host-only grant: %v", err)
+	}
 	foreignCallers := []context.Context{grpcmethods.Caller(ctx, other.URI), grpcmethods.WithActionDelegation(t, actor, other.Identity)}
 	for _, host := range []string{peertls.CentralSamplerURI, peertls.MCPEdgeURI} {
 		caller := grpcmethods.Caller(ctx, host)
@@ -432,18 +436,20 @@ func TestProcessServiceAcrossReplicas(t *testing.T) {
 		!proto.Equal(info.GetStartWait(), limits.GetStartWait()) || !proto.Equal(info.GetMaxIdleTimeout(), limits.GetMaxIdleTimeout()) {
 		t.Fatalf("executor: %v, %v", info, err)
 	}
-	for _, foreign := range foreignCallers {
-		_, g := b.GetExecutor(foreign, describe)
-		_, s := b.StartProcess(foreign, start)
-		_, r := b.ReadProcess(foreign, read)
-		_, w := b.WriteProcess(foreign, write)
-		_, i := b.SignalProcess(foreign, &process.SignalProcessRequest{EnvironmentUid: uid, ProcessId: id})
-		_, k := b.TerminateProcess(foreign, &process.TerminateProcessRequest{EnvironmentUid: uid, ProcessId: id})
-		_, l := b.ListProcesses(foreign, list)
-		_, d := b.ReleaseProcess(foreign, release)
-		for op, err := range map[string]error{"get": g, "start": s, "read": r, "write": w, "signal": i, "terminate": k, "list": l, "release": d} {
-			if status.Code(err) != codes.PermissionDenied {
-				t.Fatalf("foreign %s: %v", op, err)
+	for _, client := range []process.ProcessServiceClient{a, b} {
+		for _, foreign := range foreignCallers {
+			_, g := client.GetExecutor(foreign, describe)
+			_, s := client.StartProcess(foreign, start)
+			_, r := client.ReadProcess(foreign, read)
+			_, w := client.WriteProcess(foreign, write)
+			_, i := client.SignalProcess(foreign, &process.SignalProcessRequest{EnvironmentUid: uid, ProcessId: id})
+			_, k := client.TerminateProcess(foreign, &process.TerminateProcessRequest{EnvironmentUid: uid, ProcessId: id})
+			_, l := client.ListProcesses(foreign, list)
+			_, d := client.ReleaseProcess(foreign, release)
+			for op, err := range map[string]error{"get": g, "start": s, "read": r, "write": w, "signal": i, "terminate": k, "list": l, "release": d} {
+				if status.Code(err) != codes.PermissionDenied {
+					t.Fatalf("foreign %s: %v", op, err)
+				}
 			}
 		}
 	}
@@ -455,7 +461,7 @@ func TestProcessServiceAcrossReplicas(t *testing.T) {
 	}
 	var stdout, stderr string
 	for {
-		result, err := b.ReadProcess(delegated, read)
+		result, err := b.ReadProcess(direct, read)
 		if err != nil {
 			t.Fatal(err)
 		}

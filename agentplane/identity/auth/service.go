@@ -47,6 +47,7 @@ func (DelegatedServiceIdentityAdmission) isAdmission() {}
 type ServiceDelegator struct {
 	SPIFFEID             string
 	ConnectionProvenance bool
+	directTool           bool
 }
 
 // ServiceDelegationConfig scopes certificate actors to methods selected by the receiving service.
@@ -108,6 +109,16 @@ func ReflectionCallers(settings *delegationconfig.ServiceDelegation, callers ...
 // actor/provenance pairs on the annotated unary methods. The two hosts never gain service access.
 func (m Methods) WithConfiguredDelegation(settings *delegationconfig.ServiceDelegation, identities IdentityUIDReader, services ...*grpc.ServiceDesc) (Methods, error) {
 	config := ServiceDelegationFromConfig(settings, services...)
+	hosts := []ServiceDelegator{
+		{SPIFFEID: peertls.CentralSamplerURI, directTool: true},
+		{SPIFFEID: peertls.MCPEdgeURI, directTool: true},
+	}
+	if settings.GetToolHosts() && len(config.Actors) == 0 {
+		if len(settings.GetMethods()) != 0 || len(config.Methods) == 0 {
+			return nil, fmt.Errorf("tool hosts alone require annotated methods and no named methods")
+		}
+		return m.WithServiceDelegation(config.Methods, hosts, identities)
+	}
 	methods, err := m.WithServiceDelegation(config.Methods, config.Actors, identities)
 	if err != nil || !settings.GetToolHosts() {
 		return methods, err
@@ -115,11 +126,11 @@ func (m Methods) WithConfiguredDelegation(settings *delegationconfig.ServiceDele
 	for _, svc := range services {
 		for _, name := range ActionMethods(svc) {
 			grants := methods[name].serviceDelegation.actors
-			for _, actor := range []string{peertls.CentralSamplerURI, peertls.MCPEdgeURI} {
-				if _, exists := grants[actor]; exists {
-					return nil, fmt.Errorf("overlapping direct tool grant for %s on %s", actor, name)
+			for _, host := range hosts {
+				if _, exists := grants[host.SPIFFEID]; exists {
+					return nil, fmt.Errorf("overlapping direct tool grant for %s on %s", host.SPIFFEID, name)
 				}
-				grants[actor] = delegatorGrant{directTool: true}
+				grants[host.SPIFFEID] = delegatorGrant{directTool: true}
 			}
 		}
 	}
@@ -202,7 +213,7 @@ func (r Rule) AllowServiceDelegationFrom(actors []ServiceDelegator, identities I
 	}
 	grants := make(map[string]delegatorGrant, len(actors))
 	for _, actor := range actors {
-		grants[actor.SPIFFEID] = delegatorGrant{connectionProvenance: actor.ConnectionProvenance}
+		grants[actor.SPIFFEID] = delegatorGrant{connectionProvenance: actor.ConnectionProvenance, directTool: actor.directTool}
 	}
 	r.serviceDelegation = &serviceDelegationPolicy{actors: grants, identities: identities}
 	return r, nil
