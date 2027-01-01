@@ -1,7 +1,7 @@
 # Auto-approval judges for Agentplane
 
-**Candidate plan, 2026-12-31, extended 2027-01-01. Consent, the reviewer grant, the opt-in and the reviewer's lifetime are decided
-([open questions 1 to 5](#open-questions)); nothing has a build go.** Rai,
+**Candidate plan, 2026-12-31, extended 2027-01-01. Everything but the first Action class is decided
+([open questions](#open-questions)); nothing has a build go.** Rai,
 2027-01-01 21:08 UTC: "if we do it I'd want it to be built as opt in like perhaps per session flags or such", and
 "I think I like guardian approach".
 
@@ -282,11 +282,15 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    (Guardian's trunk; Rai, 2026-12-31 20:27 UTC, on following a Session and compacting; chosen on his card,
    2027-01-01 21:51 UTC, "One per reviewed Session"). Requests queue while it is busy. A Dispatcher mailbox notice
    wakes it per request. Its grants: History reads of the reviewed Session, reads of that Session's Action requests,
-   and a new decide RPC limited to Sessions it reviews. It decides by calling that RPC, exposed as a tool like any
-   Agentplane RPC, not through a final-output schema as Guardian does: a typed request carries the verdict fields
-   and an explicit abstain, the Action Service checks the caller is the Session's reviewer and the request is still
-   `REVIEW_PENDING`, and any reviewer placement can call it. A turn that ends without a call times out to Rai
-   (step 9). No writes and no execution: Agentplane has no read-only
+   and the decide RPC. It decides by calling the operator's `DecideActionRequest`
+   ([Operator API](../action_service/api/operator_action_service.proto)), exposed as a tool like any Agentplane RPC,
+   not through a final-output schema as Guardian does (Rai, 2027-01-01 21:53 UTC: "If it works in actions service
+   it might even use approve/deny rpcs similar to the ones I might use as myself from the gui"). Its fields already
+   fit: verdict, the `expected_version` it reviewed, an idempotency key and a note for the rationale. A reviewer call
+   adds the risk and authorization fields. The Action Service authorizes by caller: Rai decides `DECISION_PENDING`
+   requests, and a reviewer Identity decides only `REVIEW_PENDING` requests of the Session it reviews, allowing only
+   what its rule covers. The Decision records a third decider, the reviewer, beside operator and policy. A turn
+   that ends without a call times out to Rai (step 9). No writes and no execution: Agentplane has no read-only
    Executor mode for Guardian-style local checks. It re-reads rules and consent from the platform record for each
    request rather than trusting its own memory of them.
 5. **What it sees.** The request as recorded: Action, typed arguments, the method's `action` description and field
@@ -321,8 +325,8 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    `policy` ([proto](../action_service/api/action_service.proto)) records the reviewer Session and Identity, the
    verdict fields and the rationale.
 9. **Failure.** A timeout, invalid output or abstention moves the request to `DECISION_PENDING` for Rai. Both
-   harnesses deny instead. A deny returns the rationale to the caller,
-   who can try another way, as in both harnesses. After configured counts of consecutive or recent denials in a
+   harnesses deny instead. A deny returns the rationale to the caller, who can try another way, as in both
+   harnesses (chosen on Rai's card, 2027-01-01 21:53 UTC, "Deny, agent tries another way"). After configured counts of consecutive or recent denials in a
    Session, its requests go to Rai and he is told. Timeout, attempts, input budget and breaker counts are required
    settings.
 10. **Shadow first.** The reviewer runs on opted-in Sessions and records its verdict beside Rai's tap, deciding
@@ -389,7 +393,8 @@ Ranked; Rai answers one at a time.
 5. **Reviewer lifetime.** **Decided** (Rai's card, 2027-01-01 21:51 UTC, "One per reviewed Session"): one
    reviewer follows one Session and keeps its context; requests queue while it is busy. Forking a copy when busy,
    as Guardian does, stays open until queued reviews prove slow.
-6. **Deny:** deny and let the agent try another way (proposed), or hand every deny to Rai.
+6. **Deny.** **Decided** (Rai's card, 2027-01-01 21:53 UTC, "Deny, agent tries another way"): the caller gets
+   the rationale and may try another way; repeated denials in a Session send its requests to Rai.
 7. **First Action class** for the shadow run.
 
 [recorded]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server/README.md#recorded-guardian-reviews-experimental
