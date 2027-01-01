@@ -94,3 +94,26 @@ visual("test_connection_dense_caller_grants", "both", async (page, capture) => {
   const details = await openPolicySet(section, "send-to-coders");
   await capture({ target: details, checkpoint: "policy-set-details" });
 });
+
+visual("test_dense_policy_pills_share_compact_spacing", "both", async (page, capture) => {
+  await page.evaluate(() => window.grants.addRealisticPolicyGrants());
+  await mount(page, "/identities/coder-identity");
+
+  const measuredGap = (list: Locator) =>
+    list.evaluate((element) => {
+      const { rowGap, columnGap } = getComputedStyle(element);
+      return [rowGap, columnGap];
+    });
+  const sets = page.getByRole("list", { name: "Effective policy sets" });
+  await expect(sets.getByRole("button", { name: "send-to-coders", exact: true })).toBeVisible();
+  await capture({ target: sets, checkpoint: "policy-sets" });
+  const policySetGap = await measuredGap(sets);
+
+  await page.getByRole("tab", { name: "Bindings" }).click();
+  const owned = page.getByRole("row").filter({ hasText: "coder-identity-owned" });
+  const badge = owned.getByRole("button", { name: "send-to-coders", exact: true }).filter({ visible: true });
+  await expect(badge).toBeVisible();
+  const list = badge.locator("..");
+  expect(policySetGap).toEqual(await measuredGap(list));
+  await capture({ target: owned, checkpoint: "binding-policy-sets" });
+});

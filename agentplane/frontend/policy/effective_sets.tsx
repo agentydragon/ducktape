@@ -1,9 +1,10 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { Group, Text } from "@mantine/core";
+import { Text } from "@mantine/core";
 import type { JSX } from "react";
 
 import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
 import { identityPath } from "../references/paths";
+import { PillGroup } from "../ui/pill_group/group";
 import { useNow } from "../ui/time_ago";
 import { hasVisibleEgressResolution, policySetsByUid } from "./metadata";
 import { PolicySetBadge, type SetBinding } from "./set_badge";
@@ -89,15 +90,7 @@ export function EffectivePolicySets({
     );
   }
   return (
-    <Group
-      component="ul"
-      role="list"
-      aria-label="Effective policy sets"
-      gap="xs"
-      m={0}
-      p={0}
-      style={{ listStyle: "none" }}
-    >
+    <PillGroup listLabel="Effective policy sets">
       {[...bindingsBySet]
         .sort(([a], [b]) => (a.identity?.name ?? "").localeCompare(b.identity?.name ?? ""))
         .map(([policySet, contributors]) => {
@@ -132,6 +125,6 @@ export function EffectivePolicySets({
             </li>
           );
         })}
-    </Group>
+    </PillGroup>
   );
 }
