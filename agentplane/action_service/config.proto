@@ -60,6 +60,12 @@ message Settings {
     expression: "!has(this.service_delegation) || this.service_delegation.methods.size() == 0"
   };
 
+  option (buf.validate.message).cel = {
+    id: "settings.delivery_timing"
+    message: "configure mcp_executor_timing and push_timing together"
+    expression: "has(this.mcp_executor_timing) == has(this.push_timing)"
+  };
+
   // The single gRPC listener; its spiffe auth admits service and workload SVIDs.
   agentplane.identity.auth.listener.Listener rpc = 1 [(buf.validate.field).required = true];
   // Exact service SPIFFE IDs granted read-only request access.
@@ -149,6 +155,9 @@ message Settings {
   // Services that may call this API's Action methods as an Identity: the Action Service itself, when a grpc_endpoints
   // peer mounts it. Absent, none may.
   agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 41;
+
+  McpExecutorTiming mcp_executor_timing = 42;
+  PushTiming push_timing = 43;
 }
 
 message LinkageTiming {
@@ -236,6 +245,59 @@ message WorkerTiming {
     (buf.validate.field).duration.gt = {}
   ];
   google.protobuf.Duration stop = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+}
+
+message McpExecutorTiming {
+  option (buf.validate.message).cel = {
+    id: "mcp_executor_timing.lifecycle"
+    message: "the lifecycle timeout must be shorter than the discovery refresh interval"
+    expression: "this.lifecycle < this.refresh"
+  };
+
+  // Maximum age of a successful tool discovery.
+  google.protobuf.Duration refresh = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Bounds connecting, one discovery read, or one linkage read.
+  google.protobuf.Duration lifecycle = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Bounds one execution against its upstream server.
+  google.protobuf.Duration execution = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // After remaining available for this long, forget past failures. Zero forgets them immediately.
+  google.protobuf.Duration stable = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {}
+  ];
+}
+
+message PushTiming {
+  option (buf.validate.message).cel = {
+    id: "push_timing.retry"
+    message: "the pass retry interval must be no longer than the sweep interval"
+    expression: "this.retry <= this.sweep"
+  };
+
+  // Interval between passes when nothing signals the notifier.
+  google.protobuf.Duration sweep = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Interval before the notifier repeats a failed pass.
+  google.protobuf.Duration retry = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Bounds delivery of one push.
+  google.protobuf.Duration send = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];

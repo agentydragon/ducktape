@@ -10,6 +10,8 @@ import (
 	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/mcpexec"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 )
 
@@ -176,5 +178,73 @@ func TestInvalidWorkerTiming(t *testing.T) {
 		if rules := documentRules(t, document); !slices.Contains(rules, tc.rule) {
 			t.Errorf("replacing %q with %q: violations %v, want %s", tc.from, tc.to, rules, tc.rule)
 		}
+	}
+}
+
+const customMCPExecutorTiming = `mcp_executor_timing:
+  refresh: 19s
+  lifecycle: 3s
+  execution: 23s
+  stable: 4s
+`
+
+const customPushTiming = `push_timing:
+  sweep: 11s
+  retry: 2s
+  send: 7s
+`
+
+func TestMCPExecutorAndPushTiming(t *testing.T) {
+	const s = time.Second
+	for _, tc := range []struct {
+		name, extra string
+		mcp         mcpexec.Timing
+		push        push.Timing
+	}{
+		{
+			"old settings", "",
+			mcpexec.Timing{Refresh: 300 * s, Lifecycle: 15 * s, Execution: 600 * s, Stable: 30 * s},
+			push.Timing{Sweep: 30 * s, Retry: 5 * s, Send: 10 * s},
+		},
+		{
+			"explicit settings", customMCPExecutorTiming + customPushTiming,
+			mcpexec.Timing{Refresh: 19 * s, Lifecycle: 3 * s, Execution: 23 * s, Stable: 4 * s},
+			push.Timing{Sweep: 11 * s, Retry: 2 * s, Send: 7 * s},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := loadTestConfig(t, requiredFile+tc.extra)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := c.mcpExecutorTiming(); got != tc.mcp {
+				t.Errorf("MCP executor timing = %+v, want %+v", got, tc.mcp)
+			}
+			if got := c.pushTiming(); got != tc.push {
+				t.Errorf("push timing = %+v, want %+v", got, tc.push)
+			}
+		})
+	}
+}
+
+func TestInvalidMCPExecutorAndPushTiming(t *testing.T) {
+	const explicit = customMCPExecutorTiming + customPushTiming
+	for _, tc := range []struct{ name, from, to, rule string }{
+		{"MCP alone", customPushTiming, "", "settings.delivery_timing"},
+		{"push alone", customMCPExecutorTiming, "", "settings.delivery_timing"},
+		{"missing refresh", "  refresh: 19s\n", "", "required"},
+		{"missing send", "  send: 7s\n", "", "required"},
+		{"nonpositive execution", "execution: 23s", "execution: 0s", "duration.gt"},
+		{"negative stable", "stable: 4s", "stable: -1s", "duration.gte"},
+		{"slow lifecycle", "lifecycle: 3s", "lifecycle: 19s", "mcp_executor_timing.lifecycle"},
+		{"nonpositive send", "send: 7s", "send: 0s", "duration.gt"},
+		{"late retry", "retry: 2s", "retry: 12s", "push_timing.retry"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := schemaBase + strings.Replace(explicit, tc.from, tc.to, 1)
+			if rules := documentRules(t, doc); !slices.Contains(rules, tc.rule) {
+				t.Errorf("violations %v, want %s", rules, tc.rule)
+			}
+		})
 	}
 }

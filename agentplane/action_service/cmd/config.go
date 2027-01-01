@@ -12,8 +12,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/mcpexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
-
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
@@ -98,6 +98,30 @@ func (c *config) workerTiming() worker.Timing {
 		ExecutorHealthTimeout: w.GetExecutorHealthTimeout().AsDuration(),
 		Drain:                 w.GetDrain().AsDuration(),
 		Stop:                  w.GetStop().AsDuration(),
+	}
+}
+
+func (c *config) mcpExecutorTiming() mcpexec.Timing {
+	t := c.settings.GetMcpExecutorTiming()
+	// CLEANUP(added 2026-12-31): Remove the fallback once staging Actions' rendered and live settings
+	// include both timing blocks and the required-settings release can use that config on rollback.
+	if t == nil {
+		return mcpexec.DefaultTiming()
+	}
+	return mcpexec.Timing{
+		Refresh: t.GetRefresh().AsDuration(), Lifecycle: t.GetLifecycle().AsDuration(),
+		Execution: t.GetExecution().AsDuration(), Stable: t.GetStable().AsDuration(),
+	}
+}
+
+func (c *config) pushTiming() push.Timing {
+	t := c.settings.GetPushTiming()
+	// CLEANUP(added 2026-12-31): Remove the fallback at the same rendered and live settings gate as mcpExecutorTiming.
+	if t == nil {
+		return push.DefaultTiming()
+	}
+	return push.Timing{
+		Sweep: t.GetSweep().AsDuration(), Retry: t.GetRetry().AsDuration(), Send: t.GetSend().AsDuration(),
 	}
 }
 
