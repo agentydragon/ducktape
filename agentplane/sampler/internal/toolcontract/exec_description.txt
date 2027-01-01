@@ -4,6 +4,7 @@ Run JavaScript code to orchestrate/compose tool calls
 - Nested tool methods take either a string or an object as their input argument.
 - Nested tools return either an object or a string, based on the description.
 - Runs raw JavaScript -- no Node, no file system, no network access, no console.
+- Use `new ArrayBuffer(n)` for a fixed-size buffer. Code Mode's PostgreSQL worker rejects resizable ArrayBuffers (`maxByteLength`).
 {{ input_contract }}
 - `yield_time_ms` asks `exec` to yield early if the script is still running. Defaults to {{ default_exec_yield_time_ms }} ms.
 - `max_output_tokens` sets the token budget for direct `exec` results. Defaults to {{ default_output_tokens }} tokens.
