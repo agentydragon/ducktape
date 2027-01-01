@@ -92,7 +92,12 @@ Start waits for output closure and exit, output beyond the first page, or the wa
 Read can return on first output. Both set `more` when retained bytes remain beyond
 `next_offset`. An open process may produce more output later even if `more` is false.
 The byte offset spans both streams. A short page may leave an incomplete
-UTF-8 character for the next read. Binary output is returned as bytes. A request exceeding
+UTF-8 character for the next read. If the first character doesn't fit, retry with a larger
+budget at the same offset. ProcessService replaces each malformed UTF-8 sequence with U+FFFD,
+including stray continuation bytes when reading from inside a character. Offsets count
+original bytes, before replacement.
+
+A request exceeding
 the configured wait, output or idle limit returns `INVALID_ARGUMENT` before dispatch to a
 process. An over-limit error names `wait`, `idle_timeout` or `max_bytes` and reports the
 configured maximum in seconds or bytes. Omit wait for the configured start wait or a nonblocking read. Closing stdin

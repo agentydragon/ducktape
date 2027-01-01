@@ -187,9 +187,6 @@ func TestTextPagesAndBackendReplacement(t *testing.T) {
 	page := short.GetResponse().GetOutput()
 	stdout, stderr := "", ""
 	for {
-		if len(page.GetStdoutNonUtf8()) != 0 || len(page.GetStderrNonUtf8()) != 0 {
-			t.Fatalf("valid text returned as binary: %v", page)
-		}
 		stdout += page.GetStdout()
 		stderr += page.GetStderr()
 		if page.Closed && !page.More {
@@ -252,6 +249,34 @@ func TestOutputWaitForCompleteRune(t *testing.T) {
 			t.Fatalf("after %v: %v, %v", time.Since(start), out, err)
 		}
 	})
+}
+
+func TestOutputTextByteOffsets(t *testing.T) {
+	for _, tc := range []struct {
+		data, want string
+		more       bool
+		consumed   int
+	}{
+		{"a\xffb", "a�b", false, 3},
+		{"\xff\xff", "��", false, 2},
+		{"\xe2\x82!", "�!", false, 3},
+		{"\xe2\x82", "�", false, 2},
+		{"a🙂"[:3], "a", true, 1},
+		{"🙂"[:2], "", true, 0},
+		{"🙂b"[2:], "��b", false, 3},
+	} {
+		for _, stream := range []string{"stdout", "stderr"} {
+			page := native.OutputPage{Chunks: []native.Chunk{{Stream: stream, Data: []byte(tc.data)}}, NextOffset: 10 + uint64(len(tc.data)), Closed: true, Full: true, More: tc.more}
+			out := processOutput(page)
+			got := out.GetStdout()
+			if stream == "stderr" {
+				got = out.GetStderr()
+			}
+			if got != tc.want || out.NextOffset != 10+int64(tc.consumed) || out.More != tc.more {
+				t.Errorf("%s %x: got %v, want %q and %d bytes consumed, more=%v", stream, tc.data, out, tc.want, tc.consumed, tc.more)
+			}
+		}
+	}
 }
 
 func TestOutputCursorBeforePartialRune(t *testing.T) {
