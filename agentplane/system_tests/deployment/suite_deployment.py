@@ -66,6 +66,10 @@ def render(
         oauth_secret_items=("client-secret",) if include_app else (),
         central_sampler_session_delegation=include_central_sampler,
     )
+    if include_central_sampler:
+        action_props = replace(
+            action_props, exposed_services=action_props.exposed_services | {ExposedServiceKey.EXECUTOR}
+        )
     if not include_history:
         # The Pod platform suite uses real sandbox Actions and Dispatcher reads without launching a Session.
         action_props = replace(
