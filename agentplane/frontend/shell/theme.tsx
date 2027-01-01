@@ -1,4 +1,4 @@
-import { ActionIcon, Button, createTheme, MantineProvider, Popover, rem, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, createTheme, MantineProvider, Popover, rem, Table, Tooltip } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 
 import "./theme.css";
@@ -37,6 +37,12 @@ const theme = createTheme({
         dropdown: {
           fontSize: "var(--mantine-font-size-sm)",
         },
+      },
+    }),
+    Table: Table.extend({
+      defaultProps: {
+        horizontalSpacing: "xs",
+        verticalSpacing: 6,
       },
     }),
     Tooltip: Tooltip.extend({
