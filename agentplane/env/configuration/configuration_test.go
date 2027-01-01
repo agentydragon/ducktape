@@ -1014,13 +1014,6 @@ func TestVMExecutionLimits(t *testing.T) {
 	if got := config.ExecutionBackend.Limits; !proto.Equal(got, limits) {
 		t.Fatalf("execution limits = %v, want %v", got, limits)
 	}
-	old := proto.CloneOf(limits)
-	old.Native.UnaryProcesses, old.Native.ProcessService = old.Native.ProcessService, nil
-	save(old)
-	config, _, _, err = load(path, launch)
-	if err != nil || !proto.Equal(config.ExecutionBackend.Limits, old) {
-		t.Fatalf("previous setting: execution limits = %v, error = %v", config.ExecutionBackend, err)
-	}
 	for _, invalid := range []struct {
 		name   string
 		change func(*envconfig.ExecutionLimits)
@@ -1037,13 +1030,8 @@ func TestVMExecutionLimits(t *testing.T) {
 		{"missing retention", func(p *envconfig.ExecutionLimits) { p.Native.SessionRetention = nil }, "required"},
 		{"missing codex limit", func(p *envconfig.ExecutionLimits) { p.Codex.MaxOpenFiles = nil }, "required"},
 		{"missing codex block", func(p *envconfig.ExecutionLimits) { p.Codex = nil }, "required"},
-		{"missing ProcessService limits", func(p *envconfig.ExecutionLimits) { p.Native.ProcessService = nil }, "native_execution_limits.process_service_required"},
-		{"both ProcessService limit names", func(p *envconfig.ExecutionLimits) { p.Native.UnaryProcesses = proto.CloneOf(p.Native.ProcessService) }, "native_execution_limits.process_service_required"},
+		{"missing ProcessService limits", func(p *envconfig.ExecutionLimits) { p.Native.ProcessService = nil }, "required"},
 		{"missing ProcessService retention", func(p *envconfig.ExecutionLimits) { p.Native.ProcessService.Retention = nil }, "required"},
-		{"missing retention under previous name", func(p *envconfig.ExecutionLimits) {
-			p.Native.UnaryProcesses, p.Native.ProcessService = p.Native.ProcessService, nil
-			p.Native.UnaryProcesses.Retention = nil
-		}, "required"},
 		{"missing ProcessService wait", func(p *envconfig.ExecutionLimits) { p.Native.ProcessService.MaxWait = nil }, "required"},
 		{"zero ProcessService retention", func(p *envconfig.ExecutionLimits) {
 			p.Native.ProcessService.Retention = durationpb.New(0)

@@ -14,8 +14,7 @@ Both `limits.native` and `limits.codex` are required. See the [preset](../../exe
 and [schema](../../config.proto). Durations use protobuf notation (`"30s"`); changes take effect
 on backend restart.
 
-`limits.native.process_service` and its `retention` are required. During the rename, Runtime also
-accepts `unary_processes` in place of `process_service`. Closed Session processes use
+`limits.native.process_service` and its `retention` are required. Closed Session processes use
 `limits.native.process_retention`. Limits do not grant access.
 
 See the [owner and placement rules](../docs/config.md#file-fields) and the
