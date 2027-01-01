@@ -103,6 +103,43 @@ func TestStoragePoolReadPolicy(t *testing.T) {
 	wantCode(t, "unknown pool selector", err, codes.InvalidArgument)
 }
 
+func TestVolumeAccessPolicy(t *testing.T) {
+	f := openPolicyFixture(t)
+	const pool = "00000000-0000-4000-8000-000000000001"
+	create := resourcepb.VolumeAccess_OPERATION_CREATE
+	remove := resourcepb.VolumeAccess_OPERATION_DELETE
+	for _, test := range []struct {
+		name  string
+		pools []string
+		ops   []resourcepb.VolumeAccess_Operation
+		valid bool
+	}{
+		{"create and delete", []string{pool}, []resourcepb.VolumeAccess_Operation{create, remove}, true},
+		{"create only", []string{pool}, []resourcepb.VolumeAccess_Operation{create}, true},
+		{"no pool", nil, []resourcepb.VolumeAccess_Operation{create}, false},
+		{"pool name", []string{"test-ssd"}, []resourcepb.VolumeAccess_Operation{create}, false},
+		{"zero pool", []string{"00000000-0000-0000-0000-000000000000"}, []resourcepb.VolumeAccess_Operation{create}, false},
+		{"duplicate pool", []string{pool, pool}, []resourcepb.VolumeAccess_Operation{create}, false},
+		{"no operation", []string{pool}, nil, false},
+		{"unspecified operation", []string{pool}, []resourcepb.VolumeAccess_Operation{resourcepb.VolumeAccess_OPERATION_UNSPECIFIED}, false},
+		{"duplicate operation", []string{pool}, []resourcepb.VolumeAccess_Operation{create, create}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			grant := &resourcepb.VolumeAccess{PoolUids: test.pools, Operations: test.ops}
+			id := "test-volume-" + strings.ReplaceAll(test.name, " ", "-")
+			spec := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Volume{Volume: grant}}}}
+			got, err := f.provider.CreatePolicySet(t.Context(), &policypb.CreatePolicySetRequest{Name: id, IdempotencyKey: id, Spec: spec})
+			if !test.valid {
+				wantCode(t, "invalid Volume grant", err, codes.InvalidArgument)
+				return
+			}
+			if err != nil || !proto.Equal(got.GetPolicySet().GetSpec(), spec) {
+				t.Fatalf("stored Volume grant = %v, %v; want %v", got, err, spec)
+			}
+		})
+	}
+}
+
 func TestLlmRoutePolicy(t *testing.T) {
 	f := openPolicyFixture(t)
 	routes := &resourcepb.LlmRouteAccess{Names: []string{"test-provider/test-shape/test-route"}}

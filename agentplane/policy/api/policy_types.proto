@@ -221,6 +221,7 @@ message Grant {
     PostgresAccess postgres = 9;
     LlmRouteAccess llm_route = 10;
     AdminAccess admin = 11;
+    VolumeAccess volume = 12;
   }
 }
 
@@ -244,6 +245,25 @@ message AdminAccess {
 }
 
 message ReadStoragePoolInventory {}
+
+// Lets the subject create and delete its own Volumes in these exact pools.
+message VolumeAccess {
+  enum Operation {
+    OPERATION_UNSPECIFIED = 0;
+    OPERATION_CREATE = 1;
+    OPERATION_DELETE = 2;
+  }
+  repeated Operation operations = 1 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.unique = true,
+    (buf.validate.field).repeated.items.enum = {defined_only: true, not_in: [0]}
+  ];
+  repeated string pool_uids = 2 [
+    (buf.validate.field).repeated.min_items = 1,
+    (buf.validate.field).repeated.unique = true,
+    (buf.validate.field).repeated.items.string.uuid = true
+  ];
+}
 
 message LlmRouteAccess {
   repeated string names = 1 [(agentplane.proto.agent_field_description) = "The LLM ingress routes its holder may call: exact route IDs, as LiteLLM names them, such as basalt/oai-chat/<model>. Two providers serving one language model are two routes."];
