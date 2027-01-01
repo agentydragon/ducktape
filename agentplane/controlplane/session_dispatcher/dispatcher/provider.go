@@ -35,26 +35,21 @@ func ProviderMethods(providerServices auth.Rule) auth.Methods {
 // shared with existing watches. It is not a valid TLS identity.
 const githubAssignment = "spiffe://agentplane/notifications"
 
-func (s *Service) providerCaller(ctx context.Context) (store.ServiceCaller, error) {
-	// Threads is admitted only by the provider policy, without general Dispatcher access.
-	if admitted, err := auth.Admitted(ctx); err == nil {
-		if actor, ok := admitted.(auth.ServiceAdmission); ok && actor.Caller.SPIFFEID == peertls.ThreadsURI {
-			return store.ServiceCaller{SPIFFEID: peertls.ThreadsURI}, nil
-		}
-	}
-	caller, err := s.caller(ctx)
+// providerCaller maps the service admitted by ProviderMethods to its assignment.
+func providerCaller(ctx context.Context) (store.ServiceCaller, error) {
+	admitted, err := auth.Admitted(ctx)
 	if err != nil {
 		return store.ServiceCaller{}, err
 	}
-	service, ok := caller.(store.ServiceCaller)
+	service, ok := admitted.(auth.ServiceAdmission)
 	if !ok {
 		return store.ServiceCaller{}, status.Error(codes.PermissionDenied, "provider service required")
 	}
-	switch service.SPIFFEID {
+	switch caller := service.Caller.SPIFFEID; caller {
 	case peertls.GitHubObserverURI:
 		return store.ServiceCaller{SPIFFEID: githubAssignment}, nil
-	case peertls.ActionsURI:
-		return service, nil
+	case peertls.ActionsURI, peertls.ThreadsURI:
+		return store.ServiceCaller{SPIFFEID: caller}, nil
 	default:
 		return store.ServiceCaller{}, status.Error(codes.PermissionDenied, "provider service required")
 	}
@@ -93,7 +88,7 @@ func providerSubscriptionID(value string) (uuid.UUID, error) {
 }
 
 func (s *Service) DecideProviderSubscription(ctx context.Context, request *dispatcherpb.DecideProviderSubscriptionRequest) (*dispatcherpb.DecideProviderSubscriptionResponse, error) {
-	caller, err := s.providerCaller(ctx)
+	caller, err := providerCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +118,7 @@ func (s *Service) DecideProviderSubscription(ctx context.Context, request *dispa
 }
 
 func (s *Service) DeliverProviderObservation(ctx context.Context, request *dispatcherpb.DeliverProviderObservationRequest) (*dispatcherpb.DeliverProviderObservationResponse, error) {
-	caller, err := s.providerCaller(ctx)
+	caller, err := providerCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +157,7 @@ func (s *Service) DeliverProviderObservation(ctx context.Context, request *dispa
 // during pagination causes another pass, including UUIDs behind the page cursor.
 func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubscriptionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchProviderSubscriptionsResponse]) error {
 	ctx := stream.Context()
-	caller, err := s.providerCaller(ctx)
+	caller, err := providerCaller(ctx)
 	if err != nil {
 		return err
 	}

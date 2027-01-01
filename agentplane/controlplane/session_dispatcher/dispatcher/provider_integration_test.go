@@ -44,7 +44,7 @@ func providerService(t *testing.T) *Service {
 			t.Fatal(err)
 		}
 	}
-	return &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queue, Hub: testwakeups.NewHub(t, url, store.ProviderNotifyChannel), WatchLease: time.Minute, DispatcherServices: sets.New(peertls.GitHubObserverURI, peertls.ActionsURI)}
+	return &Service{IdentityNames: identityNames(testExecutionIdentity()), Store: queue, Hub: testwakeups.NewHub(t, url, store.ProviderNotifyChannel), WatchLease: time.Minute, DispatcherServices: sets.New[string]()}
 }
 
 func providerClient(t *testing.T, service *Service, principal string) dispatcherpb.SessionDispatcherServiceClient {
@@ -468,6 +468,12 @@ func TestActionsProviderIsolation(t *testing.T) {
 	r := &dispatcherpb.DeliverProviderObservationRequest{Provider: "github", SourceEventKey: "x", Payload: []byte("x"), SubscriptionIds: []string{own}}
 	if _, err := actions.DeliverProviderObservation(ctx, r); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("cross-provider delivery: %v", err)
+	}
+	r.Provider = "actions"
+	delivered, err := actions.DeliverProviderObservation(ctx, r)
+	if err != nil || len(delivered.GetDeliveries()) != 1 ||
+		delivered.GetDeliveries()[0].GetOutcome() != dispatcherpb.ProviderDelivery_OUTCOME_DELIVERED {
+		t.Fatalf("provider delivery: %v, %v", delivered, err)
 	}
 }
 
