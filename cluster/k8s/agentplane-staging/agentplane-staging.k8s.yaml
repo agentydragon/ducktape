@@ -16590,6 +16590,7 @@ data:
             - /agentplane.policy.v1.PolicyService/WatchIdentities
             - /agentplane.policy.v1.PolicyService/WatchPolicyBindings
             - /agentplane.policy.v1.PolicyService/WatchPolicySets
+    policy_expiry_interval: 60s
 immutable: false
 ---
 apiVersion: v1
