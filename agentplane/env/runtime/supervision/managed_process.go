@@ -109,7 +109,7 @@ func (p *ManagedProcess) Pointer() resource.Pointer {
 
 // WaitStopped observes completed cleanup without requesting a stop.
 func (p *ManagedProcess) WaitStopped(ctx context.Context) error {
-	return p.host.waitForStatus(ctx, p.id, func(status Status, found bool) (bool, error) {
+	stopped := func(status Status, found bool) (bool, error) {
 		if found {
 			if status.StopError != "" {
 				return false, fmt.Errorf("native process cleanup failed: %s", status.StopError)
@@ -118,7 +118,26 @@ func (p *ManagedProcess) WaitStopped(ctx context.Context) error {
 		}
 		_, present, err := ReadDesiredState(ctx, p.host.state, p.host.namespace, p.id)
 		return !present, err
-	})
+	}
+	err := p.host.waitForStatus(ctx, p.id, stopped)
+	if !errors.Is(err, context.Canceled) || ctx.Err() != nil || p.host.ctx.Err() == nil {
+		return err
+	}
+
+	// Runtime shutdown can observe the final fence and cancel the host before
+	// this watch delivers it. Check the stored proof with the caller's context.
+	status, found, readErr := ReadStatus(ctx, p.host.state, p.host.namespace, p.id)
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
+	complete, proofErr := stopped(status, found)
+	if proofErr != nil {
+		return proofErr
+	}
+	if complete && ctx.Err() == nil {
+		return nil
+	}
+	return err
 }
 
 // Status waits use resource watches, independently of the embedding application.
