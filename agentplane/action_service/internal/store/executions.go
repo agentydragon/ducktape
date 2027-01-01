@@ -80,13 +80,12 @@ func (s *Store) ClaimExecution(ctx context.Context, id uuid.UUID, executorID str
 		}
 		at := now()
 		started := &ExecutionClaim{RequestID: id, Lease: Lease{ExecutorID: executorID, Token: uuid.New()}}
-		expires := at.Add(leaseDuration).Truncate(time.Microsecond)
 		if err := sqlcdb.New(tx).ClaimExecution(ctx, sqlcdb.ClaimExecutionParams{
-			RequestID:      id,
-			State:          string(ExecutionDispatching),
-			ExecutorID:     &executorID,
-			LeaseToken:     &started.Token,
-			LeaseExpiresAt: &expires,
+			RequestID:    id,
+			State:        string(ExecutionDispatching),
+			ExecutorID:   &executorID,
+			LeaseToken:   &started.Token,
+			LeaseSeconds: leaseDuration.Seconds(),
 		}); err != nil {
 			return err
 		}
@@ -114,8 +113,7 @@ func (s *Store) HeartbeatExecution(ctx context.Context, id uuid.UUID, lease Leas
 		if !execution.ownedBy(lease) || execution.State != ExecutionDispatching && execution.State != ExecutionRunning {
 			return nil
 		}
-		expires := now().Add(leaseDuration).Truncate(time.Microsecond)
-		if err := sqlcdb.New(tx).RenewLease(ctx, id, &expires); err != nil {
+		if err := sqlcdb.New(tx).RenewLease(ctx, id, leaseDuration.Seconds()); err != nil {
 			return err
 		}
 		renewed = true
@@ -221,9 +219,8 @@ func (s *Store) FinishExecution(ctx context.Context, id uuid.UUID, lease Lease, 
 func (s *Store) ExpireStaleLeases(ctx context.Context, executorHealthTimeout time.Duration) ([]uuid.UUID, error) {
 	var expired []uuid.UUID
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		at := now()
 		q := sqlcdb.New(tx)
-		candidates, err := q.ExpiredCandidates(ctx, &at)
+		candidates, err := q.ExpiredCandidates(ctx)
 		if err != nil {
 			return err
 		}
@@ -233,22 +230,26 @@ func (s *Store) ExpireStaleLeases(ctx context.Context, executorHealthTimeout tim
 				return err
 			}
 			// The Execution may have finished or renewed while this waited for the request.
-			executorID, err := q.LockExpired(ctx, id, &at)
+			executorID, err := q.LockExpired(ctx, id)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
 			if err != nil {
 				return err
 			}
-			silent, err := executorSilentSince(ctx, tx, executorID, at.Add(-executorHealthTimeout))
-			if err != nil {
-				return err
+			var healthy bool
+			if executorID != nil {
+				healthy, err = q.ExecutorHealthy(ctx, *executorID, executorHealthTimeout.Seconds())
+				if err != nil {
+					return err
+				}
 			}
 			reason := action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LEASE_EXPIRED
-			if silent {
+			if !healthy {
 				reason = action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTOR_LOST
 			}
-			if err := sqlcdb.New(tx).ExpireExecution(ctx, sqlcdb.ExpireExecutionParams{
+			at := now()
+			if err := q.ExpireExecution(ctx, sqlcdb.ExpireExecutionParams{
 				RequestID:   id,
 				State:       string(ExecutionUnknown),
 				Failure:     unknownOutcomeError(reason),
@@ -266,25 +267,10 @@ func (s *Store) ExpireStaleLeases(ctx context.Context, executorHealthTimeout tim
 	return expired, err
 }
 
-// executorSilentSince reports whether the executor has not recorded a heartbeat since the time, or ever.
-func executorSilentSince(ctx context.Context, q *sql.Tx, executorID *string, since time.Time) (bool, error) {
-	if executorID == nil {
-		return true, nil
-	}
-	heartbeatAt, err := sqlcdb.New(q).Heartbeat(ctx, *executorID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return heartbeatAt.Before(since), nil
-}
-
 // RecordExecutorHeartbeat notes that the executor is alive, apart from any one attempt's lease.
 func (s *Store) RecordExecutorHeartbeat(ctx context.Context, executorID string) error {
 	if executorID == "" {
 		return invalid("an executor heartbeat needs an executor")
 	}
-	return sqlcdb.New(s.db).RecordHeartbeat(ctx, executorID, now())
+	return sqlcdb.New(s.db).RecordHeartbeat(ctx, executorID)
 }
