@@ -501,8 +501,9 @@ and after changes. Pending local writes retry even without a server notification
   together. A stale tab that edits a changed or discarded revision gets a separate draft, including
   when the tab selected that revision midway through a burst of typing.
 - A dot on the Drafts button marks pending changes or save problems. The button tooltip, accessible
-  label, and menu explain the status without moving the composer. The dot clears when the App confirms
-  the last pending change and there are no save problems.
+  label, and menu explain the status without moving the composer. The dot and draft count scale with
+  the composer text. The dot clears when the App confirms the last pending change and there are no
+  save problems.
 - Emptying the editor discards its revision and offers Undo. Send clears the editor once the browser
   saves the command. The picker keeps that draft until Dispatcher confirms the same Session, command
   ID and original input text. A reload checks saved drafts again. Only the sent revision retires.
