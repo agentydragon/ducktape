@@ -14,7 +14,7 @@ go_library(
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
         "//agentplane/harness_host:harness_host_go_proto",
-        "//agentplane/history_service:config_go_proto",
+        "//agentplane/history_service/eventblockconfig",
         "//agentplane/journal/eventblock",
         "//agentplane/net/peertls",
         "//agentplane/observability",

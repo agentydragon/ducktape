@@ -431,6 +431,7 @@ func TestPackingProfileUsesTheSamplerEntryDefault(t *testing.T) {
 		level   int
 	}{
 		{"unset", nil, 64 << 10, 128, 3},
+		{"empty", &historyconfig.EventBlockProfile{}, 64 << 10, 128, 3},
 		{"partial", &historyconfig.EventBlockProfile{TargetBytes: proto.Int32(32 << 10), Level: proto.Int32(2)}, 32 << 10, 128, 2},
 		{"explicit entries", &historyconfig.EventBlockProfile{TargetEntries: proto.Int32(96)}, 64 << 10, 96, 3},
 		{"compression", &historyconfig.EventBlockProfile{Compression: historyconfig.EventBlockCompression_EVENT_BLOCK_COMPRESSION_ZSTD.Enum()}, 64 << 10, 128, 3},
