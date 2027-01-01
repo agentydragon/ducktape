@@ -42,7 +42,6 @@ func TestAdmissionRequiresAllowedServiceSVID(t *testing.T) {
 				ctx = metadata.NewIncomingContext(ctx, metadata.Pairs("authorization", "Bearer test-token"))
 			}
 			settings := fixtureSettings()
-			settings.ServiceCallers = []string{peertls.SessionsURI}
 			host := HarnessHost{Sampler: Sampler{Settings: settings}}
 			admitted, cancel, owner, err := host.admitted(ctx, harnesshostpb.HarnessHost_CreateSession_FullMethodName)
 			defer cancel()
@@ -63,8 +62,9 @@ func TestAdmissionRequiresAllowedServiceSVID(t *testing.T) {
 
 func TestSamplerAdminUsesSeparateServiceGrant(t *testing.T) {
 	settings := fixtureSettings()
-	settings.ServiceCallers = []string{peertls.SessionsURI}
-	settings.AdminServiceCallers = []string{peertls.ActionsURI}
+	settings.ServiceCallerMethods.Callers[peertls.ActionsURI] = &samplerconfig.ServiceCallerMethods_Grant{
+		Methods: []string{sampleradminpb.SamplerAdminService_Compact_FullMethodName},
+	}
 	sampler := Sampler{Settings: settings}
 	host := HarnessHost{Sampler: sampler}
 	admin := SamplerAdmin{Sampler: sampler}
@@ -97,8 +97,6 @@ func TestSamplerAdminUsesSeparateServiceGrant(t *testing.T) {
 func TestDirectCallerMapRestrictsEachSamplerRPC(t *testing.T) {
 	const caller = peertls.SessionsURI
 	settings := fixtureSettings()
-	settings.ServiceCallers = nil
-	settings.AdminServiceCallers = nil
 	settings.ServiceCallerMethods = &samplerconfig.ServiceCallerMethods{
 		Callers: map[string]*samplerconfig.ServiceCallerMethods_Grant{
 			caller: {Methods: []string{harnesshostpb.HarnessHost_CreateSession_FullMethodName}},

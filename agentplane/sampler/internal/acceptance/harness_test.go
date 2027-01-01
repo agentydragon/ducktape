@@ -85,8 +85,18 @@ func newHarness(t *testing.T, configure ...func(*samplerconfig.Settings)) *harne
 	config.Executor = &samplerconfig.Settings_InsecureLocaltestDirectExecutor{
 		InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(executor)},
 	}
-	config.ServiceCallers = []string{peertls.SessionsURI}
-	config.AdminServiceCallers = []string{peertls.SessionsURI}
+	config.ServiceCallerMethods = &samplerconfig.ServiceCallerMethods{
+		Callers: map[string]*samplerconfig.ServiceCallerMethods_Grant{
+			peertls.SessionsURI: {Methods: []string{
+				harnesshostpb.HarnessHost_CreateSession_FullMethodName,
+				harnesshostpb.HarnessHost_SubmitInput_FullMethodName,
+				harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName,
+				harnesshostpb.HarnessHost_InterruptTurn_FullMethodName,
+				sampleradminpb.SamplerAdminService_Compact_FullMethodName,
+				sampleradminpb.SamplerAdminService_RecoverSession_FullMethodName,
+			}},
+		},
+	}
 	config.JournalCodeModeFrames = proto.Bool(true)
 	// A failed case can leave a provider request unanswered; its drain gives up at this deadline.
 	config.ShutdownDrainTimeout = durationpb.New(drainTimeout)

@@ -47,7 +47,13 @@ func newHostFixture(t *testing.T) (*HarnessHost, string) {
 	store, dsn := storetest.NewWithDSN(t, rpcIntegrationDatabase)
 	hub := testwakeups.NewHub(t, dsn, sessionstore.ActivityChannel)
 	settings := fixtureSettings()
-	settings.ServiceCallers = append(settings.ServiceCallers, peertls.ActionsURI)
+	settings.ServiceCallerMethods.Callers[peertls.ActionsURI] = &samplerconfig.ServiceCallerMethods_Grant{
+		Methods: []string{
+			harnesshostpb.HarnessHost_CreateSession_FullMethodName,
+			harnesshostpb.HarnessHost_ListSessions_FullMethodName,
+			harnesshostpb.HarnessHost_SubmitInput_FullMethodName,
+		},
+	}
 	return &HarnessHost{Sampler: Sampler{Store: store, Runtime: &residentruntime.Runtime{}, Settings: settings, Wakeups: hub}}, dsn
 }
 
@@ -201,7 +207,8 @@ func TestSamplerRefusesUnsupportedEffortAndCompaction(t *testing.T) {
 		AnthropicMessages: &samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)}, ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(),
 		ReasoningEfforts: []string{"low", "high"},
 	}
-	h.Settings.AdminServiceCallers = []string{peertls.SessionsURI}
+	grant := h.Settings.ServiceCallerMethods.Callers[peertls.SessionsURI]
+	grant.Methods = append(grant.Methods, sampleradminpb.SamplerAdminService_Compact_FullMethodName)
 	admin := SamplerAdmin{Sampler: h.Sampler}
 	ctx := serviceContext(t, peertls.SessionsURI)
 	request := hostCreateRequest()
