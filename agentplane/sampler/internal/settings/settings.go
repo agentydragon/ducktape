@@ -4,11 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"buf.build/go/protovalidate"
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
 
@@ -82,6 +85,53 @@ func violations(err error) error {
 		rules = append(rules, violation.Proto.GetRuleId())
 	}
 	return invalidSettingWithCause(strings.Join(fields, ","), strings.Join(rules, ","), err)
+}
+
+type callerGroup int
+
+const (
+	noCallerGroup callerGroup = iota
+	hostCallers
+	adminCallers
+)
+
+func groupForMethod(method string) callerGroup {
+	switch method {
+	case harnesshostpb.HarnessHost_CreateSession_FullMethodName,
+		harnesshostpb.HarnessHost_SubmitInput_FullMethodName,
+		harnesshostpb.HarnessHost_ChangeModel_FullMethodName,
+		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName,
+		harnesshostpb.HarnessHost_InterruptTurn_FullMethodName,
+		harnesshostpb.HarnessHost_ListSessions_FullMethodName,
+		harnesshostpb.HarnessHost_WatchSessions_FullMethodName:
+		return hostCallers
+	case sampleradminpb.SamplerAdminService_Compact_FullMethodName,
+		sampleradminpb.SamplerAdminService_RecoverSession_FullMethodName:
+		return adminCallers
+	default:
+		return noCallerGroup
+	}
+}
+
+// ServiceCallersFor returns only the exact service peers admitted to method.
+func (s Settings) ServiceCallersFor(method string) []string {
+	if grants := s.GetServiceCallerMethods(); grants != nil {
+		var callers []string
+		for id, grant := range grants.GetCallers() {
+			if slices.Contains(grant.GetMethods(), method) {
+				callers = append(callers, id)
+			}
+		}
+		return callers
+	}
+	switch groupForMethod(method) {
+	case hostCallers:
+		return s.GetServiceCallers()
+	case adminCallers:
+		return s.GetAdminServiceCallers()
+	default:
+		return nil
+	}
 }
 
 // BufferLimits holds per-binding queue capacity and per-checkpoint retention budgets.

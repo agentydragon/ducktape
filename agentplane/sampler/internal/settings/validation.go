@@ -56,6 +56,18 @@ func (s Settings) validate() error {
 	if err := auth.ValidateServiceCallers(s.GetAdminServiceCallers()); err != nil {
 		return invalidSettingWithCause("admin_service_callers", "unsupported or repeated service SPIFFE ID", err)
 	}
+	if grants := s.GetServiceCallerMethods(); grants != nil {
+		if len(s.GetServiceCallers()) != 0 || len(s.GetAdminServiceCallers()) != 0 {
+			return invalidSetting("service_caller_methods", "cannot be combined with service_callers or admin_service_callers")
+		}
+		for _, grant := range grants.GetCallers() {
+			for _, method := range grant.GetMethods() {
+				if groupForMethod(method) == noCallerGroup {
+					return invalidSettingWithCause("service_caller_methods", "unknown Sampler RPC", fmt.Errorf("%q", method))
+				}
+			}
+		}
+	}
 	if actions := s.GetActions(); actions != nil {
 		if err := ActionsTLS(actions).Validate(); err != nil {
 			return invalidSettingWithCause("actions.tls", "is invalid", err)

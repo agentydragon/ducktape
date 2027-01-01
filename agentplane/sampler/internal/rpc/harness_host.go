@@ -25,7 +25,7 @@ type HarnessHost struct {
 }
 
 func (s *HarnessHost) ListSessions(ctx context.Context, _ *harnesshostpb.ListSessionsRequest) (*harnesshostpb.ListSessionsResponse, error) {
-	ctx, cancel, principal, err := s.admitted(ctx)
+	ctx, cancel, principal, err := s.admitted(ctx, harnesshostpb.HarnessHost_ListSessions_FullMethodName)
 	defer cancel()
 	if err != nil {
 		return nil, err
@@ -38,7 +38,7 @@ func (s *HarnessHost) ListSessions(ctx context.Context, _ *harnesshostpb.ListSes
 }
 
 func (s *HarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, stream grpc.ServerStreamingServer[harnesshostpb.WatchSessionsResponse]) error {
-	_, cancelAdmission, _, admissionErr := s.admitted(stream.Context())
+	_, cancelAdmission, _, admissionErr := s.admitted(stream.Context(), harnesshostpb.HarnessHost_WatchSessions_FullMethodName)
 	cancelAdmission()
 	if admissionErr != nil {
 		return admissionErr
@@ -76,7 +76,7 @@ func (s *HarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, strea
 		if !s.Wakeups.Connected() || s.Wakeups.Generation() != generation {
 			return status.Error(codes.Unavailable, "Session status wakeups disconnected")
 		}
-		ctx, cancel, principal, err := s.admitted(stream.Context())
+		ctx, cancel, principal, err := s.admitted(stream.Context(), harnesshostpb.HarnessHost_WatchSessions_FullMethodName)
 		if err != nil {
 			cancel()
 			return err
@@ -161,7 +161,7 @@ func (s *HarnessHost) waitForSessionsChange(ctx context.Context, changed, gap <-
 		case <-changed:
 			return nil
 		case <-timer.C:
-			_, cancel, _, err := s.admitted(ctx)
+			_, cancel, _, err := s.admitted(ctx, harnesshostpb.HarnessHost_WatchSessions_FullMethodName)
 			cancel()
 			if err != nil {
 				return err
