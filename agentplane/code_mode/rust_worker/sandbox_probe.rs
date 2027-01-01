@@ -1,27 +1,49 @@
 use std::fs::File;
 use std::io;
-use std::process::Command;
+use std::path::Path;
 
 fn main() -> io::Result<()> {
-    let mut args = std::env::args_os().skip(1);
-    let fixture = args.next().expect("fixture path");
-    if args.next().is_none() {
-        // A container entry point can be PID 1, which has no visible parent.
-        // Give the restricted child a parent in the same PID namespace.
-        let status = Command::new(std::env::current_exe()?)
-            .arg(&fixture)
-            .arg("--probe-child")
-            .status()?;
-        if !status.success() {
-            std::process::exit(status.code().unwrap_or(1));
-        }
-        println!("Landlock preflight denied file access and signaling the parent");
-        return Ok(());
+    let fixture = std::env::args_os().nth(1).expect("fixture path");
+    // A container entry point can be PID 1. Fork while single-threaded to
+    // give the sandboxed child a visible parent without relying on newer
+    // glibc process-spawn interfaces absent from the supervisor image.
+    // SAFETY: this standalone binary has not started any threads or workers.
+    let child = unsafe { libc::fork() };
+    if child < 0 {
+        return Err(io::Error::last_os_error());
     }
+    if child == 0 {
+        return run_probe(Path::new(&fixture));
+    }
+    let mut status = 0;
+    loop {
+        // SAFETY: child is the positive PID returned by fork and status is writable.
+        if unsafe { libc::waitpid(child, &mut status, 0) } >= 0 {
+            break;
+        }
+        let err = io::Error::last_os_error();
+        if err.kind() != io::ErrorKind::Interrupted {
+            return Err(err);
+        }
+    }
+    if !libc::WIFEXITED(status) {
+        return Err(io::Error::other(
+            "Landlock probe child terminated by a signal",
+        ));
+    }
+    let code = libc::WEXITSTATUS(status);
+    if code != 0 {
+        std::process::exit(code);
+    }
+    println!("Landlock preflight denied file access and signaling the parent");
+    Ok(())
+}
+
+fn run_probe(fixture: &Path) -> io::Result<()> {
     // SAFETY: getppid has no arguments. The parent waits for this process.
     let parent = unsafe { libc::getppid() };
     assert!(parent > 0, "probe child requires a visible parent");
-    File::open(&fixture)?;
+    File::open(fixture)?;
     sandbox::restrict()?;
     if let Err(err) = sandbox::lockdown() {
         if err.kind() == io::ErrorKind::Unsupported {
