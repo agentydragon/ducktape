@@ -80,6 +80,10 @@ UID (Identity or Session) for both lookup and listing. Only the in-memory proces
 carries that attribution. The Environment's bound-Identity check applies independently
 on every call.
 
+For `StartProcess`, `INVALID_ARGUMENT` and `FAILED_PRECONDITION` mean no process started.
+The working directory must already exist. A lost reply can mean the command ran.
+Never repeat an uncertain start.
+
 Start waits for output closure and exit, output beyond the first page, or the wait deadline.
 Read can return on first output. Both set `more` when retained bytes remain beyond
 `next_offset`. An open process may produce more output later even if `more` is false.

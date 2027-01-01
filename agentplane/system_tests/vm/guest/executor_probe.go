@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/url"
 	"os"
 	"time"
 
@@ -64,16 +63,13 @@ func probe(ctx context.Context, resume *string) (string, error) {
 }
 
 func runFollowUp(ctx context.Context, client executor.ExecutorClient, session string) error {
-	dir, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	cwd := (&url.URL{Scheme: "file", Path: dir}).String()
 	const processID = "vm-oom-followup"
-	const marker = "same-native-session"
+	// The command socket requires an absolute executable, but the child
+	// must see the original relative argv[0].
+	const marker = "same-native-session:./bash"
 	started, err := client.StartProcess(ctx, &executor.StartProcessRequest{
 		RequestId: "vm-oom-start", ExecutionSessionId: session, ProcessId: processID,
-		Argv: []string{"/bin/sh", "-c", "printf '%s' " + marker}, Cwd: cwd,
+		Argv: []string{"./bash", "-c", `printf 'same-native-session:%s' "$0"`}, Cwd: "file:///bin",
 	})
 	if err != nil {
 		return err

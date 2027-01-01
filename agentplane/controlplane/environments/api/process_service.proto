@@ -19,7 +19,7 @@ service ProcessService {
     option (agentplane.proto.environment_route) = {field: "environment_uid"};
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Start a command in your bound Environment. Returns a process ID, initial output and the exit code if available. A lost reply may mean it ran. Never repeat an uncertain start."
+      description: "Start a command in your bound Environment. Returns a process ID, initial output and the exit code if available. INVALID_ARGUMENT and FAILED_PRECONDITION mean no process started. A lost reply may mean it ran. Never repeat an uncertain start."
     };
   }
   rpc ReadProcess(ReadProcessRequest) returns (ReadProcessResponse) {
