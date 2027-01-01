@@ -65,8 +65,6 @@ async function dismissFromWatch(): Promise<void> {
 
 self.addEventListener("message", (event) => {
   if (event.data === "agentplane-actions-empty") event.waitUntil(dismissFromWatch());
-  // CLEANUP(added 2026-12-31): Remove the rollout probe once the staging sender no longer sends JSON.
-  if (event.data === "agentplane-approval-push-format") event.ports[0]?.postMessage("protobuf-v1");
 });
 
 async function showPending(change: "show" | "retract"): Promise<void> {
@@ -159,13 +157,6 @@ async function integrationPreviewNames(
 
 async function handlePush(data: PushMessageData): Promise<void> {
   const bytes = new Uint8Array(data.arrayBuffer());
-  // CLEANUP(added 2026-12-31): Drop JSON after all staging Action Service replicas and rollback images send protobuf
-  // and JSON queued before the last legacy send has expired. Legacy json.Marshal starts its payload with '{'.
-  if (bytes[0] === 0x7b) {
-    const legacy = data.json() as { kind?: unknown };
-    if (legacy.kind === "show" || legacy.kind === "retract") return showPending(legacy.kind);
-    throw new Error("Unrecognized JSON approval push");
-  }
   const change = fromBinary(ApprovalPushSchema, bytes).change.case;
   if (change === undefined) throw new Error("Approval push has no change");
   return showPending(change);
