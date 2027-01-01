@@ -52,7 +52,7 @@ type Notice = {
 
 type TestEvent = {
   action?: string;
-  data?: string | { arrayBuffer(): ArrayBuffer; json(): unknown } | null;
+  data?: string | { arrayBuffer(): ArrayBuffer } | null;
   notification?: { data: unknown; close(): void };
 };
 
@@ -198,27 +198,16 @@ async function dispatch(worker: TestWorker, kind: string, event: TestEvent): Pro
   await work;
 }
 
-// A delayed push for a different request. Only the fresh list can supply the ID and version for a click.
-const stalePush = {
-  kind: "show",
-  action_id: "00000000-0000-4000-8000-000000000099",
-  action_group: "finance",
-  action_name: "transfer",
-  version: 42,
-  url: "https://app.test/#/actions/00000000-0000-4000-8000-000000000099",
-};
-const retract = { kind: "retract", action_id: stalePush.action_id };
+type PushChange = "show" | "retract";
 
-function legacyData(message: typeof stalePush | typeof retract): TestEvent["data"] {
-  return {
-    arrayBuffer: () => new Uint8Array(new TextEncoder().encode(JSON.stringify(message))).buffer,
-    json: () => message,
-  };
+function pushData(change: PushChange): TestEvent["data"] {
+  const bytes = toBinary(ApprovalPushSchema, create(ApprovalPushSchema, { change: { case: change, value: {} } }));
+  return { arrayBuffer: () => new Uint8Array(bytes).buffer };
 }
 
-async function show(worker: TestWorker, message: typeof stalePush | typeof retract = stalePush): Promise<Notice> {
+async function show(worker: TestWorker, change: PushChange = "show"): Promise<Notice> {
   const index = worker.notices.length;
-  await dispatch(worker, "push", { data: legacyData(message) });
+  await dispatch(worker, "push", { data: pushData(change) });
   expect(worker.notices).toHaveLength(index + 1);
   return worker.notices[index];
 }
@@ -242,15 +231,7 @@ function click(worker: TestWorker, data: unknown, action: string): Promise<void>
 describe("service worker notifications", () => {
   it.each(["show", "retract"] as const)("refreshes pending Actions after a binary %s push", async (change) => {
     const worker = loadWorker();
-    const wire = toBinary(ApprovalPushSchema, create(ApprovalPushSchema, { change: { case: change, value: {} } }));
-    await dispatch(worker, "push", {
-      data: {
-        arrayBuffer: () => new Uint8Array(wire).buffer,
-        json: () => {
-          throw new Error("A protobuf push has no JSON payload");
-        },
-      },
-    });
+    await dispatch(worker, "push", { data: pushData(change) });
 
     expect(worker.requests.map(({ url }) => url)).toContain(QUERY_ACTION_REQUESTS);
     expect(worker.notices[0]).toMatchObject({ silent: change === "retract" });
@@ -368,7 +349,7 @@ describe("service worker notifications", () => {
         }),
       ],
     });
-    const firstPush = dispatch(worker, "push", { data: legacyData(stalePush) });
+    const firstPush = dispatch(worker, "push", { data: pushData("show") });
     await waiting;
 
     worker.setPending([]);
@@ -471,7 +452,7 @@ describe("service worker notifications", () => {
 
   it("silently refreshes a remaining Action after another is retracted", async () => {
     const worker = loadWorker({ pending: [profiledEnvironmentRead()] });
-    const retracted = await show(worker, retract);
+    const retracted = await show(worker, "retract");
     expect(retracted.silent).toBe(true);
     expect(retracted.actions).toHaveLength(2);
   });
@@ -737,8 +718,8 @@ describe("service worker notifications", () => {
 
   it("does not post an empty notification for a late push", async () => {
     const worker = loadWorker({ pending: [] });
-    for (const message of [stalePush, retract]) {
-      await dispatch(worker, "push", { data: legacyData(message) });
+    for (const change of ["show", "retract"] as const) {
+      await dispatch(worker, "push", { data: pushData(change) });
     }
     expect(worker.notices).toHaveLength(0);
   });
@@ -746,7 +727,7 @@ describe("service worker notifications", () => {
   it("distinguishes a failed refresh from an empty queue and keeps retractions quiet", async () => {
     const worker = loadWorker();
     worker.setPending(null);
-    const notice = await show(worker, retract);
+    const notice = await show(worker, "retract");
     expect(notice.body).toContain("Could not check");
     expect(notice.actions).toBeUndefined();
     expect(notice.silent).toBe(true);
