@@ -1,6 +1,6 @@
 # Auto-approval judges for Agentplane
 
-**Candidate plan, 2026-12-31, extended 2027-01-01. Everything but the first Action class is decided
+**Candidate plan, 2026-12-31, extended 2027-01-01. Every open question is answered
 ([open questions](#open-questions)); nothing has a build go.** Rai,
 2027-01-01 21:08 UTC: "if we do it I'd want it to be built as opt in like perhaps per session flags or such", and
 "I think I like guardian approach".
@@ -395,7 +395,8 @@ Ranked; Rai answers one at a time.
    as Guardian does, stays open until queued reviews prove slow.
 6. **Deny.** **Decided** (Rai's card, 2027-01-01 21:53 UTC, "Deny, agent tries another way"): the caller gets
    the rationale and may try another way; repeated denials in a Session send its requests to Rai.
-7. **First Action class** for the shadow run.
+7. **First Action class.** **Decided** (Rai's card, 2027-01-01 22:16 UTC, "The ones you approve most"): before
+   the shadow run is built, count a recent week of requests Rai decided and take the top Action class.
 
 [recorded]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server/README.md#recorded-guardian-reviews-experimental
 [register]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/tools/spec_plan.rs#L1056-L1066
