@@ -23,6 +23,7 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
     COMMON_GITHUB_READ_SET,
     DUCKTAPE_PR_FAILED_JOBS_SET,
     GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
+    GITHUB_DOWNLOADS_POLICY,
     GITHUB_IDENTITY_READS_SET,
     HAKU_SHARED_ACTION_SETS,
     HAKU_SHARED_CORE_POLICIES,
@@ -154,6 +155,7 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
             [
                 *HAKU_SHARED_CORE_POLICIES,
                 POSTSCANMAIL_READ_POLICY,
+                GITHUB_DOWNLOADS_POLICY,
                 *HAKU_SHARED_GITHUB_POLICIES,
                 *HAKU_SHARED_ACTION_SETS,
                 # Operator, 2026-12-30: "Haku should get local and anthropic routes".
