@@ -3146,78 +3146,6 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
-  name: basic
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - session:
-          operations:
-            - OPERATION_CREATE
-          targetIdentity:
-            self: true
-      - environment:
-          environments:
-            - boundIdentity:
-                self: true
-          operations:
-            - OPERATION_BIND_SESSION
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: packages
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - http:
-          hosts:
-            - bcr.bazel.build
-            - cache.nixos.org
-            - channels.nixos.org
-            - code.forgejo.org
-            - data.forgejo.org
-            - dl.google.com
-            - files.pythonhosted.org
-            - ftp.gnu.org
-            - gcr.io
-            - ghcr.io
-            - go.dev
-            - index.crates.io
-            - mirror.gcr.io
-            - nixos.org
-            - nodejs.org
-            - pkg-containers.githubusercontent.com
-            - proxy.golang.org
-            - pypi.org
-            - registry.npmjs.org
-            - releases.bazel.build
-            - snapshot.debian.org
-            - static.crates.io
-            - static.rust-lang.org
-          methods:
-            - GET
-            - HEAD
-      - http:
-          hosts:
-            - storage.googleapis.com
-          methods:
-            - GET
-            - HEAD
-          paths:
-            - /proxy-golang-org-prod/**
-      - http:
-          hosts:
-            - storage.googleapis.com
-          methods:
-            - GET
-          paths:
-            - /chrome-for-testing-public/*/linux64/chrome-headless-shell-linux64.zip
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
   name: github-agentydragon-agent
   namespace: agentplane-staging
 spec:
@@ -3245,36 +3173,6 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
-  name: github-actions-logs
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - http:
-          hosts:
-            - "*.blob.core.windows.net"
-          methods:
-            - GET
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: public-coder-pr-visuals
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - http:
-          hosts:
-            - s3.allegedly.works
-          methods:
-            - GET
-          paths:
-            - /pr-visuals/**
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
   name: buildbuddy
   namespace: agentplane-staging
 spec:
@@ -3290,26 +3188,6 @@ spec:
     credentials:
       buildbuddy:
         resolve: Always
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: github-clone
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - http:
-          hosts:
-            - github.com
-          methods:
-            - GET
-            - POST
-          paths:
-            - /*/*.git/info/refs
-            - /*/*.git/git-upload-pack
-            - /*/*/info/refs
-            - /*/*/git-upload-pack
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -5820,7 +5698,7 @@ data:
           The setup may install a local credential helper containing the literal placeholder
           `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
           `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
-          `github-clone` is a read-only public clone route.
+          `baseline` includes read-only public clones.
 
           An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
           `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
@@ -5918,7 +5796,7 @@ data:
           The setup may install a local credential helper containing the literal placeholder
           `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
           `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
-          `github-clone` is a read-only public clone route.
+          `baseline` includes read-only public clones.
 
           An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
           `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
@@ -5981,7 +5859,7 @@ data:
           The setup may install a local credential helper containing the literal placeholder
           `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
           `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
-          `github-clone` is a read-only public clone route.
+          `baseline` includes read-only public clones.
 
           An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
           `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
@@ -6097,7 +5975,7 @@ data:
           The setup may install a local credential helper containing the literal placeholder
           `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
           `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
-          `github-clone` is a read-only public clone route.
+          `baseline` includes read-only public clones.
 
           An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
           `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
@@ -13875,23 +13753,6 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
-  name: alertmanager-reads
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - http:
-          clusterInternal: true
-          hosts:
-            - monitoring-alertmanager.monitoring.svc.cluster.local
-          methods:
-            - GET
-          paths:
-            - /api/v2/alerts
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
   name: cluster-diagnostics
   namespace: agentplane-staging
 spec:
@@ -16116,21 +15977,13 @@ metadata:
 spec:
   forProvider:
     policySetRefs:
-      - name: basic
-      - name: inference-experiments
       - name: baseline
+      - name: inference-experiments
       - name: k8s-account-shared-diagnostics
-      - name: alertmanager-reads
-      - name: packages
       - name: github-agentydragon-agent
-      - name: github-clone
-      - name: github-actions-logs
       - name: buildbuddy
-      - name: public-coder-pr-visuals
       - name: gaffer-private-contribute
       - name: common-github-read
-      - name: github-identity-reads
-      - name: ssh-reads
       - name: gaffer-private-archive
       - name: sandbox-self
       - name: llm-routes-local
@@ -16148,11 +16001,7 @@ spec:
     identity:
       resolve: Always
     policySets:
-      alertmanager-reads:
-        resolve: Always
       baseline:
-        resolve: Always
-      basic:
         resolve: Always
       buildbuddy:
         resolve: Always
@@ -16166,13 +16015,7 @@ spec:
         resolve: Always
       gaffer-private-contribute:
         resolve: Always
-      github-actions-logs:
-        resolve: Always
       github-agentydragon-agent:
-        resolve: Always
-      github-clone:
-        resolve: Always
-      github-identity-reads:
         resolve: Always
       inference-experiments:
         resolve: Always
@@ -16190,13 +16033,7 @@ spec:
         resolve: Always
       llm-routes-openai:
         resolve: Always
-      packages:
-        resolve: Always
-      public-coder-pr-visuals:
-        resolve: Always
       sandbox-self:
-        resolve: Always
-      ssh-reads:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -16230,14 +16067,11 @@ metadata:
 spec:
   forProvider:
     policySetRefs:
-      - name: basic
-      - name: inference-experiments
       - name: baseline
+      - name: inference-experiments
       - name: k8s-account-shared-diagnostics
-      - name: alertmanager-reads
       - name: finance-agent-haku
       - name: haku-gitlab
-      - name: packages
       - name: google-readonly
       - name: activitywatch-read
       - name: aiquota-read
@@ -16245,18 +16079,14 @@ spec:
       - name: plaid-postgres-read
       - name: postscanmail-read
       - name: github-downloads
-      - name: github-clone
       - name: github-agentydragon-agent
-      - name: github-actions-logs
       - name: github-reads
-      - name: github-identity-reads
       - name: sandbox-self
       - name: home-assistant-reads
       - name: gmail-reads
       - name: google-calendar-reads
       - name: tana-reads
       - name: grocy-sf-reads
-      - name: ssh-reads
       - name: kubernetes-inspection-reads
       - name: llm-routes-local
       - name: llm-routes-anthropic
@@ -16276,11 +16106,7 @@ spec:
         resolve: Always
       aiquota-read:
         resolve: Always
-      alertmanager-reads:
-        resolve: Always
       baseline:
-        resolve: Always
-      basic:
         resolve: Always
       cluster-diagnostics:
         resolve: Always
@@ -16290,15 +16116,9 @@ spec:
         resolve: Always
       finance-agent-haku:
         resolve: Always
-      github-actions-logs:
-        resolve: Always
       github-agentydragon-agent:
         resolve: Always
-      github-clone:
-        resolve: Always
       github-downloads:
-        resolve: Always
-      github-identity-reads:
         resolve: Always
       github-reads:
         resolve: Always
@@ -16330,15 +16150,11 @@ spec:
         resolve: Always
       ovh-billing:
         resolve: Always
-      packages:
-        resolve: Always
       plaid-postgres-read:
         resolve: Always
       postscanmail-read:
         resolve: Always
       sandbox-self:
-        resolve: Always
-      ssh-reads:
         resolve: Always
       tana-reads:
         resolve: Always
@@ -16374,23 +16190,16 @@ metadata:
 spec:
   forProvider:
     policySetRefs:
-      - name: basic
-      - name: inference-experiments
       - name: baseline
+      - name: inference-experiments
       - name: k8s-account-shared-diagnostics
-      - name: alertmanager-reads
-      - name: packages
       - name: aiquota-read
       - name: finance-agent-agentplane
       - name: health-insurance-finance-agent
       - name: plaid-postgres-read
       - name: github-agentydragon-agent
-      - name: github-clone
-      - name: github-actions-logs
       - name: buildbuddy
       - name: common-github-read
-      - name: github-identity-reads
-      - name: ssh-reads
       - name: gaffer-private-branch-and-pr-creation
       - name: llm-routes-local
       - name: llm-routes-anthropic
@@ -16410,11 +16219,7 @@ spec:
     policySets:
       aiquota-read:
         resolve: Always
-      alertmanager-reads:
-        resolve: Always
       baseline:
-        resolve: Always
-      basic:
         resolve: Always
       buildbuddy:
         resolve: Always
@@ -16430,13 +16235,7 @@ spec:
         resolve: Always
       gaffer-private-branch-and-pr-creation:
         resolve: Always
-      github-actions-logs:
-        resolve: Always
       github-agentydragon-agent:
-        resolve: Always
-      github-clone:
-        resolve: Always
-      github-identity-reads:
         resolve: Always
       health-insurance-finance-agent:
         resolve: Always
@@ -16456,11 +16255,7 @@ spec:
         resolve: Always
       ovh-billing:
         resolve: Always
-      packages:
-        resolve: Always
       plaid-postgres-read:
-        resolve: Always
-      ssh-reads:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -17735,23 +17530,6 @@ apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
-    description: The caller's own GitHub identity read, with no repository or mutation surface.
-  name: github-identity-reads
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - autoApprove:
-          actions:
-            github:
-              names:
-                - get_me
-          exactActions: {}
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  annotations:
     description: Reviewed GitHub reads of any repository a live unauthenticated lookup confirms public, and of agentydragon/ducktape, its fork agentydragon-agent/ducktape and the private agentydragon/gaffer-private.
   name: common-github-read
   namespace: agentplane-staging
@@ -18293,12 +18071,9 @@ spec:
   forProvider:
     policySetRefs:
       - name: baseline
-      - name: basic
       - name: inference-experiments
-      - name: alertmanager-reads
       - name: finance-agent-haku
       - name: haku-gitlab
-      - name: packages
       - name: google-readonly
       - name: activitywatch-read
       - name: aiquota-read
@@ -18306,20 +18081,16 @@ spec:
       - name: plaid-postgres-read
       - name: coinbase
       - name: github-downloads
-      - name: github-clone
       - name: github-agentydragon-agent
-      - name: github-actions-logs
       - name: buildbuddy
       - name: mimir-reads
       - name: github-reads
-      - name: github-identity-reads
       - name: sandbox-self
       - name: home-assistant-reads
       - name: gmail-reads
       - name: google-calendar-reads
       - name: tana-reads
       - name: grocy-sf-reads
-      - name: ssh-reads
       - name: kubernetes-inspection-reads
       - name: postscanmail-read
       - name: llm-routes-local
@@ -18338,11 +18109,7 @@ spec:
         resolve: Always
       aiquota-read:
         resolve: Always
-      alertmanager-reads:
-        resolve: Always
       baseline:
-        resolve: Always
-      basic:
         resolve: Always
       buildbuddy:
         resolve: Always
@@ -18350,15 +18117,9 @@ spec:
         resolve: Always
       finance-agent-haku:
         resolve: Always
-      github-actions-logs:
-        resolve: Always
       github-agentydragon-agent:
         resolve: Always
-      github-clone:
-        resolve: Always
       github-downloads:
-        resolve: Always
-      github-identity-reads:
         resolve: Always
       github-reads:
         resolve: Always
@@ -18392,15 +18153,11 @@ spec:
         resolve: Always
       mimir-reads:
         resolve: Always
-      packages:
-        resolve: Always
       plaid-postgres-read:
         resolve: Always
       postscanmail-read:
         resolve: Always
       sandbox-self:
-        resolve: Always
-      ssh-reads:
         resolve: Always
       tana-reads:
         resolve: Always
@@ -18757,23 +18514,6 @@ spec:
     credentials:
       grocy-sf-readonly:
         resolve: Always
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  annotations:
-    description: Auto-approves the SSH MCP backend's list_targets, which only names configured targets and key availability; every other SSH Action stays on the human path.
-  name: ssh-reads
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - autoApprove:
-          actions:
-            ssh:
-              names:
-                - list_targets
-          exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
