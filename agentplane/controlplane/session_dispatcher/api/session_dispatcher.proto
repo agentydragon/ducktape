@@ -819,6 +819,7 @@ message WatchProviderSubscriptionsResponse {
     ProviderSubscription upsert = 1;
     string removed_id = 2;
     CaughtUp caught_up = 3;
+    google.protobuf.Empty reconnect_required = 4;
   }
 }
 
