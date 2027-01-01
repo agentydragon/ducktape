@@ -16216,7 +16216,6 @@ spec:
       - name: llm-routes-anthropic
       - name: llm-routes-openai
       - name: llm-routes-google
-      - name: llm-routes-haiku-canary
       - name: cluster-diagnostics
       - name: k8s-account-public-coder
       - name: ducktape-pr-failed-jobs
@@ -16251,8 +16250,6 @@ spec:
       llm-routes-anthropic:
         resolve: Always
       llm-routes-google:
-        resolve: Always
-      llm-routes-haiku-canary:
         resolve: Always
       llm-routes-local:
         resolve: Always
@@ -17661,7 +17658,7 @@ apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
-    description: Create Sessions as yourself and bind them to your own Environments; read Alertmanager alerts, public package and toolchain downloads, public GitHub repositories via Git, GitHub Actions logs and artifacts, and public PR visual reports. Auto-approve GitHub get_me and SSH list_targets.
+    description: Create Sessions as yourself and bind them to your own Environments; read Alertmanager alerts, public package and toolchain downloads, public GitHub repositories via Git, GitHub Actions logs and artifacts, and public PR visual reports. Read SeaweedFS status and use the shared Kubernetes diagnostics account. Auto-approve GitHub get_me and SSH list_targets.
   name: baseline
   namespace: agentplane-staging
 spec:
@@ -17747,6 +17744,47 @@ spec:
       - http:
           clusterInternal: true
           hosts:
+            - seaweedfs-master.seaweedfs.svc.cluster.local
+          methods:
+            - GET
+          paths:
+            - /collection/info
+            - /dir/status
+            - /healthz
+            - /metrics
+            - /readyz
+            - /stats/counter
+            - /stats/health
+            - /stats/memory
+            - /vol/status
+      - http:
+          clusterInternal: true
+          hosts:
+            - seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs.svc.cluster.local
+            - seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs.svc.cluster.local
+            - seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs.svc.cluster.local
+            - seaweedfs-volume-ssd-piraeus-0.seaweedfs.svc.cluster.local
+            - seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs.svc.cluster.local
+            - seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs.svc.cluster.local
+          methods:
+            - GET
+          paths:
+            - /healthz
+            - /metrics
+            - /readyz
+            - /stats/counter
+            - /stats/disk
+            - /stats/memory
+            - /status
+      - http:
+          clusterInternal: true
+          credentialRef:
+            name: k8s-account-shared-diagnostics
+          hosts:
+            - kubernetes.default.svc.cluster.local
+      - http:
+          clusterInternal: true
+          hosts:
             - monitoring-alertmanager.monitoring.svc.cluster.local
           methods:
             - GET
@@ -17764,6 +17802,10 @@ spec:
               names:
                 - list_targets
           exactActions: {}
+  referencePolicies:
+    credentials:
+      k8s-account-shared-diagnostics:
+        resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
