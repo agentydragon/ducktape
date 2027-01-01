@@ -478,3 +478,32 @@ visual("test_authored_follow", desktop, async (page, capture) => {
   await history.getByRole("button", { name: "Jump to latest" }).click();
   await expect(history.getByText("One more observation")).toBeInViewport();
 });
+
+visual("test_thread_context_menu", "touch", async (page, capture) => {
+  await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
+  await mount(page, "/threads/demo");
+  const phone = page.viewportSize()!.width < 560;
+  if (phone) await page.getByRole("button", { name: "Toggle navigation" }).click();
+  const row = page.getByRole("navigation").getByRole("link", { name: /public-coder/ });
+  await expect(row).toBeVisible();
+  if (phone) {
+    const box = (await row.boundingBox())!;
+    const touch = { pointerType: "touch", pointerId: 1, isPrimary: true, clientX: box.x + 10, clientY: box.y + 10 };
+    await page.clock.install();
+    await row.dispatchEvent("pointerdown", touch);
+    await page.clock.fastForward(600);
+    await row.dispatchEvent("pointerup", touch);
+    await row.dispatchEvent("click");
+    await page.clock.fastForward(250);
+  } else {
+    await row.click({ button: "right" });
+  }
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Close Thread" })).toBeEnabled();
+  await capture();
+  await menu.getByRole("menuitem", { name: "Close Thread" }).click();
+  await expect(page.getByRole("dialog", { name: "Close Thread?" })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page).toHaveURL(/\/threads\/demo$/);
+});

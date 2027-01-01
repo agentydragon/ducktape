@@ -128,75 +128,82 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
         const rowName =
           threadStates?.get(thread.threadId)?.title ||
           `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`;
-        const actions = (
-          <ThreadActions
-            placement="row"
-            rowName={rowName}
-            key={thread.lifecycleVersion.toString()}
-            thread={thread}
-            current={inventory?.current === true}
-          />
-        );
         const closed = thread.closedAt && (
           <Text component="span" size="xs" fw={600}>
             Closed
           </Text>
         );
-        return compact ? (
-          <div key={thread.threadId}>
-            <div
-              className={"agentplane-sidebar-list-row" + (location.pathname === path ? " current" : "")}
-              onClick={({ target, currentTarget }) => {
-                // Leave the link, buttons and portaled confirmation dialog to their own handlers.
-                if (!(target instanceof Element) || !currentTarget.contains(target) || target.closest("a, button"))
-                  return;
-                onNavigate();
-                void navigate(path);
-              }}
-            >
-              {leading}
-              <Anchor
-                component={Link}
-                className="agentplane-sidebar-list-row-text"
-                to={path}
-                onClick={onNavigate}
-                c="inherit"
-                size="xs"
-                underline="never"
-              >
-                <Group wrap="nowrap" gap="xs" w="100%">
-                  <span className="agentplane-sidebar-list-row-name">{rowName}</span>
-                  {closed}
-                  {progress}
-                  {activity}
-                </Group>
-                <ReadFailure id={thread.threadId} />
-                <Text component="div" c="dimmed" w="100%">
-                  <Markdown singleLine size="xs" source={preview} />
-                </Text>
-              </Anchor>
-              {more}
-              {actions}
-            </div>
-            <LifecycleFailure id={thread.threadId} />
-          </div>
-        ) : (
-          <Paper className="authored-thread-row" key={thread.threadId} p="md" withBorder>
-            <Group gap="xs">
-              {leading}
-              <Anchor component={Link} to={path}>
-                {rowName}
-              </Anchor>
-              {closed}
-              {progress}
-              {activity}
-              {actions}
-              {more}
-            </Group>
-            <LifecycleFailure id={thread.threadId} />
-            <ReadFailure id={thread.threadId} />
-            <Markdown singleLine source={preview} />
-          </Paper>
+        return (
+          <ThreadActions
+            placement="row"
+            rowName={rowName}
+            key={thread.threadId}
+            thread={thread}
+            current={inventory?.current === true}
+            rowContent={(trigger, actions) =>
+              compact ? (
+                <div>
+                  <div
+                    {...trigger}
+                    className={"agentplane-sidebar-list-row" + (location.pathname === path ? " current" : "")}
+                    onClick={({ target, currentTarget }) => {
+                      // Leave the link, buttons and portaled confirmation dialog to their own handlers.
+                      if (
+                        !(target instanceof Element) ||
+                        !currentTarget.contains(target) ||
+                        target.closest("a, button")
+                      )
+                        return;
+                      onNavigate();
+                      void navigate(path);
+                    }}
+                  >
+                    {leading}
+                    <Anchor
+                      component={Link}
+                      className="agentplane-sidebar-list-row-text"
+                      to={path}
+                      onClick={onNavigate}
+                      c="inherit"
+                      size="xs"
+                      underline="never"
+                    >
+                      <Group wrap="nowrap" gap="xs" w="100%">
+                        <span className="agentplane-sidebar-list-row-name">{rowName}</span>
+                        {closed}
+                        {progress}
+                        {activity}
+                      </Group>
+                      <ReadFailure id={thread.threadId} />
+                      <Text component="div" c="dimmed" w="100%">
+                        <Markdown singleLine size="xs" source={preview} />
+                      </Text>
+                    </Anchor>
+                    {more}
+                    {actions}
+                  </div>
+                  <LifecycleFailure id={thread.threadId} />
+                </div>
+              ) : (
+                <Paper {...trigger} className="authored-thread-row" p="md" withBorder>
+                  <Group gap="xs">
+                    {leading}
+                    <Anchor component={Link} to={path}>
+                      {rowName}
+                    </Anchor>
+                    {closed}
+                    {progress}
+                    {activity}
+                    {actions}
+                    {more}
+                  </Group>
+                  <LifecycleFailure id={thread.threadId} />
+                  <ReadFailure id={thread.threadId} />
+                  <Markdown singleLine source={preview} />
+                </Paper>
+              )
+            }
+          />
         );
       })}
       {!inventory?.items ? (
