@@ -16118,6 +16118,7 @@ spec:
     policySetRefs:
       - name: basic
       - name: inference-experiments
+      - name: baseline
       - name: k8s-account-shared-diagnostics
       - name: alertmanager-reads
       - name: packages
@@ -16148,6 +16149,8 @@ spec:
       resolve: Always
     policySets:
       alertmanager-reads:
+        resolve: Always
+      baseline:
         resolve: Always
       basic:
         resolve: Always
@@ -16229,6 +16232,7 @@ spec:
     policySetRefs:
       - name: basic
       - name: inference-experiments
+      - name: baseline
       - name: k8s-account-shared-diagnostics
       - name: alertmanager-reads
       - name: finance-agent-haku
@@ -16240,6 +16244,7 @@ spec:
       - name: haku-mailbox
       - name: plaid-postgres-read
       - name: postscanmail-read
+      - name: github-downloads
       - name: github-clone
       - name: github-agentydragon-agent
       - name: github-actions-logs
@@ -16273,6 +16278,8 @@ spec:
         resolve: Always
       alertmanager-reads:
         resolve: Always
+      baseline:
+        resolve: Always
       basic:
         resolve: Always
       cluster-diagnostics:
@@ -16288,6 +16295,8 @@ spec:
       github-agentydragon-agent:
         resolve: Always
       github-clone:
+        resolve: Always
+      github-downloads:
         resolve: Always
       github-identity-reads:
         resolve: Always
@@ -16367,6 +16376,7 @@ spec:
     policySetRefs:
       - name: basic
       - name: inference-experiments
+      - name: baseline
       - name: k8s-account-shared-diagnostics
       - name: alertmanager-reads
       - name: packages
@@ -16401,6 +16411,8 @@ spec:
       aiquota-read:
         resolve: Always
       alertmanager-reads:
+        resolve: Always
+      baseline:
         resolve: Always
       basic:
         resolve: Always
@@ -17530,6 +17542,114 @@ apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
+    description: Create Sessions as yourself and bind them to your own Environments; read Alertmanager alerts, public package and toolchain downloads, public GitHub repositories via Git, GitHub Actions logs and artifacts, and public PR visual reports. Auto-approve GitHub get_me and SSH list_targets.
+  name: baseline
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - session:
+          operations:
+            - OPERATION_CREATE
+          targetIdentity:
+            self: true
+      - environment:
+          environments:
+            - boundIdentity:
+                self: true
+          operations:
+            - OPERATION_BIND_SESSION
+      - http:
+          hosts:
+            - bcr.bazel.build
+            - cache.nixos.org
+            - channels.nixos.org
+            - code.forgejo.org
+            - data.forgejo.org
+            - dl.google.com
+            - files.pythonhosted.org
+            - ftp.gnu.org
+            - gcr.io
+            - ghcr.io
+            - go.dev
+            - index.crates.io
+            - mirror.gcr.io
+            - nixos.org
+            - nodejs.org
+            - pkg-containers.githubusercontent.com
+            - proxy.golang.org
+            - pypi.org
+            - registry.npmjs.org
+            - releases.bazel.build
+            - snapshot.debian.org
+            - static.crates.io
+            - static.rust-lang.org
+          methods:
+            - GET
+            - HEAD
+      - http:
+          hosts:
+            - storage.googleapis.com
+          methods:
+            - GET
+            - HEAD
+          paths:
+            - /proxy-golang-org-prod/**
+      - http:
+          hosts:
+            - storage.googleapis.com
+          methods:
+            - GET
+          paths:
+            - /chrome-for-testing-public/*/linux64/chrome-headless-shell-linux64.zip
+      - http:
+          hosts:
+            - "*.blob.core.windows.net"
+          methods:
+            - GET
+      - http:
+          hosts:
+            - s3.allegedly.works
+          methods:
+            - GET
+          paths:
+            - /pr-visuals/**
+      - http:
+          hosts:
+            - github.com
+          methods:
+            - GET
+            - POST
+          paths:
+            - /*/*.git/info/refs
+            - /*/*.git/git-upload-pack
+            - /*/*/info/refs
+            - /*/*/git-upload-pack
+      - http:
+          clusterInternal: true
+          hosts:
+            - monitoring-alertmanager.monitoring.svc.cluster.local
+          methods:
+            - GET
+          paths:
+            - /api/v2/alerts
+      - autoApprove:
+          actions:
+            github:
+              names:
+                - get_me
+          exactActions: {}
+      - autoApprove:
+          actions:
+            ssh:
+              names:
+                - list_targets
+          exactActions: {}
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  annotations:
     description: Service-wide grants for Actions approved by the staging operator.
   name: operator-admin
   namespace: agentplane-staging
@@ -18190,6 +18310,7 @@ metadata:
 spec:
   forProvider:
     policySetRefs:
+      - name: baseline
       - name: basic
       - name: inference-experiments
       - name: alertmanager-reads
@@ -18236,6 +18357,8 @@ spec:
       aiquota-read:
         resolve: Always
       alertmanager-reads:
+        resolve: Always
+      baseline:
         resolve: Always
       basic:
         resolve: Always
@@ -18458,6 +18581,7 @@ metadata:
 spec:
   forProvider:
     policySetRefs:
+      - name: baseline
       - name: basic
       - name: inference-experiments
       - name: alertmanager-reads
@@ -18504,6 +18628,8 @@ spec:
       aiquota-read:
         resolve: Always
       alertmanager-reads:
+        resolve: Always
+      baseline:
         resolve: Always
       basic:
         resolve: Always
