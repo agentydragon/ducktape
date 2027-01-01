@@ -35,6 +35,7 @@ from agentplane.proto import backoff_pb2
 
 # Aliased: the LLM ingress schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
+from agentplane.sampler.supervisor import config_pb2 as supervisor_config  # collides with the Sampler schema
 from cluster.cdk8s.secret_ref import SecretKey
 from model_catalog.catalog import Route
 
@@ -95,6 +96,7 @@ class CentralSamplerProps:
     setup_script_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=3600))
     code_mode_max_yield_time: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=300))
     code_mode_pool_reader: sampler_config.CodeModePoolReaderLimits | None = None
+    code_mode_supervisor: supervisor_config.Settings | None = None
     executor_initialize_timeout: duration_pb2.Duration = field(
         default_factory=lambda: duration_pb2.Duration(seconds=30)
     )

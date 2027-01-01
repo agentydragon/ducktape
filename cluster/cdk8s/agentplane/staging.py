@@ -44,6 +44,7 @@ from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.app import config_pb2 as app_config
+from agentplane.code_mode import supervisor_limits_pb2
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 from agentplane.env import config_pb2 as env_config
 from agentplane.env.execution_limits import (
@@ -72,7 +73,9 @@ from agentplane.net.peertls.config import (
 
 # Aliased: these packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.policy import config_pb2 as policy_controller_config
+from agentplane.proto import database_pool_pb2
 from agentplane.sampler import config_pb2 as sampler_config
+from agentplane.sampler.supervisor import config_pb2 as supervisor_config
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
     agent_access_profiles,
@@ -984,6 +987,35 @@ def environment() -> Environment:
             database_operation_timeout=duration_pb2.Duration(seconds=30),
             effect_journal_timeout=duration_pb2.Duration(seconds=30),
             lease=duration_pb2.Duration(seconds=60),
+            code_mode_supervisor=supervisor_config.Settings(
+                worker_path="/usr/local/bin/code_mode_worker",
+                database_pool=database_pool_pb2.DatabasePool(max_open=24, max_idle=2),
+                startup_timeout=duration_pb2.Duration(seconds=20),
+                health_listen=f"0.0.0.0:{central_sampler.SUPERVISOR_HEALTH_PORT}",
+                limits=supervisor_limits_pb2.SupervisorLimits(
+                    max_live_cells=20,
+                    max_live_cells_per_session=20,
+                    claim_scan_sessions=20,
+                    cell_max_heap_bytes=16 << 20,
+                    cell_max_external_bytes=1 << 20,
+                    cell_max_unread_output_bytes=64 << 10,
+                    max_event_bytes=64 << 10,
+                    max_output_batch_bytes=64 << 10,
+                    cell_max_run_time=duration_pb2.Duration(seconds=120),
+                    cell_lease_duration=duration_pb2.Duration(seconds=24),
+                    cell_renew_interval=duration_pb2.Duration(seconds=4),
+                    rescan_interval=duration_pb2.Duration(seconds=1),
+                    db_operation_timeout=duration_pb2.Duration(seconds=2),
+                    output_flush_interval=duration_pb2.Duration(nanos=10_000_000),
+                    worker_start_timeout=duration_pb2.Duration(seconds=4),
+                    drain_grace=duration_pb2.Duration(seconds=20),
+                    cancel_budget=duration_pb2.Duration(seconds=3),
+                    worker_reap_timeout=duration_pb2.Duration(seconds=2),
+                    max_worker_message_bytes=1 << 20,
+                    max_worker_pending_requests=8,
+                    max_worker_log_bytes=4 << 10,
+                ),
+            ),
         ),
         settle_deltas=True,
         history_commit_entry_limit=512,

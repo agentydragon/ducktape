@@ -1,6 +1,7 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
 load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 
 proto_library(
     name = "config_proto",
@@ -10,6 +11,15 @@ proto_library(
         "//agentplane/code_mode:supervisor_limits_proto",
         "//agentplane/proto:database_pool_proto",
         "@protobuf//:duration_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "config_pb2",
+    visibility = ["//cluster/cdk8s/agentplane:__pkg__"],
+    deps = [
+        ":config_proto",
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )

@@ -65,6 +65,41 @@ def _admits(policy: dict[str, Any], *, source: str, port: int) -> bool:
     )
 
 
+def test_code_mode_supervisor_uses_its_own_database_and_health_settings(
+    staging_manifests: list[dict[str, Any]],
+) -> None:
+    deployment = find_resource(staging_manifests, "Deployment", central_sampler.NAME)
+    pod = deployment["spec"]["template"]["spec"]
+    containers = {container["name"]: container for container in pod["containers"]}
+    supervisor = containers[central_sampler.SUPERVISOR_NAME]
+    env = {entry["name"]: entry for entry in supervisor["env"]}
+    assert env["AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {
+        "key": "uri",
+        "name": "postgres-code-mode-supervisor",
+    }
+    assert "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL" not in env
+    assert all(
+        entry["name"] != "AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL"
+        for entry in containers[central_sampler.NAME]["env"]
+    )
+    config_path = PurePosixPath(env["AGENTPLANE_CODE_MODE_SUPERVISOR_CONFIG"]["value"])
+    mount = one(m for m in supervisor["volumeMounts"] if m["mountPath"] == str(config_path.parent))
+    assert mount["readOnly"]
+    volume = one(v for v in pod["volumes"] if v["name"] == mount["name"])
+    config_map = find_resource(staging_manifests, "ConfigMap", volume["configMap"]["name"])
+    config = json.loads(config_map["data"][config_path.name])
+    assert config["worker_path"] == "/usr/local/bin/code_mode_worker"
+    assert config["health_listen"] == f"0.0.0.0:{supervisor['readinessProbe']['grpc']['port']}"
+    assert "service" not in supervisor["readinessProbe"]["grpc"]
+    assert "livenessProbe" not in supervisor
+    assert pod["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
+    security = supervisor["securityContext"]
+    assert (security["runAsUser"], security["runAsGroup"]) == (1000, 1000)
+    assert security["runAsNonRoot"]
+    assert not security["allowPrivilegeEscalation"]
+    assert security["capabilities"]["drop"] == ["ALL"]
+
+
 def test_history_export_destination_metrics(staging_manifests: list[dict[str, Any]]) -> None:
     deployment = find_resource(staging_manifests, "Deployment", history_service.NAME)
     container = one(deployment["spec"]["template"]["spec"]["containers"])
@@ -110,7 +145,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
         "type": "RollingUpdate",
     }
-    container = one(pod["containers"])
+    container = one(container for container in pod["containers"] if container["name"] == central_sampler.NAME)
     assert container["startupProbe"]["grpc"]["port"] == central_sampler.HEALTH_PORT
     serving_certificate = find_resource(staging_manifests, "Certificate", f"{central_sampler.NAME}-workload")
     assert serving_certificate["spec"]["uris"] == [CENTRAL_SAMPLER_URI]
@@ -262,6 +297,7 @@ def test_direct_anthropic_connection_mounts_its_key_and_opens_only_its_host(scra
     credential = PurePosixPath("/var/run/secrets/test-anthropic/api-key")
     configured = replace(
         sampler,
+        code_mode_supervisor=None,
         connections={
             **sampler.connections,
             "anthropic-api": config_pb2.Connection(
