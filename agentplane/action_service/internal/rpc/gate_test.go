@@ -415,9 +415,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	}
 }
 
-// The executor of an Action this service offers over its own API calls as the request's caller, its own certificate
-// with Action provenance, or as itself, which reads every request; either only on the granted method.
-func TestTheServicesOwnActionsReadAsTheRequestsCallerOrEveryRequest(t *testing.T) {
+func TestTheServicesOwnActionsReadOnlyWithActionProvenance(t *testing.T) {
 	s := serveWithGateOptions(t, func(options *grpcgate.Options, namespace policyNamespace) {
 		methods := []string{
 			action_servicepb.ActionService_QueryActionRequests_FullMethodName,
@@ -516,11 +514,8 @@ func TestTheServicesOwnActionsReadAsTheRequestsCallerOrEveryRequest(t *testing.T
 	_, err = s.client.QueryActionRequests(asAdmin, &action_servicepb.QueryActionRequestsRequest{})
 	wantCode(t, "administrator who lost its only binding", err, codes.Unauthenticated)
 
-	// An Action Service profile runs the Action as the service itself, which reads every request.
-	queried, err = s.client.QueryActionRequests(as(t, actionsCertificate), &action_servicepb.QueryActionRequestsRequest{})
-	if want := []string{others.ID.String(), owned.ID.String()}; err != nil || !slices.Equal(orderedIDs(queried.GetActionRequests()), want) {
-		t.Fatalf("the service's own query as itself: %v, %v; want every request, %v", queried, err, want)
-	}
+	_, err = s.client.QueryActionRequests(as(t, actionsCertificate), &action_servicepb.QueryActionRequestsRequest{})
+	wantCode(t, "the service's own certificate without Action provenance", err, codes.Unauthenticated)
 	_, err = s.client.GetActionRequest(as(t, actionsCertificate), &action_servicepb.GetActionRequestRequest{RequestId: owned.ID.String()})
 	wantCode(t, "the service's own certificate as itself on a method it offers no Action for", err, codes.Unauthenticated)
 

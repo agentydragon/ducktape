@@ -13,7 +13,9 @@ import (
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 func TestReflectedWithdrawalRequiresTheSubmittingIdentity(t *testing.T) {
@@ -48,7 +50,9 @@ func TestReflectedWithdrawalRequiresTheSubmittingIdentity(t *testing.T) {
 			t.Fatalf("withdrawal: %v, %v; want confirmed NOT_FOUND", value, err)
 		}
 	}
-	checkRefused(toolFor(peertls.ActionsURI), t.Context())
+	if _, err := toolFor(peertls.ActionsURI).Call(t.Context(), args); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("withdrawal with the bare Actions certificate: %v, want Unauthenticated", err)
+	}
 	direct := toolFor(peertls.CentralSamplerURI)
 	checkRefused(direct, session(other.Identity.UID))
 	value, err := direct.Call(session(owner.Identity.UID), args)

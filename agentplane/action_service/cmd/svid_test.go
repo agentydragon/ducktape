@@ -527,19 +527,23 @@ func TestReflectedActionReads(t *testing.T) {
 	for _, actor := range []string{peertls.CentralSamplerURI, peertls.MCPEdgeURI, peertls.ActionsURI} {
 		t.Run(actor, func(t *testing.T) {
 			tools := service.reflectedTools(t, actor)
-			call := func(ctx context.Context, name, args string) any {
+			findRead := func(name string) *rpctool.Tool {
 				t.Helper()
 				for _, tool := range tools {
 					if tool.Name == name && tool.Read {
-						value, err := tool.Call(ctx, json.RawMessage(args))
-						if err != nil {
-							t.Fatalf("%s: expected a reply, got %v", name, err)
-						}
-						return value
+						return tool
 					}
 				}
 				t.Fatalf("missing read tool %s", name)
 				return nil
+			}
+			call := func(ctx context.Context, name, args string) any {
+				t.Helper()
+				value, err := findRead(name).Call(ctx, json.RawMessage(args))
+				if err != nil {
+					t.Fatalf("%s: expected a reply, got %v", name, err)
+				}
+				return value
 			}
 			wantFailure := func(ctx context.Context, name, args, code string) {
 				t.Helper()
@@ -565,7 +569,7 @@ func TestReflectedActionReads(t *testing.T) {
 				d := &delegationpb.Delegation{EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Uid: w.Identity.UID}}}
 				switch actor {
 				case peertls.ActionsURI:
-					return t.Context()
+					d.Provenance = &delegationpb.Delegation_Action{Action: &delegationpb.ActionProvenance{RequestId: uuid.NewString(), ExecutionId: uuid.NewString()}}
 				case peertls.CentralSamplerURI:
 					d.Provenance = &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: uuid.NewString()}}
 				case peertls.MCPEdgeURI:
@@ -578,13 +582,14 @@ func TestReflectedActionReads(t *testing.T) {
 				return metadata.AppendToOutgoingContext(t.Context(), auth.DelegationMetadataKey, string(raw))
 			}
 			policy := new(action_servicepb.GetActionPolicyResponse)
-			args := "{}"
 			if actor == peertls.ActionsURI {
-				wantFailure(t.Context(), "GetActionPolicy", args, "INVALID_ARGUMENT")
-				wantFailure(t.Context(), "QueryActionRequests", `{"after_id":"`+uuid.NewString()+`"}`, "NOT_FOUND")
-				args = `{"identity_uid":"` + owner.Identity.UID + `"}`
+				for _, name := range []string{"GetActionPolicy", "QueryActionRequests"} {
+					if _, err := findRead(name).Call(t.Context(), json.RawMessage(`{}`)); status.Code(err) != codes.Unauthenticated {
+						t.Fatalf("%s with the bare Actions certificate: %v, want Unauthenticated", name, err)
+					}
+				}
 			}
-			read(as(owner), "GetActionPolicy", args, policy)
+			read(as(owner), "GetActionPolicy", "{}", policy)
 			if policy.GetActionPolicy().GetIdentity().GetUid() != owner.Identity.UID {
 				t.Fatalf("owner policy: %v", policy)
 			}
@@ -594,9 +599,7 @@ func TestReflectedActionReads(t *testing.T) {
 			if len(events.Events) != 1 || events.Events[0].Sequence != 1 {
 				t.Fatalf("first page: %v", events)
 			}
-			if actor != peertls.ActionsURI {
-				wantFailure(as(other), "ListActionRequestEvents", page, "NOT_FOUND")
-			}
+			wantFailure(as(other), "ListActionRequestEvents", page, "NOT_FOUND")
 		})
 	}
 }
