@@ -313,7 +313,7 @@ func (i *Index[R]) names(binding *policypb.PolicyBinding, subject Identity) bool
 	if bound.GetAllIdentities() {
 		return resolution.AllIdentities(bound) && binding.GetLabels()[resolution.IdentityUIDLabel] == ""
 	}
-	if bound.GetIdentity() == nil || bound.GetIdentity().GetName() != "" || !resolution.MatchesUID(bound.GetIdentity().GetUid(), subject.UID) {
+	if !resolution.MatchesUID(bound.GetIdentity().GetUid(), subject.UID) {
 		return false
 	}
 	ownerUID := binding.GetLabels()[resolution.IdentityUIDLabel]

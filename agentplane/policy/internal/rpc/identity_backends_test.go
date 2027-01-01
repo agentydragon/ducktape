@@ -107,13 +107,6 @@ func seedPolicy(t *testing.T, store *identitystore.Store, record *identitystore.
 	t.Helper()
 	if binding, ok := record.Proto.(*recordspb.PolicyBinding); ok {
 		if ref := binding.GetSpec().GetSubject().GetIdentity(); ref != nil {
-			if ref.GetName() != "" {
-				identity, err := store.Get(t.Context(), ref.GetName())
-				if err != nil {
-					t.Fatal(err)
-				}
-				ref.Name, ref.Uid = "", identity.UID.String()
-			}
 			uid := uuid.MustParse(ref.GetUid())
 			record.IdentityUID = uuid.NullUUID{UUID: uid, Valid: true}
 			record.IdentityOwned = ownedByIdentity(binding, uid)

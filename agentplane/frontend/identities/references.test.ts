@@ -17,7 +17,7 @@ function binding(name: string, subject: string, ownerUid: string | null) {
       subject: {
         selector: {
           case: "identity",
-          value: { name: subject, ...(subject === "fake-agent" ? { uid: ownerUid ?? "current" } : {}) },
+          value: { uid: subject === "fake-agent" ? (ownerUid ?? "current") : "other" },
         },
       },
       policySetRefs: [{ uid: "base-uid" }],
@@ -42,7 +42,7 @@ it("does not match bindings without a resolved subject UID to an incomplete Iden
   const unresolved = create(PolicyBindingSchema, {
     identity: { namespace: "policies", name: "unresolved", uid: "uid-unresolved" },
     spec: {
-      subject: { selector: { case: "identity", value: { name: "fake-agent" } } },
+      subject: { selector: { case: "identity", value: {} } },
       policySetRefs: [{ uid: "base-uid" }],
     },
   });

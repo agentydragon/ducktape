@@ -114,7 +114,7 @@ function bindingFields(name: string, subject: string, ownerUid: string | null) {
     identity: { namespace: "fake-policies", name, uid: `uid-${name}` },
     labels: ownerUid ? { [IDENTITY_UID_LABEL]: ownerUid } : undefined,
     spec: {
-      subject: { selector: { case: "identity" as const, value: { name: subject, uid: ownerUid ?? `uid-${subject}` } } },
+      subject: { selector: { case: "identity" as const, value: { uid: ownerUid ?? `uid-${subject}` } } },
       policySetRefs: [{ uid: "base-uid" }],
     },
   };

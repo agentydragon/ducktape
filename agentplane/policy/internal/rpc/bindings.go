@@ -143,7 +143,6 @@ func omitBindingNames(spec *resourcepb.PolicyBindingSpec) error {
 		if _, err := parseRecordUID(subject.GetUid()); err != nil {
 			return err
 		}
-		subject.Name = ""
 	}
 	for _, ref := range spec.GetPolicySetRefs() {
 		if _, err := parseRecordUID(ref.GetUid()); err != nil {

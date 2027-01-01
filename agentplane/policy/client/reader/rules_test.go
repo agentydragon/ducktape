@@ -73,7 +73,7 @@ func TestTheConditionFollowsTheSetsABindingPins(t *testing.T) {
 	f.create(f.policySet("test-late", testRule()))
 	late := f.policy.DatabasePolicySet(t, "test-late")
 	grant := f.policyBinding("test-grant", "test-early", "test-late")
-	grant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: agent.Name}}}
+	grant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: agent.UID}}}
 	f.create(grant)
 	// Another reader's condition, which this one must leave alone.
 	f.policy.ReportBindingCondition(t, "test-grant", &resourcepb.Condition{
@@ -163,7 +163,7 @@ func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 	f.create(f.policySet("test-set", testRule()))
 	agent := f.policy.CreateIdentityAndWait(t, "test-agent")
 	identityGrant := f.policyBinding("test-identity-grant", "test-set")
-	identityGrant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: agent.Name}}}
+	identityGrant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: agent.UID}}}
 	f.create(identityGrant)
 	f.start()
 	live := Identity{UID: agent.UID}
@@ -184,6 +184,7 @@ func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 	f.eventually("the deleted Identity to grant nothing", func() bool { return len(f.index.Grants(live)) == 0 })
 
 	recreated := f.policy.CreateIdentityAndWait(t, agent.Name)
+	identityGrant.Spec.Subject.GetIdentity().Uid = recreated.UID
 	f.create(identityGrant)
 	f.eventually("the recreated Identity to grant", func() bool {
 		return slices.Equal(grantedBindings(f.index.Grants(Identity{UID: recreated.UID})), []string{"test-identity-grant"})

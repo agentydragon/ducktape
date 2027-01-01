@@ -375,28 +375,14 @@ func lockBoundIdentities(tx *identitystore.PolicyTx, spec *resourcepb.PolicySetS
 	return nil
 }
 
-// Resolve authoring names only on creation. Edits must supply explicit
+// Resolve PolicySet names only on creation. Edits must supply explicit
 // pins; never infer the target of an old permission from a current name.
 func pinBinding(tx *identitystore.PolicyTx, spec *resourcepb.PolicyBindingSpec, editing bool) error {
 	hasLogin := false
 	if subject := spec.GetSubject().GetIdentity(); subject != nil {
-		if editing && subject.GetUid() == "" {
-			return status.Error(codes.FailedPrecondition, "supply the subject Identity UID explicitly")
-		}
-		uid := uuid.Nil
-		if subject.GetUid() != "" {
-			var err error
-			uid, err = uuid.Parse(subject.GetUid())
-			if err != nil || uid == uuid.Nil {
-				return status.Error(codes.InvalidArgument, "invalid subject Identity UID")
-			}
-		}
-		var err error
-		if subject.GetName() != "" {
-			uid, err = tx.Identity(subject.GetName(), uid)
-			if err != nil {
-				return err
-			}
+		uid, err := uuid.Parse(subject.GetUid())
+		if err != nil || uid == uuid.Nil {
+			return status.Error(codes.InvalidArgument, "invalid subject Identity UID")
 		}
 		hasLogin, err = tx.HasOIDCLogin(uid)
 		if err != nil {
@@ -622,10 +608,10 @@ func validateBindingSpec(spec *resourcepb.PolicyBindingSpec) error {
 }
 
 func validateSubject(subject *resourcepb.Subject) error {
-	if identity := subject.GetIdentity(); identity.GetName() != "" || identity.GetUid() != "" {
+	if subject.GetIdentity().GetUid() != "" {
 		return nil
 	}
-	return status.Error(codes.InvalidArgument, "PolicyBinding subject must name only an Identity")
+	return status.Error(codes.InvalidArgument, "PolicyBinding subject requires an Identity UID")
 }
 
 func validateRules(rules []*resourcepb.Grant) error {

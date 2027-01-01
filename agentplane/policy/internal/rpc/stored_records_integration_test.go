@@ -75,7 +75,7 @@ func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Messag
 	identityUID := identity.GetIdentity().GetIdentity().GetUid()
 	standing, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
 		Name: "standing", Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.GetIdentity().GetIdentity().GetUid()}}},
 			PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
 		},
 	})

@@ -221,19 +221,6 @@ func (p *PolicyTx) PolicyByUID(kind PolicyKind, uid uuid.UUID) (PolicyRecord, er
 // reads reads the tables under the policy lock, which every writer takes.
 func (p *PolicyTx) reads() tableReads { return tableReads{ctx: p.ctx, q: p.q} }
 
-// Identity resolves a live Identity name while the transaction prevents its deletion. An
-// expected UID pins a previously observed incarnation.
-func (p *PolicyTx) Identity(name string, expected uuid.UUID) (uuid.UUID, error) {
-	record, err := lock(p.ctx, p.tx, name)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	if expected != uuid.Nil && record.UID != expected {
-		return uuid.Nil, ErrChanged
-	}
-	return record.UID, nil
-}
-
 // LockIdentityUID checks the exact live Identity in the policy write transaction.
 func (p *PolicyTx) LockIdentityUID(uid uuid.UUID) error {
 	row, err := p.q.LockIdentityByUID(p.ctx, uid)
@@ -266,7 +253,7 @@ func (p PolicyRecord) checkBinding() error {
 		}
 	} else if identity := subject.GetIdentity(); !p.IdentityUID.Valid {
 		return fmt.Errorf("binding %q needs an Identity or allIdentities subject", p.Name)
-	} else if !uidPin(identity.GetName(), identity.GetUid()) || identity.GetUid() != p.IdentityUID.UUID.String() {
+	} else if !canonicaluuid.Valid(identity.GetUid()) || identity.GetUid() != p.IdentityUID.UUID.String() {
 		return fmt.Errorf("binding %q subject is not pinned to Identity %s", p.Name, p.IdentityUID.UUID)
 	}
 	for _, condition := range binding.GetStatus().GetConditions() {

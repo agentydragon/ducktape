@@ -89,6 +89,8 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 				ref.UID = seeded[ref.Name]
 			}
 			seedRegistration(t, store, object)
+		case bindingSeed:
+			seedPolicy(t, store, object.record())
 		case *identitystore.PolicyRecord:
 			seedPolicy(t, store, object)
 		default:
@@ -393,13 +395,23 @@ func tokenContext(t *testing.T, token string) context.Context {
 	return metadata.NewOutgoingContext(testContext(t), metadata.Pairs("authorization", "Bearer "+token))
 }
 
-// binding is a stored grant of sets to the Identity named identity, which the fixture seeds.
-func binding(name, identity string, sets ...string) *identitystore.PolicyRecord {
-	return &identitystore.PolicyRecord{Kind: identitystore.Binding, Name: name, UID: uuid.New(), Proto: &recordspb.PolicyBinding{
+// Build a binding only after the database assigns the subject's UID.
+type bindingSeed struct {
+	name     string
+	identity *identitySeed
+	sets     []string
+}
+
+func binding(name string, identity *identitySeed, sets ...string) bindingSeed {
+	return bindingSeed{name: name, identity: identity, sets: sets}
+}
+
+func (b bindingSeed) record() *identitystore.PolicyRecord {
+	return &identitystore.PolicyRecord{Kind: identitystore.Binding, Name: b.name, UID: uuid.New(), Proto: &recordspb.PolicyBinding{
 		Generation: 1,
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: identity}}},
-			PolicySetRefs: requestedSets(sets),
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: b.identity.UID}}},
+			PolicySetRefs: requestedSets(b.sets),
 		},
 	}}
 }
@@ -509,7 +521,7 @@ func TestGrantDiagnosticsIdentifyInvalidPermissionWithoutValues(t *testing.T) {
 
 func TestBindingRejectsUnknownConstraints(t *testing.T) {
 	spec := &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}},
+		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: uuid.NewString()}}},
 		PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
 	}
 	if err := validateBindingSpec(spec); err != nil {
@@ -543,7 +555,7 @@ func TestAutoApprovalProfileSelectorSurvivesCRUDValidation(t *testing.T) {
 
 func TestBindingWatchScopeAndChanges(t *testing.T) {
 	alice, bob := testIdentity("alice"), testIdentity("bob")
-	api, state := fixture(t, alice, bob, binding("one", alice.Name, "base"), binding("foreign", bob.Name, "private"))
+	api, state := fixture(t, alice, bob, binding("one", alice, "base"), binding("foreign", bob, "private"))
 	stream, err := api["app"].WatchPolicyBindings(testContext(t), &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: alice.UID}})
 	if err != nil {
 		t.Fatal(err)
@@ -597,7 +609,7 @@ func TestSetWatchFollowsPolicySetRemoval(t *testing.T) {
 
 func TestBindingChangesReachEveryOpenStream(t *testing.T) {
 	alice := testIdentity("alice")
-	api, state := fixture(t, alice, binding("first", alice.Name, "base"))
+	api, state := fixture(t, alice, binding("first", alice, "base"))
 	request := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: alice.UID}}
 	var streams []grpc.ServerStreamingClient[policypb.WatchPolicyBindingsResponse]
 	for range 3 {
@@ -611,7 +623,7 @@ func TestBindingChangesReachEveryOpenStream(t *testing.T) {
 		streams = append(streams, stream)
 	}
 	for _, name := range []string{"second", "third"} {
-		seedPolicy(t, state.policies, binding(name, alice.Name, "base"))
+		seedPolicy(t, state.policies, binding(name, alice, "base").record())
 		for _, stream := range streams {
 			if frame, err := stream.Recv(); err != nil || frame.GetUpsert().GetIdentity().GetName() != name {
 				t.Fatalf("upsert of %s = %v, %v", name, frame, err)
@@ -621,7 +633,8 @@ func TestBindingChangesReachEveryOpenStream(t *testing.T) {
 }
 
 func TestListPolicySetNamesReturnsOneSortedCallerVisibleSnapshot(t *testing.T) {
-	api, _ := fixture(t, testIdentity("alice"), policySet("zeta"), policySet("base"), policySet("alpha"), binding("one", "alice", "base"))
+	alice := testIdentity("alice")
+	api, _ := fixture(t, alice, policySet("zeta"), policySet("base"), policySet("alpha"), binding("one", alice, "base"))
 
 	response, err := api["app"].ListPolicySetNames(testContext(t), &policypb.ListPolicySetNamesRequest{})
 	if err != nil {
@@ -698,7 +711,7 @@ func TestBindingMessagePreservesTheTypedIdentitySubject(t *testing.T) {
 	record := identitystore.PolicyRecord{
 		Kind: identitystore.Binding, Name: "agent-grant", UID: uuid.New(), IdentityUID: uuid.NullUUID{UUID: uid, Valid: true},
 		Proto: &recordspb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: uid.String()}}},
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: uid.String()}}},
 		}},
 	}
 	message, err := PolicyBindingMessage(record, policyNS)
@@ -713,9 +726,9 @@ func TestBindingMessagePreservesTheTypedIdentitySubject(t *testing.T) {
 func TestBindingWatchesSelectByIdentity(t *testing.T) {
 	identity := testIdentity("fake-agent")
 	otherIdentity := testIdentity("other-agent")
-	secondBinding := binding("second-other", otherIdentity.Name, "base")
+	secondBinding := binding("second-other", otherIdentity, "base")
 	api, _ := fixture(t, identity, otherIdentity,
-		binding("names-agent", identity.Name, "base"), binding("names-other", otherIdentity.Name, "base"),
+		binding("names-agent", identity, "base"), binding("names-other", otherIdentity, "base"),
 		secondBinding, allIdentitiesBinding("everyone"))
 	byUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: identity.UID}}
 	otherUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: otherIdentity.UID}}
@@ -802,7 +815,7 @@ func TestDeleteIdentityRefusesWhileAWorkloadCredentialActsAsIt(t *testing.T) {
 		identityCredential("fake-workloads", "standing-agent", credentialed),
 		identityCredential("policies", "environment-agent", credentialed),
 		identityCredential("fake-workloads", "standing-agent-2", both),
-		binding("standing-grant", "doubly-referenced-identity", "base"),
+		binding("standing-grant", both, "base"),
 	)
 	for _, tc := range []struct {
 		identity *identitySeed

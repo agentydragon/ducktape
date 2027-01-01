@@ -57,7 +57,9 @@ func TestBindingWritesNeedUIDPins(t *testing.T) {
 		"uppercase UID": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
 			spec.PolicySetRefs[0].Uid = "2222222A-2222-4222-8222-222222222222"
 		},
-		"named identity":   func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.GetIdentity().Name = "agent" },
+		"named identity": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
+			spec.Subject.GetIdentity().ProtoReflect().SetUnknown([]byte{0x0a, 1, 'x'})
+		},
 		"other identity":   func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.GetIdentity().Uid = setUID },
 		"unowned identity": func(record *PolicyRecord, _ *resourcepb.PolicyBindingSpec) { record.IdentityUID = uuid.NullUUID{} },
 		"retired condition": func(record *PolicyRecord, _ *resourcepb.PolicyBindingSpec) {
