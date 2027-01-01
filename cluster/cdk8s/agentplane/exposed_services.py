@@ -235,7 +235,7 @@ def proxy_passthrough_services(namespace: str) -> tuple[ServiceRef, ...]:
 
 
 def _reflected_services(env: Environment) -> tuple[ExposedService, ...]:
-    if env.actions.exposed_caller_profile_id is None and env.actions.exposed_service_profile_id is None:
+    if env.actions.exposed_caller_profile_id is None:
         return ()
     return tuple(service for service in offered(env) if not service.direct_only)
 
@@ -258,7 +258,6 @@ def service_action_groups(env: Environment) -> dict[str, config_pb2.ActionGroup]
             ),
             available=True,
             caller_profile_id=env.actions.exposed_caller_profile_id,
-            service_profile_id=env.actions.exposed_service_profile_id,
         )
     history_wait = env.actions.history_wait
     if history_wait is not None:
@@ -274,7 +273,6 @@ def service_action_groups(env: Environment) -> dict[str, config_pb2.ActionGroup]
             ),
             available=True,
             caller_profile_id=history_wait.caller_profile_id,
-            service_profile_id=history_wait.service_profile_id,
         )
     return groups
 

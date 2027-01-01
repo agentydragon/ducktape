@@ -11,8 +11,6 @@ enum ExecutionProfileMode {
   // The executor delegates the caller's Agentplane Identity. Only Actions backed by an Agentplane
   // service that accepts this delegation and authorizes the effective Identity can offer this mode.
   EXECUTION_PROFILE_MODE_CALLER_IDENTITY = 1;
-  // The executor calls the backend as the Action Service workload, using the permissions it has there.
-  // TODO: Generalize brokered authority to named credential bindings. A GitHub Action could then
-  // offer separate profiles for a user account and a bot account, each with its own auto-approval rules.
-  EXECUTION_PROFILE_MODE_ACTION_SERVICE = 2;
+  // Kept for receipts written before this execution mode was retired.
+  EXECUTION_PROFILE_MODE_ACTION_SERVICE = 2 [deprecated = true];
 }

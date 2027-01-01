@@ -331,7 +331,7 @@ func TestWellKnownTypeArgumentsAreProtoJSONStrings(t *testing.T) {
 	backend := new(queries)
 	server := grpc.NewServer()
 	action_servicepb.RegisterActionServiceServer(server, backend)
-	ex, err := test.Compile(&action_servicepb.ActionService_ServiceDesc, grpcserver.ConnectInMemory(t, server), nil)
+	ex, err := test.Compile(&action_servicepb.ActionService_ServiceDesc, grpcserver.ConnectInMemory(t, server))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
-	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc"
@@ -136,60 +135,8 @@ func TestResumePreservesRPCStatusAndLifecycleDetails(t *testing.T) {
 	}
 }
 
-func TestServiceProfileResumesTheEnvironmentWithTheAdmittedToken(t *testing.T) {
-	backend := &serviceexectest.RecordingBackend{T: t}
-	executor := serviceexectest.NewServiceProfileExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc)
-	request := requestFor("ResumeEnvironment", map[string]any{
-		"environment_uid": "environment-uid-1", "resume_token": "persisted-token",
-	})
-	request.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
-	outcome, err := executor.Attempt(t.Context(), request)
-	want := &environmentpb.ResumeEnvironmentRequest{
-		EnvironmentUid: "environment-uid-1", ResumeToken: "persisted-token",
-	}
-	if err != nil || outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.GotResume, want) {
-		t.Fatalf("outcome=%+v error=%v ResumeEnvironment request=%v", outcome, err, backend.GotResume)
-	}
-}
-
 func requestFor(action string, args any) store.ExecutionRequest {
 	return serviceexectest.RequestForGroup("environments", action, args)
-}
-
-func TestServiceProfileCreatesAndDeletes(t *testing.T) {
-	backend := &serviceexectest.RecordingBackend{T: t}
-	executor := serviceexectest.NewServiceProfileExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc)
-	args := map[string]any{
-		"name": "work", "acting_identity_uid": serviceexectest.CallerUID, "idle_suspend_after": "1800s",
-		"spec": map[string]any{
-			"workspace":         map[string]any{"volume_uid": serviceexectest.SessionID},
-			"harness_store_uid": serviceexectest.CommandID,
-			"kubernetes_vm":     map[string]any{},
-		},
-	}
-	profile := &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
-	args["preset"] = "forged"
-	spoof := requestFor("CreateEnvironment", args)
-	spoof.ExecutionProfile = profile
-	if out, err := executor.Attempt(t.Context(), spoof); backend.GotCreate != nil || err == nil && out.State == store.ExecutionSucceeded {
-		t.Fatalf("forwarded an argument the Action omits: %+v, %v", out, err)
-	}
-	delete(args, "preset")
-	create := requestFor("CreateEnvironment", args)
-	create.ExecutionProfile = profile
-	out, err := executor.Attempt(t.Context(), create)
-	got := backend.GotCreate
-	if err != nil || out.State != store.ExecutionSucceeded || got == nil || got.Name != "work" || got.GetSpec().GetKubernetesVm() == nil ||
-		got.ActingIdentityUid != serviceexectest.CallerUID || got.GetSpec().GetWorkspace().GetVolumeUid() != serviceexectest.SessionID ||
-		got.GetSpec().GetHarnessStoreUid() != serviceexectest.CommandID || got.IdleSuspendAfter.AsDuration() != 30*time.Minute || got.Preset != nil {
-		t.Fatalf("create: %+v, %v, request %v", out, err, got)
-	}
-	remove := requestFor("DeleteEnvironment", map[string]any{"environment_uid": serviceexectest.CommandID})
-	remove.ExecutionProfile = profile
-	out, err = executor.Attempt(t.Context(), remove)
-	if err != nil || out.State != store.ExecutionSucceeded || backend.GotDelete.GetEnvironmentUid() != serviceexectest.CommandID {
-		t.Fatalf("delete: %+v, %v, request %v", out, err, backend.GotDelete)
-	}
 }
 
 // volumeOwnerUID is the Identity the test Volume belongs to.
@@ -199,50 +146,6 @@ func volumeArguments() map[string]any {
 	return map[string]any{
 		"uid": serviceexectest.CommandID, "pool_uid": serviceexectest.SessionID, "identity_uid": volumeOwnerUID,
 		"purpose": "VOLUME_PURPOSE_WORKSPACE", "layout": "VOLUME_LAYOUT_DIRECTORY_TREE", "capacity_bytes": "9007199254740993",
-	}
-}
-
-func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
-	backend := &serviceexectest.RecordingBackend{T: t}
-	executor := serviceexectest.NewServiceProfileExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc)
-	request := requestFor("CreateVolume", volumeArguments())
-	request.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
-	pool := requestFor("GetStoragePool", map[string]any{"name": "builds"})
-	pool.ExecutionProfile = request.ExecutionProfile
-	if outcome, err := executor.Attempt(t.Context(), pool); err != nil || outcome.State != store.ExecutionSucceeded || backend.GotPool.GetName() != "builds" {
-		t.Fatalf("outcome=%+v error=%v GetStoragePool request=%v", outcome, err, backend.GotPool)
-	}
-	want := &environmentpb.CreateVolumeRequest{
-		Uid: serviceexectest.CommandID, PoolUid: serviceexectest.SessionID, IdentityUid: volumeOwnerUID,
-		Purpose:       volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
-		Layout:        volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
-		CapacityBytes: 9007199254740993,
-	}
-	for range 2 {
-		backend.CreatedVolume = nil
-		outcome, err := executor.Attempt(t.Context(), request)
-		if err != nil || outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.CreatedVolume, want) {
-			t.Fatalf("outcome=%+v error=%v CreateVolume request=%v", outcome, err, backend.CreatedVolume)
-		}
-		var result struct {
-			Volume struct {
-				Purpose    string `json:"purpose"`
-				Layout     string `json:"layout"`
-				Capacity   string `json:"capacity_bytes"`
-				Kubernetes struct {
-					State    string `json:"state"`
-					ClaimUID string `json:"claim_uid"`
-				} `json:"kubernetes"`
-			} `json:"volume"`
-		}
-		if err := json.Unmarshal(outcome.Result, &result); err != nil {
-			t.Fatal(err)
-		}
-		v := result.Volume
-		if v.Purpose != want.Purpose.String() || v.Layout != want.Layout.String() || v.Capacity != "9007199254740993" ||
-			v.Kubernetes.State != "KUBERNETES_VOLUME_STATE_PENDING" || v.Kubernetes.ClaimUID != "pinned" {
-			t.Fatalf("unexpected volume response %s", outcome.Result)
-		}
 	}
 }
 
@@ -262,12 +165,12 @@ func TestUnprofiledStorageDelegatesToRecordedCaller(t *testing.T) {
 }
 
 func TestEnvironmentExecutionProfiles(t *testing.T) {
-	executor, err := serviceexectest.Compile(&environmentpb.EnvironmentService_ServiceDesc, nil, new(grpc.ClientConn))
+	executor, err := serviceexectest.Compile(&environmentpb.EnvironmentService_ServiceDesc, new(grpc.ClientConn))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for action := range executor.Actions() {
-		for _, mode := range []action_servicepb.ExecutionProfileMode{action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE} {
+		for _, mode := range []action_servicepb.ExecutionProfileMode{action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY} {
 			if !executor.SupportsExecutionProfile(action, mode) {
 				t.Errorf("action %s does not support %s", action, mode)
 			}

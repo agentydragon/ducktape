@@ -12,10 +12,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
 
-// schemaBase is a valid settings file with two execution profiles, before a case's additions.
+// schemaBase is a valid settings file with a caller profile, before a case's additions.
 const schemaBase = requiredFile + `execution_profiles:
   test-caller: {execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY, description: Use the caller's authority.}
-  test-service: {execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE, description: Use the service's authority.}
 `
 
 // svidPeer is a ServicePeer block calling server as client over mutual TLS.
@@ -36,12 +35,7 @@ func group(key, executor string, extra ...string) string {
 const endpointBlock = "grpc_endpoints:\n  test-endpoint:\n    target: peer.test:8443\n    request_timeout: 5s\n" +
 	"    tls: {ca_file: /test/ca.pem, server_uri: \"spiffe://agentplane/history-ingress\", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: \"spiffe://agentplane/actions\"}\n"
 
-// The profiles a service group offers: a grpc group's RPCs run only under the service profile, a History wait under
-// either.
-const (
-	serviceProfile = "    service_profile_id: test-service\n"
-	bothProfiles   = "    caller_profile_id: test-caller\n" + serviceProfile
-)
+const callerProfile = "    caller_profile_id: test-caller\n"
 
 // serviceGroup is a group of executor kind on test-endpoint, offered under profiles.
 func serviceGroup(key, profiles, executor string) string {
@@ -100,8 +94,8 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 	for name, document := range map[string]string{
 		"no groups": "",
 		"service groups": "action_groups:\n" +
-			serviceGroup("test-history", serviceProfile, grpcExecutor) +
-			serviceGroup("test-waits", bothProfiles, "executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: A test executor., endpoint: test-endpoint") + endpointBlock,
+			serviceGroup("test-history", callerProfile, grpcExecutor) +
+			serviceGroup("test-waits", callerProfile, "executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: A test executor., endpoint: test-endpoint") + endpointBlock,
 		"mixed-case Action names": "action_groups:\n" + group("test-direct", "mcp",
 			"    direct_tools: [ReadMailbox]\n    hidden_actions: [ListMailbox]\n"),
 		"mcp, pod and direct tools": "action_groups:\n" +
@@ -131,9 +125,9 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 		{"mixed-case group key", "action_groups:\n" + group("Sessions", "mcp"), "string.pattern"},
 		{
 			"history_wait executor without an endpoint",
-			"action_groups:\n" + serviceGroup("test-waits", bothProfiles, "executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: A test executor."), "executor.grpc",
+			"action_groups:\n" + serviceGroup("test-waits", callerProfile, "executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: A test executor."), "executor.grpc",
 		},
-		{"grpc group with a direct tool", "action_groups:\n" + serviceGroup("test-history", serviceProfile+"    direct_tools: [get]\n", grpcExecutor) + endpointBlock, "action_group.grpc"},
+		{"grpc group with a direct tool", "action_groups:\n" + serviceGroup("test-history", callerProfile+"    direct_tools: [get]\n", grpcExecutor) + endpointBlock, "action_group.grpc"},
 		{
 			"mcp executor naming an endpoint",
 			"action_groups:\n  test-group:\n    title: Test group\n    description: A test group.\n" +

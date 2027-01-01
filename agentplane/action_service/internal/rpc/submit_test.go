@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -112,75 +111,6 @@ func TestASubmissionNoPolicyDecidesWaitsForAnOperator(t *testing.T) {
 	}
 }
 
-func TestReflectedRPCRequiresExplicitServiceAuthority(t *testing.T) {
-	settings, err := settingstest.Settings(`action_groups:
-  sessions:
-    title: Test service
-    description: A reflected test service
-    executor: {executor_kind: EXECUTOR_KIND_GRPC, description: Test service, endpoint: test-service, service: agentplane.thread_service.api.threads.ThreadService}
-    service_profile_id: service
-grpc_endpoints:
-  test-service:
-    target: test-service:8080
-    request_timeout: 5s
-    tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/threads", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-`, map[string]*actionconfig.ExecutionProfile{
-		"caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Uses caller authority")},
-		"service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Uses service authority")},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	configured, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles())
-	if err != nil {
-		t.Fatal(err)
-	}
-	post, err := catalog.GeneratedInput("Post a test message", "Post", false, json.RawMessage(`{"type":"object"}`), time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	post.RPCMethod = "/test.Service/post"
-	post.AllowedProfiles = []string{"service"}
-	configured.Update("sessions", func(group *catalog.Group) {
-		group.Discover = func(context.Context) (map[string]catalog.ActionDefinition, error) {
-			actions := map[string]catalog.ActionDefinition{"post": post}
-			configured.Update("sessions", func(g *catalog.Group) { g.ObservedActions = actions })
-			return actions, nil
-		}
-	})
-	// The fixture's own binding admits the caller and grants nothing here.
-	s := serveWith(t, configured)
-
-	effective, err := s.client.GetActionPolicy(as(t, callerCertificate), &action_servicepb.GetActionPolicyRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	candidates := effective.GetActionPolicy().GetAutoApprovalCandidates()
-	if slices.ContainsFunc(candidates, func(c *action_servicepb.AutoApprovalCandidate) bool {
-		return c.GetGroup() == "sessions" && c.GetName() == "post"
-	}) {
-		t.Fatalf("retired caller candidate: %v", candidates)
-	}
-	request := envelope(t, "as-caller", "sessions", "post", map[string]any{})
-	request.ExecutionProfileId = new("caller")
-	_, err = s.submitAs(t, callerCertificate, request)
-	wantCode(t, "caller profile retired", err, codes.InvalidArgument)
-	request.DecidedOnly = true
-	request.DirectTool = &action_servicepb.DirectToolBinding{ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC, RpcMethod: post.RPCMethod}
-	_, err = s.submitAs(t, callerCertificate, request)
-	wantCode(t, "legacy direct tool", err, codes.InvalidArgument)
-	request.DirectTool = nil
-	request.ExecutionProfileId = nil
-	_, err = s.submitAs(t, callerCertificate, request)
-	wantCode(t, "never infer service authority", err, codes.InvalidArgument)
-
-	request = envelope(t, "as-service", "sessions", "post", map[string]any{})
-	request.ExecutionProfileId = new("service")
-	request.DecidedOnly = true
-	_, err = s.submitAs(t, callerCertificate, request)
-	wantCode(t, "service profile without a policy", err, codes.PermissionDenied)
-}
-
 func TestReflectedActionWorkloadCannotSelectItsOwnIdentity(t *testing.T) {
 	settings, err := settingstest.Settings(`action_groups:
   sessions:
@@ -188,15 +118,13 @@ func TestReflectedActionWorkloadCannotSelectItsOwnIdentity(t *testing.T) {
     description: A reflected test service
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: Test service, endpoint: test-service, service: agentplane.thread_service.api.threads.ThreadService}
     caller_profile_id: caller
-    service_profile_id: service
 grpc_endpoints:
   test-service:
     target: test-service:8080
     request_timeout: 5s
     tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/threads", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
 `, map[string]*actionconfig.ExecutionProfile{
-		"caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Uses caller authority"), AllowNamedIdentity: new(true)},
-		"service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Uses service authority")},
+		"caller": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Uses caller authority"), AllowNamedIdentity: new(true)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +138,7 @@ grpc_endpoints:
 		t.Fatal(err)
 	}
 	post.RPCMethod = "/test.Service/post"
-	post.AllowedProfiles = []string{"caller", "service"}
+	post.AllowedProfiles = []string{"caller"}
 	configured.Update("sessions", func(g *catalog.Group) {
 		g.Discover = func(context.Context) (map[string]catalog.ActionDefinition, error) {
 			actions := map[string]catalog.ActionDefinition{"post": post}
@@ -223,6 +151,11 @@ grpc_endpoints:
 	grant.GetAutoApprove().ExecutionProfileId = new("caller")
 	s.bind(t, grant)
 	request := envelope(t, "test-reflected-self", "sessions", "post", map[string]any{})
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "workload must call the RPC directly when no acting Identity is selected", err, codes.InvalidArgument)
+	request.ExecutionProfileId = new("retired-profile")
+	_, err = s.submitAs(t, callerCertificate, request)
+	wantCode(t, "retired profile", err, codes.InvalidArgument)
 	request.ExecutionProfileId = new("caller")
 	request.RunAsIdentityUid = &s.caller.Identity.UID
 	request.DecidedOnly = true
@@ -252,7 +185,7 @@ grpc_endpoints:
 }
 
 func TestPolicyMatchesTheResolvedProfileAndArguments(t *testing.T) {
-	const serviceDescription = "Use service\x00authority."
+	const reviewedDescription = "Use caller authority for\x00reviewed arguments."
 	settings, err := settingstest.ActionGroups(`
 sessions:
   title: Session controls
@@ -260,7 +193,7 @@ sessions:
   executor: {executor_kind: EXECUTOR_KIND_MCP, description: Test executor}
 `, map[string]*actionconfig.ExecutionProfile{
 		"caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use the submitting Identity.")},
-		"service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new(serviceDescription)},
+		"service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new(reviewedDescription)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -311,8 +244,8 @@ sessions:
 	got, err := s.submitAs(t, callerCertificate, request)
 	profile := got.GetExecutionProfile()
 	if err != nil || got.GetState() != pending ||
-		profile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE ||
-		profile.GetDescription() != serviceDescription {
+		profile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY ||
+		profile.GetDescription() != reviewedDescription {
 		t.Fatalf("service profile submission = %v, %v", got, err)
 	}
 	discovered, err := s.client.GetExecutionProfile(as(t, callerCertificate), &action_servicepb.GetExecutionProfileRequest{ProfileId: "service"})
@@ -353,8 +286,7 @@ sessions:
   description: Queued Session changes
   executor: {executor_kind: EXECUTOR_KIND_MCP, description: Test executor}
 `, map[string]*actionconfig.ExecutionProfile{
-		"caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use Identity authority"), AllowNamedIdentity: new(true)},
-		"service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Use service authority")},
+		"caller": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use Identity authority"), AllowNamedIdentity: new(true)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -366,7 +298,7 @@ sessions:
 	offerTool(t, configured, "sessions", "change", "Choose an authority", "{}")
 	configured.Update("sessions", func(group *catalog.Group) {
 		action := group.Actions["change"]
-		action.AllowedProfiles = []string{"caller", "service"}
+		action.AllowedProfiles = []string{"caller"}
 		group.Actions["change"] = action
 	})
 	s := serveWith(t, configured)

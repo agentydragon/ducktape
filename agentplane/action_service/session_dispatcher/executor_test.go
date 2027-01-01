@@ -14,11 +14,9 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -165,29 +163,6 @@ func (b *serviceProfileBackend) ChangeModel(_ context.Context, request *dispatch
 	return &dispatcherpb.ChangeModelResponse{Dispatch: &dispatcherpb.Dispatch{CommandId: request.CommandId}}, nil
 }
 
-func TestServiceProfileDispatchesBySessionWithoutEnvironment(t *testing.T) {
-	backend := &serviceProfileBackend{}
-	server := grpc.NewServer()
-	dispatcherpb.RegisterSessionDispatcherServiceServer(server, backend)
-	conn := grpcserver.ConnectInMemory(t, server)
-	executor, err := serviceexectest.Compile(&dispatcherpb.SessionDispatcherService_ServiceDesc, nil, conn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := requestFor("ChangeModel", map[string]any{
-		"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID, "model": "test-model",
-	})
-	request.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
-	outcome, err := executor.Attempt(t.Context(), request)
-	want := &dispatcherpb.ChangeModelRequest{SessionId: serviceexectest.SessionID, CommandId: serviceexectest.CommandID, Model: "test-model"}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.command, want) {
-		t.Fatalf("command = %v, outcome = %v", backend.command, outcome)
-	}
-}
-
 func TestQueuedDispatchFactsSurviveTheDirectRead(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t, Lookup: &dispatcherpb.Dispatch{
 		CommandId: serviceexectest.CommandID, SessionId: serviceexectest.SessionID, Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
@@ -234,12 +209,12 @@ func requestFor(action string, args any) store.ExecutionRequest {
 }
 
 func TestSessionExecutionProfiles(t *testing.T) {
-	executor, err := serviceexectest.Compile(&dispatcherpb.SessionDispatcherService_ServiceDesc, nil, new(grpc.ClientConn))
+	executor, err := serviceexectest.Compile(&dispatcherpb.SessionDispatcherService_ServiceDesc, new(grpc.ClientConn))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for action := range executor.Actions() {
-		for _, mode := range []action_servicepb.ExecutionProfileMode{action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE} {
+		for _, mode := range []action_servicepb.ExecutionProfileMode{action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY} {
 			if !executor.SupportsExecutionProfile(action, mode) {
 				t.Errorf("action %s does not support %s", action, mode)
 			}

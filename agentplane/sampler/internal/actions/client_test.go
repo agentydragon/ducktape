@@ -488,10 +488,13 @@ func TestReadCatalogBeforeAndAfterActionWatch(t *testing.T) {
 		t.Fatal("caller read unavailable before Actions watch")
 	}
 	remote := proto.CloneOf(read.Action)
-	remote.AllowedProfileIds = []string{"service"}
-	watched := Catalog{Groups: map[string]*action_servicepb.ActionGroup{"inventory": {Key: "inventory", ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC, Actions: []*action_servicepb.Action{remote}}}, Profiles: map[string]*action_servicepb.ExecutionProfile{"service": {Id: "service", Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}}}
+	remote.AllowedProfileIds = []string{"named", "retired"}
+	watched := Catalog{Groups: map[string]*action_servicepb.ActionGroup{"inventory": {Key: "inventory", ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC, Actions: []*action_servicepb.Action{remote}}}, Profiles: map[string]*action_servicepb.ExecutionProfile{
+		"named":   {Id: "named", Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, AllowNamedIdentity: true},
+		"retired": {Id: "retired", Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE},
+	}}
 	joined := watched.withDirectTools(bindings)
-	if got := joined.Groups["inventory"].Actions; len(got) != 1 || !slices.Equal(got[0].GetAllowedProfileIds(), []string{"service"}) || len(remote.AllowedProfileIds) != 1 || joined.DirectTool("inventory", "Read") != read {
+	if got := joined.Groups["inventory"].Actions; len(got) != 1 || !slices.Equal(got[0].GetAllowedProfileIds(), []string{"named"}) || len(remote.AllowedProfileIds) != 2 || joined.DirectTool("inventory", "Read") != read {
 		t.Fatalf("lost profile or duplicated tool on reconnect: %v", got)
 	}
 	remote.RpcMethod = "/test.Replacement/Read"

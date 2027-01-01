@@ -189,23 +189,6 @@ func TestHistoryReadErrorsStaySafeAndNeverBecomeUnknownOutcomes(t *testing.T) {
 	}
 }
 
-func TestHistoryServiceProfileUsesItsIndependentServiceIdentityWithoutDispatcher(t *testing.T) {
-	backend := &serviceexectest.RecordingBackend{T: t, Direct: true, Summary: &historypb.SessionSummary{SessionId: serviceexectest.SessionID, FoldedThrough: 3}}
-	executor := serviceexectest.NewServiceProfileExecutor(t, backend, &historypb.HistoryService_ServiceDesc)
-	request := requestFor("GetSessionSummary", map[string]any{"session_id": serviceexectest.SessionID})
-
-	request.ExecutionProfile = &action_servicepb.ExecutionProfile{Mode: action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE}
-	outcome, err := executor.Attempt(t.Context(), request)
-	if err != nil || outcome.State != store.ExecutionSucceeded ||
-		!proto.Equal(backend.GotSummary, &historypb.GetSessionSummaryRequest{SessionId: serviceexectest.SessionID}) {
-		t.Fatalf("service-profile outcome=%+v error=%v History request=%v", outcome, err, backend.GotSummary)
-	}
-	var got historypb.GetSessionSummaryResponse
-	if err := protojson.Unmarshal(outcome.Result, &got); err != nil || !proto.Equal(got.GetSummary(), backend.Summary) {
-		t.Fatalf("service-profile result=%s parsed=%v error=%v", outcome.Result, &got, err)
-	}
-}
-
 func TestHistoryWaitStopsAtTheFirstCompletionAfterTheReadCursor(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t, Follow: func(request *historypb.FollowSessionRequest, stream historypb.HistoryService_FollowSessionServer) error {
 		if !request.GetFollow() || request.GetAfterCursor() != 1000 || len(request.GetKinds()) != 1 ||
@@ -304,12 +287,12 @@ func waitRequestFor(args any) store.ExecutionRequest {
 }
 
 func TestHistoryExecutionProfiles(t *testing.T) {
-	executor, err := serviceexectest.Compile(&historypb.HistoryService_ServiceDesc, nil, new(grpc.ClientConn))
+	executor, err := serviceexectest.Compile(&historypb.HistoryService_ServiceDesc, new(grpc.ClientConn))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for action := range executor.Actions() {
-		for _, mode := range []action_servicepb.ExecutionProfileMode{action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE} {
+		for _, mode := range []action_servicepb.ExecutionProfileMode{action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY} {
 			if !executor.SupportsExecutionProfile(action, mode) {
 				t.Errorf("action %s does not support %s", action, mode)
 			}
@@ -317,15 +300,15 @@ func TestHistoryExecutionProfiles(t *testing.T) {
 	}
 }
 
-func TestHistoryWaitGroupOffersOnlyTheWaitUnderBothAuthorities(t *testing.T) {
-	executor, err := serviceexectest.CompileWait(nil, new(grpc.ClientConn))
+func TestHistoryWaitGroupOffersOnlyTheWaitUnderCallerAuthority(t *testing.T) {
+	executor, err := serviceexectest.CompileWait(new(grpc.ClientConn))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := slices.Sorted(maps.Keys(executor.Actions())); !slices.Equal(got, []string{"wait_for_turn"}) {
 		t.Fatalf("history_wait Actions = %v", got)
 	}
-	for _, mode := range []action_servicepb.ExecutionProfileMode{action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY, action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE} {
+	for _, mode := range []action_servicepb.ExecutionProfileMode{action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY} {
 		if !executor.SupportsExecutionProfile("wait_for_turn", mode) {
 			t.Errorf("wait_for_turn does not support %s", mode)
 		}

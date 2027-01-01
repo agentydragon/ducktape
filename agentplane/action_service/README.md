@@ -121,8 +121,9 @@ from these optional votes.
 ## Execution profiles
 
 An execution profile is a configured authority context referenced by a stable ID. A `grpc` group
-names at least one profile. Staging uses the caller Identity profile for reflected Actions and
-History waits. A single profile can be selected implicitly unless the request names a different
+names a caller Identity profile. Caller Identity is the only supported execution mode, including for
+History waits. Receipts written before the Action Service mode was retired still show the recorded
+mode. A single profile can be selected implicitly unless the request names a different
 Identity or the tool requires an explicit choice. If several profiles are allowed, pass
 `execution_profile_id` outside the arguments. The Action Service rejects unknown or disallowed IDs
 and stores the selected profile snapshot with the request.

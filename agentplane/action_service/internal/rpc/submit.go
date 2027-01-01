@@ -67,10 +67,9 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 	}
 	// Never infer elevated authority from a singleton offer. This also
 	// refuses old direct-tool submissions during a rolling upgrade.
-	if group.Reflected() && (request.ExecutionProfileId == nil ||
-		(request.GetExecutionProfileId() != group.ServiceProfileID &&
-			((request.RunAsIdentityUid == nil && !fromOperator) || request.GetExecutionProfileId() != group.CallerProfileID))) {
-		return nil, invalidRequest("call the RPC directly as yourself or explicitly select the Action Service profile")
+	if group.Reflected() && (request.GetExecutionProfileId() != group.CallerProfileID ||
+		(request.RunAsIdentityUid == nil && !fromOperator)) {
+		return nil, invalidRequest("call the RPC directly as yourself or select a named acting Identity and its caller profile")
 	}
 	if request.GetRequireUnprofiled() && (request.ExecutionProfileId != nil || len(definition.AllowedProfiles) != 0) {
 		return nil, invalidRequest("require_unprofiled requires an unprofiled Action and no execution_profile_id")

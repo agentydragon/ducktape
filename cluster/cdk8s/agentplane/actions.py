@@ -89,12 +89,6 @@ def subscription_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
     return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
 
 
-def offers_reflected_service_profile(env: Environment) -> bool:
-    # CLEANUP(added 2027-01-01): Remove this and the direct receiver grants in Step D,
-    # when EXECUTION_PROFILE_MODE_ACTION_SERVICE is removed.
-    return env.actions.exposed_service_profile_id is not None
-
-
 def session_dispatcher_delegation_enabled(env: Environment) -> bool:
     """Whether the Dispatcher accepts forwarded caller Identity from the Action Service."""
     return ExposedServiceKey.SESSIONS in env.actions.exposed_services

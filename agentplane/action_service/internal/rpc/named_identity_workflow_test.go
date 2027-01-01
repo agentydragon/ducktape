@@ -40,13 +40,11 @@ action_groups:
     title: Test policy
     description: Edit test policies
     caller_profile_id: operator
-    service_profile_id: service
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: Test PolicyService, endpoint: test-policy, service: agentplane.policy.v1.PolicyService}
   test-environments:
     title: Test Environments
     description: Change test Environments
     caller_profile_id: operator
-    service_profile_id: service
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: Test EnvironmentService, endpoint: test-environments, service: agentplane.environments.v1.EnvironmentService}
 grpc_endpoints:
   test-policy:
@@ -59,7 +57,6 @@ grpc_endpoints:
     tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/sandbox-controller", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
 `, map[string]*actionconfig.ExecutionProfile{
 		"operator": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use named test operator"), AllowNamedIdentity: new(true)},
-		"service":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Use test service authority")},
 	})
 	if err != nil {
 		t.Fatal(err)

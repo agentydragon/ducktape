@@ -122,14 +122,13 @@ func TestActionNamesRequireExactRPCNames(t *testing.T) {
 
 func TestServiceBindingIsStrictAndTyped(t *testing.T) {
 	profiles := map[string]*actionconfig.ExecutionProfile{
-		"test-caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use caller authority")},
-		"test-service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Use service authority")},
+		"test-caller": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use caller authority")},
 	}
 	const document = `action_groups:
   test-sessions:
     title: Sessions
     description: Sessions on the test endpoint
-    service_profile_id: test-service
+    caller_profile_id: test-caller
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: forward caller identity, endpoint: test-endpoint, service: agentplane.runner_gateway.dispatcher.SessionDispatcherService}
 grpc_endpoints:
   test-endpoint:
@@ -138,6 +137,14 @@ grpc_endpoints:
     tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
 `
 	settings, err := settingstest.Settings(document, profiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(settings.GetActionGroups(), settings.GetExecutionProfiles()); err == nil || !strings.Contains(err.Error(), "must allow named Identities") {
+		t.Fatalf("reflected caller profile without named Identity opt-in: %v", err)
+	}
+	profiles["test-caller"].AllowNamedIdentity = new(true)
+	settings, err = settingstest.Settings(document, profiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,44 +160,12 @@ grpc_endpoints:
 	if binding, ok := group.Executor.(ServiceBinding); !ok || binding != want {
 		t.Fatalf("executor = %#v, want %#v", group.Executor, want)
 	}
-	named := strings.Replace(document, "    service_profile_id:", "    caller_profile_id: test-caller\n    service_profile_id:", 1)
-	configured, err := settingstest.Settings(named, profiles)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := New(configured.GetActionGroups(), configured.GetExecutionProfiles()); err == nil || !strings.Contains(err.Error(), "must allow named Identities") {
-		t.Fatalf("reflected caller profile without named Identity opt-in: %v", err)
-	}
-	profiles["test-caller"].AllowNamedIdentity = new(true)
-	configured, err = settingstest.Settings(named, profiles)
-	if err != nil {
-		t.Fatal(err)
-	}
-	namedCatalog, err := New(configured.GetActionGroups(), configured.GetExecutionProfiles())
-	if err != nil {
-		t.Fatal(err)
-	}
-	namedGroup, _ := namedCatalog.Group("test-sessions")
-	offered, err := ApplyGroupProfiles(namedGroup, map[string]ActionDefinition{"Read": {}})
-	if err != nil || !slices.Equal(offered["Read"].AllowedProfiles, []string{"test-caller", "test-service"}) {
-		t.Fatalf("named caller and legacy service profiles: %v, %v", offered, err)
-	}
-	callerOnly := strings.Replace(named, "    service_profile_id: test-service\n", "", 1)
-	configured, err = settingstest.Settings(callerOnly, profiles)
-	if err != nil {
-		t.Fatal(err)
-	}
-	callerCatalog, err := New(configured.GetActionGroups(), configured.GetExecutionProfiles())
-	if err != nil {
-		t.Fatal(err)
-	}
-	callerGroup, _ := callerCatalog.Group("test-sessions")
-	offered, err = ApplyGroupProfiles(callerGroup, map[string]ActionDefinition{"Read": {}})
+	offered, err := ApplyGroupProfiles(group, map[string]ActionDefinition{"Read": {}})
 	if err != nil || !slices.Equal(offered["Read"].AllowedProfiles, []string{"test-caller"}) {
 		t.Fatalf("caller-only reflected Action profiles: %v, %v", offered, err)
 	}
-	if _, err := settingstest.Settings(strings.Replace(callerOnly, "    caller_profile_id: test-caller\n", "", 1), profiles); err == nil {
-		t.Fatal("accepted reflected group without either profile")
+	if _, err := settingstest.Settings(strings.Replace(document, "    caller_profile_id: test-caller\n", "", 1), profiles); err == nil {
+		t.Fatal("accepted reflected group without a caller profile")
 	}
 	if _, err := settingstest.Settings(strings.Replace(document, "endpoint: test-endpoint,", "endpoint: test-endpoint, namespace: unexpected,", 1), profiles); err == nil {
 		t.Fatal("accepted an unsupported service executor field")

@@ -20,7 +20,6 @@ import (
 
 type Connections struct {
 	Delegated grpc.ClientConnInterface
-	Service   grpc.ClientConnInterface
 }
 
 // Group shares authority selection and argument validation across local handlers
@@ -74,7 +73,7 @@ func (g *Group) Actions() map[string]catalog.ActionDefinition {
 
 func (g *Group) SupportsExecutionProfile(action string, mode action_servicepb.ExecutionProfileMode) bool {
 	_, ok := g.actions[action]
-	return ok && (mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY || (mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE && g.connections.Service != nil))
+	return ok && mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY
 }
 
 // Attempt distinguishes authority selection failures from ambiguous errors after dispatch.
@@ -105,14 +104,8 @@ func (g *Group) selectExecution(ctx context.Context, request store.ExecutionRequ
 	if request.RunAsIdentityUID != nil && request.ExecutionProfile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
 		return nil, nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "a named Identity requires caller Identity mode")
 	}
-	if profile := request.ExecutionProfile; profile != nil {
-		switch profile.GetMode() {
-		case action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY:
-		case action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE:
-			return ctx, g.connections.Service, nil
-		default:
-			return nil, nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
-		}
+	if profile := request.ExecutionProfile; profile != nil && profile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
+		return nil, nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
 	}
 	delegated, err := delegatedContext(ctx, request)
 	return delegated, g.connections.Delegated, err

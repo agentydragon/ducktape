@@ -69,12 +69,11 @@ func (c Catalog) withDirectTools(bindings []*directtools.Binding) Catalog {
 			if action.GetName() == binding.Name {
 				found = true
 				// Reflection owns the direct tool and its arguments. The
-				// Actions watch adds only explicit service or named operator profiles.
+				// Actions watch adds only named operator profiles.
 				combined := proto.CloneOf(binding.Action)
 				for _, id := range action.GetAllowedProfileIds() {
 					profile := c.Profiles[id]
-					if profile.GetMode() == pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE ||
-						(profile.GetMode() == pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY && profile.GetAllowNamedIdentity()) {
+					if profile.GetMode() == pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY && profile.GetAllowNamedIdentity() {
 						combined.AllowedProfileIds = append(combined.AllowedProfileIds, id)
 					}
 				}

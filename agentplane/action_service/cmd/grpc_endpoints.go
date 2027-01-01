@@ -10,13 +10,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
+	"google.golang.org/grpc"
 )
 
-// grpcEndpoint is one grpc_endpoints peer. Reflection reads and ACTION_SERVICE calls go on the Action Service's own
-// SVID; CALLER_IDENTITY calls carry the delegation envelope on the Delegated connection. timeout bounds each
-// reflection read.
+// grpcEndpoint keeps schema discovery separate from delegated Action execution.
 type grpcEndpoint struct {
 	connections serviceexec.Connections
+	discovery   grpc.ClientConnInterface
 	timeout     time.Duration
 }
 
