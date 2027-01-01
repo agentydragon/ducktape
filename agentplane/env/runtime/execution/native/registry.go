@@ -39,7 +39,7 @@ func (p *process) stopIdleLocked() {
 func (p *process) expireIdle() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.idleTimer == nil {
+	if p.idleTimer == nil || p.outputWaiters != 0 {
 		return
 	}
 	if left := time.Until(p.expires); left > 0 {
@@ -48,6 +48,16 @@ func (p *process) expireIdle() {
 	}
 	p.idleTimer = nil
 	p.requestReapLocked()
+}
+
+func (p *process) finishOutputWait() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.outputWaiters--
+	if p.outputWaiters == 0 && p.idleTimer != nil {
+		p.expires = time.Now().Add(p.idle)
+		p.idleTimer.Reset(p.idle)
+	}
 }
 
 // Lookup and listing share this provisional ownership rule. Environments
@@ -141,6 +151,11 @@ func (r *Processes) Start(ctx context.Context, req StartRequest, idle time.Durat
 	if err := r.table.start(req, r.caller, idle); err != nil {
 		return "", OutputPage{}, err
 	}
+	p, err := r.table.get(req.ProcessID)
+	if err != nil {
+		return req.ProcessID, OutputPage{}, err
+	}
+	defer p.finishOutputWait()
 	result, err := r.table.ReadPage(ctx, req.ProcessID, page)
 	return req.ProcessID, result, err
 }
@@ -150,9 +165,14 @@ func (r *Processes) Read(ctx context.Context, id string, output OutputRequest) (
 	if err != nil {
 		return OutputPage{}, err
 	}
-	if _, err := r.lookup(id); err != nil {
+	p, err := r.find(id)
+	if err != nil {
 		return OutputPage{}, err
 	}
+	p.mu.Lock()
+	p.outputWaiters++
+	p.mu.Unlock()
+	defer p.finishOutputWait()
 	return r.table.ReadPage(ctx, id, page)
 }
 
