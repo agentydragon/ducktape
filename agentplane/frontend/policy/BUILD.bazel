@@ -1,3 +1,4 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
@@ -93,14 +94,61 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":metadata",
+        ":rule_renderer_css",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/egress/api:egress_rules_pb",
         "//agentplane/frontend/references:links",
+        "//agentplane/frontend/ui:icons",
         "//agentplane/policy/api:policy_types_pb",
         "//util/frontend:code_block",
+    ],
+)
+
+js_library(
+    name = "rule_renderer_css",
+    srcs = ["rule_renderer.css"],
+)
+
+ts_library(
+    name = "set_rules",
+    srcs = ["set_rules.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":metadata",
+        ":rule_renderer",
+        ":set_rules_css",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/egress/api:egress_rules_pb",
+        "//agentplane/frontend/ui:hover_mark",
+        "//agentplane/frontend/ui:info_hint",
+        "//agentplane/frontend/ui:mark_glyph",
+        "//agentplane/frontend/ui:status_mark",
+        "//agentplane/policy/api:policy_types_pb",
+    ],
+)
+
+js_library(
+    name = "set_rules_css",
+    srcs = ["set_rules.css"],
+)
+
+agentplane_vitest_test(
+    name = "set_rules_test",
+    srcs = ["set_rules.test.tsx"],
+    deps = [
+        ":metadata",
+        ":set_rules",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/policy/api:policy_types_pb",
+        "//util/frontend:react_test_utils",
     ],
 )
 
@@ -151,6 +199,7 @@ ts_library(
         "//agentplane/frontend/transport:query",
         "//agentplane/frontend/transport:stream_status",
         "//agentplane/frontend/ui:change_failure",
+        "//agentplane/frontend/ui:hover_mark",
         "//agentplane/frontend/ui:mark_glyph",
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:status_mark",
@@ -218,14 +267,18 @@ ts_library(
     deps = [
         ":metadata",
         ":rule_renderer",
+        ":set_rules",
+        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
-        "//agentplane/egress/api:egress_rules_pb",
         "//agentplane/frontend/egress:credential_watch",
+        "//agentplane/frontend/ui:info_hint",
+        "//agentplane/frontend/ui:raw_switch",
         "//agentplane/frontend/ui:time_ago",
         "//agentplane/policy/api:policy_service_pb",
+        "//util/frontend:code_block",
     ],
 )
 

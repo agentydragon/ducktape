@@ -13,7 +13,7 @@ import {
   SessionAccess_Operation,
   type Grant,
 } from "../../policy/api/policy_types_pb";
-import { PolicyRulePreview, PolicyRuleRenderer, policyRuleTitle } from "./rule_renderer";
+import { PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
 
 async function mountRules(
   rules: Grant[],
@@ -44,23 +44,18 @@ async function unmount(container: HTMLDivElement, root: ReturnType<typeof create
   container.remove();
 }
 
-it("shows structured fields first and the full known rule JSON on request", async () => {
+it("shows an egress rule's hosts, methods and paths and leaves its defaults unsaid", async () => {
   const { container, root } = await mountRules([
     create(GrantSchema, {
       permission: { case: "http", value: { hosts: ["api.test.example"], methods: ["GET"], paths: ["/v1/**"] } },
     }),
+    create(GrantSchema, { permission: { case: "http", value: { hosts: ["any.test.example"] } } }),
   ]);
   try {
-    expect(container.textContent).toContain("api.test.example");
-    expect(container.textContent).toContain("Private-address refusal remains in force.");
+    const [scoped, open] = container.querySelectorAll('[data-policy-rule="http"]');
+    expect(scoped?.textContent).toBe("api.test.exampleGET/v1/**");
+    expect(open?.textContent).toBe("any.test.exampleANY");
     expect(container.querySelector(".ui-code-block")).toBeNull();
-    const showJson = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "Show JSON"
-    );
-    expect(showJson).not.toBeUndefined();
-    await act(async () => showJson?.click());
-    expect(container.querySelector(".ui-code-block")).not.toBeNull();
-    expect(container.textContent).toContain('"hosts"');
   } finally {
     await unmount(container, root);
   }
@@ -207,56 +202,63 @@ it("renders every supported rule family with its configured scope and restrictio
     }),
   ]);
   try {
-    for (const label of [
-      "Exact group and Action names; arguments do not narrow this rule.",
-      "Execution profile · action_service",
-      "Argument JSON Schema",
-      "test-owner/test-repo",
-      "unauthenticated GitHub lookup",
+    for (const text of [
+      "test_group read, write",
+      "execution profile action_service",
+      'required: ["value"]',
+      'value const: "test-value"',
+      "in test-owner/test-repo",
+      "in public repositories",
       "light.test_room: turn_on, turn_off",
-      "test_home: call_service",
-      "22222222",
-      "Environment 44444444 (pinned)",
-      "Environment not configured (no UID pin)",
-      "bound Identity of the binding subject",
-      "bound Identity 10000000 (pinned)",
-      "11111111",
-      "target Identity the binding subject's own Identity",
-      "Storage pool inventory",
+      "test_home call_service",
+      "Message Sessions of 22222222",
+      "Resume 44444444 or an Environment with no UID pin or Environments bound to its own Identity or Environments bound to 10000000 and bind its Sessions to 44444444",
+      "Read Sessions of 11111111",
+      "Create Sessions for its own Identity",
+      "Read the storage pool inventory",
       "test-provider/test-shape/test-route",
-      "refs/heads/test-*",
-      "https://api.github.com",
-      "credential principal",
-      "refs/heads/member-*",
-      "123456789",
+      "https://git.test.example/test-owner/test-repo.git",
+      "push refs/heads/test-* CREATE, DELETE",
+      "pull requests read, create on test-*, edit own and close own",
+      "stacks append on refs/heads/member-*",
+      "own means authored by 123456789",
     ]) {
-      expect(container.textContent).toContain(label);
+      expect(container.textContent).toContain(text);
     }
+    expect(container.textContent).not.toContain("https://api.github.com");
     expect(container.querySelectorAll('[data-policy-rule="autoApprove"]')).toHaveLength(6);
-    expect(container.querySelectorAll("button")).toHaveLength(14);
+    expect(container.querySelectorAll("button")).toHaveLength(0);
   } finally {
     await unmount(container, root);
   }
 });
 
-it("includes the selected execution profile in the policy rule list title", () => {
-  const rule = create(GrantSchema, {
-    permission: {
-      case: "autoApprove",
-      value: {
-        evaluator: { case: "exactActions", value: {} },
-        executionProfileId: "action_service",
-        actions: { test_group: { names: ["profiled_write"] } },
+it("shows the first names of a long Action list and opens the rest on request", async () => {
+  const names = Array.from({ length: 12 }, (_, index) => `test_action_${String(index).padStart(2, "0")}`);
+  const { container, root } = await mountRules([
+    create(GrantSchema, {
+      permission: {
+        case: "autoApprove",
+        value: { evaluator: { case: "exactActions", value: {} }, actions: { test_group: { names } } },
       },
-    },
-  });
-  expect(policyRuleTitle(rule)).toContain("action_service");
+    }),
+  ]);
+  try {
+    expect(container.textContent).toContain("test_action_05");
+    expect(container.textContent).not.toContain("test_action_06");
+    const more = container.querySelector("button");
+    expect(more?.textContent).toBe("+6 more");
+    await act(async () => more?.click());
+    expect(container.textContent).toContain("test_action_11");
+  } finally {
+    await unmount(container, root);
+  }
 });
 
 it("shows unsupported rule schemas as an explicit JSON fallback", async () => {
   const { container, root } = await mountRules([create(GrantSchema)]);
   try {
-    expect(container.textContent).toContain("Unsupported rule type or schema. JSON configuration fallback:");
+    expect(container.textContent).toContain("Unsupported rule type or schema:");
     expect(container.querySelector(".ui-code-block")).not.toBeNull();
   } finally {
     await unmount(container, root);
@@ -273,13 +275,13 @@ it("uses JSON fallback for missing and unsupported Action policy schemas", async
   try {
     expect(container.querySelectorAll(".ui-code-block")).toHaveLength(2);
     expect(container.querySelectorAll("button")).toHaveLength(0);
-    expect(container.textContent).toContain("Unsupported rule type or schema. JSON configuration fallback:");
+    expect(container.textContent).toContain("Unsupported rule type or schema:");
   } finally {
     await unmount(container, root);
   }
 });
 
-it("labels common argument schema constraints and keeps other serialized keywords available in full JSON", async () => {
+it("summarizes common argument schema constraints and names the keywords it leaves to Raw", async () => {
   const { container, root } = await mountRules([
     create(GrantSchema, {
       permission: {
@@ -303,22 +305,13 @@ it("labels common argument schema constraints and keeps other serialized keyword
     }),
   ]);
   try {
-    expect(container.textContent).toContain('type: "object"');
-    expect(container.textContent).toContain('required: ["job_id"]');
-    expect(container.textContent).toContain('const: "test-job-123"');
-    expect(container.textContent).toContain("minimum: 1");
-    expect(container.textContent).toContain("Configured keywords not summarized here: description.");
-    expect(container.textContent).toContain(
-      "Configured schema keywords not summarized here: additionalProperties. Full rule JSON retains their values; this summary does not interpret them."
-    );
+    const lines = Array.from(container.querySelectorAll(".policy-rule-schema > *"), (line) => line.textContent);
+    expect(lines).toEqual([
+      'type: "object" · required: ["job_id"] · also additionalProperties',
+      'job_id type: "string" · const: "test-job-123" · also description',
+      'retry_count type: "integer" · minimum: 1',
+    ]);
     expect(container.querySelector(".ui-code-block")).toBeNull();
-    const showJson = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "Show JSON"
-    );
-    expect(showJson).not.toBeUndefined();
-    await act(async () => showJson?.click());
-    expect(container.textContent).toContain("additionalProperties");
-    expect(container.textContent).toContain("test-job-123");
   } finally {
     await unmount(container, root);
   }
@@ -382,20 +375,38 @@ it("keeps compact previews presentational and preserves the caller's egress diag
     const preview = container.querySelector('[data-policy-rule-preview="http"]');
     const summary = preview?.children[0];
     expect(summary?.children[0]?.textContent).toBe("Egress");
-    expect(summary?.children[1]?.textContent).toContain("Hosts one.test.example");
+    expect(summary?.children[1]?.textContent).toBe(
+      "Hosts one.test.example, two.test.example, +1 more; methods GET; paths /v1/**"
+    );
     expect(container.querySelector("button")).toBeNull();
   } finally {
     await unmount(container, root);
   }
 });
 
-it("preserves credential metadata and safe target labels for egress rules", async () => {
+it("names an egress rule's credential and keeps its description and targets for hover", async () => {
   const { container, root } = await mountRules(
     [
       create(GrantSchema, {
         permission: {
           case: "http",
           value: { hosts: ["api.test.example"], credentialRef: { uid: "uid-test-api-token" } },
+        },
+      }),
+      create(GrantSchema, {
+        permission: {
+          case: "http",
+          value: {
+            hosts: ["kube.test.example"],
+            credentialRef: { uid: "uid-test-kube-account" },
+            clusterInternal: true,
+          },
+        },
+      }),
+      create(GrantSchema, {
+        permission: {
+          case: "http",
+          value: { hosts: ["gone.test.example"], credentialRef: { uid: "99999999-0000-4000-8000-000000000009" } },
         },
       }),
     ],
@@ -409,11 +420,29 @@ it("preserves credential metadata and safe target labels for egress rules", asyn
           targets: [{ method: Target_Method.SCHEME_TOKEN, header: "Authorization", scheme: "Bearer" }],
         }),
       ],
+      [
+        "uid-test-kube-account",
+        create(CredentialSchema, {
+          uid: "uid-test-kube-account",
+          name: "test-kube-account",
+          description: "Test-only Kubernetes account.",
+          kubernetesServiceAccount: { namespace: "test-namespace", name: "test-account" },
+        }),
+      ],
     ])
   );
   try {
-    expect(container.textContent).toContain("test-api-token: Test-only API credential metadata.");
-    expect(container.textContent).toContain("SCHEME_TOKEN · Authorization · Bearer");
+    const [token, account, missing] = container.querySelectorAll<HTMLElement>(".policy-rule-credential");
+    expect(token?.textContent).toBe("test-api-token");
+    expect(account?.textContent).toBe("test-kube-accountas test-namespace/test-account");
+    expect(missing?.textContent).toBe("99999999");
+    expect(container.textContent).not.toContain("Test-only API credential metadata.");
+    expect(container.textContent).toContain("Private addresses allowed; loopback and link-local stay refused");
+    await act(async () => token?.focus());
+    expect(document.body.textContent).toContain("Test-only API credential metadata.");
+    expect(document.body.textContent).toContain("Authorization: Bearer ‹credential›");
+    await act(async () => missing?.focus());
+    expect(document.body.textContent).toContain("No egress credential has UID 99999999-0000-4000-8000-000000000009.");
   } finally {
     await unmount(container, root);
   }
@@ -498,32 +527,19 @@ it("renders PostgreSQL fields without duplicating backend validation", async () 
   );
   try {
     const postgresRules = container.querySelectorAll('[data-policy-rule="postgres"]');
-    const postgresRule = postgresRules[0];
-    expect(postgresRule?.textContent).toContain("PostgreSQL host");
-    expect(postgresRule?.textContent).toContain("db.internal.test.example");
-    expect(postgresRule?.textContent).toContain("5432");
-    expect(postgresRule?.textContent).toContain("Login role");
-    expect(postgresRule?.textContent).toContain("app_reader");
-    expect(postgresRule?.textContent).toContain("app, metrics");
-    expect(postgresRule?.textContent).toContain("Private-address refusal is lifted for this host");
-    expect(postgresRule?.textContent).toContain("test-postgres-login: Login for the test application database.");
-    expect(postgresRule?.textContent).toContain("POSTGRES_PASSWORD");
+    expect(postgresRules[0]?.textContent).toBe(
+      "db.internal.test.example:5432PostgreSQLrole app_readerdatabases app, metricstest-postgres-loginPrivate addresses allowed; loopback and link-local stay refused"
+    );
     expect(container.textContent).not.toContain(privatePlaceholder);
-
-    expect(postgresRules[1]?.querySelector(".ui-code-block")).toBeNull();
-    expect(postgresRules[1]?.textContent).toContain('" "');
-    expect(postgresRules[1]?.textContent).toContain('"\\t"');
-    expect(postgresRules[1]?.textContent).toContain("Private-address refusal remains in force.");
-
-    expect(postgresRules[3]?.textContent).toContain('""');
-    expect(postgresRules[4]?.textContent).toContain("Credential reference");
-    expect(postgresRules[4]?.textContent).toContain("none");
+    expect(postgresRules[1]?.textContent).toContain('role " "');
+    expect(postgresRules[1]?.textContent).toContain('databases "\\t"');
+    expect(postgresRules[1]?.textContent).not.toContain("Private addresses");
+    expect(postgresRules[2]?.querySelector(".ui-code-block")).not.toBeNull();
+    expect(postgresRules[3]?.textContent).toContain('role ""');
+    expect(postgresRules[4]?.querySelector(".policy-rule-credential")).toBeNull();
+    expect(postgresRules[5]?.textContent).toContain("db.internal.test.example:0");
     expect(postgresRules[5]?.textContent).toContain("x".repeat(64));
-    expect(postgresRules[5]?.textContent).toContain("Port");
-    expect(postgresRules[5]?.textContent).toContain("0");
-    const fallbacks = container.querySelectorAll('[data-policy-rule="postgres"] .ui-code-block');
-    expect(fallbacks).toHaveLength(1);
-    expect(container.textContent).toContain("Unsupported rule type or schema. JSON configuration fallback:");
+    expect(container.querySelectorAll('[data-policy-rule="postgres"] .ui-code-block')).toHaveLength(1);
   } finally {
     await unmount(container, root);
   }

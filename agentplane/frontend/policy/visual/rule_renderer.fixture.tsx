@@ -11,7 +11,9 @@ import {
   type Grant,
 } from "../../../policy/api/policy_types_pb";
 import { mount } from "../../testing/mount";
-import { PolicyRulePreview, PolicyRuleRenderer } from "../rule_renderer";
+import { egressResolutionText, type EgressRuleResolution } from "../metadata";
+import { PolicyRulePreview } from "../rule_renderer";
+import { PolicySetRules } from "../set_rules";
 import "@mantine/core/styles.css";
 
 const credentials: ReadonlyMap<string, Credential> = new Map([
@@ -44,7 +46,7 @@ const credentials: ReadonlyMap<string, Credential> = new Map([
   ],
 ]);
 
-type RuleExample = { title: string; rule: Grant; egressResolution?: string };
+type RuleExample = { title: string; rule: Grant; egressResolution?: EgressRuleResolution };
 
 const groups: { name: string; rules: RuleExample[] }[] = [
   {
@@ -52,7 +54,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
     rules: [
       {
         title: "Egress with scoped credential",
-        egressResolution: "resolves for egress",
+        egressResolution: "resolves",
         rule: create(GrantSchema, {
           permission: {
             case: "http",
@@ -68,7 +70,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       },
       {
         title: "Egress with wildcard host and no credential",
-        egressResolution: "does not grant egress",
+        egressResolution: "refused",
         rule: create(GrantSchema, { permission: { case: "http", value: { hosts: ["*"] } } }),
       },
       {
@@ -305,7 +307,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
     rules: [
       {
         title: "Database login with an internal endpoint",
-        egressResolution: "resolves for egress",
+        egressResolution: "resolves",
         rule: create(GrantSchema, {
           permission: {
             case: "postgres",
@@ -346,45 +348,40 @@ function RuleCard({ title, children }: { title: string; children: ReactNode }): 
   );
 }
 
+const examples = groups.flatMap((group) => group.rules);
+
 function RuleGallery(): JSX.Element {
   return (
     <main style={{ padding: "var(--mantine-spacing-md)", maxWidth: 900, margin: "0 auto" }}>
       <Stack gap="md">
         <Title order={1}>PolicySet rule renderer gallery</Title>
-        <Text size="sm" c="dimmed">
-          Configured rules only. Binding references and runtime policy determine which rules apply.
-        </Text>
         <Box data-policy-rule-group="Compact rule previews">
           <Stack gap="sm">
             <Title order={2} size="lg">
               Compact rule previews
             </Title>
-            <Text size="sm" c="dimmed">
-              Scope summaries identify omitted values; expanded PolicySet details show every configured field.
-            </Text>
-            {groups
-              .flatMap((group) => group.rules)
-              .map(({ title, rule, egressResolution }) => (
-                <RuleCard key={title} title={title}>
-                  <PolicyRulePreview rule={rule} egressResolution={egressResolution} />
-                </RuleCard>
-              ))}
+            {examples.map(({ title, rule, egressResolution }) => (
+              <RuleCard key={title} title={title}>
+                <PolicyRulePreview
+                  rule={rule}
+                  egressResolution={egressResolution && egressResolutionText(egressResolution)}
+                />
+              </RuleCard>
+            ))}
           </Stack>
         </Box>
-        {groups.map((group) => (
-          <Box key={group.name} data-policy-rule-group={group.name}>
-            <Stack gap="sm">
-              <Title order={2} size="lg">
-                {group.name}
-              </Title>
-              {group.rules.map(({ title, rule }) => (
-                <RuleCard key={title} title={title}>
-                  <PolicyRuleRenderer rule={rule} credentials={credentials} />
-                </RuleCard>
-              ))}
-            </Stack>
-          </Box>
-        ))}
+        <Box data-policy-rule-group="PolicySet rule list">
+          <Stack gap="sm">
+            <Title order={2} size="lg">
+              PolicySet rule list
+            </Title>
+            <PolicySetRules
+              rules={examples.map(({ rule }) => rule)}
+              credentials={credentials}
+              egressResolution={(index) => examples[index]?.egressResolution ?? "unavailable"}
+            />
+          </Stack>
+        </Box>
       </Stack>
     </main>
   );

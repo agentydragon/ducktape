@@ -32,6 +32,30 @@ ts_library(
 )
 
 ts_library(
+    name = "hover_mark",
+    srcs = ["hover_mark.tsx"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+ts_library(
+    name = "info_hint",
+    srcs = ["info_hint.tsx"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        ":hover_mark",
+        ":icons",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+ts_library(
     name = "row_context_menu",
     srcs = ["row_context_menu.tsx"],
     tsconfig = "//agentplane/frontend:tsconfig",

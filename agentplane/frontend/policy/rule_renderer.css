@@ -1,0 +1,48 @@
+/* One rule's own layout. A PolicySet's rule list (set_rules.css) lines egress rules up in columns when it is wide. */
+.policy-rule {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.policy-rule-mono {
+  overflow-wrap: anywhere;
+}
+
+/* Narrow: hosts on one line, then methods, paths and credential on the next. */
+.policy-rule-egress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2px var(--mantine-spacing-xs);
+}
+
+.policy-rule-hosts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 4px;
+  min-width: 0;
+}
+
+.policy-rule-egress > .policy-rule-hosts,
+.policy-rule-egress > .policy-rule-note {
+  flex-basis: 100%;
+}
+
+.policy-rule-methods {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.policy-rule-paths {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.policy-rule-credential {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 4px;
+}

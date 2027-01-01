@@ -1,5 +1,5 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { Badge, Box, Button, Skeleton, Stack, Table, Text, Tooltip } from "@mantine/core";
+import { Badge, Button, Skeleton, Stack, Table, Text, Tooltip } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
@@ -10,11 +10,12 @@ import { itemMutation, useMutationProgress } from "../transport/query";
 import type { StreamStatus } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
 import { ContentRow } from "../ui/content_row/row";
+import { HoverMark } from "../ui/hover_mark";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { BINDING_STATE_MARKS } from "../ui/status_mark";
 import { TimeAgo } from "../ui/time_ago";
-import { IDENTITY_UID_LABEL, policySetsByUid } from "./metadata";
+import { type EgressRuleResolution, IDENTITY_UID_LABEL, policySetsByUid } from "./metadata";
 import { PillGroup } from "../ui/pill_group/group";
 import { PolicySetBadge } from "./set_badge";
 import { bindingState, matchesPolicySetVersion } from "./state";
@@ -148,14 +149,14 @@ export function BindingsTable({
                 const set = setsByUid.get(reference.uid);
                 const invalidSet = diagnostics?.invalidSets.find((entry) => matchesPolicySetVersion(entry, set));
                 const resolvedSet = diagnostics?.resolvedSets.find((entry) => matchesPolicySetVersion(entry, set));
-                const egressLabel = (index: number) =>
+                const egressResolution = (index: number): EgressRuleResolution =>
                   invalidSet
-                    ? "does not grant egress"
+                    ? "refused"
                     : resolvedSet
                       ? resolvedSet.ruleIndices.includes(index)
-                        ? "resolves for egress"
-                        : "does not grant egress"
-                      : "resolution unavailable for this version";
+                        ? "resolves"
+                        : "refused"
+                      : "unavailable";
                 const status = !set
                   ? "missing"
                   : invalidSet
@@ -169,14 +170,8 @@ export function BindingsTable({
                     name={set?.identity?.name ?? reference.uid}
                     policySet={set}
                     status={status}
-                    egressLabel={egressLabel}
-                    diagnostic={
-                      invalidSet
-                        ? `No egress rules resolve. ${invalidSet.reason}`
-                        : set && !resolvedSet
-                          ? "Egress resolution unavailable for this version."
-                          : undefined
-                    }
+                    egressResolution={egressResolution}
+                    diagnostic={invalidSet ? `No egress rules resolve. ${invalidSet.reason}` : undefined}
                   />
                 );
               })}
@@ -193,8 +188,9 @@ export function BindingsTable({
                 <ContentRow
                   wrapActions
                   leading={
-                    <Tooltip
-                      label={
+                    <HoverMark
+                      label={state.title}
+                      detail={
                         <Stack gap={2}>
                           <Text size="sm" fw={600}>
                             {state.title}
@@ -206,14 +202,9 @@ export function BindingsTable({
                           ))}
                         </Stack>
                       }
-                      withArrow
-                      multiline
-                      w={320}
                     >
-                      <Box component="span" role="img" aria-label={state.title} tabIndex={0}>
-                        <MarkGlyph mark={BINDING_STATE_MARKS[state.kind]} size="small" />
-                      </Box>
-                    </Tooltip>
+                      <MarkGlyph mark={BINDING_STATE_MARKS[state.kind]} size="small" />
+                    </HoverMark>
                   }
                   title={
                     <Tooltip label={subjectLabel(binding)} withArrow>

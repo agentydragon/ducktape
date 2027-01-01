@@ -705,11 +705,12 @@ opens that set's full details inline; activating it again or pressing Escape clo
 Only one PolicySet opens at a time, and egress labels apply only to diagnostics matching the
 watched PolicySet UID and generation.
 
-Expanded PolicySet details render each configured rule's scope as structured fields, with the full
-rule JSON available on request. A configured rule does not establish effective access; bindings
-and runtime policy determine which rules apply. Compact previews mark omitted scope and retain the
-caller-supplied egress diagnostic for the matching PolicySet version. Egress details show
-credential metadata and presentation targets, never credential values.
+Expanded PolicySet details group configured rules by kind, one short row per rule, and omit
+default scope (any path, no credential, private addresses refused). A **Raw** switch shows the
+set's full JSON. A configured rule does not establish effective access; bindings and runtime
+policy determine which rules apply. Compact previews mark omitted scope and retain the
+caller-supplied egress diagnostic for the matching PolicySet version. An egress rule names its
+credential; the credential's description and presentation targets show on hover, never its value.
 
 ## Tool calls
 

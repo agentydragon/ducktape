@@ -62,7 +62,7 @@ visual("test_identity_bindings_rules", "both", async (page, capture) => {
   await target.press("Enter");
   const details = page.getByRole("dialog", { name: "Policy set: github-public" });
   await expect(details).toContainText("api.github.com");
-  await expect(details).toContainText("resolves for egress");
+  await expect(details.getByRole("img", { name: "The egress rule resolves" })).toBeVisible();
   await capture({ target: page.locator("#app"), checkpoint: "identity-policy-set-details" });
   await details.getByRole("button", { name: "Close policy set details" }).click();
   await expect(details).toHaveCount(0);
@@ -83,7 +83,7 @@ visual("test_identity_policy_set_details", "both", async (page, capture) => {
   await target.press("Enter");
   const details = page.getByRole("dialog", { name: "Policy set: github-public" });
   await expect(details).toContainText("api.github.com");
-  await expect(details).toContainText("resolves for egress");
+  await expect(details.getByRole("img", { name: "The egress rule resolves" })).toBeVisible();
   await capture({ target: page.locator("#app"), checkpoint: "effective-policy-set-details" });
   await details.getByRole("button", { name: "Close policy set details" }).click();
   await expect(details).toHaveCount(0);

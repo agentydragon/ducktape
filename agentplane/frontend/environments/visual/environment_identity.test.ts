@@ -192,7 +192,7 @@ visual("test_session_form_shows_the_selected_environment_identity", "both", asyn
   await policySet.press("Enter");
   const details = page.getByRole("dialog", { name: "Policy set: github-public" });
   await expect(details).toContainText("api.github.com");
-  await expect(details).toContainText("resolves for egress");
+  await expect(details.getByRole("img", { name: "The egress rule resolves" })).toBeVisible();
   await capture({ target: details, checkpoint: "session-form-policy-set-details" });
   await page.keyboard.press("Escape");
   await expect(details).toHaveCount(0);

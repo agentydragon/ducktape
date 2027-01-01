@@ -1,13 +1,17 @@
-import { Anchor, Badge, Modal, Stack, Text, Tooltip } from "@mantine/core";
-import { type JSX, useId, useState } from "react";
+import { toJson } from "@bufbuild/protobuf";
+import { Anchor, Badge, Box, Group, Modal, Stack, Text, Tooltip } from "@mantine/core";
+import { Fragment, type JSX, useId, useState } from "react";
 import { Link } from "react-router";
 
-import type { Credential } from "../../egress/api/egress_rules_pb";
-import type { PolicySet } from "../../policy/api/policy_service_pb";
+import { PolicySetSchema, type PolicySet } from "../../policy/api/policy_service_pb";
+import { CodeBlock } from "../../../util/frontend/code_block";
 import { useCredentialMetadata } from "../egress/credential_watch";
+import { InfoHint } from "../ui/info_hint";
+import { RawSwitch } from "../ui/raw_switch";
 import { TimeAgo } from "../ui/time_ago";
-import { hasVisibleEgressResolution } from "./metadata";
-import { policyRuleTitle, PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
+import { egressResolutionText, hasVisibleEgressResolution, type EgressRuleResolution } from "./metadata";
+import { PolicyRulePreview } from "./rule_renderer";
+import { PolicySetRules } from "./set_rules";
 
 export interface SetBinding {
   name: string;
@@ -16,45 +20,12 @@ export interface SetBinding {
   href: string;
 }
 
-function PolicySetRules({
-  policySet,
-  credentials,
-  egressLabel,
-}: {
-  policySet: PolicySet;
-  credentials: ReadonlyMap<string, Credential> | null;
-  egressLabel: (index: number) => string;
-}): JSX.Element {
-  return (
-    <Stack gap={4}>
-      <Text size="sm" fw={600}>
-        {policySet.identity?.name}{" "}
-        <Text span size="xs" c="dimmed">
-          generation {String(policySet.generation)}
-        </Text>
-      </Text>
-      <Text size="xs" c="dimmed">
-        Configured rules only; binding references and runtime policy determine which rules apply.
-      </Text>
-      {(policySet.spec?.grants ?? []).map((rule, index) => (
-        <Stack key={index} gap={2} pl="sm">
-          <Text size="xs" c="dimmed">
-            rules[{index}] · {policyRuleTitle(rule)}
-            {hasVisibleEgressResolution(rule) && ` · ${egressLabel(index)}`}
-          </Text>
-          <PolicyRuleRenderer rule={rule} credentials={credentials} />
-        </Stack>
-      ))}
-    </Stack>
-  );
-}
-
 function PolicySetPreview({
   policySet,
-  egressLabel,
+  egressResolution,
 }: {
   policySet: PolicySet;
-  egressLabel: (index: number) => string;
+  egressResolution: (index: number) => EgressRuleResolution;
 }): JSX.Element {
   const rules = policySet.spec?.grants ?? [];
   return (
@@ -63,7 +34,7 @@ function PolicySetPreview({
         {policySet.identity?.name} · {rules.length} {rules.length === 1 ? "rule" : "rules"}
       </Text>
       {rules.slice(0, 2).map((rule, index) => (
-        <PolicyRulePreview key={index} rule={rule} egressResolution={egressLabel(index)} />
+        <PolicyRulePreview key={index} rule={rule} egressResolution={egressResolutionText(egressResolution(index))} />
       ))}
       {rules.length > 2 && (
         <Text size="xs" c="dimmed">
@@ -79,33 +50,27 @@ function PolicySetPreview({
   );
 }
 
-function ContributingBindings({ bindings, onFollow }: { bindings: SetBinding[]; onFollow?: () => void }): JSX.Element {
+function BindingExpiry({ expiry }: { expiry: number | null }): JSX.Element {
+  return expiry === null ? (
+    <>no expiry</>
+  ) : (
+    <>
+      expires <TimeAgo value={expiry} />
+    </>
+  );
+}
+
+function ContributingBindings({ bindings }: { bindings: SetBinding[] }): JSX.Element {
   return (
     <Stack gap={2}>
       <Text size="sm" fw={600}>
         Active bindings
       </Text>
       <ul style={{ margin: 0, paddingInlineStart: "1.2em", overflowWrap: "anywhere" }}>
-        {bindings.map(({ name, expiry, href }) => (
+        {bindings.map(({ name, expiry }) => (
           <li key={name}>
-            {onFollow ? (
-              <Anchor size="sm" component={Link} to={href} onClick={onFollow}>
-                {name}
-              </Anchor>
-            ) : (
-              <Text span size="xs">
-                {name}
-              </Text>
-            )}
-            <Text span size="xs" c={onFollow ? "dimmed" : undefined}>
-              {" · "}
-              {expiry === null ? (
-                "No expiry"
-              ) : (
-                <>
-                  expires <TimeAgo value={expiry} />
-                </>
-              )}
+            <Text span size="xs">
+              {name} · <BindingExpiry expiry={expiry} />
             </Text>
           </li>
         ))}
@@ -114,15 +79,44 @@ function ContributingBindings({ bindings, onFollow }: { bindings: SetBinding[]; 
   );
 }
 
+/** The bindings that bring this set in, each with its expiry, on one line. */
+function BoundBy({ bindings, onFollow }: { bindings: SetBinding[]; onFollow: () => void }): JSX.Element {
+  return (
+    <>
+      Bound by{" "}
+      {bindings.map(({ name, expiry, href }, index) => (
+        <Fragment key={name}>
+          {index > 0 && ", "}
+          <Anchor size="xs" component={Link} to={href} onClick={onFollow}>
+            {name}
+          </Anchor>
+          {expiry !== null && (
+            <>
+              {" "}
+              · <BindingExpiry expiry={expiry} />
+            </>
+          )}
+        </Fragment>
+      ))}{" "}
+    </>
+  );
+}
+
 function SetDefinition({
   policySet,
-  egressLabel,
+  egressResolution,
 }: {
   policySet: PolicySet;
-  egressLabel: (index: number) => string;
+  egressResolution: (index: number) => EgressRuleResolution;
 }): JSX.Element {
   const credentials = useCredentialMetadata();
-  return <PolicySetRules policySet={policySet} credentials={credentials} egressLabel={egressLabel} />;
+  return (
+    <PolicySetRules
+      rules={policySet.spec?.grants ?? []}
+      credentials={credentials}
+      egressResolution={egressResolution}
+    />
+  );
 }
 
 export function PolicySetBadge({
@@ -131,13 +125,14 @@ export function PolicySetBadge({
   status,
   expiry,
   bindings,
-  egressLabel,
+  egressResolution,
   diagnostic,
 }: {
   name: string;
   policySet: PolicySet | undefined;
   status?: "missing" | "invalid for egress" | "resolution unavailable";
-  egressLabel: (index: number) => string;
+  egressResolution: (index: number) => EgressRuleResolution;
+  /** A problem with the set's egress rules, shown above them. */
   diagnostic?: string;
   expiry?: number | null;
   bindings?: SetBinding[];
@@ -145,11 +140,13 @@ export function PolicySetBadge({
   const modalId = useId();
   const [opened, setOpened] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [raw, setRaw] = useState(false);
   const unavailable =
     status === "missing"
       ? "No current PolicySet has this UID, so it grants nothing. A set recreated under the same name needs a new binding."
       : "Rule details unavailable.";
   const close = () => setOpened(false);
+  const grantsEgress = (policySet?.spec?.grants ?? []).some(hasVisibleEgressResolution);
   return (
     <>
       <Tooltip
@@ -157,7 +154,7 @@ export function PolicySetBadge({
         label={
           <Stack gap={4}>
             {policySet ? (
-              <PolicySetPreview policySet={policySet} egressLabel={egressLabel} />
+              <PolicySetPreview policySet={policySet} egressResolution={egressResolution} />
             ) : (
               <Text size="xs">
                 {name}: {unavailable}
@@ -213,35 +210,53 @@ export function PolicySetBadge({
           closeButtonProps={{ "aria-label": "Close policy set details" }}
           onClose={close}
           title={`Policy set: ${name}`}
-          size="lg"
+          size="xl"
           styles={{ title: { overflowWrap: "anywhere", minWidth: 0 } }}
         >
-          <Stack gap="md">
-            {policySet ? (
-              <>
-                {diagnostic && (
-                  <Text size="sm" c={status === "invalid for egress" ? "red" : "dimmed"}>
-                    {diagnostic}
-                  </Text>
-                )}
-                {(policySet.spec?.grants ?? []).some(hasVisibleEgressResolution) && (
-                  <Text size="xs" c="dimmed">
-                    Egress catalog diagnostics do not verify credentials, proxy propagation, or access for a particular
-                    request.
-                  </Text>
-                )}
-                <SetDefinition policySet={policySet} egressLabel={egressLabel} />
-              </>
-            ) : (
-              <Stack gap="xs">
-                {diagnostic && <Text size="sm">{diagnostic}</Text>}
-                <Text size="sm" c="dimmed">
-                  {unavailable}
+          {policySet ? (
+            <Stack gap="sm">
+              <Group gap={6} wrap="nowrap" align="center">
+                <Text size="xs" c="dimmed" style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                  {!!bindings?.length && <BoundBy bindings={bindings} onFollow={close} />}
+                  <InfoHint label="About these rules">
+                    <Stack gap={4}>
+                      <Text size="xs">Generation {String(policySet.generation)}.</Text>
+                      <Text size="xs">
+                        These are the set&apos;s configured rules; binding references and each service&apos;s own policy
+                        decide what applies.
+                      </Text>
+                      {grantsEgress && (
+                        <Text size="xs">
+                          Egress resolution here does not verify credentials, proxy propagation or access for a
+                          particular request.
+                        </Text>
+                      )}
+                    </Stack>
+                  </InfoHint>
                 </Text>
-              </Stack>
-            )}
-            {!!bindings?.length && <ContributingBindings bindings={bindings} onFollow={close} />}
-          </Stack>
+                <Box style={{ flexShrink: 0 }}>
+                  <RawSwitch raw={raw} onChange={setRaw} />
+                </Box>
+              </Group>
+              {diagnostic && (
+                <Text size="sm" c={status === "invalid for egress" ? "red" : "dimmed"}>
+                  {diagnostic}
+                </Text>
+              )}
+              {raw ? (
+                <CodeBlock text={JSON.stringify(toJson(PolicySetSchema, policySet), null, 2)} language="json" />
+              ) : (
+                <SetDefinition policySet={policySet} egressResolution={egressResolution} />
+              )}
+            </Stack>
+          ) : (
+            <Stack gap="xs">
+              {diagnostic && <Text size="sm">{diagnostic}</Text>}
+              <Text size="sm" c="dimmed">
+                {unavailable}
+              </Text>
+            </Stack>
+          )}
         </Modal>
       )}
     </>
