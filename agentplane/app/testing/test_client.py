@@ -324,7 +324,7 @@ async def test_client_uses_the_callers_authentication_and_lifetime() -> None:
         assert not http.is_closed
 
 
-@pytest.mark.parametrize(("overrides", "setup_script"), [(None, None), ({"model": "", "instructions": ""}, "")])
+@pytest.mark.parametrize(("overrides", "setup_script"), [(None, None), ({"model": "", "instructions": None}, "")])
 async def test_create_session_preserves_override_presence(
     overrides: dict[str, object] | None, setup_script: str | None
 ) -> None:
@@ -364,7 +364,8 @@ async def test_create_session_preserves_override_presence(
         "sessionId": str(session_id),
         "environmentUid": environment_uid,
         "identityUid": "demo-identity-uid",
-        "overrides": {**(overrides or {}), **({"setupScript": setup_script} if setup_script is not None else {})},
+        "spec": overrides or {},
+        **({"setupScript": setup_script} if setup_script is not None else {}),
     }
 
 

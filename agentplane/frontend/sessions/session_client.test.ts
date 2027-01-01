@@ -69,6 +69,8 @@ it.each([
       instructions: "",
     },
   });
+  expect(request.spec).toBeUndefined();
+  expect(request.setupScript).toBeUndefined();
   const override = request.overrides?.setupScriptOverride;
   expect(override?.case).toBe(setupCase);
   expect(override?.case === "setupScript" ? override.value : undefined).toBe(setup ?? undefined);

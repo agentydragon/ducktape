@@ -8,6 +8,7 @@ import "agentplane/proto/session.proto";
 import "agentplane/controlplane/environments/runtimeconfig/catalog.proto";
 import "agentplane/controlplane/session_dispatcher/api/session_dispatcher.proto";
 import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
 // AppService defines the integration app's human-facing interface. In-cluster services
@@ -248,13 +249,22 @@ message WatchSessionMetadataResponse {
 }
 
 message CreateSessionRequest {
-  reserved 1, 4, 5, 6;
-  reserved "name", "spec", "setup_script", "identity_name";
+  reserved 1, 6;
+  reserved "name", "identity_name";
   // Caller-minted UUID; reconcile an uncertain outcome with this identity, never a fresh opening.
   string session_id = 2;
   string environment_uid = 3;
+  // CLEANUP(added 2026-12-31): Reserve spec and setup_script after all supported
+  // App browser bundles and rollback bundles use overrides and the cached-client grace ends.
+  // Partial SessionSpec ProtoJSON, validated strictly against that generated message. A Struct
+  // retains supplied keys, including zero, empty and null values that clear preset defaults.
+  // A plain SessionSpec would lose scalar presence and optional scalars would lose explicit null.
+  google.protobuf.Struct spec = 4;
+  // Omitted selects the preset; null clears it; a string (including empty) replaces it.
+  google.protobuf.Value setup_script = 5;
   // Expected Environment binding, confirmed against PolicyService before opening a Session.
   string identity_uid = 7;
+  // The typed alternative to spec and setup_script. Do not combine the two forms.
   SessionOverrides overrides = 8;
 }
 
