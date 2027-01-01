@@ -20,10 +20,10 @@ import (
 
 // With delegation granted on its Action methods, the Action Service runs a read Action as the calling Identity, which
 // needs no reader role. A write Action as an Identity is refused, as is any method that is not an Action. Actions is
-// neither reader nor writer here.
+// a watcher and Identity cache reader, not a writer.
 func TestActionDelegatedIdentityReadsRecordsAndWritesNone(t *testing.T) {
 	agent := testIdentity("delegated-agent")
-	service, methods, _ := newTestService(t, []string{peertls.AppURI}, []string{peertls.AppURI}, agent, policySet("base"))
+	service, methods, _ := newTestService(t, []string{peertls.AppURI, peertls.ActionsURI}, []string{peertls.AppURI}, agent, policySet("base"))
 	delegation := auth.ServiceDelegationFromConfig(&delegationconfig.ServiceDelegation{
 		Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
 	}, &policypb.PolicyService_ServiceDesc)
@@ -38,6 +38,13 @@ func TestActionDelegatedIdentityReadsRecordsAndWritesNone(t *testing.T) {
 	asAgent := grpcmethods.WithActionDelegation(t, testContext(t), agent.Identity)
 
 	client := policypb.NewPolicyServiceClient(actions)
+	if _, err := client.ListPolicySetNames(testContext(t), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("bare Actions ListPolicySetNames: %v, want PermissionDenied", err)
+	}
+	cached, err := client.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Uid: agent.UID})
+	if err != nil || cached.GetIdentity().GetIdentity().GetName() != agent.Name {
+		t.Fatalf("bare Actions Identity cache read-through: %v, %v", cached, err)
+	}
 	names, err := client.ListPolicySetNames(asAgent, &policypb.ListPolicySetNamesRequest{})
 	if err != nil || !slices.Equal(names.GetNames(), []string{"base"}) {
 		t.Fatalf("delegated ListPolicySetNames: names=%v, error=%v", names.GetNames(), err)
