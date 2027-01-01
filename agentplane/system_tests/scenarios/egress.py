@@ -57,12 +57,9 @@ from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 # Generated protocol stubs import protobuf types that mypy resolves through direct deps.
 # gazelle:include_dep @pypi//protobuf
 
-# Anonymous `git` fetches from github.com (cluster/cdk8s/agentplane/egress.py, `GITHUB_CLONE_POLICY`).
-GITHUB_CLONE = "github-clone"
+# Anonymous `git` fetches from github.com, declared in the integration fixture chart.
+GITHUB_CLONE = "test-github-clone"
 PUBLIC_REPO = "https://github.com/agentydragon/ducktape"
-# The app's default egress PolicySet. It allows model ingress; Kubernetes access is an explicit
-# account-use grant in the identity catalog.
-BASIC_POLICY = "basic"
 
 
 def _probe(configmap: str, namespace: str) -> str:

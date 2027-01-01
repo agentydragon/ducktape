@@ -125,19 +125,14 @@ _API_SERVER_TOKEN_FILE = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 # because a preset or an explicit grant refers to the policy by name; each lives with the
 # construct that creates it, so renaming or dropping a policy is a change in one file.
 BASELINE_POLICY = "baseline"
-BASIC_POLICY = "basic"
-PACKAGES_POLICY = "packages"
 INFERENCE_ALL_MODELS_POLICY = "inference-all-models"
 INFERENCE_EXPERIMENTS_POLICY = "inference-experiments"
 GITHUB_AGENTYDRAGON_AGENT_POLICY = "github-agentydragon-agent"
-GITHUB_CLONE_POLICY = "github-clone"
-GITHUB_ACTIONS_LOGS_POLICY = "github-actions-logs"
 BUILDBUDDY_POLICY = "buildbuddy"
-PUBLIC_CODER_VISUALS_POLICY = "public-coder-pr-visuals"
 PUBLIC_INTERNET_POLICY = "public-internet"
 # The standing policies shared by staging's launch preset Identities. Inference experiments
 # are a separate grant from the platform baseline.
-DEFAULT_POLICIES = (BASIC_POLICY, INFERENCE_EXPERIMENTS_POLICY, BASELINE_POLICY)
+DEFAULT_POLICIES = (BASELINE_POLICY, INFERENCE_EXPERIMENTS_POLICY)
 
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(256)
@@ -293,105 +288,105 @@ def _litellm_rules(host: str, cluster_internal: bool, credential: str) -> list[P
     ]
 
 
-# CLEANUP(added 2026-12-31): Drop the legacy set declarations and their references once baseline is Ready on staging,
-# all five new binding references are Synced, and the live binding audit confirms the legacy references can be removed.
-BASELINE_PLATFORM_RULES = {
-    BASIC_POLICY: [Rule.create_sessions_as_self(), Rule.bind_sessions_in_own_environments()],
-    PACKAGES_POLICY: [
-        # The package and toolchain mirrors a box needs to install anything: without them
-        # `pip install`, `npm install`, a cargo fetch, a Go module fetch and every Bazel download fail in an
-        # Environment whose whole purpose is running commands.
-        #
-        # No credentialRef: these are public, unauthenticated reads, so there is nothing to
-        # substitute and a compromised box gains no identity here. That is also why the
-        # methods are narrowed, unlike the Kubernetes rules -- with no
-        # credential behind it, GET and HEAD genuinely bound what this admits rather than
-        # bounding the request while the authority stays whole. HEAD is here because an OCI
-        # pull checks a manifest with it before fetching.
-        #
-        # Deliberately absent: `codeload.github.com` and the `objects`/`release-assets`
-        # githubusercontent hosts, which are where an `http_archive` of a GitHub tag
-        # actually downloads from. They belong with the GitHub policy below, whose rule
-        # substitutes a PAT on the same hosts; claude-ai's boxes, which are not bound to
-        # it, get them without a credential from `github-downloads`
-        # (actions_staging_policies.py).
-        Rule.egress(
-            hosts=[
-                # keep-sorted start
-                "bcr.bazel.build",
-                "cache.nixos.org",
-                "channels.nixos.org",
-                "code.forgejo.org",
-                "data.forgejo.org",
-                "dl.google.com",
-                "files.pythonhosted.org",
-                "ftp.gnu.org",
-                # Base images Bazel's rules_oci pulls (mirror.gcr.io fronts Docker Hub).
-                "gcr.io",
-                "ghcr.io",
-                "go.dev",
-                "index.crates.io",
-                "mirror.gcr.io",
-                "nixos.org",
-                "nodejs.org",
-                # ghcr.io redirects blob reads here, so a pull fails without it. A
-                # githubusercontent host in this policy rather than the GitHub one because
-                # it carries container layers, not repository content, and needs no token.
-                "pkg-containers.githubusercontent.com",
-                "proxy.golang.org",
-                "pypi.org",
-                "registry.npmjs.org",
-                "releases.bazel.build",
-                "snapshot.debian.org",
-                "static.crates.io",
-                "static.rust-lang.org",
-                # keep-sorted end
-            ],
-            methods=["GET", "HEAD"],
-        ),
-        # proxy.golang.org answers a module zip with a signed redirect into its own bucket, so
-        # a Go module fetch fails without it. Only that bucket: the host serves every GCS bucket.
-        Rule.egress(hosts=["storage.googleapis.com"], methods=["GET", "HEAD"], paths=["/proxy-golang-org-prod/**"]),
-        # Bazel fetches the pinned Linux headless shell directly from Chrome for Testing.
-        Rule.egress(
-            hosts=["storage.googleapis.com"],
-            methods=["GET"],
-            paths=["/chrome-for-testing-public/*/linux64/chrome-headless-shell-linux64.zip"],
-        ),
-    ],
-    GITHUB_ACTIONS_LOGS_POLICY: [
-        # A workflow run's job logs (`GET .../actions/jobs/{id}/logs`) and artifacts
-        # (`GET .../actions/artifacts/{id}/zip`) answer from api.github.com with a 302 to
-        # a presigned Azure Blob Storage URL rather than the log bytes themselves; without
-        # this, following that redirect fails and an Environment reviewing its own PR's CI
-        # cannot read why a check failed. The URL's SAS token is in the query string, not
-        # a header, so there is nothing for the PAT substitution to attach and no
-        # credentialRef here -- this is the same shape as `packages` below. GET-only:
-        # retrieving a log or artifact archive, never uploading one.
-        Rule.egress(hosts=["*.blob.core.windows.net"], methods=["GET"])
-    ],
-    PUBLIC_CODER_VISUALS_POLICY: [
-        # PR visual review publishes public before/after screenshots under this path.
-        # No credential is sent: GET-only for the report and its image assets, not
-        # general access to the S3 host or arbitrary object storage operations.
-        Rule.egress(hosts=["s3.allegedly.works"], methods=["GET"], paths=["/pr-visuals/**"])
-    ],
-    GITHUB_CLONE_POLICY: [
-        # `git clone`/`fetch` over the smart-HTTP protocol: ref discovery (GET) then the
-        # pack negotiation and transfer (POST), for a repository addressed with or without
-        # the `.git` suffix. Only github.com serves this protocol -- the CDN hosts in
-        # `github-downloads` never see it. No credentialRef: this is the anonymous surface
-        # any unauthenticated client has for a public repository, so an Environment holding it
-        # gains no identity, only the ability to attempt the same request GitHub already
-        # answers for a public repo (or 401s/404s for a private one it has no other access
-        # to).
-        Rule.egress(
-            hosts=["github.com"],
-            methods=["GET", "POST"],
-            paths=["/*/*.git/info/refs", "/*/*.git/git-upload-pack", "/*/*/info/refs", "/*/*/git-upload-pack"],
-        )
-    ],
-}
+PUBLIC_PACKAGE_GRANTS = [
+    # The package and toolchain mirrors a box needs to install anything: without them
+    # `pip install`, `npm install`, a cargo fetch, a Go module fetch and every Bazel download fail in an
+    # Environment whose whole purpose is running commands.
+    #
+    # No credentialRef: these are public, unauthenticated reads, so there is nothing to
+    # substitute and a compromised box gains no identity here. That is also why the
+    # methods are narrowed, unlike the Kubernetes rules -- with no
+    # credential behind it, GET and HEAD genuinely bound what this admits rather than
+    # bounding the request while the authority stays whole. HEAD is here because an OCI
+    # pull checks a manifest with it before fetching.
+    #
+    # Deliberately absent: `codeload.github.com` and the `objects`/`release-assets`
+    # githubusercontent hosts, which are where an `http_archive` of a GitHub tag
+    # actually downloads from. They belong with the GitHub policy below, whose rule
+    # substitutes a PAT on the same hosts; claude-ai's boxes, which are not bound to
+    # it, get them without a credential from `github-downloads`
+    # (actions_staging_policies.py).
+    Rule.egress(
+        hosts=[
+            # keep-sorted start
+            "bcr.bazel.build",
+            "cache.nixos.org",
+            "channels.nixos.org",
+            "code.forgejo.org",
+            "data.forgejo.org",
+            "dl.google.com",
+            "files.pythonhosted.org",
+            "ftp.gnu.org",
+            # Base images Bazel's rules_oci pulls (mirror.gcr.io fronts Docker Hub).
+            "gcr.io",
+            "ghcr.io",
+            "go.dev",
+            "index.crates.io",
+            "mirror.gcr.io",
+            "nixos.org",
+            "nodejs.org",
+            # ghcr.io redirects blob reads here, so a pull fails without it. A
+            # githubusercontent host in this policy rather than the GitHub one because
+            # it carries container layers, not repository content, and needs no token.
+            "pkg-containers.githubusercontent.com",
+            "proxy.golang.org",
+            "pypi.org",
+            "registry.npmjs.org",
+            "releases.bazel.build",
+            "snapshot.debian.org",
+            "static.crates.io",
+            "static.rust-lang.org",
+            # keep-sorted end
+        ],
+        methods=["GET", "HEAD"],
+    ),
+    # proxy.golang.org answers a module zip with a signed redirect into its own bucket, so
+    # a Go module fetch fails without it. Only that bucket: the host serves every GCS bucket.
+    Rule.egress(hosts=["storage.googleapis.com"], methods=["GET", "HEAD"], paths=["/proxy-golang-org-prod/**"]),
+    # Bazel fetches the pinned Linux headless shell directly from Chrome for Testing.
+    Rule.egress(
+        hosts=["storage.googleapis.com"],
+        methods=["GET"],
+        paths=["/chrome-for-testing-public/*/linux64/chrome-headless-shell-linux64.zip"],
+    ),
+]
+PUBLIC_GITHUB_CLONE_GRANTS = [
+    # `git clone`/`fetch` over the smart-HTTP protocol: ref discovery (GET) then the
+    # pack negotiation and transfer (POST), for a repository addressed with or without
+    # the `.git` suffix. Only github.com serves this protocol -- the CDN hosts in
+    # `github-downloads` never see it. No credentialRef: this is the anonymous surface
+    # any unauthenticated client has for a public repository, so an Environment holding it
+    # gains no identity, only the ability to attempt the same request GitHub already
+    # answers for a public repo (or 401s/404s for a private one it has no other access
+    # to).
+    Rule.egress(
+        hosts=["github.com"],
+        methods=["GET", "POST"],
+        paths=["/*/*.git/info/refs", "/*/*.git/git-upload-pack", "/*/*/info/refs", "/*/*/git-upload-pack"],
+    )
+]
+
+
+BASELINE_PLATFORM_GRANTS = [
+    # Every agent may start Sessions as itself and bind them to its own Environments.
+    Rule.create_sessions_as_self(),
+    Rule.bind_sessions_in_own_environments(),
+    *PUBLIC_PACKAGE_GRANTS,
+    # A workflow run's job logs (`GET .../actions/jobs/{id}/logs`) and artifacts
+    # (`GET .../actions/artifacts/{id}/zip`) answer from api.github.com with a 302 to
+    # a presigned Azure Blob Storage URL rather than the log bytes themselves; without
+    # this, following that redirect fails and an Environment reviewing its own PR's CI
+    # cannot read why a check failed. The URL's SAS token is in the query string, not
+    # a header, so there is nothing for the PAT substitution to attach and no
+    # credentialRef here. GET-only:
+    # retrieving a log or artifact archive, never uploading one.
+    Rule.egress(hosts=["*.blob.core.windows.net"], methods=["GET"]),
+    # PR visual review publishes public before/after screenshots under this path.
+    # No credential is sent: GET-only for the report and its image assets, not
+    # general access to the S3 host or arbitrary object storage operations.
+    Rule.egress(hosts=["s3.allegedly.works"], methods=["GET"], paths=["/pr-visuals/**"]),
+    *PUBLIC_GITHUB_CLONE_GRANTS,
+]
 
 
 def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, litellm_cluster_internal: bool) -> None:
@@ -423,20 +418,6 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
         "public-internet-policy",
         metadata=ApiObjectMetadata(name=PUBLIC_INTERNET_POLICY, namespace=namespace),
         spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.egress(hosts=["*"])])),
-    )
-    # `basic` holds what every agent may do, so the UI lists one set rather than one per grant. Every agent may
-    # start Sessions as itself without approval (operator, 2026-12-29).
-    PolicySet(
-        scope,
-        "egresspolicy-basic",
-        metadata=ApiObjectMetadata(name=BASIC_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=BASELINE_PLATFORM_RULES[BASIC_POLICY])),
-    )
-    PolicySet(
-        scope,
-        "egresspolicy-packages",
-        metadata=ApiObjectMetadata(name=PACKAGES_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=BASELINE_PLATFORM_RULES[PACKAGES_POLICY])),
     )
     PolicySet(
         scope,
@@ -470,22 +451,6 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
     )
     PolicySet(
         scope,
-        "egresspolicy-github-actions-logs",
-        metadata=ApiObjectMetadata(name=GITHUB_ACTIONS_LOGS_POLICY, namespace=namespace),
-        spec=PolicySetSpec(
-            for_provider=PolicySetSpecForProvider(grants=BASELINE_PLATFORM_RULES[GITHUB_ACTIONS_LOGS_POLICY])
-        ),
-    )
-    PolicySet(
-        scope,
-        "egresspolicy-public-coder-pr-visuals",
-        metadata=ApiObjectMetadata(name=PUBLIC_CODER_VISUALS_POLICY, namespace=namespace),
-        spec=PolicySetSpec(
-            for_provider=PolicySetSpecForProvider(grants=BASELINE_PLATFORM_RULES[PUBLIC_CODER_VISUALS_POLICY])
-        ),
-    )
-    PolicySet(
-        scope,
         "egresspolicy-buildbuddy",
         metadata=ApiObjectMetadata(name=BUILDBUDDY_POLICY, namespace=namespace),
         spec=PolicySetSpec(
@@ -502,12 +467,6 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
             ),
             reference_policies=follow_git_credentials(BUILDBUDDY_POLICY),
         ),
-    )
-    PolicySet(
-        scope,
-        "egresspolicy-github-clone",
-        metadata=ApiObjectMetadata(name=GITHUB_CLONE_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=BASELINE_PLATFORM_RULES[GITHUB_CLONE_POLICY])),
     )
 
 

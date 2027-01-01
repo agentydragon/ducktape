@@ -236,7 +236,7 @@ _ONE_REPLICA = ReplicaProfile(count=1, strategy=DeploymentStrategy.recreate(), m
 _EGRESS_CA = "systest-egress-ca"
 _LITELLM_KEY_SECRET = "litellm-key-cheap-experiments"
 _SESSION_PRESETS = {launch_preset.SESSION_PRESET: launch_preset.session_preset(model=GPT6_LUNA_RESPONSES.id)}
-_ENVIRONMENT_PRESETS = [launch_preset.environment_preset(policy_sets=[egress.PACKAGES_POLICY])]
+_ENVIRONMENT_PRESETS = [launch_preset.environment_preset(policy_sets=["test-packages"])]
 
 
 def add_secret(
@@ -738,6 +738,18 @@ def add_backend_services(
             policy_controller.tls_service(env.namespace),
         ],
     )
+    # The isolated integration environment does not load staging's baseline PolicySet.
+    for policy, grants in (
+        ("test-self-sessions", [Rule.create_sessions_as_self(), Rule.bind_sessions_in_own_environments()]),
+        ("test-packages", egress.PUBLIC_PACKAGE_GRANTS),
+        ("test-github-clone", egress.PUBLIC_GITHUB_CLONE_GRANTS),
+    ):
+        PolicySet(
+            chart,
+            f"policy-set-{policy}",
+            metadata=ApiObjectMetadata(name=policy, namespace=env.namespace),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=grants)),
+        )
     observer_caller = (
         {ServiceAccountRef(namespace=NAMESPACE, name=github_observer.NAME): github_observer.service(NAMESPACE).pods}
         if include_observer

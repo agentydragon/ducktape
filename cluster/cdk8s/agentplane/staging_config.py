@@ -18,20 +18,16 @@ from agentplane.proto import session_pb2
 from cluster.cdk8s import headlamp
 from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref, llm_route_sets
 from cluster.cdk8s.agentplane.actions_staging_policies import (
-    ALERTMANAGER_READS_POLICY,
     COINBASE_POLICY,
     COMMON_GITHUB_READ_SET,
     DUCKTAPE_PR_FAILED_JOBS_SET,
     GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
     GITHUB_DOWNLOADS_POLICY,
-    GITHUB_IDENTITY_READS_SET,
     HAKU_SHARED_ACTION_SETS,
     HAKU_SHARED_CORE_POLICIES,
-    HAKU_SHARED_GITHUB_POLICIES,
     OVH_BILLING_POLICY,
     SANDBOX_SELF_SET,
     SEAWEEDFS_STATUS_POLICY,
-    SSH_READS_SET,
 )
 from cluster.cdk8s.agentplane.app_settings import (
     DUCKTAPE_PR_INSTRUCTIONS,
@@ -42,15 +38,7 @@ from cluster.cdk8s.agentplane.app_settings import (
     session_preset,
     settings,
 )
-from cluster.cdk8s.agentplane.egress import (
-    BUILDBUDDY_POLICY,
-    DEFAULT_POLICIES,
-    GITHUB_ACTIONS_LOGS_POLICY,
-    GITHUB_AGENTYDRAGON_AGENT_POLICY,
-    GITHUB_CLONE_POLICY,
-    PACKAGES_POLICY,
-    PUBLIC_CODER_VISUALS_POLICY,
-)
+from cluster.cdk8s.agentplane.egress import BUILDBUDDY_POLICY, DEFAULT_POLICIES, GITHUB_AGENTYDRAGON_AGENT_POLICY
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
     AIQUOTA_READ_POLICY,
     FINANCE_AGENT_POLICY,
@@ -106,11 +94,7 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
     Every binding starts with the defaults, so it shows all a launch grants: the baseline sets and the shared
     diagnostics account (operator, 2026-11-12).
     """
-    defaults = [
-        *DEFAULT_POLICIES,
-        kubernetes_account_ref.shared_diagnostics(namespace).credential_name,
-        ALERTMANAGER_READS_POLICY,
-    ]
+    defaults = [*DEFAULT_POLICIES, kubernetes_account_ref.shared_diagnostics(namespace).credential_name]
 
     def identity(name: str, uid: UUID, description: str, policy_sets: list[str]) -> PresetIdentity:
         return PresetIdentity(
@@ -123,16 +107,10 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
             UUID("a1e481d9-9c78-4a1d-a4f9-a095c8b5eb50"),
             "Agents launched from the public-coder presets.",
             [
-                PACKAGES_POLICY,
                 GITHUB_AGENTYDRAGON_AGENT_POLICY,
-                GITHUB_CLONE_POLICY,
-                GITHUB_ACTIONS_LOGS_POLICY,
                 BUILDBUDDY_POLICY,
-                PUBLIC_CODER_VISUALS_POLICY,
                 GAFFER_CONTRIBUTE_POLICY,
                 COMMON_GITHUB_READ_SET,
-                GITHUB_IDENTITY_READS_SET,
-                SSH_READS_SET,
                 gaffer_archive.NAME,
                 # The reviewed egress and Action sets, including the write-capable agentydragon-agent GitHub token
                 # (operator, 2026-10-24).
@@ -155,7 +133,7 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 *HAKU_SHARED_CORE_POLICIES,
                 POSTSCANMAIL_READ_POLICY,
                 GITHUB_DOWNLOADS_POLICY,
-                *HAKU_SHARED_GITHUB_POLICIES,
+                GITHUB_AGENTYDRAGON_AGENT_POLICY,
                 *HAKU_SHARED_ACTION_SETS,
                 # Operator, 2026-12-30: "Haku should get local and anthropic routes".
                 llm_route_sets.LOCAL,
@@ -172,21 +150,16 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
             UUID("20d365b2-aeff-46d4-8084-5557be9afb21"),
             "Agents launched from the finance-agent preset.",
             [
-                PACKAGES_POLICY,
                 AIQUOTA_READ_POLICY,
                 FINANCE_AGENT_POLICY,
                 HEALTH_INSURANCE_READ_POLICY,
                 PLAID_POSTGRES_READ_POLICY,
                 GITHUB_AGENTYDRAGON_AGENT_POLICY,
-                GITHUB_CLONE_POLICY,
-                GITHUB_ACTIONS_LOGS_POLICY,
                 BUILDBUDDY_POLICY,
                 # Same GitHub read sets as public-coder: finance-agent forks/pushes/PRs ducktape through the same
                 # agentydragon-agent account. Gaffer branch and PR creation are the only additional auto-approved
                 # writes for this Identity; pushes and other changes remain gated.
                 COMMON_GITHUB_READ_SET,
-                GITHUB_IDENTITY_READS_SET,
-                SSH_READS_SET,
                 GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
                 # Operator, 2026-12-30: "Finance agent should get all routes".
                 *llm_route_sets.account_route_sets(),

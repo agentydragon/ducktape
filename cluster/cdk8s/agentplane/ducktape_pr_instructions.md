@@ -34,7 +34,7 @@ git config --local buildbuddy.remote-bazel-default-branch devel
 The setup may install a local credential helper containing the literal placeholder
 `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
 `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
-`github-clone` is a read-only public clone route.
+`baseline` includes read-only public clones.
 
 An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
 `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
