@@ -54,7 +54,7 @@ func TestAssignmentExpiryAndDrain(t *testing.T) {
 		t.Fatal("admitted draining assignment")
 	}
 	if held, err := observer.admit(uid, assignment.IncarnationUid, true); err != nil || held != live {
-		t.Fatalf("held session lost while draining: %v", err)
+		t.Fatalf("lifecycle connection lost while draining: %v", err)
 	}
 }
 

@@ -248,7 +248,7 @@ async def gateway_stack(
                 api_server.kubeconfig,
                 policy_controller,
                 caller_uri=APP_URI,
-                runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
+                sampler_executor=True,
                 actions_delegation=delegated,
             ) as environments,
             go_history_service(

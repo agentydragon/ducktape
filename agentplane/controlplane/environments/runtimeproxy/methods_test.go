@@ -2,7 +2,6 @@ package runtimeproxy
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -62,35 +61,6 @@ func TestEveryRPCRefusesLegacyBearerCallers(t *testing.T) {
 	}
 }
 
-func TestUnauthorizedExecutorCallerCannotReadEnvironmentFailureState(t *testing.T) {
-	f := newEnvironmentFixture(t)
-	environment := f.environment.DeepCopy()
-	environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
-	environment.Status.Incarnation = nil
-	if err := f.rows.WriteStatus(t.Context(), environment); err != nil {
-		t.Fatal(err)
-	}
-	g := f.newServer(t)
-	connection := grpcmethods.Serve(t, serverMethods(t, g), registerStandIns)
-	stream, err := executorpb.NewExecutorClient(connection).OpenSession(bearing(t, ""), &executorpb.OpenSessionRequest{
-		EnvironmentUid: string(f.environment.UID),
-		Scope: &executorpb.ExecutionScope{
-			ExpectedIncarnationUid: string(f.pod.UID), Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
-		},
-	})
-	if err == nil {
-		_, err = stream.Recv()
-	}
-	if status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("unauthorized executor call error=%v, want Unauthenticated", err)
-	}
-	for _, detail := range status.Convert(err).Details() {
-		if _, ok := detail.(*executorpb.ExecutionEnvironmentFailure); ok {
-			t.Fatalf("unauthorized executor call disclosed the environment state: %v", detail)
-		}
-	}
-}
-
 func TestCheckpointedLauncherWithIncarnationRoutesAsSuspended(t *testing.T) {
 	environment := &environmentapi.Environment{}
 	environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
@@ -122,10 +92,6 @@ func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
 						allowed = actor == peertls.SessionsURI
 					case environmentruntimepb.GatewayLifecycleService_Observe_FullMethodName, environmentruntimepb.GatewayLifecycleService_Quiesce_FullMethodName, environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName:
 						allowed = actor == peertls.EnvironmentControllerURI
-					default:
-						if strings.HasPrefix(method.Name, "/"+executorpb.Executor_ServiceDesc.ServiceName+"/") {
-							allowed = actor == peertls.CentralSamplerURI
-						}
 					}
 					want := codes.PermissionDenied
 					if allowed {

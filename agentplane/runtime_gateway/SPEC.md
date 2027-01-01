@@ -1,8 +1,11 @@
 # Standalone Runtime Gateway
 
-The Runtime Gateway serves HarnessHost for Sessions and Executor for Central Sampler. It reuses one Environments channel for the assignment watch. The gateway opens an authenticated Runtime stream per assigned endpoint, verifies the peer URI, Environment and incarnation, and only forwards to the accepted boot.
+The Runtime Gateway serves HarnessHost for Sessions and lifecycle calls for the Environment controller.
+Central Sampler calls [Executor on Environments](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing) with Session delegation. The Gateway has no Executor handler or method grant, and staging grants the Sampler no network path to this listener.
 
-A stream's opening set replaces the local inventory at its first `caught_up`; later upserts and removals apply at once, and each `caught_up` renews the inventory's freshness. A disconnect or partial opening neither withdraws assignments nor extends their lifetime. Readiness and new RPCs (including operations on existing handles) expire `assignment_timeout` after the last `caught_up`. During that window a missed withdrawal can still admit calls. A received withdrawal fences new calls immediately. Already admitted streams are never replayed; draining limits execution to held Executor operations.
+The Gateway reuses one Environments channel for the assignment watch. The gateway opens an authenticated Runtime stream per assigned endpoint, verifies the peer URI, Environment and incarnation, and only forwards to the accepted boot.
+
+A stream's opening set replaces the local inventory at its first `caught_up`; later upserts and removals apply at once, and each `caught_up` renews the inventory's freshness. A disconnect or partial opening neither withdraws assignments nor extends their lifetime. Readiness and new RPCs expire `assignment_timeout` after the last `caught_up`. During that window a missed withdrawal can still admit calls. A received withdrawal fences new calls immediately. Already admitted streams are never replayed; only lifecycle calls can enter while an assignment is draining.
 
 ## Controller lifecycle
 

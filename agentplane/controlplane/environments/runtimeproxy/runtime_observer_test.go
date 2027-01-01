@@ -28,7 +28,6 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
@@ -335,73 +334,11 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 	if runtime.calls.Load() != 1 {
 		t.Fatal("Runtime call did not reach server")
 	}
-	if mode == peertls.MutualTLS {
-		testGatewayExecution(t, f, g, destination)
-	}
 	cancel()
 	waitObserver(t, done)
 	if _, err := g.connections.holder(string(f.environment.UID)); status.Code(err) != codes.Unavailable {
 		t.Fatal("closed Runtime connection remained callable: ", err)
 	}
-}
-
-// The standalone Gateway authenticates its own Runtime connection using mTLS.
-func testGatewayExecution(t *testing.T, f *environmentFixture, g *Server, destination forwarding.Destination) {
-	t.Helper()
-	gateway, _ := assignedGateway(t, f, destination, "test-runner-boot")
-	publicConn := serveServer(t, g, gateway.RegisterGateway)
-	execCtx, stopExec := context.WithTimeout(grpcmethods.Caller(t.Context(), peertls.CentralSamplerURI), 5*time.Second)
-	defer stopExec()
-	exec, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{
-		EnvironmentUid: string(f.environment.UID),
-		Scope: &executorpb.ExecutionScope{
-			Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"},
-		},
-		RequestId: "open-session-request",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	opened, err := exec.Recv()
-	if err != nil || opened.GetStatus().GetOutcome() != executorpb.ExecutionStatus_OUTCOME_COMPLETED || opened.GetExecutionSessionId() != "forwarded-session" {
-		t.Fatalf("Runtime execution session was not forwarded: %v %v", opened, err)
-	}
-	if opened.GetIncarnationUid() != string(f.pod.UID) {
-		t.Fatalf("first open did not bind current incarnation: %v", opened)
-	}
-	if len(opened.GetNativeFrames()) != 1 || string(opened.GetNativeFrames()[0].GetPayload()) != `{"id":"1","result":{}}` {
-		t.Fatalf("Server changed execution evidence: %v", opened.GetNativeFrames())
-	}
-	unfenced := &executorpb.ExecutionScope{Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"}}
-	resumedID := opened.GetExecutionSessionId()
-	resume, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{EnvironmentUid: string(f.environment.UID), Scope: unfenced, ResumeSessionId: &resumedID, RequestId: "unfenced-resume"})
-	if err == nil {
-		_, err = resume.Recv()
-	}
-	if status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("unfenced resume = %v", err)
-	}
-	_, err = executorpb.NewExecutorClient(publicConn).StartProcess(execCtx, &executorpb.StartProcessRequest{EnvironmentUid: string(f.environment.UID), Scope: unfenced, ExecutionSessionId: resumedID, RequestId: "unfenced-start"})
-	if status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("unfenced unary = %v", err)
-	}
-	quiescing := f.environment.DeepCopy()
-	quiescing.Status.OperatingMode = environmentapi.OperatingModeSuspended
-	quiescing.Status.StopStage = observedstate.StopStageQuiescing
-	if err := f.rows.WriteStatus(t.Context(), quiescing); err != nil {
-		t.Fatal(err)
-	}
-	started, err := executorpb.NewExecutorClient(publicConn).StartProcess(execCtx, &executorpb.StartProcessRequest{
-		EnvironmentUid: string(f.environment.UID),
-		Scope: &executorpb.ExecutionScope{
-			ExpectedIncarnationUid: string(f.pod.UID), Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"},
-		},
-		ExecutionSessionId: opened.GetExecutionSessionId(), RequestId: "start-after-quiesce", ProcessId: "proc-1",
-	})
-	if err != nil || started.GetStatus().GetOutcome() != executorpb.ExecutionStatus_OUTCOME_COMPLETED {
-		t.Fatalf("existing-session unary call during quiescing = %v, %v", started, err)
-	}
-	stopExec()
 }
 
 func TestRemovingOldConnectionKeepsItsSuccessor(t *testing.T) {

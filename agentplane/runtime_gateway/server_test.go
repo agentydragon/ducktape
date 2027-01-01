@@ -14,7 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
-	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
@@ -310,10 +310,10 @@ func (o oneRuntime) WatchRuntimeAssignments(_ *environmentpb.WatchRuntimeAssignm
 	return nil
 }
 
-// slowReadRuntime answers a process read only once release closes.
+// slowReadRuntime answers ListSessions only once release closes.
 type slowReadRuntime struct {
 	environmentruntimepb.UnimplementedEnvironmentRuntimeServer
-	executorpb.UnimplementedExecutorServer
+	harnesshostpb.UnimplementedHarnessHostServer
 	reading, release chan struct{}
 }
 
@@ -327,11 +327,11 @@ func (r slowReadRuntime) WatchState(request *environmentruntimepb.WatchStateRequ
 	return nil
 }
 
-func (r slowReadRuntime) ReadProcess(ctx context.Context, _ *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+func (r slowReadRuntime) ListSessions(ctx context.Context, _ *harnesshostpb.ListSessionsRequest) (*harnesshostpb.ListSessionsResponse, error) {
 	close(r.reading)
 	select {
 	case <-r.release:
-		return &executorpb.ReadProcessResponse{NextSeq: 7}, nil
+		return &harnesshostpb.ListSessionsResponse{}, nil
 	case <-ctx.Done():
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
@@ -352,7 +352,7 @@ func TestShutdownFinishesCallsInFlight(t *testing.T) {
 	runtime := slowReadRuntime{reading: make(chan struct{}), release: make(chan struct{})}
 	runtimeAddress, err := netip.ParseAddrPort(serve(runtimeURI, func(server *grpc.Server) {
 		environmentruntimepb.RegisterEnvironmentRuntimeServer(server, runtime)
-		executorpb.RegisterExecutorServer(server, runtime)
+		harnesshostpb.RegisterHarnessHostServer(server, runtime)
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -373,7 +373,7 @@ func TestShutdownFinishesCallsInFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := grpcserver.StartService(t, 30*time.Second, gateway.Start)
-	conn := ca.Connect(t, listener.Addr().String(), peertls.CentralSamplerURI, peertls.RuntimeProxyURI)
+	conn := ca.Connect(t, listener.Addr().String(), peertls.SessionsURI, peertls.RuntimeProxyURI)
 	service.WaitServing(t, conn)
 	eventually.Eventually(t, "the gateway to connect to the Runtime", func() bool {
 		_, connected, _ := gateway.observer.Stats()
@@ -382,11 +382,8 @@ func TestShutdownFinishesCallsInFlight(t *testing.T) {
 
 	read := make(chan error, 1)
 	go func() {
-		_, err := executorpb.NewExecutorClient(conn).ReadProcess(t.Context(), &executorpb.ReadProcessRequest{
-			EnvironmentUid: "box-uid", ExecutionSessionId: "session", RequestId: "read", ProcessId: "process", MaxBytes: 1,
-			Scope: &executorpb.ExecutionScope{
-				ExpectedIncarnationUid: "pod", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
-			},
+		_, err := harnesshostpb.NewHarnessHostClient(conn).ListSessions(t.Context(), &harnesshostpb.ListSessionsRequest{
+			EnvironmentUid: "box-uid", ExpectedIncarnationUid: "pod",
 		})
 		read <- err
 	}()

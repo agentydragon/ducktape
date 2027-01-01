@@ -49,7 +49,7 @@ flowchart LR
         direction TB
         gw["Sessions TLS RPC :8080<br/>Dispatcher"]
         environmentService["Environments via controlplane:8080<br/>EnvironmentService, lifecycle and Identity Executor"]
-        runtimeGateway["Runtime Gateway TLS RPC :8082<br/>HarnessHost and Executor"]
+        runtimeGateway["Runtime Gateway TLS RPC :8082<br/>HarnessHost and lifecycle"]
         policy[Policy Controller]
         hs[History SVID-only TLS RPC :8080: readers and JournalIngress]
         threads[Authored Threads · staging]
@@ -404,7 +404,9 @@ uses no History bearer credential or projected audience token and adds no `reade
 ### Sessions and Environments admission
 
 Sessions admits exact service SVIDs for Dispatcher component calls. Runtime Gateway grants native
-HarnessHost to Sessions. Environments admits the Central Sampler as a delegate of the Session Identity for Executor.
+HarnessHost to Sessions and lifecycle operations to the Environment controller. It does not serve Executor.
+Environments admits Central Sampler as a delegate of the Session Identity for Executor and checks
+that Identity against the Environment binding on every call.
 Dispatcher also admits live workload Identity SVIDs and configured service delegation.
 EnvironmentService has its own receiver with per-RPC service grants and separate lifecycle policy.
 App and GitHub Observer have exact service-SVID automatic wake-broker grants, separately from
@@ -492,7 +494,7 @@ The separate `central_sampler_outbox` notification wakes History export. Notific
 Session or Pod routing, and startup scans, listener reconnect catch-up and periodic reconciliation
 cover missed signals.
 The Pod has aggregate CPU/memory limits, with no per-Session or per-cell kernel boundary today.
-Runtime Gateway proxies the Environment-owned [Executor service](../env/api/executor.proto) through Environment Runtime to Execution Service,
+Environments proxies the Environment-owned [Executor service](../env/api/executor.proto) through Environment Runtime to Execution Service,
 whose adapter uses typed gRPC with the native backend or JSON-RPC over WebSocket with Codex
 `exec-server`. A held `OpenSession` stream owns the backend session. Process and file operations use
 unary RPCs. The Codex adapter also returns native frames for the sampler's journal. No new persistence or operation receipts are introduced, and a lost
@@ -899,7 +901,7 @@ flowchart LR
 
 ## Service definitions
 
-- gRPC: [Actions](../action_service/api/action_service.proto), [operator Actions](../action_service/api/operator_action_service.proto), [Connections](../mcp_edge/api/connection_service.proto), [Web Push](../action_service/api/web_push_service.proto), [Environment Service](../controlplane/environments/api/environment_service.proto), [Environment Runtime](../env/api/environment_runtime.proto), [HarnessHost](../harness_host/harness_host.proto), [Executor](../env/api/executor.proto), [SessionJournalIngress](../history_service/api/session_ingress.proto), [Session Dispatcher](../controlplane/session_dispatcher/api/session_dispatcher.proto), [History Service](../history_service/api/history_service.proto), and the [shared notifications](../subscriptions/api/notifications.proto) API (the browser calls Dispatcher over Connect and workloads use native gRPC). Sessions serves Dispatcher and standard gRPC health, and Environments serves the lifecycle proxy. Runtime Gateway forwards HarnessHost and Executor over mTLS.
+- gRPC: [Actions](../action_service/api/action_service.proto), [operator Actions](../action_service/api/operator_action_service.proto), [Connections](../mcp_edge/api/connection_service.proto), [Web Push](../action_service/api/web_push_service.proto), [Environment Service](../controlplane/environments/api/environment_service.proto), [Environment Runtime](../env/api/environment_runtime.proto), [HarnessHost](../harness_host/harness_host.proto), [Executor](../env/api/executor.proto), [SessionJournalIngress](../history_service/api/session_ingress.proto), [Session Dispatcher](../controlplane/session_dispatcher/api/session_dispatcher.proto), [History Service](../history_service/api/history_service.proto), and the [shared notifications](../subscriptions/api/notifications.proto) API (the browser calls Dispatcher over Connect and workloads use native gRPC). Sessions serves Dispatcher and standard gRPC health, and Environments serves EnvironmentRuntime and Executor. Runtime Gateway forwards HarnessHost and lifecycle calls over mTLS.
 - HTTP and streaming APIs: [Integration app](../app/) (Bazel target: `//agentplane/app/cmd:agentplane-app`), [Action Service generated facade](../action_service/api/action_service.proto), [LLM ingress](../llm_ingress/internal/server/server.go), and [Git index](../x/indexing/app.py).
 - Controllers and egress: [Environment Controller](../controlplane/environments/internal/controller/controller.go), [Policy Controller](../policy/cmd/main.go), [central egress proxy](../egress/internal/proxy/proxy.go), [Go sidecar](../egress/sidecar/cmd/main.go), and [sidecar settings schema](../egress/sidecar/config.proto).
 

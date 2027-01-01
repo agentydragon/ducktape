@@ -1,8 +1,8 @@
 # Runtime proxy connection and authorization contracts
 
-Environments replicas serve EnvironmentRuntime on `controlplane:8080`. Callers pin
+Environments replicas serve EnvironmentRuntime and, when enabled, Executor and ProcessService on `controlplane:8080`. Callers pin
 `spiffe://agentplane/session-dispatcher`. The standalone [Runtime Gateway](../../../runtime_gateway/SPEC.md)
-serves HarnessHost and Executor on `runtime-gateway:8082`. Clients pin
+serves HarnessHost and GatewayLifecycleService on `runtime-gateway:8082`. Clients pin
 `spiffe://agentplane/runtime-proxy`. Both deployments dial Runtimes, independently of the
 Environment owner's binding observer.
 
@@ -54,7 +54,7 @@ Runtime connection. Callers do not send these headers. Forwarded calls retain th
 Admission uses mTLS. Bearer metadata is refused even alongside an admitted certificate.
 
 - The [gateway method grants](forwarding/gateway.go) admit Sessions for HarnessHost (including
-  inspection and restore during handoff) and Central Sampler for Executor.
+  inspection and restore during handoff) and the Environment controller for lifecycle operations.
 - On Environments, `environment_service.runtime_proxy.readers` grants EnvironmentRuntime
   `GetStatus`. The `controller_callers` list grants `Quiesce`. `WatchState` remains private to Runtime observation.
 - Environments serves Executor and ProcessService only when `environment_service.runtime_proxy.identity_executor`
@@ -78,11 +78,10 @@ Runtime endpoint, peer, incarnation and boot. A queued command sent after rebind
 check even if the caller previously opened a stream. Each stream response rechecks credentials,
 binding and connection. Revocation does not undo work already admitted.
 
-Identity clients must omit `scope.attribution`. Environments supplies `identity_uid`
-from the admitted caller. The standalone gateway requires Central Sampler's `session_id`.
-These are distinct alternatives in [ExecutionScope](../../../env/api/executor.proto).
-Workload certificates at the gateway return `UNAUTHENTICATED` even for the bound Identity:
-only a service certificate can enter that path.
+Direct and delegated Executor clients must omit `scope.attribution`. Environments supplies
+`identity_uid` from the admitted caller, including for Central Sampler calls with Session
+provenance. The standalone Gateway registers no Executor service or method grants. Calls that
+reach that gRPC listener return `UNIMPLEMENTED`.
 
 The unary [ProcessService](../api/process_service.proto) follows the same per-call Identity
 binding check. Environments constructs the internal scope and forwards each operation over
@@ -157,9 +156,8 @@ EnvironmentService.GetRuntimeDiagnostics. Unknown legacy Session data is not for
 
 ## Standalone forwarding
 
-Sessions sends HarnessHost commands and watches to `runtime-gateway:8082`. When configured for Gateway, Central Sampler
-opens Executor sessions there and keeps the same transport for operations on their handles.
-Both clients verify the Runtime proxy SVID. They do not retry a failed RPC on another route.
-Both clients dial the configured Runtime gateway address.
-
-Environments owns lifecycle calls and binding observation. The gateway admits calls from its [bounded local assignment snapshot](../../../runtime_gateway/SPEC.md). It never establishes a binding.
+Sessions sends HarnessHost commands and watches to `runtime-gateway:8082`. The Environment
+controller uses that listener for lifecycle calls. Both verify the Runtime proxy SVID.
+The Gateway admits calls from its [bounded local assignment snapshot](../../../runtime_gateway/SPEC.md).
+It never establishes a binding. Environments owns binding observation and routes Executor
+calls independently of the Gateway.

@@ -137,6 +137,9 @@ func TestIdentityExecutor(t *testing.T) {
 		if err != nil || first.GetIncarnationUid() != string(f.pod.UID) || first.GetExecutionSessionId() == "" {
 			t.Fatalf("open: %v, %v", first, err)
 		}
+		if len(first.GetNativeFrames()) != 1 || string(first.GetNativeFrames()[0].GetPayload()) != `{"id":"1","result":{}}` {
+			t.Fatalf("forwarded NativeFrames: %v", first.GetNativeFrames())
+		}
 		return &executorpb.StartProcessRequest{EnvironmentUid: uid, Scope: &executorpb.ExecutionScope{ExpectedIncarnationUid: first.IncarnationUid}, ExecutionSessionId: first.ExecutionSessionId, RequestId: "start", ProcessId: "build", Argv: []string{"./build.sh"}}
 	}
 	start := func(ctx context.Context, request *executorpb.StartProcessRequest, want codes.Code) {
@@ -147,6 +150,18 @@ func TestIdentityExecutor(t *testing.T) {
 		}
 	}
 	command := open(direct)
+	unfenced := proto.CloneOf(command)
+	unfenced.Scope.ExpectedIncarnationUid = ""
+	start(direct, unfenced, codes.InvalidArgument)
+	resume, err := client.OpenSession(direct, &executorpb.OpenSessionRequest{
+		EnvironmentUid: uid, Scope: unfenced.Scope, ResumeSessionId: &command.ExecutionSessionId, RequestId: "unfenced-resume",
+	})
+	if err == nil {
+		_, err = resume.Recv()
+	}
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("unfenced resume = %v", err)
+	}
 	start(direct, command, codes.OK)
 	command.Scope.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: b.Identity.UID}
 	start(direct, command, codes.InvalidArgument)
@@ -186,6 +201,30 @@ func TestIdentityExecutor(t *testing.T) {
 	}
 	start(second, current, codes.PermissionDenied)
 	bind(b.Identity)
+
+	// A held handle does not bypass admission during drain.
+	f.environment.Status.RuntimeAssignment.Generation++
+	f.environment.Status.RuntimeAssignment.Admission = environmentapi.RuntimeDraining
+	if err := f.rows.WriteStatus(ctx, f.environment); err != nil {
+		t.Fatal(err)
+	}
+	start(second, current, codes.Unavailable)
+	// Caller A lost its binding. Do not disclose even the drain state.
+	foreign, err := client.OpenSession(direct, &executorpb.OpenSessionRequest{
+		EnvironmentUid: uid, Scope: &executorpb.ExecutionScope{}, RequestId: "foreign",
+	})
+	if err == nil {
+		_, err = foreign.Recv()
+	}
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("foreign open while draining = %v", err)
+	}
+	for _, detail := range status.Convert(err).Details() {
+		if _, ok := detail.(*executorpb.ExecutionEnvironmentFailure); ok {
+			t.Fatalf("foreign open disclosed the Environment state: %v", detail)
+		}
+	}
+	f.environment.Status.RuntimeAssignment.Admission = environmentapi.RuntimeServing
 
 	// The observer remains connected while the controller replaces its accepted boot.
 	f.environment.Status.RuntimeAssignment.AcceptedBootID = "replacement"
@@ -245,7 +284,7 @@ func TestNativeExecutorRoutes(t *testing.T) {
 		client := executorpb.NewExecutorClient(conn)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		checkProcess(t, client, uid, nil, grpcmethods.Caller(ctx, bound.URI), codes.PermissionDenied, grpcmethods.Caller(ctx, other.URI))
+		checkProcess(t, client, uid, grpcmethods.Caller(ctx, bound.URI), grpcmethods.Caller(ctx, other.URI))
 		t.Run("CentralSampler", func(t *testing.T) {
 			caller := grpcmethods.Caller(ctx, peertls.CentralSamplerURI)
 			delegated := func(id auth.Identity) context.Context {
@@ -259,7 +298,7 @@ func TestNativeExecutorRoutes(t *testing.T) {
 				}
 				return metadata.AppendToOutgoingContext(caller, auth.DelegationMetadataKey, string(data))
 			}
-			checkProcess(t, client, uid, nil, delegated(bound.Identity), codes.PermissionDenied, delegated(other.Identity))
+			checkProcess(t, client, uid, delegated(bound.Identity), delegated(other.Identity))
 		})
 	})
 	t.Run("Gateway", func(t *testing.T) {
@@ -269,19 +308,27 @@ func TestNativeExecutorRoutes(t *testing.T) {
 			t.Fatal(err)
 		}
 		conn := grpcmethods.ServeTLS(t, peertls.RuntimeProxyURI, methods, gateway.RegisterGateway, peertls.CentralSamplerURI, bound.URI, other.URI)
-		session := &executorpb.ExecutionScope_SessionId{SessionId: "test-session"}
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		defer cancel()
-		checkProcess(t, executorpb.NewExecutorClient(conn), uid, session, grpcmethods.Caller(ctx, peertls.CentralSamplerURI), codes.Unauthenticated, grpcmethods.Caller(ctx, bound.URI), grpcmethods.Caller(ctx, other.URI))
+		// The standalone Gateway has neither an admission rule nor a handler.
+		for _, method := range grpcmethods.Of(executorpb.Executor_ServiceDesc) {
+			if _, ok := methods[method.Name]; ok {
+				t.Errorf("Gateway still grants %s", method.Name)
+			}
+			for _, actor := range []string{peertls.CentralSamplerURI, bound.URI, other.URI} {
+				ctx, cancel := context.WithTimeout(grpcmethods.Caller(t.Context(), actor), 5*time.Second)
+				err := method.Call(ctx, conn)
+				cancel()
+				if status.Code(err) != codes.Unimplemented {
+					t.Errorf("Gateway %s as %s = %v, want Unimplemented", method.Name, actor, err)
+				}
+			}
+		}
 	})
 }
 
-func checkProcess(t *testing.T, client executorpb.ExecutorClient, uid string, session *executorpb.ExecutionScope_SessionId, caller context.Context, denial codes.Code, denied ...context.Context) {
+func checkProcess(t *testing.T, client executorpb.ExecutorClient, uid string, caller context.Context, denied ...context.Context) {
 	t.Helper()
+	const denial = codes.PermissionDenied
 	scope := &executorpb.ExecutionScope{}
-	if session != nil {
-		scope.Attribution = session
-	}
 	open := &executorpb.OpenSessionRequest{EnvironmentUid: uid, Scope: scope, RequestId: "open"}
 	stream, err := client.OpenSession(caller, open)
 	if err != nil {

@@ -36,7 +36,7 @@ import (
 	"google.golang.org/grpc/keepalive"
 )
 
-// Server observes assigned Runtimes and serves HarnessHost and Executor calls.
+// Server observes assigned Runtimes and serves HarnessHost and lifecycle calls.
 type Server struct {
 	config     *environmentsconfig.RuntimeGatewaySettings
 	runtime    settings

@@ -16,18 +16,32 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func ExecutorRules(executors auth.Rule) auth.Methods {
+	return auth.Methods{
+		executorpb.Executor_OpenSession_FullMethodName:      executors,
+		executorpb.Executor_StartProcess_FullMethodName:     executors,
+		executorpb.Executor_ReadProcess_FullMethodName:      executors,
+		executorpb.Executor_WriteProcess_FullMethodName:     executors,
+		executorpb.Executor_SignalProcess_FullMethodName:    executors,
+		executorpb.Executor_TerminateProcess_FullMethodName: executors,
+		executorpb.Executor_GetFileMetadata_FullMethodName:  executors,
+		executorpb.Executor_OpenFile_FullMethodName:         executors,
+		executorpb.Executor_ReadFile_FullMethodName:         executors,
+		executorpb.Executor_CloseFile_FullMethodName:        executors,
+	}
+}
+
 // RegisterIdentityExecutor installs the controller's Identity-authorized route.
-func RegisterIdentityExecutor(server *grpc.Server, route func(context.Context, string, *executorpb.ExecutionScope, bool) (*Connection, error), timeout time.Duration) {
-	executor := &executorServer{route: route, timeout: timeout, identityScoped: true}
+func RegisterIdentityExecutor(server *grpc.Server, route func(context.Context, string, *executorpb.ExecutionScope) (*Connection, error), timeout time.Duration) {
+	executor := &executorServer{route: route, timeout: timeout}
 	executorpb.RegisterExecutorServer(server, executor)
 	processpb.RegisterProcessServiceServer(server, &processServer{executor: executor})
 }
 
 type executorServer struct {
 	executorpb.UnimplementedExecutorServer
-	route          func(context.Context, string, *executorpb.ExecutionScope, bool) (*Connection, error)
-	timeout        time.Duration
-	identityScoped bool
+	route   func(context.Context, string, *executorpb.ExecutionScope) (*Connection, error)
+	timeout time.Duration
 }
 
 // An execution handle never substitutes for admission on a new request.
@@ -40,10 +54,10 @@ func (s *executorServer) executionConnection(
 	if scope == nil || !newSession && scope.GetExpectedIncarnationUid() == "" {
 		return nil, nil, nil, status.Error(codes.InvalidArgument, "execution scope and expected incarnation are required")
 	}
-	if s.identityScoped && scope.GetAttribution() != nil {
+	if scope.GetAttribution() != nil {
 		return nil, nil, nil, status.Error(codes.InvalidArgument, "Identity callers must omit execution attribution")
 	}
-	connection, err := s.resolve(ctx, uid, scope, newSession)
+	connection, err := s.resolve(ctx, uid, scope)
 	if err != nil {
 		return nil, nil, nil, executionEnvironmentStatus(err)
 	}
@@ -144,18 +158,16 @@ func (s *executorServer) OpenSession(
 			}
 			return err
 		}
-		if s.identityScoped {
-			if err := auth.RevalidateStream(ctx); err != nil {
-				return err
-			}
-			current, err := s.resolve(ctx, uid, request.Scope, false)
-			if err != nil {
-				// OpenSession has already reached Runtime. Don't claim it wasn't dispatched.
-				return Unavailable(err)
-			}
-			if current != connection {
-				return ErrSuperseded
-			}
+		if err := auth.RevalidateStream(ctx); err != nil {
+			return err
+		}
+		current, err := s.resolve(ctx, uid, request.Scope)
+		if err != nil {
+			// OpenSession has already reached Runtime. Don't claim it wasn't dispatched.
+			return Unavailable(err)
+		}
+		if current != connection {
+			return ErrSuperseded
 		}
 		if first {
 			response = proto.CloneOf(response)
@@ -206,16 +218,9 @@ func (s *executorServer) CloseFile(ctx context.Context, request *executorpb.Clos
 
 var _ executorpb.ExecutorServer = (*executorServer)(nil)
 
-func (g *Gateway) executionRoute(_ context.Context, uid string, scope *executorpb.ExecutionScope, newSession bool) (*Connection, error) {
-	if scope.GetSessionId() == "" || len(scope.GetSessionId()) > 128 {
-		return nil, status.Error(codes.InvalidArgument, "sampler Session ID is required and must be at most 128 bytes")
-	}
-	return g.observer.admit(uid, "", !newSession)
-}
-
 // Resolve and recheck the exact target both on admission and on each Identity stream response.
-func (s *executorServer) resolve(ctx context.Context, uid string, scope *executorpb.ExecutionScope, newSession bool) (*Connection, error) {
-	c, err := s.route(ctx, uid, scope, newSession)
+func (s *executorServer) resolve(ctx context.Context, uid string, scope *executorpb.ExecutionScope) (*Connection, error) {
+	c, err := s.route(ctx, uid, scope)
 	if err != nil {
 		return nil, err
 	}

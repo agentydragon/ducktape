@@ -24,6 +24,7 @@ py_library(
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/proto:delegation_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",

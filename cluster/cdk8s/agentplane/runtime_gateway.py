@@ -1,4 +1,4 @@
-"""Assignment-driven Runtime gateway. Sessions and Central Sampler use its mTLS listener."""
+"""Assignment-driven Runtime gateway. Sessions uses its mTLS listener."""
 
 from dataclasses import replace
 
@@ -12,13 +12,7 @@ from agentplane.controlplane.environments import config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2
 from agentplane.net.peertls.config import RUNTIME_PROXY_URI
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import (
-    central_sampler,
-    environment_pod,
-    environment_service,
-    session_dispatcher,
-    workload_tls,
-)
+from cluster.cdk8s.agentplane import environment_pod, environment_service, session_dispatcher, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
@@ -103,25 +97,22 @@ class RuntimeGateway(Construct):
         ).mount_into(workload.container, env=CONFIG_FILE_ENV)
 
         runtimes = environment_pod.pods(namespace)
-        clients = [session_dispatcher.sessions_service(namespace).pods]
-        if env.central_sampler is not None:
-            clients.append(central_sampler.pods(namespace))
-        for client in clients:
-            name = f"{NAME}-client-{client.selector['app.kubernetes.io/name']}"
-            NetworkPolicy(
-                self,
-                name,
-                metadata=ApiObjectMetadata(name=name, namespace=namespace),
-                endpoint_selector=client.selector,
-                egress=[gateway.egress()],
-            )
+        client = session_dispatcher.sessions_service(namespace).pods
+        name = f"{NAME}-client-{client.selector['app.kubernetes.io/name']}"
+        NetworkPolicy(
+            self,
+            name,
+            metadata=ApiObjectMetadata(name=name, namespace=namespace),
+            endpoint_selector=client.selector,
+            egress=[gateway.egress()],
+        )
         runtime_port = environment_pod.ENVIRONMENT_RUNTIME_SERVICE_PORT
         NetworkPolicy(
             self,
             "network",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             endpoint_selector=gateway.pods.selector,
-            ingress=[cilium.SCRAPERS.admit(_METRICS.number), *(client.admit(gateway.pod_port) for client in clients)],
+            ingress=[cilium.SCRAPERS.admit(_METRICS.number), client.admit(gateway.pod_port)],
             egress=[cilium.dns_egress(), environments.egress(), EgressRule.to_endpoints(runtimes.cilium, runtime_port)],
         )
         for target, pods, port in [("runtime", runtimes, runtime_port)]:

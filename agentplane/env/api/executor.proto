@@ -4,7 +4,7 @@ package agentplane.executor;
 
 import "agentplane/proto/routing.proto";
 
-// The Gateway authorizes and resolves this scope; the execution owner checks its current incarnation.
+// Environments authorizes and resolves this scope; the execution owner checks its current incarnation.
 message ExecutionScope {
   reserved 1;
   reserved "destination";
@@ -14,7 +14,7 @@ message ExecutionScope {
   // Runtime requires one attribution, distinct from the local execution session.
   // Identity clients omit it; Environments derives identity_uid from admission.
   oneof attribution {
-    string session_id = 3; // Central Sampler via Runtime Gateway.
+    string session_id = 3; // Legacy Session-owned handles.
     string identity_uid = 4; // Direct or delegated Identity via Environments.
   }
 }
@@ -27,7 +27,7 @@ message EnvironmentIncarnationChanged {
 }
 
 // A verified, scoped execution request was refused before native dispatch.
-// Gateway attaches route/lifecycle states after caller authorization and exact Environment UID
+// Environments attaches route/lifecycle states after caller authorization and exact Environment UID
 // resolution; a scoped Runtime may attach a local readiness state before native dispatch. It
 // carries no replacement identity and does not authorize waking or provisioning an environment.
 message ExecutionEnvironmentFailure {

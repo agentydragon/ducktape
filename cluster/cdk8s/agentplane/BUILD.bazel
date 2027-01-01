@@ -374,7 +374,6 @@ py_library(
     name = "runtime_gateway",
     srcs = ["runtime_gateway.py"],
     deps = [
-        ":central_sampler",
         ":environment",
         ":environment_pod",
         ":environment_service",
@@ -1585,7 +1584,6 @@ py_test(
     deps = [
         ":actions",
         ":app",
-        ":central_sampler",
         ":conftest",
         ":control_plane_workload",
         ":egress",

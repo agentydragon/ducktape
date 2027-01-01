@@ -1,7 +1,7 @@
 # Two binaries: Sessions and Environments
 
 **Deployment decision superseded.** [Sessions now hosts Environments](../README.md).
-Runtime Gateway independently serves hosted HarnessHost and Executor and forwards
+Environments serves Executor. Runtime Gateway independently serves hosted HarnessHost and forwards
 lifecycle calls. The following records the original decision.
 
 The operator adopted two binaries in place of `runner-gateway` and `sandbox-controller` on

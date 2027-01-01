@@ -14,11 +14,11 @@ creation result remain [open](#coherent-harness-ownership-alternatives).
   PostgreSQL command queue, guarded wake, and [per-Session delivery leases](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-delivery-lease).
   A durable queue receipt proves Dispatcher acceptance. Hosted commands reach HarnessHost through
   Runtime Gateway; central commands reach the sampler. See the [Dispatcher README](../controlplane/session_dispatcher/README.md).
-- **Runtime Gateway** serves HarnessHost and Executor at `runtime-gateway:8082`. An exact Sessions service SVID
+- **Runtime Gateway** serves HarnessHost and lifecycle calls at `runtime-gateway:8082`. An exact Sessions service SVID
   authorizes hosted Session mutations. Each replica watches Runtime assignments and
   forwards with the exact Environment UID, workload Pod UID and Runtime boot ID. The Runtime fences
   admission and journals commands. See the [Gateway contract](../runtime_gateway/SPEC.md).
-  Environments still handles lifecycle and diagnostics at `controlplane:8080`.
+  Environments handles Executor, lifecycle and diagnostics at `controlplane:8080`.
 - **History** receives journals from the Runtime and the sampler. Runtime quiescence waits for
   History's acknowledgement of each sealed cursor. Ordinary command delivery does not require a History read.
   [Reattachment](../controlplane/session_dispatcher/dispatcher/attach.go)
