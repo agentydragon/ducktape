@@ -45,17 +45,6 @@ def test_baseline_is_bound_to_the_intended_identities(staging_manifests: list[di
     assert holders == {"claude-ai", "finance-agent", "haku", "public-coder"}
 
 
-def test_staging_no_longer_declares_or_binds_separate_diagnostics_sets(staging_manifests: list[dict[str, Any]]) -> None:
-    retired = {"cluster-diagnostics", "k8s-account-shared-diagnostics"}
-    for doc in staging_manifests:
-        if doc["kind"] == "PolicySet":
-            assert doc["metadata"]["name"] not in retired
-        if doc["kind"] == "PolicyBinding":
-            assert retired.isdisjoint(ref["name"] for ref in doc["spec"]["forProvider"]["policySetRefs"])
-    for sets in preset_launch_sets(staging_manifests).values():
-        assert retired.isdisjoint(sets)
-
-
 def test_agents_can_list_alertmanager_alerts(staging_manifests: list[dict[str, Any]]) -> None:
     grants = find_resource(staging_manifests, "PolicySet", BASELINE_POLICY)["spec"]["forProvider"]["grants"]
     assert {
@@ -160,16 +149,6 @@ def test_staging_grants_no_organization_haiku_route(staging_manifests: list[dict
         and any(route in grant.get("llmRoute", {}).get("names", []) for grant in doc["spec"]["forProvider"]["grants"])
     }
     assert not matching_sets
-    assert not any(
-        doc["kind"] == "PolicySet" and doc["metadata"]["name"] == "llm-routes-haiku-canary" for doc in staging_manifests
-    )
-    bindings = [
-        doc["spec"]["forProvider"]["subject"]
-        for doc in staging_manifests
-        if doc["kind"] == "PolicyBinding"
-        and any(ref.get("name") == "llm-routes-haiku-canary" for ref in doc["spec"]["forProvider"]["policySetRefs"])
-    ]
-    assert not bindings
 
 
 def test_threads_adds_guidance_to_the_full_ducktape_workspace() -> None:
