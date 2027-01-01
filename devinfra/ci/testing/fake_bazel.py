@@ -34,6 +34,10 @@ def main() -> None:
                 print(tests)
         else:
             raise SystemExit(f"unexpected query file: {query_arg}")
+    elif args == ["shutdown"]:
+        with (log_dir / "phases.log").open("a") as log:
+            log.write("shutdown\n")
+        raise SystemExit(int(os.environ.get("FAKE_SHUTDOWN_EXIT", "0")))
     elif args and args[0] in {"test", "build"}:
         role = args[0]
         with (log_dir / "phases.log").open("a") as log:

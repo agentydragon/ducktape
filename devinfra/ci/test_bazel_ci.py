@@ -195,6 +195,34 @@ def test_renamed_manifest_still_forces_sweep(tmp_path: Path, run_ci: RunCI) -> N
     assert not (tmp_path / "base.json").exists()
 
 
+@pytest.mark.parametrize("shutdown_exit", ["0", "3"])
+def test_bazel_restarts_only_on_transition_from_full_sweep(
+    tmp_path: Path, run_pr_with_probe: RunCI, shutdown_exit: str
+) -> None:
+    for _ in range(2):
+        full_sweep = run_pr_with_probe({"CHANGED_FILE": "MODULE.bazel"})
+        assert full_sweep.returncode == 0, full_sweep.stderr + full_sweep.stdout
+
+    next_pr = run_pr_with_probe({"FAKE_SHUTDOWN_EXIT": shutdown_exit})
+    assert next_pr.returncode == 0, next_pr.stderr + next_pr.stdout
+    assert next_pr.stdout.index("Restarting Bazel after") < next_pr.stdout.index("affected targets:")
+    assert ("Could not restart Bazel" in next_pr.stderr) == (shutdown_exit != "0")
+
+    following_pr = run_pr_with_probe({})
+    assert following_pr.returncode == 0, following_pr.stderr + following_pr.stdout
+    assert (tmp_path / "phases.log").read_text().splitlines() == [
+        "test",
+        "build",
+        "test",
+        "build",
+        "shutdown",
+        "test",
+        "build",
+        "test",
+        "build",
+    ]
+
+
 @pytest.mark.parametrize(
     ("overrides", "expected", "phases"),
     [

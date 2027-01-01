@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+RUNNER_PROBE = "devinfra/buildbuddy/ci/runner_probe.py"
 
 
 def _read_json_lockfile(path: Path, *, description: str) -> bytes | None:
@@ -160,14 +161,25 @@ def _quote_labels(path: Path) -> str:
 
 def _probe(stage: str) -> None:
     """Record runner state, while keeping the probe best-effort."""
-    _run(["python3", "devinfra/buildbuddy/ci/runner_probe.py", "snapshot", stage], check=False)
+    _run(["python3", RUNNER_PROBE, "snapshot", stage], check=False)
 
 
 def _finalize_probe(selection_snapshot: Path | None = None) -> None:
-    args = ["python3", "devinfra/buildbuddy/ci/runner_probe.py", "finalize", "--upload"]
+    args = ["python3", RUNNER_PROBE, "finalize", "--upload"]
     if selection_snapshot is not None:
         args.extend(["--selected-test-labels", str(selection_snapshot)])
     _run(args, check=False)
+
+
+def _restart_bazel_after_full_sweep() -> None:
+    """Keep a retained full-sweep Skyframe graph out of differential selection."""
+    try:
+        if _capture(["python3", RUNNER_PROBE, "previous-full-sweep"]).strip() != "true":
+            return
+        print("Restarting Bazel after the runner's previous full sweep.", flush=True)
+        subprocess.run(["bazel", "shutdown"], timeout=10, check=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("Could not restart Bazel after the runner's previous full sweep: %s", exc)
 
 
 def _announce_bazel_command(role: str) -> None:
@@ -260,6 +272,8 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
             event_base_sha=event_base or None,
             merge_sha=head_sha,
         )
+
+    _restart_bazel_after_full_sweep()
 
     cache_dir = temp_dir / "bd-cache"
     cache_dir.mkdir()
