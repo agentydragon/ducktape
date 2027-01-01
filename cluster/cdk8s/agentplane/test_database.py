@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
+import pytest
 import pytest_bazel
 from cdk8s import App, Chart
 
@@ -41,6 +42,16 @@ def test_staging_provisions_code_mode_login_for_existing_database(staging_manife
     assert data["dbname"] == database_resource["spec"]["name"]
     assert data["uri"].startswith(f"postgresql://{role_name}:")
     assert data["uri"].endswith(f"/{data['dbname']}")
+
+
+def test_code_mode_supervisor_login_requires_central_sampler(scratch_app_factory: Callable[[], App]) -> None:
+    chart = Chart(scratch_app_factory(), "agentplane-db-test")
+    env = replace(staging.ENV, central_sampler=None)
+    props = database.DbProps(
+        instances=1, wal_archive=False, profile=cnpg.OVH_PIRAEUS_SSD, code_mode_supervisor_login=True
+    )
+    with pytest.raises(ValueError, match="code_mode_supervisor_login requires central_sampler"):
+        database.Db(chart, "db", env, props)
 
 
 def test_staging_postgres_uses_lz4(staging_manifests: list[dict[str, Any]]) -> None:

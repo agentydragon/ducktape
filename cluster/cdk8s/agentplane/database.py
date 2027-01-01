@@ -126,6 +126,8 @@ class Db(Construct):
     """
 
     def __init__(self, scope: Construct, id: str, env: Environment, props: DbProps) -> None:
+        if props.code_mode_supervisor_login and env.central_sampler is None:
+            raise ValueError("code_mode_supervisor_login requires central_sampler")
         super().__init__(scope, id)
         cluster = postgres(env)
         # CNPG initdb owns app. The optional sampler keeps its database when disabled.
@@ -138,7 +140,7 @@ class Db(Construct):
             _role_credentials(self, f"role-credentials-{role}", cluster=cluster, role=role)
 
         auxiliary_roles: list[ClusterSpecManagedRoles] = []
-        if props.code_mode_supervisor_login and env.central_sampler is not None:
+        if props.code_mode_supervisor_login:
             _role_credentials(
                 self,
                 "role-credentials-code-mode-supervisor",
