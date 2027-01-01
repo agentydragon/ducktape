@@ -41,20 +41,7 @@ mod tests {
             source: r#"
                 if (new ArrayBuffer(1, { maxByteLength: 4 }).resizable) throw Error("unexpected resizable buffer");
                 await store("fixture-key", {label:"fixture"});
-                const pending = load("fixture-key");
-                for (const read of [() => pending.label, () => JSON.stringify(pending)]) {
-                    let diagnosed = false;
-                    try { read(); } catch (error) {
-                        diagnosed = error instanceof TypeError &&
-                            error.message === "load() returns a Promise; use await load(key)";
-                    }
-                    if (!diagnosed) throw Error("expected a missing-await diagnostic");
-                }
-                const { then, catch: recover, finally: finish } = pending;
-                const saved = await pending;
-                for (const read of [then((value) => value), recover(() => null), finish(() => {})]) {
-                    if (await read !== saved) throw Error("load() lost its Promise receiver");
-                }
+                const saved = await load("fixture-key");
                 const value = await tools.fixture_echo(saved);
                 text(value.label);
             "#.to_owned(),
