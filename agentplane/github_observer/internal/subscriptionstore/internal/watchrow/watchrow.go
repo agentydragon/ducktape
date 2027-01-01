@@ -13,7 +13,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
+	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/google/uuid"
 )
@@ -23,7 +25,7 @@ type Subscription struct {
 	ID uuid.UUID
 	// SourceProvider is the stored provider discriminator used to route source work.
 	SourceProvider string
-	Source         sourceadapter.Source
+	Source         githubmodel.Source
 	ExpiresAt      time.Time
 	LastSuccessAt  *time.Time
 	Failure        *model.SourceFailure
@@ -34,7 +36,7 @@ type Subscription struct {
 	// Expired is evaluated at the read's observation time.
 	Expired bool
 	// SourceStatus is the source-owned shared projection.
-	SourceStatus sourceadapter.SubscriptionStatus
+	SourceStatus *githubstate.Status
 }
 
 // Decode returns the current state and the immutable creation used to compare retries.
@@ -95,8 +97,7 @@ func Insert(ctx context.Context, tx transaction.Tx, id uuid.UUID, owner Owner, p
 	if err := tx.Queries.InsertWatch(ctx, sqlcdb.InsertWatchParams{
 		ID:                              id,
 		CreationProto:                   prepared.CreationProto,
-		SourceProvider:                  prepared.SourceProvider,
-		ActionsAfterSequence:            binding.ActionsAfterSequence,
+		SourceProvider:                  sourceadapter.GitHubProvider,
 		GithubStartPosition:             binding.GitHubStartPosition,
 		GithubAppID:                     binding.GitHubApp,
 		GithubInstallationID:            binding.GitHubInstallation,

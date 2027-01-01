@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
@@ -32,6 +31,15 @@ func cloneDatabase(t *testing.T) *sql.DB {
 	return db
 }
 
+var testGitHubAccess = githubstate.AccessKey{AppID: 1, InstallationID: 2, RepositoryID: 3}
+
+func testGitHubSource() githubmodel.Source {
+	return githubmodel.Source{
+		Repository: "test-owner/test-repo",
+		Subject:    githubmodel.BranchSubject{Name: "test-branch"},
+	}
+}
+
 func TestFreshBaselineSupportsObserverStore(t *testing.T) {
 	db := cloneDatabase(t)
 	if err := Up(t.Context(), db); err != nil {
@@ -40,7 +48,7 @@ func TestFreshBaselineSupportsObserverStore(t *testing.T) {
 	owner := subscriptionstore.Owner{Identity: model.Identity{Name: "baseline-identity", UID: "baseline-identity-uid"}}
 	id := uuid.New()
 	if err := subscriptionstore.New(db, transaction.New(db)).Follow(t.Context(), id, owner,
-		sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}), sourceadapter.ActionsAuthorization{},
+		testGitHubSource(), testGitHubAccess,
 		time.Now().Add(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -72,17 +80,17 @@ func TestRetireActionsSubscriptions(t *testing.T) {
 	expires := time.Now().Add(time.Hour)
 	expiredAction, activeAction, githubWatch := uuid.New(), uuid.New(), uuid.New()
 	for _, id := range []uuid.UUID{expiredAction, activeAction} {
-		source := sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()})
-		if err := store.Follow(ctx, id, owner, source, sourceadapter.ActionsAuthorization{}, expires); err != nil {
-			t.Fatal(err)
-		}
+		requestID := uuid.New()
+		// Historical SubscriptionCreation: lifetime_days = 1, actions (field 4)
+		// contains the 16-byte request_id. Preserve the fixture after removing the old writer.
+		legacy := append([]byte{0x18, 0x01, 0x22, 0x12, 0x0a, 0x10}, requestID[:]...)
+		postgres.Exec(t, db, `INSERT INTO subscription (
+			id, creation_proto, source_provider, actions_after_sequence, expires_at, generation,
+			owner_identity_name, owner_identity_uid
+		) VALUES ($1, $2, 'actions', 0, $3, 0, $4, $5)`,
+			id, legacy, expires, owner.Identity.Name, owner.Identity.UID)
 	}
-	source := sourceadapter.WrapGitHubSource(githubmodel.Source{
-		Repository: "test-owner/test-repo",
-		Subject:    githubmodel.BranchSubject{Name: "test-branch"},
-	})
-	auth := sourceadapter.GitHubAuthorization{Access: githubstate.AccessKey{AppID: 1, InstallationID: 2, RepositoryID: 3}}
-	if err := store.Follow(ctx, githubWatch, owner, source, auth, expires); err != nil {
+	if err := store.Follow(ctx, githubWatch, owner, testGitHubSource(), testGitHubAccess, expires); err != nil {
 		t.Fatal(err)
 	}
 	// An expired GitHub row must survive too: expiry alone is not the deletion criterion.

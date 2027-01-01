@@ -16,7 +16,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/durations"
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox/testing"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -217,8 +216,7 @@ func (h *harness) follow(source githubmodel.Source) subscriptionstore.Subscripti
 		h.t.Fatal(err)
 	}
 	id := uuid.New()
-	if err := h.store.Follow(h.t.Context(), id, testIncarnation, sourceadapter.WrapGitHubSource(source),
-		sourceadapter.GitHubAuthorization{Access: access}, time.Now().Add(7*24*time.Hour)); err != nil {
+	if err := h.store.Follow(h.t.Context(), id, testIncarnation, source, access, time.Now().Add(7*24*time.Hour)); err != nil {
 		h.t.Fatal(err)
 	}
 	h.mailbox.Route(id, testSession)

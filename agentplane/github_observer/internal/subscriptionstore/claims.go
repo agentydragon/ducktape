@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
+	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore/internal/watchrow"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
@@ -132,7 +132,7 @@ func (s *Store) NextSourceWorkAt(ctx context.Context) (*time.Time, error) {
 // DueSubscription is a subscription whose source is due to be read.
 type DueSubscription struct {
 	Subscription
-	SourceState sourceadapter.DueState
+	Access *githubstate.AccessKey
 	// Generation moves on each time GitHub ingress wakes the subscription, so that a read made before can tell
 	// that it may have missed a delivery.
 	Generation int64
@@ -147,7 +147,6 @@ func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, erro
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	afterSequence, app, installation, repository := row.ActionsAfterSequence, row.GithubAppID, row.GithubInstallationID, row.GithubRepositoryID
 	generation, reason := row.Generation, row.DueReason
 	if !row.CurrentReason {
 		reason = nil
@@ -164,9 +163,14 @@ func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, erro
 	}
 	due := DueSubscription{
 		Subscription: subscription,
-		SourceState:  sourceadapter.DecodeDueState(subscription.Source, afterSequence, app, installation, repository),
 		Generation:   generation,
 		DueReason:    decodeDueReason(reason),
+	}
+	// A missing binding remains absent so the worker can report an unbound watch.
+	if row.GithubAppID.Valid {
+		due.Access = &githubstate.AccessKey{
+			AppID: row.GithubAppID.Int64, InstallationID: row.GithubInstallationID.Int64, RepositoryID: row.GithubRepositoryID.Int64,
+		}
 	}
 	return &due, nil
 }

@@ -3,7 +3,6 @@ package fanout
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
@@ -33,10 +32,7 @@ func (r *Recording) readPending(ctx context.Context, tx transaction.Tx) (page, e
 	if err != nil {
 		return page{}, err
 	}
-	source, ok := body.Source.(sourceadapter.GitHubSource)
-	if !ok {
-		return page{}, fmt.Errorf("subscription %s is not a GitHub subscription", r.SubscriptionID)
-	}
+	source := body.Source
 	if r.Subject.Kind == "branch" {
 		if !source.BranchHeadObservationsSelected() {
 			return page{}, nil
@@ -44,16 +40,16 @@ func (r *Recording) readPending(ctx context.Context, tx transaction.Tx) (page, e
 		return r.readBranchHead(ctx, tx)
 	}
 
-	pending, err := r.readMergeability(ctx, tx, source.Source, readPendingRow.GithubMergeabilityAfterSequence, readPendingRow.GithubMergeabilityInitialized)
+	pending, err := r.readMergeability(ctx, tx, source, readPendingRow.GithubMergeabilityAfterSequence, readPendingRow.GithubMergeabilityInitialized)
 	if err != nil {
 		return page{}, err
 	}
-	commits, err := r.readCommitObservations(ctx, tx, source.Source, readPendingRow.GithubCommitAfterSequence)
+	commits, err := r.readCommitObservations(ctx, tx, source, readPendingRow.GithubCommitAfterSequence)
 	if err != nil {
 		return page{}, err
 	}
 	pending.add(commits)
-	pr, err := r.readPRState(ctx, tx, source.Source, readPendingRow.GithubPrStateAfterSequence)
+	pr, err := r.readPRState(ctx, tx, source, readPendingRow.GithubPrStateAfterSequence)
 	if err != nil {
 		return page{}, err
 	}

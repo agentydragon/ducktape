@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/wakeup"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -26,9 +25,9 @@ func TestFollowingANewWatchWakesWorkersAndARepeatDoesNot(t *testing.T) {
 	check := wakeChecker(t, f)
 
 	var watch Subscription
-	check("following a new watch", true, func() { watch = f.follow(t, actionsSource()) })
+	check("following a new watch", true, func() { watch = f.follow(t, testSource()) })
 	check("following it again", false, func() {
-		if err := f.Follow(t.Context(), watch.ID, f.owner(), watch.Source, sourceadapter.ActionsAuthorization{}, time.Now().Add(time.Hour)); err != nil {
+		if err := f.Follow(t.Context(), watch.ID, f.owner(), watch.Source, testAccess, time.Now().Add(time.Hour)); err != nil {
 			t.Error(err)
 		}
 	})
@@ -38,7 +37,7 @@ func TestRefreshingWakesWorkersOnlyWhenItRevivesAnExpiredWatch(t *testing.T) {
 	f := newFixture(t)
 	check := wakeChecker(t, f)
 	var watch Subscription
-	check("following a new watch", true, func() { watch = f.follow(t, actionsSource()) })
+	check("following a new watch", true, func() { watch = f.follow(t, testSource()) })
 	refresh := func() {
 		if ok, err := f.RefreshFollow(t.Context(), watch.ID, f.owner(), time.Now().Add(time.Hour)); err != nil || !ok {
 			t.Errorf("refreshed = %v, %v; want true", ok, err)

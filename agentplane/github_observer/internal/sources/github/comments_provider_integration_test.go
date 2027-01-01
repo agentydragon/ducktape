@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub observations from common notification types.
@@ -142,7 +141,7 @@ func TestCommentRepairFailureIsIndependentAndRetriesWithoutSkippingFeedback(t *t
 	claim := h.claim()
 	h.reconcileAll(claim)
 	view := h.subscription(sub.ID)
-	status := view.SourceStatus.(sourceadapter.GitHubStatus).Status
+	status := view.SourceStatus
 	if view.Failure != nil || status.IssueComments == nil || status.IssueComments.Failure == nil ||
 		status.IssueComments.Failure.Kind != model.FailureAccessDenied || status.IssueComments.RetryAt == nil ||
 		status.IssueComments.LastSuccessAt != nil || status.ReviewComments == nil || status.ReviewComments.LastSuccessAt == nil {

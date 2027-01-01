@@ -13,7 +13,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -256,7 +255,7 @@ func TestSubscriptionSnapshotsUseOnlyTheBoundBaseInstallation(t *testing.T) {
 	}
 
 	sub := g.followIn(t, "late", seed.Source)
-	access := g.get(t, sub.ID).SourceStatus.(sourceadapter.GitHubStatus).Status.Access
+	access := g.get(t, sub.ID).SourceStatus.Access
 	if len(access) != 1 || access[0].Key != g.access() {
 		t.Errorf("status grants = %+v, want bound base only", access)
 	}

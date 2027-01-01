@@ -9,19 +9,10 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/github_observer
 // SubscriptionCreation is the immutable typed configuration a subscription was created with.
 // Its discriminator lives in a relational column.
 message SubscriptionCreation {
-  reserved 1, 2;
-  reserved "destination_ref", "session_id";
+  reserved 1, 2, 4;
+  reserved "destination_ref", "session_id", "actions";
   int64 lifetime_days = 3;
-
-  oneof source {
-    ActionsSource actions = 4;
-    GitHubSource github = 5;
-  }
-}
-
-message ActionsSource {
-  bytes request_id = 1;
-  int64 after_sequence = 2;
+  GitHubSource github = 5;
 }
 
 message GitHubSource {

@@ -6,9 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
+	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/migrations"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -48,16 +49,20 @@ func (f fixture) owner() Owner {
 	return Owner{Identity: f.identity}
 }
 
-// actionsSource follows one new Action request.
-func actionsSource() sourceadapter.Source {
-	return sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()})
+var testAccess = githubstate.AccessKey{AppID: 1, InstallationID: 2, RepositoryID: 3}
+
+func testSource() githubmodel.Source {
+	return githubmodel.Source{
+		Repository: "test-owner/test-repo",
+		Subject:    githubmodel.BranchSubject{Name: "test-" + uuid.NewString()},
+	}
 }
 
 // follow binds a new Dispatcher watch of the source with a week's lease.
-func (f fixture) follow(t *testing.T, source sourceadapter.Source) Subscription {
+func (f fixture) follow(t *testing.T, source githubmodel.Source) Subscription {
 	t.Helper()
 	id := uuid.New()
-	if err := f.Follow(t.Context(), id, f.owner(), source, sourceadapter.ActionsAuthorization{}, time.Now().Add(7*24*time.Hour)); err != nil {
+	if err := f.Follow(t.Context(), id, f.owner(), source, testAccess, time.Now().Add(7*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	return f.get(t, id)

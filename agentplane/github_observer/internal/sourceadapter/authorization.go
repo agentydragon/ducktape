@@ -2,67 +2,39 @@ package sourceadapter
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/google/uuid"
 )
 
-// Authorization is the closed set of successful source authorizations.
-type Authorization interface{ isAuthorization() }
-
-type (
-	ActionsAuthorization struct{}
-	GitHubAuthorization  struct{ Access githubstate.AccessKey }
-)
-
-func (ActionsAuthorization) isAuthorization() {}
-func (GitHubAuthorization) isAuthorization()  {}
-
-// PreparedSubscription keeps the stored creation and the source it was
-// authorized for together through the subscription transaction.
+// PreparedSubscription keeps the stored creation and authorized access together
+// through the subscription transaction.
 type PreparedSubscription struct {
-	CreationProto        []byte
-	SourceProvider       string
-	actionsAfterSequence sql.NullInt64
-	github               *githubSubscription
+	CreationProto []byte
+	source        githubmodel.Source
+	access        githubstate.AccessKey
+	subject       githubstate.SubjectKey
 }
 
-type githubSubscription struct {
-	source  GitHubSource
-	access  githubstate.AccessKey
-	subject githubstate.SubjectKey
-}
-
-// LockTx precedes the subscription lock for sources that share ingress state.
+// LockTx locks shared ingress state before the subscription lock.
 func (p PreparedSubscription) LockTx(ctx context.Context, tx transaction.Tx) error {
-	if p.github == nil {
-		return nil
-	}
 	return githubstate.Lock(ctx, tx)
 }
 
 // BindTx runs only after idempotency replay and quota checks.
 func (p PreparedSubscription) BindTx(ctx context.Context, tx transaction.Tx) (model.SubscriptionBinding, error) {
-	g := p.github
-	if g == nil {
-		return model.SubscriptionBinding{ActionsAfterSequence: p.actionsAfterSequence}, nil
-	}
-	if err := githubstate.GrantTx(ctx, tx, g.access, g.source.Repository); err != nil {
+	if err := githubstate.GrantTx(ctx, tx, p.access, p.source.Repository); err != nil {
 		return model.SubscriptionBinding{}, err
 	}
-	return publication.BindSubscriptionTx(ctx, tx, g.access.AppID, g.access.InstallationID, g.access.RepositoryID, g.subject.Kind, g.subject.Key)
+	return publication.BindSubscriptionTx(ctx, tx, p.access.AppID, p.access.InstallationID, p.access.RepositoryID, p.subject.Kind, p.subject.Key)
 }
 
 // InitializeTx writes creation snapshots after the subscription exists.
 func (p PreparedSubscription) InitializeTx(ctx context.Context, tx transaction.Tx, id uuid.UUID) error {
-	g := p.github
-	if g == nil {
-		return nil
-	}
-	return publication.InitializeSubscriptionTx(ctx, tx, id, g.source.Source,
-		g.access.AppID, g.access.InstallationID, g.access.RepositoryID, g.subject.Kind, g.subject.Key)
+	return publication.InitializeSubscriptionTx(ctx, tx, id, p.source,
+		p.access.AppID, p.access.InstallationID, p.access.RepositoryID, p.subject.Kind, p.subject.Key)
 }

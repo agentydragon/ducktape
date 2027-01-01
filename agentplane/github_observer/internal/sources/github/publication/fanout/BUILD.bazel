@@ -72,7 +72,6 @@ go_test(
     deps = [
         "//agentplane/github_observer:storage_go_proto",
         "//agentplane/github_observer/internal/mailbox/testing",
-        "//agentplane/github_observer/internal/sourceadapter",
         "//agentplane/github_observer/internal/sources",
         "//agentplane/github_observer/internal/sources/github/filters",
         "//agentplane/github_observer/internal/sources/github/observation",

@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -16,8 +15,6 @@ import (
 // timeTolerance covers PostgreSQL's microsecond timestamps and the clocks of the test and the database, which
 // are one host's.
 const timeTolerance = 2 * time.Millisecond
-
-func ptr[T any](v T) *T { return &v }
 
 // newClaimFixture is a fixture over a database without the other tests' subscriptions: Claim takes whichever
 // subscription is due, not the owner's.
@@ -76,7 +73,7 @@ func TestConcurrentSourceClaimsNeverShareASubscription(t *testing.T) {
 	const subscriptions, workers = 6, 12
 	want := map[uuid.UUID]bool{}
 	for range subscriptions {
-		want[f.follow(t, actionsSource()).ID] = true
+		want[f.follow(t, testSource()).ID] = true
 	}
 
 	var (
@@ -117,7 +114,7 @@ func TestConcurrentSourceClaimsNeverShareASubscription(t *testing.T) {
 
 func TestAnExpiredLeaseIsClaimedAgainAndTheOldClaimLosesItsWrites(t *testing.T) {
 	f := newClaimFixture(t)
-	f.follow(t, actionsSource())
+	f.follow(t, testSource())
 	old := f.sourceClaim(t)
 	postgres.Exec(t, f.db, `UPDATE subscription SET claim_until = now() - interval '1 second' WHERE id = $1`, old.SubscriptionID)
 
@@ -144,7 +141,7 @@ func TestEveryWriteOfAClaimIsFencedByTheLease(t *testing.T) {
 	for name, lose := range losses {
 		t.Run(name, func(t *testing.T) {
 			f := newClaimFixture(t)
-			subscription := f.follow(t, actionsSource())
+			subscription := f.follow(t, testSource())
 			claim := f.sourceClaim(t)
 			due := f.source(t, claim)
 			if due == nil {
@@ -172,10 +169,10 @@ func TestEveryWriteOfAClaimIsFencedByTheLease(t *testing.T) {
 
 func TestClaimTakesTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
 	f := newClaimFixture(t)
-	newer := f.follow(t, actionsSource())
-	older := f.follow(t, sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New(), AfterSequence: 7}))
-	later := f.follow(t, actionsSource())
-	expired := f.follow(t, actionsSource())
+	newer := f.follow(t, testSource())
+	older := f.follow(t, testSource())
+	later := f.follow(t, testSource())
+	expired := f.follow(t, testSource())
 	f.expire(t, expired.ID)
 	for id, wait := range map[uuid.UUID]string{
 		newer.ID: "10 seconds", older.ID: "20 seconds", expired.ID: "40 seconds",
@@ -191,7 +188,7 @@ func TestClaimTakesTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
 		t.Fatal("the claimed subscription was not due")
 	}
 	requireEqual(t, due.ID, older.ID)
-	requireEqual(t, due.SourceState, sourceadapter.ActionsDueState{AfterSequence: ptr(int64(7))})
+	requireEqual(t, due.Access, &testAccess)
 
 	// Postponing it is not a failure, and it is not due again until then.
 	if err := f.SourceDeferred(t.Context(), claim, *due, time.Now().Add(time.Hour), DueLeaseDeferral); err != nil {
@@ -209,7 +206,7 @@ func TestClaimTakesTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
 	if due == nil {
 		t.Fatal("the second subscription was not due")
 	}
-	requireEqual(t, due.SourceState, sourceadapter.ActionsDueState{AfterSequence: ptr(int64(0))})
+	requireEqual(t, due.Access, &testAccess)
 	if err := f.SourceDeferred(t.Context(), next, *due, time.Now().Add(time.Hour), DueLeaseDeferral); err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +215,7 @@ func TestClaimTakesTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
 
 func TestSourceFailureIsShownOnTheSubscriptionAndRetried(t *testing.T) {
 	f := newClaimFixture(t)
-	subscription := f.follow(t, actionsSource())
+	subscription := f.follow(t, testSource())
 	claim := f.sourceClaim(t)
 
 	fail := func(kind model.SourceFailureKind, message string) Subscription {
@@ -267,8 +264,8 @@ func TestSourceFailureIsShownOnTheSubscriptionAndRetried(t *testing.T) {
 
 func TestSourceFailureHealthIsPerSubscription(t *testing.T) {
 	f := newClaimFixture(t)
-	failing := f.follow(t, actionsSource())
-	healthy := f.follow(t, actionsSource())
+	failing := f.follow(t, testSource())
+	healthy := f.follow(t, testSource())
 	postgres.Exec(t, f.db, `UPDATE subscription SET next_attempt = now() - interval '1 minute' WHERE id = $1`, failing.ID)
 	claim := f.sourceClaim(t)
 
@@ -287,7 +284,7 @@ func TestSourceFailureHealthIsPerSubscription(t *testing.T) {
 
 func TestAFailureReportedAfterTheSubscriptionExpiredIsIgnored(t *testing.T) {
 	f := newClaimFixture(t)
-	created := f.follow(t, actionsSource())
+	created := f.follow(t, testSource())
 	claim := f.sourceClaim(t)
 	due := f.source(t, claim)
 	if due == nil {

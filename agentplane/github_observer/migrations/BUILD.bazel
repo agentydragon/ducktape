@@ -20,7 +20,6 @@ go_test(
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/github_observer/internal/sourceadapter",
         "//agentplane/github_observer/internal/sources/github/state",
         "//agentplane/github_observer/internal/subscriptionstore",
         "//agentplane/github_observer/internal/transaction",

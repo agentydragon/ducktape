@@ -4,7 +4,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -13,25 +12,17 @@ import (
 	"github.com/google/uuid"
 )
 
-func actionsSource() sourceadapter.Source {
-	return sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()})
-}
-
 func TestAGitHubSubscriptionIsBoundToTheAccessItWasAuthorizedUnder(t *testing.T) {
 	f := newGitHubFixture(t)
-	github := sourceadapter.WrapGitHubSource(githubmodel.Source{Repository: "owner/repository", Subject: githubmodel.PullRequestSubject{Number: 1}})
-	access := githubstate.AccessKey{AppID: 1, InstallationID: 2, RepositoryID: 3}
+	github := githubmodel.Source{Repository: "test-owner/test-repo", Subject: githubmodel.PullRequestSubject{Number: 1}}
 	invalidAccess := []githubstate.AccessKey{{InstallationID: 2, RepositoryID: 3}, {AppID: 1, RepositoryID: 3}, {AppID: 1, InstallationID: 2}}
 	for _, bad := range invalidAccess {
-		if err := f.followSource(t, uuid.New(), github, sourceadapter.GitHubAuthorization{Access: bad}); !errors.Is(err, model.ErrInvalid) {
+		if err := f.followSource(t, uuid.New(), github, bad); !errors.Is(err, model.ErrInvalid) {
 			t.Errorf("access %+v: error = %v, want model.ErrInvalid", bad, err)
 		}
 	}
-	if err := f.followSource(t, uuid.New(), github, nil); err == nil {
+	if err := f.followSource(t, uuid.New(), github, githubstate.AccessKey{}); err == nil {
 		t.Error("a GitHub subscription was created without the access it was authorized under")
-	}
-	if err := f.followSource(t, uuid.New(), actionsSource(), sourceadapter.GitHubAuthorization{Access: access}); err == nil {
-		t.Error("an Actions subscription was created bound to GitHub access")
 	}
 	if subscriptions := postgres.Count(t, f.db, `SELECT count(*) FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, f.owner.Identity.Name, f.owner.Identity.UID); subscriptions != 0 {
 		t.Fatalf("%d subscriptions, want none", subscriptions)
@@ -124,7 +115,7 @@ func TestAGitHubWatchStoresItsTypedCreation(t *testing.T) {
 	if provider != "github" || !hasTypedCreation {
 		t.Fatalf("new GitHub subscription storage = (provider %q, typed %t), want typed GitHub creation", provider, hasTypedCreation)
 	}
-	if stored := g.get(t, watch.ID).Source; !sourceadapter.SourcesEqual(stored, sourceadapter.WrapGitHubSource(source)) {
+	if stored := g.get(t, watch.ID).Source; !stored.Equal(source) {
 		t.Fatalf("stored typed GitHub creation = %+v; want %+v", stored, source)
 	}
 }
@@ -136,42 +127,31 @@ func TestADueSubscriptionCarriesTheGitHubAccessItWasAuthorizedUnder(t *testing.T
 
 	due, err := g.Source(t.Context(), claim)
 	if err != nil || due == nil {
-		t.Fatalf("sourceadapter.Source = %+v, %v; want the subscription", due, err)
+		t.Fatalf("due subscription = %+v, %v; want the subscription", due, err)
 	}
 	requireEqual(t, due.ID, subscription.ID)
-	requireEqual(t, due.SourceState, sourceadapter.GitHubDueState{Access: g.access()})
+	requireEqual(t, due.Access, ptr(g.access()))
 	requireEqual(t, due.Generation, int64(0))
 
 	g.deliver(t, "issues", onIssue(7))
 	if due, err = g.Source(t.Context(), claim); err != nil || due == nil || due.Generation != 1 {
-		t.Fatalf("sourceadapter.Source after ingress = %+v, %v; want generation 1", due, err)
+		t.Fatalf("due subscription after ingress = %+v, %v; want generation 1", due, err)
 	}
-
-	actions := uuid.New()
-	if err := g.followSource(t, actions, actionsSource(), sourceadapter.ActionsAuthorization{}); err != nil {
-		t.Fatal(err)
-	}
-	g.expire(t, subscription.ID)
-	actionsClaim := g.claimSubscription(t, actions)
-	if due, err = g.Source(t.Context(), actionsClaim); err != nil || due == nil {
-		t.Fatalf("sourceadapter.Source of an Actions subscription = %+v, %v", due, err)
-	}
-	requireEqual(t, due.SourceState, sourceadapter.ActionsDueState{AfterSequence: ptr(int64(0))})
 }
 
 func TestARepeatedFollowRequiresAuthorizationWithoutGrantingAnotherInstallation(t *testing.T) {
 	g := newGitHubFixture(t)
 	original := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}))
-	source := sourceadapter.WrapGitHubSource(original.Source)
-	if err := g.followSource(t, original.ID, source, sourceadapter.ActionsAuthorization{}); err == nil {
-		t.Fatal("followed a GitHub watch again with Action authorization")
+	source := original.Source
+	if err := g.followSource(t, original.ID, source, githubstate.AccessKey{}); err == nil {
+		t.Fatal("followed a GitHub watch again without GitHub access")
 	}
 
 	// The caller now has access through a different installation. Following
 	// the known watch again keeps it without registering the new grant.
 	other := g.access()
 	other.InstallationID++
-	if err := g.followSource(t, original.ID, source, sourceadapter.GitHubAuthorization{Access: other}); err != nil {
+	if err := g.followSource(t, original.ID, source, other); err != nil {
 		t.Fatal(err)
 	}
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM subscription WHERE id = $1 AND github_installation_id = $2`, original.ID, g.installation); got != 1 {

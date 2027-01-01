@@ -22,7 +22,7 @@ SELECT s.id, s.creation_proto, s.source_provider, s.expires_at,
 
 -- name: DueWatch :one
 SELECT s.id, s.creation_proto, s.source_provider, s.expires_at,
-    s.last_success_at, s.error, s.error_kind, s.error_since, s.error_observed_at, s.next_attempt, s.actions_after_sequence, s.generation, s.github_app_id, s.github_installation_id,
+    s.last_success_at, s.error, s.error_kind, s.error_since, s.error_observed_at, s.next_attempt, s.generation, s.github_app_id, s.github_installation_id,
  s.github_repository_id, s.due_reason, (s.due_reason_at IS NOT DISTINCT FROM s.next_attempt)::boolean AS current_reason
 FROM subscription s WHERE s.id=$1 AND s.expires_at>now() AND s.next_attempt<=now();
 
