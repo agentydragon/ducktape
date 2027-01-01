@@ -7,8 +7,6 @@ import "agentplane/proto/routing.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/processpb";
-
 service ProcessService {
   rpc GetExecutor(GetExecutorRequest) returns (GetExecutorResponse) {
     option (agentplane.proto.environment_route) = {field: "environment_uid"};

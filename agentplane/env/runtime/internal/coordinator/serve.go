@@ -21,7 +21,7 @@ func (r *Runtime) listenControl() (net.Listener, *grpc.Server, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	processbackendpb.RegisterProcessBackendServer(server, &processProxy{runtime: r})
+	processbackendpb.RegisterProcessBackendServiceServer(server, &processProxy{runtime: r})
 	return listener, server, nil
 }
 

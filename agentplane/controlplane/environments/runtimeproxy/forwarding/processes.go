@@ -30,7 +30,7 @@ type processServer struct {
 
 // Resolve binding and assignment afresh for every call, including release.
 // The scope is constructed here, never decoded from the caller's request.
-func (s *processServer) route(ctx context.Context, req proto.Message) (pb.ProcessBackendClient, *executorpb.ExecutionScope, error) {
+func (s *processServer) route(ctx context.Context, req proto.Message) (pb.ProcessBackendServiceClient, *executorpb.ExecutionScope, error) {
 	uid, _, err := ResolveRoute(ctx, req)
 	if err != nil {
 		return nil, nil, err
@@ -40,7 +40,16 @@ func (s *processServer) route(ctx context.Context, req proto.Message) (pb.Proces
 	if err != nil {
 		return nil, nil, executionEnvironmentStatus(err)
 	}
-	return pb.NewProcessBackendClient(conn.direct), scope, nil
+	return pb.NewProcessBackendServiceClient(conn.direct), scope, nil
+}
+
+// unwrap returns the public response the backend carried.
+func unwrap[T proto.Message](backend interface{ GetResponse() T }, err error) (T, error) {
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return backend.GetResponse(), nil
 }
 
 func (s *processServer) GetExecutor(ctx context.Context, req *api.GetExecutorRequest) (*api.GetExecutorResponse, error) {
@@ -48,7 +57,7 @@ func (s *processServer) GetExecutor(ctx context.Context, req *api.GetExecutorReq
 	if err != nil {
 		return nil, err
 	}
-	return client.GetExecutor(ctx, &pb.GetExecutorRequest{Scope: scope, Request: req})
+	return unwrap(client.GetExecutor(ctx, &pb.GetExecutorRequest{Scope: scope, Request: req}))
 }
 
 func (s *processServer) StartProcess(ctx context.Context, req *api.StartProcessRequest) (*api.StartProcessResponse, error) {
@@ -56,7 +65,7 @@ func (s *processServer) StartProcess(ctx context.Context, req *api.StartProcessR
 	if err != nil {
 		return nil, err
 	}
-	return client.StartProcess(ctx, &pb.StartProcessRequest{Scope: scope, Request: req})
+	return unwrap(client.StartProcess(ctx, &pb.StartProcessRequest{Scope: scope, Request: req}))
 }
 
 func (s *processServer) ReadProcess(ctx context.Context, req *api.ReadProcessRequest) (*api.ReadProcessResponse, error) {
@@ -64,7 +73,7 @@ func (s *processServer) ReadProcess(ctx context.Context, req *api.ReadProcessReq
 	if err != nil {
 		return nil, err
 	}
-	return client.ReadProcess(ctx, &pb.ReadProcessRequest{Scope: scope, Request: req})
+	return unwrap(client.ReadProcess(ctx, &pb.ReadProcessRequest{Scope: scope, Request: req}))
 }
 
 func (s *processServer) WriteProcess(ctx context.Context, req *api.WriteProcessRequest) (*api.WriteProcessResponse, error) {
@@ -72,7 +81,7 @@ func (s *processServer) WriteProcess(ctx context.Context, req *api.WriteProcessR
 	if err != nil {
 		return nil, err
 	}
-	return client.WriteProcess(ctx, &pb.WriteProcessRequest{Scope: scope, Request: req})
+	return unwrap(client.WriteProcess(ctx, &pb.WriteProcessRequest{Scope: scope, Request: req}))
 }
 
 func (s *processServer) SignalProcess(ctx context.Context, req *api.SignalProcessRequest) (*api.SignalProcessResponse, error) {
@@ -80,7 +89,7 @@ func (s *processServer) SignalProcess(ctx context.Context, req *api.SignalProces
 	if err != nil {
 		return nil, err
 	}
-	return client.SignalProcess(ctx, &pb.SignalProcessRequest{Scope: scope, Request: req})
+	return unwrap(client.SignalProcess(ctx, &pb.SignalProcessRequest{Scope: scope, Request: req}))
 }
 
 func (s *processServer) TerminateProcess(ctx context.Context, req *api.TerminateProcessRequest) (*api.TerminateProcessResponse, error) {
@@ -88,7 +97,7 @@ func (s *processServer) TerminateProcess(ctx context.Context, req *api.Terminate
 	if err != nil {
 		return nil, err
 	}
-	return client.TerminateProcess(ctx, &pb.TerminateProcessRequest{Scope: scope, Request: req})
+	return unwrap(client.TerminateProcess(ctx, &pb.TerminateProcessRequest{Scope: scope, Request: req}))
 }
 
 func (s *processServer) ListProcesses(ctx context.Context, req *api.ListProcessesRequest) (*api.ListProcessesResponse, error) {
@@ -96,7 +105,7 @@ func (s *processServer) ListProcesses(ctx context.Context, req *api.ListProcesse
 	if err != nil {
 		return nil, err
 	}
-	return client.ListProcesses(ctx, &pb.ListProcessesRequest{Scope: scope, Request: req})
+	return unwrap(client.ListProcesses(ctx, &pb.ListProcessesRequest{Scope: scope, Request: req}))
 }
 
 func (s *processServer) ReleaseProcess(ctx context.Context, req *api.ReleaseProcessRequest) (*api.ReleaseProcessResponse, error) {
@@ -104,5 +113,5 @@ func (s *processServer) ReleaseProcess(ctx context.Context, req *api.ReleaseProc
 	if err != nil {
 		return nil, err
 	}
-	return client.ReleaseProcess(ctx, &pb.ReleaseProcessRequest{Scope: scope, Request: req})
+	return unwrap(client.ReleaseProcess(ctx, &pb.ReleaseProcessRequest{Scope: scope, Request: req}))
 }

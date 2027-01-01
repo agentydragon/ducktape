@@ -70,8 +70,8 @@ func TestCallerProcessSurvivesRuntimeReplacement(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = core.Close() })
 	backend := grpc.NewServer()
-	pb.RegisterProcessBackendServer(backend, &typedbackend.ProcessServer{Native: core})
-	client := pb.NewProcessBackendClient(grpcserver.ConnectInMemory(t, backend))
+	pb.RegisterProcessBackendServiceServer(backend, &typedbackend.ProcessServer{Native: core})
+	client := pb.NewProcessBackendServiceClient(grpcserver.ConnectInMemory(t, backend))
 	const uid = "aceb28ad-b4bc-467a-b68a-6db5c0969b6c"
 	scope := &executorpb.ExecutionScope{Attribution: &executorpb.ExecutionScope_IdentityUid{IdentityUid: "test-caller"}}
 	var id string
@@ -87,7 +87,7 @@ func TestCallerProcessSurvivesRuntimeReplacement(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		id = started.ProcessId
+		id = started.GetResponse().GetProcessId()
 	})
 	if id == "" {
 		t.Fatal("missing process ID")
@@ -106,9 +106,10 @@ func TestCallerProcessSurvivesRuntimeReplacement(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got += result.Output.GetStdout()
-		req.Request.Offset = result.Output.NextOffset
-		if result.Output.Closed && !result.Output.More {
+		output := result.GetResponse().GetOutput()
+		got += output.GetStdout()
+		req.Request.Offset = output.GetNextOffset()
+		if output.GetClosed() && !output.GetMore() {
 			break
 		}
 	}

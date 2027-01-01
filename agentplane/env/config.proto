@@ -13,8 +13,6 @@ import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/env/envconfig";
-
 // All Environment Runtime policy supplied by its template, separate from Environment launch identity.
 message Configuration {
   option (buf.validate.message).cel = {

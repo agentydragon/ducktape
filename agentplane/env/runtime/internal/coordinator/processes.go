@@ -3,7 +3,6 @@ package coordinator
 import (
 	"context"
 
-	api "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/processpb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	pb "github.com/agentydragon/ducktape/agentplane/env/api/processbackendpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/service"
@@ -13,14 +12,14 @@ import (
 )
 
 type processProxy struct {
-	pb.UnimplementedProcessBackendServer
+	pb.UnimplementedProcessBackendServiceServer
 	runtime *Runtime
 }
 
 func forwardProcess[Request interface {
 	GetScope() *executorpb.ExecutionScope
 }, Response any](
-	ctx context.Context, p *processProxy, req Request, call func(pb.ProcessBackendClient, context.Context, Request, ...grpc.CallOption) (*Response, error),
+	ctx context.Context, p *processProxy, req Request, call func(pb.ProcessBackendServiceClient, context.Context, Request, ...grpc.CallOption) (*Response, error),
 ) (*Response, error) {
 	scope := req.GetScope()
 	if scope.GetIdentityUid() == "" || scope.GetExpectedIncarnationUid() != "" {
@@ -38,34 +37,34 @@ func forwardProcess[Request interface {
 	return call(backend.Processes, outgoing, req)
 }
 
-func (p *processProxy) GetExecutor(ctx context.Context, req *pb.GetExecutorRequest) (*api.GetExecutorResponse, error) {
-	return forwardProcess(ctx, p, req, pb.ProcessBackendClient.GetExecutor)
+func (p *processProxy) GetExecutor(ctx context.Context, req *pb.GetExecutorRequest) (*pb.GetExecutorResponse, error) {
+	return forwardProcess(ctx, p, req, pb.ProcessBackendServiceClient.GetExecutor)
 }
 
-func (p *processProxy) StartProcess(ctx context.Context, req *pb.StartProcessRequest) (*api.StartProcessResponse, error) {
-	return forwardProcess(ctx, p, req, pb.ProcessBackendClient.StartProcess)
+func (p *processProxy) StartProcess(ctx context.Context, req *pb.StartProcessRequest) (*pb.StartProcessResponse, error) {
+	return forwardProcess(ctx, p, req, pb.ProcessBackendServiceClient.StartProcess)
 }
 
-func (p *processProxy) ReadProcess(ctx context.Context, req *pb.ReadProcessRequest) (*api.ReadProcessResponse, error) {
-	return forwardProcess(ctx, p, req, pb.ProcessBackendClient.ReadProcess)
+func (p *processProxy) ReadProcess(ctx context.Context, req *pb.ReadProcessRequest) (*pb.ReadProcessResponse, error) {
+	return forwardProcess(ctx, p, req, pb.ProcessBackendServiceClient.ReadProcess)
 }
 
-func (p *processProxy) WriteProcess(ctx context.Context, req *pb.WriteProcessRequest) (*api.WriteProcessResponse, error) {
-	return forwardProcess(ctx, p, req, pb.ProcessBackendClient.WriteProcess)
+func (p *processProxy) WriteProcess(ctx context.Context, req *pb.WriteProcessRequest) (*pb.WriteProcessResponse, error) {
+	return forwardProcess(ctx, p, req, pb.ProcessBackendServiceClient.WriteProcess)
 }
 
-func (p *processProxy) SignalProcess(ctx context.Context, req *pb.SignalProcessRequest) (*api.SignalProcessResponse, error) {
-	return forwardProcess(ctx, p, req, pb.ProcessBackendClient.SignalProcess)
+func (p *processProxy) SignalProcess(ctx context.Context, req *pb.SignalProcessRequest) (*pb.SignalProcessResponse, error) {
+	return forwardProcess(ctx, p, req, pb.ProcessBackendServiceClient.SignalProcess)
 }
 
-func (p *processProxy) TerminateProcess(ctx context.Context, req *pb.TerminateProcessRequest) (*api.TerminateProcessResponse, error) {
-	return forwardProcess(ctx, p, req, pb.ProcessBackendClient.TerminateProcess)
+func (p *processProxy) TerminateProcess(ctx context.Context, req *pb.TerminateProcessRequest) (*pb.TerminateProcessResponse, error) {
+	return forwardProcess(ctx, p, req, pb.ProcessBackendServiceClient.TerminateProcess)
 }
 
-func (p *processProxy) ListProcesses(ctx context.Context, req *pb.ListProcessesRequest) (*api.ListProcessesResponse, error) {
-	return forwardProcess(ctx, p, req, pb.ProcessBackendClient.ListProcesses)
+func (p *processProxy) ListProcesses(ctx context.Context, req *pb.ListProcessesRequest) (*pb.ListProcessesResponse, error) {
+	return forwardProcess(ctx, p, req, pb.ProcessBackendServiceClient.ListProcesses)
 }
 
-func (p *processProxy) ReleaseProcess(ctx context.Context, req *pb.ReleaseProcessRequest) (*api.ReleaseProcessResponse, error) {
-	return forwardProcess(ctx, p, req, pb.ProcessBackendClient.ReleaseProcess)
+func (p *processProxy) ReleaseProcess(ctx context.Context, req *pb.ReleaseProcessRequest) (*pb.ReleaseProcessResponse, error) {
+	return forwardProcess(ctx, p, req, pb.ProcessBackendServiceClient.ReleaseProcess)
 }
