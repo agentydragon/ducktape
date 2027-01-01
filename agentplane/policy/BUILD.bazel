@@ -31,6 +31,21 @@ oci_load(
 )
 
 py_library(
+    name = "service_callers",
+    srcs = ["service_callers.py"],
+    visibility = [
+        "//agentplane/policy/testing:__pkg__",
+        "//agentplane/system_tests/deployment:__pkg__",
+        "//cluster/cdk8s/agentplane:__pkg__",
+    ],
+    deps = [
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy:config_pb2",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+    ],
+)
+
+py_library(
     name = "settings",
     srcs = ["settings.py"],
     visibility = [

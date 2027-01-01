@@ -95,7 +95,11 @@ def test_staging_uses_only_crossplane_policy_declarations(staging_manifests: lis
 
 
 def test_only_crossplane_manages_the_catalog_as_a_service(settings: config_pb2.Settings) -> None:
-    assert set(settings.policy_manager_services) == {CROSSPLANE_PROVIDER_AGENTPLANE_URI}
+    callers = settings.service_caller_methods.callers
+    for method in ("GetEgressCredential", "CreatePolicySet", "UpdatePolicyBinding"):
+        assert {
+            uri for uri, grant in callers.items() if f"/agentplane.policy.v1.PolicyService/{method}" in grant.methods
+        } == {CROSSPLANE_PROVIDER_AGENTPLANE_URI}
 
 
 def test_workload_resolution_grants_and_remaining_registration_reads(

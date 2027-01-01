@@ -26,6 +26,7 @@ from agentplane.net.peertls.config import (
     THREADS_URI,
 )
 from agentplane.policy import config_pb2
+from agentplane.policy.service_callers import service_caller_methods
 from agentplane.policy.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, environment_service, workload_tls
@@ -119,9 +120,9 @@ class PolicyController(Construct):
                 for caller in sorted(workload_reader_namespaces)
             },
             workload_writer_namespaces=workload_writer_namespaces,
-            # The Session Dispatcher reads as the gateway Sessions SVID, its only client certificate.
-            reader_services=sorted(
-                {
+            service_caller_methods=service_caller_methods(
+                # Dispatcher uses the Sessions SVID. Actions still reads the enforcement view.
+                readers={
                     *provider,
                     *policy_manager_services,
                     ACTIONS_URI,
@@ -133,12 +134,10 @@ class PolicyController(Construct):
                     LLM_INGRESS_URI,
                     MCP_EDGE_URI,
                     ENVIRONMENT_CONTROLLER_URI,
-                }
+                },
+                writers={APP_URI, *provider},
+                managers=policy_manager_services,
             ),
-            # The app uses the ordinary grant and Identity RPCs. PolicyService
-            # authorizes policy declarations separately for the Crossplane provider's SVID.
-            writer_services=sorted({APP_URI, *provider}),
-            policy_manager_services=sorted(policy_manager_services),
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
             claim_owner_kinds={
                 ENVIRONMENT_CONTROLLER_URI: config_pb2.CLAIM_OWNER_KIND_ENVIRONMENT,
