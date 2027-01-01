@@ -17,9 +17,9 @@ import (
 var (
 	//go:embed exec_description.txt
 	execDescriptionTemplate string
-	//go:embed codex/wait_description.txt
+	//go:embed wait_description.txt
 	waitDescriptionTemplate string
-	//go:embed codex/legacy_image_helper.txt
+	//go:embed image_helper.txt
 	imageHelperDescription string
 )
 
@@ -55,7 +55,7 @@ func ExecToolDescription(definitions []protocol.CodeToolDefinition, encoding pro
 		"- You may optionally start the tool input with a first-line pragma like `// @exec: {\"yield_time_ms\": 10000, \"max_output_tokens\": 1000}`."
 	if encoding == protocol.ExecEncodingJSON {
 		inputContract = "- Start a new cell by passing nonempty JavaScript in `code`.\n" +
-			"- After `Script running with cell ID ...`, pass that ID as `cell_id` to fetch unread output and the cell status. On resume, set `yield_time_ms` (default " + strconv.Itoa(defaultWaitYieldTimeMS) + " ms) or `max_output_tokens (default {{ default_output_tokens }})` as needed.\n" +
+			"- After `Script running with cell ID ...`, pass that ID as `cell_id` to fetch unread output and the cell status. On resume, set `yield_time_ms` (default " + strconv.Itoa(defaultWaitYieldTimeMS) + " ms) or `max_output_tokens` (default {{ default_output_tokens }}) as needed.\n" +
 			"- Pass exactly one of `code` or `cell_id`. Use `terminate: true` with `cell_id` to request a stop."
 	}
 	description := strings.NewReplacer(
@@ -95,7 +95,6 @@ func JSONExecToolParameters() (json.RawMessage, error) {
 	return json.Marshal(reflector.Reflect(jsonExecInput{}))
 }
 
-// Codex rust-v0.162.1 core/src/tools/code_mode/wait_spec.rs create_wait_tool.
 func WaitToolDescription(defaultOutputTokens int) string {
 	description := strings.NewReplacer(
 		"{{ default_output_tokens }}", strconv.Itoa(defaultOutputTokens),
@@ -104,7 +103,6 @@ func WaitToolDescription(defaultOutputTokens int) string {
 	return "Collect output from a running `exec` cell.\n" + description
 }
 
-// Codex rust-v0.162.1 core/src/tools/code_mode/wait_spec.rs create_wait_tool parameters.
 func WaitToolParameters(defaultOutputTokens int) json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{` +
 		`"cell_id":{"type":"string","description":"Identifier of the running exec cell."},` +

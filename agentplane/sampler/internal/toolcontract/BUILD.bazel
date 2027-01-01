@@ -11,8 +11,8 @@ go_library(
     ],
     embedsrcs = [
         "exec_description.txt",
-        "codex/legacy_image_helper.txt",
-        "codex/wait_description.txt",
+        "image_helper.txt",
+        "wait_description.txt",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract",
     visibility = ["//agentplane/sampler:__subpackages__"],

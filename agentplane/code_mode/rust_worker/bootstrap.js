@@ -10,6 +10,7 @@
   delete globalThis.__ap_exit;
   delete globalThis.__ap_tools;
   delete globalThis.__ap_image_details;
+  delete globalThis.console;
 
   // Fixed buffers use the capped embedder allocator; resizable and growable
   // backing stores use V8's page allocator. Remove these wrappers, including
@@ -61,7 +62,7 @@
     ) {
       throw new TypeError(family + " output requires an inline base64 data URL");
     }
-    const detail = family === "image" ? (detailOverride ?? item.detail ?? item._meta?.["codex/imageDetail"] ?? "") : "";
+    const detail = family === "image" ? (detailOverride ?? item.detail ?? "") : "";
     if (typeof detail !== "string" || !Object.hasOwn(imageDetails, detail)) {
       throw new TypeError('Invalid image detail: expected "auto", "low", "high", "original", or "" (unspecified)');
     }

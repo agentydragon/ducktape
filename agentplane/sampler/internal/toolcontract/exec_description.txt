@@ -1,8 +1,8 @@
 Run JavaScript to call tools and return results to the model.
 - Each new cell runs an async module in a fresh V8 isolate. Use top-level `await` and use `store` and `load` to carry values between cells.
 - Call nested tools on the global `tools` object, for example `await tools.exec_command({cmd: "pwd"})`. Use each tool's declared name and argument type. Calls return Promises.
-- JavaScript has no Node APIs, module imports, direct filesystem access, or direct network access. Use nested tools for external work. The V8 `console` exists but does not send output to the model; use `text()`.
-- On the PostgreSQL worker, use `new ArrayBuffer(n)` for a fixed-size buffer. Resizable ArrayBuffers (`maxByteLength`) throw; WebAssembly is unavailable.
+- JavaScript has no Node APIs, module imports, direct filesystem access, or direct network access. Use nested tools for external work and `text()` for output; `console` is unavailable.
+- On the PostgreSQL worker, use `new ArrayBuffer(n)` or `new SharedArrayBuffer(n)` for fixed-size buffers. Passing `maxByteLength` to either constructor throws. WebAssembly is unavailable.
 {{ input_contract }}
 - `yield_time_ms` limits how long the tool waits for output, not how long the cell runs. A new cell defaults to {{ default_exec_yield_time_ms }} ms; the server may cap the wait.
 - `max_output_tokens` sets an approximate output budget for this tool result. Defaults to {{ default_output_tokens }} tokens.
