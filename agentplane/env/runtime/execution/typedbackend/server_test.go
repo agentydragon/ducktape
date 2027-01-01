@@ -123,6 +123,32 @@ func TestProcessLimitErrors(t *testing.T) {
 	}
 }
 
+func TestProcessStartEnvironment(t *testing.T) {
+	core, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	t.Setenv("TEST_PROCESS_OMITTED", "ambient")
+	t.Setenv("TEST_PROCESS_KEY_SECRET_TOKEN", "ambient")
+	server := &ProcessServer{Native: core}
+	response, err := server.StartProcess(t.Context(), &backend.StartProcessRequest{
+		Environment: map[string]string{"TEST_PROCESS_KEY_SECRET_TOKEN": "configured"},
+		Scope:       &pb.ExecutionScope{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-caller"}},
+		Request: &process.StartProcessRequest{
+			Cwd: "file:///tmp", Argv: []string{"/bin/sh", "-c", `printf "%s:%s" "$TEST_PROCESS_KEY_SECRET_TOKEN" "$TEST_PROCESS_OMITTED"`},
+			IdleTimeout: durationpb.New(time.Minute), Wait: durationpb.New(5 * time.Second),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := response.Response.Output
+	if !out.Closed || out.ExitCode == nil || *out.ExitCode != 0 || out.GetStdout() != "configured:" {
+		t.Fatalf("child environment mismatches: %v", out)
+	}
+}
+
 func TestProcessStartRefusals(t *testing.T) {
 	launches := 0
 	launch := func(context.Context, *exec.Cmd, bool) (native.ManagedCommand, error) {

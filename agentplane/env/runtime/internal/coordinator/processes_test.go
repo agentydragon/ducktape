@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -64,7 +65,13 @@ func launchEcho(_ context.Context, cmd *exec.Cmd, _ bool) (native.ManagedCommand
 }
 
 func TestCallerProcessSurvivesRuntimeReplacement(t *testing.T) {
-	core, err := native.NewWithLauncher(limitstest.Native(), launchEcho, lifecycleTestTimeout, lifecycleTestTimeout)
+	launch := func(ctx context.Context, cmd *exec.Cmd, tty bool) (native.ManagedCommand, error) {
+		if !slices.Equal(cmd.Env, []string{"TEST_CHILD=template"}) {
+			t.Errorf("process received unexpected environment: %q", cmd.Env)
+		}
+		return launchEcho(ctx, cmd, tty)
+	}
+	core, err := native.NewWithLauncher(limitstest.Native(), launch, lifecycleTestTimeout, lifecycleTestTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,8 +85,9 @@ func TestCallerProcessSurvivesRuntimeReplacement(t *testing.T) {
 	t.Run("start", func(t *testing.T) {
 		cfg := directExecutionConfig(t, &service.API{Processes: client})
 		cfg.Launch.Environment.Uid = new(uid)
+		cfg.ProcessEnvironment = map[string]string{"TEST_CHILD": "template"}
 		c := startDirectExecutionTestClient(t, newLifecycleRuntime(t, cfg), "first-incarnation")
-		req := &pb.StartProcessRequest{Scope: scope, Request: &api.StartProcessRequest{EnvironmentUid: uid, Argv: []string{"/bin/cat"}, Cwd: "file:///tmp", IdleTimeout: durationpb.New(time.Minute), PipeStdin: true, Wait: durationpb.New(0)}}
+		req := &pb.StartProcessRequest{Scope: scope, Environment: map[string]string{"TEST_CHILD": "upstream"}, Request: &api.StartProcessRequest{EnvironmentUid: uid, Argv: []string{"/bin/cat"}, Cwd: "file:///tmp", IdleTimeout: durationpb.New(time.Minute), PipeStdin: true, Wait: durationpb.New(0)}}
 		if _, err := c.processes.StartProcess(c.ctx, req); status.Code(err) != codes.Unauthenticated {
 			t.Fatalf("missing connection metadata: %v", err)
 		}

@@ -288,6 +288,7 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 		HarnessStoreUID:             harnessStoreUID,
 		PlatformInstructions:        platformInstructions,
 		HarnessEnvironment:          child,
+		ProcessEnvironment:          resolveVariables(f.GetProcessEnvironment(), environ),
 		ModelConfigTarget:           f.ModelConfigTarget,
 		Claude:                      claude,
 		Codex:                       codex,

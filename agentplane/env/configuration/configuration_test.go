@@ -390,6 +390,31 @@ func TestConfigurationExecutorOwnerResolves(t *testing.T) {
 	}
 }
 
+func TestProcessEnvironment(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	t.Setenv("TEST_INHERITED", "ambient")
+	t.Setenv("TEST_OMITTED", "ambient")
+	value, path, launchPath := configurationFixture(t)
+	writeJSONFixture(t, path, value)
+	config, _, _, err := load(path, launchPath)
+	if err != nil || len(config.ProcessEnvironment) != 0 {
+		t.Fatalf("absent process_environment: %v, %v", config.ProcessEnvironment, err)
+	}
+	value["process_environment"] = map[string]any{
+		"inherit": []string{"TEST_INHERITED", "TOOL_ROUTE"},
+		"values":  map[string]string{"TEST_LITERAL": "configured"},
+	}
+	writeJSONFixture(t, path, value)
+	config, _, _, err = load(path, launchPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"TEST_INHERITED": "ambient", "TOOL_ROUTE": "http://tools.test", "TEST_LITERAL": "configured"}
+	if !reflect.DeepEqual(config.ProcessEnvironment, want) {
+		t.Fatalf("process environment = %v, want %v", config.ProcessEnvironment, want)
+	}
+}
+
 func TestConfigurationComposesBothIsolationModesWithoutSessionState(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	t.Setenv("PATH", "/image/bin")
@@ -469,6 +494,9 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 		{"bad listen address", func(v map[string]any) { v["control"].(map[string]any)["listen_address"] = "host:notaport" }},
 		{"missing mTLS material", func(v map[string]any) {
 			v["control"].(map[string]any)["security"].(map[string]any)["tls"] = map[string]string{"cert_file": "/run/test/tls.crt", "key_file": "/run/test/tls.key"}
+		}},
+		{"overlapping process variables", func(v map[string]any) {
+			v["process_environment"] = map[string]any{"inherit": []string{"TEST_DUPLICATE"}, "values": map[string]string{"TEST_DUPLICATE": "test"}}
 		}},
 		{"invalid inherited name", func(v map[string]any) {
 			v["harness_environment"] = map[string]any{"inherit": []string{"KEY=value"}}

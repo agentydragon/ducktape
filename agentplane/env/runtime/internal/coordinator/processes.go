@@ -42,7 +42,9 @@ func (p *processProxy) GetExecutor(ctx context.Context, req *pb.GetExecutorReque
 }
 
 func (p *processProxy) StartProcess(ctx context.Context, req *pb.StartProcessRequest) (*pb.StartProcessResponse, error) {
-	return forwardProcess(ctx, p, req, pb.ProcessBackendServiceClient.StartProcess)
+	// Only the Runtime supplies the environment, even if the upstream peer filled this field.
+	start := &pb.StartProcessRequest{Scope: req.Scope, Request: req.Request, Environment: p.runtime.config.ProcessEnvironment}
+	return forwardProcess(ctx, p, start, pb.ProcessBackendServiceClient.StartProcess)
 }
 
 func (p *processProxy) ReadProcess(ctx context.Context, req *pb.ReadProcessRequest) (*pb.ReadProcessResponse, error) {

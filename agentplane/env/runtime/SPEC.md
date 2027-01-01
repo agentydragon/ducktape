@@ -103,6 +103,14 @@ advance the workload identity. The Controller can open only passive watches with
 identity; every control and Executor call requires the exact
 `spiffe://agentplane/runtime-proxy` service SVID. The Sessions SVID has no direct Runtime grant.
 
+For [ProcessService](execution/SPEC.md#caller-owned-processes), the Runtime resolves
+[`process_environment`](../config.proto) at startup. `inherit` names individual variables
+from the Runtime environment after `environment_runtime_environment` is applied.
+`values` supplies literal entries. Naming a variable in both fails startup.
+During rollout, omission passes an empty environment. The Runtime supplies this map
+on the private executor call. The command receives only these entries, without any
+name filtering, harness variables or caller overrides.
+
 Proxy calls authorize against the Controller-bound incarnation and this Runtime boot,
 independently of proxy state-watch lifetime. Any authenticated Environments proxy replica may call;
 watch loss and same-incarnation observer replacement do not revoke that authority or cancel

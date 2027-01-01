@@ -3,6 +3,8 @@ package typedbackend
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -178,8 +180,14 @@ func (s *ProcessServer) StartProcess(ctx context.Context, in *pb.StartProcessReq
 	if err != nil {
 		return nil, err
 	}
+	env := make([]string, 0, len(in.Environment))
+	for _, name := range slices.Sorted(maps.Keys(in.Environment)) {
+		env = append(env, name+"="+in.Environment[name])
+	}
 	req := in.GetRequest()
-	id, page, err := r.Start(ctx, native.StartRequest{Argv: req.Argv, Cwd: req.Cwd, PipeStdin: req.PipeStdin}, req.IdleTimeout.AsDuration(), pageRequest(0, req.MaxBytes, req.Wait))
+	id, page, err := r.Start(ctx, native.StartRequest{
+		Argv: req.Argv, Cwd: req.Cwd, PipeStdin: req.PipeStdin, Environment: env,
+	}, req.IdleTimeout.AsDuration(), pageRequest(0, req.MaxBytes, req.Wait))
 	if err != nil {
 		return nil, processError(err)
 	}

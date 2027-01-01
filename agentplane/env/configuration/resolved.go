@@ -33,6 +33,7 @@ type Resolved struct {
 	// PlatformInstructions are the configured instructions, trimmed.
 	PlatformInstructions       string
 	HarnessEnvironment         map[string]string
+	ProcessEnvironment         map[string]string
 	Claude, Codex              *harness.LaunchConfig
 	SystemdLauncher            *supervision.SystemdLauncher
 	Supervision                string

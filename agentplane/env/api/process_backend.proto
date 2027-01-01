@@ -43,6 +43,8 @@ message GetExecutorRequest {
 message StartProcessRequest {
   agentplane.executor.ExecutionScope scope = 1 [(buf.validate.field).required = true];
   agentplane.environments.StartProcessRequest request = 2 [(buf.validate.field).required = true];
+  // Runtime supplies the resolved template variables on the private hop to the executor.
+  map<string, string> environment = 3;
 }
 
 message ReadProcessRequest {
