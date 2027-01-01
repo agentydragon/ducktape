@@ -602,7 +602,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
     path.write_text(json.dumps(evidence, indent=2) + "\n")
 
 
-async def deployed_dispatcher_wakes_only_opted_in_environment_for_app_and_github_observer_sends(
+async def deployed_dispatcher_wakes_only_opted_in_environment_for_app_input(
     crictl_command: tuple[str, ...], cluster: Cluster
 ) -> None:
     async with native_environment_client(cluster) as environment:
@@ -722,7 +722,7 @@ async def _wakes_only_opted_in_environment(
         replicas = await _wait_for_dispatcher_replicas(cluster, 2)
         (peer,) = [p for p in replicas if p["metadata"]["uid"] != original["metadata"]["uid"]]
         evidence["initial_incarnation"] = initial_incarnation
-        # This is the Dispatcher submission-authorization case, not a Runtime-proxy reader.
+        # The Observer can watch provider subscriptions but is not an input submitter.
         observer_authentication, observer_pod, observer_pod_uid = await service_caller(
             cluster, "github-observer", certificate_secret="github-observer-workload-tls"
         )
@@ -760,9 +760,24 @@ async def _wakes_only_opted_in_environment(
                     timeout=15,
                 )
                 text = "Reply with exactly OK and do not use tools."
-                queued = await observer_stub.SubmitInput(
-                    pb.SubmitInputRequest(session_id=session, command_id=command, text=text), timeout=15
+                request = pb.SubmitInputRequest(session_id=session, command_id=command, text=text)
+                with pytest.raises(grpc.aio.AioRpcError) as observer_submit:
+                    await observer_stub.SubmitInput(request, timeout=15)
+                assert observer_submit.value.code() == grpc.StatusCode.PERMISSION_DENIED
+
+                provider_watch = observer_stub.WatchProviderSubscriptions(
+                    pb.WatchProviderSubscriptionsRequest(provider="github"), timeout=15
                 )
+                try:
+                    async for frame in provider_watch:
+                        if frame.HasField("caught_up"):
+                            break
+                    else:
+                        pytest.fail("the GitHub Observer did not receive the provider snapshot")
+                finally:
+                    provider_watch.cancel()
+
+                queued = await stub.SubmitInput(request, timeout=15)
                 assert created.session.status.materialization == pb.SessionStatus.MATERIALIZATION_WAITING
                 assert queued.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
                 waking = await environment.wait_for_environment(
@@ -786,7 +801,7 @@ async def _wakes_only_opted_in_environment(
                 assert ready_incarnation
                 assert ready_incarnation != initial_incarnation
                 admitted = await _dispatch_until(
-                    observer_stub, session, lambda row: row.state == pb.DELIVERY_STATE_RUNNER_ADMITTED
+                    stub, session, lambda row: row.state == pb.DELIVERY_STATE_RUNNER_ADMITTED
                 )
                 assert admitted.command_id == command
                 assert admitted.admission.event.command_admitted.command.submit_input.text == text
