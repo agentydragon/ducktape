@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -11,11 +13,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -377,6 +381,116 @@ func TestWatchVolumes(t *testing.T) {
 		if row.GetKubernetes().GetState() == pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_BOUND {
 			break
 		}
+	}
+}
+
+type pausedVolumePageClaim struct {
+	client.WithWatch
+	name    string
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (c *pausedVolumePageClaim) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if _, ok := obj.(*corev1.PersistentVolumeClaim); ok && key.Name == c.name {
+		c.once.Do(func() { close(c.entered) })
+		select {
+		case <-c.release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return c.WithWatch.Get(ctx, key, obj, opts...)
+}
+
+func TestVolumePagesAcrossConcurrentAttachmentAndDeletion(t *testing.T) {
+	objects := baseReader(t)
+	policy := newPolicy(t)
+	writer, _ := serveDiscoveryWithOptions(t, policy, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{}, nil, nil)
+	owner := policy.CreateIdentityAndWait(t, "test-volume-page-owner")
+	ctx, cancel := context.WithTimeout(serviceContext(t, peertls.ActionsURI), 30*time.Second)
+	defer cancel()
+	pool := createVolumePool(t, writer, "test-volume-page-class")
+
+	uid := func(index byte) string {
+		return (uuid.UUID{6: 0x40, 8: 0x80, 15: index}).String()
+	}
+	create := func(index byte, purpose volumepb.VolumePurpose) *pb.Volume {
+		t.Helper()
+		resp, err := writer.CreateVolume(ctx, &pb.CreateVolumeRequest{
+			Uid: uid(index), IdentityUid: owner.UID, PoolUid: pool, Purpose: purpose,
+			Layout: volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE, CapacityBytes: 1 << 30,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.GetVolume()
+	}
+	var firstPage []*pb.Volume
+	for index := byte(1); index <= 32; index++ {
+		firstPage = append(firstPage, create(index, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE))
+	}
+	workspace := create(33, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE)
+	harness := create(34, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)
+	deleting := create(35, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE)
+	retired := create(36, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE)
+	pause := &pausedVolumePageClaim{
+		WithWatch: objects.objects, name: firstPage[0].GetKubernetes().GetClaimName(),
+		entered: make(chan struct{}), release: make(chan struct{}),
+	}
+	reader, _ := serveDiscoveryWithOptions(t, policy, objects.reading(pause), runtimeconfig.Catalog{}, nil, nil)
+	type pageResult struct {
+		page *pb.ListVolumesResponse
+		err  error
+	}
+	result := make(chan pageResult, 1)
+	go func() {
+		page, err := reader.ListVolumes(ctx, &pb.ListVolumesRequest{})
+		result <- pageResult{page, err}
+	}()
+	channeltest.Receive(t, ctx, pause.entered, "first page reaches its first PVC")
+	// Commit changes above the cursor while the first page is still projecting backing state.
+	env, err := writer.CreateEnvironment(ctx, &pb.CreateEnvironmentRequest{
+		Name: "test-volume-page-environment", ActingIdentityUid: owner.UID,
+		Spec: recordstoretesting.PodSpec(workspace.GetUid(), harness.GetUid()),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := objects.rows.BeginVolumeDeletion(ctx, uuid.MustParse(deleting.GetUid()), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.DeleteVolume(ctx, &pb.DeleteVolumeRequest{Uid: retired.GetUid()}); err != nil {
+		t.Fatal(err)
+	}
+	inserted := create(37, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE)
+	close(pause.release)
+
+	first := channeltest.Receive(t, ctx, result, "first Volume page")
+	checkPage := func(got, want *pb.ListVolumesResponse, err error) {
+		t.Helper()
+		if err != nil || !proto.Equal(got, want) {
+			t.Fatalf("Volume page = %v, %v; want %v", got, err, want)
+		}
+	}
+	checkPage(first.page, &pb.ListVolumesResponse{Volumes: firstPage, NextAfterUid: uid(32)}, first.err)
+
+	for _, volume := range []*pb.Volume{workspace, harness} {
+		volume.EnvironmentUid = env.GetUid()
+	}
+	deleting.Deleting = true
+	lastPage := []*pb.Volume{workspace, harness, deleting, inserted}
+	next, err := reader.ListVolumes(ctx, &pb.ListVolumesRequest{AfterUid: first.page.GetNextAfterUid()})
+	checkPage(next, &pb.ListVolumesResponse{Volumes: lastPage}, err)
+
+	stream, err := reader.WatchVolumes(ctx, &pb.WatchVolumesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := slices.Concat(firstPage, lastPage)
+	if got := grpcstream.Opening(t, stream); !slices.EqualFunc(got, all, func(a, b *pb.Volume) bool { return proto.Equal(a, b) }) {
+		t.Fatalf("opening Volume watch = %v; want %v", got, all)
 	}
 }
 
