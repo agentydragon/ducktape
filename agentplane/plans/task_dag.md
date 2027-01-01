@@ -379,7 +379,7 @@ does not authorize command execution or release this source's implementation.
 **Unscheduled; inputs only (operator, 2027-01-01).** Three tensions: waking Sessions reliably for things like CI
 failing on their PR; agents ending a pass without leaving watches armed; and over-delivery such as a snapshot for
 every Session status change. The [plan](notification_wake_and_filtering.md) records the operator's words, the
-January 1 inbox flood and prior art. It also lists his candidate directions: filter options in the notification
+January 1 inbox flood and prior art. It also lists the operator's candidate directions: filter options in the notification
 machinery, agent-written filters, a Code Mode handler run per notification, and a callback run every N seconds.
 Notice timing stays with `SAMPLER_NOTICE_DELIVERY_DESIGN`, and running an agent's command with
 `COMMAND_WATCH_SUBSCRIPTION_DESIGN`. Add no implementation nodes until the operator picks a direction.

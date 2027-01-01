@@ -24,8 +24,8 @@ Around them:
   they subscribed to something and the reason is no longer there, they should unsubscribe from it". This is an
   instruction in the agent-facing text, with no new mechanism.
 - 20:09, on the Session subscription below: "even if it had kept watching it, i don't think that the watching
-  session would have cared about it to the degree that it was told about every single notice". He asked whether the
-  watched worker was "its to send prompts to or hand off tasks to". The feedback entry records his narrower
+  session would have cared about it to the degree that it was told about every single notice". They asked whether the
+  watched worker was "its to send prompts to or hand off tasks to". The feedback entry records a narrower
   example: telling an orchestrator that a Session it started has just completed its turn.
 - 20:14: "i know claude code has Monitor, which runs a script in harness container and also has some upper deadline
   iiuc." 20:16: "codex also has a thing called "persistent mode"". 20:17: "it might be one of our inputs".
@@ -130,9 +130,8 @@ No order, nothing chosen.
   hourly.
 - Claude Code [hooks](https://code.claude.com/docs/en/hooks): an `asyncRewake` hook "runs in the background and wakes
   Claude on exit code 2", under its `timeout`. This is a harness-run script that decides whether to wake the agent.
-- Codex background terminals keep a process across turns for the agent to poll
-  ([third-party write-up](https://codex.danielvaughan.com/2026/03/28/codex-background-terminal-dev-server-workflows/)).
-  No completion event is documented.
+- Codex background terminals keep a process across turns. The agent polls it with `write_stdin`, each poll waiting at
+  most `background_terminal_max_timeout`, 5 minutes by default ([`core/src/config/mod.rs`](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/config/mod.rs)).
 
 **The agent keeps going instead of arming a watch.**
 
@@ -140,19 +139,29 @@ No order, nothing chosen.
   condition after each turn. The user writes any turn limit into the condition. The loop also stops after several
   turns without a tool call, idle check-ins are capped at three, and background work gets a check-in after 30
   minutes.
-- Codex [Persistent mode](https://learn.chatgpt.com/codex/long-running-work?surface=app) "can keep a task open while
-  Codex waits for new input. Tell Codex what to check, what to do when something changes, and when to stop." While
-  **Resting** it "uses no model tokens. It resumes on its own and uses tokens to check for changes". It is off by
-  default, and `/persistent` or `/goal` turns it on. The docs give no duration, interval or token cap, and approvals
-  still apply. [Goals](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex) carry a token
-  budget.
-- Codex internals, from a [third-party reading](https://codex.danielvaughan.com/2026/12/15/codex-goal-and-persistent-mode-source-reading-what-a-goal-continues-and-when-it-stops/)
-  of `openai/codex` at `6b5312b`, not yet checked against the source here. A goal is a stored row with an objective,
-  status, optional token budget and usage. When the thread goes idle with an active goal, the goal extension starts a
-  new turn with a continuation prompt. No timer is involved. Three empty turns, a non-retryable error or the budget
-  end it. Persistent mode is a reasoning effort plus a per-model `PersistentTurnBudget` (`budget_seconds`, optional
-  `refresh_interval_seconds`) that is rendered into the model's context. The tree has no "Resting" state and no wake
-  timer.
+- Codex [Persistent mode](https://learn.chatgpt.com/codex/long-running-work?surface=app), as documented: it "can keep
+  a task open while Codex waits for new input. Tell Codex what to check, what to do when something changes, and when
+  to stop." While **Resting** it "uses no model tokens". It is off by default, and `/persistent` or `/goal` turns it
+  on. The docs give no duration, interval or token cap.
+- Codex Persistent mode in the code (`openai/codex` at `cfbdbdcc`, 2026-12-28) is one long turn, not a loop.
+  - It is the reasoning effort `Persistent` ([`protocol/src/openai_models.rs`](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/protocol/src/openai_models.rs)).
+    The bundled [`models.json`](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/models-manager/models.json) gives it a `persistent_turn_budget` of
+    `budget_seconds: 86400`, renewed every `43200` s. The code uses it only to compute the deadline the model is shown, beside "Use your 24-hour time budget
+    fully" and "The task deadline is {{ deadline }}"
+    ([`core/src/session/time_reminder.rs`](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/session/time_reminder.rs)).
+  - A `<persistent_mode>` developer block ([`prompts/templates/persistent_mode.md`](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/prompts/templates/persistent_mode.md))
+    tells the model to "Prefer an existing completion notification or product-provided wait mechanism. Otherwise,
+    schedule the next useful check", "often 1–3 minutes for active near-term work, and back off when slower progress
+    justifies it", and to give each follow-up "a stopping condition justified by the original task".
+  - "Resting" is the `clock.sleep` tool ([`core/src/tools/handlers/sleep.rs`](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/tools/handlers/sleep.rs)):
+    up to 12 hours, in the harness, racing a timer against the turn's input activity. New input for the turn or an
+    agent mailbox message ends it early. No scheduler runs checks: the model calls the tool and decides what to check.
+- Codex goals are separate ([`ext/goal`](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/ext/goal/src/extension.rs)). A goal is a `thread_goals` SQLite row
+  ([`state/migrations/0029_thread_goals.sql`](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/state/migrations/0029_thread_goals.sql)). When a turn ends and the
+  thread is idle ([`core/src/tasks/lifecycle.rs`](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/tasks/lifecycle.rs)), the goal extension starts a new
+  turn with a continuation prompt. The code ends a goal after three empty automatic turns or three failed ones
+  ([`ext/goal/src/accounting.rs`](https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/ext/goal/src/accounting.rs)), on a non-retryable error or usage limit, or at
+  `[goals] max_goal_token_budget`, which has no default.
 
 **The product, not the agent, arms PR watches.**
 
