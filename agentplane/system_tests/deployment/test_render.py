@@ -717,7 +717,7 @@ def test_vm_fixture_guest_reaches_its_services_through_the_launcher_relay(
     }
 
 
-def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
+def test_central_sampler_fixture_renders_app_ingress_executor_and_history_wiring(
     full_fixture: rendered_fixture.RenderedFixture,
 ) -> None:
     fixture = _filled_fixture(full_fixture)
@@ -794,8 +794,11 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert "kubeconfig" not in llm_config
     assert "resolve_workloads_via_policy_service" not in llm_config
     gateway_config = mounted_settings.sessions(docs)
-    assert gateway_config["gateway_target"] == settings.gateway.target
-    assert settings.gateway.target.startswith("runtime-gateway.")
+    assert gateway_config["gateway_target"].startswith("runtime-gateway.")
+    assert not settings.HasField("gateway")
+    assert settings.identity_executor.target == session_dispatcher.sessions_service(NAMESPACE).authority
+    assert settings.identity_executor.tls.server_uri == SESSION_DISPATCHER_URI
+    assert settings.identity_executor.tls.client_uri == CENTRAL_SAMPLER_URI
     sampler_target = gateway_config["central_sampler"]
     assert sampler_target["target"] == central_sampler.service(NAMESPACE).authority
     assert sampler_target["tls"]["server_uri"] == CENTRAL_SAMPLER_URI
@@ -808,6 +811,9 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     proxy = controller["environment_service"]["runtime_proxy"]
     assert not proxy.get("session_callers")
     assert not proxy.get("executor_callers")
+    grant = proxy["identity_executor"]["service_delegation"]
+    assert grant["actors"] == [{"spiffe_id": CENTRAL_SAMPLER_URI}]
+    assert "/agentplane.executor.Executor/OpenSession" in grant["methods"]
     gateway = find_resource(docs, "Deployment", "runtime-gateway")
     assert gateway["spec"]["replicas"] == 1
     history_config = mounted_settings.history(docs)

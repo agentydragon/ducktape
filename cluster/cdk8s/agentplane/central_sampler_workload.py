@@ -26,7 +26,7 @@ from constructs import Construct
 from google.protobuf import duration_pb2
 
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2
-from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, HISTORY_SERVICE_URI, RUNTIME_PROXY_URI
+from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, HISTORY_SERVICE_URI
 from agentplane.proto import database_pool_pb2
 from agentplane.sampler import config_pb2
 from agentplane.sampler.service_callers import service_caller_methods
@@ -36,9 +36,9 @@ from cluster.cdk8s.agentplane import (
     actions,
     central_sampler,
     database,
+    environment_service,
     history_service,
     llm_ingress,
-    runtime_gateway,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment
@@ -105,9 +105,9 @@ class CentralSampler(Construct):
             logs=_LOGS_PATH,
             history_target=self.history_ingress.authority,
             history_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=CENTRAL_SAMPLER_URI),
-            gateway=config_pb2.Gateway(
-                target=runtime_gateway.service(namespace).authority,
-                tls=workload_tls.service_client_tls(RUNTIME_PROXY_URI, client_uri=CENTRAL_SAMPLER_URI),
+            identity_executor=config_pb2.IdentityExecutor(
+                target=environment_service.peer(namespace).authority,
+                tls=workload_tls.service_client_tls(environment_service.server_uri(), client_uri=CENTRAL_SAMPLER_URI),
             ),
             max_live_sessions=props.max_live_sessions,
             tool_budgets=props.tool_budgets,
