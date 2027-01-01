@@ -199,6 +199,7 @@ ts_library(
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:status_mark",
         "//agentplane/frontend/ui/content_row",
+        "//agentplane/frontend/ui/resource_links",
         "//agentplane/proto:volume_pb",
         "//util/frontend:disclosure",
     ],

@@ -23,6 +23,7 @@ import { AccountsReached, OriginBadge } from "./summary";
 import { grantIdentityPolicyBinding, revokeIdentityPolicyBinding } from "./client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
+import { ResourceLinkList } from "../ui/resource_links/list";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 import { IDENTITY_UID_LABEL, policySetsByUid } from "../policy/metadata";
@@ -205,9 +206,13 @@ export function IdentityPage({
                 </Text>
               )}
               {environmentInventoryFresh(inventory) && environments?.length === 0 && <Text size="sm">None</Text>}
-              {environments?.map(({ uid }) => (
-                <EnvironmentLink key={uid} uid={uid} size="sm" />
-              ))}
+              {!!environments?.length && (
+                <ResourceLinkList>
+                  {environments.map(({ uid }) => (
+                    <EnvironmentLink key={uid} uid={uid} size="sm" />
+                  ))}
+                </ResourceLinkList>
+              )}
             </Stack>
             <Stack component="section" aria-label="Kubernetes accounts" gap="xs">
               <Title order={5}>Kubernetes accounts</Title>
