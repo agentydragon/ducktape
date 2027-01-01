@@ -13991,6 +13991,9 @@ subjects:
   - kind: ServiceAccount
     name: public-coder
     namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -15760,6 +15763,9 @@ subjects:
   - kind: ServiceAccount
     name: public-coder
     namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -15775,6 +15781,9 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -15796,6 +15805,9 @@ subjects:
   - kind: ServiceAccount
     name: public-coder
     namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -15816,6 +15828,9 @@ subjects:
   - kind: ServiceAccount
     name: public-coder
     namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -15835,6 +15850,9 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
   - kind: ServiceAccount
     name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
     namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: rbac.authorization.k8s.io/v1
