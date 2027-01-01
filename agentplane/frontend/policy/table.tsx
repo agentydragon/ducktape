@@ -191,6 +191,7 @@ export function BindingsTable({
             >
               <Table.Td>
                 <ContentRow
+                  wrapActions
                   leading={
                     <Tooltip
                       label={

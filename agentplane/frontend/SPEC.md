@@ -686,7 +686,9 @@ PolicySet reference by its UID, the only part PolicyService keeps, and label it 
 A same-named replacement does not inherit a binding. A reference to a missing set shows its UID and
 contributes no effective sets or Kubernetes accounts.
 
-The Policies table displays the conditions delivered by the PolicyService binding watch.
+The Policies table displays the conditions delivered by the PolicyService binding watch. When a Binding name
+and its Revoke button do not fit beside each other, the name gets the full line and Revoke moves below it.
+The status stays beside the name and binding details use the full row at either width.
 The Identity page's **Action policy** tab and the Environment **Identity** tab show the Action
 Service's effective auto-approval rules in evaluation order. A caller identity rule covers all Actions
 running as the caller; it has no Action list or profile ID. Both tabs watch an exact Identity

@@ -18,6 +18,8 @@ agentplane_ts_visual_test(
         "//:node_modules/react-router",
         "//agentplane/frontend/environments/testing:environment_screens",
         "//agentplane/frontend/identities/testing:identity_screens",
+        "//agentplane/frontend/policy:table",
+        "//agentplane/frontend/policy/testing:policies",
         "//agentplane/frontend/testing:fetch_mock",
         "//agentplane/frontend/testing:live_page",
         "//agentplane/frontend/testing:page_frame",
