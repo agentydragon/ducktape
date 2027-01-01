@@ -124,8 +124,9 @@ controller properties, `layerluksvolumes` carries a Secret reference, and
 resource definition rather than as a Secret reference. Kinds that are neither secret-bearing nor
 needed to diagnose a volume stay out as well: `resourcegroups`, the cache, bcache and writecache
 layer kinds, `nodenetinterfaces`, and the scheduler and bookkeeping kinds. Static agent identities
-on the shared binding receive it directly. Managed public-coder, finance-agent, and Haku sandboxes
-select it through their presets. The generator is the resource-list source of truth.
+on the shared binding receive it directly. Managed public-coder sandboxes reach it through the
+shared diagnostics account in `baseline`. The finance-agent and Haku accounts also hold it.
+The generator is the resource-list source of truth.
 
 ### 3. Cross-namespace read
 
@@ -216,8 +217,9 @@ Every Flux `PolicyBinding` names an `Identity`. The chart renders account permis
 
 The chart renders a ServiceAccount, static RBAC, and an egress credential for each account:
 
-- `shared-diagnostics` gives every Sandbox Identity shared read-only namespace diagnostics.
-- Each preset (`public-coder`, `finance-agent`, `haku`) has its own account with cluster diagnostics.
+- `shared-diagnostics` gives Identities bound to `baseline` read-only namespace and cluster
+  diagnostics. The `public-coder` preset uses this account.
+- The `finance-agent` and `haku` presets also have dedicated accounts for their profile-specific grants.
 - `claude-ai` keeps its legacy diagnostic scope and the Coinbase and Plaid readers.
   It has the cluster reader without the additional named CPAP and BuildBuddy reads.
 

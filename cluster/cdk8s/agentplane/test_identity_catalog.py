@@ -161,6 +161,20 @@ def test_policy_sets_follow_only_rendered_credentials(staging_manifests: list[di
         }, resource["metadata"]
 
 
+def test_public_coder_uses_only_the_baseline_kubernetes_account(staging_manifests: list[dict[str, Any]]) -> None:
+    account = kubernetes_account_ref.account(staging.ENV.namespace, "public-coder")
+    assert (account.namespace, account.name) not in _names(staging_manifests, "ServiceAccount")
+    for kind in ("PolicySet", "EgressCredential"):
+        assert (staging.ENV.namespace, account.credential_name) not in _names(staging_manifests, kind)
+    assert all(
+        ref["name"] != account.credential_name
+        for binding in _of(staging_manifests, "PolicyBinding")
+        for ref in binding["spec"]["forProvider"]["policySetRefs"]
+    )
+    binding = one(doc for doc in _of(staging_manifests, "PolicyBinding") if doc["metadata"]["name"] == "public-coder")
+    assert {"name": BASELINE_POLICY} in binding["spec"]["forProvider"]["policySetRefs"]
+
+
 def test_api_server_is_reached_only_as_rendered_accounts(staging_manifests: list[dict[str, Any]]) -> None:
     """Every API server rule acts as a rendered account; baseline uses only the shared account."""
     docs = staging_manifests
