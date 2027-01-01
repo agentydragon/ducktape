@@ -859,7 +859,29 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert any(volume.get("secret", {}).get("secretName") == certificate["secretName"] for volume in pod["volumes"])
     gateway = mounted_settings.sessions(docs)
     controller = mounted_settings.environments(docs)
-    assert set(certificate["uris"]) <= set(gateway["dispatcher_service_callers"])
+    assert "dispatcher_service_callers" not in gateway
+    dispatcher_callers = gateway["service_caller_methods"]["callers"]
+    assert set(dispatcher_callers) == {*certificate["uris"], GITHUB_OBSERVER_URI}
+    prefix = "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/"
+    common = set(dispatcher_callers[GITHUB_OBSERVER_URI]["methods"])
+    app = set(dispatcher_callers[one(certificate["uris"])]["methods"])
+    assert len(common) == 28
+    assert all(method.startswith(prefix) for method in common)
+    assert {prefix + "CreateSession", prefix + "AppendMailboxEvent", prefix + "WatchSessions"} <= common
+    assert common < app
+    assert app - common == {
+        prefix + name
+        for name in (
+            "ArchiveHistoricalSession",
+            "ArchiveSession",
+            "CloseSession",
+            "ReopenSession",
+            "SetupThreadSubscription",
+            "UnarchiveHistoricalSession",
+            "UnarchiveSession",
+            "WatchHistoricalSessions",
+        )
+    }
     callers = controller["environment_service"]["service_caller_methods"]["callers"]
     assert (
         "/agentplane.environments.v1.EnvironmentService/ListEnvironments"

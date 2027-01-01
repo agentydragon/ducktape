@@ -22,6 +22,7 @@ from agentplane.controlplane.environments.testing.environment_service_process im
 )
 from agentplane.controlplane.session_dispatcher import config_pb2
 from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
+from agentplane.controlplane.session_dispatcher.service_callers import service_caller_methods
 from agentplane.identity.auth import delegation_pb2, listener_pb2
 from agentplane.net.peertls import (
     config as runtime_transport,
@@ -204,7 +205,7 @@ async def run_dispatcher(
                     runtime_transport.SESSIONS_URI, server_uri=runtime_transport.RUNTIME_PROXY_URI
                 ),
                 gateway_target=environment_service.runtime_target,
-                dispatcher_service_callers=[runtime_transport.APP_URI],
+                service_caller_methods=service_caller_methods([runtime_transport.APP_URI]),
                 central_sampler=central_sampler,
                 dispatcher_service_delegation=actions_delegation,
             )

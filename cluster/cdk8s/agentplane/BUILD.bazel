@@ -1649,6 +1649,7 @@ py_library(
         "//agentplane:crd_group",
         "//agentplane:subjects",
         "//agentplane/controlplane/session_dispatcher:config_pb2",
+        "//agentplane/controlplane/session_dispatcher:service_callers",
         "//agentplane/identity/auth:delegation_pb2",
         "//agentplane/llm_ingress:config_pb2",
         "//agentplane/net/peertls:config",
