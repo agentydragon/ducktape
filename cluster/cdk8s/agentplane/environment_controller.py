@@ -314,11 +314,13 @@ def mount_settings(
         runtime_proxy=config_pb2.RuntimeProxy(
             runner_security=proxy_client.mtls(),
             # Native Executor stays direct-only. Process tools delegate Connection or Session Identity.
-            # CLEANUP(added 2027-01-01): gate process_delegation on ProcessService's own key
-            # once staging publishes it in the exposed service catalogue.
             identity_executor=(
                 config_pb2.RuntimeProxy.IdentityExecutor(
-                    process_delegation=delegation_pb2.ServiceDelegation(tool_hosts=True)
+                    process_delegation=(
+                        delegation_pb2.ServiceDelegation(tool_hosts=True)
+                        if ExposedServiceKey.PROCESSES in env.actions.exposed_services
+                        else None
+                    )
                 )
                 if ExposedServiceKey.EXECUTOR in env.actions.exposed_services
                 else None

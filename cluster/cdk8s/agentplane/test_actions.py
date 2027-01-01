@@ -351,7 +351,7 @@ def test_staging_peers_and_endpoints_use_the_mounted_workload_credentials(
 def test_staging_rpc_actions_only_offer_caller_profile(staging_manifests: list[dict[str, Any]]) -> None:
     settings = mounted_settings.actions(staging_manifests)
     groups = {key: group for key, group in settings["action_groups"].items() if "endpoint" in group["executor"]}
-    assert set(groups) == set(ExposedServiceKey) | {actions.HISTORY_WAIT_GROUP}
+    assert set(groups) == (set(ExposedServiceKey) - {ExposedServiceKey.PROCESSES}) | {actions.HISTORY_WAIT_GROUP}
     caller_profile_id = one(settings["execution_profiles"])
     caller_profile = settings["execution_profiles"][caller_profile_id]
     assert caller_profile["allow_named_identity"] is True
@@ -383,9 +383,21 @@ def test_staging_keeps_direct_tools_and_native_executor(staging_manifests: list[
     sampler = json.loads(mounted_settings.central_sampler_json(staging_manifests))["actions"]["tool_peers"]
     assert sampler == edge
     assert {peer["group"] for peer in edge} == set(ExposedServiceKey)
+    processes = one(peer for peer in edge if peer["group"] == ExposedServiceKey.PROCESSES)
+    assert processes["service"] == "agentplane.environments.ProcessService"
+    assert processes["server_uri"] == SESSION_DISPATCHER_URI
     runtime_proxy = mounted_settings.environments(staging_manifests)["environment_service"]["runtime_proxy"]
     assert "identity_executor" in runtime_proxy
     assert "service_delegation" not in runtime_proxy["identity_executor"]
+
+
+def test_native_executor_without_process_tools_admits_no_tool_hosts(scratch_app: App) -> None:
+    props = replace(
+        staging.ENV.actions, exposed_services=staging.ENV.actions.exposed_services - {ExposedServiceKey.PROCESSES}
+    )
+    docs = staging.delivery_chart(scratch_app, replace(staging.ENV, actions=props)).to_json()
+    proxy = mounted_settings.environments(docs)["environment_service"]["runtime_proxy"]
+    assert "process_delegation" not in proxy["identity_executor"]
 
 
 def test_session_delegation_network_caller_requires_the_group() -> None:

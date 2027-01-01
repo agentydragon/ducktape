@@ -92,6 +92,13 @@ with its own SVID and lists every annotated unary method as `<group>__<Method>`.
 delegation as an Action RPC, resolved again at dispatch, and the receiver checks the Identity. A peer whose reflection
 fails drops out of `tools/list`; the others stay.
 
+The `processes` group calls [ProcessService](../controlplane/environments/api/process_service.proto)
+directly. Use `processes__GetExecutor` to check the shell and limits, then `processes__StartProcess`
+with the same Environment UID. Continue a longer command with its process ID and the returned byte
+offset. Never replay a start or write after a lost reply. Each call requires the Connection Identity
+to match the [Environment binding](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
+A named Action requires a login Identity, which cannot hold that binding.
+
 ## Deployment contract
 
 `AGENTPLANE_MCP_EDGE_CONFIG_FILE` names the complete YAML settings file. It is the only environment
