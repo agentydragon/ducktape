@@ -117,6 +117,10 @@ Operator review is the scarce resource. Split into small, independently approvab
     obvious trivial changes such as copy edits. Do the same for layout proposals, audits, and consistency proposals.
     Reuse the [visual diff's pair](devinfra/pr_visuals/README.md) when available; otherwise capture the base branch and
     the change with the same fixture and viewport.
+  - Crop both images of a pair to the same box around the change, covering where a moved element was and where it is
+    now, so the difference shows at a glance. Capture that box as its own checkpoint (`capture({ target })`, Python
+    `VisualPage.capture(target=...)`) so the visual diff publishes the cropped pair, and link each crop to its full
+    screenshot. Stack wide crops, before above after, so the change lines up; put tall ones side by side.
   - For state variants, mount the production component at a realistic width. If the interaction needs the app, capture the relevant region and check for sticky headers obscuring it. Keep full views for overviews and cross-component interactions. Avoid repeating identical screenshots when assertions can cover the extra steps.
 - **Live OpenAI tests:** `live_openai_py_test` (`//openai_utils/testing:testing.bzl`) makes `.mock`/`.live` targets; mark `@pytest.mark.live_openai_api` (CI excludes the tag). Run non-Docker `.live` targets with `bazelisk test` for host credentials.
 
