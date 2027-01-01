@@ -94,10 +94,9 @@ class PolicyController(Construct):
         endpoint = metrics(namespace)
         grpc_tls_service = tls_service(namespace)
         provider = () if crossplane_provider_agentplane is None else (CROSSPLANE_PROVIDER_AGENTPLANE_URI,)
-        # Keep by-name admission for the Action Service profile. Delegated admin Actions write using the
-        # named Identity's Policy admin grant.
         offered = ExposedServiceKey.POLICY in env.actions.exposed_services
-        action_writer = (ACTIONS_URI,) if offered else ()
+        # CLEANUP(added 2026-12-31): Remove when no deployment offers the Action Service profile for Policy Actions.
+        action_writer = (ACTIONS_URI,) if offered and env.actions.exposed_service_profile_id is not None else ()
         settings = config_pb2.Settings(
             policy_namespace=namespace,
             kubernetes=config_pb2.Kubernetes(
@@ -151,8 +150,7 @@ class PolicyController(Construct):
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval=_BINDING_SWEEP_INTERVAL,
             watch_write_timeout=duration_pb2.Duration(seconds=5),
-            # MCP Edge and the Sampler call PolicyService as the agent; the Action Service may call as the requesting
-            # Identity.
+            # Direct tool hosts call as the agent. Approved Actions can write using a named Identity's Policy admin grant.
             service_delegation=delegation_pb2.ServiceDelegation(
                 tool_hosts=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
             )
