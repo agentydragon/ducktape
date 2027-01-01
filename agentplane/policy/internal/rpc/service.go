@@ -185,6 +185,16 @@ var conditionTypes = map[string][]string{
 	peertls.SessionsURI:              {"EnvironmentReady"},
 }
 
+// OwnsBindingConditions reports whether the service owns any PolicyBinding condition types.
+func OwnsBindingConditions(caller string) bool {
+	return len(conditionTypes[caller]) != 0
+}
+
+// IsEgressCredentialWatcher reports whether the service is eligible for the WatchEgressCredentials grant.
+func IsEgressCredentialWatcher(caller string) bool {
+	return caller == peertls.EgressProxyURI
+}
+
 // ServicesOrWorkloads admits callers and, once workload resolution is configured, Environment workloads as their
 // Identity.
 func (s *Service) ServicesOrWorkloads(callers []string) (auth.Rule, error) {
@@ -288,11 +298,11 @@ func (m DirectServiceMethods) Validate() error {
 			// Keep these restrictions aligned with the settings writer in ../../service_callers.py.
 			switch method {
 			case policypb.PolicyService_WatchEgressCredentials_FullMethodName:
-				if caller != peertls.EgressProxyURI {
+				if !IsEgressCredentialWatcher(caller) {
 					return errors.New("only the egress proxy may watch credential definitions")
 				}
 			case policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName:
-				if len(conditionTypes[caller]) == 0 {
+				if !OwnsBindingConditions(caller) {
 					return fmt.Errorf("%q does not own a binding condition", caller)
 				}
 			}

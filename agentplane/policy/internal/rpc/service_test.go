@@ -115,10 +115,10 @@ func testDirectMethods(readers, writers []string, managers ...string) DirectServ
 		} else {
 			grants[reader] = append(grants[reader], recordReadMethods...)
 		}
-		if reader == peertls.EgressProxyURI {
+		if IsEgressCredentialWatcher(reader) {
 			grants[reader] = append(grants[reader], policypb.PolicyService_WatchEgressCredentials_FullMethodName)
 		}
-		if len(conditionTypes[reader]) != 0 {
+		if OwnsBindingConditions(reader) {
 			grants[reader] = append(grants[reader], policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName)
 		}
 	}
