@@ -151,6 +151,7 @@ def environment_chart(
             env,
             tool_peers=tool_peers,
             database_url=Database.CENTRAL_SAMPLER.url(chart, namespace=env.namespace),
+            code_mode_supervisor_login=db.code_mode_supervisor_login,
             placement=node_scheduling.HIL_OVH,
             registry_secret_name=image_automation.GITLAB_PULL_SECRET,
         ).add_platform_resources()

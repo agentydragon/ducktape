@@ -1001,9 +1001,7 @@ def environment(*, code_mode_pool: bool = False) -> Environment:
             )
             if code_mode_pool
             else None,
-            code_mode_pool_reader=sampler_config.CodeModePoolReaderLimits(recovery_batch=16, max_event_window=32)
-            if code_mode_pool
-            else None,
+            code_mode_pool_reader=sampler_config.CodeModePoolReaderLimits(recovery_batch=16, max_event_window=32),
             tool_budgets=sampler_config.ToolBudgets(
                 foreground_yield_ms=30_000,
                 background_yield_ms=300_000,

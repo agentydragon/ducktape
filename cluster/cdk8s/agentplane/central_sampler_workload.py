@@ -74,6 +74,7 @@ class CentralSampler(Construct):
         env: Environment,
         *,
         database_url: EnvValue,
+        code_mode_supervisor_login: bool = False,
         tool_peers: tuple[peertls_config_pb2.ToolPeer, ...] = (),
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
@@ -147,7 +148,7 @@ class CentralSampler(Construct):
             shutdown_drain_timeout=_SHUTDOWN_DRAIN_TIMEOUT,
             shutdown_budget=_SHUTDOWN_BUDGET,
         )
-        if props.code_mode_pool_reader is not None:
+        if code_mode_supervisor_login:
             settings.code_mode_supervisor_database_role = database.CODE_MODE_SUPERVISOR_ROLE
         for group, routes in props.context_compatibility_route_groups.items():
             settings.context_compatibility_route_groups[group].routes.extend(routes)
