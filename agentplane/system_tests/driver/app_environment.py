@@ -19,8 +19,8 @@ from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait
 
 from agentplane.app.testing.client import Client
 from agentplane.controlplane.environments.api import environment_service_pb2
+from agentplane.controlplane.environments.client.reference.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
-from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster

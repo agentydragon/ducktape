@@ -76,7 +76,6 @@ from agentplane.policy import config_pb2 as policy_controller_config
 from agentplane.proto import database_pool_pb2
 from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.sampler.supervisor import config_pb2 as supervisor_config
-from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
     agent_access_profiles,
     cilium,
@@ -145,6 +144,7 @@ from cluster.cdk8s.agentplane.model_selections import (
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.staging_retained_volumes import add_claude_ai_volume_pair
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s.agentplane.workload_pod import PULL_SECRETS as WORKLOAD_PULL_SECRETS
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.cnpg.health import database_health

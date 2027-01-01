@@ -24,7 +24,6 @@ from agentplane.net.peertls.config import (
     RUNTIME_PROXY_URI,
     SESSIONS_URI,
 )
-from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium
 from cluster.cdk8s.agentplane import (
     actions,
@@ -41,6 +40,7 @@ from cluster.cdk8s.agentplane import (
 )
 from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.monitoring import mimir

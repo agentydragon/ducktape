@@ -88,9 +88,9 @@ py_library(
     name = "controller_site",
     srcs = ["controller_site.py"],
     deps = [
-        "//agentplane:environment_labels",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/api:environment_service_pb2_grpc",
+        "//agentplane/controlplane/environments/client/reference:environment_labels",
         "//agentplane/net/peertls:config",
         "//agentplane/policy/api:policy_service_pb2",
         "//agentplane/policy/testing:policy_controller_process",

@@ -99,7 +99,6 @@ from agentplane.proto.database_pool_pb2 import DatabasePool
 
 # Aliased: the Policy Controller schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
-from agentplane.subjects import ServiceAccountRef
 from agentplane.system_tests.deployment import dex, fixture_database, launch_preset, runtime_grant, svid_box
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.deployment.rendered_fixture import (
@@ -165,6 +164,7 @@ from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccounts
 from cluster.cdk8s.agentplane.model_selections import HarnessRoutes
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.service_database import Database
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s.cert_manager.cluster_ca import add_workload_ca
 from cluster.cdk8s.kubevirt.virtual_machine import HostDiskRoot
 from cluster.cdk8s.providers.agentplane.policy_set import Rule

@@ -74,7 +74,7 @@ py_library(
     ],
     deps = [
         ":retry",
-        "//agentplane:subjects",
+        "//cluster/cdk8s/agentplane:subjects",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//kubernetes_asyncio",
         "@pypi//more_itertools",

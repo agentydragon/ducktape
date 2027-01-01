@@ -1,5 +1,3 @@
-load("//devinfra/python:defs.bzl", "py_library")
-
 # Generated Python modules are emitted outside their proto source package.
 # gazelle:proto file
 # gazelle:alias_kind runtime_integration_test py_test
@@ -44,36 +42,3 @@ load("//devinfra/python:defs.bzl", "py_library")
 # gazelle:resolve py agentplane_m_policyset_crds //cluster/cdk8s/providers/crossplane:policy_set
 
 package(default_visibility = ["//agentplane:__subpackages__"])
-
-py_library(
-    name = "subjects",
-    srcs = ["subjects.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s/agentplane:__pkg__",
-        "//cluster/cdk8s/public_coder:__pkg__",
-    ],
-    deps = ["@pypi//pydantic"],
-)
-
-py_library(
-    name = "crd_group",
-    srcs = ["crd_group.py"],
-    # Also the generators that write RBAC rules, labels and annotations under it, and the cluster
-    # validation that reads the rendered manifests by apiVersion.
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s:__subpackages__",
-        "//cluster/validation:__pkg__",
-    ],
-)
-
-py_library(
-    name = "environment_labels",
-    srcs = ["environment_labels.py"],
-    # Also the launcher admission, which reads the Environment labels.
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s/agentplane:__pkg__",
-    ],
-)

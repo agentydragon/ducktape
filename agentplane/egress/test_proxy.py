@@ -51,7 +51,6 @@ from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyController
 from agentplane.proto.database_pool_pb2 import DatabasePool
-from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
 from agentplane.testing.retry import exception_attempts
 from agentplane.testing.tls import (
@@ -63,6 +62,7 @@ from agentplane.testing.tls import (
     workload_uri,
     write_ca,
 )
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 from testing.postgres import DatabaseNames
 from testing.postgres_fixtures import start_postgres_container
 from util.net import Listener

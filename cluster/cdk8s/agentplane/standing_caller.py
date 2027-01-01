@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import PolicyBindingSpecForProviderSubject
 
-from agentplane.subjects import ServiceAccountRef
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 
 
 @dataclass(frozen=True)

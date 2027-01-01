@@ -1,4 +1,5 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/python:defs.bzl", "py_library")
 
 go_library(
     name = "reference",
@@ -15,4 +16,14 @@ go_test(
     name = "reference_test",
     srcs = ["environment_name_test.go"],
     embed = [":reference"],
+)
+
+py_library(
+    name = "environment_labels",
+    srcs = ["environment_labels.py"],
+    # Also the launcher admission, which reads the Environment labels.
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s/agentplane:__pkg__",
+    ],
 )

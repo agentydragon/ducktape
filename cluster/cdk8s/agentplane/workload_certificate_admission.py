@@ -11,7 +11,7 @@ from collections.abc import Set
 from cdk8s_plus_34 import k8s
 from constructs import Construct
 
-from agentplane.subjects import ServiceAccountRef
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s.cert_manager.cluster_ca import WORKLOAD_ISSUER
 
 POLICY = "agentplane-workload-certificates"

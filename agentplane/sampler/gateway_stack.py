@@ -54,8 +54,8 @@ from agentplane.policy.testing.policy_controller_process import PolicyController
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.sampler import config_pb2 as sampler_config_pb2  # collides with the Dispatcher's config_pb2
 from agentplane.sampler.testing import Endpoint, Request, SamplerTestClient, go_sampler, settings
-from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.postgres import create_temporary_database
 from testing.sqlalchemy_engines import postgres_async_engine

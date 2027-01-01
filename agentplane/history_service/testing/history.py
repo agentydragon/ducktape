@@ -26,8 +26,8 @@ from agentplane.history_service.testing.protojson import (
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import event_log_pb2, session_pb2
-from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 
 # gazelle:include_dep @pypi//asyncpg
 # gazelle:include_dep @pypi//protobuf

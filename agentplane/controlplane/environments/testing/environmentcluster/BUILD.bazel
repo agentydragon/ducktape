@@ -35,10 +35,10 @@ py_library(
     name = "environment_namespace",
     srcs = ["environment_namespace.py"],
     deps = [
-        "//agentplane:subjects",
         "//agentplane/controlplane/environments/testing:controller_site",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",
+        "//cluster/cdk8s/agentplane:subjects",
         "@pypi//kubernetes_asyncio",
     ],
 )
