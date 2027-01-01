@@ -213,7 +213,7 @@ async def test_github_observer_dashboard_visual(tmp_path: Path, test_outputs: Bo
             "not_seen_at_poll",
             "failed_precondition",
             "github · session_closed",
-            "actions · other",
+            "github · other",
             "Pending receipts",
             "Queue head age",
             "Enqueued",
