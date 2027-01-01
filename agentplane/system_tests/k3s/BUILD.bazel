@@ -296,3 +296,15 @@ py_library(
     srcs = ["operator_releases.py"],
     visibility = ["//agentplane/system_tests:__subpackages__"],
 )
+
+py_test(
+    name = "test_iptables_rule_unit",
+    srcs = ["test_iptables_rule_unit.py"],
+    deps = [
+        ":iptables_rule",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
