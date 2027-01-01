@@ -91,12 +91,7 @@ func NewWithLimits(limits *envconfig.NativeExecutionLimits) (*Server, error) {
 	if err := protosettings.Validate(limits); err != nil {
 		return nil, err
 	}
-	resolved := proto.CloneOf(limits)
-	if resolved.ProcessService == nil {
-		resolved.ProcessService = resolved.UnaryProcesses
-		resolved.UnaryProcesses = nil
-	}
-	return newServer(resolved), nil
+	return newServer(proto.CloneOf(limits)), nil
 }
 
 // NewWithLauncher uses an external owner for command placement. A nil launcher

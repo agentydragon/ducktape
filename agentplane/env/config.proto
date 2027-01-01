@@ -512,18 +512,13 @@ message NativeEnvironmentPolicy {
 }
 
 message NativeExecutionLimits {
-  reserved 13, 14;
-  reserved session_retention_seconds, process_retention_seconds;
+  reserved 13, 14, 17;
+  reserved session_retention_seconds, process_retention_seconds, unary_processes;
 
-  option (buf.validate.message).cel = {
-    id: "native_execution_limits.process_service_required"
-    message: "configure exactly one of process_service or unary_processes"
-    expression: "has(this.process_service) != has(this.unary_processes)"
-  };
   option (buf.validate.message).cel = {
     id: "native_execution_limits.process_service_read_budget"
     message: "ProcessService output must fit a native read"
-    expression: "(!has(this.process_service) || this.process_service.max_output_bytes <= this.max_read_bytes) && (!has(this.unary_processes) || this.unary_processes.max_output_bytes <= this.max_read_bytes)"
+    expression: "!has(this.process_service) || this.process_service.max_output_bytes <= this.max_read_bytes"
   };
 
   NativeEnvironmentPolicy environment_policy = 19 [(buf.validate.field).required = true];
@@ -603,10 +598,7 @@ message NativeExecutionLimits {
     }
   ];
 
-  // CLEANUP(added 2027-01-01): Remove after both staging Runtime ConfigMaps write process_service
-  // and no running Pod or VM, including rollback launches, can start with settings using unary_processes.
-  ProcessServiceLimits unary_processes = 17;
-  ProcessServiceLimits process_service = 18;
+  ProcessServiceLimits process_service = 18 [(buf.validate.field).required = true];
 }
 
 message ProcessServiceLimits {

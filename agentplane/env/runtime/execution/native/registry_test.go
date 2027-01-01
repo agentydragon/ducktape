@@ -73,23 +73,6 @@ func TestProcessLimitsBeforeLaunch(t *testing.T) {
 	}
 }
 
-func TestProcessServiceUsesPreviousLimitName(t *testing.T) {
-	limits := limitstest.Native()
-	limits.UnaryProcesses, limits.ProcessService = limits.ProcessService, nil
-	server, err := NewWithLimits(limits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Close() })
-	processes, err := server.Processes(Attribution{IdentityUID: "test-owner"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := processes.Limits().GetRetention().AsDuration(), limits.UnaryProcesses.GetRetention().AsDuration(); got != want {
-		t.Fatalf("ProcessService retention = %s, want configured %s", got, want)
-	}
-}
-
 func TestClosedProcessRetention(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		limits := limitstest.Native()
