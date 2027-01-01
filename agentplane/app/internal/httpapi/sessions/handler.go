@@ -22,8 +22,6 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/google/uuid"
-	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/metric"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -55,33 +53,21 @@ type Dependencies struct {
 	SessionMetadataOpener SessionMetadataOpener
 }
 
-// CLEANUP(added 2027-01-01): Remove this counter with the legacy request fields once
-// the staged cutover has met the quiet-window gate.
-const legacyCreateRequestsMetric = "agentplane_app_create_session_legacy_requests_total"
-
 // Handler implements the Session browser operation.
 type Handler struct {
-	environmentPresets   map[string]*publicconfig.EnvironmentPreset
-	sessionPresets       map[string]*publicconfig.SessionPreset
-	environments         EnvironmentReader
-	identities           IdentityReader
-	dispatcher           Dispatcher
-	metadata             SessionMetadataOpener
-	legacyCreateRequests metric.Int64Counter
+	environmentPresets map[string]*publicconfig.EnvironmentPreset
+	sessionPresets     map[string]*publicconfig.SessionPreset
+	environments       EnvironmentReader
+	identities         IdentityReader
+	dispatcher         Dispatcher
+	metadata           SessionMetadataOpener
 }
 
 func NewHandler(dependencies Dependencies) *Handler {
-	legacy, err := otel.Meter("agentplane/app").Int64Counter(legacyCreateRequestsMetric,
-		metric.WithDescription("Decoded App CreateSession requests carrying spec or setup_script, including rejected requests."))
-	if err != nil {
-		panic(err)
-	}
-	// Publish zero on an idle replica so the cutover can distinguish quiet from missing data.
-	legacy.Add(context.Background(), 0)
 	return &Handler{
 		environmentPresets: dependencies.EnvironmentPresets, sessionPresets: dependencies.SessionPresets,
 		environments: dependencies.Environments, identities: dependencies.Identities, dispatcher: dependencies.Dispatcher,
-		metadata: dependencies.SessionMetadataOpener, legacyCreateRequests: legacy,
+		metadata: dependencies.SessionMetadataOpener,
 	}
 }
 
@@ -94,9 +80,6 @@ func validateSessionID(id string) (uuid.UUID, error) {
 }
 
 func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessionRequest) (_ *apppb.CreateSessionResponse, routeErr error) {
-	if request.GetSpec() != nil || request.GetSetupScript() != nil {
-		h.legacyCreateRequests.Add(ctx, 1)
-	}
 	ctx, span := observability.Start(ctx, "agentplane.session.create")
 	defer func() { observability.End(span, routeErr) }()
 	id, err := validateSessionID(request.GetSessionId())
@@ -138,10 +121,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
-	spec, err := overrides.apply(defaults)
-	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
-	}
+	spec := overrides.apply(defaults)
 	if setupScript != nil && utf8.RuneCountInString(*setupScript) > MaxSetupScriptCharacters {
 		return nil, status.Error(codes.InvalidArgument, "setup script exceeds maximum length")
 	}

@@ -13,11 +13,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func TestCreateSessionTargetWireCompatibility(t *testing.T) {
@@ -31,39 +29,6 @@ func TestCreateSessionTargetWireCompatibility(t *testing.T) {
 	}
 	if jsonRequest.GetEnvironmentUid() != "abc" || !proto.Equal(&binaryRequest, &jsonRequest) {
 		t.Fatalf("targets: JSON %q, binary %q", jsonRequest.GetEnvironmentUid(), binaryRequest.GetEnvironmentUid())
-	}
-}
-
-func TestLegacyCreateSessionCounter(t *testing.T) {
-	reader := metrics.Global(t)
-	handler := NewHandler(Dependencies{})
-	assertCount := func(want float64) {
-		t.Helper()
-		got := metrics.Scalars(t, reader)
-		if count, present := got[legacyCreateRequestsMetric]; !present || count != want {
-			t.Fatalf("legacy request counter: got %v (present: %v), want %v", count, present, want)
-		}
-	}
-	assertCount(0)
-	// Use requests that fail validation before looking up any dependencies. Even refused
-	// requests show that a legacy caller is still active.
-	spec := &structpb.Struct{}
-	script := structpb.NewNullValue()
-	for _, test := range []struct {
-		request *apppb.CreateSessionRequest
-		want    float64
-	}{
-		{&apppb.CreateSessionRequest{Overrides: &apppb.SessionOverrides{}}, 0},
-		{&apppb.CreateSessionRequest{}, 0},
-		{&apppb.CreateSessionRequest{Spec: spec}, 1},
-		{&apppb.CreateSessionRequest{SetupScript: script}, 2},
-		{&apppb.CreateSessionRequest{Spec: spec, SetupScript: script}, 3},
-		{&apppb.CreateSessionRequest{Spec: spec, Overrides: &apppb.SessionOverrides{}}, 4},
-	} {
-		if _, err := handler.CreateSession(t.Context(), test.request); status.Code(err) != codes.InvalidArgument {
-			t.Fatalf("CreateSession error = %v, want InvalidArgument", err)
-		}
-		assertCount(test.want)
 	}
 }
 
@@ -84,25 +49,13 @@ func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
 		t.Fatalf("unexpected preset defaults: spec=%v setup=%v", defaults, setup)
 	}
 	// A per-Session model choice must not change the next Session's inherited model.
-	override, err := structpb.NewStruct(map[string]any{"model": "model-b"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	local, err := parseSessionSpec(defaults, override)
-	if err != nil {
-		t.Fatal(err)
-	}
+	override := sessionOverrides{typed: &apppb.SessionOverrides{Model: new("model-b")}}
+	local := override.apply(defaults)
 	if local.GetModel() != "model-b" || defaults.GetModel() != "model-a" || local.GetReasoningEffort() != "high" {
 		t.Fatalf("model override: local=%v defaults=%v", local, defaults)
 	}
-	fields, err := structpb.NewStruct(map[string]any{"model": "", "instructions": "request"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	merged, err := parseSessionSpec(defaults, fields)
-	if err != nil {
-		t.Fatal(err)
-	}
+	override.typed = &apppb.SessionOverrides{Model: new(""), Instructions: new("request")}
+	merged := override.apply(defaults)
 	merged.Cwd = replaceSessionID(merged.GetCwd(), "b351b316-fdc4-4f50-a642-758992ae3323")
 	if merged.GetModel() != "" || merged.GetInstructions() != "request" || merged.GetCwd() != "/state/workspaces/b351b316-fdc4-4f50-a642-758992ae3323" {
 		t.Fatalf("request did not overlay defaults: %v", merged)

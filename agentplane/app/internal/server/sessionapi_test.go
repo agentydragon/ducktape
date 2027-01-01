@@ -157,7 +157,7 @@ func TestSessionPreservesHTTPTraceToDispatcher(t *testing.T) {
 	peer := &sessionTestPeer{environment: sessionTestEnvironment()}
 	routes, fixture := sessionTestHandler(t, peer)
 	handler := appHTTPHandler(routes)
-	request := httptest.NewRequest(http.MethodPost, sessionProcedure, strings.NewReader(`{"spec":{},"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid"}`))
+	request := httptest.NewRequest(http.MethodPost, sessionProcedure, strings.NewReader(`{"overrides":{},"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid"}`))
 	fixture.Authorize(request)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Connect-Protocol-Version", "1")
@@ -195,9 +195,6 @@ func TestSessionConnectPreservesPresetPresenceAndWireContract(t *testing.T) {
 		wantHarness                             sessionpb.Harness
 		wantModel, wantInstructions, wantEffort string
 	}{
-		{"legacy null", `"spec":{"model":null,"reasoningEffort":null,"instructions":null},"setup_script":null`, nil, sessionpb.Harness_HARNESS_CODEX, "", "", ""},
-		{"legacy omitted", `"spec":{}`, new("setup"), sessionpb.Harness_HARNESS_CODEX, "preset-model", "preset", "high"},
-		{"legacy empty", `"spec":{"model":"","instructions":"","reasoning_effort":""},"setup_script":""`, new(""), sessionpb.Harness_HARNESS_CODEX, "", "", ""},
 		{"typed omitted", `"overrides":{}`, new("setup"), sessionpb.Harness_HARNESS_CODEX, "preset-model", "preset", "high"},
 		{"typed clear", `"overrides":{"model":"","reasoningEffort":"","instructions":"","clearSetupScript":{}}`, nil, sessionpb.Harness_HARNESS_CODEX, "", "", ""},
 		{"typed empty setup", `"overrides":{"model":"selected","setupScript":""}`, new(""), sessionpb.Harness_HARNESS_CODEX, "selected", "preset", "high"},
@@ -235,8 +232,8 @@ func TestTypedSessionOverridesRejectInvalidRequestsBeforeOpening(t *testing.T) {
 	for _, tc := range []struct {
 		name, fields string
 	}{
-		{"mixed spec", `"overrides":{},"spec":{}`},
-		{"mixed setup", `"overrides":{},"setupScript":null`},
+		{"legacy spec without overrides", `"spec":{}`},
+		{"legacy setup without overrides", `"spec":{},"setupScript":"setup"`},
 		{"untyped setup value", `"overrides":{"setupScript":false}`},
 		{"both setup operations", `"overrides":{"setupScript":"","clearSetupScript":{}}`},
 		{"cleared placement", `"overrides":{"clearPlacement":{}}`},
@@ -259,7 +256,7 @@ func TestSessionConnectAcceptsCentralPlacementWithoutPreset(t *testing.T) {
 	peer.environment.Configuration = nil
 	handler, fixture := sessionTestHandler(t, peer)
 	body := `{"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid",
- "spec":{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"uid"}}}}`
+ "overrides":{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"uid"}}}}`
 	response := sessionTestRequest(fixture, handler, sessionProcedure, body)
 	target := peer.opening.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid()
 	if response.Code != http.StatusOK || target != "uid" {
@@ -270,7 +267,7 @@ func TestSessionConnectAcceptsCentralPlacementWithoutPreset(t *testing.T) {
 func TestSessionConnectRejectsStaleIdentityUID(t *testing.T) {
 	peer := &sessionTestPeer{environment: sessionTestEnvironment()}
 	handler, fixture := sessionTestHandler(t, peer)
-	response := sessionTestRequest(fixture, handler, sessionProcedure, `{"spec":{},"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"stale"}`)
+	response := sessionTestRequest(fixture, handler, sessionProcedure, `{"overrides":{},"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"stale"}`)
 	if response.Code != http.StatusBadRequest || len(peer.calls) != 0 {
 		t.Fatalf("create against a stale binding = HTTP %d, calls %v", response.Code, peer.calls)
 	}
@@ -281,11 +278,10 @@ func TestSessionConnectRejectsMismatchedPlacementBeforeEffects(t *testing.T) {
 		`{"environment_hosted":{"environment":{"name":"demo"},"harness":"HARNESS_CODEX"}}`,
 		`{"environment_hosted":{"environmentUid":"stale","harness":"HARNESS_CODEX"}}`,
 		`{"central_sampler_v1":{"executor_environment_uid":"stale"}}`,
-		`null`,
 	} {
 		peer := &sessionTestPeer{environment: sessionTestEnvironment()}
 		handler, fixture := sessionTestHandler(t, peer)
-		body := `{"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid","spec":{"placement":` + placement + `}}`
+		body := `{"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid","overrides":{"placement":` + placement + `}}`
 		response := sessionTestRequest(fixture, handler, sessionProcedure, body)
 		if response.Code != http.StatusBadRequest || len(peer.calls) != 0 {
 			t.Errorf("placement %s: HTTP %d, effects %v: %s", placement, response.Code, peer.calls, response.Body.String())
@@ -295,13 +291,12 @@ func TestSessionConnectRejectsMismatchedPlacementBeforeEffects(t *testing.T) {
 
 func TestSessionConnectRejectsBeforeEffects(t *testing.T) {
 	for _, body := range []string{
-		`{"environmentUid":"uid","session_id":"invalid","identity_uid":"identity-uid","spec":{}}`,
+		`{"environmentUid":"uid","session_id":"invalid","identity_uid":"identity-uid","overrides":{}}`,
 		`{"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid"}`,
 
-		`{"spec":{"unknown":true},"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid"}`,
-		`{"spec":{"model":42},"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid"}`,
-		`{"spec":{},"setup_script":false,"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid"}`,
-		`{"spec":{},"setup_script":"` + strings.Repeat("x", sessionhttp.MaxSetupScriptCharacters+1) + `","environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid"}`,
+		`{"overrides":{"model":42},"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid"}`,
+		`{"overrides":{"setupScript":false},"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid"}`,
+		`{"overrides":{"setupScript":"` + strings.Repeat("x", sessionhttp.MaxSetupScriptCharacters+1) + `"},"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid"}`,
 	} {
 		peer := &sessionTestPeer{environment: sessionTestEnvironment()}
 		handler, fixture := sessionTestHandler(t, peer)
@@ -312,7 +307,7 @@ func TestSessionConnectRejectsBeforeEffects(t *testing.T) {
 	}
 	peer := &sessionTestPeer{environment: sessionTestEnvironment()}
 	handler, fixture := sessionTestHandler(t, peer)
-	response := sessionTestRequest(fixture, handler, "/environment-uids/uid/sessions", `{"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_name":"demo-identity","spec":{}}`)
+	response := sessionTestRequest(fixture, handler, "/environment-uids/uid/sessions", `{"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_name":"demo-identity","overrides":{}}`)
 	if response.Code != http.StatusNotFound || len(peer.calls) != 0 {
 		t.Fatalf("removed route created a Session: %d %v", response.Code, peer.calls)
 	}
@@ -327,7 +322,7 @@ func TestSessionConnectRequiresDispatcherConfirmation(t *testing.T) {
 	} {
 		peer := &sessionTestPeer{environment: sessionTestEnvironment(), reply: &dispatcherpb.CreateSessionResponse{Session: session}}
 		handler, fixture := sessionTestHandler(t, peer)
-		response := sessionTestRequest(fixture, handler, sessionProcedure, `{"spec":{},"environmentUid":"uid","session_id":"`+id+`","identity_uid":"identity-uid"}`)
+		response := sessionTestRequest(fixture, handler, sessionProcedure, `{"overrides":{},"environmentUid":"uid","session_id":"`+id+`","identity_uid":"identity-uid"}`)
 		var body struct {
 			Code    string
 			Message string
@@ -360,7 +355,7 @@ func TestSessionConnectPreservesConflictAndUncertainOutcomes(t *testing.T) {
 	} {
 		peer := &sessionTestPeer{environment: sessionTestEnvironment(), failMetadata: test.failMetadata, failOpen: test.failOpen}
 		handler, fixture := sessionTestHandler(t, peer)
-		response := sessionTestRequest(fixture, handler, sessionProcedure, `{"spec":{},"environmentUid":"`+test.uid+`","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid"}`)
+		response := sessionTestRequest(fixture, handler, sessionProcedure, `{"overrides":{},"environmentUid":"`+test.uid+`","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid"}`)
 		var body struct {
 			Code    string
 			Message string
@@ -381,7 +376,7 @@ func TestSessionConnectRefusesARecreatedIdentityBeforeWritingSessionMetadata(t *
 	peer := &sessionTestPeer{environment: sessionTestEnvironment()}
 	peer.environment.IdentityUid = proto.String("earlier-identity-uid")
 	handler, fixture := sessionTestHandler(t, peer)
-	response := sessionTestRequest(fixture, handler, sessionProcedure, `{"spec":{},"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"earlier-identity-uid"}`)
+	response := sessionTestRequest(fixture, handler, sessionProcedure, `{"overrides":{},"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"earlier-identity-uid"}`)
 	if response.Code != http.StatusBadRequest || len(peer.calls) != 0 {
 		t.Fatalf("create against a stale binding = HTTP %d, calls %v", response.Code, peer.calls)
 	}
@@ -391,7 +386,7 @@ func TestSessionCanonicalizesAcceptedUUIDSpelling(t *testing.T) {
 	for _, id := range []string{"B351B316-FDC4-4F50-A642-758992AE3323", "018F4E32-6632-7E7F-83DD-7F90CCF84F68"} {
 		peer := &sessionTestPeer{environment: sessionTestEnvironment()}
 		handler, fixture := sessionTestHandler(t, peer)
-		response := sessionTestRequest(fixture, handler, sessionProcedure, `{"environmentUid":"uid","session_id":"`+id+`","identity_uid":"identity-uid","spec":{}}`)
+		response := sessionTestRequest(fixture, handler, sessionProcedure, `{"environmentUid":"uid","session_id":"`+id+`","identity_uid":"identity-uid","overrides":{}}`)
 		if response.Code != http.StatusOK {
 			t.Fatalf("status %d: %s", response.Code, response.Body.String())
 		}
@@ -409,7 +404,7 @@ func TestSessionRejectsIdentityOtherThanTheEnvironmentIdentityBeforeEffects(t *t
 	peer := &sessionTestPeer{environment: sessionTestEnvironment()}
 	handler, fixture := sessionTestHandler(t, peer)
 	for _, identity := range []string{`"identity_uid":"other-identity",`, ``} {
-		response := sessionTestRequest(fixture, handler, sessionProcedure, `{`+identity+`"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","spec":{}}`)
+		response := sessionTestRequest(fixture, handler, sessionProcedure, `{`+identity+`"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","overrides":{}}`)
 		if response.Code != http.StatusBadRequest || len(peer.calls) != 0 {
 			t.Fatalf("status %d effects %v: %s", response.Code, peer.calls, response.Body.String())
 		}
@@ -419,7 +414,7 @@ func TestSessionRejectsIdentityOtherThanTheEnvironmentIdentityBeforeEffects(t *t
 func TestSessionConnectRejectsZeroBeforeEffects(t *testing.T) {
 	peer := &sessionTestPeer{environment: sessionTestEnvironment()}
 	handler, fixture := sessionTestHandler(t, peer)
-	response := sessionTestRequest(fixture, handler, sessionProcedure, `{"environmentUid":"uid","session_id":"00000000-0000-0000-0000-000000000000","identity_uid":"identity-uid","spec":{}}`)
+	response := sessionTestRequest(fixture, handler, sessionProcedure, `{"environmentUid":"uid","session_id":"00000000-0000-0000-0000-000000000000","identity_uid":"identity-uid","overrides":{}}`)
 	if response.Code != http.StatusBadRequest || len(peer.calls) != 0 {
 		t.Fatalf("zero Session ID: HTTP %d, calls %v", response.Code, peer.calls)
 	}
