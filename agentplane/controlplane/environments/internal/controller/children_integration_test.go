@@ -372,9 +372,12 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantLaunch := launch.BinaryData[LaunchFile]
+	// The live controller may reconcile between Get and Patch. Inject only the drift
+	// under test without depending on the ConfigMap's resource version.
+	before := launch.DeepCopy()
 	launch.BinaryData[LaunchFile] = []byte("wrong")
 	launch.Data = map[string]string{"unrelated": "keep"}
-	if err := objects.Update(ctx, &launch); err != nil {
+	if err := objects.Patch(ctx, &launch, client.MergeFrom(before)); err != nil {
 		t.Fatal(err)
 	}
 	eventually.Eventually(t, "the launch ConfigMap to be repaired", func() bool {
