@@ -4040,7 +4040,6 @@ metadata:
 data:
   config.yaml: |
     reader_service_callers:
-      - spiffe://agentplane/actions
       - spiffe://agentplane/app
     service_delegation:
       actors:
