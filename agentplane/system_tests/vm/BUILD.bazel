@@ -503,6 +503,8 @@ py_library(
 
 TCG_TEST_MODULE = "agentplane.system_tests.vm.test_tcg_vmi_shutdown"
 
+TCG_VMI_TEST_CASE = "test_ci_guest_shutdown_via_standalone_kubevirt_vmi"
+
 TCG_CGROUP_FILES = [
     "//agentplane/system_tests/vm/guest:agentplane-cgroup-pilot-resident.service",
     "//agentplane/system_tests/vm/guest:agentplane-cgroup-stress-probe.service",
@@ -516,6 +518,10 @@ TCG_CGROUP_FILES = [
 py_test(
     name = "test_tcg_vmi_shutdown",
     size = "enormous",
+    args = [
+        "-k",
+        TCG_VMI_TEST_CASE,
+    ],
     data = TCG_VMI_INPUTS.data + TCG_VMI_POLICY.data + TCG_CGROUP_FILES,
     env = TCG_VMI_INPUTS.env | TCG_VMI_POLICY.env | {"AGENTPLANE_K3S_REQUIRE_KVM": "0"},
     exec_properties = K3S_EXEC_PROPERTIES | {"EstimatedComputeUnits": "8"},
@@ -526,7 +532,7 @@ py_test(
 
 py_test(
     name = "test_tcg_vmi_shutdown_checks",
-    args = ["--deselect=agentplane/system_tests/vm/test_tcg_vmi_shutdown.py::test_ci_guest_shutdown_via_standalone_kubevirt_vmi"],
+    args = ["--deselect=agentplane/system_tests/vm/test_tcg_vmi_shutdown.py::" + TCG_VMI_TEST_CASE],
     data = TCG_VMI_POLICY.data + TCG_CGROUP_FILES,
     env = TCG_VMI_POLICY.env,
     main_module = TCG_TEST_MODULE,
