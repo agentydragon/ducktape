@@ -106,10 +106,8 @@ message Settings {
   reserved environment_service_target;
   // Methods must belong to SessionDispatcher; the service's Go validation checks them against its method table.
   agentplane.identity.auth.delegation.ServiceDelegation dispatcher_service_delegation = 12;
-  // CLEANUP(added 2027-01-01): Remove after the staging control plane reads service_caller_methods
-  // and every Dispatcher settings writer has switched.
-  // Exact service SVIDs granted Dispatcher component authority; the service's Go validation checks the grammar.
-  repeated string dispatcher_service_callers = 13 [(buf.validate.field).repeated.unique = true];
+  reserved 13;
+  reserved dispatcher_service_callers;
   // Queued commands per Session.
   int32 max_queued_per_session = 14 [
     default = 1000,

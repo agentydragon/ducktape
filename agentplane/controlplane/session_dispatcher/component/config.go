@@ -61,13 +61,8 @@ func LoadConfig() (Config, error) {
 // PolicyService peer and the database URL. Its errors never echo the database URL.
 func (c Config) validate() error {
 	s := c.settings
-	if err := auth.ValidateServiceCallers(s.GetDispatcherServiceCallers()); err != nil {
-		return fmt.Errorf("dispatcher_service_callers: %w", err)
-	}
-	if s.GetServiceCallerMethods() != nil {
-		if _, err := c.sessionMethods(nil); err != nil {
-			return err
-		}
+	if _, err := c.sessionMethods(nil); err != nil {
+		return err
 	}
 	if d := s.GetDispatcherServiceDelegation(); d != nil {
 		if err := auth.ServiceDelegationFromConfig(d).Validate(); err != nil {
@@ -92,10 +87,7 @@ func (c Config) validate() error {
 
 // dispatcherServices retains the handler's component check; the listener enforces the exact RPC.
 func (c Config) dispatcherServices() []string {
-	if grant := c.settings.GetServiceCallerMethods(); grant != nil {
-		return slices.Sorted(maps.Keys(grant.GetCallers()))
-	}
-	return c.settings.GetDispatcherServiceCallers()
+	return slices.Sorted(maps.Keys(c.settings.GetServiceCallerMethods().GetCallers()))
 }
 
 func (c Config) policyService() identitycache.Peer {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -67,16 +68,25 @@ func TestSharedListenerKeepsServiceGrantsSeparate(t *testing.T) {
 }
 
 func TestSessionAdmissionAllowsOnlyAppAndConfiguredActionsServices(t *testing.T) {
-	appOnly, err := auth.Services([]string{peertls.AppURI})
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, grantActions := range []bool{false, true} {
-		callers := []string{peertls.AppURI, peertls.GitHubObserverURI}
-		if grantActions {
-			callers = append(callers, peertls.ActionsURI)
+		control := []string{
+			dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName,
+			dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName,
 		}
-		methods, err := sessionMethods(&auth.SVIDResolver{}, callers, appOnly)
+		callers := map[string]*dispatcherconfig.ServiceCallerMethods_Grant{
+			peertls.AppURI: {Methods: append(control[:len(control):len(control)],
+				dispatcherpb.SessionDispatcherService_ArchiveSession_FullMethodName,
+				dispatcherpb.SessionDispatcherService_UnarchiveSession_FullMethodName,
+			)},
+			peertls.GitHubObserverURI: {Methods: []string{dispatcherpb.SessionDispatcherService_ListSubscriptions_FullMethodName}},
+		}
+		if grantActions {
+			callers[peertls.ActionsURI] = &dispatcherconfig.ServiceCallerMethods_Grant{Methods: control}
+		}
+		config := Config{settings: &dispatcherconfig.Settings{
+			ServiceCallerMethods: &dispatcherconfig.ServiceCallerMethods{Callers: callers},
+		}}
+		methods, err := config.sessionMethods(&auth.SVIDResolver{})
 		if err != nil {
 			t.Fatal(err)
 		}

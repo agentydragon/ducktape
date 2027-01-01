@@ -28,7 +28,7 @@ The database URL comes from the explicit runtime Secret input
 
 ## Service certificate callers
 
-`dispatcher_service_callers` grants exact service SPIFFE IDs the component Dispatcher role.
+`service_caller_methods` grants each exact service SPIFFE ID only its listed Dispatcher RPCs.
 These callers have their own typed principal and attribution; no account UID or Pod is fabricated.
 `dispatcher_service_delegation` independently grants exact certificate actors typed Identity
 delegation on the Dispatcher's Action methods and the exact RPCs it lists. It requires Action provenance and a fresh effective Identity UID.
