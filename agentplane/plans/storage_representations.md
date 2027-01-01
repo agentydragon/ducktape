@@ -54,7 +54,7 @@ Extend the [matched probe](../sampler/README.md#model-contracts) beyond the [sam
 
 ### Incremental input
 
-Follow the [route-specific plan](../sampler/plans/incremental_input.md#routes). Confirm acceptable provider retention before enabling `responses.store` elsewhere. Compare upstream bytes, reported usage and retained bytes for a tool round trip with incremental input vs full replay. Preserve complete local fallback after reconnect, compaction or route change. Retry only when the outcome allows replay.
+Follow the [route-specific evidence and gaps](../sampler/docs/provider_continuation.md#continuation-checks--2027-01-01). Confirm acceptable provider retention before enabling `responses.store` elsewhere. Compare upstream bytes, reported usage and retained bytes for a tool round trip with incremental input vs full replay. Preserve complete local fallback after reconnect, compaction or route change. Retry only when the outcome allows replay.
 
 ## Share bodies across events and projections
 
