@@ -109,7 +109,8 @@ message Status {
 }
 
 message IdentityRef {
-  string name = 1;
+  reserved 1;
+  reserved "name";
   string uid = 2;
 }
 

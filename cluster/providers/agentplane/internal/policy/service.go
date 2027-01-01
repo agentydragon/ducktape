@@ -387,17 +387,13 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 	if name != "" {
 		old := previousIdentity.GetUid()
 		hint := cr.Status.IdentityNames[old]
-		priorName := previousIdentity.GetName()
-		if priorName == "" {
-			priorName = hint
-		}
-		if !always && uid == "" && previousIdentity != nil && (priorName == name || priorName == "") {
+		if !always && uid == "" && previousIdentity != nil && (hint == name || hint == "") {
 			if old == "" {
 				return nil, fmt.Errorf("stored Identity lacks a UID")
 			}
 			uid = old
 		}
-		if always || uid == "" || old != uid || hint != name || previousIdentity.GetName() != "" {
+		if always || uid == "" || old != uid || hint != name {
 			live, err := identityUID(service)(ctx, name)
 			if err != nil {
 				return nil, fmt.Errorf("resolve Identity %q: %w", name, err)

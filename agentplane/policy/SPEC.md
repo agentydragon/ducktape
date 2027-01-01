@@ -33,24 +33,25 @@ UID-only targets reject the write. A missing or empty stored UID grants nothing.
 A matching ownership label cannot substitute for an Identity subject UID.
 
 PolicyService stores only the UID of a PolicyBinding's subject Identity and
-each ordered PolicySet reference. Creation can resolve names under the writer
-lock. Missing targets fail admission. On update, supply the UIDs returned by
-PolicyService. Any supplied names must match those UIDs.
+each ordered PolicySet reference. On creation it can resolve PolicySet names
+under the writer lock. On update, supply the UIDs returned by PolicyService.
+Any supplied PolicySet names must match those UIDs.
 
 PolicyService uses field 5 for ordered references and reserves former fields 2
 and 4. Crossplane declarations can still specify names and lookup policy.
 
 ### Where names still matter
 
-PolicyService accepts names in requests. The store refuses a binding unless its
-Identity subject and ordered set references are pins with only a canonical UUID. The
-wire types still carry names so admission can validate them and readers can reject
-unexpected named pins. A well-formed UID can become stale after a deletion.
+PolicyService requires a UID for an individual Identity subject. Crossplane resolves
+an explicit Identity name before calling PolicyService. Only `SetReference`
+accepts a name in a binding request. The store requires a canonical UUID for
+each individual subject and set reference. A UID can become stale after a deletion.
 Readers skip that reference; a replacement needs a new pin.
 
 | Reference                                              | Effect of reusing a name                                                                                                                                    |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PolicySet, Identity subject or session target          | No access transfers. A stored name invalidates the pin.                                                                                                     |
+| PolicySet                                              | No access transfers. A stored name invalidates the pin.                                                                                                     |
+| Identity subject or Session target                     | Explicit Identity UIDs do not follow replacements.                                                                                                          |
 | Environment in an access rule                          | Only the Environment UID participates in matching. A name alone grants no access.                                                                           |
 | Environment bound Identity                             | An explicit UID follows that Identity across Environments. `self` compares the current binding to the caller on each request.                               |
 | EgressCredential                                       | Grants require a UID. Crossplane resolves names. A replacement credential does not match. The referenced Secret is read by name so its contents can rotate. |

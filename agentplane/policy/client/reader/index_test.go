@@ -52,17 +52,34 @@ func TestResolveSeparatesMissingRefusedAndGranting(t *testing.T) {
 }
 
 func TestUnknownConstraintWithdrawsPreviousBinding(t *testing.T) {
-	index := newSubjectIndex()
-	index.PutPolicySet(testSet("test-own", 1))
-	binding := &policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: bindingSubject, PolicySetRefs: testRefs("test-own")}}
-	index.PutBinding(binding)
-	if len(index.Grants(subject)) != 1 {
-		t.Fatal("valid binding did not grant")
-	}
-	binding.Spec.PolicySetRefs[0].ProtoReflect().SetUnknown([]byte{0x78, 1})
-	index.PutBinding(binding)
-	if len(index.Grants(subject)) != 0 {
-		t.Fatal("binding with unknown pin constraint still grants")
+	for name, addConstraint := range map[string]func(*resourcepb.PolicyBindingSpec){
+		"unknown set constraint": func(spec *resourcepb.PolicyBindingSpec) {
+			spec.PolicySetRefs[0].ProtoReflect().SetUnknown([]byte{0x78, 1})
+		},
+		"retired subject name": func(spec *resourcepb.PolicyBindingSpec) {
+			spec.Subject.GetIdentity().ProtoReflect().SetUnknown([]byte{0x0a, 1, 'x'})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			index := newSubjectIndex()
+			index.PutPolicySet(testSet("test-own", 1))
+			binding := &policypb.PolicyBinding{
+				Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"},
+				Spec: &resourcepb.PolicyBindingSpec{
+					Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}},
+					PolicySetRefs: testRefs("test-own"),
+				},
+			}
+			index.PutBinding(binding)
+			if len(index.Grants(subject)) != 1 {
+				t.Fatal("valid binding did not grant")
+			}
+			addConstraint(binding.Spec)
+			index.PutBinding(binding)
+			if len(index.Grants(subject)) != 0 {
+				t.Fatal("binding with unknown pin constraint still grants")
+			}
+		})
 	}
 }
 

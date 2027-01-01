@@ -20,7 +20,7 @@ function binding(status: string | null, generation = 2n) {
     identity: { namespace: "policy", name: "binding", uid: "1" },
     generation: 2n,
     spec: {
-      subject: { selector: { case: "identity", value: { name: "alice", uid: "uid-alice" } } },
+      subject: { selector: { case: "identity", value: { uid: "uid-alice" } } },
       policySetRefs: [{ uid: "1" }],
     },
     status: {

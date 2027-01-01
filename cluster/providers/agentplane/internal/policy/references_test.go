@@ -237,7 +237,7 @@ func TestBindingAlwaysMigratesAndReconcilesByUID(t *testing.T) {
 		ForProvider:       v1alpha1.PolicyBindingParameters{Subject: v1alpha1.Subject{IdentityName: "agent"}, PolicySetRefs: []v1alpha1.SetReference{{Name: "two"}, {Name: "one"}, {Name: "two"}}},
 		ReferencePolicies: &v1alpha1.PolicyBindingReferencePolicies{Identity: &always, PolicySets: map[string]v1alpha1.ReferencePolicy{"one": always, "two": always}},
 	}}
-	previous := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: "old"}}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "one", Uid: "a"}, {Name: "two", Uid: "b"}}}
+	previous := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: "old"}}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "one", Uid: "a"}, {Name: "two", Uid: "b"}}}
 	want := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: "i"}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: "b"}, {Uid: "a"}, {Uid: "b"}}}
 	for _, before := range []*resourcepb.PolicyBindingSpec{nil, previous, want} {
 		got, err := bindingDesired(ctx, service, cr, before)
@@ -304,7 +304,7 @@ func TestBindingDesiredHonorsExplicitPinsAndRejectsMissingTargets(t *testing.T) 
 		PolicySetRefs: []v1alpha1.SetReference{{Name: "access", UID: "set-explicit"}},
 	}}}
 	previous := &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: "identity-old"}}},
+		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: "identity-old"}}},
 		PolicySetRefs: []*resourcepb.SetReference{{Name: "access", Uid: "set-old"}},
 	}
 	got, err := bindingDesired(ctx, &referenceService{policySets: map[string]string{"access": "set-explicit"}}, cr, previous)
