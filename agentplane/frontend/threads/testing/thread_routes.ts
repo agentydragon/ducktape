@@ -33,6 +33,10 @@ const postedMessages: { messageId: string; position: bigint; revision: bigint; b
 export function seedReadThread(): void {
   seenChange = authoredMetadata("demo").lastChange;
 }
+/** Whether the page has marked everything in the demo Thread read. */
+export function threadIsRead(): boolean {
+  return seenChange >= authoredMetadata("demo").lastChange;
+}
 export function otherThreadReply(body: string): void {
   otherReply = body;
   publishStreams(ThreadService.method.watchThreads);

@@ -11,6 +11,7 @@ import {
   postKeys,
   seedReadThread,
   threadFlags,
+  threadIsRead,
 } from "../testing/thread_routes";
 
 declare global {
@@ -28,6 +29,7 @@ declare global {
       modelFlags: typeof modelFlags;
       sessionFlags: typeof sessionFlags;
       threadFlags: typeof threadFlags;
+      threadIsRead: typeof threadIsRead;
     };
   }
 }
@@ -44,4 +46,5 @@ window.authoredThreadsVisual = {
   modelFlags,
   sessionFlags,
   threadFlags,
+  threadIsRead,
 };

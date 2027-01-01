@@ -37,6 +37,7 @@ visual("test_session_waiting_with_composer_at_bottom", "both", async (page, capt
   await history.evaluate((h) => h.ageOutage(6000));
   await expect(waiting).toContainText(/^Waiting for Session · \d+ s$/);
   await expect(transcript).toHaveCount(0);
+  await expect(page.locator('[data-connection="degraded"]')).toHaveCount(1);
   await capture();
 
   await history.evaluate((h) => h.setState("live"));
