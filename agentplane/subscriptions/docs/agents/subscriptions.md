@@ -34,8 +34,9 @@ Versions are separate from inbox cursors. The list omits provider diagnostics.
 To renew, call `sessions__RenewSubscription` with the two IDs nested under `subscription`
 and the current `version` as a top-level decimal string. Creation and renewal accept
 `lifetime_days` (1 to 30, default 7). On `ABORTED`, read the watch again.
-When done, call `sessions__CancelSubscription` with top-level `session_id` and
-`subscription_id`. To watch again after cancellation, use a new key.
+Manage the subscriptions you create. When you no longer need updates from a watch, call
+`sessions__CancelSubscription` with top-level `session_id` and `subscription_id`. To watch
+again after cancellation, use a new key.
 
 ## Follow another Session
 
@@ -97,7 +98,7 @@ not proof that the current head passed required checks.
 
 ## Health, expiry, and cleanup
 
-Inspect `agentplane notifications subscription ID` (or `subscriptions` to list) for source failures
+Inspect `agentplane notifications subscription ID` (or `agentplane notifications subscriptions` to list) for source failures
 and expiry: the text line shows `expires TIME` and `error KIND` while a failure persists, and `--json`
 has `errorKind`, `error`, `errorSince` and `retryAt`. For a GitHub pull request, `github.subject.retryAt`
 shows the next mergeability refresh while the result is pending, without a failure or an inbox notice.
@@ -109,5 +110,5 @@ Automatic wake requires wake on send and cannot override a manual stop.
 
 Subscriptions expire unless renewed: `agentplane notifications renew ID --lifetime-days N`
 (the API contract documents the limits). Exit `4` means the subscription was cancelled or changed since `renew` read
-it: read it again. Cancel with `agentplane notifications cancel ID` when the purpose is
-complete. This does not cancel an Action or erase accepted notifications.
+it: read it again. Use `agentplane notifications cancel ID` when you no longer need updates,
+including after a worker handoff ends. This does not cancel an Action or erase accepted notifications.

@@ -43,7 +43,9 @@ var (
 
 func (a *commands) notificationsCommand() *cobra.Command {
 	return invocation.Group("notifications", "Follow events, subscriptions and inboxes", notificationsHelp,
-		invocation.Group("subscribe", "Subscribe to a source", "Creates a subscription for this Session's inbox.",
+		invocation.Group("subscribe", "Subscribe to a source", `Creates a subscription for this Session's inbox.
+Manage your subscriptions with agentplane notifications subscriptions. When you no longer need
+updates from a watch you created, run agentplane notifications cancel ID.`,
 			a.subscribeRequestCommand(), a.subscribeSessionCommand(),
 			invocation.Group("github", "Subscribe to GitHub activity", "Follow pull requests, branches and commits.",
 				a.subscribePullRequestCommand(), a.subscribeBranchCommand(), a.subscribeCommitCommand())),

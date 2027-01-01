@@ -23,11 +23,12 @@ import "google/protobuf/empty.proto";
 // idempotency key across all of them: a retry of the same operation and payload answers with the same
 // `Dispatch`, and the same ID under another operation or payload fails `ALREADY_EXISTS`.
 service SessionDispatcherService {
-  // Source authorization happens asynchronously at the provider.
+  // Source authorization happens asynchronously at the provider. List your watches with
+  // ListSubscriptions and use CancelSubscription when you no longer need updates.
   rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (CreateSubscriptionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Watch exactly one source (session, threads, actions or github) for a Session inbox. Call it as the Identity that owns the inbox; the Action Service profile is refused. Choose a fresh idempotency_key and reuse the identical request on retry. An absent accepted field means pending."
+      description: "Watch exactly one source (session, threads, actions or github) for a Session inbox. Call it as the Identity that owns the inbox; the Action Service profile is refused. Choose a fresh idempotency_key and reuse the identical request on retry. An absent accepted field means pending. Manage the subscriptions you create: use sessions__ListSubscriptions to find them and sessions__CancelSubscription when you no longer need the updates."
     };
   }
   // Operator-only launch helper for the authored Thread trial.

@@ -22,8 +22,9 @@ On a notice, verify the PR's current head and state before acting. Investigate f
 checks, address reviews and resolve conflicts without waiting for the operator to ask.
 After pushing, check the new head. If blocked, tell the operator what you need. Once the
 watch is active and current issues are handled, you can end the turn while waiting for
-updates. Cancel the watch with `agentplane notifications cancel ID` after confirming
-merge or closure.
+updates. Manage the GitHub watches you create: list them with `agentplane notifications subscriptions`
+and use `agentplane notifications cancel ID` when you no longer need updates, for example after a PR
+merges or closes, after a handoff, or when you finish following a branch.
 
 ## Subscription options
 
