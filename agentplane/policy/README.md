@@ -63,6 +63,7 @@ service_caller_methods:
         - /agentplane.policy.v1.PolicyService/CreatePolicySet
 database_max_connections: 8
 binding_sweep_interval: 60s
+policy_expiry_interval: 60s
 ```
 
 ```bash
