@@ -29,7 +29,7 @@ import { type SessionListItem } from "../sessions/inventory";
 import { AppService } from "../../app/api/app_service_pb";
 import { FeedStatus, HistoryService } from "../../history_service/api/history_service_pb";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
-import { AttachedSchema, Harness, HarnessState, SessionSpecSchema, SetupState } from "../../proto/session_pb";
+import { AttachedSchema, Harness, HarnessState, SetupState } from "../../proto/session_pb";
 import {
   HistoricalSessionSchema,
   ListSessionsResponseSchema,
@@ -359,9 +359,10 @@ export function dispatcherInventoryRoutes(sessionFixtures: SessionInventoryState
     rpcRoute(AppService.method.createSession, (input) => {
       if (!queueCreateResponses) throw new Error("No queued Session Create fixture is configured");
 
-      if (!input.sessionId || !input.spec) throw new Error("Create request has no Session ID or spec");
-      const spec = fromJson(SessionSpecSchema, input.spec);
-      if (spec.placement?.kind.case !== "environmentHosted") {
+      if (!input.sessionId) throw new Error("Create request has no Session ID");
+      const override = input.overrides?.placementOverride;
+      const placement = override?.case === "placement" ? override.value : undefined;
+      if (placement?.kind.case !== "environmentHosted") {
         throw new Error("Queued fixture requires native placement");
       }
       queuedSessionId = input.sessionId;
@@ -369,7 +370,7 @@ export function dispatcherInventoryRoutes(sessionFixtures: SessionInventoryState
         session: {
           sessionId: input.sessionId,
           status: { materialization: SessionStatus_Materialization.WAITING, reason: "waiting for owner" },
-          placement: spec.placement,
+          placement,
         },
       };
     }),
