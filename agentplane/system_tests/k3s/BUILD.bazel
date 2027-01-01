@@ -308,3 +308,21 @@ py_test(
         "@pypi//pytest_bazel",
     ],
 )
+
+py_library(
+    name = "kernel_stalls",
+    srcs = ["kernel_stalls.py"],
+    visibility = ["//agentplane/system_tests:__subpackages__"],
+)
+
+py_test(
+    name = "test_kernel_stalls",
+    srcs = ["test_kernel_stalls.py"],
+    deps = [
+        ":kernel_stalls",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
