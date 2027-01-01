@@ -39,7 +39,11 @@ _MANAGE_METHODS = (
 
 
 def service_caller_methods(
-    *, readers: Iterable[str], writers: Iterable[str], managers: Iterable[str]
+    *,
+    readers: Iterable[str],
+    writers: Iterable[str],
+    managers: Iterable[str],
+    identity_reference_readers: Iterable[str] = (),
 ) -> config_pb2.ServiceCallerMethods:
     """Render only record grants; workload and claim authorization use separate settings."""
     grants = config_pb2.ServiceCallerMethods()
@@ -50,6 +54,8 @@ def service_caller_methods(
             methods.append(f"{_SERVICE}/WatchEgressCredentials")
         if caller in _CONDITION_REPORTERS:
             methods.append(f"{_SERVICE}/ReportPolicyBindingCondition")
+    for caller in sorted(identity_reference_readers):
+        grants.callers[caller].methods.append(f"{_SERVICE}/ResolveIdentityReference")
     for caller in sorted(writers):
         grants.callers[caller].methods.extend(f"{_SERVICE}/{method}" for method in _WRITE_METHODS)
     for caller in sorted(managers):

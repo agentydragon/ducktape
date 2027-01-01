@@ -68,6 +68,7 @@ func TestDirectServiceMethodsSettings(t *testing.T) {
 		legacy, invalid bool
 	}{
 		{name: "direct reader", method: prefix + "GetIdentity"},
+		{name: "Identity reference reader", method: prefix + "ResolveIdentityReference"},
 		{name: "unknown", method: prefix + "GetIdentityTypo", invalid: true},
 		{name: "workload scopes are separate", method: prefix + "ResolveWorkloadCredential", invalid: true},
 		{name: "restricted credential watch", method: prefix + "WatchEgressCredentials", invalid: true},

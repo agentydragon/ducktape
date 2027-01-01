@@ -70,7 +70,15 @@ func TestActionDelegatedIdentityReadsRecordsAndWritesNone(t *testing.T) {
 
 func TestActionsResolveOnlyTheIdentityReference(t *testing.T) {
 	agent := testIdentity("reference-only")
-	service, methods, _ := newTestService(t, []string{peertls.ActionsURI, peertls.AppURI}, nil, agent)
+	service, _, _ := newTestService(t, nil, nil, agent)
+	service.DirectServiceMethods = DirectServiceMethods{
+		peertls.ActionsURI: {policypb.PolicyService_ResolveIdentityReference_FullMethodName},
+		peertls.AppURI:     {policypb.PolicyService_GetIdentity_FullMethodName},
+	}
+	methods, err := service.Methods()
+	if err != nil {
+		t.Fatal(err)
+	}
 	conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
 	}, peertls.ActionsURI, peertls.AppURI)

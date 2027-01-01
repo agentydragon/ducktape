@@ -230,12 +230,8 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	var identityReferenceReaders []string
-	// This RPC narrows the existing Actions lookup; it does not grant lookup to a new caller.
-	if s.allowsDirectReader(peertls.ActionsURI, policypb.PolicyService_GetIdentity_FullMethodName) {
-		identityReferenceReaders = []string{peertls.ActionsURI}
-	}
-	identityReferenceReader, err := auth.Services(identityReferenceReaders)
+	// The private reference lookup is granted only by the exact caller map.
+	identityReferenceReader, err := auth.Services(nil)
 	if err != nil {
 		return nil, err
 	}
@@ -338,6 +334,7 @@ type DirectServiceMethods map[string][]string
 
 func directRecordMethods() sets.Set[string] {
 	methods := sets.New(
+		policypb.PolicyService_ResolveIdentityReference_FullMethodName,
 		policypb.PolicyService_GetEgressCredential_FullMethodName,
 		policypb.PolicyService_WatchEgressCredentials_FullMethodName,
 		policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName,

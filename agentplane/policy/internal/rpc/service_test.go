@@ -110,11 +110,18 @@ func TestPolicyRecordReadsUseTheExactDirectGrant(t *testing.T) {
 	const caller = peertls.SystemTestRuntimeProxyReaderURI
 	service, _, _ := newTestService(t, nil, nil)
 	service.DirectServiceMethods = DirectServiceMethods{
-		caller: {policypb.PolicyService_GetIdentity_FullMethodName},
+		caller:             {policypb.PolicyService_GetIdentity_FullMethodName},
+		peertls.ActionsURI: {policypb.PolicyService_ResolveIdentityReference_FullMethodName},
 	}
 	methods, err := service.Methods()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !methods.AllowsService(policypb.PolicyService_ResolveIdentityReference_FullMethodName, peertls.ActionsURI) {
+		t.Fatal("explicit Identity reference grant did not admit Actions")
+	}
+	if methods.AllowsService(policypb.PolicyService_ResolveIdentityReference_FullMethodName, caller) {
+		t.Fatal("GetIdentity implicitly admitted the caller to the Identity reference lookup")
 	}
 	server := grpcmethods.ServeTLS(t, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
