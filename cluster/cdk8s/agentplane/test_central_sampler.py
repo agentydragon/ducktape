@@ -122,6 +122,9 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
 
     config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert "environment_namespace" not in config
+    assert config["code_mode_supervisor_database_role"] == "code_mode_supervisor"
+    assert config["code_mode_pool_reader"] == {"recovery_batch": 16, "max_event_window": 32}
+    assert config["code_mode_host"] == "/usr/local/bin/codex-code-mode-host"
     assert config["history_export_page_entries"] == 512
     assert config["history_export_pages_per_turn"] == 4
     assert config["service_callers"] == [SESSIONS_URI]

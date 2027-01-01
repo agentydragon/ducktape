@@ -115,6 +115,7 @@ class CentralSampler(Construct):
             database_operation_timeout=props.database_operation_timeout,
             setup_script_timeout=props.setup_script_timeout,
             code_mode_max_yield_time=props.code_mode_max_yield_time,
+            code_mode_pool_reader=props.code_mode_pool_reader,
             executor_cleanup_timeout=props.executor_cleanup_timeout,
             interrupt_cleanup_timeout=props.interrupt_cleanup_timeout,
             history_export_timeout=props.history_export_timeout,
@@ -134,6 +135,8 @@ class CentralSampler(Construct):
             shutdown_drain_timeout=_SHUTDOWN_DRAIN_TIMEOUT,
             shutdown_budget=_SHUTDOWN_BUDGET,
         )
+        if props.code_mode_pool_reader is not None:
+            settings.code_mode_supervisor_database_role = database.CODE_MODE_SUPERVISOR_ROLE
         for group, routes in props.context_compatibility_route_groups.items():
             settings.context_compatibility_route_groups[group].routes.extend(routes)
         if props.actions is not None:
