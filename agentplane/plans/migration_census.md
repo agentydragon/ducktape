@@ -114,17 +114,13 @@ ROLLBACK;
 
 ### Restartable Runtime volumes
 
-Older Runtimes stored the hosted placement in a COSI SessionRecord in `session-resources.db`.
-The [restore path](../env/runtime/internal/retained/resources.go) upgrades a complete nested
-Environment name and canonical UID to that same direct UID. It never looks up a name. Mixed,
-duplicate or incomplete targets and unrecognized nested fields block restore. Other placement fields,
-Identity and HarnessStore pins, receipts and seals survive. The load validates every record before
-writing changes. A restart can safely resume a partially written upgrade.
-
-Launch files carry Environment and scope pins. SQLite journal entries carry events and placement generation.
-Neither contains the Session placement to migrate. Before rollout, verify a seeded old database reopens
-twice and that an invalid record prevents upgrades from being written. For rollback use the preceding
-reader that accepts direct UIDs. Do not reconstruct names or rewrite the journal.
+The current [Runtime reader](../env/runtime/internal/retained/resources.go) requires a direct
+Environment UID in each COSI SessionRecord in `session-resources.db`. It does not upgrade nested
+placements on restore ([#29064](https://github.com/agentydragon/ducktape/pull/29064)).
+If a retained volume is discovered with nested placements, stop and review recovery before
+attaching it. The [intermediate reader](https://github.com/agentydragon/ducktape/pull/28815)
+could upgrade a complete nested target using its stored UID. Do not reconstruct names or rewrite
+the journal. Launch files and SQLite journal entries do not store the Session placement.
 
 ### Action receipts
 
