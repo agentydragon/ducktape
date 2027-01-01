@@ -62,7 +62,10 @@ Admission uses mTLS. Bearer metadata is refused even alongside an admitted certi
   registered service so the CLI and tool hosts can discover its methods. An empty block enables
   direct workload Identity calls. Its optional
   `service_delegation` grants exact actors permission to [delegate](../../../docs/delegated_authorization.md)
-  on named methods. The separate `process_delegation` grant covers the annotated unary
+  on named methods. Staging grants Central Sampler the ten listed native Executor methods
+  (session open, process operations and file reads). The Sampler sends the Session as provenance;
+  this service grant trusts the actor to select the Identity. It does not verify Session ownership.
+  New methods require a grant change. The separate `process_delegation` grant covers the annotated unary
   ProcessService methods together and rejects extra method names. Its `tool_hosts`
   flag admits MCP Edge with Connection provenance and Central Sampler with Session
   provenance. Neither grant admits a direct service call.
@@ -154,7 +157,7 @@ EnvironmentService.GetRuntimeDiagnostics. Unknown legacy Session data is not for
 
 ## Standalone forwarding
 
-Sessions sends HarnessHost commands and watches to `runtime-gateway:8082`. Central Sampler
+Sessions sends HarnessHost commands and watches to `runtime-gateway:8082`. When configured for Gateway, Central Sampler
 opens Executor sessions there and keeps the same transport for operations on their handles.
 Both clients verify the Runtime proxy SVID. They do not retry a failed RPC on another route.
 Both clients dial the configured Runtime gateway address.
