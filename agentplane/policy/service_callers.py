@@ -21,10 +21,8 @@ _READ_METHODS = (
     "ListPolicyBindings",
     "ListPolicySetNames",
     "ResolvePolicySetReferences",
-    "WatchIdentities",
-    "WatchPolicyBindings",
-    "WatchPolicySets",
 )
+_WATCH_METHODS = ("WatchIdentities", "WatchPolicyBindings", "WatchPolicySets")
 _WRITE_METHODS = ("CreateIdentity", "DeleteIdentity", "GrantIdentityPolicyBinding", "RevokeIdentityPolicyBinding")
 _MANAGE_METHODS = (
     "CreateEgressCredential",
@@ -46,16 +44,19 @@ def service_caller_methods(
     writers: Iterable[str],
     managers: Iterable[str],
     identity_reference_readers: Iterable[str] = (),
+    watch_only_readers: Iterable[str] = (),
 ) -> config_pb2.ServiceCallerMethods:
     """Render only record grants; workload and claim authorization use separate settings."""
     grants = config_pb2.ServiceCallerMethods()
     for caller in sorted(readers):
         methods = grants.callers[caller].methods
-        methods.extend(f"{_SERVICE}/{method}" for method in _READ_METHODS)
+        methods.extend(f"{_SERVICE}/{method}" for method in (*_READ_METHODS, *_WATCH_METHODS))
         if caller == EGRESS_PROXY_URI:
             methods.append(f"{_SERVICE}/WatchEgressCredentials")
         if caller in _CONDITION_REPORTERS:
             methods.append(f"{_SERVICE}/ReportPolicyBindingCondition")
+    for caller in sorted(watch_only_readers):
+        grants.callers[caller].methods.extend(f"{_SERVICE}/{method}" for method in _WATCH_METHODS)
     for caller in sorted(identity_reference_readers):
         grants.callers[caller].methods.append(f"{_SERVICE}/ResolveIdentityReference")
     for caller in sorted(writers):

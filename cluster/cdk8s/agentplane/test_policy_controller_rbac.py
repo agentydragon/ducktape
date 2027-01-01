@@ -19,6 +19,7 @@ from agentplane.net.peertls.config import (
     THREADS_URI,
 )
 from agentplane.policy import config_pb2
+from agentplane.policy.api import policy_service_pb2
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import mounted_settings, policy_controller
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
@@ -107,6 +108,28 @@ def test_only_actions_can_resolve_identity_references(settings: config_pb2.Setti
     assert {uri for uri, grant in settings.service_caller_methods.callers.items() if method in grant.methods} == {
         ACTIONS_URI
     }
+
+
+def test_actions_cannot_call_reflected_policy_methods_as_a_service(
+    settings: config_pb2.Settings, staging_manifests: list[dict[str, Any]]
+) -> None:
+    policy = policy_service_pb2.DESCRIPTOR.services_by_name["PolicyService"]
+    assert any(
+        group.get("executor", {}).get("service") == policy.full_name
+        for group in mounted_settings.actions(staging_manifests)["action_groups"].values()
+    )
+    exposed = {
+        f"/{policy.full_name}/{method.name}"
+        for method in policy.methods
+        if any(option.full_name == "agentplane.proto.action" for option, _ in method.GetOptions().ListFields())
+    }
+    assert exposed
+    direct = set(settings.service_caller_methods.callers[ACTIONS_URI].methods)
+    assert not direct & exposed
+    assert {
+        f"/{policy.full_name}/{method}"
+        for method in ("WatchIdentities", "WatchPolicyBindings", "WatchPolicySets", "ResolveIdentityReference")
+    } <= direct
 
 
 def test_workload_resolution_grants_and_remaining_registration_reads(
