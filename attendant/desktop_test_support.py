@@ -25,29 +25,28 @@ def attendant_container(config: Path, *, test_name: str, state_dir: str, extra_h
     config.chmod(0o755)
     (config / "owner.token").write_text(OWNER_TOKEN + "\n")
     (config / "fetch.token").write_text(FETCH_TOKEN)
-    return (
-        LoggedContainer(
-            load_oci_image(image_layout.LAYOUT_RLOCATION),
-            test_name=test_name,
-            init=True,
-            extra_hosts={"site.test": "host-gateway", extra_host: "host-gateway"},
-            command=[
-                "--host",
-                "0.0.0.0",
-                "--state-dir",
-                state_dir,
-                "--config",
-                "/config/attendant.yaml",
-                "--owner-token-file",
-                "/config/owner.token",
-                "--fetch-token-file",
-                "/config/fetch.token",
-                "--no-sandbox",
-            ],
-        )
-        .with_volume_mapping(str(config), "/config", mode="ro")
-        .with_exposed_ports(8080)
+    container = LoggedContainer(
+        load_oci_image(image_layout.LAYOUT_RLOCATION),
+        test_name=test_name,
+        init=True,
+        extra_hosts={"site.test": "host-gateway", extra_host: "host-gateway"},
+        command=[
+            "--host",
+            "0.0.0.0",
+            "--state-dir",
+            state_dir,
+            "--config",
+            "/config/attendant.yaml",
+            "--owner-token-file",
+            "/config/owner.token",
+            "--fetch-token-file",
+            "/config/fetch.token",
+            "--no-sandbox",
+        ],
     )
+    container.with_volume_mapping(str(config), "/config", mode="ro")
+    container.with_exposed_ports(8080)
+    return container
 
 
 def api_client(container: LoggedContainer) -> httpx.Client:
