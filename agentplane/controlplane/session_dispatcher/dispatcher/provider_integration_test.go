@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"testing"
 	"time"
@@ -539,6 +540,62 @@ func TestWatchProviderSubscriptions(t *testing.T) {
 	}
 	if f := recv(); f.GetCaughtUp() == nil {
 		t.Fatal(f)
+	}
+}
+
+func TestProviderWatchReconnectOnPlannedEnd(t *testing.T) {
+	for _, reason := range []string{"lease expiry", "dispatcher drain"} {
+		t.Run(reason, func(t *testing.T) {
+			service := providerService(t)
+			drain, stop := context.WithCancel(t.Context())
+			defer stop()
+			service.ProviderWatchDrain = drain
+			if reason == "lease expiry" {
+				service.WatchLease = 200 * time.Millisecond
+			}
+			client := providerClient(t, service, peertls.GitHubObserverURI)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			stream, err := client.WatchProviderSubscriptions(ctx, &dispatcherpb.WatchProviderSubscriptionsRequest{Provider: "github"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			frame, err := stream.Recv()
+			if reason == "dispatcher drain" {
+				if err != nil || frame.GetCaughtUp() == nil {
+					t.Fatalf("before drain: frame = %v, error = %v", frame, err)
+				}
+				stop()
+			}
+			// Lease expiry can win before the first snapshot on a busy runner.
+			if err == nil && frame.GetCaughtUp() != nil {
+				frame, err = stream.Recv()
+			}
+			if err != nil || frame.GetReconnectRequired() == nil {
+				t.Fatalf("planned end: frame = %v, error = %v", frame, err)
+			}
+			if frame, err := stream.Recv(); err != io.EOF {
+				t.Fatalf("after reconnect frame: frame = %v, error = %v; want EOF", frame, err)
+			}
+		})
+	}
+}
+
+func TestProviderWatchClientCancellationIsNotPlanned(t *testing.T) {
+	service := providerService(t)
+	client := providerClient(t, service, peertls.GitHubObserverURI)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	stream, err := client.WatchProviderSubscriptions(ctx, &dispatcherpb.WatchProviderSubscriptionsRequest{Provider: "github"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame, err := stream.Recv(); err != nil || frame.GetCaughtUp() == nil {
+		t.Fatalf("initial frame = %v, error = %v", frame, err)
+	}
+	cancel()
+	if frame, err := stream.Recv(); status.Code(err) != codes.Canceled {
+		t.Fatalf("after cancellation: frame = %v, error = %v; want Canceled", frame, err)
 	}
 }
 

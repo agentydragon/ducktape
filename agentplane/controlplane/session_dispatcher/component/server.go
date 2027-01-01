@@ -206,6 +206,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		RouteRules:    state.routes,
 		CentralTarget: s.GetCentralSampler(), Hub: hub, WatchLease: timing.watchLease,
 		WatchWriteTimeout:  s.GetWatchWriteTimeout().AsDuration(),
+		ProviderWatchDrain: ctx,
 		DispatchLimits:     s.GetDispatchLimits(),
 		SubscriptionLimits: s.GetSubscriptionLimits(),
 		MailboxLimits: store.MailboxLimits{
