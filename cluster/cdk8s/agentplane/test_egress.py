@@ -297,6 +297,10 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
             assert executor["service_prefixes"] == ["/agentplane.executor.Executor/"]
             assert executor["upstream"] == sessions_authority
             assert executor["transport"] == {"tls_connect": {"server_uri": SESSION_DISPATCHER_URI}}
+            processes = platform["processes"]
+            assert processes["service_prefixes"] == ["/agentplane.environments.ProcessService/"]
+            assert processes["upstream"] == sessions_authority
+            assert processes["transport"] == executor["transport"]
         if "history" in platform:
             history_configured.append(platform["history"])
 
@@ -342,6 +346,7 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
         assert service_urls["history"] == listener
         assert service_urls["environments"] == listener
         assert service_urls["executor"] == listener
+        assert service_urls["processes"] == listener
 
 
 def test_cli_lists_only_services_its_environment_reaches(staging_manifests: list[dict[str, Any]]) -> None:

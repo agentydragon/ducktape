@@ -217,6 +217,7 @@ class ExposedServiceKey(StrEnum):
 
     ENVIRONMENTS = "environments"
     EXECUTOR = "executor"
+    PROCESSES = "processes"
     SESSIONS = "sessions"
     HISTORY = "history"
     THREADS = "threads"
@@ -257,6 +258,11 @@ class ActionsProps:
     history_wait: ServiceActionGroupProps | None = None
 
     def __post_init__(self) -> None:
+        if (
+            ExposedServiceKey.PROCESSES in self.exposed_services
+            and ExposedServiceKey.EXECUTOR not in self.exposed_services
+        ):
+            raise ValueError("ProcessService requires the Identity Executor route")
         if not self.exposed_services and (
             self.exposed_caller_profile_id is not None or self.exposed_service_profile_id is not None
         ):

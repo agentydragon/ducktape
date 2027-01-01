@@ -1846,6 +1846,7 @@ py_library(
         "//agentplane/action_service/api:executor_kind_pb2",
         "//agentplane/cli:config_pb2",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:process_service_pb2",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/egress/api:egress_admin_pb2",
         "//agentplane/egress/api:egress_rules_pb2",

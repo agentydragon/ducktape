@@ -20,7 +20,7 @@ from more_itertools import one
 from agentplane.action_service import config_pb2
 from agentplane.action_service.api import action_service_pb2, executor_kind_pb2
 from agentplane.cli import config_pb2 as cli_config_pb2  # collides with the Action Service's config_pb2
-from agentplane.controlplane.environments.api import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2, process_service_pb2
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.egress.api import egress_admin_pb2, egress_rules_pb2
 from agentplane.env.api import executor_pb2
@@ -81,6 +81,7 @@ class ExposedService:
     endpoint: Endpoint
     # None: Environments cannot reach it.
     environment_reach: EnvironmentReach | None
+    direct_only: bool = False
 
 
 def _sessions(namespace: str) -> Endpoint:
@@ -112,6 +113,16 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             executor_pb2.DESCRIPTOR.services_by_name["Executor"].full_name,
             sessions,
             EnvironmentReach.PLATFORM_ROUTE,
+        ),
+        ExposedService(
+            ExposedServiceKey.PROCESSES,
+            "Processes",
+            "Start and interact with processes in an Environment bound to your Identity.",
+            process_service_pb2.DESCRIPTOR.services_by_name["ProcessService"].full_name,
+            sessions,
+            EnvironmentReach.PLATFORM_ROUTE,
+            # A named Action's login Identity cannot be bound to an Environment.
+            direct_only=True,
         ),
         ExposedService(
             ExposedServiceKey.SESSIONS,
@@ -226,7 +237,7 @@ def proxy_passthrough_services(namespace: str) -> tuple[ServiceRef, ...]:
 def _reflected_services(env: Environment) -> tuple[ExposedService, ...]:
     if env.actions.exposed_caller_profile_id is None and env.actions.exposed_service_profile_id is None:
         return ()
-    return offered(env)
+    return tuple(service for service in offered(env) if not service.direct_only)
 
 
 def service_action_groups(env: Environment) -> dict[str, config_pb2.ActionGroup]:
