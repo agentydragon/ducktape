@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
@@ -56,21 +55,10 @@ func (s Settings) validate() error {
 	if err := s.PackingProfile().Validate(); err != nil {
 		return err
 	}
-	if err := auth.ValidateServiceCallers(s.GetServiceCallers()); err != nil {
-		return invalidSettingWithCause("service_callers", "unsupported or repeated service SPIFFE ID", err)
-	}
-	if err := auth.ValidateServiceCallers(s.GetAdminServiceCallers()); err != nil {
-		return invalidSettingWithCause("admin_service_callers", "unsupported or repeated service SPIFFE ID", err)
-	}
-	if grants := s.GetServiceCallerMethods(); grants != nil {
-		if len(s.GetServiceCallers()) != 0 || len(s.GetAdminServiceCallers()) != 0 {
-			return invalidSetting("service_caller_methods", "cannot be combined with service_callers or admin_service_callers")
-		}
-		for _, grant := range grants.GetCallers() {
-			for _, method := range grant.GetMethods() {
-				if groupForMethod(method) == noCallerGroup {
-					return invalidSettingWithCause("service_caller_methods", "unknown Sampler RPC", fmt.Errorf("%q", method))
-				}
+	for _, grant := range s.GetServiceCallerMethods().GetCallers() {
+		for _, method := range grant.GetMethods() {
+			if !implementedCallerMethod(method) {
+				return invalidSettingWithCause("service_caller_methods", "unknown Sampler RPC", fmt.Errorf("%q", method))
 			}
 		}
 	}

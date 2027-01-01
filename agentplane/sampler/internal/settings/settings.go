@@ -87,15 +87,7 @@ func violations(err error) error {
 	return invalidSettingWithCause(strings.Join(fields, ","), strings.Join(rules, ","), err)
 }
 
-type callerGroup int
-
-const (
-	noCallerGroup callerGroup = iota
-	hostCallers
-	adminCallers
-)
-
-func groupForMethod(method string) callerGroup {
+func implementedCallerMethod(method string) bool {
 	switch method {
 	case harnesshostpb.HarnessHost_CreateSession_FullMethodName,
 		harnesshostpb.HarnessHost_SubmitInput_FullMethodName,
@@ -103,35 +95,24 @@ func groupForMethod(method string) callerGroup {
 		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName,
 		harnesshostpb.HarnessHost_InterruptTurn_FullMethodName,
 		harnesshostpb.HarnessHost_ListSessions_FullMethodName,
-		harnesshostpb.HarnessHost_WatchSessions_FullMethodName:
-		return hostCallers
-	case sampleradminpb.SamplerAdminService_Compact_FullMethodName,
+		harnesshostpb.HarnessHost_WatchSessions_FullMethodName,
+		sampleradminpb.SamplerAdminService_Compact_FullMethodName,
 		sampleradminpb.SamplerAdminService_RecoverSession_FullMethodName:
-		return adminCallers
+		return true
 	default:
-		return noCallerGroup
+		return false
 	}
 }
 
 // ServiceCallersFor returns only the exact service peers admitted to method.
 func (s Settings) ServiceCallersFor(method string) []string {
-	if grants := s.GetServiceCallerMethods(); grants != nil {
-		var callers []string
-		for id, grant := range grants.GetCallers() {
-			if slices.Contains(grant.GetMethods(), method) {
-				callers = append(callers, id)
-			}
+	var callers []string
+	for id, grant := range s.GetServiceCallerMethods().GetCallers() {
+		if slices.Contains(grant.GetMethods(), method) {
+			callers = append(callers, id)
 		}
-		return callers
 	}
-	switch groupForMethod(method) {
-	case hostCallers:
-		return s.GetServiceCallers()
-	case adminCallers:
-		return s.GetAdminServiceCallers()
-	default:
-		return nil
-	}
+	return callers
 }
 
 // BufferLimits holds per-binding queue capacity and per-checkpoint retention budgets.

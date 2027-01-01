@@ -45,8 +45,8 @@ is no Go implementation package at the service root.
 
 The [HarnessHost API](../harness_host/harness_host.proto) and
 [SamplerAdminService API](api/sampler_admin.proto) are usable without the integration app.
-`service_callers` grants the lifecycle and command API. `admin_service_callers` separately grants
-`Compact` and `RecoverSession`. Both use the same mTLS listener and retain the exact caller SPIFFE ID
+`service_caller_methods` grants each caller only its named RPCs, including `Compact` or
+`RecoverSession` when configured. Both APIs use the same mTLS listener and retain the exact caller SPIFFE ID
 for Session ownership. Use HarnessHost for current status and History for exported evidence.
 [CommandOutcome](api/sampler.proto) fixes the numeric values stored in the command table.
 [SPEC.md](SPEC.md) defines admission, recovery and evidence.
@@ -87,7 +87,7 @@ CPU and memory limits.
 
 Server-owned configuration names the service, provider connections and credential sources,
 model contracts and per-model reasoning-effort allowlists, the rendered Agentplane
-optional `platform_instructions` and exact service `service_callers` and `admin_service_callers`,
+optional `platform_instructions` and per-RPC service grants in `service_caller_methods`,
 code-mode host binary, executor-side Codex path, logs, concurrency/deadlines and limits. Each named
 connection sets one `auth` method: `bearer`, `agentplane_ingress` or `anthropic_api_key`. Bearer and
 Anthropic methods require exactly one of `credential` or `credential_file`;
@@ -631,9 +631,9 @@ central Session into a native harness Session.
 
 ## Service certificate admission
 
-`service_callers` and `admin_service_callers` grant exact service SPIFFE IDs access to their
-respective RPC services; `rpc.spiffe.ca_file` verifies their SVIDs. Both default empty, which admits
-no caller. RPCs require a verified client SVID and do not accept bearer tokens or perform
+`service_caller_methods.callers` maps exact service SPIFFE IDs to fully qualified RPC methods;
+`rpc.spiffe.ca_file` verifies their SVIDs. An empty map admits no caller. RPCs require a verified
+client SVID and do not accept bearer tokens or perform
 account/Pod lookup.
 
 Sessions authenticates to Sampler as `spiffe://agentplane/sessions`.

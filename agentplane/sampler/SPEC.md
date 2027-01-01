@@ -55,9 +55,8 @@ Gateway connections verify the exact receiver service URI and present
 `spiffe://agentplane/central-sampler` over mTLS. `gateway.tls.server_uri` must be
 `spiffe://agentplane/runtime-proxy`, the `runtime-gateway` Service's identity.
 The Dispatcher uses its one configured central sampler target; callers select the V1 placement. Model and effort must be server-configured. HarnessHost RPCs require a verified client
-service SVID in the exact `service_callers` allowlist. `SamplerAdminService` compaction and recovery RPCs
-use the separate `admin_service_callers` allowlist; those callers use the same verified service-SVID
-admission and retain their exact SPIFFE ID as the Session owner key. The receiver does not use bearer tokens,
+service SVID with a grant for that exact RPC in `service_caller_methods`. The same rule applies to
+`SamplerAdminService` compaction and recovery RPCs. The receiver does not use bearer tokens,
 ServiceAccount admission or TokenReview. The admitted service SPIFFE ID is the owner key; it is
 stored separately from account UIDs, and existing account-owned Sessions never become service-owned
 implicitly. Session UUID knowledge grants no authority. Service admission requires verified client

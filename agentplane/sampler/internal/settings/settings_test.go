@@ -78,10 +78,6 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 		"ingress over the central Sampler SVID": func(c *samplerconfig.Settings) { ingressConnection(c) },
 		"Anthropic route":                       func(c *samplerconfig.Settings) { c.Models["claude"] = anthropicModel() },
 		"chat route":                            func(c *samplerconfig.Settings) { c.Models["chat"] = chatModel() },
-		"admin callers": func(c *samplerconfig.Settings) {
-			c.AdminServiceCallers = []string{peertls.ActionsURI}
-			c.ServiceCallers = []string{peertls.AppURI}
-		},
 		"Actions over files": func(c *samplerconfig.Settings) {
 			c.Actions = &samplerconfig.Actions{Target: proto.String("actions.fixture.invalid:8081"), Tls: &peertlsconfig.TLS{
 				CertFile: proto.String("/fixture/svid/cert.pem"), KeyFile: proto.String("/fixture/svid/key.pem"), CaFile: proto.String("/fixture/svid/bundle.pem"),
@@ -121,21 +117,12 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 func TestDirectCallerMapRejectsUnknownOrUnservedRPCs(t *testing.T) {
 	const caller = "spiffe://agentplane/system-test-runtime-proxy-reader"
 	const create = "/agentplane.harness_host.HarnessHost/CreateSession"
-	for _, tc := range []struct {
-		name, method string
-		legacy       bool
-	}{
+	for _, tc := range []struct{ name, method string }{
 		{name: "unknown", method: create + "Typo"},
 		{name: "unserved by Sampler", method: strings.TrimSuffix(create, "CreateSession") + "RestoreHandoff"},
-		{name: "both grant formats", method: create, legacy: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := newSettings(func(c *samplerconfig.Settings) {
-				c.ServiceCallers = nil
-				c.AdminServiceCallers = nil
-				if tc.legacy {
-					c.ServiceCallers = []string{caller}
-				}
 				c.ServiceCallerMethods = &samplerconfig.ServiceCallerMethods{
 					Callers: map[string]*samplerconfig.ServiceCallerMethods_Grant{
 						caller: {Methods: []string{tc.method}},
@@ -161,9 +148,6 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"missing TLS listener", func(c *samplerconfig.Settings) { c.Rpc = nil }, "rpc", "required"},
 		{"rpc without spiffe", func(c *samplerconfig.Settings) { c.Rpc.Spiffe = nil }, "rpc.spiffe", "required"},
 		{"relative listener certificate", func(c *samplerconfig.Settings) { c.Rpc.Tls.CertFile = proto.String("relative.pem") }, "rpc.tls.cert_file", "string.prefix"},
-		{"unknown admin caller", func(c *samplerconfig.Settings) {
-			c.AdminServiceCallers = []string{"not-a-service"}
-		}, "admin_service_callers", "string.service_spiffe_id"},
 		{"no connections", func(c *samplerconfig.Settings) { c.Connections = nil }, "connections", "map.min_pairs"},
 		{"no models", func(c *samplerconfig.Settings) { c.Models = nil }, "models", "map.min_pairs"},
 		{"missing pool", func(c *samplerconfig.Settings) { c.DatabasePool = nil }, "database_pool", "required"},
@@ -757,6 +741,9 @@ func TestLoadSettingsReadsTheFile(t *testing.T) {
 	}
 	document["environment_namespace"] = "old-deployment"
 	document["future_setting"] = map[string]any{"mode": "newer"}
+	const retiredCaller = "spiffe://agentplane/system-test-runtime-proxy-reader"
+	document["service_callers"] = []string{retiredCaller}
+	document["admin_service_callers"] = []string{retiredCaller}
 	encoded, err = json.Marshal(document)
 	if err != nil {
 		t.Fatal(err)
@@ -769,6 +756,14 @@ func TestLoadSettingsReadsTheFile(t *testing.T) {
 	got, err := LoadSettings(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, method := range []string{
+		"/agentplane.harness_host.HarnessHost/CreateSession",
+		"/agentplane.sampler_admin.SamplerAdminService/RecoverSession",
+	} {
+		if callers := got.ServiceCallersFor(method); len(callers) != 0 {
+			t.Fatalf("retired caller settings granted %s to %v", method, callers)
+		}
 	}
 	if got.GetHealthListen() != ":8081" || !proto.Equal(got.Settings, config) {
 		t.Fatalf("loaded %v", got.Settings)

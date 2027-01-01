@@ -10,7 +10,7 @@ by itself block the Session. The sampler never automatically replays a possibly 
 operation.
 
 Read current status with HarnessHost and exported evidence with History. Recovery requires a
-separate `admin_service_callers` grant for `SamplerAdminService.RecoverSession` and the original
+grant for `/agentplane.sampler_admin.SamplerAdminService/RecoverSession` in `service_caller_methods` and the original
 Session owner’s identity.
 
 ## Investigate a PostgreSQL lock wait
