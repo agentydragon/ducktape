@@ -190,7 +190,7 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
             plaid_db.POSTGRES.rw.egress(),  # _postgres_read.
             mimir.GATEWAY.egress(),  # `mimir-reads` (actions_staging_policies.py): credentialless metric reads.
             alertmanager_endpoint.WEB.egress(),  # `baseline`: GET /api/v2/alerts.
-            # `cluster-diagnostics` (actions_staging_policies.seaweedfs_status_egress_rules): GET status reads.
+            # `baseline` (actions_staging_policies.seaweedfs_status_egress_rules): GET status reads.
             EgressRule.to_endpoints(
                 seaweedfs.MASTER_PODS.cilium, seaweedfs.MASTER.pod_port, seaweedfs.MASTER_METRICS_PORT
             ),

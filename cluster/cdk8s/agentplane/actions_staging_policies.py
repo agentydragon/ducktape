@@ -169,8 +169,6 @@ def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderGrants]:
 
 COINBASE_POLICY = "coinbase"
 OVH_BILLING_POLICY = "ovh-billing"
-# Keep the deployed PolicySet name. This grants only HTTP reads, independent of Kubernetes RBAC.
-SEAWEEDFS_STATUS_POLICY = "cluster-diagnostics"
 EGRESS_POLICIES = {
     COINBASE_POLICY: [Rule.egress(hosts=["api.coinbase.com"], methods=["GET"])],
     OVH_BILLING_POLICY: [
@@ -180,7 +178,6 @@ EGRESS_POLICIES = {
             paths=["/1.0/auth/time", "/1.0/me/bill", "/1.0/me/bill/**", "/1.0/service", "/1.0/service/**"],
         )
     ],
-    SEAWEEDFS_STATUS_POLICY: seaweedfs_status_egress_rules(),
 }
 
 
