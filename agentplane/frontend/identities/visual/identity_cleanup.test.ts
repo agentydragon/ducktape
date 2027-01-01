@@ -39,6 +39,26 @@ visual("test_deleting_an_unreferenced_identity_returns_to_the_list", desktop, as
   await expect(table.getByRole("link", { name: "unreferenced-identity", exact: true })).toHaveCount(0);
 });
 
+visual("test_identities_referring_bindings_filter", "touch", async (page, capture, viewport) => {
+  await mount(page, "/identities");
+  const filter = page.getByRole("switch", { name: "Only identities without referring bindings" });
+  const help = page.getByRole("button", { name: "About referring bindings" });
+  const table = page.getByRole("table", { name: "Identities" });
+  await expect(table.getByRole("link", { name: "referenced-identity", exact: true })).toBeVisible();
+  await expect(help).toBeVisible();
+  await capture({ target: page.locator("#app") });
+  if (viewport.hasTouch) await help.tap();
+  else await help.focus();
+  await expect(page.getByRole("tooltip")).toContainText("Counts bindings the identity does not own");
+  await capture({ target: page.locator("#app"), checkpoint: "filter-help" });
+  await expect(filter).not.toBeChecked();
+  await filter.click();
+  await expect(page).toHaveURL(/#\/identities\?unreferenced=1$/);
+  await expect(filter).toBeChecked();
+  await expect(table.getByRole("link", { name: "referenced-identity", exact: true })).toHaveCount(0);
+  await expect(table.getByRole("link", { name: "unreferenced-identity", exact: true })).toBeVisible();
+});
+
 async function deleteEnvironment(page: Page, identity?: string, fromList = false) {
   if (identity)
     await page.evaluate((name) => window.cleanup.bindEnvironmentIdentity("suspended-environment", name), identity);
