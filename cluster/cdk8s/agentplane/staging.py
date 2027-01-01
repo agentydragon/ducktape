@@ -819,7 +819,7 @@ _RUNTIME_DEADLINES = env_config.RuntimeDeadlines(
 _EXECUTOR_TRANSPORT = env_config.ExecutorTransport(native_send_timeout=duration_pb2.Duration(seconds=10))
 
 
-def environment() -> Environment:
+def environment(*, code_mode_pool: bool = False) -> Environment:
     """Build staging with Identity grants for the app presets."""
     # Subscription routes follow Codex's pinned route metadata. Direct API routes
     # use OpenAI's published input budget in _OPENAI_API_AUTO_COMPACT_TOKENS above.
@@ -980,12 +980,14 @@ def environment() -> Environment:
                 else {}
             ),
             max_live_sessions=32,
-            # Keep the reader, limits and supervisor during rollback while any pool handles remain.
-            code_mode_backend=sampler_config.CODE_MODE_BACKEND_POSTGRES_POOL,
+            # Enable only once the live Sampler and supervisor accept these settings.
+            code_mode_backend=sampler_config.CODE_MODE_BACKEND_POSTGRES_POOL if code_mode_pool else None,
             # Sampler concurrency is per Session, independent of the supervisor's per-cell pending queue.
             code_mode_pool_calls=sampler_config.CodeModePoolCallLimits(
                 max_in_flight=8, rescan_interval=duration_pb2.Duration(seconds=1)
-            ),
+            )
+            if code_mode_pool
+            else None,
             code_mode_cell_limits=cell_pb2.CellLimits(
                 heap_bytes=16 << 20,
                 external_bytes=1 << 20,
@@ -995,8 +997,12 @@ def environment() -> Environment:
                 store_session_keys=64,
                 store_session_bytes=1 << 20,
                 call_result_bytes=512 << 10,
-            ),
-            code_mode_pool_reader=sampler_config.CodeModePoolReaderLimits(recovery_batch=16, max_event_window=32),
+            )
+            if code_mode_pool
+            else None,
+            code_mode_pool_reader=sampler_config.CodeModePoolReaderLimits(recovery_batch=16, max_event_window=32)
+            if code_mode_pool
+            else None,
             tool_budgets=sampler_config.ToolBudgets(
                 foreground_yield_ms=30_000,
                 background_yield_ms=300_000,
@@ -1039,7 +1045,9 @@ def environment() -> Environment:
                     max_worker_pending_requests=8,
                     max_worker_log_bytes=4 << 10,
                 ),
-            ),
+            )
+            if code_mode_pool
+            else None,
         ),
         settle_deltas=True,
         history_commit_entry_limit=512,
