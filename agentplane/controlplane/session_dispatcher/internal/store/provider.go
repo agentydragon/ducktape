@@ -99,10 +99,13 @@ func (s *Store) DeliverProviderObservation(ctx context.Context, event MailboxEve
 func providerMatches(ctx context.Context, q *sqlcdb.Queries, event MailboxEvent, caller ServiceCaller, sessions []string,
 	mailboxes map[string]*Mailbox, byID map[string]*dispatcherpb.ProviderDelivery,
 ) (map[string][]string, error) {
-	rows, err := q.LockProviderMatches(ctx, sqlcdb.LockProviderMatchesParams{
-		Kind: mailboxEventKind, SourceEventKey: event.SourceEventKey, Provider: event.Provider,
-		ProviderSpiffeID: caller.SPIFFEID, SubscriptionIds: event.SubscriptionIDs, SessionIds: sessions,
+	locked, err := q.LockProviderMatches(ctx, sqlcdb.LockProviderMatchesParams{
+		Provider: event.Provider, ProviderSpiffeID: caller.SPIFFEID, SubscriptionIds: event.SubscriptionIDs, SessionIds: sessions,
 	})
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ProviderMatches(ctx, mailboxEventKind, event.SourceEventKey, locked)
 	if err != nil {
 		return nil, err
 	}
