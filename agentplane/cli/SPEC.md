@@ -142,7 +142,7 @@ Dispatcher lists only Session records visible to the caller; History separately 
 to its recorded Identity. Environment discovery lists current Environments bound to the calling Identity.
 Follow the continuation returned by each service. An empty list or `NOT_FOUND` can mean a target falls
 outside that view. For a task requiring broader access, use `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'` to
-look for an offered service profile and `agentplane guide /actions/session_delegation.md` for the read workflow.
+find the caller profile for named approval and `agentplane guide /actions/session_delegation.md` for the read workflow.
 
 Left out on purpose:
 

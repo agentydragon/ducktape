@@ -120,18 +120,16 @@ from these optional votes.
 
 ## Execution profiles
 
-An execution profile is a service-configured authority context referenced by stable ID. Configure profiles
-on the group with `caller_profile_id` and `service_profile_id`. A `grpc` group requires an explicit
-service profile and may offer a caller Identity profile with `allow_named_identity`. Other
-one-profile Actions select their profile implicitly. An Action with multiple profiles requires the caller
-to send `execution_profile_id` in the request
-envelope, outside its arguments. The Action Service rejects unknown or disallowed IDs and never
-falls back to another profile. It stores the resolved profile snapshot with the request so a pending
-approval and its eventual execution retain the selected context.
+An execution profile is a configured authority context referenced by a stable ID. A `grpc` group
+names at least one profile. Staging uses the caller Identity profile for reflected Actions and
+History waits. A single profile can be selected implicitly unless the request names a different
+Identity or the tool requires an explicit choice. If several profiles are allowed, pass
+`execution_profile_id` outside the arguments. The Action Service rejects unknown or disallowed IDs
+and stores the selected profile snapshot with the request.
 
-`ListExecutionProfiles` and `GetExecutionProfile` expose each profile's ID, mode and description.
-`GetAction` lists the IDs accepted for that Action. In `caller_identity` mode the backend checks the
-authenticated caller. In `action_service` mode Actions uses its workload SVID.
+`ListExecutionProfiles` and `GetExecutionProfile` expose the allowed IDs, modes and descriptions.
+`GetAction` lists the IDs accepted by that Action. In caller Identity mode the receiver checks the
+effective Identity.
 
 Invoke reflected RPCs as yourself through Code Mode, MCP Edge or the CLI. The receiver checks
 your Identity directly. To request execution as a different operator Identity, get its live
@@ -166,14 +164,9 @@ execution_profiles:
     execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY
     description: >-
       Use the Identity that submitted this Action request. The owning backend checks the caller's current permissions.
-  action_service:
-    execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
-    description: >-
-      Use the Actions workload SVID after verifying the target Environment UID.
 action_groups:
   history_wait:
     caller_profile_id: caller_identity
-    service_profile_id: action_service
 ```
 
 Install the selector-aware PolicySet CRD and roll PolicyService, the Crossplane provider and Actions
@@ -186,8 +179,7 @@ grant. Withdraw those rules before rolling back to a version that ignores the se
 and the current caller-safe `request` receipt. Only the
 authenticated owning principal may cancel; operator-all read/decision authority grants no override.
 The submitting Identity owns the request across Sessions. Call the tool directly with that
-Identity. Unknown and non-owned requests both fail `NOT_FOUND`; the Action Service profile
-uses the service's own SVID and owns no requests.
+Identity. Unknown and non-owned requests both fail `NOT_FOUND`.
 
 | Request state                                 | Outcome             | Effect                                                         |
 | --------------------------------------------- | ------------------- | -------------------------------------------------------------- |
@@ -363,9 +355,9 @@ group descriptions, or hidden schemas through nested payloads.
 ### Direct tools
 
 MCP Edge and the Central Sampler call annotated unary RPCs as the agent, with no Action
-([agent RPC authority](../docs/agent_rpc_authority.md)). To request service authority through Actions, pass
-`service_profile_id`'s value as `execution_profile_id`. The hand-written `history_wait` group still pins
-`wait_for_turn` to the caller.
+([agent RPC authority](../docs/agent_rpc_authority.md)). To request named approval, select the group's
+caller profile and send the operator Identity UID. The hand-written `history_wait` group can run
+`wait_for_turn` as the submitting Identity without a named UID.
 
 Other groups list explicit direct tools, which submit Actions with `decided_only`.
 The generic `request_action` tool can submit any allowed profile and wait for an operator when needed.
@@ -463,8 +455,8 @@ admission, or an error its handler returned, is definite.
 An `EXECUTOR_KIND_GRPC` group names a `grpc_endpoints` key and a service's full name; its key, title
 and description are the group's own, so one service can be mounted as several groups, on one endpoint
 or several. Its Actions are the service's annotated unary methods, reflected on each read, and each
-allows only the group's `service_profile_id`: agents call the same methods directly as themselves. A receiver's `service_delegation` covers its Action
-methods without listing them ([`ServiceDelegationFromConfig`](../identity/auth/service.go)), so a new Action
+lists the group's allowed profile IDs. Agents call the same methods directly as themselves. A receiver's
+`service_delegation` covers its Action methods without listing them ([`ServiceDelegationFromConfig`](../identity/auth/service.go)), so a new Action
 needs no delegation setting. The group takes no per-Action settings. Discovery exposes the full RPC method, and requests retain
 the method recorded at admission. The App keys its presentations by that method, so one renderer serves
 every mount. A `history_wait` group names its History endpoint the same way.
@@ -638,10 +630,10 @@ no direct service-reader or bearer role, and its effective Identity still needs 
 PolicyBinding. This receiver setting defaults to disabled. Release and pin the receiver image before
 enabling it or deploying a sampler client that calls these methods.
 
-The service always admits its own SVID to reflection on its own API, for the `grpc` executor. When
-`service_delegation` names that SVID, it also admits it to each Action method: with Action provenance as the
-request's caller or, under an Action Service profile, as itself. It can query every request and
-read its events. It must name an Identity to read policy.
+When the `grpc` executor mounts the Action Service's own API, its workload SVID reads reflection.
+Self-hosted Actions call annotated methods with Action provenance and the effective Identity.
+The Actions admin grant lets an approved Action query every request and read its events.
+Policy reads use the effective Identity when the selector is omitted.
 
 These settings require the listener's SPIFFE client trust and default to no service grants.
 Receiver settings no longer accept `reader_accounts` or `connection_delegation_actor`; Connection
