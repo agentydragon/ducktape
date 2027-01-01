@@ -3,6 +3,7 @@ package typedbackend
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -106,6 +107,27 @@ func partialRune(b []byte) int {
 	return 0
 }
 
+// Replace each malformed sequence once, including a truncated prefix.
+// Adjacent invalid leading bytes are separate errors.
+func outputText(data []byte) string {
+	if utf8.Valid(data) {
+		return string(data)
+	}
+	var text strings.Builder
+	text.Grow(len(data))
+	for len(data) > 0 {
+		r, n := utf8.DecodeRune(data)
+		if r == utf8.RuneError && n == 1 {
+			for n < len(data) && !utf8.FullRune(data[:n+1]) {
+				n++
+			}
+		}
+		text.WriteRune(r)
+		data = data[n:]
+	}
+	return text.String()
+}
+
 // Split streams only here. The cursor spans both, so if a partial rune
 // straddles chunks, later bytes on the other stream must wait with it.
 func processOutput(p native.OutputPage) *api.ProcessOutput {
@@ -129,23 +151,15 @@ func processOutput(p native.OutputPage) *api.ProcessOutput {
 		}
 	}
 	held := len(stdout) + len(stderr) - safeOut - safeErr
-	// A closed stream or a budget smaller than one rune must still make progress.
-	if held > 0 && (p.More || !p.Closed) && (!p.Full || safeOut+safeErr > 0) {
+	// Only the final page can classify an incomplete suffix as malformed.
+	if held > 0 && (p.More || !p.Closed) {
 		stdout, stderr = stdout[:safeOut], stderr[:safeErr]
 		p.NextOffset -= uint64(held)
 		p.More = true
 	}
 	o := &api.ProcessOutput{NextOffset: int64(p.NextOffset), SkippedBytes: int64(p.SkippedBytes), More: p.More, Exited: p.Exited, ExitCode: exitCode(p.ExitCode), ExitReason: exitReason(p.ExitReason), Closed: p.Closed, Failure: p.Failure}
-	if utf8.Valid(stdout) {
-		o.StdoutData = &api.ProcessOutput_Stdout{Stdout: string(stdout)}
-	} else {
-		o.StdoutData = &api.ProcessOutput_StdoutNonUtf8{StdoutNonUtf8: stdout}
-	}
-	if utf8.Valid(stderr) {
-		o.StderrData = &api.ProcessOutput_Stderr{Stderr: string(stderr)}
-	} else {
-		o.StderrData = &api.ProcessOutput_StderrNonUtf8{StderrNonUtf8: stderr}
-	}
+	o.StdoutData = &api.ProcessOutput_Stdout{Stdout: outputText(stdout)}
+	o.StderrData = &api.ProcessOutput_Stderr{Stderr: outputText(stderr)}
 	return o
 }
 
@@ -187,7 +201,7 @@ func readOutput(ctx context.Context, read func(context.Context, string, native.O
 		}
 		output := processOutput(page)
 		remaining := time.Until(deadline)
-		if uint64(output.NextOffset) != req.Offset || !output.More || page.Closed || page.Failure != nil || remaining <= 0 {
+		if uint64(output.NextOffset) != req.Offset || !output.More || page.Full || page.Closed || page.Failure != nil || remaining <= 0 {
 			return output, nil
 		}
 		// Wait for another byte, not the partial rune we just saw. The

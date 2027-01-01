@@ -107,13 +107,11 @@ flowchart TD
   pool with finite capacity. A grant would name the pools an Identity may launch into.
   Decide what happens when a suspended Environment tries to resume into a full pool.
   Disk remains governed by storage pools.
-- **`PROCESS_OUTPUT_BYTES` · unscheduled.** Operator, 2027-01-01 00:24 UTC: "leave a to-do to maybe pass
-  it up one more layer pending making sure it's nice for mcp agents". The native backend pages raw bytes,
-  and the ProcessService adapter picks `stdout` text or `stdout_non_utf8` bytes for each page. Passing bytes
-  up would make `ProcessOutput` plain bytes, which tool hosts show as ProtoJSON base64. The operator held
-  that off (00:23 UTC: "that is a little bit not user friendly"). Decide once MCP agents have used process
-  output (`MCP_POD_MANUAL`), including whether tool hosts could show valid UTF-8 bytes as text.
-  In the 2027-01-01 run, text output read well, but one non-UTF-8 byte turned a whole 8 KB page into base64.
+- **`PROCESS_OUTPUT_BYTES` · unscheduled.** Reconsider whether callers need a way to retrieve exact bytes.
+  One malformed sequence turned a whole 8 KB page into base64 during the MCP run. ProcessService now
+  replaces malformed UTF-8 with U+FFFD and keeps byte offsets. Rai, 2027-01-01 10:58 UTC: "I'd say let's
+  do a thing same/similar as codex does like a replacement character and leave to-do if we might want to
+  reconsider it later".
 - **`PROCESS_LIMITS_ADVERTISED` · unscheduled.** Operator, 2027-01-01 04:28 UTC: "leave a todo to figure
   out how to get the limits advertised". Only `GetExecutor` reports the page size, longest wait and
   longest idle timeout, which come from each Environment's execution limits. The shared tool schemas

@@ -142,6 +142,9 @@ enum ProcessExitReason {
 }
 
 message ProcessOutput {
+  // CLEANUP(added 2027-01-01): Reserve 2, 4, stdout_non_utf8 and stderr_non_utf8
+  // once the pinned runner and all live runners emit only text. Reflected
+  // clients still need the bytes fields to display output from older runners.
   oneof stdout_data {
     string stdout = 1;
     bytes stdout_non_utf8 = 2;
