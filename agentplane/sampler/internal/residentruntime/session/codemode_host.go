@@ -36,6 +36,23 @@ func NewCodeModeHost(manager *codemode.Manager, store *sessionstore.Store, actio
 }
 
 func (m *CodeModeHost) OpenSession(ctx context.Context, conversationID string, owner sessionstore.Owner, executor *executor.Executor) (*CodeMode, error) {
+	code, err := m.bindTools(ctx, owner, executor)
+	if err != nil {
+		return nil, err
+	}
+	var journal codemode.Journal
+	if m.store != nil {
+		journal = codeJournal{store: m.store, owner: owner, frames: m.journalFrames}
+	}
+	session, err := m.Manager.OpenSession(ctx, conversationID, journal, code.delegate)
+	if err != nil {
+		return nil, err
+	}
+	code.Session = session
+	return code, nil
+}
+
+func (m *CodeModeHost) bindTools(ctx context.Context, owner sessionstore.Owner, executor *executor.Executor) (*CodeMode, error) {
 	code := &CodeMode{budgets: m.budgets, store: m.store, owner: owner}
 	if executor != nil {
 		code.invokeTool = executor.Invoke
@@ -54,15 +71,6 @@ func (m *CodeModeHost) OpenSession(ctx context.Context, conversationID string, o
 			return nil, err
 		}
 	}
-	var journal codemode.Journal
-	if m.store != nil {
-		journal = codeJournal{store: m.store, owner: owner, frames: m.journalFrames}
-	}
-	session, err := m.Manager.OpenSession(ctx, conversationID, journal, code.delegate)
-	if err != nil {
-		return nil, err
-	}
-	code.Session = session
 	return code, nil
 }
 

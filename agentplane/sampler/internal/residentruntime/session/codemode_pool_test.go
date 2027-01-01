@@ -14,11 +14,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -195,6 +198,115 @@ func TestPoolWorkerGetsUnsupportedToolRejection(t *testing.T) {
 	reply := settleFixturePoolTool(t, "fixture_unsupported", (&executor.Executor{}).Invoke)
 	if got := reply.GetError(); got != `unsupported nested tool "fixture_unsupported"` {
 		t.Fatalf("reply = %v; want the rejection before dispatch", reply)
+	}
+}
+
+func TestPoolCallbackSettlesWhileLegacyHostReconnects(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	store, dsn := storetest.NewWithDSN(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
+	owner, err := store.Claim(ctx, session.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, peers := newFakeCodeModeManager(t)
+	host.store = store
+	managerSettings := fixtureSettings()
+	managerSettings.Settings.CodeModeCellLimits = fixturePoolLimits()
+	managerSettings.Settings.CodeModePoolCalls = &samplerconfig.CodeModePoolCallLimits{
+		MaxInFlight: new(int32(2)), RescanInterval: durationpb.New(time.Hour),
+	}
+	hub := testwakeups.NewHub(t, dsn, codemodepool.ActivityChannel)
+	exec := &executor.Executor{}
+	closed := false
+	driver := &Driver{
+		store: store, codeHost: host, settings: managerSettings,
+		poolRead: &CodeModePoolReader{Observer: codemodepool.NewObserver(store, hub, 1)},
+		newExecutor: func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, settings.Settings) (*executor.Executor, func() error, error) {
+			return exec, func() error { closed = true; return nil }, nil
+		},
+		openCodeSession: host.OpenSession,
+	}
+	poolCtx, stop, err := driver.startOwnerPool(ctx, owner, session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if !closed {
+			_ = stop()
+		}
+	})
+	live, err := driver.connectHost(poolCtx, session.ID, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := peers()[0].Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-live.code.Done():
+	case <-ctx.Done():
+		t.Fatal("legacy host did not disconnect")
+	}
+	_ = live.Close(ctx)
+	if closed {
+		t.Fatal("legacy host closed the owner's executor binding")
+	}
+	reconnecting := make(chan struct{})
+	driver.openCodeSession = func(ctx context.Context, _ string, _ sessionstore.Owner, _ *executor.Executor) (*CodeMode, error) {
+		close(reconnecting)
+		<-ctx.Done() // Keep the legacy host unavailable throughout callback settlement.
+		return nil, ctx.Err()
+	}
+	reconnectCtx, cancelReconnect := context.WithCancel(poolCtx)
+	defer cancelReconnect()
+	reconnected := make(chan error, 1)
+	reconnectDone := make(chan struct{})
+	t.Cleanup(func() { <-reconnectDone })
+	go func() {
+		defer close(reconnectDone)
+		_, err := driver.connectHost(reconnectCtx, session.ID, owner)
+		reconnected <- err
+	}()
+	select {
+	case <-reconnecting:
+	case <-ctx.Done():
+		t.Fatal("legacy host did not start reconnecting")
+	}
+	handle := "fixture-pool-callback-during-reconnect"
+	origin := uuid.NewString()
+	postgres.Exec(t, store.DB(), `INSERT INTO sampler_intent
+		(id, conversation_id, generation, effect_kind, request_proto, result_proto)
+		VALUES ($1,$2,$3,'cell','','')`, origin, owner.ConversationID, owner.Generation)
+	if err := store.ScheduleCodeModeCell(ctx, owner, handle, origin, &codemodepb.CellStart{
+		Source: "fixture", Limits: fixturePoolLimits(),
+	}, []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+	worker := codestore.New(store.DB())
+	claim, err := worker.Claim(ctx, uuid.New(), 1, 1, time.Minute)
+	if err != nil || claim == nil {
+		t.Fatalf("worker claim = %+v, %v", claim, err)
+	}
+	seq, err := worker.Append(ctx, claim, []*codemodepb.CellEvent{{Payload: &codemodepb.CellEvent_Call{
+		Call: &codemodepb.Call{Request: &codemodepb.Call_InvokeTool{InvokeTool: &codemodepb.InvokeTool{
+			Name: "fixture_unsupported", ArgumentsJson: []byte("{}"),
+		}}},
+	}}}, 512)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
+		reply, err := worker.ReadCallResult(ctx, claim, seq[0])
+		return reply.GetError() == `unsupported nested tool "fixture_unsupported"`, fmt.Sprintf("reply = %v, error = %v", reply, err)
+	})
+	cancelReconnect()
+	if err := <-reconnected; !errors.Is(err, context.Canceled) {
+		t.Fatalf("reconnect should still be waiting: %v", err)
+	}
+	if err := stop(); err != nil || !closed {
+		t.Fatalf("owner teardown: closed = %v, error = %v", closed, err)
 	}
 }
 

@@ -22,6 +22,20 @@ type CodeModePoolReader struct {
 	MaxEventWindow int32
 }
 
+func (r *Driver) modelCallUsesPool(ctx context.Context, owner sessionstore.Owner, call protocol.ToolInvocation) (bool, error) {
+	if r.pool == nil {
+		return false, nil
+	}
+	parsed, err := parseCodeModeCall(call)
+	if err != nil {
+		return true, nil // Invalid input can be rejected without a host.
+	}
+	if parsed.Wait != nil {
+		return r.store.CodeModeCellExists(ctx, owner, parsed.Wait.CellID)
+	}
+	return r.settings.GetCodeModeBackend() == samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL, nil
+}
+
 func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, legacy *CodeMode, intentID string, call protocol.ToolInvocation) (sessionstore.ToolResult, error) {
 	if r.poolRead == nil {
 		output, err := legacy.Execute(ctx, call)
@@ -40,7 +54,13 @@ func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, l
 			return r.observePoolCell(ctx, owner, *parsed.Wait)
 		}
 	} else if r.settings.GetCodeModeBackend() == samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL {
+		if r.pool != nil {
+			legacy = r.pool.tools
+		}
 		return r.startPoolCell(ctx, owner, legacy, intentID, *parsed.Source)
+	}
+	if legacy == nil {
+		return sessionstore.ToolResult{}, protocol.ErrPrecondition
 	}
 	prepared, err := legacy.prepareParsedCall(ctx, call.CallID, parsed)
 	output, err := legacy.runPrepared(ctx, call.CallID, prepared, err)
