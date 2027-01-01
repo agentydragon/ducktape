@@ -186,6 +186,10 @@ and the deletion revision on `removed`. The watch
 checks for changes on PostgreSQL notifications and every five seconds to recover missed
 notifications. Readiness checks the database and change listener.
 
+`ResolveIdentityReference` reads the live name and UID by either key. It is not an Action, and
+only service callers with an explicit entry for the RPC in `service_caller_methods` can use it.
+Neither the watch nor the full-record `GetIdentity` grant implies access to this RPC.
+
 The Crossplane provider uses ordinary reader and writer permissions. It keys `CreateIdentity`
 by its object's UID and passes the recorded Identity UID to `DeleteIdentity`. The same deletion
 checks apply to every authorized writer.
