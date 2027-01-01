@@ -113,6 +113,7 @@ func fixtureGrants(writers []string) policyrpc.DirectServiceMethods {
 		if writer == peertls.ActionsURI {
 			methods = []string{
 				policypb.PolicyService_GetIdentity_FullMethodName,
+				policypb.PolicyService_ResolveIdentityReference_FullMethodName,
 				policypb.PolicyService_WatchIdentities_FullMethodName,
 				policypb.PolicyService_WatchPolicyBindings_FullMethodName,
 				policypb.PolicyService_WatchPolicySets_FullMethodName,
