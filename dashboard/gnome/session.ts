@@ -5,16 +5,18 @@ const SESSION_PATH = "/works/allegedly/Dashboard";
 const SESSION_INTERFACE = "works.allegedly.Dashboard.Session1";
 
 export class DashboardSession {
-  constructor(busAddress = null) {
+  private _busAddress: string | null;
+  private _connection: Gio.DBusConnection | null = null;
+  private _proxy: Gio.DBusProxy | null = null;
+  private _pendingCalls: string[] = [];
+  private _cancellable = new Gio.Cancellable();
+
+  constructor(busAddress: string | null = null) {
     this._busAddress = busAddress;
-    this._connection = null;
-    this._proxy = null;
-    this._pendingCalls = [];
-    this._cancellable = new Gio.Cancellable();
     this._connect();
   }
 
-  _connect() {
+  private _connect(): void {
     if (!this._busAddress) {
       Gio.DBusProxy.new_for_bus(
         Gio.BusType.SESSION,
@@ -24,7 +26,7 @@ export class DashboardSession {
         SESSION_PATH,
         SESSION_INTERFACE,
         this._cancellable,
-        (_source, result) => {
+        (_source: unknown, result: unknown) => {
           try {
             this._attach(Gio.DBusProxy.new_for_bus_finish(result));
           } catch (error) {
@@ -54,7 +56,7 @@ export class DashboardSession {
             SESSION_PATH,
             SESSION_INTERFACE,
             this._cancellable,
-            (_proxy, proxyResult) => {
+            (_proxy: unknown, proxyResult: unknown) => {
               try {
                 this._attach(Gio.DBusProxy.new_finish(proxyResult));
               } catch (error) {
@@ -70,13 +72,13 @@ export class DashboardSession {
     );
   }
 
-  _attach(proxy) {
+  private _attach(proxy: Gio.DBusProxy): void {
     if (this._cancellable.is_cancelled()) return;
     this._proxy = proxy;
     for (const method of this._pendingCalls.splice(0)) this._call(method);
   }
 
-  call(method) {
+  call(method: string): void {
     if (this._cancellable.is_cancelled()) return;
     if (!this._proxy) {
       this._pendingCalls.push(method);
@@ -85,8 +87,10 @@ export class DashboardSession {
     this._call(method);
   }
 
-  _call(method) {
-    this._proxy.call(method, null, Gio.DBusCallFlags.NONE, -1, this._cancellable, (proxy, result) => {
+  private _call(method: string): void {
+    const proxy = this._proxy;
+    if (!proxy) return;
+    proxy.call(method, null, Gio.DBusCallFlags.NONE, -1, this._cancellable, (proxy, result) => {
       try {
         proxy.call_finish(result);
       } catch (error) {
@@ -95,7 +99,7 @@ export class DashboardSession {
     });
   }
 
-  destroy() {
+  destroy(): void {
     this._cancellable.cancel();
     this._pendingCalls = [];
     this._connection?.close(null, null);

@@ -1,0 +1,12 @@
+load("@aspect_bazel_lib//lib:copy_to_bin.bzl", "copy_to_bin")
+
+package(default_visibility = ["//visibility:public"])
+
+# Ambient declarations for GJS / GNOME Shell modules. Consumers list this
+# target in their ts_library srcs (not deps): rules_ts only type-checks
+# the files in srcs, so a declarations file reachable only via deps never
+# reaches tsc. One canonical copy lives here.
+copy_to_bin(
+    name = "declarations",
+    srcs = ["declarations.d.ts"],
+)

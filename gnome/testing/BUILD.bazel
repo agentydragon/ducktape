@@ -1,4 +1,5 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
+load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
@@ -33,13 +34,28 @@ py_library(
     ],
 )
 
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
+
+ts_library(
+    name = "hide_clock",
+    srcs = [
+        "hide_clock/extension.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+)
+
 py_library(
     name = "session",
     srcs = ["session.py"],
     data = [
-        "hide_clock/extension.js",
         "hide_clock/metadata.json",
         ":fake_daemon_js",
+        ":hide_clock",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -76,10 +92,19 @@ py_test(
     ],
 )
 
-js_library(
+ts_library(
     name = "fake_daemon_js",
-    srcs = ["fake-daemon.js"],
+    srcs = [
+        "dbus.d.ts",
+        "fake-daemon.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
     visibility = ["//visibility:public"],
+    deps = [
+        "//gnome:dbus_ts",
+    ],
 )
 
 eslint_test(

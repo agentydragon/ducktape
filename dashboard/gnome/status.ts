@@ -3,7 +3,23 @@ import Gio from "gi://Gio";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 
-function formatDuration(seconds) {
+export interface DaemonProxy {
+  g_name_owner: string | null;
+  get_cached_property(name: string): { deep_unpack(): unknown } | null;
+}
+
+export interface DashboardProperties {
+  status: string;
+  lastError: string;
+  lastAttemptAt: number;
+  nextRetryAt: number;
+  sourceHealth: string;
+  sourceDetail: string;
+  observedAt: number;
+  freshness: string;
+}
+
+export function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
   if (!Number.isFinite(total)) return "?";
   if (total < 60) return `${total}s`;
@@ -12,23 +28,28 @@ function formatDuration(seconds) {
   return `${Math.floor(total / 86400)}d ${Math.floor((total % 86400) / 3600)}h`;
 }
 
-function property(proxy, name) {
+function property(proxy: DaemonProxy, name: string): unknown {
   return proxy.get_cached_property(name)?.deep_unpack();
 }
 
-function stringProperty(proxy, name, fallback) {
+function stringProperty(proxy: Parameters<typeof property>[0], name: string, fallback: string): string {
   const value = property(proxy, name);
   return typeof value === "string" ? value : fallback;
 }
 
-export function readDashboardProperties(proxy, lastAttemptAt, nextRetryAt, { hasView, previousObservedAt = 0 }) {
+export function readDashboardProperties(
+  proxy: DaemonProxy,
+  lastAttemptAt: number,
+  nextRetryAt: number,
+  { hasView, previousObservedAt = 0 }: { hasView: boolean; previousObservedAt?: number }
+): DashboardProperties {
   const available = Boolean(proxy.g_name_owner);
   const status = available ? stringProperty(proxy, "Status", "starting") : "offline";
   // A transport change can arrive before the other properties. Never show
   // the previous connection's healthy/current state while disconnected.
   const live = status === "live";
   const observedAt = available ? property(proxy, "ObservedAt") : previousObservedAt;
-  const retained = hasView || observedAt > 0;
+  const retained = hasView || (typeof observedAt === "number" && observedAt > 0);
   return {
     status,
     lastError: available ? stringProperty(proxy, "LastError", "") : "Desktop service unavailable",
@@ -36,16 +57,21 @@ export function readDashboardProperties(proxy, lastAttemptAt, nextRetryAt, { has
     nextRetryAt,
     sourceHealth: live ? stringProperty(proxy, "SourceHealth", "unknown") : "unknown",
     sourceDetail: live ? stringProperty(proxy, "SourceDetail", "") : "",
-    observedAt: Number.isFinite(observedAt) ? observedAt : 0,
+    observedAt: Number.isFinite(observedAt as number) ? (observedAt as number) : 0,
     freshness: live ? stringProperty(proxy, "Freshness", "unknown") : retained ? "cached" : "unknown",
   };
 }
 
-export function isConnecting(status) {
+export function isConnecting(status: string): boolean {
   return status === "starting" || status === "connecting";
 }
 
-export function formatDesktopTiming(status, lastAttemptAt, nextRetryAt, nowSeconds = Date.now() / 1000) {
+export function formatDesktopTiming(
+  status: string,
+  lastAttemptAt: number,
+  nextRetryAt: number,
+  nowSeconds: number = Date.now() / 1000
+): string | null {
   const attempt =
     lastAttemptAt > 0 ? `Last attempt ${formatDuration(nowSeconds - lastAttemptAt)} ago` : "No desktop attempt";
   if (nextRetryAt > 0) return `${attempt} · Retry in ${formatDuration(nextRetryAt - nowSeconds)}`;
@@ -57,7 +83,7 @@ export function formatDesktopTiming(status, lastAttemptAt, nextRetryAt, nowSecon
   return `${attempt} · No retry scheduled`;
 }
 
-export function dashboardHeader(status) {
+export function dashboardHeader(status: string): string {
   return (
     {
       starting: "Starting desktop client…",
@@ -70,7 +96,13 @@ export function dashboardHeader(status) {
   );
 }
 
-export function sourceHealthText(sourceHealth, sourceDetail, freshness, observedAt, nowSeconds = Date.now() / 1000) {
+export function sourceHealthText(
+  sourceHealth: string,
+  sourceDetail: string,
+  freshness: string,
+  observedAt: number,
+  nowSeconds: number = Date.now() / 1000
+): string {
   const health =
     {
       healthy: "Source healthy",
@@ -92,8 +124,20 @@ export function sourceHealthText(sourceHealth, sourceDetail, freshness, observed
   return text;
 }
 
-export function hasCurrentData(status, sourceHealth, freshness) {
+export function hasCurrentData(status: string, sourceHealth: string, freshness: string): boolean {
   return status === "live" && freshness === "current" && (sourceHealth === "healthy" || sourceHealth === "degraded");
+}
+
+export interface DashboardStatusOptions {
+  status: string;
+  hasView: boolean;
+  sourceHealth: string;
+  sourceDetail: string;
+  freshness: string;
+  observedAt: number;
+  lastAttemptAt: number;
+  nextRetryAt: number;
+  nowSeconds?: number;
 }
 
 export function dashboardStatusText({
@@ -106,7 +150,7 @@ export function dashboardStatusText({
   lastAttemptAt,
   nextRetryAt,
   nowSeconds = Date.now() / 1000,
-}) {
+}: DashboardStatusOptions): string {
   const lines = [dashboardHeader(status)];
   if (isConnecting(status)) {
     // Health can describe the incoming snapshot while the old one is still on screen.
@@ -119,14 +163,35 @@ export function dashboardStatusText({
   } else {
     lines.push(sourceHealthText(sourceHealth, sourceDetail, freshness, observedAt, nowSeconds));
   }
-  lines.push(formatDesktopTiming(status, lastAttemptAt, nextRetryAt, nowSeconds));
+  const timing = formatDesktopTiming(status, lastAttemptAt, nextRetryAt, nowSeconds);
+  if (timing) lines.push(timing);
   return lines.filter(Boolean).join("\n");
 }
 
+export interface DashboardMenuActions {
+  login: PopupMenu.PopupMenuItem;
+  refresh: PopupMenu.PopupMenuItem;
+  dashboard: PopupMenu.PopupMenuItem;
+  preferences: PopupMenu.PopupMenuItem;
+  setLoginVisible: (visible: boolean) => boolean;
+}
+
 export function addDashboardMenuActions(
-  menu,
-  { openPreferences, session, dashboardUrl, dashboardLabel = "Open in Dashboard", loginVisible = false }
-) {
+  menu: PopupMenu.Menu,
+  {
+    openPreferences,
+    session,
+    dashboardUrl,
+    dashboardLabel = "Open in Dashboard",
+    loginVisible = false,
+  }: {
+    openPreferences: () => void;
+    session?: { call(method: string): void } | null;
+    dashboardUrl: string;
+    dashboardLabel?: string;
+    loginVisible?: boolean;
+  }
+): DashboardMenuActions {
   const login = new PopupMenu.PopupMenuItem("Sign in with Authentik…");
   login.visible = loginVisible;
   login.connect("activate", () => session?.call("Login"));
@@ -142,7 +207,7 @@ export function addDashboardMenuActions(
       if (!Gio.AppInfo.launch_default_for_uri(dashboardUrl, null)) throw new Error("No application accepted the URL");
     } catch (error) {
       logError(error, `Could not open Dashboard URL ${dashboardUrl}`);
-      Main.notifyError("Could not open Dashboard", error?.message ?? String(error));
+      Main.notifyError("Could not open Dashboard", (error as { message?: string } | null)?.message ?? String(error));
     }
   });
   menu.addMenuItem(dashboard);

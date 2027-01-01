@@ -10,7 +10,11 @@ import { DASHBOARD_SCHEMA } from "./settings.js";
 import { PlaidSpendIndicator } from "./spend.js";
 
 export default class DashboardExtension extends Extension {
-  enable() {
+  private _session: DashboardSession | null = null;
+  private _quota: QuotaIndicator | null = null;
+  private _spend: PlaidSpendIndicator | null = null;
+
+  enable(): void {
     const busAddress = GLib.getenv("DASHBOARD_DEVKIT_HOST_BUS_ADDRESS");
     const settings = this.getSettings(DASHBOARD_SCHEMA);
     const openPreferences = () => this.openPreferences();
@@ -29,7 +33,7 @@ export default class DashboardExtension extends Extension {
     }
   }
 
-  disable() {
+  disable(): void {
     this._quota?.destroy();
     this._spend?.destroy();
     this._quota = null;

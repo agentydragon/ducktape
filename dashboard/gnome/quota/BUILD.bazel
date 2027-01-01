@@ -1,7 +1,50 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
+load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
+
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
+
+ts_library(
+    name = "quotaTest",
+    srcs = [
+        "quotaTest.ts",
+        "shellTest.d.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+    deps = [
+        "//gnome:dbus_ts",
+        "//gnome:shellTest",
+    ],
+)
+
+ts_library(
+    name = "quota",
+    srcs = [
+        "indicator.d.ts",
+        "presentation.d.ts",
+        "quota.ts",
+        "status.d.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+    deps = [
+        ":quotaTest",
+        "//dashboard/gnome:indicator",
+        "//dashboard/gnome:lifecycle",
+        "//dashboard/gnome:status",
+        "//dashboard/shared:presentation",
+    ],
+)
 
 pkg_files(
     name = "indicator_files",
@@ -10,8 +53,8 @@ pkg_files(
         "icons/claude-symbolic.svg",
         "icons/openai-symbolic.svg",
         "icons/zai-symbolic.svg",
-        "quota.js",
-        "quotaTest.js",
+        ":quota",
+        ":quotaTest",
     ],
     strip_prefix = strip_prefix.from_pkg(),
     visibility = ["//dashboard/gnome:__pkg__"],
@@ -22,12 +65,20 @@ exports_files(
     visibility = ["//dashboard/gnome:__pkg__"],
 )
 
-js_library(
+ts_library(
     name = "fake_daemon",
     testonly = True,
-    srcs = ["fake-daemon.js"],
+    srcs = [
+        "fake-daemon.ts",
+        "gnome-fake-daemon.d.ts",
+        "//dashboard/gnome/declarations",
+    ],
     data = ["dbus/fake-control.xml"],
-    deps = ["//gnome/testing:fake_daemon_js"],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    deps = [
+        "//gnome/testing:fake_daemon_js",
+    ],
 )
 
 eslint_test(

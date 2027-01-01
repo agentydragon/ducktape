@@ -4,10 +4,10 @@ import Gdk from "gi://Gdk";
 import Gtk from "gi://Gtk";
 
 import { ExtensionPreferences } from "resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js";
-import { panelOrder } from "./panelOrder.js";
+import { panelOrder } from "./spend/panelOrder.js";
 import { DASHBOARD_SCHEMA } from "./settings.js";
 
-const ITEM_TITLES = {
+const ITEM_TITLES: Record<string, string> = {
   status: "Status icon",
   balance: "Available balance",
   "pace-window": "Pace window",
@@ -15,13 +15,13 @@ const ITEM_TITLES = {
   sparkline: "Rolling pace sparkline",
 };
 
-function visibilityGroup(settings, prefix) {
+function visibilityGroup(settings: Gio.Settings, prefix: string): Adw.PreferencesGroup {
   const group = new Adw.PreferencesGroup({ title: "Indicator" });
   const row = new Adw.SwitchRow({ title: "Show in top bar" });
   settings.bind(`${prefix}-show-indicator`, row, "active", Gio.SettingsBindFlags.DEFAULT);
   group.add(row);
   const [, choices] = settings.settings_schema.get_key("panel-position").get_range().recursiveUnpack();
-  const labels = { "": "Default (right)", left: "Left", center: "Center", right: "Right" };
+  const labels: Record<string, string> = { "": "Default (right)", left: "Left", center: "Center", right: "Right" };
   const positionRow = new Adw.ComboRow({
     title: "Panel position",
     subtitle: "Applies when the extension is restarted",
@@ -40,7 +40,10 @@ function visibilityGroup(settings, prefix) {
   return group;
 }
 
-function addQuotaPage(window, settings) {
+function addQuotaPage(
+  window: { add(page: unknown): void; connect(signal: string, callback: () => void): number },
+  settings: Gio.Settings
+): void {
   const page = new Adw.PreferencesPage({ title: "AI Quotas", icon_name: "preferences-system-time-symbolic" });
   page.add(visibilityGroup(settings, "quota"));
   const group = new Adw.PreferencesGroup({ title: "Panel pace" });
@@ -63,9 +66,12 @@ function addQuotaPage(window, settings) {
   window.add(page);
 }
 
-function addSpendPage(window, settings) {
-  const handlers = [];
-  function dayChoice(key, properties) {
+function addSpendPage(
+  window: { add(page: unknown): void; connect(signal: string, callback: () => void): number },
+  settings: Gio.Settings
+): void {
+  const handlers: number[] = [];
+  function dayChoice(key: string, properties: { title: string; subtitle?: string }): Adw.ComboRow {
     const [, choices] = settings.settings_schema.get_key(key).get_range().recursiveUnpack();
     const row = new Adw.ComboRow({
       ...properties,
@@ -157,7 +163,7 @@ function addSpendPage(window, settings) {
   page.add(sparklineGroup);
   window.add(page);
 
-  let rows = [];
+  let rows: Adw.ActionRow[] = [];
   const rebuild = () => {
     for (const row of rows) group.remove(row);
     rows = [];
@@ -176,7 +182,7 @@ function addSpendPage(window, settings) {
       for (const [delta, icon, tooltip] of [
         [-1, "go-up-symbolic", "Move up"],
         [1, "go-down-symbolic", "Move down"],
-      ]) {
+      ] as const) {
         const button = new Gtk.Button({ icon_name: icon, tooltip_text: tooltip, valign: Gtk.Align.CENTER });
         button.sensitive = index + delta >= 0 && index + delta < order.length;
         button.connect("clicked", () => {
@@ -206,7 +212,11 @@ function addSpendPage(window, settings) {
 }
 
 export default class DashboardPreferences extends ExtensionPreferences {
-  fillPreferencesWindow(window) {
+  fillPreferencesWindow(window: {
+    set_default_size(width: number, height: number): void;
+    add(page: unknown): void;
+    connect(signal: string, callback: () => void): number;
+  }): void {
     window.set_default_size(640, 760);
     const settings = this.getSettings(DASHBOARD_SCHEMA);
     addSpendPage(window, settings);

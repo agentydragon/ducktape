@@ -1,6 +1,8 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:zip.bzl", "pkg_zip")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("//devinfra/js:ts_library.bzl", "ts_library")
 
 genrule(
     name = "indicator_stylesheets",
@@ -12,18 +14,121 @@ genrule(
     cmd = "cat $(SRCS) > $@",
 )
 
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
+
+ts_library(
+    name = "status",
+    srcs = [
+        "status.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__subpackages__"],
+)
+
+ts_library(
+    name = "lifecycle",
+    srcs = [
+        "lifecycle.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__subpackages__"],
+    deps = [
+        ":status",
+    ],
+)
+
+ts_library(
+    name = "extension",
+    srcs = [
+        "extension.ts",
+        "quota.d.ts",
+        "spend.d.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__subpackages__"],
+    deps = [
+        ":session",
+        ":settings",
+        "//dashboard/gnome/quota",
+        "//dashboard/gnome/spend",
+    ],
+)
+
+ts_library(
+    name = "prefs",
+    srcs = [
+        "prefs.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+    deps = [
+        ":settings",
+        "//dashboard/gnome/spend:panelOrder",
+    ],
+)
+
+ts_library(
+    name = "settings",
+    srcs = [
+        "settings.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__subpackages__"],
+)
+
+ts_library(
+    name = "indicator",
+    srcs = [
+        "dbus.d.ts",
+        "indicator.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__subpackages__"],
+    deps = [
+        ":lifecycle",
+        ":status",
+        "//gnome:dbus_ts",
+    ],
+)
+
+ts_library(
+    name = "session",
+    srcs = [
+        "session.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__subpackages__"],
+)
+
 pkg_files(
     name = "extension_files",
     srcs = [
-        "extension.js",
-        "indicator.js",
-        "lifecycle.js",
         "metadata.json",
-        "prefs.js",
         "schemas/org.gnome.shell.extensions.dashboard.gschema.xml",
-        "session.js",
-        "settings.js",
-        "status.js",
+        ":extension",
+        ":indicator",
+        ":lifecycle",
+        ":prefs",
+        ":session",
+        ":settings",
+        ":status",
         ":stylesheet.css",
     ],
     strip_prefix = strip_prefix.from_pkg(),

@@ -13,7 +13,7 @@ const daemon = new FakeViewDaemon({
   }),
 });
 let history = "null";
-const pendingHistory = [];
+const pendingHistory: { invocation: { return_value(v: unknown): void }; history: string }[] = [];
 daemon.run(
   {
     Status: "live",
@@ -22,15 +22,15 @@ daemon.run(
     SourceDetail: "",
     ObservedAt: 1792065600,
     Freshness: "current",
-    GetPaceHistoryAsync(_parameters, invocation) {
+    GetPaceHistoryAsync(_parameters: unknown, invocation: { return_value(v: unknown): void }) {
       pendingHistory.push({ invocation, history });
     },
   },
   {
-    SetHistory(value) {
+    SetHistory(value: string) {
       history = value;
     },
-    EmitSourceState(health, detail, observedAt, freshness) {
+    EmitSourceState(health: string, detail: string, observedAt: number, freshness: string) {
       daemon.emitProperties("works.allegedly.Dashboard.Spend1", {
         SourceHealth: new GLib.Variant("s", health),
         SourceDetail: new GLib.Variant("s", detail),
@@ -46,7 +46,7 @@ daemon.run(
       if (!pending) throw new Error("no GetPaceHistory reply is pending");
       pending.invocation.return_value(new GLib.Variant("(s)", [pending.history]));
     },
-    SetTiming(lastAttemptAt, nextRetryAt) {
+    SetTiming(lastAttemptAt: number, nextRetryAt: number) {
       daemon.setTiming("works.allegedly.Dashboard.Spend1", lastAttemptAt, nextRetryAt);
     },
   }

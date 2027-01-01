@@ -26,7 +26,7 @@ function relativeNowMs() {
   return TEST_NOW_MS ?? Date.now();
 }
 
-function formatMoney(minorUnits, currency) {
+function formatMoney(minorUnits: unknown, currency: unknown) {
   if (minorUnits == null || !Number.isFinite(Number(minorUnits))) return "Unavailable";
   const code = typeof currency === "string" && currency.length === 3 ? currency.toUpperCase() : "USD";
   const value = Number(minorUnits);
@@ -52,7 +52,7 @@ function formatMoney(minorUnits, currency) {
   }
 }
 
-function formatCompactMoney(minorUnits, currency) {
+function formatCompactMoney(minorUnits: unknown, currency: unknown) {
   if (minorUnits == null || !Number.isFinite(Number(minorUnits))) return "—";
   try {
     const code = typeof currency === "string" && currency.length === 3 ? currency.toUpperCase() : "USD";
@@ -74,7 +74,7 @@ function formatCompactMoney(minorUnits, currency) {
   }
 }
 
-function formatExactMoney(minorUnits, currency) {
+function formatExactMoney(minorUnits: unknown, currency: unknown) {
   if (minorUnits == null || !Number.isFinite(Number(minorUnits))) return "Unavailable";
   try {
     const code = typeof currency === "string" && currency.length === 3 ? currency.toUpperCase() : "USD";
@@ -85,9 +85,9 @@ function formatExactMoney(minorUnits, currency) {
   }
 }
 
-function formatTimestamp(value, now = new Date()) {
+function formatTimestamp(value: unknown, now: Date = new Date()) {
   if (!value) return "Unknown";
-  const date = new Date(value);
+  const date = new Date(value as string);
   if (Number.isNaN(date.getTime())) return "Unknown";
   const label = date.toLocaleDateString("en-US", {
     month: "short",
@@ -98,12 +98,12 @@ function formatTimestamp(value, now = new Date()) {
   return Math.abs(date.getTime() - now.getTime()) <= 14 * 86400_000 ? `${label}, ${clock}` : label;
 }
 
-function cardTitle(card) {
+function cardTitle(card: any) {
   const base = card.label || card.account_name || "Card";
   return card.mask ? `${base} ···· ${card.mask}` : base;
 }
 
-function cardAlert(card) {
+function cardAlert(card: any) {
   switch (card.alert_state) {
     case "warning":
       return card.alert_threshold_percent == null
@@ -121,8 +121,8 @@ function cardAlert(card) {
   }
 }
 
-function totalLabel(view) {
-  const cards = Array.isArray(view?.cards) ? view.cards : [];
+function totalLabel(view: any) {
+  const cards: any[] = Array.isArray(view?.cards) ? view.cards : [];
   if (cards.length === 0) return "—";
   const available = cards.filter(
     (card) => card.spend_minor_units != null && Number.isFinite(Number(card.spend_minor_units))
@@ -140,11 +140,11 @@ function totalLabel(view) {
   return `${cards.length} cards`;
 }
 
-function recentPeriod(recent, window) {
-  return recent?.periods.find((report) => report.period.id === `rolling_${window}`);
+function recentPeriod(recent: any, window: string) {
+  return recent?.periods.find((report: any) => report.period.id === `rolling_${window}`);
 }
 
-function selectedPace(allowance, recent, window) {
+function selectedPace(allowance: any, recent: any, window: string) {
   const amount = recentPeriod(recent, window)?.observed_daily_minor_units;
   const reference = allowance?.daily_reference_minor_units;
   if (amount == null || reference == null || !Number.isFinite(amount) || !Number.isFinite(reference) || reference <= 0)
@@ -152,14 +152,14 @@ function selectedPace(allowance, recent, window) {
   return { amount, reference, ratio: amount / reference };
 }
 
-function formatPaceSummary(allowance, recent, window) {
+function formatPaceSummary(allowance: any, recent: any, window: string) {
   const amount = recentPeriod(recent, window)?.observed_daily_minor_units;
   const pace = selectedPace(allowance, recent, window);
   const percent = pace ? ` (${formatPace(pace.ratio, "percent")})` : "";
   return `${window} ${formatDaily(amount, recent.currency)}${percent}`;
 }
 
-function formatPace(ratio, format) {
+function formatPace(ratio: number, format: string) {
   const percent = Math.round(ratio * 100);
   if (format === "offset") {
     const delta = percent - 100;
@@ -168,7 +168,7 @@ function formatPace(ratio, format) {
   return `${percent}%`;
 }
 
-function panelSignal(allowance, recent, window) {
+function panelSignal(allowance: any, recent: any, window: string) {
   if (allowance.available_minor_units <= 0) return { level: "danger", label: "Allowance exhausted" };
   const pace = selectedPace(allowance, recent, window);
   if (!pace) return { level: "unknown", label: "Pace unavailable" };
@@ -177,33 +177,55 @@ function panelSignal(allowance, recent, window) {
   return { level: "good", label: "Pace ≤ leash" };
 }
 
-function coverageIssueText(issue) {
-  const detail = {
-    missing: "is missing from Plaid",
-    history_missing: "is missing some historical Plaid data",
-    detached: "is missing from the latest Plaid account list",
-    inactive: "has an inactive Plaid link",
-    unsupported: "has an unsupported account type",
-    stale: "has no recent Plaid sync",
-  }[issue.reason];
+function coverageIssueText(issue: any) {
+  const detail = (
+    {
+      missing: "is missing from Plaid",
+      history_missing: "is missing some historical Plaid data",
+      detached: "is missing from the latest Plaid account list",
+      inactive: "has an inactive Plaid link",
+      unsupported: "has an unsupported account type",
+      stale: "has no recent Plaid sync",
+    } as Record<string, string>
+  )[issue.reason];
   return `${issue.account_label} ${detail}.`;
 }
 
-function formatDaily(minorUnits, currency) {
+function formatDaily(minorUnits: unknown, currency: unknown) {
   return minorUnits == null ? "n/a" : `${formatMoney(minorUnits, currency)}/day`;
 }
 
-function formatSyncAge(timestamp) {
-  const elapsed = (relativeNowMs() - new Date(timestamp).getTime()) / 60000;
+function formatSyncAge(timestamp: unknown) {
+  const elapsed = (relativeNowMs() - new Date(timestamp as string).getTime()) / 60000;
   if (!Number.isFinite(elapsed)) return "?";
   if (elapsed < 60) return `${Math.max(0, Math.floor(elapsed))}m`;
   if (elapsed < 2880) return `${Math.floor(elapsed / 60)}h`;
   return `${Math.floor(elapsed / 1440)}d`;
 }
 
-export const PlaidSpendIndicator = GObject.registerClass(
+export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerClass(
   class PlaidSpendIndicator extends DashboardIndicator {
-    _init(settings, openPreferences, busAddress, session) {
+    // `declare` fields emit no JS, so _init's assignments stay authoritative.
+    declare protected _view: any;
+    declare protected _historyGetter: DBusGetter;
+    declare protected _history: any;
+    declare protected _historyError: boolean;
+    declare protected _fixtureMode: boolean;
+    declare protected _testMode: boolean;
+    declare protected _statusItem: any;
+    declare protected _box: any;
+    declare protected _icon: any;
+    declare protected _label: any;
+    declare protected _paceWindowLabel: any;
+    declare protected _paceLabel: any;
+    declare protected _sparklineUnavailable: any;
+    declare protected _sparkline: any;
+    declare protected _sparklineColors: any;
+    declare protected _panelText: string;
+    declare protected _panelLevel: any;
+    declare protected _sparklineEnabled: boolean;
+
+    _init(settings: any, openPreferences: any, busAddress: any, session: any): void {
       super._init("Plaid Spend", settings, openPreferences, session, {
         name: "works.allegedly.Dashboard",
         path: "/works/allegedly/Dashboard/Spend",
@@ -249,7 +271,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
           return [level, actor];
         })
       );
-      this._sparkline.connect("repaint", (area) => this._drawSparkline(area));
+      this._sparkline.connect("repaint", (area: any) => this._drawSparkline(area));
       this._panelText = "Loading…";
       this.add_child(this._box);
       this._sparklineEnabled = this._settings.get_strv("spend-panel-visible").includes("sparkline");
@@ -281,15 +303,15 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._render();
     }
 
-    _startTimingRefresh() {
+    _startTimingRefresh(): void {
       this._startTick(() => this._updateTimingItem());
     }
 
-    _stopTimingRefresh() {
+    _stopTimingRefresh(): void {
       this._stopTick();
     }
 
-    _updateTimingItem() {
+    _updateTimingItem(): void {
       if (!this._statusItem) return;
       const now = relativeNowMs() / 1000;
       this._statusItem.label.set_text(this._statusText(this._hasView, now));
@@ -298,11 +320,11 @@ export const PlaidSpendIndicator = GObject.registerClass(
       else this._statusItem.label.remove_style_class_name("spend-live");
     }
 
-    _canRefreshHistory() {
+    _canRefreshHistory(): boolean {
       return this._status === "live" && (this._sourceHealth === "healthy" || this._sourceHealth === "degraded");
     }
 
-    _fetchHistory() {
+    _fetchHistory(): void {
       if (this._fixtureMode) return;
       if (
         !this._sparklineEnabled ||
@@ -318,7 +340,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._historyGetter.read(
         this._daemon.proxy,
         (raw) => {
-          const history = JSON.parse(raw);
+          const history = JSON.parse(raw as string);
           if (!history || history.status !== "active" || !Array.isArray(history.windows))
             throw new Error("Pace history unavailable");
           this._history = history;
@@ -332,22 +354,22 @@ export const PlaidSpendIndicator = GObject.registerClass(
       );
     }
 
-    _historyPoints() {
+    _historyPoints(): any[] {
       const periodId = this._settings.get_string("spend-pace-window") === "30d" ? "rolling_30d" : "rolling_7d";
       const windows = Array.isArray(this._history?.windows) ? this._history.windows : [];
-      const window = windows.find((candidate) => candidate?.period_id === periodId);
+      const window = windows.find((candidate: any) => candidate?.period_id === periodId);
       return Array.isArray(window?.points)
         ? window.points.slice(-Number(this._settings.get_string("spend-sparkline-history-days")))
         : [];
     }
 
-    _onPropertiesRead(couldRefreshHistory) {
+    _onPropertiesRead(couldRefreshHistory: any): void {
       // A view can arrive before source recovery. The daemon can only return
       // cached history until then, even if the stream stays connected.
       if (!couldRefreshHistory && this._canRefreshHistory()) this._fetchHistory();
     }
 
-    _onAcceptedView(accepted) {
+    _onAcceptedView(accepted: any): void {
       this._view = accepted.view;
       if (accepted.view.spending.status === "unconfigured") {
         this._history = null;
@@ -356,7 +378,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._fetchHistory();
     }
 
-    _drawSparkline(area) {
+    _drawSparkline(area: any): void {
       if (!area.get_stage()) return;
       const cr = area.get_context();
       try {
@@ -377,8 +399,8 @@ export const PlaidSpendIndicator = GObject.registerClass(
           if (min > 0) min = Math.max(0, min - padding);
           max += padding;
         }
-        const x = (index) => pad + (index * Math.max(0, width - 2 * pad)) / Math.max(1, values.length - 1);
-        const y = (value) => height - pad - ((value - min) / (max - min)) * Math.max(0, height - 2 * pad);
+        const x = (index: number) => pad + (index * Math.max(0, width - 2 * pad)) / Math.max(1, values.length - 1);
+        const y = (value: number) => height - pad - ((value - min) / (max - min)) * Math.max(0, height - 2 * pad);
         const caution = this._sparklineColors.caution.get_theme_node().get_foreground_color();
         cr.setSourceRGBA(caution.red / 255, caution.green / 255, caution.blue / 255, 0.3);
         points.forEach((point, index) => {
@@ -406,12 +428,12 @@ export const PlaidSpendIndicator = GObject.registerClass(
         }
         cr.setLineWidth(1.5);
         const palette = Object.fromEntries(
-          Object.entries(this._sparklineColors).map(([level, actor]) => [
+          Object.entries(this._sparklineColors).map(([level, actor]: [string, any]) => [
             level,
             actor.get_theme_node().get_foreground_color(),
           ])
         );
-        let previous = null;
+        let previous: [number, number] | null = null;
         values.forEach((value, index) => {
           if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
             previous = null;
@@ -447,7 +469,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       }
     }
 
-    _render() {
+    _render(): void {
       if (this._destroyed) return;
       const cards = Array.isArray(this._view?.cards) ? this._view.cards : [];
       const spending = this._view?.spending;
@@ -471,18 +493,18 @@ export const PlaidSpendIndicator = GObject.registerClass(
           level: "unknown",
           label: this._sourceHealth === "unavailable" ? "Source unavailable" : "Data not current",
         };
-      else if (!configured && cards.some((card) => card.alert_state === "exceeded"))
+      else if (!configured && cards.some((card: any) => card.alert_state === "exceeded"))
         signal = { level: "danger", label: "Card limit exceeded" };
-      else if (!configured && cards.some((card) => card.alert_state === "warning"))
+      else if (!configured && cards.some((card: any) => card.alert_state === "warning"))
         signal = { level: "caution", label: "Card warning threshold reached" };
       const pace = active ? selectedPace(allowance, recent, window) : null;
       const visible = new Set(this._settings.get_strv("spend-panel-visible"));
       if (!current) visible.add("status");
-      const labels = [];
+      const labels: string[] = [];
       const points = this._historyPoints();
       const count = points.filter((point) => typeof point?.observed_daily_minor_units === "number").length;
       const sparkline = count >= 2 ? this._sparkline : this._sparklineUnavailable;
-      let fallback = null;
+      let fallback: string | null = null;
       if (!cached && this._status === "authentication-required") fallback = "Sign in";
       else if (!cached && this._status === "authorizing") fallback = "Signing in…";
       else if (!this._hasView && transportOffline) fallback = "Offline";
@@ -534,7 +556,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
         };
         for (const id of panelOrder(this._settings)) {
           if (!visible.has(id)) continue;
-          this._box.add_child(actors[id]);
+          this._box.add_child((actors as Record<string, any>)[id]);
           if (id === "balance") labels.push(this._label.get_text());
           if (id === "pace-window") labels.push(this._paceWindowLabel.get_text());
           if (id === "pace") labels.push(this._paceLabel.get_text());
@@ -552,7 +574,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._renderPopup();
     }
 
-    _loadFixtureFile(path) {
+    _loadFixtureFile(path: any): void {
       if (!this._testMode) throw new Error("fixture mode is disabled");
       const [ok, contents] = GLib.file_get_contents(path);
       if (!ok) throw new Error(`fixture not readable: ${path}`);
@@ -560,7 +582,8 @@ export const PlaidSpendIndicator = GObject.registerClass(
       if (!fixture.view || !Array.isArray(fixture.view.cards)) {
         throw new Error("fixture must contain a view with a cards array");
       }
-      this._status = { ready: "live", error: "offline" }[fixture.status] ?? fixture.status ?? "live";
+      this._status =
+        ({ ready: "live", error: "offline" } as Record<string, string>)[fixture.status] ?? fixture.status ?? "live";
       this._viewLifecycle.reset(this._status);
       this._error = fixture.error || "";
       TEST_NOW_MS = TEST_START_NOW_MS;
@@ -589,16 +612,16 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._render();
     }
 
-    _exportTestInterface() {
+    _exportTestInterface(): void {
       this._unexportTestInterface = exportSpendShellTest(this, {
-        getNow: () => TEST_NOW_MS,
+        getNow: () => TEST_NOW_MS ?? Date.now(),
         advanceClock: (seconds) => {
-          TEST_NOW_MS += seconds * 1000;
+          TEST_NOW_MS = (TEST_NOW_MS ?? Date.now()) + seconds * 1000;
         },
       });
     }
 
-    _addReadOnly(text, styleClass = null) {
+    _addReadOnly(text: any, styleClass: any = null): PopupMenu.PopupMenuItem {
       const item = new PopupMenu.PopupMenuItem(text, { reactive: false, can_focus: false });
       item.add_style_class_name("spend-read-only");
       if (styleClass) item.label.add_style_class_name(styleClass);
@@ -606,7 +629,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       return item;
     }
 
-    _renderPopup() {
+    _renderPopup(): void {
       if (this._destroyed || !this.menu) return;
       this.menu.removeAll();
       this._statusItem = null;
@@ -738,14 +761,14 @@ export const PlaidSpendIndicator = GObject.registerClass(
       const hasViewDashboardUrl = typeof viewDashboardUrl === "string" && viewDashboardUrl.startsWith("https://");
       addDashboardMenuActions(this.menu, {
         openPreferences: this._openPreferences,
-        session: this._session,
+        session: this._session as { call(method: string): void } | null,
         dashboardUrl: hasViewDashboardUrl ? viewDashboardUrl : "https://dashboard.allegedly.works/spending",
         dashboardLabel: hasViewDashboardUrl ? "Check a purchase / dashboard…" : "Open in Dashboard",
         loginVisible: this._status === "authentication-required",
       });
     }
 
-    destroy() {
+    destroy(): void {
       this._stopTimingRefresh();
       this._historyGetter.cancel();
       super.destroy();

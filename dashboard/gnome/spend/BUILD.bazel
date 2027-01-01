@@ -1,15 +1,68 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
+load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
+
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
+
+ts_library(
+    name = "spendTest",
+    srcs = [
+        "shellTest.d.ts",
+        "spendTest.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+    deps = [
+        "//gnome:shellTest",
+    ],
+)
+
+ts_library(
+    name = "panelOrder",
+    srcs = [
+        "panelOrder.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+)
+
+ts_library(
+    name = "spend",
+    srcs = [
+        "dbus.d.ts",
+        "indicator.d.ts",
+        "spend.ts",
+        "status.d.ts",
+        "//dashboard/gnome/declarations",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+    deps = [
+        ":panelOrder",
+        ":spendTest",
+        "//dashboard/gnome:indicator",
+        "//dashboard/gnome:lifecycle",
+        "//dashboard/gnome:status",
+    ],
+)
 
 pkg_files(
     name = "indicator_files",
     srcs = [
         "dbus/spend-shell-test.xml",
-        "panelOrder.js",
-        "spend.js",
-        "spendTest.js",
+        ":panelOrder",
+        ":spend",
+        ":spendTest",
     ],
     strip_prefix = strip_prefix.from_pkg(),
     visibility = ["//dashboard/gnome:__pkg__"],
@@ -29,12 +82,20 @@ filegroup(
     srcs = glob(["fixtures/*.json"]),
 )
 
-js_library(
+ts_library(
     name = "fake_daemon",
     testonly = True,
-    srcs = ["fake-daemon.js"],
+    srcs = [
+        "fake-daemon.ts",
+        "gnome-fake-daemon.d.ts",
+        "//dashboard/gnome/declarations",
+    ],
     data = ["dbus/fake-control.xml"],
-    deps = ["//gnome/testing:fake_daemon_js"],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    deps = [
+        "//gnome/testing:fake_daemon_js",
+    ],
 )
 
 eslint_test(
