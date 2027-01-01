@@ -86,6 +86,7 @@ flowchart TD
     MCP_POD_ADMISSION[Enforce ownership, budgets and expiry] --> MCP_POD_AUTO
     COMPUTE_POOLS[Unscheduled: pool CPU and memory capacity]
     MCP_POD_MANUAL -. agent experience .-> PROCESS_OUTPUT_BYTES[Unscheduled: return process output as bytes]
+    MCP_POD_MANUAL -. agent experience .-> PROCESS_LIMITS_ADVERTISED[Unscheduled: advertise process limits to callers]
     MCP_POD_AUTO --> MCP_POD_MIGRATION[Move claude-ai]
     ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
     ACTION_BUILD_BOX_STORAGE[Build storage limits] --> MCP_POD_MIGRATION
@@ -115,9 +116,10 @@ flowchart TD
   landed in [#29824](https://github.com/agentydragon/ducktape/pull/29824). Verify both placements mount the
   limits before requiring them. Check [tool host admission](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
   before publishing the group, then prove the route in staging.
-- **`MCP_POD_MANUAL` · capstone after launch and process Actions.** With manual approval, launch
-  from MCP, distinguish stdout and stderr, verify exit 7, interact with a long command, interrupt
-  it and delete the Pod. Verify capacity returns even after timeout.
+- **`MCP_POD_MANUAL` · capstone after launch and process Actions; partly run by `claude-ai`, 2027-01-01
+  04:22 UTC.** With manual approval, launch from MCP, distinguish stdout and stderr, verify exit 7,
+  interact with a long command, interrupt it and delete the Pod. Verify capacity returns even after
+  timeout. The run did all but the capacity check over MCP, with no approval needed.
 - **`MCP_POD_ADMISSION` · operator decisions.** Create and delete grants are enforced
   ([#29728](https://github.com/agentydragon/ducktape/pull/29728), [#29733](https://github.com/agentydragon/ducktape/pull/29733),
   [#29734](https://github.com/agentydragon/ducktape/pull/29734)).
@@ -136,6 +138,13 @@ flowchart TD
   up would make `ProcessOutput` plain bytes, which tool hosts show as ProtoJSON base64. The operator held
   that off (00:23 UTC: "that is a little bit not user friendly"). Decide once MCP agents have used process
   output (`MCP_POD_MANUAL`), including whether tool hosts could show valid UTF-8 bytes as text.
+  In the 2027-01-01 run, text output read well, but one non-UTF-8 byte turned a whole 8 KB page into base64.
+- **`PROCESS_LIMITS_ADVERTISED` · unscheduled.** Operator, 2027-01-01 04:28 UTC: "leave a todo to figure
+  out how to get the limits advertised". Only `GetExecutor` reports the page size, longest wait and
+  longest idle timeout, which come from each Environment's execution limits. The shared tool schemas
+  don't state them. An over-limit `max_bytes` or `wait` fails with `INVALID_ARGUMENT` "output request
+  outside configured limits", naming neither the field nor the limit, and an over-limit
+  `idle_timeout` error doesn't give the cap either.
 - **`MCP_POD_AUTO` · blocked on manual proof and admission, including budgets and expiry.**
   The MCP Edge calls Environments directly as the Connection Identity, with no Action
   ([service tools](../mcp_edge/README.md#service-tools)), so the caller's own create and delete grants
