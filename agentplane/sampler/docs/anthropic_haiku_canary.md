@@ -143,3 +143,39 @@ UID `a1e481d9-9c78-4a1d-a4f9-a095c8b5eb50`.
 
 This verifies stored attribution. The Langfuse Public API lookup still needs
 a working project credential in egress.
+
+## Staging route denial — 2027-01-01
+
+Action `a6c638f1-6e8d-4569-a570-12d25f752d0f` (inbox cursors 1365–1368)
+sent one Messages request as the ungranted `claude-ai` Identity. Ingress returned
+HTTP 403 `not_granted` without a LiteLLM or Anthropic request ID. Ingress decision
+`4FYKOEWVOMO3II5EKU7BJNGCRK` at 02:57:28 UTC confirmed the refusal.
+The Environment and both volume claims were removed; cleanup completed at inbox
+cursors 1388 and 1392.
+
+## Isolated restart proposal
+
+Reuse [the crash test's fixture](../test_sampler_crash.py) and its loopback
+[GatewayStack](../gateway_stack.py) inside an existing disposable `public-coder`
+Environment. The fixture starts one Sampler with a private Dispatcher and temporary
+Postgres databases for Sampler and History. Use the existing staging Haiku ingress grant
+from that Environment. No staging Deployment, Service, PVC or shared setting is needed
+if an existing eligible Environment can host the fixture. Do not restart the Environment.
+
+Point only the fixture's Messages connection at a loopback forwarder that allows
+one model and `POST /v1/messages`. Hold its counter outside the Sampler process;
+reserve a slot before each send, reject the fifth and disable redirects and retries.
+Verify this with a fake upstream first. Confirm LiteLLM's deployed single-attempt
+policy, set the fixture's transient retry window to zero and host-loss attempt budget
+to one, and use 512-token output limits. Seed one Session, trigger compaction,
+recycle its idle fixture Sampler, then send one follow-up. Stop on a missing
+compaction or any unexpected request, and record request IDs, usage and the History
+cursor showing replay. The [fake crash test](https://app.buildbuddy.io/invocation/11c361c7-48e4-45e4-95f7-cb6f9db8ac7c)
+already proves process replacement with isolated state.
+
+This construction checks the live provider against a restarted Sampler. Its ingress
+call is attributed to the Environment Identity; it does not reproduce the shared
+Sampler's delegated production transport. That transport has separate live evidence
+above. Review the scope before the run. If there is no suitable existing Environment,
+request approval for one temporary test Pod with the existing `public-coder` workload
+identity and ephemeral storage, and verify ingress access before allowing any POST.

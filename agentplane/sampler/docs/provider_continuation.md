@@ -1,6 +1,6 @@
 # Incremental provider requests
 
-[Sampler contract](../SPEC.md#provider-continuation) · [Prefix comparison](../internal/continuation/continuation.go) · [Staging settings](../../../cluster/cdk8s/agentplane/staging.py) · [Open checks](../plans/incremental_input.md)
+[Sampler contract](../SPEC.md#provider-continuation) · [Prefix comparison](../internal/continuation/continuation.go) · [Staging settings](../../../cluster/cdk8s/agentplane/staging.py) · [Open design follow-ups](../plans/incremental_input.md)
 
 Continuation reduces request bytes and may improve latency. The Sampler retains full local
 context for recovery. A wire delta alone cannot establish lower token usage or storage.
@@ -25,7 +25,7 @@ Whether the backend itself rejects storage remains unknown.
    `client_metadata`. A 1.112.1 mock relayed deltas but dropped Lite and exclusion headers.
 3. CLIProxyAPI pins an account per client socket and continues on that account's upstream socket
    (`sdk/api/handlers/openai/openai_responses_websocket.go`, `responsesWebsocketNativePassthroughAllowed`).
-   Frame metadata and interrupt acknowledgement still need [end-to-end checks](../plans/incremental_input.md#routes).
+   See the [verification record](#continuation-checks--2027-01-01) for the boundary of the proxy evidence.
 
 **Tracing.** Operator decision, 2026-12-18. Group Langfuse generations by Session
 (`x-litellm-session-id`, `integrations/otel/model/metadata.py:caller_session_id`).
@@ -79,8 +79,9 @@ Only stored responses may reload on a miss. Native support in `openai-go` v3.111
 ## Anthropic message threads
 
 [Claude API beta](https://platform.claude.com/docs/en/build-with-claude/message-threads)
-`message-threads-2026-08-12` · Direct API only. No LiteLLM or Langfuse generation.
-[Optional export](../plans/anthropic.md#optional-langfuse-export) would read retained exchanges.
+`message-threads-2026-08-12` · Uses the Anthropic organization API. Direct Sampler calls bypass
+LiteLLM and Langfuse; the [staging ingress canary](anthropic_haiku_canary.md) has stored Langfuse
+attribution. [Optional export](../plans/anthropic.md#optional-langfuse-export) would read retained exchanges.
 
 - Append once per response. Omit `system` and `tools` entirely on continue, even null fails.
   Keep model, tool choice, thinking, context management, output config, top-level cache
@@ -97,3 +98,40 @@ Only stored responses may reload on a miss. Native support in `openai-go` v3.111
   compaction and end threading at first compaction (operator decision, December 18).
   Provider alternatives restricted to `compact_20260112` with `pause_after_compaction: true`
   and no instructions, or `clear_thinking_20251015` with `keep: "all"`.
+
+## Continuation checks — 2027-01-01
+
+The two authorized live targets ran once each on devel `796399ba9`. Neither the
+route catalog nor the test credentials changed.
+
+| Check                                    | Result and evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Responses stored HTTP                    | [Failed](https://app.buildbuddy.io/invocation/86676932-8a58-4bc4-b99b-cc8b45a25fd9). The full-context subscription case passed nested tool execution, recall and the one-call-per-sampling-intent assertions. LiteLLM denied the stored case's first request with HTTP 403 `key_model_access_denied`; the chain, stored tool recall, and per-sampling-call count could not be observed on that route.                                                                                                                                                                                                        |
+| Responses retention                      | On the direct OpenAI API, `store: true` keeps response application state for 30 days by default, and previous input in the chain is billed again. This does not imply reduced token usage or that a subscription account stores responses. See the [OpenAI retention guide](https://developers.openai.com/api/docs/guides/conversation-state).                                                                                                                                                                                                                                                               |
+| Subscription WebSocket `client_metadata` | The pinned [CLIProxyAPI handler](https://github.com/agentydragon/CLIProxyAPI/blob/b47b28a6df58dd9528c64284c71430ac4f80b09b/sdk/api/handlers/openai/openai_responses_websocket.go#L977) forwards the incoming native frame on its pinned account's WebSocket. The fake Sampler peer sees the Lite flag. Historical staging evidence shows continuation, not the exact metadata frame received by the backend.                                                                                                                                                                                                 |
+| Subscription WebSocket interrupt         | The pinned [executor](https://github.com/agentydragon/CLIProxyAPI/blob/b47b28a6df58dd9528c64284c71430ac4f80b09b/internal/runtime/executor/codex_websockets_executor.go#L209) sends the control frame on the active backend socket. [Fake providers](https://app.buildbuddy.io/invocation/aa236a43-ee13-4014-91eb-9ad2b17b42e5) verify that the Sampler recognizes `response.interrupt.accepted`; [ingress tests](https://app.buildbuddy.io/invocation/be02d333-6c71-4b2f-a09c-34200f471e9d) verify control frame relay. Receipt of that acknowledgement through the deployed proxy chain remains unobserved. |
+| Subscription WebSocket recovery          | [Fake provider passed](https://app.buildbuddy.io/invocation/be02d333-6c71-4b2f-a09c-34200f471e9d): after an idle disconnect, a replacement socket received the full context with one prior tool call and its result. A shell marker proved the tool ran once across two sockets and three requests. The staging counter records losses, not individual tool execution.                                                                                                                                                                                                                                       |
+| Responses request bytes and usage        | See the matched fake HTTP measurement below. For subscription traffic, CLIProxyAPI's upstream WebSocket is the blind spot: ingress and Langfuse see earlier copies, and the counter counts requests by outcome, not bytes. Staging generations report usage but lack a paired full replay. The stored API case ended before inference. The [test key's catalog lane](../../../model_catalog/policies.py) admits the subscription alias rather than the requested direct API alias.                                                                                                                           |
+| Direct API WebSocket latency             | No comparison was run. Keep the current HTTP transport: no approved matched benchmark shows a benefit beyond HTTP continuation, and WebSocket Langfuse generations lack step/attempt attribution. Revisit when a matched latency and attribution test is justified.                                                                                                                                                                                                                                                                                                                                          |
+| Anthropic live thread                    | [Failed before provider traffic](https://app.buildbuddy.io/invocation/5beb7e0e-26a5-4068-b486-0364ba647be5). `ANTHROPIC_API_KEY` was absent in the test worker. The [deployed secret sync](../../../cluster/cdk8s/litellm/buildbuddy_crossplane.py) declares the OpenAI test credential only.                                                                                                                                                                                                                                                                                                                |
+| Anthropic tool thread bytes and pairing  | See the matched fake Messages measurements below. In the signed-thinking tool fixture, continuation omits the prior assistant block and sends the matching tool result; the full request retains both. The live threaded tool exchange remains unverified.                                                                                                                                                                                                                                                                                                                                                   |
+| Anthropic lost thread                    | A fake provider refuses one continued request with HTTP 404 `thread_not_found`. Its next request is a full thread create with system and all retained messages, inside the same Sampler attempt.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Anthropic unthreaded compaction          | [Staging evidence](anthropic_haiku_canary.md#staging-compaction-and-replay-evidence--2026-12-31) verifies signed provider compaction and replay with tool pairing. The fake provider codec fixture separately verifies that a signed compaction block prevents opening a thread.                                                                                                                                                                                                                                                                                                                             |
+
+The [fake endpoint checks](https://app.buildbuddy.io/invocation/aa236a43-ee13-4014-91eb-9ad2b17b42e5)
+measure JSON request bodies before transport compression. The full and continued requests use
+the same retained context. Synthetic usage does not measure billing or provider cache savings.
+
+| Matched fixture                                                       | Full bytes | Continued bytes |
+| --------------------------------------------------------------------- | ---------: | --------------: |
+| Responses HTTP, refusal then full replay                              |     32,715 |          22,573 |
+| Messages HTTP, lost thread then full thread create                    |     31,234 |             394 |
+| Messages codec, signed-thinking assistant tool call and paired result |        598 |             328 |
+
+**Authorization and attribution.** The BuildBuddy Responses target calls LiteLLM with its
+test key, without Agentplane delegation. A denied request does not verify a provider
+generation. The direct Anthropic target would also bypass ingress and Langfuse. On staging,
+ingress checks the delegated Identity's route grant. WebSockets associate the generation with
+the Identity and Session at handshake; HTTP can also carry the step and attempt. The
+[staging Anthropic observations](anthropic_haiku_canary.md#staging-langfuse-attribution--2027-01-01)
+verify those stored fields.

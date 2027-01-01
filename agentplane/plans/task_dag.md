@@ -965,18 +965,15 @@ flowchart LR
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
     SAMPLER_READ_LOCKS[Conditional: shorten transcript loads under lock]
     CENTRAL_SAMPLER_STREAM_LAG[Remeasure provider streaming through the UI]
-    SAMPLER_OPENAI_INCREMENTAL_INPUT[In progress: send only new items on Responses routes]
+    SAMPLER_OPENAI_INCREMENTAL_INPUT[Blocked: verify stored HTTP and subscription proxy behavior]
     SAMPLER_RESPONSES_WS_LANES[Unscheduled: evaluate WebSocket lanes and forks]
     SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
     SESSION_FORK[Unscheduled nice-to-have: branch a Session into a new Session]
-    SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[In progress: send only new messages on Anthropic routes]
+    SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[Blocked: live tool-thread check needs a test credential]
     SAMPLER_ANTHROPIC_MIDTURN_EFFORT[Unscheduled: Anthropic effort changes at the next tool-result step]
     SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
     LITELLM_WS_FRAME_METADATA[Unscheduled: upstream per-frame metadata for LiteLLM WebSocket turns]
     LITELLM_WS_FRAME_METADATA -. one answer for WebSocket steps .-> SAMPLER_LANGFUSE_COVERAGE_DESIGN
-    SAMPLER_CHAINING_LIVE_CHECKS[Operator run: live sanity checks of continued API calls]
-    SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_OPENAI_INCREMENTAL_INPUT
-    SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_ANTHROPIC_INCREMENTAL_INPUT
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
@@ -1399,14 +1396,15 @@ sampling durations against rollout latency. A staging roll interrupted a streami
 when the drain deadline expired. Any increase also needs compatible shutdown cleanup budget and Pod
 termination grace; it cannot guarantee every response completes.
 
-### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — send only new items on Responses routes
+### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — verify the remaining Responses route behavior
 
-**In progress (operator request 2026-12-18).** Finish [route checks](../sampler/plans/incremental_input.md#responses).
-[Astra evidence](../sampler/docs/provider_continuation.md#subscription-continuation-on-staging)
-covers the shared subscription path. Direct API checks remain under `SAMPLER_CHAINING_LIVE_CHECKS`.
-
-**Exit.** Report tool round-trip bytes or the hop blocking measurement. Verify authorization,
-header forwarding, usage and recovery from local context without repeating a tool call.
+**Blocked on test-route access and proxy evidence (2027-01-01).** The paid stored HTTP case
+stopped at LiteLLM model authorization. Subscription continuation and Session attribution
+already have [staging evidence](../sampler/docs/provider_continuation.md#subscription-continuation-on-staging);
+the [remaining gaps](../sampler/docs/provider_continuation.md#continuation-checks--2027-01-01)
+are the live stored chain and observing metadata and interrupt acknowledgement at the
+subscription backend. Revisit upstream bytes and usage if the relevant hop can report them.
+Changing either test credential or the stored-route catalog is a separate operator decision.
 
 ### `SAMPLER_RESPONSES_WS_LANES` — evaluate WebSocket lanes and forks
 
@@ -1435,16 +1433,14 @@ subscriptions and mailbox the fork gets; how its History records and shows its p
 hosted harnesses fork natively or by replay. **Exit:** a chosen contract for the sampler, a decision
 on hosted harnesses, and implementation nodes for both.
 
-### `SAMPLER_ANTHROPIC_INCREMENTAL_INPUT` — send only new messages on Anthropic routes
+### `SAMPLER_ANTHROPIC_INCREMENTAL_INPUT` — verify the live Anthropic tool thread
 
-**In progress (operator request 2026-12-18).** Check [thread continuation](../sampler/plans/incremental_input.md#anthropic-message-threads)
-with effort controls and diagnostics. Keep on-demand compaction, ending threading at first compaction.
-The [Haiku rollout](../sampler/docs/anthropic_haiku_canary.md) established no-tool continuation,
-cache reuse after an inline effort change, and acceptance of full replay with signed thinking.
-
-**Exit.** Compare the request bytes for a streamed tool exchange with full history and with only the
-new messages. Check signed thinking, tool pairing and a full resend when the provider loses the
-thread.
+**Blocked on the BuildBuddy test credential (2027-01-01).** The saved
+[evidence](../sampler/docs/provider_continuation.md#continuation-checks--2027-01-01) covers
+staging signed compaction and replay, and forced lost-thread recovery at a fake provider.
+The paid acceptance test had no `ANTHROPIC_API_KEY`. Exit with one authorized run that
+checks continued recall across a real streamed tool exchange after the test runner gets
+the scoped credential. Keep compaction unthreaded.
 
 ### `SAMPLER_ANTHROPIC_MIDTURN_EFFORT` — apply Anthropic effort changes at the next tool-result step
 
@@ -1473,8 +1469,9 @@ moves it, else record the result here and choose between option 2 and closing.
 ### `SAMPLER_LANGFUSE_COVERAGE_DESIGN` — trace the Sampler calls LiteLLM does not
 
 **Decision, unscheduled (operator, 2026-12-19).** Which [coverage gaps](../sampler/docs/provider_continuation.md#websocket-path)
-must close? Staging Haiku now uses LiteLLM through LLM ingress; finding the live generation
-with its verified Identity, Session, step and attempt in Langfuse is still open. Direct Anthropic
+must close? Staging Haiku uses LiteLLM through LLM ingress. The
+[stored generation](../sampler/docs/anthropic_haiku_canary.md#staging-langfuse-attribution--2027-01-01)
+verified Identity, Session, step and attempt. Direct Anthropic
 calls, where enabled, lack generations. WebSocket turns lack step and attempt IDs.
 Consider wider ingress coverage, [Sampler export](../sampler/plans/anthropic.md#optional-langfuse-export)
 (possibly per route), or both.
@@ -1491,16 +1488,6 @@ via a LiteLLM issue or PR. Once supported, send step and attempt IDs per frame.
 **Exit.** A LiteLLM release we run merges frame metadata into turn logging and a WebSocket generation in
 Langfuse names its step and attempt, or upstream declined and the reason is recorded under
 `SAMPLER_LANGFUSE_COVERAGE_DESIGN`.
-
-### `SAMPLER_CHAINING_LIVE_CHECKS` — live sanity checks of continued API calls
-
-**Operator run pending (requested 2026-12-19).** Run the manual targets in `//agentplane/sampler/internal/acceptance`:
-
-- `:live_responses_test` — [stored HTTP case](../sampler/plans/incremental_input.md#routes).
-- `:live_anthropic_test` — [message thread with effort change](../sampler/plans/incremental_input.md#anthropic-message-threads).
-
-**Exit.** Both pass against the real APIs. Each sampling request after the first continues
-its predecessor in one provider call and the second turn recalls the tool output.
 
 ### `CENTRAL_SAMPLER_PROMPT_COMPACTION` — extend sampler-managed compaction
 
@@ -1926,10 +1913,14 @@ the routes it actually calls. The `haku` binding keeps only the local and Anthro
 routes, and the canary grant is scoped to `public-coder`. The direct staging flag in
 [`model_selections.py`](../../cluster/cdk8s/agentplane/model_selections.py) remains off.
 
-**Remaining canary checks.** Verify ingress denies an Identity without the route grant, and find the
-live Langfuse generations by the attribution in the [acceptance procedure](../sampler/docs/anthropic_haiku_canary.md).
-The [rollout plan](anthropic_messages_via_litellm.md#proposed-pr-and-rollout-order) keeps catalog
-expansion and removal of the disabled direct staging plumbing as separate, unscheduled decisions.
+**Verified (2027-01-01).** The [acceptance record](../sampler/docs/anthropic_haiku_canary.md)
+contains the ungranted Identity's ingress refusal, signed compaction/replay, and four
+Langfuse observations with verified attribution. The test Environment and both claims are gone.
+
+**Remaining: bounded restart with the live provider.** Review the
+[isolated fixture proposal](../sampler/docs/anthropic_haiku_canary.md#isolated-restart-proposal)
+before running it. Recreation of the shared Sampler is outside this check.
+Catalog expansion and removal of direct staging plumbing remain separate operator decisions.
 
 ### `OPERATOR_APPROVAL_SIGNING` — fewer things can approve an Action as the operator
 
