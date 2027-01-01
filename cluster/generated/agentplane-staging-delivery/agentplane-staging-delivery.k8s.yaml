@@ -735,7 +735,6 @@ data:
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches
       tool_hosts: true
     dispatcher_service_callers:
-      - spiffe://agentplane/actions
       - spiffe://agentplane/app
       - spiffe://agentplane/github-observer
     max_queued_per_session: 1000
