@@ -29,3 +29,11 @@ py_binary(
         "//x/wt/server:wt_server",
     ],
 )
+
+py_library(
+    name = "conftest",
+    testonly = True,
+    srcs = ["conftest.py"],
+    visibility = ["//x/wt:__subpackages__"],
+    deps = ["//x/wt/testing:conftest"],
+)

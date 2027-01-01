@@ -10,14 +10,6 @@ package(default_visibility = [
 ])
 
 py_library(
-    name = "conftest",
-    testonly = True,
-    srcs = ["conftest.py"],
-    visibility = ["//x/wt:__subpackages__"],
-    deps = ["//x/wt/testing:conftest"],
-)
-
-py_library(
     name = "copy_strategies",
     srcs = ["copy_strategies.py"],
     deps = ["//x/wt/shared:configuration"],
@@ -201,11 +193,11 @@ py_test(
     srcs = ["test_worktree_service.py"],
     data = ["//x/wt/testing:post_create_shell"],
     deps = [
-        ":conftest",
         ":git_manager",
         ":github_client",
         ":worktree_service",
         "//:conftest",
+        "//x/wt:conftest",
         "//x/wt/shared:protocol",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -218,11 +210,11 @@ py_test(
     srcs = ["test_wt_server.py"],
     data = ["//third_party/gitstatusd"],
     deps = [
-        ":conftest",
         ":types",
         ":worktree_ids",
         ":wt_server",
         "//:conftest",
+        "//x/wt:conftest",
         "@pypi//psutil",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -234,9 +226,9 @@ py_test(
     name = "test_gitstatusd_listener",
     srcs = ["test_gitstatusd_listener.py"],
     deps = [
-        ":conftest",
         ":gitstatusd_listener",
         "//:conftest",
+        "//x/wt:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

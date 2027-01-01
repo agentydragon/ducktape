@@ -11,14 +11,6 @@ package(default_visibility = [
 ])
 
 py_library(
-    name = "conftest",
-    testonly = True,
-    srcs = ["conftest.py"],
-    visibility = ["//x/wt:__subpackages__"],
-    deps = ["//x/wt/testing:conftest"],
-)
-
-py_library(
     name = "cd_utils",
     srcs = ["cd_utils.py"],
     visibility = [
@@ -74,9 +66,9 @@ py_test(
     name = "test_cli_click_integration",
     srcs = ["test_cli_click_integration.py"],
     deps = [
-        ":conftest",
         "//:conftest",
         "//x/wt:cli",
+        "//x/wt:conftest",
         "//x/wt/shared:constants",
         "//x/wt/shared:protocol",
         "//x/wt/testing:asserts",
@@ -90,9 +82,9 @@ py_test(
     name = "test_view_formatter",
     srcs = ["test_view_formatter.py"],
     deps = [
-        ":conftest",
         ":view_formatter",
         "//:conftest",
+        "//x/wt:conftest",
         "//x/wt/shared:protocol",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
