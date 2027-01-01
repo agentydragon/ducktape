@@ -137,6 +137,36 @@ func TestStartOutputBudget(t *testing.T) {
 	})
 }
 
+func TestStartMoreAtChunkBoundary(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, p := pageFixture(8)
+		feedOutput(p, "stdout", "abc")
+		time.AfterFunc(time.Millisecond, func() { feedOutput(p, "stderr", "d") })
+		start := PageRequest{MaxBytes: 3, Wait: time.Second, WaitForClose: true}
+		first, err := s.ReadPage(t.Context(), "p", start)
+		if err != nil || !first.More || first.NextOffset != 3 || streamText(first, "stdout") != "abc" {
+			t.Fatalf("start page = %+v, %v", first, err)
+		}
+		next, err := s.ReadPage(t.Context(), "p", PageRequest{Offset: first.NextOffset, MaxBytes: 1})
+		if err != nil || next.More || next.NextOffset != 4 || streamText(next, "stderr") != "d" {
+			t.Fatalf("remaining byte = %+v, %v", next, err)
+		}
+	})
+}
+
+func TestStartExactPageAtDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, p := pageFixture(8)
+		feedOutput(p, "stdout", "abc")
+		before := time.Now()
+		req := PageRequest{MaxBytes: 3, Wait: time.Millisecond, WaitForClose: true}
+		page, err := s.ReadPage(t.Context(), "p", req)
+		if err != nil || page.More || page.NextOffset != 3 || time.Since(before) != req.Wait {
+			t.Fatalf("start page after %v = %+v, %v", time.Since(before), page, err)
+		}
+	})
+}
+
 func TestOutputPageRejectsInvalidRequests(t *testing.T) {
 	s, _ := pageFixture(8)
 	for _, req := range []PageRequest{

@@ -80,8 +80,10 @@ UID (Identity or Session) for both lookup and listing. Only the in-memory proces
 carries that attribution. The Environment's bound-Identity check applies independently
 on every call.
 
-Start waits for output closure and exit, a full page or the wait deadline. Read can return
-on first output. The byte offset spans both streams. A short page may leave an incomplete
+Start waits for output closure and exit, output beyond the first page, or the wait deadline.
+Read can return on first output. Both set `more` when retained bytes remain beyond
+`next_offset`. An open process may produce more output later even if `more` is false.
+The byte offset spans both streams. A short page may leave an incomplete
 UTF-8 character for the next read. Binary output is returned as bytes. A request exceeding
 the configured wait, output or idle limit returns `INVALID_ARGUMENT` before dispatch to a
 process. Omit wait for the configured start wait or a nonblocking read. Closing stdin
