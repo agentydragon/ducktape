@@ -5155,6 +5155,20 @@ data:
             ]
           }
         }
+      },
+      "code_mode_cell_limits": {
+        "heap_bytes": 16777216,
+        "external_bytes": 1048576,
+        "unread_output_bytes": 16777216,
+        "run_time": "120s",
+        "store_value_bytes": 65536,
+        "store_session_keys": 64,
+        "store_session_bytes": 1048576,
+        "call_result_bytes": 524288
+      },
+      "code_mode_pool_calls": {
+        "max_in_flight": 8,
+        "rescan_interval": "1s"
       }
     }
 immutable: false
@@ -5284,6 +5298,44 @@ spec:
             - mountPath: /var/run/public-web-pki
               name: configmap-public-web-pki
               readOnly: true
+        - env:
+            - name: AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  key: uri
+                  name: postgres-code-mode-supervisor
+            - name: AGENTPLANE_CODE_MODE_SUPERVISOR_CONFIG
+              value: /etc/agentplane-code-mode-supervisor/settings.json
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-code-mode-supervisor:unset
+          imagePullPolicy: Always
+          name: code-mode-supervisor
+          readinessProbe:
+            failureThreshold: 3
+            grpc:
+              port: 18080
+            initialDelaySeconds: 0
+            periodSeconds: 5
+          resources:
+            limits:
+              cpu: 2000m
+              memory: 1024Mi
+            requests:
+              cpu: 250m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsGroup: 1000
+            runAsNonRoot: true
+            runAsUser: 1000
+          volumeMounts:
+            - mountPath: /etc/agentplane-code-mode-supervisor
+              name: configmap-code-mode-supervisor-settings
+              readOnly: true
       dnsPolicy: ClusterFirst
       hostNetwork: false
       imagePullSecrets:
@@ -5318,6 +5370,9 @@ spec:
         - configMap:
             name: public-web-pki
           name: configmap-public-web-pki
+        - configMap:
+            name: code-mode-supervisor-settings
+          name: configmap-code-mode-supervisor-settings
 ---
 apiVersion: v1
 kind: Service
@@ -5347,6 +5402,47 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: central-sampler
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: code-mode-supervisor-settings
+  namespace: agentplane-staging
+data:
+  settings.json: |
+    {
+      "worker_path": "/usr/local/bin/code_mode_worker",
+      "database_pool": {
+        "max_open": 24,
+        "max_idle": 2
+      },
+      "limits": {
+        "max_live_cells": 12,
+        "max_live_cells_per_session": 12,
+        "claim_scan_sessions": 20,
+        "cell_max_heap_bytes": 16777216,
+        "cell_max_external_bytes": 1048576,
+        "cell_max_unread_output_bytes": 16777216,
+        "max_event_bytes": 8388608,
+        "cell_max_run_time": "120s",
+        "cell_lease_duration": "24s",
+        "cell_renew_interval": "4s",
+        "rescan_interval": "1s",
+        "db_operation_timeout": "2s",
+        "output_flush_interval": "0.010s",
+        "cancel_budget": "3s",
+        "drain_grace": "20s",
+        "worker_start_timeout": "4s",
+        "max_output_batch_bytes": 8388608,
+        "max_worker_message_bytes": 9437184,
+        "max_worker_pending_requests": 8,
+        "worker_reap_timeout": "2s",
+        "max_worker_log_bytes": 4096
+      },
+      "startup_timeout": "20s",
+      "health_listen": "0.0.0.0:18080"
+    }
+immutable: false
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
