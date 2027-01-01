@@ -665,3 +665,60 @@ func (s *Store) abandonFinishedCodeModeCalls(ctx context.Context, tx *sql.Tx, co
 	}
 	return nil
 }
+
+// HasCodeModeWork reports whether the Session owner can still settle pool work.
+func (s *Store) HasCodeModeWork(ctx context.Context, owner Owner) (bool, error) {
+	var has bool
+	err := s.withCodeModeSession(ctx, "sampler.code_mode_has_work", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
+		var err error
+		has, err = q.HasCodeModeWork(ctx, session)
+		return err
+	})
+	return has, err
+}
+
+// PendingCodeModeCell resolves a model exec interrupted before its result
+// committed. The stored origin, not the selected backend, identifies the cell.
+func (s *Store) PendingCodeModeCell(ctx context.Context, owner Owner) (string, error) {
+	var cell string
+	err := s.withCodeModeSession(ctx, "sampler.code_mode_pending_exec", owner, func(ctx context.Context, q *sqlcdb.Queries, _ string) error {
+		var err error
+		cell, err = q.PendingCodeModeCell(ctx, owner.ConversationID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	return cell, err
+}
+
+// CodeModeOriginCall returns the model call for the pending pool origin.
+func (s *Store) CodeModeOriginCall(ctx context.Context, owner Owner, intentID string) (string, error) {
+	var callID string
+	err := s.transaction(ctx, "sampler.code_mode_origin_call", func(ctx context.Context, tx *sql.Tx) error {
+		header, err := lockOwnerHeader(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		if !pendingMatches(header.Pending, intentID, PendingIntentCell) {
+			return protocol.ErrPrecondition
+		}
+		intent, err := intentFor(ctx, tx, intentID)
+		if err != nil {
+			return err
+		}
+		if intent.Kind != IntentCell || intent.ConversationID != owner.ConversationID || intent.CallID == "" {
+			return protocol.ErrPrecondition
+		}
+		callID = intent.CallID
+		return nil
+	})
+	return callID, err
+}
+
+// CancelSessionCodeModeCells requests cancellation of the Session's pool cells.
+func (s *Store) CancelSessionCodeModeCells(ctx context.Context, owner Owner) error {
+	return s.withCodeModeSession(ctx, "sampler.code_mode_cancel_session", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
+		return q.RequestSessionCodeModeCancellation(ctx, session)
+	})
+}

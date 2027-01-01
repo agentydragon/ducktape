@@ -9,6 +9,7 @@ go_library(
         "codemode_actions.go",
         "codemode_host.go",
         "codemode_pool.go",
+        "codemode_pool_calls.go",
         "compaction.go",
         "driver.go",
         "host.go",
@@ -24,6 +25,7 @@ go_library(
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/client/actionresult",
+        "//agentplane/code_mode:code_mode_go_proto",
         "//agentplane/env/jsonrpc",
         "//agentplane/identity/auth",
         "//agentplane/proto:command_go_proto",

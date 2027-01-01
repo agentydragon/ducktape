@@ -11,7 +11,7 @@ import pytest
 import pytest_bazel
 from cdk8s import Chart
 from cdk8s_plus_34 import ConfigMap, EnvValue
-from google.protobuf import duration_pb2
+from google.protobuf import duration_pb2, json_format
 from more_itertools import one
 
 from agentplane.net.peertls.config import (
@@ -65,6 +65,47 @@ def _admits(policy: dict[str, Any], *, source: str, port: int) -> bool:
     )
 
 
+def test_code_mode_supervisor_uses_its_own_database_and_health_settings(
+    staging_manifests: list[dict[str, Any]],
+) -> None:
+    deployment = find_resource(staging_manifests, "Deployment", central_sampler.NAME)
+    pod = deployment["spec"]["template"]["spec"]
+    containers = {container["name"]: container for container in pod["containers"]}
+    supervisor = containers[central_sampler.SUPERVISOR_NAME]
+    env = {entry["name"]: entry for entry in supervisor["env"]}
+    assert env["AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {
+        "key": "uri",
+        "name": "postgres-code-mode-supervisor",
+    }
+    assert "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL" not in env
+    assert all(
+        entry["name"] != "AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL"
+        for entry in containers[central_sampler.NAME]["env"]
+    )
+    config_path = PurePosixPath(env["AGENTPLANE_CODE_MODE_SUPERVISOR_CONFIG"]["value"])
+    mount = one(m for m in supervisor["volumeMounts"] if m["mountPath"] == str(config_path.parent))
+    assert mount["readOnly"]
+    volume = one(v for v in pod["volumes"] if v["name"] == mount["name"])
+    config_map = find_resource(staging_manifests, "ConfigMap", volume["configMap"]["name"])
+    config = json.loads(config_map["data"][config_path.name])
+    assert config["worker_path"] == "/usr/local/bin/code_mode_worker"
+    limits = config["limits"]
+    cell = json.loads(mounted_settings.central_sampler_json(staging_manifests))["code_mode_cell_limits"]
+    assert limits["max_live_cells"] == limits["max_live_cells_per_session"] == 12
+    assert limits["max_event_bytes"] == limits["max_output_batch_bytes"] == 8 << 20
+    assert limits["max_worker_message_bytes"] == 9 << 20
+    assert limits["cell_max_unread_output_bytes"] == cell["unread_output_bytes"] == 16 << 20
+    assert config["health_listen"] == f"0.0.0.0:{supervisor['readinessProbe']['grpc']['port']}"
+    assert "service" not in supervisor["readinessProbe"]["grpc"]
+    assert "livenessProbe" not in supervisor
+    assert pod["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
+    security = supervisor["securityContext"]
+    assert (security["runAsUser"], security["runAsGroup"]) == (1000, 1000)
+    assert security["runAsNonRoot"]
+    assert not security["allowPrivilegeEscalation"]
+    assert security["capabilities"]["drop"] == ["ALL"]
+
+
 def test_history_export_destination_metrics(staging_manifests: list[dict[str, Any]]) -> None:
     deployment = find_resource(staging_manifests, "Deployment", history_service.NAME)
     container = one(deployment["spec"]["template"]["spec"]["containers"])
@@ -110,7 +151,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
         "type": "RollingUpdate",
     }
-    container = one(pod["containers"])
+    container = one(container for container in pod["containers"] if container["name"] == central_sampler.NAME)
     assert container["startupProbe"]["grpc"]["port"] == central_sampler.HEALTH_PORT
     serving_certificate = find_resource(staging_manifests, "Certificate", f"{central_sampler.NAME}-workload")
     assert serving_certificate["spec"]["uris"] == [CENTRAL_SAMPLER_URI]
@@ -122,6 +163,17 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
 
     config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert "environment_namespace" not in config
+    assert config["code_mode_supervisor_database_role"] == "code_mode_supervisor"
+    assert config["code_mode_pool_reader"] == {"recovery_batch": 16, "max_event_window": 32}
+    # The writer must decode the actual mounted settings on the switch image.
+    parsed = json_format.ParseDict(config, config_pb2.Settings())
+    assert parsed.code_mode_backend == config_pb2.CODE_MODE_BACKEND_POSTGRES_POOL
+    assert parsed.code_mode_cell_limits.heap_bytes == 16 << 20
+    assert parsed.code_mode_cell_limits.external_bytes == 1 << 20
+    assert parsed.code_mode_cell_limits.run_time.seconds == 120
+    assert parsed.code_mode_pool_calls.max_in_flight == 8
+    assert parsed.code_mode_pool_calls.rescan_interval.seconds == 1
+    assert config["code_mode_host"] == "/usr/local/bin/codex-code-mode-host"
     assert config["history_export_page_entries"] == 512
     assert config["history_export_pages_per_turn"] == 4
     assert "service_callers" not in config
@@ -270,6 +322,7 @@ def test_direct_anthropic_connection_mounts_its_key_and_opens_only_its_host(scra
     credential = PurePosixPath("/var/run/secrets/test-anthropic/api-key")
     configured = replace(
         sampler,
+        code_mode_supervisor=None,
         connections={
             **sampler.connections,
             "anthropic-api": config_pb2.Connection(

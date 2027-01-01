@@ -384,8 +384,8 @@ The activation PR should link the evidence for each check.
       `terminationGracePeriodSeconds > drain_grace + cancel_budget + worker_reap_timeout`.
       Verify a draining Pod becomes unready without being restarted.
 - [ ] **Supervisor container memory.** Size the container's memory limit for the idle supervisor
-      plus max live cells per supervisor × (V8 heap limit + external memory limit + measured
-      per-worker overhead). Use a retaining workload for sizing: [the staging measurements](https://github.com/agentydragon/ducktape/pull/29697)
+      plus max live cells per supervisor × (V8 heap limit + external memory limit + unread
+      output allowance + measured per-worker overhead). Leave headroom for transient output copies. Use a retaining workload for sizing: [the staging measurements](https://github.com/agentydragon/ducktape/pull/29697)
       found about 255 MiB of worker PSS for 20 cells retaining heap and external memory and about
       81 MiB for 20 timer cells. At the configured concurrency, verify that a cell exceeding its
       V8 limits fails on its own, the other cells keep running, and the container is not OOM-killed.
@@ -420,6 +420,13 @@ The activation PR should link the evidence for each check.
 - [ ] **Legacy drain and reset notice.** Allow legacy cells the existing Sampler drain opportunity
       before terminating a replica. Announce before switching that legacy in-memory saved values
       cannot move into PostgreSQL and will reset once.
+
+### Remaining work before removing the legacy host
+
+The Sampler starts pool callbacks inside `connectHost`, after establishing the stdio host and its
+executor connection. Losing that host also stops pool callbacks. Move callback serving to the
+Session owner lifecycle, with its own executor binding, and verify that pool callbacks keep working
+through stdio host loss before removing the host.
 
 Keep the pinned Codex host and its image layer through the rollback window. Remove both in the last
 PR, after staging has run the pool successfully and no rollback config or running image still needs

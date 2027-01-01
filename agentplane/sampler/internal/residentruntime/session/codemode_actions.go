@@ -214,7 +214,7 @@ func actionSubmission(action *pb.Action, input json.RawMessage) (*structpb.Struc
 func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation codemode.ToolInvocation) (codemode.DelegateResult, codemode.DelegateResult, error) {
 	var empty codemode.DelegateResult
 	reject := func(message string) (codemode.DelegateResult, codemode.DelegateResult, error) {
-		if err := r.store.FinishToolIntent(ctx, r.owner, intent, toolError(message)); err != nil {
+		if err := r.finishToolIntent(ctx, intent, toolError(message), nil); err != nil {
 			return empty, empty, err
 		}
 		reply := codemode.DelegateResult{Status: "error", Message: message}
@@ -350,7 +350,7 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 
 func (r *CodeMode) finishActionTool(ctx context.Context, intent string, encoded json.RawMessage) (codemode.DelegateResult, codemode.DelegateResult, error) {
 	var empty codemode.DelegateResult
-	if err := r.store.FinishToolIntent(ctx, r.owner, intent, &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Output{Output: encoded}}); err != nil {
+	if err := r.finishToolIntent(ctx, intent, &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Output{Output: encoded}}, encoded); err != nil {
 		return empty, empty, err
 	}
 	reply := codemode.DelegateResult{Status: "ok", Value: &codemode.ToolResult{Type: "tool/result", Result: encoded}}

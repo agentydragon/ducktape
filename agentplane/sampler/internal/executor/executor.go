@@ -140,7 +140,7 @@ func (e *Executor) Invoke(ctx context.Context, name string, arguments json.RawMe
 	case "view_image":
 		result, err = e.viewImage(ctx, arguments)
 	default:
-		return nil, fmt.Errorf("unsupported nested tool %q", name)
+		return nil, &toolcontract.Rejection{Message: fmt.Sprintf("unsupported nested tool %q", name)}
 	}
 	if err != nil {
 		return nil, e.outcomeToolError(ctx, err)

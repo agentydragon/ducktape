@@ -26,10 +26,11 @@ import (
 type CodeMode struct {
 	budgets samplersettings.ToolBudgets
 	*codemode.Session
-	store      *sessionstore.Store
-	owner      sessionstore.Owner
-	invokeTool func(context.Context, string, json.RawMessage) (any, error)
-	actions    *actions.Session
+	store            *sessionstore.Store
+	owner            sessionstore.Owner
+	invokeTool       func(context.Context, string, json.RawMessage) (any, error)
+	actions          *actions.Session
+	settleWorkerTool func(context.Context, string, *intentrecord.ToolResult, json.RawMessage) error
 }
 
 func (r *CodeMode) Execute(ctx context.Context, call protocol.ToolInvocation) ([]protocol.ContentPart, error) {

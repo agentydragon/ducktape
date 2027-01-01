@@ -47,6 +47,7 @@ _ELECTRIC_ROLE = "electric"
 # it here would only stop CNPG managing it and leave its login enabled.
 _READER_ROLE = "agentplane_reader"
 _HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
+CODE_MODE_SUPERVISOR_ROLE = "code_mode_supervisor"
 _SAMPLER_WAL_METRICS_CONFIG_MAP = "postgres-sampler-wal-queries"
 # PostgreSQL invalidates a replication slot that retains more WAL than this.
 MAX_SLOT_WAL_KEEP_BYTES = 16 << 30
@@ -110,6 +111,8 @@ class DbProps:
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
     http_body_monitor: bool = False
+    # Provision the login before any Sampler or supervisor uses it.
+    code_mode_supervisor_login: bool = False
     # PostgreSQL 18's wal_compression setting; None leaves the PostgreSQL default unchanged.
     wal_compression: Literal["off", "pglz", "lz4", "zstd"] | None = None
     # PostgreSQL's own page cache, shared by every database in the Cluster, in MiB. Size the
@@ -135,6 +138,25 @@ class Db(Construct):
             _role_credentials(self, f"role-credentials-{role}", cluster=cluster, role=role)
 
         auxiliary_roles: list[ClusterSpecManagedRoles] = []
+        if props.code_mode_supervisor_login and env.central_sampler is not None:
+            _role_credentials(
+                self,
+                "role-credentials-code-mode-supervisor",
+                cluster=cluster,
+                role=CODE_MODE_SUPERVISOR_ROLE,
+                database_name=Database.CENTRAL_SAMPLER,
+            )
+            auxiliary_roles.append(
+                ClusterSpecManagedRoles(
+                    name=CODE_MODE_SUPERVISOR_ROLE,
+                    ensure=ClusterSpecManagedRolesEnsure.PRESENT,
+                    login=True,
+                    inherit=False,
+                    password_secret=ClusterSpecManagedRolesPasswordSecret(
+                        name=role_secret_name(CODE_MODE_SUPERVISOR_ROLE)
+                    ),
+                )
+            )
         if props.http_body_monitor:
             _role_credentials(
                 self,

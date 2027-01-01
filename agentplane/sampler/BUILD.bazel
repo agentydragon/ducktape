@@ -13,6 +13,7 @@ proto_library(
     name = "config_proto",
     srcs = ["config.proto"],
     deps = [
+        "//agentplane/code_mode:cell_proto",
         "//agentplane/history_service:config_proto",
         "//agentplane/identity/auth:listener_proto",
         "//agentplane/net/peertls:config_proto",
@@ -34,6 +35,7 @@ go_proto_library(
         "//agentplane/sampler:__subpackages__",
     ],
     deps = [
+        "//agentplane/code_mode:code_mode_go_proto",
         "//agentplane/history_service:config_go_proto",
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/net/peertls:config_go_proto",

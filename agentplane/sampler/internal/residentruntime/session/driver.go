@@ -396,7 +396,14 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 					break
 				}
 			}
-			if len(state.Cells) == 0 && !runningProcess {
+			poolWork := false
+			if r.poolRead != nil && r.settings.GetCodeModeCellLimits() != nil {
+				poolWork, err = r.store.HasCodeModeWork(ctx, owner)
+				if err != nil {
+					return activeCommand, err
+				}
+			}
+			if len(state.Cells) == 0 && !runningProcess && !poolWork {
 				if live != nil {
 					closeCtx, cancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
 					closeErr := live.Close(closeCtx)
@@ -458,7 +465,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			// reads are driven by executor notifications, not this timer or work scans.
 			var timer *time.Timer
 			var tick <-chan time.Time
-			if len(state.Cells) != 0 {
+			if len(state.Cells) != 0 || poolWork {
 				timer = time.NewTimer(250 * time.Millisecond)
 				tick = timer.C
 			}
@@ -487,6 +494,11 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 					return activeCommand, err
 				}
 				return activeCommand, errors.New("code-mode session detached while remote effects were live")
+			case <-poolDone(live):
+				if timer != nil {
+					timer.Stop()
+				}
+				return activeCommand, &deferredError{cause: live.poolErr}
 			case <-r.slot.Wake():
 				if timer != nil {
 					timer.Stop()
@@ -569,6 +581,22 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 					if readErr != nil {
 						err = readErr
 						break
+					}
+					if conversation.Pending != nil && r.poolRead != nil && r.settings.GetCodeModeCellLimits() != nil {
+						handle, readErr := r.store.PendingCodeModeCell(turnCtx, owner)
+						if readErr != nil {
+							err = readErr
+							break
+						}
+						if handle != "" {
+							live, err = r.connectHost(ctx, sessionID, owner)
+							if errors.Is(err, codemode.ErrHostInstanceChanged) {
+								continue
+							}
+							if err != nil {
+								break
+							}
+						}
 					}
 					if conversation.Pending == nil {
 						state, stateErr := r.store.ExecutionState(turnCtx, owner)
@@ -682,6 +710,14 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 // own deadline expires first, as behind a table lock, the work stays durable for the next claim:
 // failing the execution instead would block a Session whose only open work is a provider request.
 func (r *Driver) reconcileCodeHostLoss(ctx context.Context, owner sessionstore.Owner, encoding protocol.ExecEncoding) (bool, error) {
+	if r.poolRead != nil {
+		// The pending pool exec is recoverable under this owner regardless
+		// of what happened to the legacy host or the configured default.
+		handle, err := r.store.PendingCodeModeCell(ctx, owner)
+		if err != nil || handle != "" {
+			return false, err
+		}
+	}
 	changed, err := r.store.ReconcileCodeHostLoss(ctx, owner, r.codeHost.InstanceID(), encoding)
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return false, &deferredError{cause: err}

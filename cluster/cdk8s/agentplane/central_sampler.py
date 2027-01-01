@@ -8,6 +8,8 @@ PORT = 8083
 CONFIG_FILE_ENV = "AGENTPLANE_CENTRAL_SAMPLER_CONFIG"
 # The Sampler's only database URL source; the settings file has none.
 DATABASE_URL_ENV = "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"
+SUPERVISOR_NAME = "code-mode-supervisor"
+SUPERVISOR_HEALTH_PORT = 18080
 
 
 def service(namespace: str) -> ServiceRef:

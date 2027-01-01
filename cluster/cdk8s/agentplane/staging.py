@@ -44,6 +44,7 @@ from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.app import config_pb2 as app_config
+from agentplane.code_mode import cell_pb2, supervisor_limits_pb2
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 from agentplane.env import config_pb2 as env_config
 from agentplane.env.execution_limits import (
@@ -72,7 +73,9 @@ from agentplane.net.peertls.config import (
 
 # Aliased: these packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.policy import config_pb2 as policy_controller_config
+from agentplane.proto import database_pool_pb2
 from agentplane.sampler import config_pb2 as sampler_config
+from agentplane.sampler.supervisor import config_pb2 as supervisor_config
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
     agent_access_profiles,
@@ -175,6 +178,14 @@ from model_catalog.catalog import (
     Route,
     TokenLimits,
 )
+
+# An 8 MiB encoded event fits one screenshot. Leave protobuf framing room on the worker RPC.
+_CODE_MODE_MAX_EVENT_BYTES = 8 << 20
+_CODE_MODE_UNREAD_BYTES = 16 << 20
+_CODE_MODE_MAX_WORKER_MESSAGE_BYTES = 9 << 20
+# 12 × (16 MiB heap + 1 MiB external + 16 MiB unread) = 396 MiB, leaving room in
+# the 1 GiB container for the supervisor, worker overhead, and transient output copies.
+_CODE_MODE_MAX_LIVE_CELLS = 12
 
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
@@ -969,6 +980,23 @@ def environment() -> Environment:
                 else {}
             ),
             max_live_sessions=32,
+            # Keep the reader, limits and supervisor during rollback while any pool handles remain.
+            code_mode_backend=sampler_config.CODE_MODE_BACKEND_POSTGRES_POOL,
+            # Sampler concurrency is per Session, independent of the supervisor's per-cell pending queue.
+            code_mode_pool_calls=sampler_config.CodeModePoolCallLimits(
+                max_in_flight=8, rescan_interval=duration_pb2.Duration(seconds=1)
+            ),
+            code_mode_cell_limits=cell_pb2.CellLimits(
+                heap_bytes=16 << 20,
+                external_bytes=1 << 20,
+                unread_output_bytes=_CODE_MODE_UNREAD_BYTES,
+                run_time=duration_pb2.Duration(seconds=120),
+                store_value_bytes=64 << 10,
+                store_session_keys=64,
+                store_session_bytes=1 << 20,
+                call_result_bytes=512 << 10,
+            ),
+            code_mode_pool_reader=sampler_config.CodeModePoolReaderLimits(recovery_batch=16, max_event_window=32),
             tool_budgets=sampler_config.ToolBudgets(
                 foreground_yield_ms=30_000,
                 background_yield_ms=300_000,
@@ -983,6 +1011,35 @@ def environment() -> Environment:
             database_operation_timeout=duration_pb2.Duration(seconds=30),
             effect_journal_timeout=duration_pb2.Duration(seconds=30),
             lease=duration_pb2.Duration(seconds=60),
+            code_mode_supervisor=supervisor_config.Settings(
+                worker_path="/usr/local/bin/code_mode_worker",
+                database_pool=database_pool_pb2.DatabasePool(max_open=24, max_idle=2),
+                startup_timeout=duration_pb2.Duration(seconds=20),
+                health_listen=f"0.0.0.0:{central_sampler.SUPERVISOR_HEALTH_PORT}",
+                limits=supervisor_limits_pb2.SupervisorLimits(
+                    max_live_cells=_CODE_MODE_MAX_LIVE_CELLS,
+                    max_live_cells_per_session=_CODE_MODE_MAX_LIVE_CELLS,
+                    claim_scan_sessions=20,
+                    cell_max_heap_bytes=16 << 20,
+                    cell_max_external_bytes=1 << 20,
+                    cell_max_unread_output_bytes=_CODE_MODE_UNREAD_BYTES,
+                    max_event_bytes=_CODE_MODE_MAX_EVENT_BYTES,
+                    max_output_batch_bytes=_CODE_MODE_MAX_EVENT_BYTES,
+                    cell_max_run_time=duration_pb2.Duration(seconds=120),
+                    cell_lease_duration=duration_pb2.Duration(seconds=24),
+                    cell_renew_interval=duration_pb2.Duration(seconds=4),
+                    rescan_interval=duration_pb2.Duration(seconds=1),
+                    db_operation_timeout=duration_pb2.Duration(seconds=2),
+                    output_flush_interval=duration_pb2.Duration(nanos=10_000_000),
+                    worker_start_timeout=duration_pb2.Duration(seconds=4),
+                    drain_grace=duration_pb2.Duration(seconds=20),
+                    cancel_budget=duration_pb2.Duration(seconds=3),
+                    worker_reap_timeout=duration_pb2.Duration(seconds=2),
+                    max_worker_message_bytes=_CODE_MODE_MAX_WORKER_MESSAGE_BYTES,
+                    max_worker_pending_requests=8,
+                    max_worker_log_bytes=4 << 10,
+                ),
+            ),
         ),
         settle_deltas=True,
         history_commit_entry_limit=512,
@@ -1180,6 +1237,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             resize_in_use_volumes=True,
             log_min_duration_statement="1s",
             http_body_monitor=True,
+            code_mode_supervisor_login=True,
             # Trial LZ4 WAL compression for staging's raw WAL; keep checkpoint settings unchanged.
             wal_compression="lz4",
         ),
