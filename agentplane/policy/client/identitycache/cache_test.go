@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -36,6 +37,18 @@ func (f *fakePolicy) GetIdentity(_ context.Context, request *policypb.GetIdentit
 		return nil, status.Error(codes.NotFound, "fake Identity not found")
 	}
 	return &policypb.GetIdentityResponse{Identity: identity}, nil
+}
+
+func (f *fakePolicy) ResolveIdentityReference(_ context.Context, request *policypb.ResolveIdentityReferenceRequest) (*policypb.ResolveIdentityReferenceResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for name, record := range f.stored {
+		uid := record.GetIdentity().GetUid()
+		if name == request.GetName() || uid == request.GetUid() {
+			return &policypb.ResolveIdentityReferenceResponse{Identity: &identitypb.Identity{Name: name, Uid: uid}}, nil
+		}
+	}
+	return nil, status.Error(codes.NotFound, "fake Identity not found")
 }
 
 func (f *fakePolicy) store(identities ...*policypb.Identity) {
@@ -91,13 +104,13 @@ func start(t *testing.T, grace time.Duration) (*Cache, *fakePolicy, *clock) {
 }
 
 // startOn starts a view on the given clock; tests that need the grace timer to fire use time.Now.
-func startOn(t *testing.T, grace time.Duration, now func() time.Time) (*Cache, *fakePolicy) {
+func startOn(t *testing.T, grace time.Duration, now func() time.Time, opts ...Option) (*Cache, *fakePolicy) {
 	t.Helper()
 	fake := &fakePolicy{sessions: make(chan chan *policypb.WatchIdentitiesResponse), stored: map[string]*policypb.Identity{}}
 	server := grpc.NewServer()
 	policypb.RegisterPolicyServiceServer(server, fake)
 	conn := grpcserver.ConnectInMemory(t, server)
-	cache, err := New(policypb.NewPolicyServiceClient(conn), grace)
+	cache, err := New(policypb.NewPolicyServiceClient(conn), grace, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,5 +354,22 @@ func TestGetIdentityUIDReadsThroughOnlyWhenTheCurrentViewMisses(t *testing.T) {
 	reads := fake.getCount()
 	if _, _, err := cache.GetIdentityUID(context.Background(), "just-created-agent"); !errors.Is(err, ErrStale) || fake.getCount() != reads {
 		t.Fatalf("after grace: %v, want ErrStale without reading", err)
+	}
+}
+
+func TestReferenceLookupReadsMissesWithoutGettingFullRecords(t *testing.T) {
+	cache, fake := startOn(t, StandardGrace, time.Now, WithReferenceLookup())
+	session := open(fake)
+	send(session, opening()...)
+	waitForSnapshot(t, cache, "the opening", func(view Snapshot) bool { return view.current })
+	fake.store(identity("fresh-agent", "uid-fresh"))
+	if uid, ok, err := cache.GetIdentityUID(t.Context(), "fresh-agent"); err != nil || !ok || uid != "uid-fresh" {
+		t.Fatalf("lookup by name: %q %t %v", uid, ok, err)
+	}
+	if name, ok, err := cache.GetIdentityName(t.Context(), "uid-fresh"); err != nil || !ok || name != "fresh-agent" {
+		t.Fatalf("lookup by UID: %q %t %v", name, ok, err)
+	}
+	if gets := fake.getCount(); gets != 0 {
+		t.Fatalf("read %d full records, want none", gets)
 	}
 }
