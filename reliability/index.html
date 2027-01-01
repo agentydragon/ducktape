@@ -60,7 +60,7 @@
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
       const evidenceSha =
-        "7509cb16fefd9a3f66522bcc1d2de91a63b487175a5cc82b72b81b7029a9fc6e";
+        "9dc2bdac035e284afe5c9cacb9db5cef6388d25039eb47565b74c535a33b5aa0";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -147,7 +147,7 @@
           style=${{ overflowWrap: "anywhere" }}
         >
           <${Stack} gap="xl">
-            ${header("CI reliability", `From 24 to 30 December, ${t.recovered} of ${n(t.heads)} PR heads (${share(t.recovered, t.heads)}%) failed a required check and then passed it on the same commit. The last report found ${e.previous.recovered} of ${n(e.previous.heads)} (${share(e.previous.recovered, e.previous.heads)}%) for 23 to 29 December. No commit needed such a rerun on 30 December. Bazel's automatic retry hides more. It rescued at least one test in ${t.pr_runs_retried} of ${n(t.pr_runs)} PR test runs (${share(t.pr_runs_retried, t.pr_runs)}%), against ${share(e.previous.pr_runs_retried, e.previous.pr_runs)}% in the last report. On 30 December it was ${share(e.daily.at(-1).pr_runs_retried, e.daily.at(-1).pr_runs)}%.`)}
+            ${header("CI reliability", `From 25 to 31 December, ${t.recovered} of ${n(t.heads)} PR heads (${share(t.recovered, t.heads)}%) failed a required check and then passed it on the same commit. The last report found ${e.previous.recovered} of ${n(e.previous.heads)} (${share(e.previous.recovered, e.previous.heads)}%) for 24 to 30 December. Bazel's automatic retry hides more. It rescued at least one test in ${t.pr_runs_retried} of ${n(t.pr_runs)} PR test runs (${share(t.pr_runs_retried, t.pr_runs)}%), against ${share(e.previous.pr_runs_retried, e.previous.pr_runs)}% in the last report. The largest cause on 31 December was K3s test VMs that freeze for 10 seconds or more.`)}
             <section>
               <${Title} order=${2}>PR test runs rescued by the retry<//>
               <${Text} my="sm"
@@ -208,12 +208,7 @@
             <section>
               <${Title} order=${2}>Why checks were rerun<//>
               <${Text} my="sm"
-                >${`Schema downloads caused ${e.kubeconform.heads} of the ${t.recovered} recoveries, and they have stopped. `}${pr(29425)}${` removed the check that downloaded schemas on 30 December. A Bazel test with pinned schemas replaced it and needs no network. Before that, download errors failed ${e.kubeconform.failed_jobs.pr} lint jobs on PRs and ${e.kubeconform.failed_jobs.push} on pushes from 24 to 29 December, the last on 29 December at 21:28 UTC. None of the ${e.kubeconform.lint_jobs_after.pr + e.kubeconform.lint_jobs_after.push} lint jobs since the change failed this way. `}${pr(28812)}${" is closed and no longer needed. The last report recommended it."}<//
-              >
-              <${Text} mb="sm"
-                >One test still downloads during CI.
-                ${" "}<${Code}>//cluster/validation:test_cluster_integration</${Code}>${" failed once on 30 December when it fetched a release from github.com. "}${pr(27434)}${" would store those files in the repository. It has been open since 23 December and needs an update to current"}
-                ${" "}<${Code}>devel</${Code}>.<//
+                >${`Schema downloads caused ${e.kubeconform.heads} of the ${t.recovered} recoveries. They ended when `}${pr(29425)}${" removed the downloads on 30 December. Only one head needed a rerun on 31 December: the Nix installer download from releases.nixos.org was cut off once."}<//
               >
               ${table(
                 ["Cause", nowrap("Count"), "Failed jobs", "State"],
@@ -227,6 +222,8 @@
                     "Schema download": html`<span
                       >Stopped. Downloads removed in ${pr(29425)}</span
                     >`,
+                    "Nix download failed":
+                      "Seen once. An outside server closed the connection.",
                     "Attic upload": "All on 26 December. No retry planned.",
                     "BuildBuddy log stream lost": "Open",
                     "History watch lease": html`<span
@@ -267,24 +264,25 @@
                 }),
                 900,
               )}
-              <${Title} order=${3} mt="lg">Runtime gateway shutdown<//>
+              <${Title} order=${3} mt="lg">Frozen test VMs<//>
               <${Text} my="sm"
-                >The outage test failed because of a product bug. When the
-                gateway stopped, it dropped its Runtime connections before the
-                calls in progress had finished. A shell read arriving then was
-                refused, and the Sampler treats a refusal as final. The agent
-                saw a failed command instead of a short pause.
-                ${" "}${pr(29650)}${", merged on 31 December, keeps the connections until those calls end. Its new test passes in 20 of 20 runs with the change ("}${inv(e.gateway.test_with)})
-                and fails in 20 of 20 without it
-                (${inv(e.gateway.test_without)}).
-                ${` All ${e.gateway.outage_runs} outage test runs passed with the change (`}${inv(e.gateway.outage_with)}).
-                They also all passed without it on the same day
-                (${inv(e.gateway.outage_without)}), so only more CI runs can
-                show that the flake is gone.<//
+                >${`${e.k3s.total} K3s test failures began the same way, and ${e.k3s.last_day} of them were on 31 December. The Policy controller could not renew its leader lease in time, so it exited and restarted. It is a single replica that other services ask for caller checks, so the tests then failed with many different errors.`}<//
+              >
+              <${Text} my="sm"
+                >${`I measured ${e.k3s.measured.length} of them (`}${e.k3s.measured.map((i, j) => html`<span key=${i}>${j ? ", " : ""}${inv(i)}</span>`)}${`). In each, no process in the test VM made progress for ${e.k3s.guest_silent_s.join(" to ")} s. During that time ${e.k3s.host_busy_cpus.join(" to ")} of the VM's ${e.k3s.cpus} CPUs were fully busy. The VM was not waiting for the disk, and the host was not holding back its CPUs. What the CPUs were doing is not recorded.`}<//
+              >
+              <${Text} my="sm"
+                >${pr(e.k3s.pr)}${` makes the kernel print stack traces after 3 to 4 s without progress and saves its messages with each run. In ${e.k3s.repeat.runs} repeat runs (`}${inv(e.k3s.repeat.invocation)}${`) it caught ${e.k3s.repeat.stalls} shorter stalls. The VM's CPUs stopped for up to ${e.k3s.repeat.longest_pause_s} s in the middle of short kernel functions, while the host counted them as busy. That points to the machine that runs the VM, not to K3s or the tests. It is not yet shown for the longer freezes. A longer lease would only hide them.`}<//
               >
               <${Title} order=${3} mt="lg">Browser waits<//>
               <${Text} my="sm"
-                >${`On 30 December ${e.browser.day} tests ran into a 5 s browser wait. Three were in the same App test, all before `}${pr(29328)}${` took the Python proxy out of those tests at 15:45 UTC. No App browser test has failed this way since, although ${e.browser.runs_after} more CI test runs followed. The other two were frontend visual tests. `}${pr(29398)}${" would record what stalls there. It is open and belongs to another thread."}<//
+                >${"The last report said no App browser test had hit the 5 s wait since "}${pr(29328)}${". On 31 December three did. One was a logout test that did not wait for the page to load its Session history after a reload. "}${pr(29635)}${" fixed that, and it has not failed since. The other two have no cause yet:"}<//
+              >
+              <${Stack} gap="xs"
+                >${e.browser.tests.map((t) => html`<${Code} key=${t}>${t}<//>`)}<//
+              >
+              <${Text} my="sm"
+                >${"One visual test also stalled. "}${pr(29398)}${" would record what stalls in those. It is open and belongs to another thread."}<//
               >
               <${Text}
                 >No PR here raises a time limit. That needs evidence of what was
@@ -295,8 +293,8 @@
             <section id="fixes">
               <${Title} order=${2}>Did earlier fixes hold?<//>
               <${Text} my="sm"
-                >No failure came back after its fix merged. The exposure is
-                still short: one to three days. The last column counts all CI
+                >No failure came back after its fix merged. Most have been in
+                place for less than three days. The last column counts all CI
                 test runs after the merge. Some ran older branches, and not all
                 ran the affected test.<//
               >
@@ -321,6 +319,13 @@
                 ]),
                 760,
               )}
+            </section>
+            <section>
+              <${Title} order=${2}>Screenshots<//>
+              <${Text} my="sm"
+                >False screenshot changes are counted in the
+                ${" "}${link("../visual-reliability/", "visual reliability report")}.<//
+              >
             </section>
             <section id="merges">
               <${Title} order=${2}>Checks at merge<//>

@@ -60,7 +60,7 @@
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
       const evidenceSha =
-        "2d055429a46334a47e8009fae8e853ebffe4edb1eebf77bd798e99efbcf4e2ca";
+        "4ec663a6ae446a4460bf7e610a6fc14018f5f16a629f93e7f0e05d7193b91018";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -141,9 +141,9 @@
 
       function Report() {
         const t = e.pr_reviews.total;
-        const a = e.after_fixes;
+        const sm = e.small_drifts;
         const x = e.returned;
-        const [prior, last] = e.pr_reviews.daily.slice(-2);
+
         const pct = (n, of) => Math.round((100 * n) / of);
         return html`<${Container}
           component="main"
@@ -154,7 +154,7 @@
           <${Stack} gap="xl">
             ${header(
               "Visual reliability",
-              `The nine fixes worked at first, then a new cause appeared the same day. On 30 December ${pct(last.any, last.reviews)}% of PR visual reviews (${last.any} of ${last.reviews}) showed a likely false change, down from ${pct(prior.any, prior.reviews)}% on 29 December. Since 20:14 UTC that evening, two screenshots have shown a random ID and changed in ${x.after.affected} of ${x.after.compared} reviews. A fix for them is open.`,
+              `The two screenshots that changed in almost every review have stopped. On 31 December ${pct(x.before.any, x.before.reviews)}% of PR visual reviews (${x.before.any} of ${x.before.reviews}) showed a likely false change before the fix merged at 14:02 UTC, and ${pct(x.after_same_day.any, x.after_same_day.reviews)}% (${x.after_same_day.any} of ${x.after_same_day.reviews}) for the rest of the day. Three smaller causes remain, and a candidate fix is open.`,
             )}
             <section>
               <${Title} order=${2}>PR reviews with a likely false diff<//>
@@ -192,23 +192,56 @@
               >
             </section>
             <section>
-              <${Title} order=${2}>Two screenshots drift again<//>
+              <${Title} order=${2}>The random ID is gone<//>
               <${Text} my="sm"
-                >${pr(x.cause_pr)}${` changed what the app calls a deleted Environment, on 30 December at 20:14 UTC. It now shows the first eight characters of the Environment's ID, because the name is gone. Tests get a new random ID in every run, so these two screenshots differ every time. They changed in ${x.after.affected} of the ${x.after.compared} reviews with screenshots from then until 31 December, 12:55 UTC.`}<//
-              >
-              <${Stack} gap="xs"
-                >${x.tests.map((t) => html`<${Code} key=${t}>${t}<//>`)}<//
-              >
-              <${Text} my="sm"
-                >${pr(x.fix_pr)}${` writes a fixed ID into the page just before the capture. The two images were the same in all ${x.fix_runs.runs} runs with it (`}${inv(x.fix_runs.invocation)}).
-                The change to the app itself is intended and stays.<//
+                >${"Since 30 December two screenshots had shown a new random Environment ID in every run. "}${pr(x.fix_pr)}${` writes a fixed ID instead. They changed in ${x.before.affected} of the ${x.before.compared} reviews with screenshots on 31 December before it merged, and in ${x.after.affected} of ${x.after.compared} from then until 1 January, 12:38 UTC. One of those ${x.after.affected} PRs changed that page on purpose, and the other was still compared with an older baseline.`}<//
               >
             </section>
             <section>
-              <${Title} order=${2}>After the nine fixes<//>
+              <${Title} order=${2}>Three smaller drifts<//>
               <${Text} my="sm"
-                >${`From 30 December, 13:00 UTC to 31 December, 12:55 UTC, ${a.reviews} PRs had a new or updated review. ${a.compared} had screenshots to compare, ${a.screenshots_compared.toLocaleString("en")} in all. Apart from the two above, ${a.lone_changed} small changes appeared, in ${a.changed_in.length} PRs. One of them was drift: the title bar link of a Thread moved 8 pixels while the Thread was being marked read, in `}${pr(29298)}${" and "}${pr(29310)}.
-                ${" "}${pr(29315)}${" stopped the movement on 30 December, and it has not been seen since. The rest belong to PRs that change count badges, title bars, Threads and policy screens. PRs that only carry those changes show identical images."}<//
+                >${"I read the image pairs of the screenshots that changed most often since 30 December. Most are real interface changes. These are not, and "}${pr(sm.fix_pr)}${" is a candidate fix for all three."}<//
+              >
+              ${table(
+                ["What moves", "Where", "Reviews", "Cause"],
+                [
+                  [
+                    "Blue unread dot",
+                    html`<${Stack} gap="xs"
+                      ><${Code}>test_authored_close<//
+                      ><${Code}>test_authored_messenger<//
+                      ><${Code}>test_thread_context_menu<//><//
+                    >`,
+                    sm.reviews.unread_dot,
+                    "The test waited for the dot to be absent. It is also absent before the page knows what has been read.",
+                  ],
+                  [
+                    "Connection spinner",
+                    html`<${Code}
+                      >test_session_waiting_with_composer_at_bottom<//
+                    >`,
+                    sm.reviews.spinner,
+                    "The spinner appears when a 5 s timer in the page next fires. The test did not wait for it.",
+                  ],
+                  [
+                    "Underline after a tap",
+                    html`<${Stack} gap="xs"
+                      ><${Code}>effort_detail[mobile]<//
+                      ><${Code}>outstanding_control_details[mobile]<//><//
+                    >`,
+                    sm.reviews.underline,
+                    html`<span
+                      >A tap usually leaves the link hovered, but not always.
+                      ${" "}${pr(29165)} waited for the hover style, which
+                      reduced the drift but did not end it.</span
+                    >`,
+                  ],
+                ],
+                700,
+              )}
+              <${Text} mt="sm"
+                >${sm.fix_runs.text}
+                ${" "}${sm.fix_runs.invocations.map((i) => html`<span key=${i}>${inv(i)} </span>`)}<//
               >
             </section>
             <section>
