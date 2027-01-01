@@ -55,7 +55,8 @@ Each is one PR, live before the next one merges.
 
 1. **Readers.** Add the proto fields, parsing and the proxy check. `cluster_internal` keeps its
    meaning while both exist, and a rule setting both is refused. The provider's types and CRD gain
-   `privateNetworks`. Update the dialog, the CLI and the system-test fixtures. Go tests cover answers
+   `privateNetworks`. The gate resolves before it picks a rule ([rule choice](#rule-choice)). Update
+   the dialog, the CLI and the system-test fixtures. Go tests cover answers
    inside, outside, public and mixed, and each parse refusal. Images of the proxy, PolicyService and
    the provider must be live before step 2.
 2. **Staging rules.** cdk8s moves the 13 rules to `private_networks=[SERVICE_NETWORK]`, and the
@@ -69,13 +70,14 @@ Each is one PR, live before the next one merges.
    networks as a constant, since their targets are Agentplane's own in-cluster Services. Before
    merging, check that no PolicyService row still sets the flag.
 
-## Open decision
+## Rule choice
 
-Today, a request without a known placeholder goes to the first matching rule, and that rule's flag
-drives the pin. That is why [egress composition](../docs/egress_composition.md) says to put internal
-routes ahead of `public-internet`. The recommendation is that step 1 resolves the host first. It
-then takes the first matching rule whose networks admit every answer, so order stops mattering. A
-request presenting a credential still goes only to the rule naming that credential.
+Decided 2027-01-01: pick the rule by the resolved addresses. Today, a request without a known
+placeholder goes to the first matching rule, and that rule's flag drives the pin, which is why
+[egress composition](../docs/egress_composition.md) says to put internal routes ahead of
+`public-internet`. Step 1 resolves the host first, then takes the first matching rule whose networks
+admit every answer, so order stops mattering. A request presenting a credential still goes only to
+the rule naming that credential. Step 3 deletes the ordering advice.
 
 ## Unchanged
 
