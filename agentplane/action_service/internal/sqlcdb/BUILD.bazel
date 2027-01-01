@@ -1,16 +1,6 @@
 # gazelle:ignore
 load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
 
-# Expand SELECT * and RETURNING * without the retired column so this image works
-# both before and after the later drop migration.
-filegroup(
-    name = "query_schema",
-    srcs = [
-        "schema/99999_omit_retired_acting_identity.sql",
-        "//agentplane/action_service/migrations:sql",
-    ],
-)
-
 sqlc_go_library(
     name = "sqlcdb",
     # database/sql scans SQL NULL into []byte but not json.RawMessage.
@@ -28,5 +18,5 @@ sqlc_go_library(
         "action_execution.error": "[]byte",
         "action_execution.result": "[]byte",
     },
-    schema = ":query_schema",
+    schema = "//agentplane/action_service/migrations:sql",
 )

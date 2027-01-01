@@ -56,3 +56,30 @@ func TestBaselineKeepsOpaqueValues(t *testing.T) {
 		t.Fatal("plain JSON payloads changed")
 	}
 }
+
+func TestDropActingIdentityPreservesNamedRequest(t *testing.T) {
+	db := cloneDatabase(t)
+	provider, err := Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 46); err != nil {
+		t.Fatal(err)
+	}
+	seed(t, db)
+	const retired = "f00d5abe-0000-4000-8000-000000000001"
+	const named = "f00d5abe-0000-4000-8000-000000000002"
+	postgres.Exec(t, db, `UPDATE action_request SET acting_identity_uid = $1, run_as_identity_uid = $2`, retired, named)
+
+	if _, err := provider.UpTo(t.Context(), 47); err != nil {
+		t.Fatal(err)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'action_request' AND column_name = 'acting_identity_uid'`); n != 0 {
+		t.Fatalf("retired columns = %d, want 0", n)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM action_request
+		WHERE idempotency_key = 'key' AND run_as_identity_uid = $1 AND arguments::jsonb = '{"human":true}'::jsonb`, named); n != 1 {
+		t.Fatalf("preserved named requests = %d, want 1", n)
+	}
+}
