@@ -220,8 +220,9 @@ The chart renders a ServiceAccount, static RBAC, and an egress credential for ea
 - `shared-diagnostics` gives Identities bound to `baseline` read-only namespace and cluster
   diagnostics. The `public-coder` preset uses this account.
 - The `finance-agent` and `haku` presets also have dedicated accounts for their profile-specific grants.
-- `claude-ai` keeps its legacy diagnostic scope and the Coinbase and Plaid readers.
-  It has the cluster reader without the additional named CPAP and BuildBuddy reads.
+- The dedicated `claude-ai` account keeps its legacy diagnostics, including the cluster reader,
+  and its Coinbase and Plaid readers. The `claude-ai` Identity gets the named CPAP and
+  BuildBuddy reads through the shared diagnostics account in `baseline`.
 
 Sandbox Pods and Action command boxes project no Kubernetes-audience token: an agent reaches the
 API server only through the proxy as an account its policy grants, and learns the
