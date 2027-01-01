@@ -5,7 +5,7 @@ import "agentplane/proto/session.proto";
 import "agentplane/proto/identity.proto";
 
 // Durable configuration, wire-compatible with the former Sampler CreateSessionRequest.
-// Keep the executor and incarnation fields readable across image rollback and legacy rows.
+// Executor routing reads the stored target and checks the expected Runtime incarnation.
 message Configuration {
   string session_id = 1;
   agentplane.proto.SessionSpec spec = 2;

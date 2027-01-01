@@ -185,8 +185,7 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 	return &dispatcherpb.AppendMailboxMessageResponse{Entry: described}, nil
 }
 
-// During a rolling update discovery can precede the caller-only profile restriction.
-// The Action Service must never send or inspect messages under its own service authority.
+// Mailbox Actions require delegation to the caller Identity; deny a bare Action Service caller.
 func (s *Service) messageCaller(ctx context.Context) (store.Caller, error) {
 	caller, err := s.caller(ctx)
 	if service, ok := caller.(store.ServiceCaller); ok && service.SPIFFEID == peertls.ActionsURI {
