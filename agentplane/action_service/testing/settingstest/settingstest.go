@@ -35,6 +35,19 @@ func WorkerTiming() *actionconfig.WorkerTiming {
 	}
 }
 
+func MCPExecutorTiming() *actionconfig.McpExecutorTiming {
+	return &actionconfig.McpExecutorTiming{
+		Refresh: durationpb.New(19 * time.Second), Lifecycle: durationpb.New(3 * time.Second),
+		Execution: durationpb.New(23 * time.Second), Stable: durationpb.New(4 * time.Second),
+	}
+}
+
+func PushTiming() *actionconfig.PushTiming {
+	return &actionconfig.PushTiming{
+		Sweep: durationpb.New(11 * time.Second), Retry: durationpb.New(2 * time.Second), Send: durationpb.New(7 * time.Second),
+	}
+}
+
 // PolicyNamespace is the settings' policy_namespace.
 const PolicyNamespace = "test-agentplane"
 
@@ -65,6 +78,12 @@ func Settings(document string, profiles map[string]*actionconfig.ExecutionProfil
 	settings.BackgroundMigrations = BackgroundMigrations()
 	settings.DatabasePool = DatabasePool()
 	settings.WorkerTiming = WorkerTiming()
+	if settings.McpExecutorTiming == nil {
+		settings.McpExecutorTiming = MCPExecutorTiming()
+	}
+	if settings.PushTiming == nil {
+		settings.PushTiming = PushTiming()
+	}
 	settings.Rpc = &listenerconfig.Listener{
 		ListenAddress: new("127.0.0.1:0"),
 		Tls:           &listenerconfig.TLS{CertFile: new("/test/actions.crt"), KeyFile: new("/test/actions.key")},

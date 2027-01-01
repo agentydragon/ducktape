@@ -15,6 +15,8 @@ func testConfig() config {
 		BackgroundMigrations: settingstest.BackgroundMigrations(),
 		DatabasePool:         settingstest.DatabasePool(),
 		WorkerTiming:         settingstest.WorkerTiming(),
+		McpExecutorTiming:    settingstest.MCPExecutorTiming(),
+		PushTiming:           settingstest.PushTiming(),
 	}, actionGroups: &catalog.Catalog{}}
 }
 

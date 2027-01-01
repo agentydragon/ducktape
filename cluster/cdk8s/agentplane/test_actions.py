@@ -273,17 +273,6 @@ def test_action_service_allows_only_configured_service_callers(
     assert mounted["/run/agentplane/workload-trust"]["configMap"]["name"] == "agentplane-workload-ca-bundle"
 
 
-def test_staging_actions_renders_explicit_mcp_and_push_timings(staging_manifests: list[dict[str, Any]]) -> None:
-    settings = mounted_settings.actions(staging_manifests)
-    assert settings["mcp_executor_timing"] == {
-        "refresh": "300s",
-        "lifecycle": "15s",
-        "execution": "600s",
-        "stable": "30s",
-    }
-    assert settings["push_timing"] == {"sweep": "30s", "retry": "5s", "send": "10s"}
-
-
 def test_actions_push_otlp_metrics(staging_manifests: list[dict[str, Any]]) -> None:
     deployment = find_resource(staging_manifests, "Deployment", "actions")
     container = one(item for item in deployment["spec"]["template"]["spec"]["containers"] if item["name"] == "actions")

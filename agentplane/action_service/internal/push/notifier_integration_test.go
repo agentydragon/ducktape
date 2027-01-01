@@ -131,7 +131,7 @@ func TestEachPassInvalidatesOnceRatherThanOnePushPerRequest(t *testing.T) {
 	b := newBrowser(t, "test-browser")
 	d.subscribe(t, b)
 	requests := []store.ActionRequest{d.submit(t, "test-first", false), d.submit(t, "test-second", false), d.submit(t, "test-third", false)}
-	notifier := d.notifier(t, DefaultTiming())
+	notifier := d.notifier(t, testTiming())
 
 	reconcile(t, notifier)
 	if got := d.one(t, b); got != "show" {
@@ -162,7 +162,7 @@ func TestARequestThatArrivesWhileAnotherIsShownIsShownAndOneThatLeavesIsRetracte
 	b := newBrowser(t, "test-browser")
 	d.subscribe(t, b)
 	first := d.submit(t, "test-first", false)
-	notifier := d.notifier(t, DefaultTiming())
+	notifier := d.notifier(t, testTiming())
 	reconcile(t, notifier)
 	d.one(t, b)
 
@@ -183,7 +183,7 @@ func TestARequestAPolicyAllowedIsNeverPushed(t *testing.T) {
 	b := newBrowser(t, "test-browser")
 	d.subscribe(t, b)
 	d.submit(t, "test-allowed", true)
-	reconcile(t, d.notifier(t, DefaultTiming()))
+	reconcile(t, d.notifier(t, testTiming()))
 	d.none(t, b)
 }
 
@@ -192,7 +192,7 @@ func TestAPushTheServiceRefusedIsSentAgainOnTheNextPass(t *testing.T) {
 	b := newBrowser(t, "test-browser")
 	d.subscribe(t, b)
 	d.submit(t, "test-pending", false)
-	notifier := d.notifier(t, DefaultTiming())
+	notifier := d.notifier(t, testTiming())
 
 	d.pushes.answering(func(string) int { return http.StatusInternalServerError })
 	reconcile(t, notifier)
@@ -221,7 +221,7 @@ func TestASubscriptionThePushServiceNoLongerKnowsIsDeletedAndAnnounced(t *testin
 				return http.StatusCreated
 			})
 
-			notifier := d.notifier(t, DefaultTiming())
+			notifier := d.notifier(t, testTiming())
 			reconcile(t, notifier)
 			d.one(t, gone)
 			d.one(t, kept)
@@ -260,7 +260,7 @@ func TestReplicasSendEachBrowserItsPushOnce(t *testing.T) {
 		return http.StatusCreated
 	})
 
-	replicas := []*Notifier{d.notifier(t, DefaultTiming()), d.notifier(t, DefaultTiming())}
+	replicas := []*Notifier{d.notifier(t, testTiming()), d.notifier(t, testTiming())}
 	passes := make(chan error, len(replicas))
 	for _, replica := range replicas {
 		go func() { passes <- replica.reconcile(t.Context()) }()
@@ -327,4 +327,8 @@ func TestRunningDeliveryRetriesARefusedPushOnTheSweep(t *testing.T) {
 			t.Errorf("push %+v, want the request shown", got)
 		}
 	}
+}
+
+func testTiming() Timing {
+	return Timing{Sweep: 30 * time.Second, Retry: 5 * time.Second, Send: 10 * time.Second}
 }

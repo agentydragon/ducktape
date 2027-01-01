@@ -60,12 +60,6 @@ message Settings {
     expression: "!has(this.service_delegation) || this.service_delegation.methods.size() == 0"
   };
 
-  option (buf.validate.message).cel = {
-    id: "settings.delivery_timing"
-    message: "configure mcp_executor_timing and push_timing together"
-    expression: "has(this.mcp_executor_timing) == has(this.push_timing)"
-  };
-
   // The single gRPC listener; its spiffe auth admits service and workload SVIDs.
   agentplane.identity.auth.listener.Listener rpc = 1 [(buf.validate.field).required = true];
   // Exact service SPIFFE IDs granted read-only request access.
@@ -156,8 +150,8 @@ message Settings {
   // peer mounts it. Absent, none may.
   agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 41;
 
-  McpExecutorTiming mcp_executor_timing = 42;
-  PushTiming push_timing = 43;
+  McpExecutorTiming mcp_executor_timing = 42 [(buf.validate.field).required = true];
+  PushTiming push_timing = 43 [(buf.validate.field).required = true];
 }
 
 message LinkageTiming {

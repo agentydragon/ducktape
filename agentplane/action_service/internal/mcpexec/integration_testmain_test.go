@@ -123,7 +123,7 @@ func anyDetail(string) bool { return true }
 // executorTiming is DefaultTiming with a shorter lifecycle bound, so that a test of a step that never answers ends
 // sooner.
 func executorTiming() Timing {
-	timing := DefaultTiming()
+	timing := testTiming()
 	timing.Lifecycle = 5 * time.Second
 	return timing
 }
@@ -238,4 +238,8 @@ func (g *gate) hold(ctx context.Context) bool {
 func (g *gate) awaitStarted(t *testing.T) {
 	t.Helper()
 	channeltest.ReceiveWithin(t, dispatchtest.AwaitBound, g.started, "gate notification")
+}
+
+func testTiming() Timing {
+	return Timing{Refresh: 5 * time.Minute, Lifecycle: 15 * time.Second, Execution: 10 * time.Minute, Stable: 30 * time.Second}
 }

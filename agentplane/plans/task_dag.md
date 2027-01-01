@@ -915,7 +915,6 @@ flowchart LR
     WAKE_ON_MESSAGE_REVIEW[Decision, unscheduled: reconsider automatic wake on send]
     DATABASE_READER_DESIGN[Design: whether to restore read-only database access]
     EXECUTOR_ENV_POLICY_SETTINGS[Unscheduled: configure which variables Executor processes receive]
-    ACTION_SERVICE_TIMING_SETTINGS[Unscheduled: required settings for Action Service MCP and push timing]
     ACTION_PRESENTATION_ANNOTATIONS[Unscheduled: proto annotations for common Action presentations]
     NAMED_IDENTITY_ACTIONS[In flight: Actions run as the named Identity, then retire the Action Service profile]
     AGENT_THREAD_LIFECYCLE[Unscheduled: agents create, close and leave Threads]
@@ -1151,16 +1150,6 @@ these too; delete this node once they are.
 
 **Exit:** the settings alone decide which variables a native process receives, on the Session and
 ProcessService paths.
-
-### `ACTION_SERVICE_TIMING_SETTINGS` — required settings for Action Service MCP and push timing
-
-**Unscheduled; found 2027-01-01 reviewing #30028.** Operational limits are required settings
-([agentplane AGENTS.md](../AGENTS.md)). The Action Service still builds two timings in code and passes
-them in [`cmd/main.go`](../action_service/cmd/main.go): MCP group refresh, lifecycle, execution and
-stability intervals (`mcpexec.DefaultTiming`), and Web Push sweep, retry and send bounds
-(`push.DefaultTiming`). Its worker timing is already configured.
-
-**Exit:** both are required Action Service settings, set in staging and the test fixtures.
 
 ### Agent-facing RPCs
 

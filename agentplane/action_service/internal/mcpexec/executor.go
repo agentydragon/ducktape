@@ -39,10 +39,6 @@ type Timing struct {
 	Stable time.Duration
 }
 
-func DefaultTiming() Timing {
-	return Timing{Refresh: 5 * time.Minute, Lifecycle: 15 * time.Second, Execution: 10 * time.Minute, Stable: 30 * time.Second}
-}
-
 // reconnectBackoff paces attempts after a failure, doubling from half a second to thirty with jitter.
 var reconnectBackoff = retry.WithCappedDuration(30*time.Second, retry.WithJitterPercent(50, retry.NewExponential(500*time.Millisecond)))
 
