@@ -254,6 +254,8 @@ message CreateSessionRequest {
   // Caller-minted UUID; reconcile an uncertain outcome with this identity, never a fresh opening.
   string session_id = 2;
   string environment_uid = 3;
+  // CLEANUP(added 2026-12-31): Reserve spec and setup_script after all supported
+  // App browser bundles and rollback bundles use overrides and the cached-client grace ends.
   // Partial SessionSpec ProtoJSON, validated strictly against that generated message. A Struct
   // retains supplied keys, including zero, empty and null values that clear preset defaults.
   // A plain SessionSpec would lose scalar presence and optional scalars would lose explicit null.
@@ -262,6 +264,27 @@ message CreateSessionRequest {
   google.protobuf.Value setup_script = 5;
   // Expected Environment binding, confirmed against PolicyService before opening a Session.
   string identity_uid = 7;
+  // The typed alternative to spec and setup_script. Do not combine the two forms.
+  SessionOverrides overrides = 8;
+}
+
+message SessionOverrides {
+  // Absent values inherit the preset; an empty string clears its value.
+  optional string cwd = 1;
+  optional string model = 2;
+  optional string reasoning_effort = 3;
+  optional string instructions = 4;
+  // The supplied placement replaces the whole message and must match the target Environment.
+  oneof placement_override {
+    agentplane.proto.SessionPlacement placement = 5;
+    google.protobuf.Empty clear_placement = 6;
+  }
+  // Absent inherits the preset, clear_setup_script removes it, and setup_script replaces it
+  // even when the new string is empty.
+  oneof setup_script_override {
+    string setup_script = 7;
+    google.protobuf.Empty clear_setup_script = 8;
+  }
 }
 
 message CreateSessionResponse {

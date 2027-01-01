@@ -190,19 +190,22 @@ func TestSessionPreservesHTTPTraceToDispatcher(t *testing.T) {
 func TestSessionConnectPreservesPresetPresenceAndWireContract(t *testing.T) {
 	id := "b351b316-fdc4-4f50-a642-758992ae3323"
 	for _, test := range []struct {
-		name, spec, setup                       string
+		name, overrides                         string
 		wantSetup                               *string
 		wantHarness                             sessionpb.Harness
 		wantModel, wantInstructions, wantEffort string
 	}{
-		{"null overrides", `{"model":null,"reasoningEffort":null,"instructions":null}`, `,"setup_script":null`, nil, sessionpb.Harness_HARNESS_CODEX, "", "", ""},
-		{"omitted", `{}`, "", new("setup"), sessionpb.Harness_HARNESS_CODEX, "preset-model", "preset", "high"},
-		{"empty", `{"model":"","instructions":"","reasoning_effort":""}`, `,"setup_script":""`, new(""), sessionpb.Harness_HARNESS_CODEX, "", "", ""},
+		{"legacy null", `"spec":{"model":null,"reasoningEffort":null,"instructions":null},"setup_script":null`, nil, sessionpb.Harness_HARNESS_CODEX, "", "", ""},
+		{"legacy omitted", `"spec":{}`, new("setup"), sessionpb.Harness_HARNESS_CODEX, "preset-model", "preset", "high"},
+		{"legacy empty", `"spec":{"model":"","instructions":"","reasoning_effort":""},"setup_script":""`, new(""), sessionpb.Harness_HARNESS_CODEX, "", "", ""},
+		{"typed omitted", `"overrides":{}`, new("setup"), sessionpb.Harness_HARNESS_CODEX, "preset-model", "preset", "high"},
+		{"typed clear", `"overrides":{"model":"","reasoningEffort":"","instructions":"","clearSetupScript":{}}`, nil, sessionpb.Harness_HARNESS_CODEX, "", "", ""},
+		{"typed empty setup", `"overrides":{"model":"selected","setupScript":""}`, new(""), sessionpb.Harness_HARNESS_CODEX, "selected", "preset", "high"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			peer := &sessionTestPeer{environment: sessionTestEnvironment()}
 			handler, fixture := sessionTestHandler(t, peer)
-			body := `{"environmentUid":"uid","session_id":"` + id + `","identity_uid":"identity-uid","spec":` + test.spec + test.setup + `}`
+			body := `{"environmentUid":"uid","session_id":"` + id + `","identity_uid":"identity-uid",` + test.overrides + `}`
 			response := sessionTestRequest(fixture, handler, sessionProcedure, body)
 			if response.Code != http.StatusOK {
 				t.Fatalf("POST status %d: %s", response.Code, response.Body.String())
@@ -223,6 +226,29 @@ func TestSessionConnectPreservesPresetPresenceAndWireContract(t *testing.T) {
 			}
 			if !reflect.DeepEqual(peer.calls, []string{"metadata", "dispatch"}) {
 				t.Fatalf("calls %v", peer.calls)
+			}
+		})
+	}
+}
+
+func TestTypedSessionOverridesRejectInvalidRequestsBeforeOpening(t *testing.T) {
+	for _, tc := range []struct {
+		name, fields string
+	}{
+		{"mixed spec", `"overrides":{},"spec":{}`},
+		{"mixed setup", `"overrides":{},"setupScript":null`},
+		{"untyped setup value", `"overrides":{"setupScript":false}`},
+		{"both setup operations", `"overrides":{"setupScript":"","clearSetupScript":{}}`},
+		{"cleared placement", `"overrides":{"clearPlacement":{}}`},
+		{"different Environment", `"overrides":{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"another"}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			peer := &sessionTestPeer{environment: sessionTestEnvironment()}
+			handler, fixture := sessionTestHandler(t, peer)
+			body := `{"environmentUid":"uid","sessionId":"b351b316-fdc4-4f50-a642-758992ae3323","identityUid":"identity-uid",` + tc.fields + `}`
+			response := sessionTestRequest(fixture, handler, sessionProcedure, body)
+			if response.Code != http.StatusBadRequest || len(peer.calls) != 0 {
+				t.Fatalf("POST status %d, side effects %v: %s", response.Code, peer.calls, response.Body.String())
 			}
 		})
 	}

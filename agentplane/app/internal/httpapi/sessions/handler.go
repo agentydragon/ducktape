@@ -25,7 +25,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 type Dispatcher interface {
@@ -87,18 +86,12 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if err != nil {
 		return nil, err
 	}
-	if request.GetSpec() == nil || request.GetEnvironmentUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "spec and environment_uid are required")
+	if request.GetEnvironmentUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "environment_uid is required")
 	}
-	var setupScript *string
-	if value := request.GetSetupScript(); value != nil {
-		switch kind := value.GetKind().(type) {
-		case *structpb.Value_NullValue:
-		case *structpb.Value_StringValue:
-			setupScript = new(kind.StringValue)
-		default:
-			return nil, status.Error(codes.InvalidArgument, "setup_script must be a string or null")
-		}
+	overrides, err := readSessionOverrides(request)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	read, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()})
 	if err != nil {
@@ -124,11 +117,11 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if bound.GetName() == "" || bound.GetUid() != environment.GetIdentityUid() {
 		return nil, status.Error(codes.FailedPrecondition, "the Environment's bound Identity incarnation is unavailable")
 	}
-	defaults, setupScript, err := sessionDefaults(h.environmentPresets, h.sessionPresets, environment, request.GetSetupScript() != nil, setupScript)
+	defaults, setupScript, err := sessionDefaults(h.environmentPresets, h.sessionPresets, environment, overrides.setupWasSet, overrides.setupScript)
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
-	spec, err := parseSessionSpec(defaults, request.GetSpec())
+	spec, err := overrides.apply(defaults)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
