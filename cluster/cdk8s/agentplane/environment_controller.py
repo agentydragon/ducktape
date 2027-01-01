@@ -18,6 +18,7 @@ from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides 
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
+    CENTRAL_SAMPLER_URI,
     ENVIRONMENT_CONTROLLER_URI,
     POLICY_CONTROLLER_URI,
     RUNTIME_PROXY_URI,
@@ -303,14 +304,33 @@ def mount_settings(
         service_delegation=authority.service_delegation,
         runtime_proxy=config_pb2.RuntimeProxy(
             runner_security=proxy_client.mtls(),
-            # Native Executor stays direct-only. Process tools delegate Connection or Session Identity.
             identity_executor=(
                 config_pb2.RuntimeProxy.IdentityExecutor(
+                    # New Executor RPCs require a separate grant review.
+                    service_delegation=(
+                        delegation_pb2.ServiceDelegation(
+                            actors=[delegation_pb2.ServiceDelegator(spiffe_id=CENTRAL_SAMPLER_URI)],
+                            methods=[
+                                "/agentplane.executor.Executor/OpenSession",
+                                "/agentplane.executor.Executor/StartProcess",
+                                "/agentplane.executor.Executor/ReadProcess",
+                                "/agentplane.executor.Executor/WriteProcess",
+                                "/agentplane.executor.Executor/SignalProcess",
+                                "/agentplane.executor.Executor/TerminateProcess",
+                                "/agentplane.executor.Executor/GetFileMetadata",
+                                "/agentplane.executor.Executor/OpenFile",
+                                "/agentplane.executor.Executor/ReadFile",
+                                "/agentplane.executor.Executor/CloseFile",
+                            ],
+                        )
+                        if env.central_sampler is not None
+                        else None
+                    ),
                     process_delegation=(
                         delegation_pb2.ServiceDelegation(tool_hosts=True)
                         if ExposedServiceKey.PROCESSES in env.actions.exposed_services
                         else None
-                    )
+                    ),
                 )
                 if ExposedServiceKey.EXECUTOR in env.actions.exposed_services
                 else None

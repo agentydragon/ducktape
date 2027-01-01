@@ -55,19 +55,18 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		connection *grpc.ClientConn
 		err        error
 	)
-	if gateway := settings.GetGateway(); gateway != nil {
+	if route := settings.GetIdentityExecutor(); route != nil {
+		connection, err = dialIdentityExecutor(route.GetTarget(), settings.RPCTimeout(), peertls.ClientTLSFromConfig(route.GetTls()), request.GetExecutionIdentity().GetUid(), session.ID)
+	} else if gateway := settings.GetGateway(); gateway != nil {
 		// Keep this transport for OpenSession and every operation on its handles.
 		connection, err = svidclient.Dial(gateway.GetTarget(), settings.RPCTimeout(), peertls.ClientTLSFromConfig(gateway.GetTls()))
-		if err != nil {
-			return nil, nil, err
-		}
 	} else {
 		connection, err = grpc.NewClient(settings.GetInsecureLocaltestDirectExecutor().GetTarget(), grpctracing.ClientOptions(insecure.NewCredentials(),
 			grpc.WithDisableRetry(),
 		)...)
-		if err != nil {
-			return nil, nil, err
-		}
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 	client := executorpb.NewExecutorClient(connection)
 	scope := &executorpb.ExecutionScope{

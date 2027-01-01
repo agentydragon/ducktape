@@ -157,6 +157,7 @@ message Settings {
   oneof executor {
     option (buf.validate.oneof).required = true;
     Gateway gateway = 83;
+    IdentityExecutor identity_executor = 100;
     DirectExecutor insecure_localtest_direct_executor = 84;
   }
   int32 max_live_sessions = 27 [
@@ -466,6 +467,25 @@ message Gateway {
   };
 
   // A fixed address; placeholders are not supported.
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^[^{}]+$"
+  ];
+  agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
+}
+
+// Executor on the Environments listener, delegated as the Session's Identity.
+message IdentityExecutor {
+  option (buf.validate.message).cel = {
+    id: "identity_executor.caller"
+    message: "identity_executor tls must present the central Sampler SVID"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/central-sampler'"
+  };
+  option (buf.validate.message).cel = {
+    id: "identity_executor.server"
+    message: "identity_executor tls server_uri must name the Environments listener"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/session-dispatcher'"
+  };
   string target = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "^[^{}]+$"

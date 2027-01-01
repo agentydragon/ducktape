@@ -50,8 +50,8 @@ independently of changes to the stored incarnation. History announcements carry 
 `EnvironmentDestination` and repeat the placement equality check. The
 Dispatcher supplies the execution Identity named by the executor's Environment. The Sampler requires its
 UID and retains the UID alone in the immutable configuration across retries and restarts. The authenticated sampler
-actor remains the journal producer identity and is retained separately by History. Deployed History and
-Gateway connections verify the exact receiver service URI and present
+actor remains the journal producer identity and is retained separately by History. History and
+Executor connections verify the exact receiver service URI and present
 `spiffe://agentplane/central-sampler` over mTLS. `gateway.tls.server_uri` must be
 `spiffe://agentplane/runtime-proxy`, the `runtime-gateway` Service's identity.
 The Dispatcher uses its one configured central sampler target; callers select the V1 placement. Model and effort must be server-configured. HarnessHost RPCs require a verified client
@@ -70,8 +70,17 @@ provenance. LLM ingress receives the same typed proof when the connection select
 service SVID. Neither JavaScript nor tool arguments can name or override the typed delegation; History
 refuses a push whose announced Identity, Session or journal kind differs from the envelope, and both
 receivers refuse an Identity incarnation that no longer exists, as they refuse an Environment whose
-Identity is gone. Direct Anthropic connections carry no delegation. Executor and Gateway calls stay
-the sampler's own: they are environment-bound, not caller-bound.
+Identity is gone. Direct Anthropic connections carry no delegation. The `gateway` Executor route
+uses the Sampler SVID and sends Session attribution. With `identity_executor`, the Sampler verifies
+`spiffe://agentplane/session-dispatcher` and sends the retained Identity and Session provenance
+on every Executor call, including stream opens and reconnects. The journal keeps the Session;
+the wire scope carries the incarnation fence without attribution. Environments checks the live
+Identity against the fixed Environment binding and supplies Identity attribution. A denial never
+falls back to Gateway.
+
+Before switching routes in either direction, drain live process handles. Their native execution
+sessions belong to the original attribution and cannot resume under the other owner.
+
 Reusing an identifier with a different payload conflicts. The integration app owns neither this
 admission nor the continuation database.
 

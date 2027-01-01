@@ -50,6 +50,11 @@ func svid(server string) *peertlsconfig.ClientTLS {
 	}
 }
 
+func useIdentityExecutor(c *samplerconfig.Settings) *samplerconfig.IdentityExecutor {
+	c.Executor = &samplerconfig.Settings_IdentityExecutor{IdentityExecutor: &samplerconfig.IdentityExecutor{Target: proto.String("test-environments.fixture.invalid:8080"), Tls: svid(peertls.SessionDispatcherURI)}}
+	return c.GetIdentityExecutor()
+}
+
 func useGateway(c *samplerconfig.Settings) *samplerconfig.Gateway {
 	c.Executor = &samplerconfig.Settings_Gateway{
 		Gateway: &samplerconfig.Gateway{Target: proto.String("test-gateway.fixture.invalid:8080"), Tls: svid(peertls.RuntimeProxyURI)},
@@ -66,7 +71,8 @@ func ingressConnection(c *samplerconfig.Settings) *samplerconfig.Connection {
 
 func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 	for name, mutate := range map[string]func(*samplerconfig.Settings){
-		"fixture": func(*samplerconfig.Settings) {},
+		"fixture":                       func(*samplerconfig.Settings) {},
+		"Executor through Environments": func(c *samplerconfig.Settings) { useIdentityExecutor(c) },
 		"History and Gateway over the central Sampler SVID": func(c *samplerconfig.Settings) {
 			useGateway(c)
 			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
@@ -460,6 +466,8 @@ func TestExecutorRules(t *testing.T) {
 		rules  []string
 	}{
 		{"no executor", func(c *samplerconfig.Settings) { c.Executor = nil }, []string{"required"}},
+		{"Identity Executor on Gateway listener", func(c *samplerconfig.Settings) { useIdentityExecutor(c).Tls = svid(peertls.RuntimeProxyURI) }, []string{"identity_executor.server"}},
+		{"Identity Executor with wrong caller", func(c *samplerconfig.Settings) { useIdentityExecutor(c).Tls.ClientUri = proto.String(peertls.AppURI) }, []string{"identity_executor.caller"}},
 		{"gateway without TLS", func(c *samplerconfig.Settings) { useGateway(c).Tls = nil }, []string{"gateway.caller", "gateway.server", "required"}},
 		{"gateway wrong caller", func(c *samplerconfig.Settings) {
 			useGateway(c).Tls.ClientUri = proto.String(peertls.AppURI)
