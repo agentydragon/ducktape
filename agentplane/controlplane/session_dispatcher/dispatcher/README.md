@@ -190,9 +190,8 @@ Session lease every ten seconds; a lease lasts thirty seconds. See the
 - A Dispatcher admission proves only that the Runner journaled the command. History owns command outcomes,
   including its separate `no_op` outcome.
 - Environment Pods keep their proxy-only egress. The relay reaches the shared TLS gRPC listener through
-  central CONNECT and authenticates with its Runner SVID; the configured CLI credential string remains
-  inert. Dispatcher certificate admission and exact service grants remain unchanged. A concrete
-  MCP/client caller and History provenance propagation remain outside this transport change.
+  central CONNECT and authenticates with its Runner SVID. Managed Environments omit a CLI bearer
+  credential for Sessions; Dispatcher applies its method grants to the authenticated caller.
 
 The detailed delivery and transport contract is in [SPEC.md](SPEC.md).
 

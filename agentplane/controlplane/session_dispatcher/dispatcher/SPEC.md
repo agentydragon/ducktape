@@ -347,9 +347,9 @@ LLM ingress enforces route grants. [Cases](route_grants_integration_test.go).
 
 Environment Pods retain proxy-only egress. Their credential-holding relay reaches the shared TLS gRPC
 listener through central CONNECT; the listener authenticates the Runner SVID before applying the
-Dispatcher method rules. EnvironmentService has its own listener. The configured CLI credential string
-remains inert for compatibility. Backend callers use the same listener with the configured
-Dispatcher certificate admission and exact grants.
+Dispatcher method rules. Managed Environments omit a Sessions bearer credential. EnvironmentService
+has its own listener. Backend callers use the same Dispatcher listener with the configured certificate
+admission and exact grants.
 
 ## Typed delivery observations
 
