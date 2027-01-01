@@ -63,7 +63,7 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
             'const started = await tools.exec_command({cmd: "echo before-resume >> incarnation.txt; sleep 120", '
             "yield_time_ms: 1000});\n"
             'if (started.session_id === undefined) throw new Error("expected a live process handle");\n'
-            'store("pre_resume_process", started.session_id);\n'
+            'await store("pre_resume_process", started.session_id);\n'
             "text(JSON.stringify({session_id: started.session_id, output: started.output}));"
         )
         async with request._exchange as exchange:

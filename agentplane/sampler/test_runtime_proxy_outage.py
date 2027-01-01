@@ -207,7 +207,7 @@ async def _start_live_read(
         "start-process",
         f"const started = await tools.exec_command({{cmd: {json.dumps(command)}, yield_time_ms: 1000}});\n"
         'if (started.session_id === undefined) throw new Error("process was not left running");\n'
-        'store("handle", started.session_id);\n'
+        'await store("handle", started.session_id);\n'
         "text(JSON.stringify(started));",
     )
     exchange = await stack.endpoint.next_after_cold_tool()
@@ -240,7 +240,7 @@ async def _start_live_read(
     await send_cell(
         exchange,
         read_call_id,
-        'const handle = load("handle");\n'
+        'const handle = await load("handle");\n'
         "const result = await tools.write_stdin({session_id: handle, yield_time_ms: 30000});\n"
         "text(JSON.stringify({handle, result}));\n"
         "if (result.session_id !== undefined) {\n"

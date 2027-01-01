@@ -65,6 +65,7 @@
   };
   const describe = (value) => (typeof value === "string" ? value : (encode(value) ?? String(value)));
   const callback = (op, args) => dispatch(encode({ op, ...args }))[1];
+  const loadValue = async (key) => callback("load", { key: String(key) });
   const tools = Object.create(null);
   for (const definition of catalog) {
     const { name, namespace } = definition.tool_name;
@@ -85,7 +86,15 @@
     audio: (value) => media("audio", "audio", value),
     generatedImage: (value) => media("generated_image", "image", value),
     notify: async (value) => callback("notify", { text: describe(value) }),
-    load: async (key) => callback("load", { key: String(key) }),
+    load: (key) =>
+      new Proxy(loadValue(key), {
+        get(promise, property) {
+          if (property === "then" || property === "catch" || property === "finally") {
+            return promise[property].bind(promise);
+          }
+          throw new TypeError("load() returns a Promise; use await load(key)");
+        },
+      }),
     store: async (key, value) => callback("store", { key: String(key), value_json: encode(value) }),
     yield_control: () => {
       callback("yield", {}).catch(() => {});
