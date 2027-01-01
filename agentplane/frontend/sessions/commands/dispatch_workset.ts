@@ -120,6 +120,7 @@ export function watchDispatchWorkset(sessionId: string, publish: (view: WorksetV
         if (token && isRejectedDispatcherWatchToken(reason)) token = "";
       },
       onFrame: (frame) => {
+        if (frame.frame.case === "reconnectRequired") return;
         if (!frame.resumeToken) throw new Error("Dispatcher omitted the watch checkpoint");
         if (frame.frame.case !== "workset") throw new Error("Dispatcher omitted the Session workset");
         checkWorkset(frame.frame.value, sessionId);

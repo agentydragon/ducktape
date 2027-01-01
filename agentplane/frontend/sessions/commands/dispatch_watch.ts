@@ -111,6 +111,8 @@ function watchBatch(
       },
       onFrame: async ({ frame, resumeToken: checkpoint }) => {
         try {
+          // A planned end does not apply a receipt or advance the durable cursor.
+          if (frame.case === "reconnectRequired") return;
           if (frame.case === "filterLimit") {
             if (checkpoint || frame.value < 1 || frame.value >= asked.length)
               throw new Error("Invalid Dispatcher filter limit");
