@@ -71,8 +71,8 @@ const kubernetesNotificationCases: [string, { [key: string]: JsonValue }, string
   ["pods_get", { name: "api-0", namespace: "apps" }, "Get Pod apps/api-0"],
   [
     "pods_log",
-    { name: "api-0", namespace: "apps", container: "api", previous: false, tail: 50 },
-    "View logs for Pod apps/api-0, container api, last 50 lines",
+    { name: "api-0", namespace: "apps", container: "api", previous: true, tail: 50 },
+    "View logs for Pod apps/api-0, container api, previous run",
   ],
 ];
 

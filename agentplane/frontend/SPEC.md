@@ -165,6 +165,11 @@ shorten a long query, path, or title with an ellipsis instead of wrapping it. An
 always open full details to see omitted arguments and complete values. Omitting or shortening
 these details does not remove Approve and Deny from a read that already supports inline decisions.
 
+An approval notification that offers Approve and Deny follows the same compact guarantee: it
+shows the operation, target, and the few arguments most likely to change the decision, using
+the card's omissions and shortened values. Open the request in Agentplane to see exact
+arguments and complete values.
+
 A formatted shell preview shows the interpreter and its options above the script. Arguments after
 the script are counted on the compact card and can be opened separately, with their shell names
 starting at `$0`. Raw retains the complete recorded call.

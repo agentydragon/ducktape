@@ -5,8 +5,7 @@ import type * as z from "zod";
 import { type ActionPresentation, expandsForDetails } from "../presentation";
 import { definePreview, type ArgumentsPreview } from "../entry";
 import { podsLogArguments } from "../../schemas/kubernetes_admin/arguments";
-import { podsLogOptions } from "../../schemas/kubernetes_admin/pods_log";
-import { kubernetesTarget } from "../../schemas/kubernetes_admin/target";
+import { podsLogLimit, podsLogSource } from "../../schemas/kubernetes_admin/pods_log";
 import { kubernetesTextResult } from "./text_result";
 
 export function offersCardDecisionButtonsPodsLog(args: unknown): boolean {
@@ -14,19 +13,18 @@ export function offersCardDecisionButtonsPodsLog(args: unknown): boolean {
 }
 
 function PodsLogLabel({ args }: { args: z.infer<typeof podsLogArguments> }): JSX.Element {
+  const { target, suffix } = podsLogSource(args);
   return (
     <Text size="sm" fw={600}>
-      View logs for <Code>{kubernetesTarget("Pod", args.name, args.namespace)}</Code>
-      {podsLogOptions({ container: args.container, previous: args.previous })
-        .map((option) => `, ${option}`)
-        .join("")}
+      View logs for <Code>{target}</Code>
+      {suffix}
     </Text>
   );
 }
 
 export const podsLogLabel: ArgumentsPreview = definePreview(podsLogArguments, PodsLogLabel);
 const podsLogPreview = definePreview(podsLogArguments, ({ args }) => {
-  const [tail] = podsLogOptions({ tail: args.tail });
+  const tail = podsLogLimit(args.tail);
   return tail ? <Text size="sm">Read {tail}</Text> : null;
 });
 
