@@ -182,6 +182,12 @@ def test_vm_setup_matches_the_guest_disk_and_runtime_file_contract(
     assert runtime["control"]["security"]["mtls"]["client_ca_file"] == (
         f"{workload_trust['mount']}/{workload_trust['key']}"
     )
+    command = runtime["process_environment"]["values"]
+    assert command["HOME"] == "/state/home"
+    assert command["TZ"]
+    assert command["TZDIR"] == "/usr/share/zoneinfo"
+    for name in ("HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE"):
+        assert command[name] == runtime["environment_runtime_environment"]["values"][name]
     assert runtime["harness_environment"]["values"]["PATH"].endswith(f"{contract['disks']['runtime']['mount']}/bin")
     assert runtime["environment"]["block_devices"] == [contract["disks"]["workspace"]["device"]]
     assert contract["files"]["runtime_config"] in config_map
