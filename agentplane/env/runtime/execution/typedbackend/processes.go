@@ -15,7 +15,7 @@ import (
 )
 
 type ProcessServer struct {
-	pb.UnimplementedProcessBackendServer
+	pb.UnimplementedProcessBackendServiceServer
 	Native *native.Server
 	Shell  *executorpb.ExecutionShell
 }
@@ -25,17 +25,17 @@ func (s *ProcessServer) caller(scope *executorpb.ExecutionScope) (*native.Proces
 	return r, processError(err)
 }
 
-func (s *ProcessServer) GetExecutor(_ context.Context, req *pb.GetExecutorRequest) (*api.GetExecutorResponse, error) {
+func (s *ProcessServer) GetExecutor(_ context.Context, req *pb.GetExecutorRequest) (*pb.GetExecutorResponse, error) {
 	processes, err := s.caller(req.GetScope())
 	if err != nil {
 		return nil, err
 	}
 	limits := processes.Limits()
-	return &api.GetExecutorResponse{
+	return &pb.GetExecutorResponse{Response: &api.GetExecutorResponse{
 		ShellName: s.Shell.GetName(), ShellPath: s.Shell.GetPath(),
 		StartWait: limits.GetStartWait(), MaxWait: limits.GetMaxWait(),
 		MaxIdleTimeout: limits.GetMaxIdleTimeout(), MaxOutputBytes: limits.GetMaxOutputBytes(),
-	}, nil
+	}}, nil
 }
 
 func processError(err error) error {
@@ -91,7 +91,7 @@ func processOutput(p native.OutputPage) *api.ProcessOutput {
 	return o
 }
 
-func (s *ProcessServer) StartProcess(ctx context.Context, in *pb.StartProcessRequest) (*api.StartProcessResponse, error) {
+func (s *ProcessServer) StartProcess(ctx context.Context, in *pb.StartProcessRequest) (*pb.StartProcessResponse, error) {
 	r, err := s.caller(in.GetScope())
 	if err != nil {
 		return nil, err
@@ -101,10 +101,10 @@ func (s *ProcessServer) StartProcess(ctx context.Context, in *pb.StartProcessReq
 	if err != nil {
 		return nil, processError(err)
 	}
-	return &api.StartProcessResponse{ProcessId: id, Output: processOutput(page)}, nil
+	return &pb.StartProcessResponse{Response: &api.StartProcessResponse{ProcessId: id, Output: processOutput(page)}}, nil
 }
 
-func (s *ProcessServer) ReadProcess(ctx context.Context, in *pb.ReadProcessRequest) (*api.ReadProcessResponse, error) {
+func (s *ProcessServer) ReadProcess(ctx context.Context, in *pb.ReadProcessRequest) (*pb.ReadProcessResponse, error) {
 	r, err := s.caller(in.GetScope())
 	if err != nil {
 		return nil, err
@@ -114,10 +114,10 @@ func (s *ProcessServer) ReadProcess(ctx context.Context, in *pb.ReadProcessReque
 	if err != nil {
 		return nil, processError(err)
 	}
-	return &api.ReadProcessResponse{Output: processOutput(page)}, nil
+	return &pb.ReadProcessResponse{Response: &api.ReadProcessResponse{Output: processOutput(page)}}, nil
 }
 
-func (s *ProcessServer) ListProcesses(ctx context.Context, in *pb.ListProcessesRequest) (*api.ListProcessesResponse, error) {
+func (s *ProcessServer) ListProcesses(ctx context.Context, in *pb.ListProcessesRequest) (*pb.ListProcessesResponse, error) {
 	r, err := s.caller(in.GetScope())
 	if err != nil {
 		return nil, err
@@ -126,10 +126,10 @@ func (s *ProcessServer) ListProcesses(ctx context.Context, in *pb.ListProcessesR
 	for _, p := range r.List() {
 		out.Processes = append(out.Processes, &api.ProcessSummary{ProcessId: p.ID, Exited: p.Exited, ExitCode: exitCode(p.ExitCode), Closed: p.Closed})
 	}
-	return out, nil
+	return &pb.ListProcessesResponse{Response: out}, nil
 }
 
-func (s *ProcessServer) WriteProcess(ctx context.Context, in *pb.WriteProcessRequest) (*api.WriteProcessResponse, error) {
+func (s *ProcessServer) WriteProcess(ctx context.Context, in *pb.WriteProcessRequest) (*pb.WriteProcessResponse, error) {
 	r, err := s.caller(in.GetScope())
 	if err != nil {
 		return nil, err
@@ -139,10 +139,10 @@ func (s *ProcessServer) WriteProcess(ctx context.Context, in *pb.WriteProcessReq
 	if err != nil {
 		return nil, processError(err)
 	}
-	return &api.WriteProcessResponse{}, nil
+	return &pb.WriteProcessResponse{Response: &api.WriteProcessResponse{}}, nil
 }
 
-func (s *ProcessServer) SignalProcess(ctx context.Context, in *pb.SignalProcessRequest) (*api.SignalProcessResponse, error) {
+func (s *ProcessServer) SignalProcess(ctx context.Context, in *pb.SignalProcessRequest) (*pb.SignalProcessResponse, error) {
 	r, err := s.caller(in.GetScope())
 	if err != nil {
 		return nil, err
@@ -152,10 +152,10 @@ func (s *ProcessServer) SignalProcess(ctx context.Context, in *pb.SignalProcessR
 	if err != nil {
 		return nil, processError(err)
 	}
-	return &api.SignalProcessResponse{}, nil
+	return &pb.SignalProcessResponse{Response: &api.SignalProcessResponse{}}, nil
 }
 
-func (s *ProcessServer) TerminateProcess(ctx context.Context, in *pb.TerminateProcessRequest) (*api.TerminateProcessResponse, error) {
+func (s *ProcessServer) TerminateProcess(ctx context.Context, in *pb.TerminateProcessRequest) (*pb.TerminateProcessResponse, error) {
 	r, err := s.caller(in.GetScope())
 	if err != nil {
 		return nil, err
@@ -165,10 +165,10 @@ func (s *ProcessServer) TerminateProcess(ctx context.Context, in *pb.TerminatePr
 	if err != nil {
 		return nil, processError(err)
 	}
-	return &api.TerminateProcessResponse{WasRunning: running}, nil
+	return &pb.TerminateProcessResponse{Response: &api.TerminateProcessResponse{WasRunning: running}}, nil
 }
 
-func (s *ProcessServer) ReleaseProcess(ctx context.Context, in *pb.ReleaseProcessRequest) (*api.ReleaseProcessResponse, error) {
+func (s *ProcessServer) ReleaseProcess(ctx context.Context, in *pb.ReleaseProcessRequest) (*pb.ReleaseProcessResponse, error) {
 	r, err := s.caller(in.GetScope())
 	if err != nil {
 		return nil, err
@@ -178,5 +178,5 @@ func (s *ProcessServer) ReleaseProcess(ctx context.Context, in *pb.ReleaseProces
 	if err != nil {
 		return nil, processError(err)
 	}
-	return &api.ReleaseProcessResponse{}, nil
+	return &pb.ReleaseProcessResponse{Response: &api.ReleaseProcessResponse{}}, nil
 }

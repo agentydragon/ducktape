@@ -116,7 +116,7 @@ func runServer(args []string) int {
 	defer listener.Close()
 	rpc := grpc.NewServer(requestvalidation.ServerOptions()...)
 	executionShell := &pb.ExecutionShell{Name: shell.Name, Path: shell.Path}
-	processbackendpb.RegisterProcessBackendServer(rpc, &typedbackend.ProcessServer{Native: core, Shell: executionShell})
+	processbackendpb.RegisterProcessBackendServiceServer(rpc, &typedbackend.ProcessServer{Native: core, Shell: executionShell})
 	pb.RegisterExecutorServer(rpc, typedbackend.New(core, executionShell))
 	healthService := health.NewServer()
 	healthService.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)

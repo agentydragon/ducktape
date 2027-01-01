@@ -30,7 +30,7 @@ type directExecutionTestClient struct {
 	runtime     environmentruntimepb.EnvironmentRuntimeClient
 	harnessHost harnesshostpb.HarnessHostClient
 	executor    executorpb.ExecutorClient
-	processes   processbackendpb.ProcessBackendClient
+	processes   processbackendpb.ProcessBackendServiceClient
 	callCtx     context.Context
 	stopWatch   func() error
 	incarnation string
@@ -58,7 +58,7 @@ func startDirectExecutionTestClient(t *testing.T, r *Runtime, incarnation string
 	}
 	return &directExecutionTestClient{
 		ctx: ctx, runtime: runtimeClient, harnessHost: harnesshostpb.NewHarnessHostClient(conn),
-		processes: processbackendpb.NewProcessBackendClient(conn),
+		processes: processbackendpb.NewProcessBackendServiceClient(conn),
 		executor:  executorpb.NewExecutorClient(conn), stopWatch: func() error {
 			stopWatch()
 			for {

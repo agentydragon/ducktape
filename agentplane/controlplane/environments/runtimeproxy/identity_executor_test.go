@@ -36,7 +36,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot string, executor executorpb.ExecutorServer, processes ...processbackendpb.ProcessBackendServer) forwarding.Destination {
+func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot string, executor executorpb.ExecutorServer, processes ...processbackendpb.ProcessBackendServiceServer) forwarding.Destination {
 	t.Helper()
 	destination, err := g.runtimeDestination(t.Context(), f.environment)
 	if err != nil {
@@ -51,7 +51,7 @@ func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot 
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, &observedRuntime{environmentUID: string(f.environment.UID), incarnationUID: string(f.pod.UID), bootID: boot})
 	executorpb.RegisterExecutorServer(server, executor)
 	for _, backend := range processes {
-		processbackendpb.RegisterProcessBackendServer(server, backend)
+		processbackendpb.RegisterProcessBackendServiceServer(server, backend)
 	}
 	destination.Target = grpcserver.Serve(t, server)
 	_, done, _ := runObserver(t, g, destination)

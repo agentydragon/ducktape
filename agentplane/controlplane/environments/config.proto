@@ -12,8 +12,6 @@ import "agentplane/controlplane/environments/runtimeconfig/catalog.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig";
-
 message Settings {
   option (buf.validate.message).cel = {
     id: "settings.runner_gateway_svid"

@@ -7,32 +7,30 @@ import "agentplane/env/api/executor.proto";
 import "agentplane/proto/routing.proto";
 import "buf/validate/validate.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/env/api/processbackendpb";
-
 // Only Environments supplies the scope. A public process request cannot carry it.
-service ProcessBackend {
-  rpc GetExecutor(GetExecutorRequest) returns (agentplane.environments.GetExecutorResponse) {
+service ProcessBackendService {
+  rpc GetExecutor(GetExecutorRequest) returns (GetExecutorResponse) {
     option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
   }
-  rpc StartProcess(StartProcessRequest) returns (agentplane.environments.StartProcessResponse) {
+  rpc StartProcess(StartProcessRequest) returns (StartProcessResponse) {
     option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
   }
-  rpc ReadProcess(ReadProcessRequest) returns (agentplane.environments.ReadProcessResponse) {
+  rpc ReadProcess(ReadProcessRequest) returns (ReadProcessResponse) {
     option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
   }
-  rpc WriteProcess(WriteProcessRequest) returns (agentplane.environments.WriteProcessResponse) {
+  rpc WriteProcess(WriteProcessRequest) returns (WriteProcessResponse) {
     option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
   }
-  rpc SignalProcess(SignalProcessRequest) returns (agentplane.environments.SignalProcessResponse) {
+  rpc SignalProcess(SignalProcessRequest) returns (SignalProcessResponse) {
     option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
   }
-  rpc TerminateProcess(TerminateProcessRequest) returns (agentplane.environments.TerminateProcessResponse) {
+  rpc TerminateProcess(TerminateProcessRequest) returns (TerminateProcessResponse) {
     option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
   }
-  rpc ListProcesses(ListProcessesRequest) returns (agentplane.environments.ListProcessesResponse) {
+  rpc ListProcesses(ListProcessesRequest) returns (ListProcessesResponse) {
     option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
   }
-  rpc ReleaseProcess(ReleaseProcessRequest) returns (agentplane.environments.ReleaseProcessResponse) {
+  rpc ReleaseProcess(ReleaseProcessRequest) returns (ReleaseProcessResponse) {
     option (agentplane.proto.environment_route) = {field: "request.environment_uid"};
   }
 }
@@ -75,4 +73,36 @@ message ListProcessesRequest {
 message ReleaseProcessRequest {
   agentplane.executor.ExecutionScope scope = 1 [(buf.validate.field).required = true];
   agentplane.environments.ReleaseProcessRequest request = 2 [(buf.validate.field).required = true];
+}
+
+message GetExecutorResponse {
+  agentplane.environments.GetExecutorResponse response = 1;
+}
+
+message StartProcessResponse {
+  agentplane.environments.StartProcessResponse response = 1;
+}
+
+message ReadProcessResponse {
+  agentplane.environments.ReadProcessResponse response = 1;
+}
+
+message WriteProcessResponse {
+  agentplane.environments.WriteProcessResponse response = 1;
+}
+
+message SignalProcessResponse {
+  agentplane.environments.SignalProcessResponse response = 1;
+}
+
+message TerminateProcessResponse {
+  agentplane.environments.TerminateProcessResponse response = 1;
+}
+
+message ListProcessesResponse {
+  agentplane.environments.ListProcessesResponse response = 1;
+}
+
+message ReleaseProcessResponse {
+  agentplane.environments.ReleaseProcessResponse response = 1;
 }

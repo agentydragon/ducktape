@@ -85,10 +85,10 @@ func TestTextPagesAndBackendReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	connect := func(core *native.Server) backend.ProcessBackendClient {
+	connect := func(core *native.Server) backend.ProcessBackendServiceClient {
 		s := grpc.NewServer()
-		backend.RegisterProcessBackendServer(s, &ProcessServer{Native: core})
-		return backend.NewProcessBackendClient(grpcserver.ConnectInMemory(t, s))
+		backend.RegisterProcessBackendServiceServer(s, &ProcessServer{Native: core})
+		return backend.NewProcessBackendServiceClient(grpcserver.ConnectInMemory(t, s))
 	}
 	client := connect(core)
 	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-caller"}}
@@ -102,8 +102,8 @@ func TestTextPagesAndBackendReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read.ProcessId = short.ProcessId
-	page := short.Output
+	read.ProcessId = short.GetResponse().GetProcessId()
+	page := short.GetResponse().GetOutput()
 	stdout, stderr := "", ""
 	for {
 		if len(page.GetStdoutNonUtf8()) != 0 || len(page.GetStderrNonUtf8()) != 0 {
@@ -119,7 +119,7 @@ func TestTextPagesAndBackendReplacement(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		page = result.Output
+		page = result.GetResponse().GetOutput()
 	}
 	if stdout != "abc🙂" || stderr != "ok" || page.GetExitCode() != 7 {
 		t.Fatalf("stdout=%q stderr=%q page=%v", stdout, stderr, page)

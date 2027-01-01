@@ -29,7 +29,7 @@ var ErrFencedBackendLoss = errors.New("execution backend loss was fenced")
 // API shares a single supervised backend connection across both RPC surfaces.
 type API struct {
 	executorpb.ExecutorServer
-	Processes processbackendpb.ProcessBackendClient
+	Processes processbackendpb.ProcessBackendServiceClient
 }
 
 // RunEmbedded keeps the supervised backend under the Runtime process lifetime. The
@@ -196,7 +196,7 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 			}
 		}
 	} else {
-		ready(&API{ExecutorServer: executionAdapter, Processes: processbackendpb.NewProcessBackendClient(backendConn)}, lifetime)
+		ready(&API{ExecutorServer: executionAdapter, Processes: processbackendpb.NewProcessBackendServiceClient(backendConn)}, lifetime)
 	}
 	if err == nil {
 		<-lifetime.Done()
