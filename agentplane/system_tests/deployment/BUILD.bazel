@@ -584,6 +584,7 @@ py_test(
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy:config_pb2",
+        "//agentplane/policy:service_callers",
         "//agentplane/policy/api:policy_service_pb2",
         "//agentplane/policy/api:policy_service_pb2_grpc",
         "//agentplane/policy/testing:policy_client",

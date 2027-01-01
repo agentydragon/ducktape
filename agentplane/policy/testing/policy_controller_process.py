@@ -39,6 +39,7 @@ from agentplane.net.peertls.config import (
 )
 from agentplane.policy import config_pb2
 from agentplane.policy.api import policy_service_pb2
+from agentplane.policy.service_callers import service_caller_methods
 from agentplane.policy.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.policy.testing.policy_client import PolicyClient
 from agentplane.testing.certificate_crd import install_certificate_crd
@@ -280,8 +281,9 @@ async def policy_controller(
                 tls=listener_pb2.TLS(cert_file=str(server_cert), key_file=str(server_key)),
                 spiffe=listener_pb2.SpiffeAuth(ca_file=str(ca_file)),
             ),
-            reader_services=client_uris | {POLICY_MANAGER_URI},
-            writer_services=writer_uris,
+            service_caller_methods=service_caller_methods(
+                readers=client_uris | {POLICY_MANAGER_URI}, writers=writer_uris, managers=[POLICY_MANAGER_URI]
+            ),
             claim_owner_kinds=claims,
             workload_reader_scopes={
                 caller: config_pb2.Namespaces(namespaces=sorted(namespaces))
@@ -292,7 +294,6 @@ async def policy_controller(
             )
             if workload_issuer is not None
             else None,
-            policy_manager_services=[POLICY_MANAGER_URI],
             database_max_connections=4,
             binding_sweep_interval=duration_pb2.Duration(seconds=60),
         )

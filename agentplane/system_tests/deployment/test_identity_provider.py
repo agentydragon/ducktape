@@ -25,6 +25,7 @@ from agentplane.net.peertls.config import (
 )
 from agentplane.policy import config_pb2
 from agentplane.policy.api import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
+from agentplane.policy.service_callers import service_caller_methods
 from agentplane.policy.testing.policy_client import PolicyClient
 from agentplane.system_tests.deployment.fixture_database import add_database
 from agentplane.system_tests.driver.cluster import Cluster
@@ -79,8 +80,11 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
             tls=listener_pb2.TLS(cert_file=str(_TLS_DIR / "cert.pem"), key_file=str(_TLS_DIR / "key.pem")),
             spiffe=listener_pb2.SpiffeAuth(ca_file=str(_TLS_DIR / "ca.pem")),
         ),
-        reader_services=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
-        writer_services=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
+        service_caller_methods=service_caller_methods(
+            readers=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
+            writers=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
+            managers=[],
+        ),
         claim_owner_kinds={SESSIONS_URI: config_pb2.CLAIM_OWNER_KIND_SESSION},
         database_max_connections=4,
         binding_sweep_interval=duration_pb2.Duration(seconds=60),

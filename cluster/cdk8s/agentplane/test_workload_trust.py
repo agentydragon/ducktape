@@ -214,7 +214,8 @@ def test_service_reaches_policy_service_as_itself(
     tls_port = one(p for p in service["spec"]["ports"] if p["port"] == int(port))
     assert tls_port["name"] == "grpc-tls"
     policy = mounted_settings.policy_controller(staging_manifests)
-    assert client_uri in policy["reader_services"]
+    readers = policy["service_caller_methods"]["callers"]
+    assert "/agentplane.policy.v1.PolicyService/WatchPolicyBindings" in readers[client_uri]["methods"]
     outbound = find_resource(staging_manifests, "CiliumNetworkPolicy", deployment)["spec"]["egress"]
     assert any(
         rule.get("toEndpoints", [{}])[0].get("matchLabels", {}).get("app.kubernetes.io/name") == "policy-controller"
@@ -227,7 +228,10 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
     container, mounts = _service_container(staging_manifests, "policy-controller")
     settings = mounted_settings.policy_controller(staging_manifests)
     rpc = settings["rpc"]
-    assert set(settings["reader_services"]) == {
+    assert not {"reader_services", "writer_services", "policy_manager_services"} & settings.keys()
+    callers = settings["service_caller_methods"]["callers"]
+    prefix = "/agentplane.policy.v1.PolicyService/"
+    assert {uri for uri, grant in callers.items() if prefix + "WatchPolicyBindings" in grant["methods"]} == {
         ACTIONS_URI,
         CROSSPLANE_PROVIDER_AGENTPLANE_URI,
         APP_URI,
@@ -239,7 +243,17 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
         ENVIRONMENT_CONTROLLER_URI,
         THREADS_URI,
     }
-    assert settings["writer_services"] == [APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI]
+    assert {uri for uri, grant in callers.items() if prefix + "CreateIdentity" in grant["methods"]} == {
+        APP_URI,
+        CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    }
+    assert {uri for uri, grant in callers.items() if prefix + "WatchEgressCredentials" in grant["methods"]} == {
+        EGRESS_PROXY_URI
+    }
+    assert {uri for uri, grant in callers.items() if prefix + "ReportPolicyBindingCondition" in grant["methods"]} == {
+        ENVIRONMENT_CONTROLLER_URI,
+        SESSIONS_URI,
+    }
     _assert_mounted_tls(staging_manifests, mounts, rpc["tls"] | rpc["spiffe"], POLICY_CONTROLLER_URI)
 
     tls_port = int(rpc["listen_address"].rsplit(":", 1)[1])
