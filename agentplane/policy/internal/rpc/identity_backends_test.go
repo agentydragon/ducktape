@@ -77,7 +77,7 @@ func newBackendFixture(t *testing.T, url string) *backendFixture {
 		t.Fatal(err)
 	}
 	callers := []string{appURI, providerURI}
-	service, err := New(policyNS, nil, newTestEnvironments(), callers, callers, nil, claimOwnerServices, records)
+	service, err := New(policyNS, nil, newTestEnvironments(), testDirectMethods(callers, callers), claimOwnerServices, records)
 	if err != nil {
 		t.Fatal(err)
 	}

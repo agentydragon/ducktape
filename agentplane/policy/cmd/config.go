@@ -52,20 +52,11 @@ func (c config) validate() error {
 		return fmt.Errorf("%s is required", databaseURLEnv)
 	}
 	s := c.settings
-	for _, callers := range [][]string{
-		s.GetReaderServices(), s.GetWriterServices(), s.GetPolicyManagerServices(), slices.Sorted(maps.Keys(c.claimOwners())),
-	} {
-		if err := auth.ValidateServiceCallers(callers); err != nil {
-			return errors.New("invalid PolicyService service allowlist")
-		}
+	if err := auth.ValidateServiceCallers(slices.Sorted(maps.Keys(c.claimOwners()))); err != nil {
+		return errors.New("invalid PolicyService claim owner service")
 	}
-	if direct := c.directServiceMethods(); direct != nil {
-		if len(s.GetReaderServices()) != 0 || len(s.GetWriterServices()) != 0 || len(s.GetPolicyManagerServices()) != 0 {
-			return errors.New("service_caller_methods cannot be combined with the legacy PolicyService caller lists")
-		}
-		if err := direct.Validate(); err != nil {
-			return fmt.Errorf("service_caller_methods: %w", err)
-		}
+	if err := c.directServiceMethods().Validate(); err != nil {
+		return fmt.Errorf("service_caller_methods: %w", err)
 	}
 	if d := s.GetServiceDelegation(); d != nil {
 		if err := auth.ServiceDelegationFromConfig(d).Validate(); err != nil {

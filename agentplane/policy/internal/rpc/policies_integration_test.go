@@ -41,7 +41,7 @@ func openPolicyFixture(t *testing.T, environments ...*environmentRecord) policyF
 		peertls.EnvironmentControllerURI,
 	}
 	writers := []string{peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI}
-	service, err := New(policyNS, nil, newTestEnvironments(environments...), readers, writers, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
+	service, err := New(policyNS, nil, newTestEnvironments(environments...), testDirectMethods(readers, writers, peertls.CrossplaneProviderAgentplaneURI), nil, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -645,7 +645,7 @@ func TestListPolicyBindingsReadsLiveGrantsForExactIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	service, err := New(policyNS, nil, nil, nil, nil, nil, nil, f.store)
+	service, err := New(policyNS, nil, nil, nil, nil, f.store)
 	if err != nil {
 		t.Fatal(err)
 	}

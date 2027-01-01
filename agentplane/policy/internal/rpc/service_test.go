@@ -95,7 +95,7 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 			t.Fatalf("unsupported fixture seed %T", value)
 		}
 	}
-	service, err := New(policyNS, []string{policyNS, "fake-workloads"}, environments, readers, writers, nil, claimOwners, store)
+	service, err := New(policyNS, []string{policyNS, "fake-workloads"}, environments, testDirectMethods(readers, writers), claimOwners, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,10 +106,36 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 	return service, methods, &serviceState{policies: store, environments: environments}
 }
 
+func testDirectMethods(readers, writers []string, managers ...string) DirectServiceMethods {
+	grants := make(DirectServiceMethods)
+	for _, reader := range readers {
+		grants[reader] = append(grants[reader], readerServiceMethods...)
+		if reader == peertls.ActionsURI {
+			grants[reader] = append(grants[reader], policypb.PolicyService_GetIdentity_FullMethodName)
+		} else {
+			grants[reader] = append(grants[reader], recordReadMethods...)
+		}
+		if reader == peertls.EgressProxyURI {
+			grants[reader] = append(grants[reader], policypb.PolicyService_WatchEgressCredentials_FullMethodName)
+		}
+		if len(conditionTypes[reader]) != 0 {
+			grants[reader] = append(grants[reader], policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName)
+		}
+	}
+	for _, writer := range writers {
+		grants[writer] = append(grants[writer], writerServiceMethods...)
+	}
+	for _, manager := range managers {
+		grants[manager] = append(grants[manager], policyMutationMethods...)
+		grants[manager] = append(grants[manager], policypb.PolicyService_GetEgressCredential_FullMethodName)
+	}
+	return grants
+}
+
 func TestPolicyRecordReadsUseTheExactDirectGrant(t *testing.T) {
 	const caller = peertls.SystemTestRuntimeProxyReaderURI
 	service, _, _ := newTestService(t, nil, nil)
-	service.DirectServiceMethods = DirectServiceMethods{
+	service.directServiceMethods = DirectServiceMethods{
 		caller:             {policypb.PolicyService_GetIdentity_FullMethodName},
 		peertls.ActionsURI: {policypb.PolicyService_ResolveIdentityReference_FullMethodName},
 	}
@@ -310,7 +336,10 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 		peertls.EgressProxyURI, peertls.EnvironmentControllerURI, peertls.ControlPlaneObserverURI, peertls.SessionsURI,
 	}
 	service, _, _ := newTestService(t, ids, ids)
-	service.policyManagerServices = []string{peertls.CrossplaneProviderAgentplaneURI, peertls.AppURI}
+	for _, manager := range []string{peertls.CrossplaneProviderAgentplaneURI, peertls.AppURI} {
+		service.directServiceMethods[manager] = append(service.directServiceMethods[manager], policyMutationMethods...)
+		service.directServiceMethods[manager] = append(service.directServiceMethods[manager], policypb.PolicyService_GetEgressCredential_FullMethodName)
+	}
 	if err := service.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Environments: []string{"policies"}, Actions: []string{"fake-workloads"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -1221,7 +1250,7 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 
 	for _, mode := range []string{"explicit-scopes"} {
 		t.Run(mode, func(t *testing.T) {
-			server, err := New("policies", namespaces, nil, nil, nil, nil, nil, state.policies)
+			server, err := New("policies", namespaces, nil, nil, nil, state.policies)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1280,7 +1309,7 @@ func TestWorkloadReadsPolicyRecordsAsItsIdentity(t *testing.T) {
 	uri := registrationURI(t, *record)
 	serve := func(t *testing.T, resolution bool) policypb.PolicyServiceClient {
 		t.Helper()
-		server, err := New("test-policies", []string{"test-workloads"}, nil, []string{peertls.AppURI}, []string{peertls.AppURI}, []string{peertls.AppURI}, nil, state.policies)
+		server, err := New("test-policies", []string{"test-workloads"}, nil, testDirectMethods([]string{peertls.AppURI}, []string{peertls.AppURI}, peertls.AppURI), nil, state.policies)
 		if err != nil {
 			t.Fatal(err)
 		}

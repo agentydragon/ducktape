@@ -96,14 +96,13 @@ Operator grants still require one Identity.
 Every `auto_approve` evaluator requires a nonempty Action list.
 An approval does not grant access to resources checked by the receiving service.
 
-Operator grants use `GrantIdentityPolicyBinding`. `writer_services` lists the exact service SPIFFE IDs allowed to write;
-an empty list denies writes. `reader_services` independently lists the exact service SPIFFE IDs
-for the policy read methods. Neither role implies the other, and both require the gRPC listener to
-verify clients against `rpc.spiffe.ca_file`. Bearers and workload SVIDs are refused, and so are
-delegation envelopes outside [Actions](#actions). A service certificate proves only its listed service
-identity.
+Operator grants use `GrantIdentityPolicyBinding`. Each direct service caller needs a
+`service_caller_methods` entry for the exact RPC. A read grant does not grant writes.
+The gRPC listener verifies service clients against `rpc.spiffe.ca_file`; a service certificate
+proves only its listed service identity. Operator writes refuse bearer and workload credentials,
+and delegation is configured separately for [Actions](#actions).
 
-`PolicyService.CreateIdentity`, behind the same writer allowlist, creates an Identity of the
+`PolicyService.CreateIdentity`, also granted per RPC, creates an Identity of the
 requested name and description in the policy namespace, with no owner: its creator deletes it.
 `ALREADY_EXISTS` if the name or operator login is taken. A launch creates the Identity, grants it PolicySets, then
 creates the environment naming it, as three operations (operator, 2026-11-11).
@@ -146,7 +145,7 @@ authenticated service, kind, and name. A matching retry returns the same active 
 The key survives deletion. A retry for a deleted original or a changed request returns
 `ALREADY_EXISTS`. Readers can supply the key to a Get request to recover the UID of their still-live
 create after a lost response. Update and Delete take the named record's UID. A stale UID cannot act on
-a same-named successor. Policy mutations require the separate `policy_manager_services` role.
+a same-named successor. Grant each policy mutation separately in `service_caller_methods`.
 
 ### Admin grants
 

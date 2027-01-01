@@ -72,7 +72,12 @@ _ISSUING: dict[str, Any] = {
         pytest.param({}, id="Kubernetes mode"),
         pytest.param(_API_ONLY, id="API only"),
         pytest.param(
-            {"reader_services": [ACTIONS_URI], "claim_owner_kinds": {SESSIONS_URI: "CLAIM_OWNER_KIND_SESSION"}},
+            {
+                "service_caller_methods": {
+                    "callers": {ACTIONS_URI: {"methods": ["/agentplane.policy.v1.PolicyService/WatchIdentities"]}}
+                },
+                "claim_owner_kinds": {SESSIONS_URI: "CLAIM_OWNER_KIND_SESSION"},
+            },
             id="service callers",
         ),
         pytest.param(

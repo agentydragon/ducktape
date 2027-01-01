@@ -51,9 +51,16 @@ rpc:
     key_file: /run/agentplane/workload-tls/tls.key
   spiffe:
     ca_file: /run/agentplane/workload-trust/ca.pem
-reader_services: [spiffe://agentplane/app, spiffe://agentplane/crossplane-provider-agentplane]
-writer_services: [spiffe://agentplane/app]
-policy_manager_services: [spiffe://agentplane/crossplane-provider-agentplane]
+service_caller_methods:
+  callers:
+    spiffe://agentplane/app:
+      methods:
+        - /agentplane.policy.v1.PolicyService/GetIdentity
+        - /agentplane.policy.v1.PolicyService/WatchIdentities
+    spiffe://agentplane/crossplane-provider-agentplane:
+      methods:
+        - /agentplane.policy.v1.PolicyService/GetPolicySet
+        - /agentplane.policy.v1.PolicyService/CreatePolicySet
 database_max_connections: 8
 binding_sweep_interval: 60s
 ```
@@ -69,9 +76,9 @@ Startup applies embedded Goose migrations to the Policy Controller database
 Every replica serves PolicyService over verified TLS and reads watch
 snapshots from PostgreSQL. Metrics default to `:8080`, probes to `:8081`.
 
-Use exact service SPIFFE IDs for `reader_services`, `writer_services`,
-`policy_manager_services` and [`claim_owner_kinds`](SPEC.md#identity-claims). See the [watch](SPEC.md#policy-resource-watches)
-and [grant contracts](SPEC.md#grants) for caller authority.
+List the required RPCs for each exact service SPIFFE ID under `service_caller_methods`.
+Identity claims use the separate [`claim_owner_kinds`](SPEC.md#identity-claims) setting.
+See the [watch](SPEC.md#policy-resource-watches) and [grant contracts](SPEC.md#grants).
 
 ### Running the catalog without Kubernetes
 

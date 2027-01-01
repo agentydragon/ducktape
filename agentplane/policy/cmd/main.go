@@ -125,11 +125,10 @@ func run(c config) error {
 			return err
 		}
 	}
-	api, err := policyrpc.New(s.GetPolicyNamespace(), c.workloadNamespaces(), environments, s.GetReaderServices(), s.GetWriterServices(), s.GetPolicyManagerServices(), c.claimOwners(), store)
+	api, err := policyrpc.New(s.GetPolicyNamespace(), c.workloadNamespaces(), environments, c.directServiceMethods(), c.claimOwners(), store)
 	if err != nil {
 		return err
 	}
-	api.DirectServiceMethods = c.directServiceMethods()
 	api.WatchWriteTimeout = s.GetWatchWriteTimeout().AsDuration()
 	if err := api.ConfigureWorkloadWriters(c.workloadWriterNamespaces()); err != nil {
 		return err
