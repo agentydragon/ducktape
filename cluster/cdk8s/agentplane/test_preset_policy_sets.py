@@ -1,5 +1,7 @@
 """Environment presets bind the Action policy sets their principals are meant to hold."""
 
+import json
+from collections import Counter
 from typing import Any
 
 import pytest
@@ -12,6 +14,7 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
 )
 from cluster.cdk8s.agentplane.app_settings import environment_preset_named
 from cluster.cdk8s.agentplane.egress import (
+    BASELINE_POLICY,
     BUILDBUDDY_POLICY,
     GITHUB_AGENTYDRAGON_AGENT_POLICY,
     GITHUB_CLONE_POLICY,
@@ -37,6 +40,37 @@ def test_gitlab_git_writers_have_distinct_project_tokens(staging_manifests: list
 
 def test_no_launch_preset_grants_public_internet(staging_manifests: list[dict[str, Any]]) -> None:
     assert not _holders(staging_manifests, PUBLIC_INTERNET_POLICY)
+
+
+def test_baseline_grants_and_holders(staging_manifests: list[dict[str, Any]]) -> None:
+    legacy = {
+        "alertmanager-reads",
+        "basic",
+        "github-actions-logs",
+        "github-clone",
+        "github-identity-reads",
+        "packages",
+        "public-coder-pr-visuals",
+        "ssh-reads",
+    }
+
+    def grants(policy: str) -> list[str]:
+        return [
+            json.dumps(rule, sort_keys=True)
+            for rule in find_resource(staging_manifests, "PolicySet", policy)["spec"]["forProvider"]["grants"]
+        ]
+
+    assert Counter(grants(BASELINE_POLICY)) == Counter(rule for policy in legacy for rule in grants(policy))
+    holders = set()
+    for doc in staging_manifests:
+        if doc["kind"] != "PolicyBinding":
+            continue
+        sets = {ref["name"] for ref in doc["spec"]["forProvider"]["policySetRefs"]}
+        assert (BASELINE_POLICY in sets) == bool(legacy & sets), doc["metadata"]["name"]
+        if BASELINE_POLICY in sets:
+            assert legacy - {"public-coder-pr-visuals"} <= sets, doc["metadata"]["name"]
+            holders.add(doc["metadata"]["name"])
+    assert holders == {"claude-ai", "finance-agent", "haku", "haku-agent", "public-coder"}
 
 
 def test_agents_can_list_alertmanager_alerts(staging_manifests: list[dict[str, Any]]) -> None:

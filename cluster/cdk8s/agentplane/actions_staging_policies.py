@@ -43,6 +43,8 @@ from cluster.cdk8s import agent_access_profiles as access
 from cluster.cdk8s.agentplane import kubernetes_account_ref, llm_route_sets
 from cluster.cdk8s.agentplane.actions import SANDBOX_GROUP
 from cluster.cdk8s.agentplane.egress import (
+    BASELINE_PLATFORM_RULES,
+    BASELINE_POLICY,
     BASIC_POLICY,
     BUILDBUDDY_POLICY,
     GITHUB_ACTIONS_LOGS_POLICY,
@@ -103,6 +105,8 @@ HAKU_NOTEBOOK_FETCH_POLICY = "haku-notebook-fetch"
 # bindings below bind by name.
 GITHUB_IDENTITY_READS_SET = "github-identity-reads"
 SSH_READS_SET = "ssh-reads"
+_GITHUB_IDENTITY_READS = {"github": ["get_me"]}
+_SSH_READS = {"ssh": ["list_targets"]}
 
 CLAUDE_AI = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="claude-ai"), identity="claude-ai")
 HAKU_AGENT = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="haku-agent"), identity="haku-agent")
@@ -230,6 +234,7 @@ HAKU_SHARED_CORE_POLICIES = (
 HAKU_SHARED_GITHUB_POLICIES = (GITHUB_CLONE_POLICY, GITHUB_AGENTYDRAGON_AGENT_POLICY, GITHUB_ACTIONS_LOGS_POLICY)
 
 _HAKU_CLAUDE_BASE_POLICIES = (
+    BASELINE_POLICY,
     BASIC_POLICY,
     INFERENCE_EXPERIMENTS_POLICY,
     ALERTMANAGER_READS_POLICY,
@@ -545,6 +550,21 @@ def _add_operator_admin(scope: Construct) -> None:
 
 def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_gitlab_ci: Identity) -> None:
     """Render staging Identities and the policies bound to them."""
+    _policy_set(
+        scope,
+        BASELINE_POLICY,
+        description=(
+            "Create Sessions as yourself and bind them to your own Environments; read Alertmanager alerts, "
+            "public package and toolchain downloads, public GitHub repositories via Git, GitHub Actions logs and "
+            "artifacts, and public PR visual reports. Auto-approve GitHub get_me and SSH list_targets."
+        ),
+        rules=[
+            *(rule for grants in BASELINE_PLATFORM_RULES.values() for rule in grants),
+            *EGRESS_POLICIES[ALERTMANAGER_READS_POLICY],
+            AutoApproveIf.exact_actions(actions=_GITHUB_IDENTITY_READS),
+            AutoApproveIf.exact_actions(actions=_SSH_READS),
+        ],
+    )
     _add_operator_admin(scope)
     # The principal a Connection enrolled from the Claude.ai MCP connector acts as, picked by
     # the operator at OAuth consent, and the Identity its boxes run as. The reviewed Identity
@@ -597,7 +617,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         scope,
         GITHUB_IDENTITY_READS_SET,
         description="The caller's own GitHub identity read, with no repository or mutation surface.",
-        actions={"github": ["get_me"]},
+        actions=_GITHUB_IDENTITY_READS,
     )
     # The GitHub reads every coder-like agent gets: any repository a live, unauthenticated lookup
     # confirms public (`github_public_repository` positively confirms visibility rather than
@@ -1094,7 +1114,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         scope,
         SSH_READS_SET,
         description="Auto-approves the SSH MCP backend's list_targets, which only names configured targets and key availability; every other SSH Action stays on the human path.",
-        actions={"ssh": ["list_targets"]},
+        actions=_SSH_READS,
     )
 
     _exact_actions_policy_set(
