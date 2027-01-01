@@ -65,13 +65,13 @@ func Start(ctx context.Context, peer Peer, grace time.Duration) (*Cache, func(),
 
 // Connect runs the Identity cache and returns the PolicyService client on the shared connection.
 // stop ends the cache and closes the connection.
-func Connect(ctx context.Context, peer Peer, grace time.Duration, opts ...Option) (policypb.PolicyServiceClient, *Cache, func(), error) {
+func Connect(ctx context.Context, peer Peer, grace time.Duration) (policypb.PolicyServiceClient, *Cache, func(), error) {
 	connection, err := peer.Dial()
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	policy := policypb.NewPolicyServiceClient(connection)
-	cache, err := New(policy, grace, opts...)
+	cache, err := New(policy, grace)
 	if err != nil {
 		_ = connection.Close()
 		return nil, nil, nil, err

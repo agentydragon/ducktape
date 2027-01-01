@@ -35,7 +35,6 @@ go_test(
     deps = [
         "//agentplane/identity/auth",
         "//agentplane/policy/api:policy_service_go_proto",
-        "//agentplane/proto:identity_go_proto",
         "//agentplane/testing/grpcserver",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
