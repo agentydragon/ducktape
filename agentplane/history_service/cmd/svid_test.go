@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -296,7 +297,16 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	service := startWithSVIDs(t, ca, newPolicyFixture(t), func(c *config) {
-		c.settings.ReaderServiceCallers = []string{peertls.AppURI}
+		c.settings.ReaderServiceCallers = nil
+		c.settings.ServiceCallerMethods = &historyconfig.ServiceCallerMethods{
+			Callers: map[string]*historyconfig.ServiceCallerMethods_Grant{
+				peertls.AppURI: {Methods: []string{historypb.HistoryService_GetSessionSummary_FullMethodName}},
+			},
+		}
+		c.settings.ServiceDelegation = &delegationconfig.ServiceDelegation{
+			Actors:  []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
+			Methods: []string{historypb.HistoryService_ReadSessionEvents_FullMethodName},
+		}
 	})
 	for _, attempt := range []struct {
 		name   string
@@ -306,6 +316,7 @@ func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 	}{
 		{"granted App", peertls.AppURI, false, codes.NotFound},
 		{"ungranted service", peertls.GitHubObserverURI, false, codes.PermissionDenied},
+		{"delegation actor without an effective Identity", peertls.ActionsURI, false, codes.PermissionDenied},
 		{"mixed bearer cannot rescue ungranted peer", peertls.GitHubObserverURI, true, codes.Unauthenticated},
 	} {
 		t.Run(attempt.name, func(t *testing.T) {
@@ -323,9 +334,24 @@ func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 			if attempt.bearer {
 				ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+readerToken)
 			}
-			_, err = historypb.NewHistoryServiceClient(conn).GetSessionSummary(ctx, &historypb.GetSessionSummaryRequest{SessionId: uuid.NewString()})
+			client := historypb.NewHistoryServiceClient(conn)
+			sessionID := uuid.NewString()
+			if attempt.uri == peertls.ActionsURI {
+				_, err := client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: sessionID, Limit: 10})
+				if status.Code(err) != codes.PermissionDenied {
+					t.Fatalf("delegator calling a delegated method directly: %v", err)
+				}
+				return
+			}
+			_, err = client.GetSessionSummary(ctx, &historypb.GetSessionSummaryRequest{SessionId: sessionID})
 			if status.Code(err) != attempt.want {
 				t.Fatalf("service reader: got %v, want %v", err, attempt.want)
+			}
+			if attempt.want == codes.NotFound {
+				_, err = client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: sessionID, Limit: 10})
+				if status.Code(err) != codes.PermissionDenied {
+					t.Fatalf("ungranted RPC for a granted reader: %v", err)
+				}
 			}
 		})
 	}

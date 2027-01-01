@@ -101,6 +101,65 @@ service_delegation:
 	}
 }
 
+func TestServiceCallerMethods(t *testing.T) {
+	const firstCaller = "spiffe://agentplane/system-test-runtime-proxy-reader"
+	const secondCaller = "spiffe://agentplane/controlplane-observer"
+	const summary = historypb.HistoryService_GetSessionSummary_FullMethodName
+	const events = historypb.HistoryService_ReadSessionEvents_FullMethodName
+	const legacy = "reader_service_callers: [" + firstCaller + "]\n"
+	const mapFile = "service_caller_methods:\n  callers:\n" +
+		"    " + firstCaller + ": {methods: [" + summary + "]}\n" +
+		"    " + secondCaller + ": {methods: [" + summary + ", " + events + "]}\n"
+	for _, tc := range []struct {
+		name, config                               string
+		summary, events, otherSummary, otherEvents bool
+	}{
+		{name: "legacy readers can use all reads", config: legacy, summary: true, events: true},
+		{name: "each caller has its own methods", config: mapFile, summary: true, otherSummary: true, otherEvents: true},
+		{name: "empty map grants no direct reads", config: "service_caller_methods: {}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := loadTestConfig(t, requiredFile+tc.config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			methods, err := c.historyMethods(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []struct {
+				caller, method string
+				allowed        bool
+			}{
+				{firstCaller, summary, tc.summary},
+				{firstCaller, events, tc.events},
+				{secondCaller, summary, tc.otherSummary},
+				{secondCaller, events, tc.otherEvents},
+				// Actions may delegate ReadSessionEvents; that doesn't make it a direct reader.
+				{peertls.ActionsURI, events, false},
+			} {
+				if got := methods.AllowsService(want.method, want.caller); got != want.allowed {
+					t.Errorf("direct %s on %s = %t, want %t", want.caller, want.method, got, want.allowed)
+				}
+			}
+		})
+	}
+	for _, tc := range []struct{ name, file string }{
+		{"unknown method", strings.Replace(mapFile, summary, summary+"Typo", 1)},
+		{"outside HistoryService", strings.Replace(mapFile, summary, "/agentplane.history_service.SessionJournalIngress/Push", 1)},
+		{"repeated method", strings.Replace(mapFile, summary, summary+", "+summary, 1)},
+		{"empty row", strings.Replace(mapFile, summary, "", 1)},
+		{"invalid service ID", strings.Replace(mapFile, firstCaller, "spiffe://agentplane/agents/test-worker", 1)},
+		{"both formats", legacy + mapFile},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := loadTestConfig(t, requiredFile+tc.file); err == nil {
+				t.Fatal("accepted invalid direct service grants")
+			}
+		})
+	}
+}
+
 func TestPolicyServiceIsRequiredAndMustBeACompleteMutualTLSCallerAsHistory(t *testing.T) {
 	configtest.CheckPolicyService(t, peertls.HistoryIngressURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
 		c, err := loadTestConfig(t, requiredHead+block+requiredTail)
