@@ -162,7 +162,7 @@ def test_policy_sets_follow_only_rendered_credentials(staging_manifests: list[di
 
 
 def test_api_server_is_reached_only_as_rendered_accounts(staging_manifests: list[dict[str, Any]]) -> None:
-    """`basic` holds no API server rule; every rule that does acts as an account the platform renders
+    """`baseline` holds no API server rule; every rule that does acts as an account the platform renders
     and is its account's one-rule use set. Every launch holds the shared account's use set.
     test_agent_rbac checks the proxy's effective impersonation permissions."""
     docs = staging_manifests

@@ -248,7 +248,7 @@ authenticates external bearers, resolves each Connection to its current live Ide
 SVID and typed Connection provenance. The Action Service does not
 serve `/mcp`, ConnectionService, or the external OAuth protocol. See the edge's
 [MCP handler](../mcp_edge/internal/mcpserver/server.go) and [bearer verifier](../mcp_edge/internal/authserver/tokens.go).
-The `basic` `PolicySet` controls Environment egress; it does not grant MCP edge authority.
+The staging `baseline` PolicySet includes Environment egress grants; it does not grant MCP edge authority.
 
 ### External OAuth
 

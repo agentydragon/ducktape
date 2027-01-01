@@ -81,7 +81,7 @@ needs an operation boundary.
 
 ## Inference experiments
 
-[Staging defaults](../../../cluster/cdk8s/agentplane/egress.py) select `basic`
+[Staging defaults](../../../cluster/cdk8s/agentplane/egress.py) select `baseline`
 and `inference-experiments` separately. Reusing an Identity preserves its grants.
 The latter set grants LiteLLM's shared `cheap-experiments` key, subject to
 its model allowlist and spending budget. Check `agentplane egress rules` for

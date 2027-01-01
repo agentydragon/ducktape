@@ -10,7 +10,7 @@ hand, while retaining the existing free-form controls. Selecting a preset fills 
 lock them or grant capabilities beyond the caller's authority.
 
 The first concrete preset is `public-coder`: a Codex runner Environment acting as the `public-coder` Identity, whose
-binding names the `basic` and `github-agentydragon-agent` egress `PolicySet`s among others, a runner-owned workspace
+binding names the `baseline` and `github-agentydragon-agent` `PolicySet`s among others, a runner-owned workspace
 initialization script, and a Codex Session default. Staging also publishes `public-coder-ducktape` and
 `public-coder-ducktape-ssd`; the latter allocates its Volumes in the SSD pool while
 retaining the same Identity and Session setup. Each group of staging presets acts as one Identity (`public-coder`,

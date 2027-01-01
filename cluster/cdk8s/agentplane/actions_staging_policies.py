@@ -887,7 +887,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     # haku-jupyter, Haku's notebook server, runs as this account too. It showed no public traffic through
     # haku-egress-proxy (2026-11-08/09), so these hosts are a starting point the operator widens: the package
     # indexes and code hosts a notebook plausibly installs or reads from, GET/HEAD only, nothing presented.
-    # The haku-ui and haku-anki Pods gain them too; all are within claude-ai's `github-downloads` and `packages`.
+    # The haku-ui and haku-anki Pods gain them too; claude-ai can already fetch these through `github-downloads` and `baseline`.
     PolicySet(
         scope,
         f"egresspolicy-{HAKU_NOTEBOOK_FETCH_POLICY}",
