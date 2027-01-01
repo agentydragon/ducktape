@@ -1107,6 +1107,28 @@ verify both can resume with History offline. Closing a Session preserves its con
 [Explicit deletion](#delete-one-session-by-id) releases its references while preserving
 content needed by other Sessions.
 
+Staging preview (2027-01-01 18:02 UTC, read-only Action
+`bc93f88e-530b-47c5-8c98-fcfdd073f2ef`, Goose 109, Sampler image `14ed011`):
+
+- The first 32 conversations by key with a current compaction adoption supplied 608
+  context roots and 256 frozen recipes. No pair in the sample had the same active context
+  and controls but a different pre-compaction source, so this did not exercise the comparison
+  above. Neither offline resume nor cleanup was tested.
+- A bounded walk through those roots found 91,577 distinct content objects (111.20 MiB of
+  logical payload): 36.58 MiB reachable through active roots, 74.22 MiB through old transcript
+  or adoption roots alone and 0.41 MiB through frozen recipe roots alone. Recipe request
+  protos added 57,552 bytes. No selected head or visited content row was missing. 66 root
+  walks reached the 1,024-hop cap with a parent left, so the byte breakdown is incomplete.
+  It does not establish which objects can be deleted: roots outside the sample may share them.
+- Across the database, total relation sizes (including indexes and TOAST) were 3.64 GiB
+  for content, 1.32 GiB for contexts, 0.78 GiB for recipes, 7.08 GiB for intents and 16.92 GiB
+  for packed journal blocks. The completed-intent sample query failed, so it provides no
+  estimate of result duplication.
+
+Use a controlled pair with the same active context and different pre-compaction sources
+for the offline resume test. Before estimating storage to release, complete the reachability
+analysis and measure settled intent payloads separately.
+
 ### Delete one Session by ID
 
 **Target for explicit Session deletion (2026-12-14).** Delete the Session's sampler state,
