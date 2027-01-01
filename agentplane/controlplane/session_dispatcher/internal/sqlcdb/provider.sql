@@ -14,18 +14,23 @@ SELECT ARRAY(SELECT DISTINCT w.session_id::text FROM mailbox_subscription w
         AND w.subscription_id = ANY(sqlc.arg(subscription_ids)::uuid[])
     ORDER BY 1)::text[] AS session_ids;
 
--- One eligibility timestamp after taking the locks. A committed match remains a successful replay
--- even after cancellation or close.
 -- name: LockProviderMatches :many
+SELECT w.subscription_id::text AS subscription_id
+FROM mailbox_subscription w
+WHERE w.provider = sqlc.arg(provider) AND w.provider_spiffe_id = sqlc.arg(provider_spiffe_id)
+    AND w.subscription_id = ANY(sqlc.arg(subscription_ids)::uuid[])
+    AND w.session_id = ANY(sqlc.arg(session_ids)::varchar[])
+ORDER BY w.session_id, w.subscription_id
+FOR UPDATE OF w;
+
+-- name: ProviderMatches :many
+-- Start a new statement so the eligibility timestamp follows every lock wait.
 SELECT w.subscription_id::text AS subscription_id, w.session_id, (w.cancelled_at IS NOT NULL)::bool AS cancelled,
     (w.expires_at <= statement_timestamp())::bool AS expired, w.accepted, w.decision_cursor, d.cursor,
     COALESCE(w.subscription_id::text = ANY(d.subscription_ids), false)::bool AS delivered
 FROM mailbox_subscription w LEFT JOIN mailbox_delivery d ON d.session_id = w.session_id
     AND d.kind = sqlc.arg(kind) AND d.provider = w.provider AND d.source_event_key = sqlc.arg(source_event_key)::text
-WHERE w.provider = sqlc.arg(provider) AND w.provider_spiffe_id = sqlc.arg(provider_spiffe_id)
-    AND w.subscription_id = ANY(sqlc.arg(subscription_ids)::uuid[])
-    AND w.session_id = ANY(sqlc.arg(session_ids)::varchar[])
-FOR UPDATE OF w;
+WHERE w.subscription_id = ANY(sqlc.arg(locked_ids)::uuid[]);
 
 -- name: LockActiveProviderSubscription :one
 SELECT session_id FROM mailbox_subscription
