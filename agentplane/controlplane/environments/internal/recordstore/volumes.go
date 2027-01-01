@@ -213,10 +213,6 @@ func (s *Store) RetireVolume(ctx context.Context, uid uuid.UUID) error {
 	return err
 }
 
-func (s *Store) VolumeIDs(ctx context.Context, after uuid.UUID, limit int) ([]uuid.UUID, error) {
-	return s.queries.ActiveVolumes(ctx, after, int32(limit))
-}
-
 // attachVolumes runs in the Environment insert transaction. Its row owns both
 // reservations until teardown removes it, including while suspended.
 // A Volume attaches only to an Environment running as the Volume's Identity.
