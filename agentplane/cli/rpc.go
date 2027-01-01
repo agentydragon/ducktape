@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	_ "github.com/agentydragon/ducktape/agentplane/proto/actionpb" // Register Action options for descriptor JSON.
 	"github.com/spf13/cobra"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
@@ -40,13 +42,14 @@ to invoke a unary method and print its full response.`,
 }
 
 func (a *app) runRPC(args []string, typeName string) error {
-	cc, name, err := a.ConnectRPCService(args[0])
-	if err != nil {
-		return err
-	}
-	defer cc.Close()
-	ctx, cancel := a.Deadline()
-	defer cancel()
+	return a.WithRPCService(args[0], func(ctx context.Context, cc *grpc.ClientConn, name protoreflect.FullName) error {
+		return a.runConnectedRPC(ctx, cc, name, args, typeName)
+	})
+}
+
+func (a *app) runConnectedRPC(
+	ctx context.Context, cc *grpc.ClientConn, name protoreflect.FullName, args []string, typeName string,
+) error {
 	if typeName != "" {
 		set, err := discovery.Files(ctx, cc, name)
 		if err != nil {
