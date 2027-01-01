@@ -64,24 +64,20 @@ func TestDirectServiceMethodsSettings(t *testing.T) {
 	const caller = "spiffe://agentplane/system-test-runtime-proxy-reader"
 	const prefix = "/agentplane.policy.v1.PolicyService/"
 	for _, tc := range []struct {
-		name, method    string
-		legacy, invalid bool
+		name, method string
+		invalid      bool
 	}{
 		{name: "direct reader", method: prefix + "GetIdentity"},
 		{name: "Identity reference reader", method: prefix + "ResolveIdentityReference"},
 		{name: "unknown", method: prefix + "GetIdentityTypo", invalid: true},
 		{name: "workload scopes are separate", method: prefix + "ResolveWorkloadCredential", invalid: true},
 		{name: "restricted credential watch", method: prefix + "WatchEgressCredentials", invalid: true},
-		{name: "both formats", method: prefix + "GetIdentity", legacy: true, invalid: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := requiredSettings()
 			settings["service_caller_methods"] = map[string]any{"callers": map[string]any{
 				caller: map[string]any{"methods": []string{tc.method}},
 			}}
-			if tc.legacy {
-				settings["reader_services"] = []string{caller}
-			}
 			writeSettings(t, settings)
 			c, err := loadConfig()
 			if tc.invalid {
@@ -187,15 +183,19 @@ func TestRequiredRPCListenerUsesAbsoluteFiles(t *testing.T) {
 
 func TestPolicyServiceServiceAllowlistRequiresExplicitClientCA(t *testing.T) {
 	settings := requiredSettings()
-	settings["reader_services"] = []string{"spiffe://agentplane/actions"}
-	settings["writer_services"] = []string{"spiffe://agentplane/egress-proxy"}
+	const method = "/agentplane.policy.v1.PolicyService/GetIdentity"
+	settings["service_caller_methods"] = map[string]any{"callers": map[string]any{
+		"spiffe://agentplane/system-test-runtime-proxy-reader": map[string]any{"methods": []string{method}},
+	}}
 	writeSettings(t, settings)
 	c, err := loadConfig()
 	if err != nil || c.settings.GetRpc().GetSpiffe().GetCaFile() != "/run/client-ca/ca.crt" {
 		t.Fatalf("service caller settings = %v, error %v", c.settings, err)
 	}
 
-	settings["reader_services"] = []string{"spiffe://agentplane/agents/worker"}
+	settings["service_caller_methods"] = map[string]any{"callers": map[string]any{
+		"spiffe://agentplane/agents/test-worker": map[string]any{"methods": []string{method}},
+	}}
 	writeSettings(t, settings)
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("accepted a workload ID in the service caller allowlist")

@@ -27,8 +27,6 @@ const (
 
 type Service struct {
 	WatchWriteTimeout time.Duration
-	// DirectServiceMethods replaces only the reader, writer and policy-manager lists when configured.
-	DirectServiceMethods DirectServiceMethods
 	policypb.UnimplementedPolicyServiceServer
 	namespace string
 	// workloadNamespaces are where the workload-identity issuer serves registrations; none
@@ -38,10 +36,7 @@ type Service struct {
 	workloadReaderNamespaces map[string][]string
 	workloadWriters          WorkloadWriterNamespaces
 	policies                 *identitystore.Store
-	readerServiceIDs         []string
-	readerServices           sets.Set[string]
-	writerServices           []string
-	policyManagerServices    []string
+	directServiceMethods     DirectServiceMethods
 	// claimOwners are the owner services' SPIFFE IDs: only the claim methods. A claim's owner kind comes from
 	// the caller's entry here, never from a request field.
 	claimOwners map[string]ClaimOwnerKind
@@ -86,21 +81,12 @@ func New(
 	namespace string,
 	workloadNamespaces []string,
 	environments EnvironmentReader,
-	readerServices, writerServices, policyManagerServices []string,
+	directMethods DirectServiceMethods,
 	claimOwners map[string]ClaimOwnerKind,
 	records *identitystore.Store,
 ) (*Service, error) {
 	if namespace == "" {
 		return nil, errors.New("policy namespace is required")
-	}
-	if err := auth.ValidateServiceCallers(readerServices); err != nil {
-		return nil, errors.New("invalid PolicyService reader service allowlist")
-	}
-	if err := auth.ValidateServiceCallers(writerServices); err != nil {
-		return nil, errors.New("invalid PolicyService writer service allowlist")
-	}
-	if err := auth.ValidateServiceCallers(policyManagerServices); err != nil {
-		return nil, errors.New("invalid PolicyService policy manager allowlist")
 	}
 	if err := ValidateClaimOwners(claimOwners); err != nil {
 		return nil, err
@@ -111,8 +97,7 @@ func New(
 	return &Service{
 		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)),
 		environments: environments, policies: records,
-		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
-		claimOwners: maps.Clone(claimOwners), policyManagerServices: slices.Clone(policyManagerServices),
+		directServiceMethods: directMethods, claimOwners: maps.Clone(claimOwners),
 	}, nil
 }
 
@@ -214,35 +199,6 @@ func (s *Service) ServicesOrWorkloads(callers []string) (auth.Rule, error) {
 }
 
 func (s *Service) Methods() (auth.Methods, error) {
-	reader, err := auth.Services(s.readerServiceIDs)
-	if err != nil {
-		return nil, err
-	}
-	manager, err := auth.Services(s.policyManagerServices)
-	if err != nil {
-		return nil, err
-	}
-	// Actions follows the policy watches and reads through its Identity cache on a miss.
-	// Other record reads from its reflected Actions must carry the effective Identity.
-	recordReader, err := s.ServicesOrWorkloads(slices.DeleteFunc(slices.Clone(s.readerServiceIDs), func(id string) bool {
-		return id == peertls.ActionsURI
-	}))
-	if err != nil {
-		return nil, err
-	}
-	// The private reference lookup is granted only by the exact caller map.
-	identityReferenceReader, err := auth.Services(nil)
-	if err != nil {
-		return nil, err
-	}
-	definitionReader, err := s.ServicesOrWorkloads(s.policyManagerServices)
-	if err != nil {
-		return nil, err
-	}
-	writer, err := auth.Services(s.writerServices)
-	if err != nil {
-		return nil, err
-	}
 	claimants, err := auth.Services(slices.Sorted(maps.Keys(s.claimOwners)))
 	if err != nil {
 		return nil, err
@@ -272,7 +228,6 @@ func (s *Service) Methods() (auth.Methods, error) {
 		return nil, err
 	}
 	methods := auth.Methods{
-		policypb.PolicyService_ResolveIdentityReference_FullMethodName:            identityReferenceReader,
 		policypb.PolicyService_ResolveWorkloadCredential_FullMethodName:           workloadReader,
 		policypb.PolicyService_GetStandingWorkloadRegistration_FullMethodName:     standingWriter,
 		policypb.PolicyService_EnsureStandingWorkloadRegistration_FullMethodName:  standingWriter,
@@ -283,48 +238,22 @@ func (s *Service) Methods() (auth.Methods, error) {
 		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:          environmentWorkloadWriter,
 		policypb.PolicyService_RevokeActionBoxWorkloadRegistration_FullMethodName: actionWorkloadWriter,
 	}
-	for _, method := range readerServiceMethods {
-		methods[method] = reader
-	}
-	for _, method := range recordReadMethods {
-		methods[method] = recordReader
-	}
-	methods[policypb.PolicyService_GetIdentity_FullMethodName], err = s.ServicesOrWorkloads(s.readerServiceIDs)
-	if err != nil {
-		return nil, err
-	}
-	for _, method := range writerServiceMethods {
-		methods[method] = writer
-	}
 	for _, method := range claimServiceMethods {
 		methods[method] = claimants
 	}
-	var reporters []string
-	for _, id := range s.readerServiceIDs {
-		if len(conditionTypes[id]) != 0 {
-			reporters = append(reporters, id)
+	for _, method := range slices.Sorted(maps.Keys(directRecordMethods())) {
+		callers := s.directServiceMethods.callers(method)
+		var rule auth.Rule
+		var err error
+		if slices.Contains(recordReadMethods, method) || method == policypb.PolicyService_GetEgressCredential_FullMethodName {
+			rule, err = s.ServicesOrWorkloads(callers)
+		} else {
+			rule, err = auth.Services(callers)
 		}
-	}
-	reporter, err := auth.Services(reporters)
-	if err != nil {
-		return nil, err
-	}
-	for _, method := range policyMutationMethods {
-		methods[method] = manager
-	}
-	var credentialReaders []string
-	if s.readerServices.Has(peertls.EgressProxyURI) {
-		credentialReaders = append(credentialReaders, peertls.EgressProxyURI)
-	}
-	credentialReader, err := auth.Services(credentialReaders)
-	if err != nil {
-		return nil, err
-	}
-	methods[policypb.PolicyService_WatchEgressCredentials_FullMethodName] = credentialReader
-	methods[policypb.PolicyService_GetEgressCredential_FullMethodName] = definitionReader
-	methods[policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName] = reporter
-	if s.DirectServiceMethods != nil {
-		return s.DirectServiceMethods.apply(methods)
+		if err != nil {
+			return nil, fmt.Errorf("service_caller_methods %s: %w", method, err)
+		}
+		methods[method] = rule
 	}
 	return methods, nil
 }
@@ -356,6 +285,7 @@ func (m DirectServiceMethods) Validate() error {
 			if !known.Has(method) {
 				return fmt.Errorf("%q is not a configurable PolicyService record RPC", method)
 			}
+			// Keep these restrictions aligned with the settings writer in ../../service_callers.py.
 			switch method {
 			case policypb.PolicyService_WatchEgressCredentials_FullMethodName:
 				if caller != peertls.EgressProxyURI {
@@ -371,28 +301,18 @@ func (m DirectServiceMethods) Validate() error {
 	return nil
 }
 
-func (m DirectServiceMethods) apply(methods auth.Methods) (auth.Methods, error) {
-	for _, method := range slices.Sorted(maps.Keys(directRecordMethods())) {
-		var callers []string
-		for caller, names := range m {
-			if slices.Contains(names, method) {
-				callers = append(callers, caller)
-			}
-		}
-		var err error
-		methods, err = methods.WithServiceCallers([]string{method}, callers)
-		if err != nil {
-			return nil, fmt.Errorf("service_caller_methods: %w", err)
+func (m DirectServiceMethods) callers(method string) []string {
+	var callers []string
+	for caller, methods := range m {
+		if slices.Contains(methods, method) {
+			callers = append(callers, caller)
 		}
 	}
-	return methods, nil
+	return callers
 }
 
 func (s *Service) allowsDirectReader(caller, method string) bool {
-	if s.DirectServiceMethods != nil {
-		return slices.Contains(s.DirectServiceMethods[caller], method)
-	}
-	return s.readerServices.Has(caller)
+	return slices.Contains(s.directServiceMethods[caller], method)
 }
 
 var errEnvironmentEvidenceUnavailable = status.Error(codes.Unavailable, "live Environment evidence is unavailable")

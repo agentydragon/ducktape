@@ -71,7 +71,7 @@ func TestActionDelegatedIdentityReadsRecordsAndWritesNone(t *testing.T) {
 func TestActionsResolveOnlyTheIdentityReference(t *testing.T) {
 	agent := testIdentity("reference-only")
 	service, _, _ := newTestService(t, nil, nil, agent)
-	service.DirectServiceMethods = DirectServiceMethods{
+	service.directServiceMethods = DirectServiceMethods{
 		peertls.ActionsURI: {policypb.PolicyService_ResolveIdentityReference_FullMethodName},
 		peertls.AppURI:     {policypb.PolicyService_GetIdentity_FullMethodName},
 	}

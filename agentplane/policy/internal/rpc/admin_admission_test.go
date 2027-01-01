@@ -26,7 +26,7 @@ func TestPolicyAdminActionAdmission(t *testing.T) {
 	actions, provider := peertls.ActionsURI, peertls.CrossplaneProviderAgentplaneURI
 	services := []string{actions, provider}
 	store := openListeningStore(t, integrationDatabase.Clone(t))
-	service, err := New(policyNS, nil, nil, services, services, services, nil, store)
+	service, err := New(policyNS, nil, nil, testDirectMethods(services, services, services...), nil, store)
 	if err != nil {
 		t.Fatal(err)
 	}

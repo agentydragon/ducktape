@@ -2,6 +2,7 @@
 package policyservice
 
 import (
+	"maps"
 	"slices"
 	"sync"
 	"testing"
@@ -94,20 +95,65 @@ type workloadResolution struct {
 	environments []string
 }
 
+func fixtureGrants(writers []string) policyrpc.DirectServiceMethods {
+	readMethods := []string{
+		policypb.PolicyService_GetIdentity_FullMethodName,
+		policypb.PolicyService_GetPolicyBinding_FullMethodName,
+		policypb.PolicyService_GetPolicySet_FullMethodName,
+		policypb.PolicyService_ListPolicyBindings_FullMethodName,
+		policypb.PolicyService_ListPolicySetNames_FullMethodName,
+		policypb.PolicyService_ResolvePolicySetReferences_FullMethodName,
+		policypb.PolicyService_WatchIdentities_FullMethodName,
+		policypb.PolicyService_WatchPolicyBindings_FullMethodName,
+		policypb.PolicyService_WatchPolicySets_FullMethodName,
+	}
+	grants := make(policyrpc.DirectServiceMethods)
+	for _, writer := range writers {
+		methods := slices.Clone(readMethods)
+		if writer == peertls.ActionsURI {
+			methods = []string{
+				policypb.PolicyService_GetIdentity_FullMethodName,
+				policypb.PolicyService_WatchIdentities_FullMethodName,
+				policypb.PolicyService_WatchPolicyBindings_FullMethodName,
+				policypb.PolicyService_WatchPolicySets_FullMethodName,
+			}
+		}
+		grants[writer] = append(methods,
+			policypb.PolicyService_CreateIdentity_FullMethodName,
+			policypb.PolicyService_DeleteIdentity_FullMethodName,
+			policypb.PolicyService_GrantIdentityPolicyBinding_FullMethodName,
+			policypb.PolicyService_RevokeIdentityPolicyBinding_FullMethodName,
+		)
+	}
+	crossplane := peertls.CrossplaneProviderAgentplaneURI
+	if _, exists := grants[crossplane]; !exists {
+		grants[crossplane] = slices.Clone(readMethods)
+	}
+	grants[crossplane] = append(grants[crossplane],
+		policypb.PolicyService_CreateEgressCredential_FullMethodName,
+		policypb.PolicyService_CreatePolicyBinding_FullMethodName,
+		policypb.PolicyService_CreatePolicySet_FullMethodName,
+		policypb.PolicyService_DeleteEgressCredential_FullMethodName,
+		policypb.PolicyService_DeletePolicyBinding_FullMethodName,
+		policypb.PolicyService_DeletePolicySet_FullMethodName,
+		policypb.PolicyService_GetEgressCredential_FullMethodName,
+		policypb.PolicyService_UpdateEgressCredential_FullMethodName,
+		policypb.PolicyService_UpdatePolicyBinding_FullMethodName,
+		policypb.PolicyService_UpdatePolicySet_FullMethodName,
+	)
+	return grants
+}
+
 // serve serves PolicyService; environments, when not nil, answers its Environment checks.
 func serve(
 	t *testing.T, namespace string, records *identitystore.Store, environments policyrpc.EnvironmentReader,
 	writers []string, claimOwners map[string]policyrpc.ClaimOwnerKind, ca *peertesting.CA, lookup workloadResolution, actionDelegation bool,
 ) map[string]identitycache.Peer {
 	t.Helper()
-	readers := slices.Clone(writers)
-	if !slices.Contains(readers, peertls.CrossplaneProviderAgentplaneURI) {
-		readers = append(readers, peertls.CrossplaneProviderAgentplaneURI)
-	}
-	managers := []string{peertls.CrossplaneProviderAgentplaneURI}
 	workloadNamespaces := slices.Concat(lookup.namespaces, lookup.actionBoxes, lookup.environments)
 	slices.Sort(workloadNamespaces)
-	service, err := policyrpc.New(namespace, slices.Compact(workloadNamespaces), environments, readers, writers, managers, claimOwners, records)
+	grants := fixtureGrants(writers)
+	service, err := policyrpc.New(namespace, slices.Compact(workloadNamespaces), environments, grants, claimOwners, records)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +195,7 @@ func serve(
 	peer := func(uri string) identitycache.Peer {
 		return identitycache.Peer{Target: target, TLS: *ca.IssueClientTLS(t, uri, peertls.PolicyControllerURI)}
 	}
-	serviceURIs := readers
+	serviceURIs := slices.Collect(maps.Keys(grants))
 	if lookup.reader != "" {
 		serviceURIs = append(serviceURIs, lookup.reader)
 	}

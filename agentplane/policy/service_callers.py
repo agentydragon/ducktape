@@ -11,6 +11,8 @@ from agentplane.net.peertls.config import (
 from agentplane.policy import config_pb2
 
 _SERVICE = "/agentplane.policy.v1.PolicyService"
+# Keep these callers and the egress watch grant below aligned with DirectServiceMethods.Validate
+# in internal/rpc/service.go.
 _CONDITION_REPORTERS = frozenset((CONTROL_PLANE_OBSERVER_URI, ENVIRONMENT_CONTROLLER_URI, SESSIONS_URI))
 _READ_METHODS = (
     "GetIdentity",

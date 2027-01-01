@@ -35,9 +35,8 @@ names for creation and discovery and sends the observed record UID for mutations
   Identity, name it; the object stays held by its finalizer and Crossplane retries with backoff.
 - No ProviderConfig: the provider authenticates with its own service SVID
   (`spiffe://agentplane/crossplane-provider-agentplane`), mounted by
-  `cluster/cdk8s/crossplane_provider_agentplane.py`; the Policy Controller lists it in `reader_services` and
-  `writer_services` (the writer role also admits the Grant methods; no narrower role exists). `spec.providerConfigRef`
-  is ignored.
+  `cluster/cdk8s/crossplane_provider_agentplane.py`; the Policy Controller grants its Identity record RPCs
+  in `service_caller_methods`. `spec.providerConfigRef` is ignored.
 - The settings file (`internal/policyservice/config.proto`) is the only configuration.
 
 ## PolicySet and PolicyBinding
@@ -47,8 +46,8 @@ names for creation and discovery and sends the observed record UID for mutations
 - Crossplane creates the policy record through the same CRUD API as any authorized client. It uses the Kubernetes
   object's UID as part of a stable create idempotency key. After an interrupted create it can look up that request's
   record and recover the UID. Updates and deletes require the observed record UID.
-- PolicyService admits reads from `reader_services` and policy mutations from `policy_manager_services`. Configure the
-  provider's SVID in both lists to manage policy sets and bindings.
+- To let the provider manage policy sets and bindings, grant its SVID the required read and write RPCs in
+  `service_caller_methods`.
 - `status.atProvider.uid` shows the PolicyService record UID. A name collision with a different owner surfaces as a reconcile
   error. A deleted declaration releases its finalizer without touching a foreign record.
 - The provider resolves `subject.identityName` and each `policySetRefs[].name` to service record UIDs before writing the

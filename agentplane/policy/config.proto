@@ -62,14 +62,8 @@ message Settings {
   agentplane.identity.auth.listener.Listener rpc = 23 [(buf.validate.field).required = true];
   reserved 7;
   reserved grpc_tls;
-  // CLEANUP(added 2027-01-01): Remove these three lists after the staging Policy image reads
-  // service_caller_methods and all settings writers have switched.
-  // Exact service SPIFFE IDs allowed to read all policy resources.
-  repeated string reader_services = 8 [(buf.validate.field).repeated.unique = true];
-  // Exact service SPIFFE IDs allowed to create and revoke operator policy resources.
-  repeated string writer_services = 9 [(buf.validate.field).repeated.unique = true];
-  // Exact service SPIFFE IDs allowed to create, update and delete policy sets and bindings.
-  repeated string policy_manager_services = 10 [(buf.validate.field).repeated.unique = true];
+  reserved 8, 9, 10;
+  reserved reader_services, writer_services, policy_manager_services;
   // Exact service SPIFFE IDs allowed the Identity claim methods, each with the kind of claim it owns. A claim's owner
   // kind is derived from the caller's entry, never from a request.
   map<string, ClaimOwnerKind> claim_owner_kinds = 20 [(buf.validate.field).map.values.enum = {
