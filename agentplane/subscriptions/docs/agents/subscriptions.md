@@ -34,9 +34,8 @@ Versions are separate from inbox cursors. The list omits provider diagnostics.
 To renew, call `sessions__RenewSubscription` with the two IDs nested under `subscription`
 and the current `version` as a top-level decimal string. Creation and renewal accept
 `lifetime_days` (1 to 30, default 7). On `ABORTED`, read the watch again.
-Manage the subscriptions you create. When you no longer need updates from a watch, call
-`sessions__CancelSubscription` with top-level `session_id` and `subscription_id`. To watch
-again after cancellation, use a new key.
+To cancel, call `sessions__CancelSubscription` with top-level `session_id` and
+`subscription_id`. To watch again after cancellation, use a new key.
 
 ## Follow another Session
 
@@ -110,5 +109,6 @@ Automatic wake requires wake on send and cannot override a manual stop.
 
 Subscriptions expire unless renewed: `agentplane notifications renew ID --lifetime-days N`
 (the API contract documents the limits). Exit `4` means the subscription was cancelled or changed since `renew` read
-it: read it again. Use `agentplane notifications cancel ID` when you no longer need updates,
-including after a worker handoff ends. This does not cancel an Action or erase accepted notifications.
+it: read it again. Cancel watches you created when you no longer need updates, including after a worker
+handoff ends. Use `agentplane notifications cancel ID` from the CLI. Cancelling a watch does not cancel
+an Action or erase accepted notifications.
