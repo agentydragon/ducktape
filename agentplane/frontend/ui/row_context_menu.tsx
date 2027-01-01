@@ -1,5 +1,7 @@
-import { Menu, Portal } from "@mantine/core";
+import { CopyButton, Menu, Portal } from "@mantine/core";
 import { type HTMLAttributes, type JSX, type ReactNode, useEffect, useRef, useState } from "react";
+
+import { IconLink } from "./icons";
 
 type MenuPoint = { x: number; y: number };
 const LONG_PRESS_MS = 500;
@@ -105,5 +107,18 @@ export function RowContextMenu({
         </Menu.Dropdown>
       </Menu>
     </Portal>
+  );
+}
+
+/** Copies the absolute URL of a route while keeping the menu open for feedback. */
+export function CopyLinkMenuItem({ href }: { href: string }): JSX.Element {
+  return (
+    <CopyButton value={new URL(href, window.location.href).href}>
+      {({ copy, copied }) => (
+        <Menu.Item leftSection={<IconLink aria-hidden="true" />} closeMenuOnClick={false} onClick={copy}>
+          {copied ? "Copied link" : "Copy link"}
+        </Menu.Item>
+      )}
+    </CopyButton>
   );
 }
