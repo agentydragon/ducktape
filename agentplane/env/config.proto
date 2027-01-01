@@ -16,6 +16,11 @@ import "google/protobuf/struct.proto";
 // All Environment Runtime policy supplied by its template, separate from Environment launch identity.
 message Configuration {
   option (buf.validate.message).cel = {
+    id: "configuration.process_environment"
+    message: "process_environment cannot both inherit and set a name"
+    expression: "!has(this.process_environment) || this.process_environment.inherit.all(name, !(name in this.process_environment.values))"
+  };
+  option (buf.validate.message).cel = {
     id: "configuration.executor_codex"
     message: "executor requires Codex"
     expression: "!has(this.environment.executor) || has(this.codex)"
@@ -67,6 +72,9 @@ message Configuration {
   Environment environment = 16 [(buf.validate.field).required = true];
   DebugCheckpoint debug_checkpoint = 17;
   RuntimeDeadlines deadlines = 20 [(buf.validate.field).required = true];
+  // Explicit variables for ProcessService commands. Omission passes nothing.
+  // CLEANUP(added 2027-01-01): require once both Pod and VM templates render process_environment.
+  EnvironmentVariables process_environment = 21;
 }
 
 // Bound conversions to Go time.Duration.

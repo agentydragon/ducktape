@@ -59,6 +59,7 @@ type Config struct {
 	SystemdLauncher             *supervision.SystemdLauncher
 	ExecutionBackend            *backend.Config
 	HarnessEnvironment          map[string]string
+	ProcessEnvironment          map[string]string
 	SessionStartupTimeout       time.Duration
 	SessionWatchWriteTimeout    time.Duration
 	SessionReconcileConcurrency int

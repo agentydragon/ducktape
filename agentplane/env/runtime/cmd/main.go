@@ -115,6 +115,7 @@ func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) er
 		Supervision: settings.Supervision, SystemdLauncher: settings.SystemdLauncher,
 		ExecutionBackend:         settings.ExecutionBackend,
 		HarnessEnvironment:       settings.HarnessEnvironment,
+		ProcessEnvironment:       settings.ProcessEnvironment,
 		SessionStartupTimeout:    settings.SessionStartupTimeout,
 		SessionWatchWriteTimeout: settings.SessionWatchWriteTimeout,
 		HistoryIngress:           ingress, SessionReconcileConcurrency: settings.SessionReconcileConcurrency,
