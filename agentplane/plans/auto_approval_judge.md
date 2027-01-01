@@ -1,7 +1,7 @@
 # Auto-approval judges for Agentplane
 
-**Candidate plan, 2026-12-31, extended 2027-01-01. Consent, the reviewer grant and the opt-in are decided
-([open questions 1 to 4](#open-questions)); nothing has a build go.** Rai,
+**Candidate plan, 2026-12-31, extended 2027-01-01. Consent, the reviewer grant, the opt-in and the reviewer's lifetime are decided
+([open questions 1 to 5](#open-questions)); nothing has a build go.** Rai,
 2027-01-01 21:08 UTC: "if we do it I'd want it to be built as opt in like perhaps per session flags or such", and
 "I think I like guardian approach".
 
@@ -275,7 +275,8 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    the always-human list: configured, not built in. This is a new grant kind, so Rai's hold on new kinds
    (2026-12-31 05:02 UTC) applies, and it widens access, so it waits for his review.
 4. **The reviewer.** An Agentplane Session on the central Sampler with its own Identity, one per reviewed Session
-   (Guardian's trunk; Rai, 2026-12-31 20:27 UTC, on following a Session and compacting). A Dispatcher mailbox notice
+   (Guardian's trunk; Rai, 2026-12-31 20:27 UTC, on following a Session and compacting; chosen on his card,
+   2027-01-01 21:51 UTC, "One per reviewed Session"). Requests queue while it is busy. A Dispatcher mailbox notice
    wakes it per request. Its grants: History reads of the reviewed Session, reads of that Session's Action requests,
    and a new decide RPC limited to Sessions it reviews. It decides by calling that RPC, exposed as a tool like any
    Agentplane RPC, not through a final-output schema as Guardian does: a typed request carries the verdict fields
@@ -381,8 +382,9 @@ Ranked; Rai answers one at a time.
    ([step 3](#agentplane-an-opt-in-reviewer)). Building it still waits on his hold on new kinds.
 4. **Where the opt-in lives.** **Decided** (Rai's card, 2027-01-01 21:49 UTC, "On the Session"): a Session
    setting naming a reviewer preset, set by a launch preset or by Rai, changeable mid-Session.
-5. **Reviewer lifetime:** one per reviewed Session (proposed) or per Identity; serialize, or fork when busy as
-   Guardian does.
+5. **Reviewer lifetime.** **Decided** (Rai's card, 2027-01-01 21:51 UTC, "One per reviewed Session"): one
+   reviewer follows one Session and keeps its context; requests queue while it is busy. Forking a copy when busy,
+   as Guardian does, stays open until queued reviews prove slow.
 6. **Deny:** deny and let the agent try another way (proposed), or hand every deny to Rai.
 7. **First Action class** for the shadow run.
 
