@@ -20,15 +20,8 @@ message Settings {
     expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/history-ingress'"
   };
 
-  // CLEANUP(added 2027-01-01): Remove after the staging History image reads service_caller_methods
-  // and all settings writers, including test fixtures, have switched to it.
-  // Exact component SVIDs granted backend-wide History read access.
-  repeated string reader_service_callers = 1 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
+  reserved 1;
+  reserved reader_service_callers;
   // Independent exact service actors allowed to read History as a live effective Identity.
   agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 2;
   // Bounds a call's backend work and each write to a watch stream.

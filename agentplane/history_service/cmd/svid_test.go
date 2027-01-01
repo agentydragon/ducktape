@@ -51,7 +51,16 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 				Tls:           &listenerconfig.TLS{CertFile: proto.String(serving.CertFile), KeyFile: proto.String(serving.KeyFile)},
 				Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(serving.CAFile)},
 			},
-			ReaderServiceCallers: []string{peertls.AppURI},
+			ServiceCallerMethods: &historyconfig.ServiceCallerMethods{
+				Callers: map[string]*historyconfig.ServiceCallerMethods_Grant{
+					peertls.AppURI: {Methods: []string{
+						historypb.HistoryService_GetSessionSummary_FullMethodName,
+						historypb.HistoryService_ReadSessionEvents_FullMethodName,
+						historypb.HistoryService_ReadSessionObservations_FullMethodName,
+						historypb.HistoryService_WatchSessionSummaries_FullMethodName,
+					}},
+				},
+			},
 			Ingress: &historyconfig.Ingress{
 				CommitEntryLimit: proto.Int32(128), CommitByteLimit: proto.Int32(1 << 20), FrameQueueLimit: proto.Int32(16),
 				WriterNamespaces: []string{"test-environment-namespace"},
@@ -297,7 +306,6 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	service := startWithSVIDs(t, ca, newPolicyFixture(t), func(c *config) {
-		c.settings.ReaderServiceCallers = nil
 		c.settings.ServiceCallerMethods = &historyconfig.ServiceCallerMethods{
 			Callers: map[string]*historyconfig.ServiceCallerMethods_Grant{
 				peertls.AppURI: {Methods: []string{historypb.HistoryService_GetSessionSummary_FullMethodName}},

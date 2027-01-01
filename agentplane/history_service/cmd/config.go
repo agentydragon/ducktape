@@ -88,18 +88,7 @@ func (c config) validate() error {
 // historyMethods binds direct readers while keeping the Identity and delegation rules independent.
 func (c config) historyMethods(subjects auth.SubjectResolver) (auth.Methods, error) {
 	methods := rpc.Methods(subjects)
-	legacy := c.settings.GetReaderServiceCallers()
 	grants := c.settings.GetServiceCallerMethods()
-	if grants == nil {
-		methods, err := methods.WithServiceCallers(rpc.ReadMethods(), legacy)
-		if err != nil {
-			return nil, fmt.Errorf("reader_service_callers: %w", err)
-		}
-		return methods, nil
-	}
-	if len(legacy) != 0 {
-		return nil, errors.New("service_caller_methods and reader_service_callers cannot be combined")
-	}
 	byMethod := make(map[string][]string)
 	for _, caller := range slices.Sorted(maps.Keys(grants.GetCallers())) {
 		for _, name := range grants.GetCallers()[caller].GetMethods() {
