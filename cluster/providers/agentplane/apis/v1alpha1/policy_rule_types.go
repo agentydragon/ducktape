@@ -95,8 +95,6 @@ type GitHubPRCreate struct {
 // EnvironmentTarget requires a UID. Only the UID participates in matching.
 // +kubebuilder:validation:XValidation:rule="has(self.uid)",message="Specify an Environment UID."
 type EnvironmentTarget struct {
-	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name,omitempty"`
 	// UID pins the target to one incarnation of the Environment.
 	// +kubebuilder:validation:Format=uuid
 	UID string `json:"uid,omitempty"`
