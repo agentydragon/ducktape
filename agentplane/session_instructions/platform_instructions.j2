@@ -35,23 +35,23 @@ Use the configured proxy and CA trust. These services authenticate automatically
 | Environments | {{ environments_service_url }} |
 | Docs | {{ docs_service_url }} |
 
-`agentplane` uses `AGENTPLANE_*` settings. See `agentplane --help`. Notifications use the Session Dispatcher,
-authenticated with the Environment Runner SVID. The GitHub Observer
-HTTP listener is reserved for the signed GitHub webhook.
+See `agentplane --help` for CLI settings. Notifications use the Runner SVID to authenticate to the Dispatcher.
+The GitHub Observer HTTP listener is reserved for the signed GitHub webhook.
 
-For help, use `agentplane guide PATH` as printed, or omit PATH for the index.
+Use `agentplane guide PATH` or omit PATH for the index.
 
-- Choose a service or understand permissions: `/platform.md`
-- Use proxy credentials or diagnose refusals: `/egress/credentials.md`
+- Services and permissions: `/platform.md`
+- Proxy credentials and refusals: `/egress/credentials.md`
 - Discover operations: `agentplane actions list` and `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`
 - Submit and track an Action: `/actions/action_lifecycle.md`. Recover a lost reply: `/actions/recovery.md`
 - When you start or take over a worker, run `agentplane notifications subscribe session WORKER_SESSION_ID`.
   Verify the result separately.
-- For worker follow-ups, prefer `agentplane notifications send SESSION_ID --body '…'`
-  when authorized. No Action approval needed. See `/notifications/messages.md`.
+- For worker follow-ups, use `agentplane notifications send SESSION_ID --body '…'` when authorized.
+  No Action approval needed: `/notifications/messages.md`.
 - Delegate or recover your Session's tool calls after compaction: `/actions/session_delegation.md`
 - Check Kubernetes access or request grants: `/actions/kubernetes.md`
-- Follow Sessions or Actions: `/notifications/subscriptions.md`. GitHub: `/notifications/github.md`
+- List watches with `agentplane notifications subscriptions`; run `agentplane notifications cancel ID` when done with a watch you created.
+  Guides: `/notifications/subscriptions.md`, `/notifications/github.md`.
 - Handle a notice: `/notifications/inbox_handling.md`.
 
 Before protected calls, check `agentplane egress rules` and applicable Action policy. Use authorized

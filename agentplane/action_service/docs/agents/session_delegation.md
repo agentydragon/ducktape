@@ -51,8 +51,10 @@ stream makes activity unknown. Even an observed idle worker may have failed, and
 turns can pass between snapshots. Verify the task result from the worker's reply, History
 or the requested artifact.
 
-Cancel with `agentplane notifications cancel SUBSCRIPTION_ID` when you stop managing the
-worker. See `/notifications/subscriptions.md` for access, renewal and recovery. If you
+Manage the subscriptions you create. List them with `agentplane notifications subscriptions` and
+run `agentplane notifications cancel SUBSCRIPTION_ID` when you no longer need updates, such as when
+you stop managing a worker or a peer handoff ends. See `/notifications/subscriptions.md` for access,
+renewal and recovery. If you
 have no receiving Session or cannot subscribe, use the bounded History wait below.
 
 ## Already have a worker Session?

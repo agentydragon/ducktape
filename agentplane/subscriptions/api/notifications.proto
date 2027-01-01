@@ -14,7 +14,7 @@ message CreateSubscriptionRequest {
   // Globally addressed.
   string session_id = 2 [
     (buf.validate.field).string = {min_len: 1, max_len: 200},
-    (agentplane.proto.agent_field_description) = "The Session whose mailbox receives the events."
+    (agentplane.proto.agent_field_description) = "The Session whose mailbox receives the events. Use this same session_id to list or cancel its subscriptions."
   ];
   // Identical retries return the existing subscription.
   string idempotency_key = 3 [
@@ -27,7 +27,7 @@ message CreateSubscriptionRequest {
   ];
   optional int32 lifetime_days = 5 [
     (buf.validate.field).int32 = {gte: 1, lte: 30},
-    (agentplane.proto.agent_field_description) = "Days. 7 when absent."
+    (agentplane.proto.agent_field_description) = "Days; defaults to 7. Cancel sooner if you no longer need the updates."
   ];
 }
 
