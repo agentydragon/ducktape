@@ -32,6 +32,14 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func TestSessionEnvironmentUsesSelectedInheritance(t *testing.T) {
+	e := Executor{inherit: "none", environment: map[string]string{"TEST_SESSION": "session-value"}}
+	p := e.envPolicy()
+	if p.GetInherit() != "none" || p.GetSet()["TEST_SESSION"] != "session-value" {
+		t.Fatalf("unexpected Session policy: %v", p)
+	}
+}
+
 func TestExecutorRejectsMalformedInputBeforeDispatch(t *testing.T) {
 	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	client := &execfake.Client{OnOpenSession: func(ctx context.Context, _ *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {

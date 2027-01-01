@@ -502,6 +502,16 @@ message ExecutionLimits {
   CodexProtocolLimits codex = 2 [(buf.validate.field).required = true];
 }
 
+// Session Executor and the Codex shim use the same case-insensitive name sets.
+// Each collection must be supplied, even to select an empty set.
+message NativeEnvironmentPolicy {
+  message Names {
+    repeated string names = 1 [(buf.validate.field).repeated.items.string.pattern = "^[^=\\x00]+$"];
+  }
+  Names core = 1 [(buf.validate.field).required = true];
+  Names restricted = 2 [(buf.validate.field).required = true];
+}
+
 message NativeExecutionLimits {
   reserved 13, 14;
   reserved session_retention_seconds, process_retention_seconds;
@@ -511,6 +521,9 @@ message NativeExecutionLimits {
     message: "unary process output must fit a native read"
     expression: "!has(this.unary_processes) || this.unary_processes.max_output_bytes <= this.max_read_bytes"
   };
+
+  // CLEANUP(added 2027-01-01): require once every Runtime writer supplies the native environment policy.
+  NativeEnvironmentPolicy environment_policy = 19;
 
   int32 max_sessions = 1 [
     (buf.validate.field).required = true,

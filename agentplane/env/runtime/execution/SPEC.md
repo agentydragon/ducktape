@@ -59,6 +59,15 @@ failed fence is not permission to launch a successor. Runtime retains ownership 
 uncertain; its process lifetime and external backend fences survive independently of COSI's
 in-memory lifecycle state.
 
+## Session process environment
+
+Native Session execution and the Codex shim share `environment.executor.limits.native.environment_policy`.
+`core.names` selects inherited variables for the `core` policy. `all` and `none` inherit the
+whole executor environment and no variables respectively. After applying request filters,
+policy values and explicit variables, the backend removes `restricted.names` from every source.
+Both lists match exact names case-insensitively and may be empty. Caller-owned processes use
+the separate Runtime process environment.
+
 ## Caller-owned processes
 
 [ProcessService](../../../controlplane/environments/api/process_service.proto) operates on a

@@ -34,6 +34,7 @@ type Executor struct {
 	transport         *transport.Transport
 	cwd               string
 	codexPath         string
+	inherit           string
 	environment       map[string]string
 	prepareMu         sync.Mutex
 	workspacePrepared atomic.Bool
@@ -72,6 +73,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	executor := &Executor{
 		budgets: settings.Tools(),
 		store:   store, owner: owner, cwd: request.GetSpec().GetCwd(), codexPath: settings.GetExecutorCodex(),
+		inherit:     settings.GetExecutorInherit(),
 		environment: map[string]string{"AGENTPLANE_SESSION_ID": session.ID}, processLocks: map[string]*sync.Mutex{}, processChanges: processChanges,
 	}
 	executor.workspacePrepared.Store(session.WorkspacePrepared)
