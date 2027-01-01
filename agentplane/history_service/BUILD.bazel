@@ -129,7 +129,10 @@ py_library(
         "//agentplane/history_service:__subpackages__",
         "//cluster/cdk8s/agentplane:__pkg__",
     ],
-    deps = ["//agentplane/history_service:config_pb2"],
+    deps = [
+        "//agentplane/history_service:config_pb2",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+    ],
 )
 
 py_test(
