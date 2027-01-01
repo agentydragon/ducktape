@@ -136,9 +136,11 @@ type CredentialRef struct {
 // +kubebuilder:validation:items:MinLength=1
 type ActionNames []string
 
-// IdentityRef names an Identity in the binding's namespace.
+// IdentityRef pins one Identity. Use Subject.IdentityName for name lookup.
 // +kubebuilder:validation:XValidation:rule="has(self.name) || has(self.uid)",message="Specify a UID or legacy name."
 type IdentityRef struct {
+	// CLEANUP(added 2027-01-01): remove once no PolicyBinding declares subject.identity.name
+	// and all supported provider images understand subject.identityName.
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name,omitempty"`
 	// UID pins the referenced record. Crossplane resolves an omitted UID during reconciliation.
@@ -146,9 +148,13 @@ type IdentityRef struct {
 }
 
 // Subject is the exclusive recipient of the binding.
-// +kubebuilder:validation:XValidation:rule="has(self.allIdentities) ? self.allIdentities && !has(self.identity) : has(self.identity)",message="Specify an Identity or allIdentities: true."
+// +kubebuilder:validation:XValidation:rule="has(self.allIdentities) ? self.allIdentities && !has(self.identity) && !has(self.identityName) : has(self.identity) != has(self.identityName)",message="Specify exactly one of identity, identityName or allIdentities: true."
 type Subject struct {
 	Identity *IdentityRef `json:"identity,omitempty"`
+	// IdentityName resolves an Identity in the binding's namespace under referencePolicies.identity.
+	// Only the resolved UID is sent to PolicyService.
+	// +kubebuilder:validation:MinLength=1
+	IdentityName string `json:"identityName,omitempty"`
 	// AllIdentities grants to every live Identity, including future ones.
 	AllIdentities bool `json:"allIdentities,omitempty"`
 }

@@ -199,6 +199,8 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 
 	service.identities["agent"] = "identity-replacement"
 	service.policySets["access"] = "policy-set-replacement"
+	// Upgrading a declaration to the lookup variant must retain its existing pin.
+	cr.Spec.ForProvider.Subject = v1alpha1.Subject{IdentityName: "agent"}
 	got, err = bindingDesired(ctx, service, cr, want)
 	if err != nil {
 		t.Fatal(err)

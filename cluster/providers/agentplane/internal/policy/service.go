@@ -351,7 +351,21 @@ func resolveBindingSets(ctx context.Context, service PolicyService, refs []*reso
 }
 
 func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicyBinding, previous *resourcepb.PolicyBindingSpec) (*resourcepb.PolicyBindingSpec, error) {
-	spec, err := resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.PolicyBindingSpec{})
+	// Keep the lookup key out of the policy wire format, including when reconciling
+	// an older declaration with a name on the pin itself.
+	params := cr.Spec.ForProvider
+	name := params.Subject.IdentityName
+	if name != "" {
+		if params.Subject.Identity != nil || params.Subject.AllIdentities {
+			return nil, fmt.Errorf("identityName cannot be combined with another subject")
+		}
+		params.Subject.IdentityName = ""
+		params.Subject.Identity = &v1alpha1.IdentityRef{}
+	} else if ref := params.Subject.Identity; ref != nil {
+		name = ref.Name
+		params.Subject.Identity = &v1alpha1.IdentityRef{UID: ref.UID}
+	}
+	spec, err := resourceproto.Encode(params, &resourcepb.PolicyBindingSpec{})
 	if err != nil {
 		return nil, err
 	}
@@ -389,7 +403,7 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 	if err != nil {
 		return nil, err
 	}
-	name, uid := identity.GetName(), identity.GetUid()
+	uid := identity.GetUid()
 	if always && uid != "" {
 		return nil, fmt.Errorf("referencePolicies.identity cannot use Always with an explicit UID")
 	}
@@ -437,7 +451,7 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 			cr.Status.IdentityNames[old] = hint
 		}
 	}
-	identity.Name, identity.Uid = "", uid
+	identity.Uid = uid
 	return spec, nil
 }
 

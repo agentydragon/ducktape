@@ -366,6 +366,10 @@ func checkBindings(t *testing.T, a admission) {
 	}{
 		{"service-account", false, account},
 		{"identity", true, identity},
+		{"lookup", true, object{"identityName": "test-agent"}},
+		{"empty-lookup", false, object{"identityName": ""}},
+		{"lookup-and-pin", false, object{"identityName": "test-agent", "identity": object{"uid": "11111111-1111-4111-8111-111111111111"}}},
+		{"lookup-and-all", false, object{"identityName": "test-agent", "allIdentities": true}},
 		{"all", true, object{"allIdentities": true}},
 		{"all-false", false, object{"allIdentities": false}},
 		{"all-identity", false, object{"allIdentities": true, "identity": identity["identity"]}},
