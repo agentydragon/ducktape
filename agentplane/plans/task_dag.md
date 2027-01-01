@@ -56,8 +56,7 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
   is still the next concrete goal (2026-12-28; reaffirmed 20:40 UTC): **an agent connected through MCP starts a
   Pod and runs commands in it under automatic approval.** Keep `sandbox/*` working for `claude-ai` until it has
   moved. The milestone section lists the gaps in order.
-- [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs),
-  [agent-facing RPCs](#agent-facing-rpcs) with their [prioritized inventory](agent_rpc_actions.md), and
+- [Agent-facing RPCs](#agent-facing-rpcs) with their [prioritized inventory](agent_rpc_actions.md), and
   [generic gRPC tools](#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
 - Wiring decisions: [address HarnessHost and Executor apart from their Environment](#runtime_service_addresses_design--address-harnesshost-and-executor-apart-from-their-environment)
   and [keep the Runtime incarnation fence at all](#runtime_incarnation_fence_design--keep-the-runtime-incarnation-fence-at-all).
@@ -89,6 +88,7 @@ flowchart TD
     ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
     ACTION_BUILD_BOX_STORAGE[Build storage limits] --> MCP_POD_MIGRATION
     MCP_POD_MIGRATION --> MCP_SANDBOX_RETIRE[Remove legacy Actions and Pod access]
+    CLAUDE_AI_VOLUME_POOL[Unscheduled: claude-ai creates Volumes in its own pool] --> MCP_POD_MIGRATION
 ```
 
 - **`MCP_POD_MANUAL` · candidate.**
@@ -125,6 +125,12 @@ flowchart TD
   until [`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)
   lands, so the canary uses the direct route. With operator approval for the staging grant, repeat the
   workflow over MCP and verify peer denial.
+- **`CLAUDE_AI_VOLUME_POOL` · unscheduled.** Rai, 2027-01-01 14:12 UTC: "For volumes: I'd like to just create a
+  separate volume pool for Claude-ai or two and allow you to create and delete your volumes inside that pool".
+  Today `claude-ai` launches only from one operator-created Volume pair, so it runs one Environment at a time,
+  while several threads each keep their own box. Volume writes need the Environments admin, and PolicyService has
+  no Volume grant. Add one or two storage pools for `claude-ai` and a grant to create and delete Volumes in named
+  pools, bound to its Identity. The pool's capacity bounds its storage.
 - **`MCP_POD_MIGRATION` · blocked on automatic approval, recovery and storage.** Observe
   `claude-ai` create, execute, inspect, list and dispose on the new path.
 - **`MCP_SANDBOX_RETIRE` · blocked on migration.** Remove the `sandbox` group, its executor
@@ -908,12 +914,8 @@ flowchart LR
     SERVICE_OPERATORS_REMOVAL_DESIGN[Unscheduled: design removal of service operators]
     WAKE_ON_MESSAGE_REVIEW[Decision, unscheduled: reconsider automatic wake on send]
     DATABASE_READER_DESIGN[Design: whether to restore read-only database access]
-    ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
     ACTION_PRESENTATION_ANNOTATIONS[Unscheduled: proto annotations for common Action presentations]
-    ACTION_GRPC_BRIDGE_THIN -. related method annotations .-> ACTION_PRESENTATION_ANNOTATIONS
-    SERVICE_CALLER_METHOD_MAP -. related receiver grants .-> ACTION_GRPC_BRIDGE_THIN
     NAMED_IDENTITY_ACTIONS[In flight: Actions run as the named Identity, then retire the Action Service profile]
-    ACTION_GRPC_BRIDGE_THIN -. refused writes .-> NAMED_IDENTITY_ACTIONS
     AGENT_THREAD_LIFECYCLE[Unscheduled: agents create, close and leave Threads]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
@@ -1097,37 +1099,6 @@ keeping in the first place. Related:
 **Exit:** Rai decides whether to keep, narrow, or retire automatic wake, with the affected workflows
 and the consequence for queued work recorded.
 
-### `ACTION_GRPC_BRIDGE_THIN` — derive gRPC Actions from their RPCs
-
-**Candidate; operator, 2026-12-28; shape agreed 2026-12-29.** Publishing an RPC should need only its annotation.
-Agents call annotated unary methods directly as themselves ([agent RPC authority](../docs/agent_rpc_authority.md));
-their Actions run as the Identity the request names ([`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)),
-and under the Action Service profile until its step 4. One entry per service in
-[`exposed_services.py`](../../cluster/cdk8s/agentplane/exposed_services.py) feeds the Action Service's `grpc` groups,
-both tool hosts' peers, the receivers' `tool_hosts` flags and the CLI's service list.
-
-Left:
-
-1. **A second entry per service.** Annotating a method of a configured service already suffices: MCP Edge, the
-   Central Sampler and the Action Service find it through the shared `rpctool.Methods` discovery. A new service
-   also needs an `ExposedServiceKey` member in [`environment.py`](../../cluster/cdk8s/agentplane/environment.py),
-   because each Environment names its offered subset by key. Derive the key from the `exposed_services.py` entry.
-2. **Writes a delegated Identity can't make.** Threads, Egress, History, Environments and PolicyService honor
-   `admin {S}` on delegated Actions, so an operator-approved call runs as the operator's Identity
-   (`NAMED_IDENTITY_ACTIONS`). Environment create and delete take Identity grants (`MCP_POD_ADMISSION`).
-   Without admin, receivers still refuse PolicyService writes, Volume and storage pool writes and
-   `SetEnvironmentIdentity`. Operator, 2026-12-31: "For now hold off on adding the grants that don't yet exist."
-
-Discovery cost is not a check (Rai, 2026-12-31 12:45 UTC): "I expect that we will actually at some point start
-reducing the number of tools we actually directly give to agents, rather give them progressive discovery." See
-[`AGENT_GENERIC_RPC_TOOLS`](#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
-
-The one hand-written Action, `history_wait/wait_for_turn`, keeps both profiles. Operator, 2026-12-31: "I don't like
-history wait as a thing hence why I don't want to fossilize it into a rpc at least yet".
-
-**Exit:** annotating one more RPC of a configured service makes it a tool and an Action with no other source or
-settings change; offering another service is one entry in `exposed_services.py`.
-
 ### `ACTION_PRESENTATION_ANNOTATIONS` — proto annotations for common Action presentations
 
 **Unscheduled; operator, 2026-12-29.** Native Action renderers are keyed by their generated method
@@ -1183,7 +1154,13 @@ it runs as, the caller's own by default, and only a person signed in with that I
    Every receiver keeps its `service_delegation` actor, through which approved Actions run.
 
 Step 4 ends the Action Service's own service authority on these receivers, so per-RPC limits on it are moot.
-Agents asking Rai for what they can't do themselves name the operator's Identity.
+Agents asking Rai for what they can't do themselves name the operator's Identity. The one hand-written Action,
+`history_wait/wait_for_turn`, keeps both profiles. Operator, 2026-12-31: "I don't like history wait
+as a thing hence why I don't want to fossilize it into a rpc at least yet".
+
+Without `admin`, receivers still refuse delegated PolicyService writes and `SetEnvironmentIdentity`. Operator,
+2026-12-31: "For now hold off on adding the grants that don't yet exist." Volume writes for `claude-ai` are
+[`CLAUDE_AI_VOLUME_POOL`](#mcp-pod-milestone).
 
 **Exit:** no Action calls a receiver with the Action Service's own authority. A staging settings test shows
 `ACTIONS_URI` is a direct caller of no method an Action group exposes, and a named Action succeeds on each
@@ -1556,7 +1533,9 @@ the Sampler gives Code Mode one tool per ready Action, each with its own descrip
 ([`codemode_actions.go`](../sampler/internal/residentruntime/session/codemode_actions.go)), and the MCP
 Edge lists the same Actions as MCP tools. `agentplane rpc` ([CLI SPEC](../cli/SPEC.md)) already reads
 descriptors by reflection and calls any unary method with a ProtoJSON request. Consider a few generic
-tools on that model. Not designed.
+tools on that model. Not designed. Discovery cost is not a check (Rai, 2026-12-31 12:45 UTC): "I expect that we
+will actually at some point start reducing the number of tools we actually directly give to agents, rather give
+them progressive discovery."
 
 `grpcurl` sits beside `agentplane rpc` in Environment images; trimming the CLI is
 [`AGENTPLANE_RPC_TO_GRPCURL`](#agentplane_rpc_to_grpcurl--consider-switching-agentplane-rpc-to-grpcurl).
