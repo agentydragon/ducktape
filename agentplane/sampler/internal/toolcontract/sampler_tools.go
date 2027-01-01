@@ -47,7 +47,7 @@ func ExecCommandDefinition(b settings.ToolBudgets) protocol.CodeToolDefinition {
 	closed := false
 	return protocol.CodeToolDefinition{
 		Name: "exec_command", ToolName: protocol.ToolName{Name: "exec_command"},
-		Description: "Runs a command in a PTY, returning output or a session ID for ongoing interaction.", Kind: "function",
+		Description: "Runs a command in the Environment using pipes by default or a PTY when requested. Returns output and a session ID if more interaction is available.", Kind: "function",
 		InputSchema: &protocol.JSONSchema{
 			Type: "object", Required: []string{"cmd"}, AdditionalProperties: &closed,
 			Properties: map[string]protocol.JSONSchema{

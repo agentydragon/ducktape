@@ -145,7 +145,18 @@ mod tests {
                             try { bad(); } catch (error) { rejected = error instanceof TypeError; }
                             if (!rejected) throw Error("expected synchronous media rejection");
                         }
+                        try {
+                            image("data:image/png;base64,AQID", "fixture");
+                            throw Error("expected invalid image detail rejection");
+                        } catch (error) {
+                            if (!(error instanceof TypeError) || !error.message.includes("Invalid image detail")) {
+                                throw error;
+                            }
+                        }
                         image({mimeType:"image/png", data:"AQID", _meta:{"codex/imageDetail":"original"}});
+                        image({image_url:"data:image/png;base64,AQID", detail:"high",
+                               _meta:{"codex/imageDetail":"original"}}, "low");
+                        image("data:image/png;base64,AQID", "auto");
                         audio("data:audio/wav;base64,BAUG");
                         generatedImage({image_url:"data:image/png;base64,AQID", output_hint:"fixture hint"});
                     "#
@@ -165,6 +176,14 @@ mod tests {
             OutputContent::Image(Image {
                 data_url: "data:image/png;base64,AQID".to_owned(),
                 detail: ImageDetail::Original as i32,
+            }),
+            OutputContent::Image(Image {
+                data_url: "data:image/png;base64,AQID".to_owned(),
+                detail: ImageDetail::Low as i32,
+            }),
+            OutputContent::Image(Image {
+                data_url: "data:image/png;base64,AQID".to_owned(),
+                detail: ImageDetail::Auto as i32,
             }),
             OutputContent::Audio(Audio {
                 data_url: "data:audio/wav;base64,BAUG".to_owned(),
