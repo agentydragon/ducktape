@@ -220,11 +220,16 @@ function readView<S extends z.ZodType>(
   schema: S,
   view: (args: z.infer<S>, names: ReadonlyMap<string, string> | undefined) => ReactNode,
   result: ResultPreview,
-  summary?: (args: z.infer<S>, names: ReadonlyMap<string, string> | undefined) => ReactNode
+  summary: (args: z.infer<S>, names: ReadonlyMap<string, string> | undefined) => ReactNode,
+  { detailsOnly = false }: { detailsOnly?: boolean } = {}
 ): ActionPresentation {
+  const presentation = requestView(name, schema, view, result, summary);
   return {
-    ...requestView(name, schema, view, result, summary),
-    ...(!summary && { compactCardExpands: expandsForRejectedArguments(schema) }),
+    ...presentation,
+    ...(detailsOnly && {
+      pane: { collapsed: presentation.pane?.collapsed },
+      compactCardExpands: expandsForRejectedArguments(schema),
+    }),
     offersCardDecisionButtons: (args) => schema.safeParse(args).success,
   };
 }
@@ -676,7 +681,13 @@ const tanaRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
             : `Up to ${args.maxDepth} ${args.maxDepth === 1 ? "level" : "levels"} of descendants`}
         </Line>
       ),
-      readReceipt
+      readReceipt,
+      (args, names) => (
+        <Line>
+          {readNodeLink(args.nodeId, names)} · {args.maxDepth === 0 ? "Only this node" : "Includes descendants"}
+        </Line>
+      ),
+      { detailsOnly: true }
     ),
   ],
   [
@@ -742,7 +753,9 @@ const tanaRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
           {args.includeEditInstructions && <Line>Include edit instructions</Line>}
         </Stack>
       ),
-      tagSchemaReceipt
+      tagSchemaReceipt,
+      (args, names) => <Line>{readNodeLink(args.tagId, names)}</Line>,
+      { detailsOnly: true }
     ),
   ],
   [
