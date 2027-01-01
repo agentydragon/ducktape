@@ -243,7 +243,7 @@ it("reopens the workset without a rejected token", async () => {
 });
 
 // A lease renewal's clean close is an outage like any other; the topbar's grace keeps a prompt one off the screen.
-it("stands as reconnecting from a clean lease renewal until the next connection catches up", async () => {
+it.each(["bare EOF", "explicit marker"])("keeps the cursor during a %s lease renewal", async (end) => {
   const store = await restoredStore(SESSION);
   await queued(store, "a");
   await store.saveDispatchWatchResumeToken(SESSION, ["a"], "previous-checkpoint");
@@ -256,6 +256,9 @@ it("stands as reconnecting from a clean lease renewal until the next connection 
   expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live");
 
   const closedAt = Date.now();
+  if (end === "explicit marker") {
+    fetchMock.served[0].send({ frame: { case: "reconnectRequired", value: {} }, resumeToken: "test-marker" });
+  }
   fetchMock.served[0].end();
   await settle();
   expect(store.getSnapshot().dispatchWatch?.connection).toMatchObject({
@@ -264,6 +267,7 @@ it("stands as reconnecting from a clean lease renewal until the next connection 
     lastError: null,
   });
   await vi.advanceTimersByTimeAsync(1_000);
+  expect(fetchMock.served[1].request.resumeToken).toBe("initial-checkpoint");
   fetchMock.served[1].send(caughtUp("renewed-checkpoint"));
   await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("renewed-checkpoint"));
   expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live");
@@ -430,6 +434,28 @@ it("repartitions on a smaller replica without reusing the old filter checkpoint"
   await vi.waitFor(() => expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live"));
   expect(stateOf(store, "b")).toBe(DeliveryState.UNKNOWN);
   expect(stateOf(store, "c")).toBe(DeliveryState.FAILED);
+});
+
+it("keeps the workset and resumes on an explicit planned end", async () => {
+  const views: WorksetView[] = [];
+  stop = watchDispatchWorkset(SESSION, (view) => views.push(view));
+  await settle();
+  const [first] = fetchMock.served;
+  first.send({
+    frame: { case: "workset", value: { sessionId: SESSION, activeLimit: 1, recentPerCategoryLimit: 1 } },
+    resumeToken: "applied-workset",
+  });
+  await settle();
+  first.send({ frame: { case: "reconnectRequired", value: {} }, resumeToken: "test-marker" });
+  first.end();
+  await settle();
+  expect(views.at(-1)).toMatchObject({
+    snapshot: { sessionId: SESSION },
+    stale: false,
+    stream: { phase: "reconnecting", lastError: null },
+  });
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(fetchMock.served[1].request.resumeToken).toBe("applied-workset");
 });
 
 it("checks each replacement against its own bounds", async () => {

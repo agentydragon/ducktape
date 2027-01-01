@@ -463,6 +463,7 @@ message WatchDispatchesResponse {
     // The command filter exceeds this limit. The sole frame, without a resume
     // token: retry with smaller filters and a separate cursor for each.
     int32 filter_limit = 6;
+    google.protobuf.Empty reconnect_required = 7;
   }
   // Resume after this frame with the same filter.
   string resume_token = 3;
