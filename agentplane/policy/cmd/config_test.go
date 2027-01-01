@@ -60,6 +60,45 @@ func writeSettings(t *testing.T, settings map[string]any) {
 	t.Setenv(databaseURLEnv, "postgresql://test-user:test-password@db.test.invalid/policy")
 }
 
+func TestDirectServiceMethodsSettings(t *testing.T) {
+	const caller = "spiffe://agentplane/system-test-runtime-proxy-reader"
+	const prefix = "/agentplane.policy.v1.PolicyService/"
+	for _, tc := range []struct {
+		name, method    string
+		legacy, invalid bool
+	}{
+		{name: "direct reader", method: prefix + "GetIdentity"},
+		{name: "unknown", method: prefix + "GetIdentityTypo", invalid: true},
+		{name: "workload scopes are separate", method: prefix + "ResolveWorkloadCredential", invalid: true},
+		{name: "restricted credential watch", method: prefix + "WatchEgressCredentials", invalid: true},
+		{name: "both formats", method: prefix + "GetIdentity", legacy: true, invalid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := requiredSettings()
+			settings["service_caller_methods"] = map[string]any{"callers": map[string]any{
+				caller: map[string]any{"methods": []string{tc.method}},
+			}}
+			if tc.legacy {
+				settings["reader_services"] = []string{caller}
+			}
+			writeSettings(t, settings)
+			c, err := loadConfig()
+			if tc.invalid {
+				if err == nil {
+					t.Fatal("accepted invalid direct PolicyService grant")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(c.directServiceMethods()[caller], []string{tc.method}) {
+				t.Fatalf("decoded direct grant: %v", c.directServiceMethods())
+			}
+		})
+	}
+}
+
 func TestSettingsComeFromTheFile(t *testing.T) {
 	settings := requiredSettings()
 	settings["metrics_bind_address"] = ":9090"

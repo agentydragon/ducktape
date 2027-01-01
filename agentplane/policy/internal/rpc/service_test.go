@@ -106,6 +106,32 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 	return service, methods, &serviceState{policies: store, environments: environments}
 }
 
+func TestPolicyRecordReadsUseTheExactDirectGrant(t *testing.T) {
+	const caller = peertls.SystemTestRuntimeProxyReaderURI
+	service, _, _ := newTestService(t, nil, nil)
+	service.DirectServiceMethods = DirectServiceMethods{
+		caller: {policypb.PolicyService_GetIdentity_FullMethodName},
+	}
+	methods, err := service.Methods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpcmethods.ServeTLS(t, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
+		policypb.RegisterPolicyServiceServer(server, service)
+	}, caller, peertls.ActionsURI)
+	client := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(server, caller))
+	if _, err := client.GetIdentity(t.Context(), &policypb.GetIdentityRequest{Name: "test-absent"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("granted read did not reach storage: %v", err)
+	}
+	if _, err := client.ListPolicySetNames(t.Context(), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("ungranted read: %v", err)
+	}
+	action := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(server, peertls.ActionsURI))
+	if _, err := action.GetIdentity(t.Context(), &policypb.GetIdentityRequest{Name: "test-absent"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("an Action Service certificate alone was admitted: %v", err)
+	}
+}
+
 // testStandingHolder holds a registration for a standing workload declaration no test declares.
 var testStandingHolder = registration.Standing{DeclarationUID: "test-other-declaration-uid"}
 

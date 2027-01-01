@@ -50,8 +50,8 @@ func (s *Service) policyCreateKey(ctx context.Context, key string) (identitystor
 	return identitystore.PolicyCreateKey{Caller: caller.SPIFFEID, Key: key}, nil
 }
 
-func (s *Service) readPolicy(ctx context.Context, kind identitystore.PolicyKind, name, key string) (identitystore.PolicyRecord, error) {
-	if err := s.requireRecordReader(ctx); err != nil {
+func (s *Service) readPolicy(ctx context.Context, method string, kind identitystore.PolicyKind, name, key string) (identitystore.PolicyRecord, error) {
+	if err := s.requireRecordReader(ctx, method); err != nil {
 		return identitystore.PolicyRecord{}, err
 	}
 	if err := checkedPolicyName(name); err != nil {
@@ -71,7 +71,7 @@ func (s *Service) readPolicy(ctx context.Context, kind identitystore.PolicyKind,
 }
 
 func (s *Service) GetPolicySet(ctx context.Context, request *policypb.GetPolicySetRequest) (*policypb.GetPolicySetResponse, error) {
-	record, err := s.readPolicy(ctx, identitystore.Set, request.GetName(), request.GetCreateIdempotencyKey())
+	record, err := s.readPolicy(ctx, policypb.PolicyService_GetPolicySet_FullMethodName, identitystore.Set, request.GetName(), request.GetCreateIdempotencyKey())
 	if err != nil {
 		return nil, policyError(ctx, err)
 	}
@@ -81,7 +81,7 @@ func (s *Service) GetPolicySet(ctx context.Context, request *policypb.GetPolicyS
 
 // ResolvePolicySetReferences returns only the identities needed to pin a binding's named PolicySets.
 func (s *Service) ResolvePolicySetReferences(ctx context.Context, request *policypb.ResolvePolicySetReferencesRequest) (*policypb.ResolvePolicySetReferencesResponse, error) {
-	if err := s.requireRecordReader(ctx); err != nil {
+	if err := s.requireRecordReader(ctx, policypb.PolicyService_ResolvePolicySetReferences_FullMethodName); err != nil {
 		return nil, err
 	}
 	names := request.GetNames()
@@ -116,7 +116,7 @@ func (s *Service) ResolvePolicySetReferences(ctx context.Context, request *polic
 }
 
 func (s *Service) GetPolicyBinding(ctx context.Context, request *policypb.GetPolicyBindingRequest) (*policypb.GetPolicyBindingResponse, error) {
-	record, err := s.readPolicy(ctx, identitystore.Binding, request.GetName(), request.GetCreateIdempotencyKey())
+	record, err := s.readPolicy(ctx, policypb.PolicyService_GetPolicyBinding_FullMethodName, identitystore.Binding, request.GetName(), request.GetCreateIdempotencyKey())
 	if err != nil {
 		return nil, policyError(ctx, err)
 	}
@@ -125,7 +125,7 @@ func (s *Service) GetPolicyBinding(ctx context.Context, request *policypb.GetPol
 }
 
 func (s *Service) ListPolicyBindings(ctx context.Context, request *policypb.ListPolicyBindingsRequest) (*policypb.ListPolicyBindingsResponse, error) {
-	if err := s.requireRecordReader(ctx); err != nil {
+	if err := s.requireRecordReader(ctx, policypb.PolicyService_ListPolicyBindings_FullMethodName); err != nil {
 		return nil, err
 	}
 	uid, err := uuid.Parse(request.GetIdentityUid())

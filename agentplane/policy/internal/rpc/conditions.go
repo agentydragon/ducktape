@@ -16,7 +16,7 @@ import (
 )
 
 func (s *Service) ReportPolicyBindingCondition(ctx context.Context, request *policypb.ReportPolicyBindingConditionRequest) (*policypb.ReportPolicyBindingConditionResponse, error) {
-	if err := s.requireReader(ctx); err != nil {
+	if err := s.requireReader(ctx, policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName); err != nil {
 		return nil, err
 	}
 	admitted, err := auth.Admitted(ctx)

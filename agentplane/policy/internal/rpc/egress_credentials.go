@@ -139,7 +139,7 @@ func (s *Service) WatchEgressCredentials(_ *policypb.WatchEgressCredentialsReque
 		return err
 	}
 	caller, ok := admitted.(auth.ServiceAdmission)
-	if !ok || caller.Caller.SPIFFEID != peertls.EgressProxyURI || !s.readerServices.Has(peertls.EgressProxyURI) {
+	if !ok || caller.Caller.SPIFFEID != peertls.EgressProxyURI || !s.allowsDirectReader(peertls.EgressProxyURI, policypb.PolicyService_WatchEgressCredentials_FullMethodName) {
 		return status.Error(codes.PermissionDenied, "only the configured egress proxy can watch credential definitions")
 	}
 	return servePolicyWatch(stream, s.WatchWriteTimeout, s.policies, s.namespace, identitystore.Credential, nil, nil,
