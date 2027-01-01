@@ -91,7 +91,7 @@ service EnvironmentService {
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Request resume using the UID and resume_token from a fresh environments__GetEnvironment. Acceptance does not mean readiness. After an uncertain reply, refresh the descriptor before deciding whether to resume again."
+      description: "Request resume by Environment UID. For a direct call, use the resume_token from a fresh environments__GetEnvironment. If your grants do not allow direct resume, request this Action with the caller_identity profile and set run_as_identity_uid to the operator Identity UID for approval. An approved Environments admin can resume without a token. Acceptance does not mean readiness; refresh the descriptor after an uncertain reply."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -103,7 +103,7 @@ service EnvironmentService {
   rpc SuspendEnvironment(SuspendEnvironmentRequest) returns (SuspendEnvironmentResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Request that an Environment stop. Its Runtime closes admission and seals its Sessions' journals before it stops. Acceptance does not mean it has stopped: read its operating mode with environments__GetEnvironment. Resume it with environments__ResumeEnvironment."
+      description: "Request that an Environment stop. Its Runtime closes admission and seals its Sessions' journals before it stops. Acceptance does not mean it has stopped: read its operating mode with environments__GetEnvironment. If your grants allow direct resume, use environments__ResumeEnvironment. Otherwise, request the ResumeEnvironment Action with the caller_identity profile and set run_as_identity_uid to the operator Identity UID for approval."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -693,10 +693,9 @@ message EnvironmentDescriptor {
 }
 
 message ResumeEnvironmentRequest {
-  // Binds the Environment UID and wake generation observed by Discovery. A trusted direct Pod-bound
-  // operator broker may omit it to express a new operator intent; delegated actor authority never
-  // enables that path.
-  string resume_token = 2 [(buf.validate.field).string = { min_len: 1 max_len: 2048 }, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE, (agentplane.proto.agent_field_description) = "Copy the opaque token from a fresh environments__GetEnvironment for this UID."];
+  // Binds the observed Environment UID and wake generation. A direct operator service or an
+  // approved Action running as an Environments admin may omit it to express a new resume intent.
+  string resume_token = 2 [(buf.validate.field).string = { min_len: 1 max_len: 2048 }, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE, (agentplane.proto.agent_field_description) = "For a direct caller, copy the opaque token from a fresh environments__GetEnvironment for this UID. An approved named Environments admin may omit it."];
   string environment_uid = 4 [(buf.validate.field).string.min_len = 1];
 }
 
