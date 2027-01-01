@@ -1054,6 +1054,15 @@ func TestListAndGetEnvironmentFieldMask(t *testing.T) {
 	if got := read(environmentUID, mask); !proto.Equal(got, want) {
 		t.Fatalf("masked Get = %v, want %v", got, want)
 	}
+	fullLookup, err := rpc.GetEnvironmentByName(ctx, &environmentpb.GetEnvironmentByNameRequest{Name: first.Name})
+	if got := fullLookup.GetEnvironment(); err != nil || got.GetUid() != environmentUID ||
+		got.GetName() != first.Name || got.GetConfiguration() == nil || got.GetActions() == nil {
+		t.Fatalf("Get by name without a mask lost full details: %v, %v", got, err)
+	}
+	named, err := rpc.GetEnvironmentByName(ctx, &environmentpb.GetEnvironmentByNameRequest{Name: first.Name, FieldMask: mask})
+	if got := named.GetEnvironment(); err != nil || !proto.Equal(got, want) {
+		t.Fatalf("masked Get by name = %v, %v; want %v", got, err, want)
+	}
 	page, err := rpc.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: 1, FieldMask: mask})
 	if err != nil {
 		t.Fatal(err)
@@ -1078,6 +1087,9 @@ func TestListAndGetEnvironmentFieldMask(t *testing.T) {
 		}
 		if _, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: environmentUID, FieldMask: invalid}); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("Get invalid mask %v: %v, want InvalidArgument", invalid, err)
+		}
+		if _, err := rpc.GetEnvironmentByName(ctx, &environmentpb.GetEnvironmentByNameRequest{Name: first.Name, FieldMask: invalid}); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("Get by name invalid mask %v: %v, want InvalidArgument", invalid, err)
 		}
 	}
 }

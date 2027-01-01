@@ -401,6 +401,8 @@ message WatchEnvironmentIdentityRecordRequest {
 
 message GetEnvironmentByNameRequest {
   string name = 1 [(buf.validate.field).string.min_len = 1];
+  // Paths are relative to the EnvironmentDescriptor.
+  google.protobuf.FieldMask field_mask = 2 [(agentplane.proto.agent_field_description) = "The fields of the Environment to return, as comma-separated lowerCamelCase paths such as name,observedState.readiness,configuration.workspace. Omit for every field; uid is always returned."];
 }
 
 message GetEnvironmentByNameResponse {

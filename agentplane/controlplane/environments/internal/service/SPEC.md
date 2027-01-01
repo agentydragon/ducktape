@@ -377,7 +377,7 @@ then sample again 30 seconds after each delivery. Each read rechecks authorizati
 callers page over visible Environments with a lexical name cursor; it cannot grant access to another
 Environment. Broad readers can continue namespace pages; their grant permits seeing all names.
 
-List and Get accept a `field_mask` relative to the Environment descriptor. In JSON, pass
+List, Get, and Get by name accept a `field_mask` relative to the Environment descriptor. In JSON, pass
 comma-separated lowerCamelCase paths, such as `name,observedState.readiness,configuration.workspace`.
 An omitted mask returns every field; an empty or invalid mask fails `INVALID_ARGUMENT`.
 The UID is always returned, and the mask does not change visibility or the list cursor.

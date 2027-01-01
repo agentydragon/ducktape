@@ -388,9 +388,16 @@ func (s *Service) GetEnvironmentByName(ctx context.Context, request *environment
 	if request.GetName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "environment name is required")
 	}
+	mask, err := fieldmask.ForResource(request.GetFieldMask(), &environmentpb.EnvironmentDescriptor{}, "uid")
+	if err != nil {
+		return nil, err
+	}
 	descriptor, _, err := s.readEnvironment(ctx, request.GetName(), "", identity)
 	if err != nil {
 		return nil, err
+	}
+	if mask != nil {
+		mask.Filter(descriptor)
 	}
 	return &environmentpb.GetEnvironmentByNameResponse{Environment: descriptor}, nil
 }
