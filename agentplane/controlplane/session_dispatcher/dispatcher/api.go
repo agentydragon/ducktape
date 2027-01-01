@@ -102,13 +102,15 @@ type Service struct {
 	AdminRules         *reader.Index[adminrule.Rule]
 	// RouteRules holds the LLM route grants CreateSession and ChangeModel check a model against; nil when
 	// `route_grant_check` is disabled.
-	RouteRules        *reader.Index[routeaccess.Rule]
-	PolicyReady       func() error
-	Hub               *wakeups.Hub
-	WatchLease        time.Duration
-	DispatchLimits    *dispatcherconfig.DispatchLimits
-	WatchWriteTimeout time.Duration
-	CentralTarget     *dispatcherconfig.CentralSampler
+	RouteRules  *reader.Index[routeaccess.Rule]
+	PolicyReady func() error
+	Hub         *wakeups.Hub
+	WatchLease  time.Duration
+	// ProviderWatchDrain ends provider snapshots while their RPCs can still send a reconnect marker.
+	ProviderWatchDrain context.Context
+	DispatchLimits     *dispatcherconfig.DispatchLimits
+	WatchWriteTimeout  time.Duration
+	CentralTarget      *dispatcherconfig.CentralSampler
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
 	MailboxLimits store.MailboxLimits
 	// IdentityNames and EnvironmentNames read a UID's current name from process-local views. Records

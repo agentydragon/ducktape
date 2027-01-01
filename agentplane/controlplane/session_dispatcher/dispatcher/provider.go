@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
@@ -174,11 +175,17 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 	defer unsubscribe()
 	lease, end := context.WithTimeout(ctx, s.WatchLease)
 	defer end()
+	if s.ProviderWatchDrain != nil {
+		defer context.AfterFunc(s.ProviderWatchDrain, end)()
+	}
+	// Let an in-flight send finish within the write bound during a planned end.
+	// Once it finishes, the handler can send the reconnect frame serially.
 	send := func(frame *dispatcherpb.WatchProviderSubscriptionsResponse) error {
-		return streaming.SendWithin(lease, s.watchWriteTimeout(), stream.Send, frame)
+		return streaming.SendWithinStatus(ctx, s.watchWriteTimeout(), stream.Send, frame, "provider watch write deadline expired")
 	}
 	var previous map[string]*dispatcherpb.ProviderSubscription
-	for {
+watch:
+	for lease.Err() == nil {
 		var expiry <-chan time.Time
 		if s.Hub.Connected() {
 			current := make(map[string]*dispatcherpb.ProviderSubscription)
@@ -187,12 +194,18 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 			for {
 				rows, err := s.Store.ListProviderSubscriptions(lease, req.Provider, after, mailboxReadPage, caller)
 				if err != nil {
-					return watchEnd(ctx, lease, apiError(err))
+					if lease.Err() != nil && providerWatchReadCanceled(err) {
+						break watch
+					}
+					return apiError(err)
 				}
 				for _, row := range rows {
+					if lease.Err() != nil {
+						break watch
+					}
 					if row.Identity != nil {
 						if row.Identity, err = s.namedIdentity(ctx, row.Identity); err != nil {
-							return watchEnd(ctx, lease, err)
+							return err
 						}
 					}
 					current[row.SubscriptionId] = row
@@ -201,7 +214,7 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 					}
 					if !proto.Equal(previous[row.SubscriptionId], row) {
 						if err := send(&dispatcherpb.WatchProviderSubscriptionsResponse{Change: &dispatcherpb.WatchProviderSubscriptionsResponse_Upsert{Upsert: row}}); err != nil {
-							return watchEnd(ctx, lease, err)
+							return err
 						}
 					}
 				}
@@ -211,15 +224,21 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 				after = uuid.NullUUID{UUID: uuid.MustParse(rows[len(rows)-1].SubscriptionId), Valid: true}
 			}
 			for id := range previous {
+				if lease.Err() != nil {
+					break watch
+				}
 				if current[id] == nil {
 					if err := send(&dispatcherpb.WatchProviderSubscriptionsResponse{Change: &dispatcherpb.WatchProviderSubscriptionsResponse_RemovedId{RemovedId: id}}); err != nil {
-						return watchEnd(ctx, lease, err)
+						return err
 					}
 				}
 			}
+			if lease.Err() != nil {
+				break watch
+			}
 			if previous == nil {
 				if err := send(&dispatcherpb.WatchProviderSubscriptionsResponse{Change: &dispatcherpb.WatchProviderSubscriptionsResponse_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}}}); err != nil {
-					return watchEnd(ctx, lease, err)
+					return err
 				}
 			}
 			previous = current
@@ -229,9 +248,23 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 		}
 		select {
 		case <-lease.Done():
-			return ctx.Err()
+			break watch
 		case <-changed:
 		case <-expiry:
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return status.FromContextError(err).Err()
+	}
+	// A write that timed out or was interrupted can still be in flight. Those paths
+	// already returned, so this send cannot overlap an earlier write.
+	return send(&dispatcherpb.WatchProviderSubscriptionsResponse{
+		Change: &dispatcherpb.WatchProviderSubscriptionsResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
+	})
+}
+
+func providerWatchReadCanceled(err error) bool {
+	var sqlErr interface{ SQLState() string }
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		(errors.As(err, &sqlErr) && sqlErr.SQLState() == "57014")
 }
