@@ -276,6 +276,7 @@ def test_launch_accounts_receive_their_scoped_roles(rendering: Rendering, namesp
     }
     expected = {
         "public-coder": shared | inventory,
+        "shared-diagnostics": shared | inventory,
         "finance-agent": shared
         | inventory
         | credentials
@@ -319,8 +320,8 @@ def test_claude_ai_service_account_is_not_a_haku_profile_alias(
     assert not uncovered(expected, actual)
 
 
-def test_standing_identity_account_preserves_exact_previous_kubernetes_rights(rendering: Rendering) -> None:
-    """claude-ai's named account retains the old direct and mixed-policy Kubernetes rights."""
+def test_standing_identity_account_gains_only_the_approved_diagnostics(rendering: Rendering) -> None:
+    """The standing Identity keeps its legacy permissions and can now use the shared diagnostics account."""
     caller = "claude-ai"
     previous = rendering.rbac.identity("ServiceAccount", caller, _NAMESPACE)
     # Reconstruct the former direct grants independently of the account's role sets.
@@ -333,7 +334,19 @@ def test_standing_identity_account_preserves_exact_previous_kubernetes_rights(re
     current = rendering.binding(caller)
 
     assert not uncovered(previous, current), f"Identity account lost {sorted(map(str, uncovered(previous, current)))}"
-    assert not uncovered(current, previous), f"Identity account gained {sorted(map(str, uncovered(current, previous)))}"
+    assert uncovered(current, previous) == {
+        Permission("cpap-sync", "kubevirt.io", resource, "get", "cpap-gateway")
+        for resource in ("virtualmachines", "virtualmachineinstances")
+    } | {
+        Permission(namespace, "kubevirt.io", "virtualmachineinstancemigrations", verb)
+        for namespace in ("cpap-sync", "buildbuddy-executor")
+        for verb in ("get", "list", "watch")
+    } | {
+        Permission("buildbuddy-executor", "pool.kubevirt.io", "virtualmachinepools", "get", "buildbuddy-kvm-worker"),
+        Permission("buildbuddy-executor", "keda.sh", "scaledobjects", "get", "buildbuddy-kvm-worker"),
+        Permission("kube-system", "", "configmaps", "get", "cilium-config"),
+        Permission("kube-system", "", "configmaps", "get", "coredns"),
+    }
 
 
 def test_agent_permission_denials(rendering: Rendering) -> None:
