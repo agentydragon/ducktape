@@ -7,7 +7,11 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { EnvironmentDescriptorSchema } from "../../controlplane/environments/api/environment_service_pb";
+import {
+  EnvironmentDescriptorSchema,
+  type Volume,
+  VolumeSchema,
+} from "../../controlplane/environments/api/environment_service_pb";
 import { IdentitySchema } from "../../policy/api/policy_service_pb";
 import {
   SessionSchema,
@@ -20,12 +24,15 @@ const mocks = vi.hoisted(() => ({
   inventory: null as unknown,
   identities: null as unknown,
   policy: null as unknown,
+  volumes: [] as Volume[],
   sessions: vi.fn(),
+  checkIdentityDelete: vi.fn(),
   deleteIdentity: vi.fn(),
   deleteEnvironment: vi.fn(),
 }));
 vi.mock("./live", () => ({
   useRequiredEnvironmentsLive: () => mocks.inventory,
+  useVolumeInventory: () => ({ items: mocks.volumes, current: true }),
   environmentInventoryFresh: (live: { stream: { standing: string }; health: { healthy: boolean } }) =>
     live.stream.standing === "current" && live.health.healthy,
 }));
@@ -34,6 +41,7 @@ vi.mock("../policy/watch", () => ({
   usePolicyResources: () => ({ resources: mocks.policy, current: true }),
 }));
 vi.mock("../identities/client", () => ({
+  checkIdentityDelete: mocks.checkIdentityDelete,
   deleteIdentity: mocks.deleteIdentity,
 }));
 vi.mock("../sessions/dispatcher_client", () => ({ listIdentitySessions: mocks.sessions }));
@@ -41,6 +49,7 @@ vi.mock("./client", () => ({ deleteEnvironment: mocks.deleteEnvironment }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.volumes = [];
 });
 
 async function mountConfirmation(identityUid: string | undefined) {
@@ -55,6 +64,7 @@ async function mountConfirmation(identityUid: string | undefined) {
   mocks.policy = { bindings: [], sets: [] };
   mocks.sessions.mockResolvedValue([]);
   mocks.deleteEnvironment.mockResolvedValue(undefined);
+  mocks.checkIdentityDelete.mockResolvedValue({ case: "allowed" });
   mocks.deleteIdentity.mockResolvedValue({ case: "deleted" });
   const container = document.createElement("div");
   document.body.append(container);
@@ -100,13 +110,24 @@ it("waits for Environment removal and rechecks references before retrying identi
   await act(async () => checkbox!.click());
   await act(async () => button("Delete").click());
   expect(mocks.deleteEnvironment).toHaveBeenCalledWith(target);
+  expect(mocks.checkIdentityDelete).not.toHaveBeenCalled();
   expect(mocks.deleteIdentity).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain("Environment deletion has not completed in inventory");
   mocks.inventory = { ...(mocks.inventory as object), snapshot: [] };
   await render();
   await settled();
+  mocks.checkIdentityDelete.mockResolvedValueOnce({
+    case: "referenced",
+    references: [{ kind: "Connection", name: "local-test-connection" }],
+  });
   await act(async () => button("Retry identity deletion").click());
-  expect(mocks.deleteIdentity).toHaveBeenCalledTimes(1);
+  expect(mocks.deleteIdentity).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("Connection local-test-connection");
+  await settled();
+  await act(async () => button("Retry identity deletion").click());
+  const identity = create(IdentitySchema, { identity: { namespace: "tools", name: "reader", uid: "reader-uid" } });
+  expect(mocks.checkIdentityDelete).toHaveBeenNthCalledWith(2, identity);
+  expect(mocks.deleteIdentity).toHaveBeenCalledExactlyOnceWith(identity);
   expect(onDeleted).toHaveBeenCalledTimes(1);
   await unmount();
 });
@@ -121,6 +142,7 @@ it.each([
     expect(checkbox === null ? "absent" : checkbox.disabled ? "disabled" : "enabled").toBe(cleanup);
     await act(async () => button("Delete").click());
     expect(mocks.deleteEnvironment).toHaveBeenCalledWith(target);
+    expect(mocks.checkIdentityDelete).not.toHaveBeenCalled();
     expect(mocks.deleteIdentity).not.toHaveBeenCalled();
     expect(onDeleted).toHaveBeenCalledTimes(1);
     await unmount();
@@ -225,5 +247,23 @@ it("names what Delete and identity cleanup wait for until the Sessions are liste
   expect(waits()).toEqual([]);
   expect(button("Delete").disabled).toBe(false);
   expect(checkbox!.disabled).toBe(false);
+  await unmount();
+});
+
+it("links the first three exact attached retained Volumes and counts the rest", async () => {
+  mocks.volumes = [
+    ...["local-volume-a", "local-volume-b", "local-volume-c", "local-volume-d"].map((uid) =>
+      create(VolumeSchema, { uid, environmentUid: "environment-uid" })
+    ),
+    create(VolumeSchema, { uid: "local-volume-other", environmentUid: "replaced-environment-uid" }),
+  ];
+  const { unmount } = await mountConfirmation("reader-uid");
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('[role="dialog"] a[href^="/volumes?volume="]')];
+  expect(links.map((link) => new URL(link.href).searchParams.get("volume"))).toEqual([
+    "local-volume-a",
+    "local-volume-b",
+    "local-volume-c",
+  ]);
+  expect(document.body.textContent).toContain("+1 more");
   await unmount();
 });

@@ -50,7 +50,7 @@ async function deleteEnvironment(page: Page, identity?: string, fromList = false
   const dialog = page.getByRole("dialog", { name: "Delete suspended-environment?" });
   return {
     dialog,
-    checkbox: dialog.getByRole("checkbox", { name: "Delete its Identity too" }),
+    checkbox: dialog.getByRole("checkbox", { name: /^Also delete bound Identity/ }),
     confirm: dialog.getByRole("button", { name: "Delete", exact: true }),
   };
 }
@@ -60,11 +60,21 @@ for (const fromList of [false, true]) {
     fromList
       ? "test_environment_list_delete_shows_identity_cleanup"
       : "test_environment_page_delete_offers_independent_identity_cleanup",
-    desktop,
+    fromList ? desktop : "both",
     async (page, capture) => {
+      if (!fromList) await page.evaluate(() => window.cleanup.addAttachedTestVolumes("suspended-environment", 4));
       const { dialog, checkbox } = await deleteEnvironment(page, "unreferenced-identity", fromList);
       await expect(checkbox).toBeEnabled();
-      if (!fromList) await expect(checkbox).not.toBeChecked();
+      if (!fromList) {
+        await expect(checkbox).not.toBeChecked();
+        const linkedIdentity = dialog.getByRole("link", { name: "unreferenced-identity" });
+        await expect(linkedIdentity).toHaveAttribute("href", "#/identities/unreferenced-identity");
+        await expect(dialog.getByRole("link", { name: "workspace volume · 0a60b001" })).toHaveAttribute(
+          "href",
+          "#/volumes?volume=0a60b001-9d2b-4e6f-8a1c-3b5d7f9e1d26"
+        );
+        await expect(dialog.getByText("+1 more", { exact: true })).toBeVisible();
+      }
       await capture({ target: dialog });
     }
   );
@@ -109,7 +119,7 @@ visual("test_environment_delete_refuses_referenced_identity_cleanup", desktop, a
 visual("test_environment_delete_reports_missing_identity", desktop, async (page, capture) => {
   const { dialog } = await deleteEnvironment(page, "removed-identity");
   // A missing Identity has no name to show.
-  await expect(dialog.getByRole("checkbox", { name: "Delete its Identity too" })).toBeDisabled();
+  await expect(dialog.getByRole("checkbox", { name: /^Also delete bound Identity/ })).toBeDisabled();
   await expect(dialog.getByText("The bound Identity incarnation is unavailable.")).toBeVisible();
   await capture({ target: dialog });
 });

@@ -8,6 +8,7 @@ import { Anchor, type MantineSize, Text } from "@mantine/core";
 import type { ComponentProps, CSSProperties, JSX, SVGProps } from "react";
 import { Link } from "react-router";
 
+import type { Volume } from "../../controlplane/environments/api/environment_service_pb";
 import { volumeNoun } from "../environments/volume_purpose";
 import { formatBytes } from "../ui/format_bytes";
 import { EnvironmentIcon, IdentityIcon, SessionIcon, VolumeIcon } from "../ui/icons";
@@ -176,6 +177,22 @@ export function IdentityLink(props: RecordedProps & { iconOnly?: boolean }): JSX
       resolution={useIdentityResolution(props.uid)}
       path={identityPath}
     />
+  );
+}
+
+/** Opens the retained-volume inventory filtered to this exact Volume incarnation. */
+export function VolumeLink({ uid, purpose }: Pick<Volume, "uid" | "purpose">): JSX.Element {
+  return (
+    <Anchor
+      component={Link}
+      to={`/volumes?volume=${encodeURIComponent(uid)}`}
+      inherit
+      title={`Volume ${uid}`}
+      style={NOWRAP}
+    >
+      <VolumeIcon aria-hidden="true" style={ICON_STYLE} />
+      {volumeNoun(purpose)} · {uid.slice(0, 8)}
+    </Anchor>
   );
 }
 

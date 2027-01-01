@@ -69,6 +69,21 @@ const retainedVolumes = [
   },
 ].map((volume) => create(VolumeSchema, volume));
 
+/** Add attached retained volumes for a delete preview without changing other scenes. */
+export function addAttachedTestVolumes(environment: string, count: number): void {
+  const environmentUid = requiredEnvironment(environment).uid;
+  for (let index = 0; index < count; index++) {
+    retainedVolumes.push(
+      create(VolumeSchema, {
+        ...retainedVolumes[0],
+        uid: `0a60b${String(index + 1).padStart(3, "0")}-9d2b-4e6f-8a1c-3b5d7f9e1d26`,
+        environmentUid,
+        purpose: index % 2 ? VolumePurpose.HARNESS_STORE : VolumePurpose.WORKSPACE,
+      })
+    );
+  }
+}
+
 const caughtUp = { frame: { case: "caughtUp", value: {} } } as const;
 
 export const volumeRoutes: Route[] = [
