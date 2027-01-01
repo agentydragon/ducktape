@@ -1,5 +1,6 @@
 """PolicyService over the cluster Service authenticated with a fixture service certificate."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
@@ -42,4 +43,7 @@ async def _policy_client(cluster: Cluster, secret_name: str) -> AsyncIterator[Po
         channel_credentials=credentials,
         server_name=f"{POLICY_CONTROLLER}.{cluster.namespace}.svc.cluster.local",
     ) as channel:
+        # Deployment availability can precede Service routing in K3s. Establish
+        # the connection before the first policy write, which we cannot replay.
+        await asyncio.wait_for(channel.channel_ready(), timeout=REQUEST_TIMEOUT_SECONDS)
         yield PolicyClient(channel, timeout_s=REQUEST_TIMEOUT_SECONDS)
