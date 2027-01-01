@@ -131,13 +131,13 @@ oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
 # To update: docker manifest inspect gcr.io/distroless/cc-debian13:latest | \
 #   python3 -c "import sys,json; [print(m['digest']) for m in json.load(sys.stdin)['manifests'] if m['platform']['architecture']=='amd64']"
 oci.pull(
-    name = "distroless_cc_debian13",
+    name = "activitywatch_distroless_cc_debian13",
     digest = "sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44",
     image = "gcr.io/distroless/cc-debian13",
     platforms = ["linux/amd64"],
     tag = "latest",
 )
-use_repo(oci, "distroless_cc_debian13", "distroless_cc_debian13_linux_amd64")
+use_repo(oci, "activitywatch_distroless_cc_debian13", "activitywatch_distroless_cc_debian13_linux_amd64")
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
