@@ -95,9 +95,7 @@ def test_code_mode_supervisor_uses_its_own_database_and_health_settings(
     assert sampler_config["code_mode_supervisor_database_role"] == "code_mode_supervisor"
     assert sampler_config["code_mode_pool_reader"]["recovery_batch"] == 16
     assert sampler_config["code_mode_pool_reader"]["max_event_window"] == 32
-    # The running stdio Sampler must decode the mounted pool settings before new cells switch.
     parsed = json_format.ParseDict(sampler_config, config_pb2.Settings())
-    assert "code_mode_backend" not in sampler_config
     assert parsed.code_mode_cell_limits.heap_bytes == 16 << 20
     assert parsed.code_mode_cell_limits.external_bytes == 1 << 20
     assert parsed.code_mode_cell_limits.run_time.seconds == 120
@@ -122,9 +120,9 @@ def test_code_mode_supervisor_uses_its_own_database_and_health_settings(
 def test_code_mode_cutover_only_changes_backend(
     staging_manifests: list[dict[str, Any]], scratch_app_factory: Callable[[], App]
 ) -> None:
-    stdio_settings = json.loads(mounted_settings.central_sampler_json(staging_manifests))
-    pool_manifests = staging.chart(scratch_app_factory(), staging.environment(code_mode_pool=True)).to_json()
-    pool_settings = json.loads(mounted_settings.central_sampler_json(pool_manifests))
+    pool_settings = json.loads(mounted_settings.central_sampler_json(staging_manifests))
+    stdio_manifests = staging.chart(scratch_app_factory(), staging.environment()).to_json()
+    stdio_settings = json.loads(mounted_settings.central_sampler_json(stdio_manifests))
     assert pool_settings.pop("code_mode_backend") == "CODE_MODE_BACKEND_POSTGRES_POOL"
     assert pool_settings == stdio_settings
 
@@ -186,7 +184,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
 
     config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert "environment_namespace" not in config
-    assert "code_mode_backend" not in config
+    assert config["code_mode_backend"] == "CODE_MODE_BACKEND_POSTGRES_POOL"
     assert config["code_mode_pool_reader"] == {
         "recovery_batch": 16,
         "max_event_window": 32,
@@ -433,9 +431,19 @@ def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) ->
 
 
 def test_code_mode_supervisor_login_sets_the_role_without_a_pool_reader(scratch_chart: Chart) -> None:
-    sampler = staging.ENV.central_sampler
+    stdio = staging.environment()
+    sampler = stdio.central_sampler
     assert sampler is not None
-    env = replace(staging.ENV, central_sampler=replace(sampler, code_mode_pool_reader=None, code_mode_supervisor=None))
+    env = replace(
+        stdio,
+        central_sampler=replace(
+            sampler,
+            code_mode_pool_reader=None,
+            code_mode_cell_limits=None,
+            code_mode_pool_calls=None,
+            code_mode_supervisor=None,
+        ),
+    )
     central_sampler_workload.CentralSampler(
         scratch_chart,
         "sampler",

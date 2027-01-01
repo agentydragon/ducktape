@@ -1185,7 +1185,7 @@ def environment(*, code_mode_pool: bool = False) -> Environment:
     )
 
 
-ENV = environment()
+ENV = environment(code_mode_pool=True)
 
 
 def _allow_http_body_job_mimir_queries(chart: Chart, env: Environment) -> None:
