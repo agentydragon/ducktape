@@ -230,6 +230,15 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
+	var identityReferenceReaders []string
+	// This RPC narrows the existing Actions lookup; it does not grant lookup to a new caller.
+	if s.allowsDirectReader(peertls.ActionsURI, policypb.PolicyService_GetIdentity_FullMethodName) {
+		identityReferenceReaders = []string{peertls.ActionsURI}
+	}
+	identityReferenceReader, err := auth.Services(identityReferenceReaders)
+	if err != nil {
+		return nil, err
+	}
 	definitionReader, err := s.ServicesOrWorkloads(s.policyManagerServices)
 	if err != nil {
 		return nil, err
@@ -267,6 +276,7 @@ func (s *Service) Methods() (auth.Methods, error) {
 		return nil, err
 	}
 	methods := auth.Methods{
+		policypb.PolicyService_ResolveIdentityReference_FullMethodName:            identityReferenceReader,
 		policypb.PolicyService_ResolveWorkloadCredential_FullMethodName:           workloadReader,
 		policypb.PolicyService_GetStandingWorkloadRegistration_FullMethodName:     standingWriter,
 		policypb.PolicyService_EnsureStandingWorkloadRegistration_FullMethodName:  standingWriter,
