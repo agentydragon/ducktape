@@ -55,11 +55,22 @@ py_proto_library_with_mypy_stubs(
 )
 
 py_library(
+    name = "service_callers",
+    srcs = ["service_callers.py"],
+    deps = [
+        "//agentplane/net/peertls:config",
+        "//agentplane/sampler:config_pb2",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+    ],
+)
+
+py_library(
     name = "testing",
     testonly = True,
     srcs = ["testing.py"],
     data = ["//agentplane/sampler/cmd:main_bin"],
     deps = [
+        ":service_callers",
         "//agentplane/env/native/testing:model_endpoint",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/harness_host:harness_host_pb2_grpc",
