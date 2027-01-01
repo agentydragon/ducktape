@@ -29,6 +29,10 @@ class Port:
     name: str
     number: int
 
+    def __post_init__(self) -> None:
+        if len(self.name) > 15:
+            raise ValueError(f"port name {self.name!r} exceeds the Kubernetes container port limit of 15 characters")
+
     def container_port(self) -> ContainerPort:
         return ContainerPort(name=self.name, number=self.number, protocol=Protocol.TCP)
 

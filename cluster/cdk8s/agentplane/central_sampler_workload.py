@@ -227,7 +227,6 @@ class CentralSampler(Construct):
                 env_variables={
                     _SUPERVISOR_DATABASE_URL_ENV: supervisor_database.env_value(self, "supervisor-database-url")
                 },
-                ports=[Port(name="code-mode-health", number=central_sampler.SUPERVISOR_HEALTH_PORT).container_port()],
                 # NOT_SERVING during drain removes readiness without restarting the supervisor.
                 readiness=grpc_probe(
                     port=central_sampler.SUPERVISOR_HEALTH_PORT, initial_delay_seconds=0, period_seconds=5
