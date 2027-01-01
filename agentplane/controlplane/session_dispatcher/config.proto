@@ -106,6 +106,8 @@ message Settings {
   reserved environment_service_target;
   // Methods must belong to SessionDispatcher; the service's Go validation checks them against its method table.
   agentplane.identity.auth.delegation.ServiceDelegation dispatcher_service_delegation = 12;
+  // CLEANUP(added 2027-01-01): Remove after the staging control plane reads service_caller_methods
+  // and every Dispatcher settings writer has switched.
   // Exact service SVIDs granted Dispatcher component authority; the service's Go validation checks the grammar.
   repeated string dispatcher_service_callers = 13 [(buf.validate.field).repeated.unique = true];
   // Queued commands per Session.
@@ -202,6 +204,19 @@ message Settings {
 
   // Each limit defaults independently.
   DispatchLimits dispatch_limits = 40;
+  // Direct SessionDispatcherService grants, independent of effective-Identity delegation and event providers.
+  ServiceCallerMethods service_caller_methods = 44;
+}
+
+message ServiceCallerMethods {
+  message Grant {
+    // Fully qualified SessionDispatcherService RPC names.
+    repeated string methods = 1 [(buf.validate.field).repeated = {
+      min_items: 1
+      unique: true
+    }];
+  }
+  map<string, Grant> callers = 1;
 }
 
 message DispatchLimits {

@@ -3,8 +3,10 @@ package component
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -62,6 +64,11 @@ func (c Config) validate() error {
 	if err := auth.ValidateServiceCallers(s.GetDispatcherServiceCallers()); err != nil {
 		return fmt.Errorf("dispatcher_service_callers: %w", err)
 	}
+	if s.GetServiceCallerMethods() != nil {
+		if _, err := c.sessionMethods(nil); err != nil {
+			return err
+		}
+	}
 	if d := s.GetDispatcherServiceDelegation(); d != nil {
 		if err := auth.ServiceDelegationFromConfig(d).Validate(); err != nil {
 			return fmt.Errorf("dispatcher_service_delegation: %w", err)
@@ -81,6 +88,14 @@ func (c Config) validate() error {
 		return errors.New("dispatcher_database_url must be a PostgreSQL URL")
 	}
 	return c.policyService().Validate(peertls.SessionsURI)
+}
+
+// dispatcherServices retains the handler's component check; the listener enforces the exact RPC.
+func (c Config) dispatcherServices() []string {
+	if grant := c.settings.GetServiceCallerMethods(); grant != nil {
+		return slices.Sorted(maps.Keys(grant.GetCallers()))
+	}
+	return c.settings.GetDispatcherServiceCallers()
 }
 
 func (c Config) policyService() identitycache.Peer {
