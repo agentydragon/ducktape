@@ -117,7 +117,6 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 SANDBOX_SELF_SET,
                 # Every LLM route set (operator, 2026-12-29: "my public coder preset can have all of those allowed").
                 *llm_route_sets.account_route_sets(),
-                llm_route_sets.HAIKU_CANARY,
                 SEAWEEDFS_STATUS_POLICY,
                 kubernetes_account_ref.account(namespace, "public-coder").credential_name,
                 DUCKTAPE_PR_FAILED_JOBS_SET,
