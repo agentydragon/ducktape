@@ -186,9 +186,9 @@ def _samples() -> str:
         closed = 12 if 32 <= i < 86 else 0
         other = 2 if 76 <= i < 105 else 0
         sample("agentplane_github_observer_mailbox_append_rpc_total", closed + other, ',code="failed_precondition"')
-        for reason, source, count in [("session_closed", "github", closed), ("other", "actions", other)]:
+        for reason, count in [("session_closed", closed), ("other", other)]:
             labels = f',reason="{reason}"'
-            sample("agentplane_github_observer_mailbox_retries_total", count, f'{labels},provider="{source}"')
+            sample("agentplane_github_observer_mailbox_retries_total", count, f'{labels},provider="github"')
             for replica in ("a", "b"):
                 gauges = f'{labels},instance="{replica}"'
                 sample("agentplane_github_observer_mailbox_retry_subscriptions", count * 2, gauges, gauge=True)
@@ -213,7 +213,7 @@ async def test_github_observer_dashboard_visual(tmp_path: Path, test_outputs: Bo
             "not_seen_at_poll",
             "failed_precondition",
             "github · session_closed",
-            "actions · other",
+            "github · other",
             "Pending receipts",
             "Queue head age",
             "Enqueued",
