@@ -27,9 +27,11 @@ def standard_execution_limits() -> config_pb2.ExecutionLimits:
             process_retention=Duration(seconds=30),
             unary_processes=config_pb2.UnaryProcessLimits(
                 start_wait=Duration(nanos=500_000_000),
-                max_wait=Duration(seconds=5),
-                max_idle_timeout=Duration(seconds=60),
+                # Leave five seconds of the tool peer's 30-second request timeout for transport.
+                max_wait=Duration(seconds=25),
+                max_idle_timeout=Duration(seconds=15 * 60),
                 max_output_bytes=8_192,
+                retention=Duration(seconds=10 * 60),
             ),
         ),
         codex=config_pb2.CodexProtocolLimits(
