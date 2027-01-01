@@ -60,6 +60,7 @@ credentials_namespace: file-credentials
 allowed_service_account_namespaces: [file-namespace]
 idle_timeout: 173s
 read_header_timeout: 19s
+stale_policy_cutoff: 43s
 ` + forwardSettings + `admin_listen_address: 127.0.0.1:1111
 ca_cert: /ca.crt
 ca_key: /ca.key
@@ -254,29 +255,8 @@ func TestUpstreamPools(t *testing.T) {
 	}
 }
 
-func TestStalePolicyCutoff(t *testing.T) {
-	for field, want := range map[string]time.Duration{
-		"":                           5 * time.Minute,
-		"stale_policy_cutoff: 43s\n": 43 * time.Second,
-	} {
-		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+field))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if c.durations.stalePolicyCutoff != want {
-			t.Errorf("cutoff for %q: %v, want %v", field, c.durations.stalePolicyCutoff, want)
-		}
-	}
-	for _, value := range []string{"0s", "-1s"} {
-		contents := validSettings + "stale_policy_cutoff: " + value + "\n"
-		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil || !strings.Contains(err.Error(), "stale_policy_cutoff") {
-			t.Errorf("expected cutoff error for %q, got %v", value, err)
-		}
-	}
-}
-
 func TestProxyTimeoutSettingsRequirePositiveDurations(t *testing.T) {
-	for field, valid := range map[string]string{"idle_timeout": "173s", "read_header_timeout": "19s"} {
+	for field, valid := range map[string]string{"idle_timeout": "173s", "read_header_timeout": "19s", "stale_policy_cutoff": "43s"} {
 		for name, value := range map[string]string{"missing": "", "zero": "0s", "negative": "-1s", "not a duration": "173"} {
 			t.Run(field+"/"+name, func(t *testing.T) {
 				replacement := ""
@@ -326,7 +306,7 @@ func TestDatabaseLimits(t *testing.T) {
 func TestDurationSettings(t *testing.T) {
 	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+postgresSettings))
 	want := durations{
-		stalePolicyCutoff:        5 * time.Minute,
+		stalePolicyCutoff:        43 * time.Second,
 		databaseOperationTimeout: 250 * time.Millisecond,
 		idleTimeout:              173 * time.Second, readHeaderTimeout: 19 * time.Second,
 		decisionRetention: 48 * time.Hour, postgresCancelTimeout: 5 * time.Second, postgresSetupTimeout: 6 * time.Second,

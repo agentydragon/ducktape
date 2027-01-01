@@ -17,6 +17,7 @@ from agentplane.controlplane.environments.runtimeconfig.model_catalog import Mod
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
+    APP_URI,
     CENTRAL_SAMPLER_URI,
     EGRESS_PROXY_URI,
     ENVIRONMENT_CONTROLLER_URI,
@@ -447,7 +448,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     assert proxy_certificate["secretName"] == "agentplane-egress-proxy-tls"
     assert proxy_certificate["issuerRef"] == {"name": "agentplane-workload", "kind": "ClusterIssuer"}
     assert any(mount["name"] == "svid" for mount in proxy["volumeMounts"])
-    assert egress_config["admin_grpc_service_callers"] == ["spiffe://agentplane/app", ACTIONS_URI]
+    assert egress_config["admin_grpc_service_callers"] == [APP_URI]
     proxy_env = {entry["name"]: entry for entry in proxy["env"]}
     assert proxy_env["PGSSLMODE"]["value"] == "disable"
     for workload in ("history-service", "github-observer"):

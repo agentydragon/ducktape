@@ -64,7 +64,7 @@ from agentplane.proto import database_pool_pb2
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import actions, database, llm_ingress, policy_controller, session_dispatcher, workload_tls
 from cluster.cdk8s.agentplane.egress_credentials import BUILDBUDDY_API_KEY_SECRET, GITHUB_PAT_SECRET
-from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey
+from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.kubernetes_account_ref import KubernetesAccountRef
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
@@ -90,6 +90,7 @@ PROXY_PORT = 8888
 # The server idle timeout outlasts the sidecar's upstream connection pool (60 seconds).
 IDLE_TIMEOUT_SECONDS = 120
 READ_HEADER_TIMEOUT_SECONDS = 30
+STALE_POLICY_CUTOFF_SECONDS = 5 * 60
 CONNECT_HANDSHAKE_TIMEOUT_SECONDS = 10
 MAX_CONNECT_REFUSAL_BODY_BYTES = 64 * 1024
 PROXY_MTLS_SECRET = "agentplane-egress-proxy-tls"
@@ -536,16 +537,9 @@ class Egress(Construct):
             ),
             idle_timeout=duration_pb2.Duration(seconds=IDLE_TIMEOUT_SECONDS),
             read_header_timeout=duration_pb2.Duration(seconds=READ_HEADER_TIMEOUT_SECONDS),
+            stale_policy_cutoff=duration_pb2.Duration(seconds=STALE_POLICY_CUTOFF_SECONDS),
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
-            admin_grpc_service_callers=[
-                APP_URI,
-                *(
-                    [ACTIONS_URI]
-                    if ExposedServiceKey.EGRESS_ADMIN in env.actions.exposed_services
-                    and actions.offers_reflected_service_profile(env)
-                    else []
-                ),
-            ],
+            admin_grpc_service_callers=[APP_URI],
             # Direct tool hosts call as the agent. An approved Action can read across Identities
             # when the effective Identity has the Egress admin grant.
             service_delegation=delegation_pb2.ServiceDelegation(
