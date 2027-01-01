@@ -12,7 +12,7 @@ import { ActionPolicyWatch } from "../actions/policy";
 import { EffectivePolicySets } from "../policy/effective_sets";
 import { BINDING_GRANT_HELP, BindingsTable } from "../policy/table";
 import { EnvironmentLink } from "../references/links";
-import { IconArrowLeft } from "../ui/icons";
+import { BackButton } from "../ui/back_button";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import { kubernetesAccounts } from "./accounts";
@@ -178,14 +178,7 @@ export function IdentityPage({
   return (
     <Stack>
       <TopbarTitle>
-        <PageTitleBar
-          parent={
-            <Button variant="subtle" px={4} aria-label="All identities" onClick={onBack}>
-              <IconArrowLeft />
-            </Button>
-          }
-          name={name}
-        />
+        <PageTitleBar parent={<BackButton label="Back to Identities" onClick={onBack} />} name={name} />
       </TopbarTitle>
       {identities && !identity && (
         <LastSeen status={identityStatus}>

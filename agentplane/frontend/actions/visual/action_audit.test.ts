@@ -194,3 +194,14 @@ visual("test_actions_hidden_codepoints", desktop, async (page, capture) => {
     await expect(page.locator(".cm-ui-special-char-" + kind).first()).toBeAttached();
   await capture({ target: page.locator("#app") });
 });
+
+visual("test_action_detail_arrow_only_back", "both", async (page, capture) => {
+  await page.evaluate(() => window.audit.mountActions("/actions/70000000-0000-4000-8000-000000000002"));
+  const heading = page.getByRole("heading", { name: "Action details", exact: true });
+  const back = page.getByRole("button", { name: "Back to Actions", exact: true });
+  await expect(heading).toBeVisible();
+  await expect(back).toHaveText("");
+  await capture({ target: heading.locator("..") });
+  await back.click();
+  await expect(page.getByRole("heading", { name: "Actions", exact: true })).toBeVisible();
+});
