@@ -30,6 +30,19 @@ type legacyContextControl struct {
 	SettledHead       string                   `json:"settled_head"`
 }
 
+type legacyExecutionSnapshot struct {
+	Cells []struct {
+		CellID string `json:"cell_id"`
+		Status string `json:"status"`
+	} `json:"cells"`
+	Processes []struct {
+		SessionID int64  `json:"session_id"`
+		Status    string `json:"status"`
+		TTY       bool   `json:"tty"`
+		ExitCode  *int32 `json:"exit_code"`
+	} `json:"processes"`
+}
+
 type convertedConversation struct {
 	id                              string
 	environment, transcript, active []byte
@@ -119,4 +132,20 @@ func convertContextControl(wire sql.NullString) ([]byte, error) {
 		}
 	}
 	return proto.MarshalOptions{}.MarshalAppend([]byte{}, control)
+}
+
+func (snapshot *legacyExecutionSnapshot) proto() *conversationstate.ExecutionSnapshot {
+	if snapshot == nil {
+		return nil
+	}
+	stored := &conversationstate.ExecutionSnapshot{}
+	for _, cell := range snapshot.Cells {
+		stored.Cells = append(stored.Cells, &conversationstate.ExecutionSnapshot_Cell{CellId: cell.CellID, Status: cell.Status})
+	}
+	for _, process := range snapshot.Processes {
+		stored.Processes = append(stored.Processes, &conversationstate.ExecutionSnapshot_Process{
+			SessionId: process.SessionID, Status: process.Status, Tty: process.TTY, ExitCode: process.ExitCode,
+		})
+	}
+	return stored
 }
