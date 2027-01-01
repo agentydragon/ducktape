@@ -53,12 +53,9 @@ CHATGPT_SUB_ROUTES = tuple(route for route in GPT6_RESPONSES_ROUTES if route != 
 # mounted key, so they skip LLM ingress and its LLM route grants. Off (operator, 2026-12-31) until they go through
 # LLM ingress.
 CENTRAL_SAMPLER_DIRECT_ANTHROPIC = False
-CENTRAL_SAMPLER_HAIKU_CANARY = HAIKU_5_5_API
-# Exclude the canary so enabling direct Anthropic access leaves Haiku on ingress.
+# Staging retired its Haiku route; enabling the other direct routes does not restore it.
 DIRECT_ANTHROPIC_ROUTES = (
-    tuple(route for route in ANTHROPIC_API_ROUTES if route != CENTRAL_SAMPLER_HAIKU_CANARY)
-    if CENTRAL_SAMPLER_DIRECT_ANTHROPIC
-    else ()
+    tuple(route for route in ANTHROPIC_API_ROUTES if route != HAIKU_5_5_API) if CENTRAL_SAMPLER_DIRECT_ANTHROPIC else ()
 )
 
 _COMMON_ROUTES = (*CHATGPT_SUB_ROUTES, *OPENAI_API_ROUTES, *_AGENTPLANE_ANTIGRAVITY_ROUTES)
@@ -66,5 +63,5 @@ STAGING_APP_MODELS = HarnessRoutes(
     central_sampler_chat=BASALT_ROUTES,
     claude=_AGENTPLANE_ANTIGRAVITY_ROUTES,
     codex=_COMMON_ROUTES,
-    central_sampler=(*_COMMON_ROUTES, CENTRAL_SAMPLER_HAIKU_CANARY, *DIRECT_ANTHROPIC_ROUTES),
+    central_sampler=(*_COMMON_ROUTES, *DIRECT_ANTHROPIC_ROUTES),
 )
