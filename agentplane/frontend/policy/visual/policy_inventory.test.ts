@@ -18,13 +18,20 @@ async function openPolicySet(section: Locator, name: string) {
 visual("test_identity_dense_grants", "both", async (page, capture) => {
   await page.evaluate(() => window.grants.addRealisticPolicyGrants());
   await mount(page, "/identities/coder-identity");
+  // The page opens on the first kind of rule in force.
+  const egress = page.getByRole("tabpanel", { name: "Egress" });
+  await expect(
+    egress.locator(".policy-set-rule-source").getByRole("button", { name: "coder-baseline" }).first()
+  ).toBeVisible();
+  expect(await page.locator("#app").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await capture({ target: page.locator("#app") });
+  await page.getByRole("tab", { name: "Policy sets" }).click();
   const sets = page.getByRole("list", { name: "Effective policy sets" });
   await expect(sets.getByRole("button", { name: "send-to-coders", exact: true })).toBeVisible();
   await expect(
     sets.getByRole("button", { name: "kubernetes-account-shared-diagnostics-for-coding-environments", exact: true })
   ).toBeVisible();
-  expect(await page.locator("#app").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await capture({ target: page.locator("#app") });
+  await capture({ target: page.locator("#app"), checkpoint: "policy-sets" });
   const selected = sets.getByRole("button", { name: "rerun-failed-jobs", exact: true });
   if (page.viewportSize()!.width >= 600) {
     await selected.hover();
@@ -110,9 +117,32 @@ visual("test_connection_dense_caller_grants", "both", async (page, capture) => {
   await capture({ target: details, checkpoint: "policy-set-details" });
 });
 
-visual("test_dense_policy_pills_share_compact_spacing", "both", async (page, capture) => {
+visual("test_identity_actions_in_force", "both", async (page, capture) => {
+  await page.evaluate(() => window.grants.addRealisticPolicyGrants());
+  await mount(page, "/identities/coder-identity?tab=actions");
+  const panel = page.getByRole("tabpanel", { name: "Actions", exact: true });
+  const github = panel.locator("[data-action-group=github]");
+  // The three github-public-read rules list the same Actions, so they share a row.
+  await expect(github.getByText("github-public-read", { exact: true })).toHaveCount(1);
+  await expect(github.getByRole("button", { name: "+9 more" })).toBeVisible();
+  await capture({ target: page.locator("#app") });
+});
+
+visual("test_identity_merges_rules_two_sets_hold", "both", async (page, capture) => {
   await page.evaluate(() => window.grants.addRealisticPolicyGrants());
   await mount(page, "/identities/coder-identity");
+  const egress = page.getByRole("tabpanel", { name: "Egress" });
+  const shared = egress.locator(".policy-set-rule").filter({ hasText: "visual-results" });
+  await expect(shared.locator(".policy-set-rule-source")).toHaveText("coder-baseline #4 · visual-results #0");
+  await shared.getByRole("button", { name: "visual-results" }).click();
+  const details = page.getByRole("dialog", { name: "Policy set: visual-results" });
+  await expect(details).toBeVisible();
+  await capture({ target: page.locator("#app"), checkpoint: "policy-set-from-rule" });
+});
+
+visual("test_dense_policy_pills_share_compact_spacing", "both", async (page, capture) => {
+  await page.evaluate(() => window.grants.addRealisticPolicyGrants());
+  await mount(page, "/identities/coder-identity?tab=sets");
 
   const measuredGap = (list: Locator) =>
     list.evaluate((element) => {

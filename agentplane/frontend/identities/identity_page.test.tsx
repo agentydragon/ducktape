@@ -1,12 +1,19 @@
 // @vitest-environment happy-dom
-import { create } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../util/frontend/testing/react";
-import { IdentitySchema, PolicyBindingSchema, type Identity } from "../../policy/api/policy_service_pb";
+import {
+  IdentitySchema,
+  PolicyBindingSchema,
+  PolicySetSchema,
+  type Identity,
+  type PolicySet,
+} from "../../policy/api/policy_service_pb";
+import { GrantSchema } from "../../policy/api/policy_types_pb";
 import { IDENTITY_UID_LABEL } from "../policy/metadata";
 import { createAppQueryClient } from "../transport/query";
 import { liveStream, streamOutage } from "../testing/stream_status";
@@ -42,9 +49,7 @@ afterEach(async () => {
 it("revokes an Identity-owned grant using its exact Identity and binding UIDs", async () => {
   mocks.revoke.mockResolvedValue(undefined);
   await render(identity("shared"));
-  const tab = [...container.querySelectorAll("button")].find((item) => item.textContent === "Bindings");
-  if (!tab) throw new Error("no Bindings tab");
-  await act(async () => tab.click());
+  await act(async () => bindingsTab().click());
   expect(container.textContent).toContain("every client and workload using this Identity");
   const revoke = container.querySelector<HTMLButtonElement>('[aria-label="Revoke own-launch"]');
   if (!revoke) throw new Error("no revoke button");
@@ -88,8 +93,11 @@ it("holds and reports only the binding being revoked while another one is revoke
   ]);
 });
 
+function tabs(): HTMLButtonElement[] {
+  return [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+}
 function bindingsTab(): HTMLButtonElement {
-  const tab = [...container.querySelectorAll("button")].find((item) => item.textContent === "Bindings");
+  const tab = tabs().find((item) => item.textContent?.startsWith("Bindings"));
   if (!tab) throw new Error("no Bindings tab");
   return tab;
 }
@@ -123,10 +131,11 @@ const onDeleted = vi.fn();
 async function render(
   subject: Identity,
   bindings = [binding("own-launch", subject.identity!.name, subject.identity!.uid)],
-  policy = { current: true, status: liveStream("Policy bindings") }
+  policy = { current: true, status: liveStream("Policy bindings") },
+  sets: PolicySet[] = []
 ) {
   mocks.identities.mockReturnValue({ identities: [subject], current: true, status: liveStream("Identities") });
-  mocks.resources.mockReturnValue({ resources: { bindings, sets: [] }, ...policy });
+  mocks.resources.mockReturnValue({ resources: { bindings, sets }, ...policy });
   container = await renderWithMantine(
     <QueryClientProvider client={createAppQueryClient()}>
       <MemoryRouter>
@@ -157,10 +166,40 @@ it("keeps the identity through a policy outage, marked Last seen, and holds its 
   await render(subject, undefined, { current: false, status: streamOutage("Policy bindings", "degraded") });
   expect(container.querySelector(".agentplane-last-seen")?.getAttribute("data-stale")).toBe("true");
   expect(deleteButton().disabled).toBe(true);
-  const tab = [...container.querySelectorAll("button")].find((item) => item.textContent === "Bindings");
-  if (!tab) throw new Error("no Bindings tab");
-  await act(async () => tab.click());
+  await act(async () => bindingsTab().click());
   expect(container.querySelector<HTMLButtonElement>('[aria-label="Revoke own-launch"]')?.disabled).toBe(true);
+});
+
+function policySet(name: string, grants: MessageInitShape<typeof GrantSchema>[]): PolicySet {
+  return create(PolicySetSchema, {
+    identity: { namespace: "fake-policies", name, uid: `uid-${name}` },
+    spec: { grants: grants.map((grant) => create(GrantSchema, grant)) },
+  });
+}
+
+it("opens on the first kind of rule in force, merging a rule two sets hold into one row naming both", async () => {
+  const subject = identity("shared");
+  const shared = { permission: { case: "http" as const, value: { hosts: ["shared.test.example"] } } };
+  const sets = [
+    policySet("test-first", [shared, { permission: { case: "readStoragePoolInventory", value: {} } }]),
+    policySet("test-second", [shared]),
+  ];
+  const fields = bindingFields("own-launch", "shared", subject.identity!.uid);
+  const both = create(PolicyBindingSchema, {
+    ...fields,
+    spec: { ...fields.spec, policySetRefs: [{ uid: "uid-test-second" }, { uid: "uid-test-first" }] },
+  });
+  await render(subject, [both], undefined, sets);
+  expect(tabs().map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([
+    ["Egress 1", "true"],
+    ["Storage pools 1", "false"],
+    ["Policy sets 2", "false"],
+    ["Bindings 1", "false"],
+  ]);
+  const rows = [...container.querySelectorAll('[role="tabpanel"] .policy-set-rule')];
+  expect(rows.map((row) => row.querySelector(".policy-set-rule-source")?.textContent)).toEqual([
+    "test-first #0 · test-second #0",
+  ]);
 });
 
 it("watches the bindings naming the identity, fenced by its UID", async () => {

@@ -51,47 +51,104 @@ function policyFrame(value: JsonValue): WatchActionPolicyResponse {
   return fromJson(WatchActionPolicyResponseSchema, value);
 }
 
-it("shows the generated effective policy in evaluation order", async () => {
+function rows(container: HTMLElement): { group: string | null; rows: (string | null)[] }[] {
+  return Array.from(container.querySelectorAll("[data-action-group]"), (section) => ({
+    group: section.getAttribute("data-action-group"),
+    rows: Array.from(section.querySelectorAll(".policy-set-rule"), (row) => row.textContent),
+  }));
+}
+
+it("groups rules by Action group and merges rules for the same Actions, joining their conditions", async () => {
+  const reads = [{ group: "github", names: ["get_file_contents", "list_issues"] }];
   const policy = fromJson(CallerActionPolicySchema, {
     synced: true,
     autoApproveIf: [
       {
-        binding: "sandbox",
-        policySet: "reads",
+        binding: "test-binding",
+        policySet: "test-reads",
+        index: 0,
+        policy: { githubPublicRepository: { actions: reads } },
+      },
+      {
+        binding: "test-binding",
+        policySet: "test-reads",
         index: 1,
+        policy: { githubRepository: { actions: reads, owner: "test-owner", repository: "test-repo" } },
+      },
+      {
+        binding: "test-binding",
+        policySet: "test-reads",
+        index: 2,
+        policy: { githubRepository: { actions: reads, owner: "test-owner", repository: "other-repo" } },
+      },
+      // A second binding of the same set adds nothing.
+      {
+        binding: "other-binding",
+        policySet: "test-reads",
+        index: 1,
+        policy: { githubRepository: { actions: reads, owner: "test-owner", repository: "test-repo" } },
+      },
+      {
+        binding: "test-binding",
+        policySet: "test-writes",
+        index: 4,
         policy: {
-          executionProfileId: "action_service",
+          executionProfileId: "test-profile",
           argumentSchema: {
             actions: [{ group: "github", names: ["create_issue"] }],
             argumentSchema: { properties: { owner: { const: "test-owner" } } },
           },
         },
       },
-    ],
-  });
-  const container = await renderWithMantine(<ActionPolicySection policy={policy} />);
-  expect(container.textContent).toContain("sandbox · reads[1]");
-  expect(container.textContent).toContain("github: create_issue");
-  expect(container.textContent).toContain("Execution profile · action_service");
-  expect(container.textContent).toContain('"owner"');
-});
-
-it("shows that a policy without a profile selector applies only to unprofiled requests", async () => {
-  const policy = fromJson(CallerActionPolicySchema, {
-    synced: true,
-    autoApproveIf: [
       {
-        binding: "sandbox",
-        policySet: "reads",
-        index: 1,
-        policy: {
-          exactActions: { actions: [{ group: "github", names: ["create_issue"] }] },
-        },
+        binding: "test-binding",
+        policySet: "test-sandbox",
+        index: 0,
+        policy: { exactActions: { actions: [{ group: "sandbox", names: ["list"] }] } },
       },
     ],
   });
   const container = await renderWithMantine(<ActionPolicySection policy={policy} />);
-  expect(container.textContent).toContain("Unprofiled requests only");
+  expect(rows(container)).toEqual([
+    {
+      group: "github",
+      rows: [
+        "get_file_contents, list_issuesin public repositories or test-owner/other-repo or test-owner/test-repotest-reads #0–2",
+        expect.stringContaining("create_issue"),
+      ],
+    },
+    { group: "sandbox", rows: ["listany argumentstest-sandbox #0"] },
+  ]);
+  const [, profiled] = container.querySelectorAll("[data-action-group=github] .policy-set-rule");
+  expect(profiled?.textContent).toContain("execution profile test-profile");
+  expect(profiled?.textContent).toContain("owner");
+  expect(profiled?.textContent).toContain("test-writes #4");
+});
+
+it("keeps rules for the same Actions apart when their execution profiles differ", async () => {
+  const actions = [{ group: "github", names: ["create_issue"] }];
+  const policy = fromJson(CallerActionPolicySchema, {
+    synced: true,
+    autoApproveIf: [
+      { binding: "test-binding", policySet: "test-set", index: 0, policy: { exactActions: { actions } } },
+      {
+        binding: "test-binding",
+        policySet: "test-set",
+        index: 1,
+        policy: { executionProfileId: "test-profile", exactActions: { actions } },
+      },
+    ],
+  });
+  const container = await renderWithMantine(<ActionPolicySection policy={policy} />);
+  expect(rows(container)).toEqual([
+    {
+      group: "github",
+      rows: [
+        "create_issueany argumentstest-set #0",
+        "create_issueany argumentsexecution profile test-profiletest-set #1",
+      ],
+    },
+  ]);
 });
 
 it("distinguishes an empty policy, an unsynced policy, and an unavailable watch", async () => {
@@ -130,10 +187,10 @@ it("uses the generated watch and drops the old subject when the target changes",
   await act(async () =>
     second.handlers.onConnection({ phase: "reconnecting", since: 0, attempt: 1, lastError: "offline" })
   );
-  expect(container.textContent).toContain("Last seen Action policy");
+  expect(container.textContent).toContain("Last seen");
   expect(container.textContent).toContain("watch has not synced");
   await act(async () => second.handlers.onOpen?.());
-  expect(container.textContent).toContain("Last seen Action policy");
+  expect(container.textContent).toContain("Last seen");
   await act(async () => {
     second.handlers.onConnection({ phase: "live", since: 1 });
     second.handlers.onFrame(policyFrame({ actionPolicy: { identity: { uid: "second", name: "new" }, synced: true } }));

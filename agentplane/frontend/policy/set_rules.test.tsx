@@ -40,9 +40,9 @@ it("groups rules by kind, numbered by their place in the set", async () => {
     indices: Array.from(section.querySelectorAll("[data-rule-index]"), (row) => row.getAttribute("data-rule-index")),
   }));
   expect(sections).toEqual([
-    { heading: "Sessions and Environments", indices: ["0"] },
     { heading: "Egress 2", indices: ["1", "3"] },
     { heading: "Auto-approved Actions", indices: ["2"] },
+    { heading: "Sessions and Environments", indices: ["0"] },
     { heading: "Other rules", indices: ["4"] },
   ]);
   expect(marks(container)).toContain("How these rules match");

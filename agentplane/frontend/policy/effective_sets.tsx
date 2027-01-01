@@ -48,17 +48,26 @@ function aggregateEgressResolution(bindings: PolicyBinding[], policySet: PolicyS
     : { kind: "unavailable" };
 }
 
-/** Shows known sets referenced by current bindings. Actual access is decided by each policy reader. */
-export function EffectivePolicySets({
-  identityName,
-  bindings,
-  sets,
-}: {
-  identityName: string;
-  bindings: PolicyBinding[];
-  sets: PolicySet[];
-}): JSX.Element {
-  const now = useNow();
+/** A known set that current bindings reference, as the Identity's policy views show it. */
+export interface BoundSet {
+  name: string;
+  policySet: PolicySet;
+  /** The unexpired bindings that reference it, in name order. */
+  bindings: SetBinding[];
+  egressResolution: (index: number) => EgressRuleResolution;
+  /** A problem with the set's egress rules. */
+  diagnostic: string | undefined;
+  /** When its last binding expires; null while one never does. */
+  expiry: number | null;
+}
+
+/** The known sets that the unexpired bindings reference, in name order. */
+export function boundSets(
+  identityName: string,
+  bindings: readonly PolicyBinding[],
+  sets: readonly PolicySet[],
+  now: number
+): BoundSet[] {
   const setsByUid = policySetsByUid(sets);
   const bindingsBySet = new Map<PolicySet, (SetBinding & { binding: PolicyBinding })[]>();
   for (const binding of bindings) {
@@ -76,7 +85,63 @@ export function EffectivePolicySets({
       bindingsBySet.set(policySet, contributors);
     }
   }
-  if (bindingsBySet.size === 0) {
+  return [...bindingsBySet]
+    .map(([policySet, contributors]): BoundSet => {
+      const resolution = aggregateEgressResolution(
+        contributors.map(({ binding }) => binding),
+        policySet
+      );
+      // The set stays bound until its last binding expires.
+      const expires = Math.max(...contributors.map(({ expiry }) => expiry ?? Infinity));
+      return {
+        name: policySet.identity?.name ?? "",
+        policySet,
+        bindings: contributors
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map(({ name, expiry, href }) => ({ name, expiry, href })),
+        egressResolution: (index) =>
+          resolution.kind === "unavailable"
+            ? "unavailable"
+            : resolution.kind === "resolved" && resolution.ruleIndices.includes(index)
+              ? "resolves"
+              : "refused",
+        diagnostic:
+          resolution.kind === "invalid" && (policySet.spec?.grants ?? []).some(hasVisibleEgressResolution)
+            ? `Egress rules are invalid for the active bindings that reference this set. ${resolution.reason}`
+            : undefined,
+        expiry: expires === Infinity ? null : expires,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** A bound set's badge, or with `link`, its name as a link; either opens its details. */
+export function BoundSetBadge({ set, link = false }: { set: BoundSet; link?: boolean }): JSX.Element {
+  return (
+    <PolicySetBadge
+      name={set.name}
+      policySet={set.policySet}
+      egressResolution={set.egressResolution}
+      diagnostic={set.diagnostic}
+      expiry={link ? undefined : set.expiry}
+      bindings={set.bindings}
+      link={link}
+    />
+  );
+}
+
+/** Shows known sets referenced by current bindings. Actual access is decided by each policy reader. */
+export function EffectivePolicySets({
+  identityName,
+  bindings,
+  sets,
+}: {
+  identityName: string;
+  bindings: PolicyBinding[];
+  sets: PolicySet[];
+}): JSX.Element {
+  const bound = boundSets(identityName, bindings, sets, useNow());
+  if (bound.length === 0) {
     return (
       <Text size="sm" c="dimmed">
         No policy sets are currently bound to this identity.
@@ -85,39 +150,11 @@ export function EffectivePolicySets({
   }
   return (
     <PillGroup listLabel="Effective policy sets">
-      {[...bindingsBySet]
-        .sort(([a], [b]) => (a.identity?.name ?? "").localeCompare(b.identity?.name ?? ""))
-        .map(([policySet, contributors]) => {
-          const name = policySet.identity?.name ?? "";
-          const resolution = aggregateEgressResolution(
-            contributors.map(({ binding }) => binding),
-            policySet
-          );
-          const egressResolution = (index: number): EgressRuleResolution =>
-            resolution.kind === "unavailable"
-              ? "unavailable"
-              : resolution.kind === "resolved" && resolution.ruleIndices.includes(index)
-                ? "resolves"
-                : "refused";
-          const diagnostic =
-            resolution.kind === "invalid" && (policySet.spec?.grants ?? []).some(hasVisibleEgressResolution)
-              ? `Egress rules are invalid for the active bindings that reference this set. ${resolution.reason}`
-              : undefined;
-          // The set stays bound until its last binding expires.
-          const expires = Math.max(...contributors.map(({ expiry }) => expiry ?? Infinity));
-          return (
-            <li key={name} style={{ minWidth: 0, maxWidth: "100%" }}>
-              <PolicySetBadge
-                name={name}
-                policySet={policySet}
-                egressResolution={egressResolution}
-                diagnostic={diagnostic}
-                expiry={expires === Infinity ? null : expires}
-                bindings={contributors.sort((a, b) => a.name.localeCompare(b.name))}
-              />
-            </li>
-          );
-        })}
+      {bound.map((set) => (
+        <li key={set.name} style={{ minWidth: 0, maxWidth: "100%" }}>
+          <BoundSetBadge set={set} />
+        </li>
+      ))}
     </PillGroup>
   );
 }

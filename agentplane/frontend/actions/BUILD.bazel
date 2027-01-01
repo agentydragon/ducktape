@@ -432,11 +432,17 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/frontend/policy:effective_sets",
+        "//agentplane/frontend/policy:rule_renderer",
+        "//agentplane/frontend/policy:rules_in_force",
+        "//agentplane/frontend/policy:set_rules",
         "//agentplane/frontend/transport:actions_client",
         "//agentplane/frontend/transport:connect",
         "//agentplane/frontend/transport:stream_status",
         "//agentplane/frontend/transport:watch_value",
-        "//util/frontend:code_block",
+        "//agentplane/frontend/ui:info_hint",
+        "//agentplane/frontend/ui:last_seen",
+        "//agentplane/frontend/ui:placeholder",
     ],
 )
 

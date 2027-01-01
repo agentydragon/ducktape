@@ -38,6 +38,7 @@ agentplane_ts_visual_test(
         "//agentplane/frontend/environments/testing:environment_screens",
         "//agentplane/frontend/environments/testing:environment_states",
         "//agentplane/frontend/identities/testing:identities",
+        "//agentplane/frontend/identities/testing:identity_routes",
         "//agentplane/frontend/identities/testing:identity_screens",
         "//agentplane/frontend/policy/testing:policies",
         "//agentplane/frontend/policy/testing:realistic_policy_grants",

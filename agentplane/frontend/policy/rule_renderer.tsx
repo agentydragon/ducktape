@@ -78,7 +78,7 @@ function sentence(clauses: readonly Clause[]): ReactNode {
   );
 }
 
-function Mono({ children }: { children: ReactNode }): JSX.Element {
+export function Mono({ children }: { children: ReactNode }): JSX.Element {
   return (
     <Text span inherit ff="monospace" className="policy-rule-mono">
       {children}
@@ -123,7 +123,7 @@ function OtherKeywords({ keywords }: { keywords: string[] }): ReactNode {
 }
 
 /** One line per property and one for the schema itself; Raw holds what the summary leaves out. */
-function JsonSchemaSummary({ schema }: { schema: JsonObject }): JSX.Element {
+export function JsonSchemaSummary({ schema }: { schema: JsonObject }): JSX.Element {
   const properties = isJsonObject(schema.properties)
     ? Object.entries(schema.properties).sort(([a], [b]) => a.localeCompare(b))
     : [];
@@ -530,12 +530,15 @@ function HttpRule({
   rule: Extract<Grant["permission"], { case: "http" }>["value"];
   credentials: ReadonlyMap<string, Credential> | null;
 }): JSX.Element {
+  const hosts = useFold(rule.hosts, SHOWN_HOSTS);
+  const paths = useFold(rule.paths, SHOWN_PATHS);
   return (
     <>
       <div className="policy-rule-hosts">
-        {rule.hosts.map((host) => (
+        {hosts.items.map((host) => (
           <Code key={host}>{host}</Code>
         ))}
+        {hosts.toggle}
       </div>
       <div className="policy-rule-methods">
         {(rule.methods.length ? rule.methods : ["ANY"]).map((method) => (
@@ -545,11 +548,12 @@ function HttpRule({
         ))}
       </div>
       <div className="policy-rule-paths">
-        {rule.paths.map((path) => (
+        {paths.items.map((path) => (
           <Text key={path} size="xs" ff="monospace" className="policy-rule-mono">
             {path}
           </Text>
         ))}
+        {paths.toggle && <div>{paths.toggle}</div>}
         {rule.credentialRef?.uid && <CredentialMark uid={rule.credentialRef.uid} credentials={credentials} />}
       </div>
       {rule.clusterInternal && <PrivateAddressNote />}
@@ -683,27 +687,42 @@ function Sentence({ children }: { children: ReactNode }): JSX.Element {
   );
 }
 
-/** Lists this long show their first names and a count; the rest open on request. */
+/** A list this long shows its first `shown` items and a count; the rest open on request. */
+function useFold<T>(items: readonly T[], shown: number): { items: readonly T[]; toggle: ReactNode } {
+  const [expanded, setExpanded] = useState(false);
+  if (items.length <= shown + 2) return { items, toggle: null };
+  return {
+    items: expanded ? items : items.slice(0, shown),
+    toggle: (
+      <Anchor component="button" type="button" size="xs" onClick={() => setExpanded((open) => !open)}>
+        {expanded ? "fewer" : `+${items.length - shown} more`}
+      </Anchor>
+    ),
+  };
+}
+
 const SHOWN_ACTION_NAMES = 6;
+const SHOWN_HOSTS = 4;
+const SHOWN_PATHS = 4;
+
+/** Action names of one group, folded when long. */
+export function ActionNameList({ names }: { names: readonly string[] }): JSX.Element {
+  const { items, toggle } = useFold(names, SHOWN_ACTION_NAMES);
+  return (
+    <>
+      <Mono>{valueList(items, "no Actions")}</Mono>
+      {toggle && <> {toggle}</>}
+    </>
+  );
+}
 
 function ActionNames({ group, names }: { group: string; names: readonly string[] }): JSX.Element {
-  const [expanded, setExpanded] = useState(false);
-  const long = names.length > SHOWN_ACTION_NAMES + 2;
-  const shown = long && !expanded ? names.slice(0, SHOWN_ACTION_NAMES) : names;
   return (
     <Text size="sm" className="policy-rule-sentence">
       <Text span size="xs" c="dimmed">
         {group}
       </Text>{" "}
-      <Mono>{valueList(shown, "no Actions")}</Mono>
-      {long && (
-        <>
-          {" "}
-          <Anchor component="button" type="button" size="xs" onClick={() => setExpanded((open) => !open)}>
-            {expanded ? "fewer" : `+${names.length - shown.length} more`}
-          </Anchor>
-        </>
-      )}
+      <ActionNameList names={names} />
     </Text>
   );
 }
@@ -776,9 +795,9 @@ function ActionRule({ policy }: { policy: ActionPolicy }): JSX.Element {
   );
 }
 
-/** How an auto-approval rule matches a request, for the help beside its section. */
-export function actionMatchingHelp(policy: ActionPolicy): string | null {
-  switch (policy.evaluator.case) {
+/** How an auto-approval rule of this kind matches a request, for the help beside its rules. */
+export function actionMatchingHelp(kind: ActionPolicy["evaluator"]["case"]): string | null {
+  switch (kind) {
     case "exactActions":
       return "Exact group and Action names; arguments do not narrow these rules.";
     case "argumentSchema":

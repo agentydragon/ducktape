@@ -86,9 +86,11 @@ async function openIdentity(page: Page, name: string) {
 }
 visual("test_identity_action_policy", "both", async (page, capture) => {
   await openIdentity(page, "environment-policy-identity");
-  await page.getByRole("tab", { name: "Action policy" }).click();
-  const panel = page.getByRole("tabpanel", { name: "Action policy" });
-  await expect(panel.getByText("github: create_issue", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Actions", exact: true }).click();
+  const panel = page.getByRole("tabpanel", { name: "Actions", exact: true });
+  const github = panel.locator("[data-action-group=github]");
+  await expect(github.getByRole("heading", { name: "github" })).toBeVisible();
+  await expect(github.getByText("create_issue", { exact: true })).toBeVisible();
   await capture({ target: panel });
 });
 
@@ -117,7 +119,6 @@ visual("test_two_environments_using_one_identity", "both", async (page, capture)
   );
   await openIdentity(page, "referenced-identity");
   const section = page.getByRole("region", { name: "Environments using this identity" });
-  await expect(section.getByRole("heading", { name: "Environments using this identity", level: 2 })).toBeVisible();
   for (const name of ["ready-environment", "suspended-environment"]) {
     await expect(section.getByRole("link", { name })).toHaveAttribute("href", `#/environments/${name}`);
   }

@@ -59,3 +59,62 @@
     grid-row: 1;
   }
 }
+
+/* A list whose rows say where each rule comes from, in place of the index gutter: below the rule on a narrow
+   screen, in its own column on a wide one. */
+.policy-set-section-list-sourced {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.policy-set-section-list-sourced .policy-set-rule-source {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.policy-set-section-list-sourced .policy-set-rule-mark {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+@container (min-width: 36rem) {
+  .policy-set-section-list-sourced {
+    grid-template-columns: minmax(0, 1fr) minmax(8rem, 13rem) auto;
+  }
+
+  .policy-set-section-list-sourced .policy-set-rule-source {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .policy-set-section-list-sourced .policy-set-rule-mark {
+    grid-column: 3;
+  }
+
+  .policy-set-section-list-egress.policy-set-section-list-sourced {
+    grid-template-columns: minmax(0, 1.25fr) auto minmax(0, 1fr) minmax(8rem, 13rem) auto;
+  }
+
+  .policy-set-section-list-egress.policy-set-section-list-sourced .policy-rule-hosts {
+    grid-column: 1;
+  }
+
+  .policy-set-section-list-egress.policy-set-section-list-sourced .policy-rule-methods {
+    grid-column: 2;
+  }
+
+  .policy-set-section-list-egress.policy-set-section-list-sourced .policy-rule-paths {
+    grid-column: 3;
+  }
+
+  .policy-set-section-list-egress.policy-set-section-list-sourced .policy-rule-note {
+    grid-column: 1 / 4;
+  }
+
+  .policy-set-section-list-egress.policy-set-section-list-sourced .policy-set-rule-source {
+    grid-column: 4;
+  }
+
+  .policy-set-section-list-egress.policy-set-section-list-sourced .policy-set-rule-mark {
+    grid-column: 5;
+  }
+}

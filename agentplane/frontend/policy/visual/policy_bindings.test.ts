@@ -73,7 +73,7 @@ visual("test_identity_bindings_rules", "both", async (page, capture) => {
 });
 
 visual("test_identity_policy_set_details", "both", async (page, capture) => {
-  await mount(page, "/identities/environment-policy-identity");
+  await mount(page, "/identities/environment-policy-identity?tab=sets");
   const sets = page.getByRole("list", { name: "Effective policy sets" });
   const target = sets.getByRole("button", { name: "github-public" });
   await target.focus();
@@ -106,7 +106,7 @@ visual("test_policy_set_selector_hides_picked_option", "both", async (page, capt
 visual("test_environment_policy_grant_pick_updates_options", "both", async (page, capture) => {
   await mount(page, "/environments/ready-environment?tab=identity");
   await expect(page.getByRole("link", { name: "Manage Identity bindings" })).toBeVisible();
-  await expect(page.getByText("github: create_issue", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-action-group=github]").getByText("create_issue", { exact: true })).toBeVisible();
   await capture({ target: page.locator("#app"), checkpoint: "environment_identity" });
   await page.getByRole("link", { name: "Manage Identity bindings" }).click();
   await expect(page.getByRole("tab", { name: "Bindings" })).toHaveAttribute("aria-selected", "true");

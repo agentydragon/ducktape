@@ -1,5 +1,5 @@
 /** Public-safe representative policy inventory: the shape and volume of a real coder identity. */
-import { fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { fromJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
 import { PERSONAL_IDENTITY_UID } from "../../connections/testing/fixture";
 import { HOUR, ago } from "../../testing/clock";
 import {
@@ -298,6 +298,20 @@ const definitions: [string, JsonValue[]][] = [
   ],
 ];
 
+/** A set's Action rule as the Action Service reports it, with its groups as a sorted list. */
+function actionServicePolicy(rule: JsonValue): JsonObject | null {
+  const approve = (rule as JsonObject).autoApprove as JsonObject | undefined;
+  if (!approve) return null;
+  const actions = Object.entries(approve.actions as Record<string, { names: string[] }>)
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([group, { names }]) => ({ group, names: [...names].sort() }));
+  if ("githubPublicRepository" in approve) return { githubPublicRepository: { actions } };
+  if ("githubRepository" in approve)
+    return { githubRepository: { actions, ...(approve.githubRepository as JsonObject) } };
+  if ("argumentSchema" in approve) return { argumentSchema: { actions, argumentSchema: approve.argumentSchema! } };
+  return { exactActions: { actions } };
+}
+
 export function realisticPolicyGrants(): {
   identity: Identity;
   sets: PolicySet[];
@@ -305,6 +319,8 @@ export function realisticPolicyGrants(): {
   operatorBinding: PolicyBinding;
   callerBinding: PolicyBinding;
   environmentBinding: PolicyBinding;
+  /** The identity's Action policy rules (`auto_approve_if` as JSON), in evaluation order. */
+  actionPolicy: JsonValue[];
 } {
   const namespace = "agentplane-visual";
   const sets = definitions.map(([name, rules]) =>
@@ -341,9 +357,25 @@ export function realisticPolicyGrants(): {
       },
       status: { conditions: [{ type: "KubernetesReady", status: "True", reason: "Valid", observedGeneration: "1" }] },
     });
+  const rulesOf = (bindingName: string, setNames: string[]): JsonValue[] =>
+    setNames.flatMap((setName) =>
+      definitions
+        .find(([name]) => name === setName)![1]
+        .flatMap((rule, index) => {
+          const policy = actionServicePolicy(rule);
+          return policy ? [{ binding: bindingName, policySet: setName, index, policy }] : [];
+        })
+    );
   return {
     identity,
     sets,
+    actionPolicy: [
+      ...rulesOf(
+        "coder-identity-owned",
+        definitions.map(([name]) => name)
+      ),
+      ...rulesOf("ready-environment-coder-grant", ["github-agent", "rerun-failed-jobs"]),
+    ],
     identityBinding: binding("coder-identity-owned", identity.identity!.uid, true),
     operatorBinding: fromJson(PolicyBindingSchema, {
       identity: { namespace, name: "coder-identity-extra", uid: "binding-coder-extra" },

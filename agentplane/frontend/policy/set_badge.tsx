@@ -127,6 +127,7 @@ export function PolicySetBadge({
   bindings,
   egressResolution,
   diagnostic,
+  link = false,
 }: {
   name: string;
   policySet: PolicySet | undefined;
@@ -136,6 +137,8 @@ export function PolicySetBadge({
   diagnostic?: string;
   expiry?: number | null;
   bindings?: SetBinding[];
+  /** Show the name as a quiet link, with no preview on hover, where a rule names the set it comes from. */
+  link?: boolean;
 }): JSX.Element {
   const modalId = useId();
   const [opened, setOpened] = useState(false);
@@ -146,62 +149,78 @@ export function PolicySetBadge({
       ? "No current PolicySet has this UID, so it grants nothing. A set recreated under the same name needs a new binding."
       : "Rule details unavailable.";
   const close = () => setOpened(false);
+  const open = () => {
+    setMounted(true);
+    setOpened(true);
+  };
   const grantsEgress = (policySet?.spec?.grants ?? []).some(hasVisibleEgressResolution);
   return (
     <>
-      <Tooltip
-        disabled={opened}
-        label={
-          <Stack gap={4}>
-            {policySet ? (
-              <PolicySetPreview policySet={policySet} egressResolution={egressResolution} />
-            ) : (
-              <Text size="xs">
-                {name}: {unavailable}
-              </Text>
-            )}
-            {diagnostic && <Text size="xs">{diagnostic}</Text>}
-            {!!bindings?.length && (
-              <>
-                <ContributingBindings bindings={bindings.slice(0, 5)} />
-                {bindings.length > 5 && <Text size="xs">Open details to see all {bindings.length} bindings.</Text>}
-              </>
-            )}
-          </Stack>
-        }
-        events={{ hover: true, focus: true, touch: false }}
-        multiline
-        w="max-content"
-        maw="min(22rem, calc(100vw - 2rem))"
-        withArrow
-      >
-        <Badge
+      {link ? (
+        <Anchor
           component="button"
           type="button"
-          variant="light"
-          color={status === "missing" || status === "invalid for egress" ? "red" : undefined}
+          size="xs"
+          c="dimmed"
+          underline="always"
           aria-haspopup="dialog"
-          style={{ cursor: "pointer", height: "auto", minHeight: "1.25rem" }}
-          styles={{
-            label: { whiteSpace: "normal", overflowWrap: "anywhere", textAlign: "left" },
-            section: { flexShrink: 0 },
-          }}
-          onClick={() => {
-            setMounted(true);
-            setOpened(true);
-          }}
-          rightSection={
-            expiry != null ? (
-              <Text span size="xs" fw={500} tt="none">
-                · <TimeAgo value={expiry} showDirection={false} />
-              </Text>
-            ) : undefined
-          }
+          style={{ textAlign: "left", overflowWrap: "anywhere" }}
+          onClick={open}
         >
           {name}
-          {status && ` · ${status}`}
-        </Badge>
-      </Tooltip>
+        </Anchor>
+      ) : (
+        <Tooltip
+          disabled={opened}
+          label={
+            <Stack gap={4}>
+              {policySet ? (
+                <PolicySetPreview policySet={policySet} egressResolution={egressResolution} />
+              ) : (
+                <Text size="xs">
+                  {name}: {unavailable}
+                </Text>
+              )}
+              {diagnostic && <Text size="xs">{diagnostic}</Text>}
+              {!!bindings?.length && (
+                <>
+                  <ContributingBindings bindings={bindings.slice(0, 5)} />
+                  {bindings.length > 5 && <Text size="xs">Open details to see all {bindings.length} bindings.</Text>}
+                </>
+              )}
+            </Stack>
+          }
+          events={{ hover: true, focus: true, touch: false }}
+          multiline
+          w="max-content"
+          maw="min(22rem, calc(100vw - 2rem))"
+          withArrow
+        >
+          <Badge
+            component="button"
+            type="button"
+            variant="light"
+            color={status === "missing" || status === "invalid for egress" ? "red" : undefined}
+            aria-haspopup="dialog"
+            style={{ cursor: "pointer", height: "auto", minHeight: "1.25rem" }}
+            styles={{
+              label: { whiteSpace: "normal", overflowWrap: "anywhere", textAlign: "left" },
+              section: { flexShrink: 0 },
+            }}
+            onClick={open}
+            rightSection={
+              expiry != null ? (
+                <Text span size="xs" fw={500} tt="none">
+                  · <TimeAgo value={expiry} showDirection={false} />
+                </Text>
+              ) : undefined
+            }
+          >
+            {name}
+            {status && ` · ${status}`}
+          </Badge>
+        </Tooltip>
+      )}
       {mounted && (
         <Modal
           opened={opened}

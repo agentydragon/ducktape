@@ -1,20 +1,200 @@
 import { actions } from "../transport/actions_client";
-import { Alert, Box, Stack, Table, Text, Title } from "@mantine/core";
-import { type JSX, useMemo } from "react";
+import { Alert, Box, Stack, Text } from "@mantine/core";
+import { Fragment, type JSX, type ReactNode, useMemo } from "react";
 
-import { type CallerActionPolicy, type EffectivePolicy } from "../../action_service/api/action_service_pb";
-import { CodeBlock } from "../../../util/frontend/code_block";
+import type { CallerActionPolicy, EffectivePolicy, Policy } from "../../action_service/api/action_service_pb";
+import type { BoundSet } from "../policy/effective_sets";
+import {
+  ActionNameList,
+  actionMatchingHelp,
+  JsonSchemaSummary,
+  Mono,
+  UNPROFILED_ACTION_HELP,
+} from "../policy/rule_renderer";
+import { RuleSources, type SourceEntry } from "../policy/rules_in_force";
+import { SourcedRows } from "../policy/set_rules";
+import { InfoHint } from "../ui/info_hint";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { useOptionalStreamStatus } from "../transport/stream_status";
 import { followConnect } from "../transport/connect";
 
-/** The Action Service's own auto-approval policy, in evaluation order. */
+type Condition = Exclude<Policy["kind"], { case: "exactActions" } | { case: undefined }>;
+
+/** The rules that auto-approve the same Actions of one group under the same execution profile, merged. */
+interface ActionRow {
+  names: readonly string[];
+  profile: string | undefined;
+  /** Set when one of the rules takes any arguments, which the others' conditions then cannot narrow. */
+  anyArguments: boolean;
+  conditions: Condition[];
+  /** Each set's rule indices, in evaluation order. */
+  sources: Map<string, number[]>;
+}
+
+/** A condition's identity, so the same condition from two sets shows once. */
+function conditionKey(condition: Condition): string {
+  switch (condition.case) {
+    case "argumentSchema":
+      return `schema ${JSON.stringify(condition.value.argumentSchema ?? {})}`;
+    case "githubRepository":
+      return `repository ${condition.value.owner}/${condition.value.repository}`;
+    case "githubPublicRepository":
+      return "public repositories";
+    case "homeAssistantEntityControl":
+      return `entities ${JSON.stringify(condition.value.entities.map(({ entityId, services }) => [entityId, services]))}`;
+  }
+}
+
+function sameNames(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((name, index) => name === right[index]);
+}
+
+/** The policy's rules by Action group, in group order; rules for the same Actions and profile share a row. */
+function actionGroups(policies: readonly EffectivePolicy[]): { group: string; rows: ActionRow[] }[] {
+  const groups = new Map<string, ActionRow[]>();
+  for (const { policy, policySet, index } of policies) {
+    if (!policy?.kind.case) continue;
+    const kind = policy.kind;
+    for (const { group, names } of kind.value.actions) {
+      const rows = groups.get(group) ?? [];
+      groups.set(group, rows);
+      let row = rows.find(
+        (candidate) => candidate.profile === policy.executionProfileId && sameNames(candidate.names, names)
+      );
+      if (!row) {
+        row = { names, profile: policy.executionProfileId, anyArguments: false, conditions: [], sources: new Map() };
+        rows.push(row);
+      }
+      const indices = row.sources.get(policySet) ?? [];
+      row.sources.set(policySet, indices);
+      // The same set arrives once per binding that references it.
+      if (indices.includes(index)) continue;
+      indices.push(index);
+      if (kind.case === "exactActions") row.anyArguments = true;
+      else if (!row.conditions.some((condition) => conditionKey(condition) === conditionKey(kind)))
+        row.conditions.push(kind);
+    }
+  }
+  return [...groups].sort(([left], [right]) => left.localeCompare(right)).map(([group, rows]) => ({ group, rows }));
+}
+
+/** `0–3` for a run of three or more, else the indices listed. */
+function indexRanges(indices: readonly number[]): string {
+  const sorted = [...indices].sort((a, b) => a - b);
+  const runs: number[][] = [];
+  for (const index of sorted) {
+    const run = runs.at(-1);
+    if (run && run.at(-1) === index - 1) run.push(index);
+    else runs.push([index]);
+  }
+  return runs.flatMap((run) => (run.length >= 3 ? [`${run[0]}–${run.at(-1)}`] : run.map(String))).join(", #");
+}
+
+function Or(): JSX.Element {
+  return (
+    <Text span inherit c="dimmed">
+      {" or "}
+    </Text>
+  );
+}
+
+function Conditions({ row }: { row: ActionRow }): JSX.Element {
+  if (row.anyArguments || row.conditions.length === 0)
+    return (
+      <Text size="xs" c="dimmed">
+        any arguments
+      </Text>
+    );
+  const repositories = row.conditions
+    .flatMap((condition) =>
+      condition.case === "githubPublicRepository"
+        ? [{ key: "", label: <>public repositories</> }]
+        : condition.case === "githubRepository"
+          ? [
+              {
+                key: `${condition.value.owner}/${condition.value.repository}`,
+                label: (
+                  <Mono>
+                    {condition.value.owner}/{condition.value.repository}
+                  </Mono>
+                ),
+              },
+            ]
+          : []
+    )
+    .sort((left, right) => left.key.localeCompare(right.key));
+  const blocks: ReactNode[] = [];
+  if (repositories.length > 0)
+    blocks.push(
+      <Text key="repositories" size="xs">
+        <Text span inherit c="dimmed">
+          in{" "}
+        </Text>
+        {repositories.map(({ key, label }, position) => (
+          <Fragment key={key}>
+            {position > 0 && <Or />}
+            {label}
+          </Fragment>
+        ))}
+      </Text>
+    );
+  for (const condition of row.conditions) {
+    if (condition.case === "argumentSchema")
+      blocks.push(<JsonSchemaSummary key={conditionKey(condition)} schema={condition.value.argumentSchema ?? {}} />);
+    if (condition.case === "homeAssistantEntityControl")
+      blocks.push(
+        <Stack key={conditionKey(condition)} gap={0}>
+          {condition.value.entities.map(({ entityId, services }) => (
+            <Text key={entityId} size="xs">
+              <Mono>{entityId}</Mono>
+              <Text span inherit c="dimmed">
+                : {services.join(", ") || "no services"}
+              </Text>
+            </Text>
+          ))}
+        </Stack>
+      );
+  }
+  return (
+    <Stack gap={0}>
+      {blocks.map((block, position) => (
+        <Fragment key={position}>
+          {position > 0 && (
+            <Text size="xs" c="dimmed">
+              or
+            </Text>
+          )}
+          {block}
+        </Fragment>
+      ))}
+    </Stack>
+  );
+}
+
+function matchingHelp(policies: readonly EffectivePolicy[]): string[] {
+  const help = new Set(["Requests these rules match are approved without review."]);
+  for (const { policy } of policies) {
+    const matching = actionMatchingHelp(policy?.kind.case);
+    if (matching) help.add(matching);
+    if (policy?.executionProfileId === undefined) help.add(UNPROFILED_ACTION_HELP);
+  }
+  return [...help];
+}
+
+/**
+ * The Action Service's own auto-approval policy, by Action group. `sets` are the Identity's bound sets, so a row's
+ * set name opens it.
+ */
 export function ActionPolicySection({
   policy,
   error = null,
+  sets = [],
 }: {
   policy: CallerActionPolicy | null;
   error?: string | null;
+  sets?: readonly BoundSet[];
 }): JSX.Element {
   if (error)
     return (
@@ -23,85 +203,77 @@ export function ActionPolicySection({
       </Alert>
     );
   if (!policy) return <></>;
+  if (!policy.synced)
+    return (
+      <Alert color="orange" role="alert" title="The Action Service's watch has not synced">
+        Auto-approval is unavailable until the watch syncs.
+      </Alert>
+    );
+  if (policy.autoApproveIf.length === 0)
+    return (
+      <Text size="sm" c="dimmed">
+        No auto-approval rules for this Identity.
+      </Text>
+    );
+  const setsByName = new Map(sets.map((set) => [set.name, set]));
   return (
-    <Stack gap="md">
-      {!policy.synced && (
-        <Alert color="orange" role="alert" title="The Action Service's watch has not synced">
-          Auto-approval is unavailable until the watch syncs.
-        </Alert>
-      )}
-      <Title order={5}>Action auto-approval</Title>
-      {!policy.synced ? null : policy.autoApproveIf.length === 0 ? (
-        <Text size="sm" c="dimmed">
-          No auto-approval rules for this Identity.
-        </Text>
-      ) : (
-        <Table>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>#</Table.Th>
-              <Table.Th>Via</Table.Th>
-              <Table.Th>Actions</Table.Th>
-              <Table.Th visibleFrom="sm">Arguments</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {policy.autoApproveIf.map((effective, position) => (
-              <PolicyRow
-                key={`${effective.binding}/${effective.policySet}/${effective.source}/${effective.index}`}
-                effective={effective}
-                position={position}
-              />
-            ))}
-          </Table.Tbody>
-        </Table>
-      )}
-    </Stack>
-  );
-}
-
-function PolicyRow({ effective, position }: { effective: EffectivePolicy; position: number }): JSX.Element {
-  const kind = effective.policy?.kind;
-  const executionProfileId = effective.policy?.executionProfileId;
-  const actions = kind?.value?.actions ?? [];
-  const schema = kind?.case === "argumentSchema" ? kind.value.argumentSchema : undefined;
-  const kindName = kind?.case?.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`) ?? "unknown";
-  return (
-    <Table.Tr>
-      <Table.Td>
-        <Text size="sm">{position + 1}</Text>
-      </Table.Td>
-      <Table.Td>
-        <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-          {effective.binding} · {effective.policySet}[{effective.index}]
-        </Text>
-        <Text size="xs" c="dimmed">
-          {kindName}
-        </Text>
-        <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-          {executionProfileId === undefined ? "Unprofiled requests only" : `Execution profile · ${executionProfileId}`}
-        </Text>
-      </Table.Td>
-      <Table.Td>
-        <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-          {actions.map(({ group, names }) => `${group}: ${names.join(", ")}`).join(" · ")}
-        </Text>
-        {schema !== undefined && (
-          <Box hiddenFrom="sm" mt="xs">
-            <CodeBlock text={JSON.stringify(schema)} language="json" />
+    <Stack gap="sm" data-action-policy>
+      <InfoHint label="How these rules match">
+        <Stack gap={4}>
+          {matchingHelp(policy.autoApproveIf).map((text) => (
+            <Text key={text} size="xs">
+              {text}
+            </Text>
+          ))}
+        </Stack>
+      </InfoHint>
+      {actionGroups(policy.autoApproveIf).map(({ group, rows }) => {
+        const names = new Set(rows.flatMap((row) => row.names)).size;
+        return (
+          <Box component="section" key={group} data-action-group={group}>
+            <Text component="h3" size="sm" fw={600} m={0} mb={2}>
+              {group}
+              {names > 1 && (
+                <Text span size="xs" c="dimmed" fw={400}>
+                  {" "}
+                  {names}
+                </Text>
+              )}
+            </Text>
+            <SourcedRows
+              rows={rows.map((row) => ({
+                key: [...row.sources].map(([set, indices]) => `${set}#${indices.join(",")}`).join(" "),
+                content: (
+                  <Stack gap={0}>
+                    <Text size="sm">
+                      <ActionNameList names={row.names} />
+                    </Text>
+                    <Conditions row={row} />
+                    {row.profile !== undefined && (
+                      <Text size="xs">
+                        <Text span inherit c="dimmed">
+                          execution profile{" "}
+                        </Text>
+                        <Mono>{row.profile}</Mono>
+                      </Text>
+                    )}
+                  </Stack>
+                ),
+                source: (
+                  <RuleSources
+                    sources={[...row.sources].map(([name, indices]): SourceEntry => ({
+                      name,
+                      set: setsByName.get(name),
+                      indices: indexRanges(indices),
+                    }))}
+                  />
+                ),
+              }))}
+            />
           </Box>
-        )}
-      </Table.Td>
-      <Table.Td visibleFrom="sm">
-        {schema !== undefined ? (
-          <CodeBlock text={JSON.stringify(schema, null, 1)} language="json" />
-        ) : (
-          <Text size="sm" c="dimmed">
-            any
-          </Text>
-        )}
-      </Table.Td>
-    </Table.Tr>
+        );
+      })}
+    </Stack>
   );
 }
 
@@ -109,9 +281,12 @@ function PolicyRow({ effective, position }: { effective: EffectivePolicy; positi
 export function ActionPolicyWatch({
   subject,
   fence = "",
+  sets,
 }: {
   subject: { name: string; uid: string };
   fence?: string;
+  /** The subject's bound sets, so a row's set name opens it. */
+  sets?: readonly BoundSet[];
 }): JSX.Element | null {
   const { name, uid } = subject;
   const key = name && uid ? JSON.stringify([fence, name, uid]) : null;
@@ -129,19 +304,17 @@ export function ActionPolicyWatch({
       });
   }, [key, name, uid]);
   const { value: policy, connection } = useWatchValue(follow, false, key);
-  useOptionalStreamStatus(`Action policy for ${name}`, key ? connection : null);
-  if (!key) return null;
+  const status = useOptionalStreamStatus(`Action policy for ${name}`, key ? connection : null);
+  if (!key || !status) return null;
   if (!policy)
     return connection.phase === "reconnecting" ? (
       <ActionPolicySection policy={null} error={connection.lastError ?? "Action policy watch disconnected"} />
     ) : (
-      <Text role="status">Waiting for Action policy…</Text>
+      <Placeholder waitingFor={status.name} since={connection.since} shape="lines" count={3} />
     );
-  if (connection.phase === "live") return <ActionPolicySection policy={policy} />;
   return (
-    <Box opacity={0.65}>
-      <Text role="status">Last seen Action policy. Waiting for an update…</Text>
-      <ActionPolicySection policy={policy} />
-    </Box>
+    <LastSeen status={status}>
+      <ActionPolicySection policy={policy} sets={sets} />
+    </LastSeen>
   );
 }
