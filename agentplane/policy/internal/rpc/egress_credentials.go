@@ -6,7 +6,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
@@ -139,7 +138,7 @@ func (s *Service) WatchEgressCredentials(_ *policypb.WatchEgressCredentialsReque
 		return err
 	}
 	caller, ok := admitted.(auth.ServiceAdmission)
-	if !ok || caller.Caller.SPIFFEID != peertls.EgressProxyURI || !s.allowsDirectReader(peertls.EgressProxyURI, policypb.PolicyService_WatchEgressCredentials_FullMethodName) {
+	if !ok || !IsEgressCredentialWatcher(caller.Caller.SPIFFEID) || !s.allowsDirectReader(caller.Caller.SPIFFEID, policypb.PolicyService_WatchEgressCredentials_FullMethodName) {
 		return status.Error(codes.PermissionDenied, "only the configured egress proxy can watch credential definitions")
 	}
 	return servePolicyWatch(stream, s.WatchWriteTimeout, s.policies, s.namespace, identitystore.Credential, nil, nil,

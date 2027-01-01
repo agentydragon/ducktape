@@ -34,8 +34,8 @@ In staging, [Executor](../controlplane/environments/runtimeproxy/SPEC.md#executo
 target Environment's bound Identity. Managed Session calls use the separately listed
 `sessions` entry through central CONNECT to `controlplane:8080`.
 
-Clients verify `spiffe://agentplane/session-dispatcher` for both services. OpenTelemetry retains the service names
-`runner-gateway` and `sandbox-controller`; the standalone gateway uses `runtime-gateway`. The
+Clients verify `spiffe://agentplane/session-dispatcher` for both services. In OpenTelemetry, look for
+Session and Environments RPCs under `controlplane` and standalone Gateway RPCs under `runtime-gateway`. The
 `environments-metrics:8084` Service exposes controller metrics from the control plane Pods.
 
 ```mermaid

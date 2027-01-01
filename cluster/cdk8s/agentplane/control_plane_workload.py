@@ -104,7 +104,7 @@ def _add_dispatcher_workload(
     health = TlsGrpcHealth(
         port=endpoint.pod_port, ca_file=workload_tls.TRUST_BUNDLE_FILE, server_uri=SESSION_DISPATCHER_URI
     )
-    workload = add_service_workload(
+    return add_service_workload(
         scope,
         env,
         serves=[endpoint],
@@ -136,9 +136,6 @@ def _add_dispatcher_workload(
         placement=placement,
         go_memory_limit=True,
     )
-    # Preserve the OpenTelemetry service identity across the deployment rename.
-    workload.container.env.add_variable("OTEL_SERVICE_NAME", EnvValue.from_value("runner-gateway"))
-    return workload
 
 
 class ControlPlane(Construct):

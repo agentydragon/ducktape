@@ -113,6 +113,7 @@ func fixtureGrants(writers []string) policyrpc.DirectServiceMethods {
 		if writer == peertls.ActionsURI {
 			methods = []string{
 				policypb.PolicyService_GetIdentity_FullMethodName,
+				policypb.PolicyService_ResolveIdentityReference_FullMethodName,
 				policypb.PolicyService_WatchIdentities_FullMethodName,
 				policypb.PolicyService_WatchPolicyBindings_FullMethodName,
 				policypb.PolicyService_WatchPolicySets_FullMethodName,
@@ -124,11 +125,10 @@ func fixtureGrants(writers []string) policyrpc.DirectServiceMethods {
 			policypb.PolicyService_GrantIdentityPolicyBinding_FullMethodName,
 			policypb.PolicyService_RevokeIdentityPolicyBinding_FullMethodName,
 		)
-		// Mirror the production condition owners when they are a fixture reader.
-		switch writer {
-		case peertls.EnvironmentControllerURI, peertls.ControlPlaneObserverURI, peertls.SessionsURI:
+		if policyrpc.OwnsBindingConditions(writer) {
 			grants[writer] = append(grants[writer], policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName)
-		case peertls.EgressProxyURI:
+		}
+		if policyrpc.IsEgressCredentialWatcher(writer) {
 			grants[writer] = append(grants[writer], policypb.PolicyService_WatchEgressCredentials_FullMethodName)
 		}
 	}

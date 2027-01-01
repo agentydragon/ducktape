@@ -36,8 +36,10 @@ visual("test_marking_a_thread_read_keeps_the_title_in_place", desktop, async (pa
 async function expectDraftSynced(page: Page) {
   await expect(page.getByRole("button", { name: "Drafts", exact: true })).toBeVisible();
 }
-// Opening a Thread marks it read a moment later, which clears its sidebar mark.
+// Opening a Thread marks it read a moment later, which clears its sidebar mark. The mark is also missing before the
+// read position loads, so its absence alone does not mean the Thread has been marked read.
 async function expectMarkedRead(page: Page) {
+  await page.waitForFunction(() => window.authoredThreadsVisual.threadIsRead());
   await expect(
     page
       .getByRole("navigation")
@@ -464,6 +466,7 @@ visual("test_authored_follow", desktop, async (page, capture) => {
   await composer.press("Enter");
   await expect(composer).toHaveValue("");
   await expect(history.getByText("Observation 31", { exact: false })).toBeInViewport();
+  await expectMarkedRead(page);
   await history.hover();
   await page.mouse.wheel(0, -2000);
   const first = history.getByText("Compare the last", { exact: false });
@@ -473,7 +476,6 @@ visual("test_authored_follow", desktop, async (page, capture) => {
   await expect(composer).toHaveValue("");
   await expect(first).toBeInViewport();
   await expectDraftSynced(page);
-  await expectMarkedRead(page);
   await capture();
   await history.getByRole("button", { name: "Jump to latest" }).click();
   await expect(history.getByText("One more observation")).toBeInViewport();
@@ -486,10 +488,11 @@ visual("test_thread_context_menu", "touch", async (page, capture) => {
   if (phone) await page.getByRole("button", { name: "Toggle navigation" }).click();
   const row = page.getByRole("navigation").getByRole("link", { name: /public-coder/ });
   await expect(row).toBeVisible();
+  await expectMarkedRead(page);
   if (phone) {
     const box = (await row.boundingBox())!;
     const touch = { pointerType: "touch", pointerId: 1, isPrimary: true, clientX: box.x + 10, clientY: box.y + 10 };
-    await page.clock.install();
+    await page.clock.install({ time: await page.evaluate(() => Date.now()) });
     await row.dispatchEvent("pointerdown", touch);
     await page.clock.fastForward(600);
     await row.dispatchEvent("pointerup", touch);

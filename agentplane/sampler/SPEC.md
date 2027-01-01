@@ -84,6 +84,26 @@ retires those handles and opens a fresh execution session under the new owner. T
 operation reports session replacement without replay. An earlier process may still have run.
 A permission denial alone never establishes that a retained session was lost.
 
+**Executor rollback.** Restore `gateway` settings on the current image and wait for every
+Sampler replica to use them. Idle Sessions keep their Identity-owned handles until their next
+Executor operation. Before deploying an image that ignores `executor_identity_owned`, run
+this query on the Sampler database. It uses the [`HasLiveProcess`](internal/sqlcdb/process.sql)
+predicate to count Identity-owned bindings with live handles, even without an active lease.
+
+```sql
+SELECT count(*) FROM sampler_conversation c
+WHERE c.executor_identity_owned
+  AND EXISTS (
+    SELECT 1 FROM sampler_process p
+    WHERE p.conversation_id = c.id
+      AND p.status NOT IN ('exited', 'exited_unread', 'abandoned')
+  );
+```
+
+Proceed only if the count is zero. Otherwise keep the current image while the handles drain
+or the Sampler replaces them, then check again. Leave the column in place. An older image
+would retry those handles as the Session and repeatedly receive `PERMISSION_DENIED`.
+
 Reusing an identifier with a different payload conflicts. The integration app owns neither this
 admission nor the continuation database.
 
@@ -262,8 +282,8 @@ it waits for an operator decision.
 The Go delegate handler submits each invocation under the exact Identity retained with its logical
 Session. Neither JavaScript nor Action arguments supply that effective caller. The sampler
 authenticates with its own service SVID and sends the shared typed Session delegation envelope;
-this path needs no Environment, executor destination or environment lookup. Executor tools keep their
-existing Gateway path and are only offered when an executor is bound.
+this path needs no Environment, executor destination or environment lookup. Executor tools use the
+configured Executor route and are only offered when an executor is bound.
 
 A nested intent is committed before submission and supplies the Action idempotency key. For profiled
 Actions, that intent retains the original typed wrapper and profile choice. Submission and receipt
