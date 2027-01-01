@@ -537,13 +537,12 @@ class Egress(Construct):
             idle_timeout=duration_pb2.Duration(seconds=IDLE_TIMEOUT_SECONDS),
             read_header_timeout=duration_pb2.Duration(seconds=READ_HEADER_TIMEOUT_SECONDS),
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
-            # CLEANUP(added 2026-12-31): Remove the Actions entry when no deployment offers its Egress service profile.
             admin_grpc_service_callers=[
                 APP_URI,
                 *(
                     [ACTIONS_URI]
                     if ExposedServiceKey.EGRESS_ADMIN in env.actions.exposed_services
-                    and env.actions.exposed_service_profile_id is not None
+                    and actions.offers_reflected_service_profile(env)
                     else []
                 ),
             ],
