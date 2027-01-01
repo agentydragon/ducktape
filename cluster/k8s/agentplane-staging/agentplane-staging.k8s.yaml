@@ -2644,7 +2644,6 @@ data:
     admin_listen_address: 0.0.0.0:8081
     admin_grpc_service_callers:
       - spiffe://agentplane/app
-      - spiffe://agentplane/actions
     ca_cert: /etc/agentplane-egress/ca/tls.crt
     ca_key: /etc/agentplane-egress/ca/tls.key
     upstream_ca_file: /etc/agentplane-egress/upstream-ca/ca-certificates.crt
