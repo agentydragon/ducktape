@@ -52,10 +52,38 @@ the worker could check, and no later message revoked it.
   an hourly check and has no Agentplane inbox. The queue, turn and stream counts above are the
   Actions worker's own summary of its 306 entries.
 
-**Operator's thought, not a decision.** The operator wondered whether Session subscriptions as
-built cause amplification. He had in mind something narrower, such as telling an orchestrator
-that a Session it started has just completed its turn. He does not want to choose a solution
-yet.
+**Second-level cause: both watches outlived their reasons.**
+
+- The Runtime worker created its `rendered` watch at 08:58 to learn when the Code Mode supervisor
+  image got pinned. That need ended when the sidecar merged at 13:10. At 19:33 it cancelled its
+  PR watches and kept this one. 222 commits reached `rendered` between 08:58 and 20:05.
+- The Actions worker's Session subscription served a handoff. The orchestrator had split the
+  task and told it to mail the Runtime worker the supervisor facts. The Runtime worker was a
+  peer, not a worker the Actions worker created or managed. The Actions worker gave no reason
+  for subscribing. It subscribed in the same command as its first message to that peer.
+- The Session source takes only a Session ID. It delivers the current record, then a coalesced
+  snapshot on every meaningful status change, and it has no filter.
+- The [delegation guide](../../action_service/docs/agents/session_delegation.md#follow-worker-progress)
+  says to subscribe on creating or taking over a worker, and to cancel on no longer managing it.
+  Nothing told either worker to cancel a watch once its reason was gone.
+- Most notices steered a running turn rather than starting one. Of the Runtime worker's 1,041
+  notices from December 31 08:44 to January 1 20:05, 917 arrived during a running turn and 124
+  started one. None queued. Still, 120 of its 152 turns had only notices as input. At least
+  1,705 of the Actions worker's 2,165 notices arrived during a running turn.
+
+**Operator's decision (January 1, 20:09 UTC).** “we should make sure that agents know that their
+subscriptions are theirs to manage, i.e. if they subscribed to something and the reason is no
+longer there, they should unsubscribe from it”. The orchestrator had both workers cancel their
+watches. The agent-facing text for subscriptions and watches is to say so as a plain instruction,
+with no new mechanism.
+
+**Operator's thoughts, not decisions.**
+
+- Even a watch that was still needed should not have reported every status change to the
+  watching Session.
+- Session subscriptions as built may cause amplification. He had in mind something narrower, such
+  as telling an orchestrator that a Session it started has just completed its turn.
+- He does not want to choose a solution yet.
 
 **Lesson for orchestrators.** An instruction that suspends standing guidance names its end
 (“until you report the diagnosis”) and is lifted explicitly in the next task message.
