@@ -95,7 +95,16 @@ export function ActionRequestDetail({
       <TopbarTitle>
         <PageTitleBar
           parent={
-            <BackButton label={returnTo !== null ? "Back to the previous page" : "Back to Actions"} onClick={goBack} />
+            <BackButton
+              label={
+                onDone !== undefined
+                  ? "Back to the workspace"
+                  : returnTo !== null
+                    ? "Back to the previous page"
+                    : "Back to Actions"
+              }
+              onClick={goBack}
+            />
           }
           name="Action details"
         />
