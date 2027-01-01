@@ -299,10 +299,20 @@ message SetEnvironmentIdentityRequest {
 }
 message SetEnvironmentIdentityResponse {}
 
+enum EnvironmentView {
+  ENVIRONMENT_VIEW_UNSPECIFIED = 0;
+  // Inventory facts, without model configuration choices or raw Kubernetes diagnostics.
+  ENVIRONMENT_VIEW_BASIC = 1;
+  // The same detail as GetEnvironment, including model choices and Kubernetes diagnostics.
+  ENVIRONMENT_VIEW_FULL = 2;
+}
+
 message ListEnvironmentsRequest {
   uint32 limit = 1 [(buf.validate.field).uint32 = { gte: 1 lte: 100 }];
   // Opaque. An Environment-owned account resolves one candidate.
   string page_token = 2 [(agentplane.proto.agent_field_description) = "Copy next_page_token from the previous page."];
+  // Omit for FULL until all replicas understand explicit views.
+  EnvironmentView view = 3 [(buf.validate.field).enum.defined_only = true];
 }
 
 message ListEnvironmentsResponse {

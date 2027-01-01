@@ -249,6 +249,13 @@ func (s *Service) ListEnvironments(ctx context.Context, request *environmentpb.L
 	if request == nil || request.GetLimit() < 1 || request.GetLimit() > maxLimit {
 		return nil, status.Errorf(codes.InvalidArgument, "limit must be between 1 and %d", maxLimit)
 	}
+	switch request.GetView() {
+	case environmentpb.EnvironmentView_ENVIRONMENT_VIEW_UNSPECIFIED,
+		environmentpb.EnvironmentView_ENVIRONMENT_VIEW_BASIC,
+		environmentpb.EnvironmentView_ENVIRONMENT_VIEW_FULL:
+	default:
+		return nil, status.Error(codes.InvalidArgument, "invalid environment view")
+	}
 	identity, err := environmentSubject(ctx)
 	if err != nil {
 		return nil, err
@@ -263,6 +270,11 @@ func (s *Service) ListEnvironments(ctx context.Context, request *environmentpb.L
 		return &environmentpb.ListEnvironmentsResponse{Items: []*environmentpb.EnvironmentDescriptor{}}, nil
 	}
 	return s.listIdentityEnvironments(ctx, request, identity)
+}
+
+func listIncludesDetails(selected environmentpb.EnvironmentView) bool {
+	// CLEANUP(added 2026-12-31): After both staging controlplane replicas support explicit views, default to BASIC.
+	return selected != environmentpb.EnvironmentView_ENVIRONMENT_VIEW_BASIC
 }
 
 // listIdentityEnvironments filters by self or explicit read access and then fences
@@ -297,7 +309,7 @@ func (s *Service) listIdentityEnvironments(
 			response.NextPageToken = response.Items[len(response.Items)-1].GetName()
 			break
 		}
-		descriptor, err := s.describe(ctx, object, caller)
+		descriptor, err := s.describeWithDetails(ctx, object, caller, listIncludesDetails(request.GetView()))
 		if err != nil {
 			return nil, err
 		}
@@ -321,7 +333,7 @@ func (s *Service) listAll(ctx context.Context, request *environmentpb.ListEnviro
 	response := &environmentpb.ListEnvironmentsResponse{NextPageToken: next}
 	for i := range items {
 		object := &items[i]
-		descriptor, err := s.describe(ctx, object, caller)
+		descriptor, err := s.describeWithDetails(ctx, object, caller, listIncludesDetails(request.GetView()))
 		if err != nil {
 			return nil, err
 		}
@@ -462,8 +474,8 @@ func deleting(object *environmentapi.Environment) bool {
 }
 
 // revalidateDescriptor fences the authorization and target identity again after assembling the
-// Pod-inclusive projection. The extra reads close the window in which the Environment or its owner
-// could change while the Pod was being fetched.
+// projection. The extra reads close the window in which the Environment or its owner could change
+// while its facts were being assembled.
 func (s *Service) revalidateDescriptor(
 	ctx context.Context,
 	descriptor *environmentpb.EnvironmentDescriptor,
@@ -507,8 +519,17 @@ func (s *Service) describe(
 	object *environmentapi.Environment,
 	caller environmentCaller,
 ) (*environmentpb.EnvironmentDescriptor, error) {
+	return s.describeWithDetails(ctx, object, caller, true)
+}
+
+func (s *Service) describeWithDetails(
+	ctx context.Context,
+	object *environmentapi.Environment,
+	caller environmentCaller,
+	includeDetails bool,
+) (*environmentpb.EnvironmentDescriptor, error) {
 	var pod *corev1.Pod
-	if incarnation := object.Status.Incarnation; incarnation != nil {
+	if incarnation := object.Status.Incarnation; includeDetails && incarnation != nil {
 		candidate := &corev1.Pod{}
 		err := s.objects.Get(ctx, types.NamespacedName{Namespace: object.Namespace, Name: incarnation.Name}, candidate)
 		if err != nil && !apierrors.IsNotFound(err) {
@@ -523,6 +544,9 @@ func (s *Service) describe(
 	if err != nil {
 		slog.ErrorContext(ctx, "Environment inventory projection failed", "error", err)
 		return nil, status.Error(codes.Unavailable, "Environment inventory is unavailable")
+	}
+	if !includeDetails {
+		descriptor.KubernetesDiagnostics = nil
 	}
 	automaticWake := environmentpb.AutomaticWakeState_AUTOMATIC_WAKE_STATE_UNSPECIFIED
 	switch object.Status.OperatingMode {
@@ -579,7 +603,9 @@ func (s *Service) describe(
 	descriptor.ObservedState.ObservedAt = timestamppb.New(time.Now().UTC())
 	descriptor.Configuration.Workspace = &environmentpb.WorkspaceGuidance{Availability: environmentpb.Availability_AVAILABILITY_UNAVAILABLE}
 	descriptor.Configuration.Instructions = &environmentpb.TextFact{Availability: environmentpb.Availability_AVAILABILITY_ABSENT}
-	descriptor.Configuration.ConfigurationsAvailability = environmentpb.Availability_AVAILABILITY_UNAVAILABLE
+	if includeDetails {
+		descriptor.Configuration.ConfigurationsAvailability = environmentpb.Availability_AVAILABILITY_UNAVAILABLE
+	}
 	guidance := s.runtime.TypedSpecs
 	if guidance == nil {
 		return descriptor, nil
@@ -592,6 +618,9 @@ func (s *Service) describe(
 		descriptor.Configuration.Workspace.Provenance = environmentpb.Provenance_PROVENANCE_DEPLOYMENT_CONFIG
 		descriptor.Configuration.Workspace.RootEnforced = guidance.WorkspaceRootEnforced
 		descriptor.Configuration.Workspace.CreatesMissingCwd = guidance.CreatesMissingCWD
+	}
+	if !includeDetails {
+		return descriptor, nil
 	}
 	descriptor.Configuration.Configurations = configuredChoices(s.runtime.Models)
 	if len(descriptor.Configuration.Configurations) == 0 {

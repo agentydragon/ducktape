@@ -1252,6 +1252,38 @@ func TestGetReturnsTheCanonicalEnvironmentAndCurrentPodProjection(t *testing.T) 
 	if len(got.GetObservedState().GetAutosuspendBlockers()) != 2 || got.GetObservedState().GetAutosuspendBlockers()[0].GetSessionId() != sessionID {
 		t.Fatalf("autosuspend blockers = %v", got.GetObservedState().GetAutosuspendBlockers())
 	}
+	ctx := serviceContext(t, peertls.ActionsURI)
+	for _, tc := range []struct {
+		view environmentpb.EnvironmentView
+		full bool
+	}{
+		{view: environmentpb.EnvironmentView_ENVIRONMENT_VIEW_UNSPECIFIED, full: true},
+		{view: environmentpb.EnvironmentView_ENVIRONMENT_VIEW_BASIC},
+		{view: environmentpb.EnvironmentView_ENVIRONMENT_VIEW_FULL, full: true},
+	} {
+		listed, err := rpc.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: 1, View: tc.view})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(listed.GetItems()) != 1 {
+			t.Fatalf("%v list returned %d items, want 1", tc.view, len(listed.GetItems()))
+		}
+		item := listed.GetItems()[0]
+		if item.GetUid() != got.GetUid() || item.GetObservedState().GetRuntimeIncarnationUid() != "pod-uid-current" ||
+			item.GetObservedState().GetReadiness().GetState() != got.GetObservedState().GetReadiness().GetState() {
+			t.Fatalf("%v lost the inventory identity or readiness: %v", tc.view, item)
+		}
+		if tc.full {
+			if !proto.Equal(item.GetKubernetesDiagnostics(), got.GetKubernetesDiagnostics()) {
+				t.Fatalf("%v diagnostics differ from GetEnvironment: %v", tc.view, item.GetKubernetesDiagnostics())
+			}
+		} else if item.GetKubernetesDiagnostics() != nil {
+			t.Fatalf("%v unexpectedly includes Kubernetes diagnostics", tc.view)
+		}
+	}
+	if _, err := rpc.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: 1, View: 123}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("ListEnvironments with unknown view: %v; want InvalidArgument", err)
+	}
 	if _, err := rpc.GetEnvironment(serviceContext(t, peertls.AppURI), &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("service without a get grant: %v; want PermissionDenied", err)
 	}

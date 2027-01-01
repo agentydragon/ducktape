@@ -80,7 +80,23 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 	}, peertls.AppURI)
 	client := environmentpb.NewEnvironmentServiceClient(connection)
 	ctx := grpcmethods.Caller(t.Context(), peertls.AppURI)
-	response, err := client.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: 10})
+	basic, err := client.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{
+		Limit: 10, View: environmentpb.EnvironmentView_ENVIRONMENT_VIEW_BASIC,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(basic.GetItems()) != 1 || basic.GetItems()[0].GetUid() != string(environmentUID) {
+		t.Fatalf("basic discovery response = %v", basic)
+	}
+	if config := basic.GetItems()[0].GetConfiguration(); len(config.GetConfigurations()) != 0 ||
+		config.GetConfigurationsAvailability() != environmentpb.Availability_AVAILABILITY_UNSPECIFIED ||
+		config.GetWorkspace() == nil {
+		t.Fatalf("basic discovery did not keep workspace guidance alone: %v", config)
+	}
+	response, err := client.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{
+		Limit: 10, View: environmentpb.EnvironmentView_ENVIRONMENT_VIEW_FULL,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
