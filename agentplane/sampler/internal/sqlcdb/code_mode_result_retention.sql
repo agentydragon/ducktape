@@ -25,10 +25,11 @@ WITH finished_cells AS (
 ), retained AS (
     SELECT c.cell_id, c.finished_at, c.delivered,
         EXISTS (
-            SELECT 1 FROM code_mode_cell_event e
-            WHERE (e.session_id, e.cell_id) = (c.session_id, c.cell_id) AND e.kind = 'call'
-                AND NOT EXISTS (SELECT 1 FROM code_mode_call_result r
-                    WHERE (r.session_id, r.cell_id, r.seq) = (e.session_id, e.cell_id, e.seq))
+            -- Terminal cells cannot prepare another call. Only a call with
+            -- a durable intent still awaiting settlement can block retirement.
+            SELECT 1 FROM code_mode_call_intent l
+            JOIN sampler_intent i ON i.id = l.intent_id
+            WHERE (l.session_id, l.cell_id) = (c.session_id, c.cell_id) AND i.result_proto IS NULL
         ) AS unsettled,
         sum(CASE WHEN c.delivered THEN 0 ELSE octet_length(c.start_proto)::bigint
             + (SELECT COALESCE(sum(octet_length(e.event_proto)), 0)

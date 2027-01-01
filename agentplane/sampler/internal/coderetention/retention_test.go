@@ -18,6 +18,26 @@ func TestMain(m *testing.M) {
 	os.Exit(testpg.RunIntegrationTests(m.Run, migrations.Up, &database))
 }
 
+func linkPendingCall(t *testing.T, db *sql.DB, session, cell string) {
+	t.Helper()
+	testpg.Exec(t, db, `WITH intent AS (
+		INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_proto)
+		SELECT gen_random_uuid(),conversation_id,1,'tool','' FROM sampler_session WHERE id=$1
+		RETURNING id
+	) INSERT INTO code_mode_call_intent(session_id,cell_id,seq,intent_id)
+	SELECT $1,$2,1,id FROM intent`, session, cell)
+}
+
+func settleCall(t *testing.T, db *sql.DB, session, cell string) {
+	t.Helper()
+	testpg.Exec(t, db, `WITH settled AS (
+		UPDATE sampler_intent i SET result_proto='answer'
+		FROM code_mode_call_intent l WHERE l.intent_id=i.id AND l.session_id=$1 AND l.cell_id=$2 AND l.seq=1
+		RETURNING l.session_id,l.cell_id,l.seq
+	) INSERT INTO code_mode_call_result(session_id,cell_id,seq,result_proto)
+	SELECT session_id,cell_id,seq,'12' FROM settled`, session, cell)
+}
+
 func TestExpirationKeepsNewerResultsAndCellIdentity(t *testing.T) {
 	db := testpg.Open(t, database.Clone(t))
 	for _, session := range []string{"fixture-target", "fixture-other"} {
@@ -34,8 +54,10 @@ func TestExpirationKeepsNewerResultsAndCellIdentity(t *testing.T) {
 		hours       int
 		collected   bool
 	}{
+		{"fixture-target", "fixture-unsent-notify", 11, false},
 		{"fixture-target", "fixture-unanswered", 10, false},
 		{"fixture-target", "fixture-too-old", 9, false},
+		{"fixture-target", "fixture-cancelled-unprepared", 3, false},
 		{"fixture-target", "fixture-over-cap", 2, false},
 		{"fixture-target", "fixture-new", 1, false},
 		{"fixture-target", "fixture-collected", 10, true},
@@ -55,7 +77,15 @@ func TestExpirationKeepsNewerResultsAndCellIdentity(t *testing.T) {
 		}
 		testpg.Exec(t, db, `INSERT INTO code_mode_cell_event
 			(session_id,cell_id,seq,kind,event_proto) VALUES ($1,$2,1,'call','1234')`, cell.session, cell.id)
-		if cell.id != "fixture-unanswered" {
+		switch cell.id {
+		case "fixture-unanswered":
+			linkPendingCall(t, db, cell.session, cell.id)
+		case "fixture-cancelled-unprepared":
+			testpg.Exec(t, db, `UPDATE code_mode_cell SET cancel_requested=true WHERE session_id=$1 AND cell_id=$2`,
+				cell.session, cell.id)
+		case "fixture-unsent-notify":
+			// No call intent or result: the Session never committed the notification.
+		default:
 			testpg.Exec(t, db, `INSERT INTO code_mode_call_result
 				(session_id,cell_id,seq,result_proto) VALUES ($1,$2,1,'12')`, cell.session, cell.id)
 		}
@@ -85,8 +115,8 @@ func TestExpirationKeepsNewerResultsAndCellIdentity(t *testing.T) {
 	}
 	testpg.Exec(t, db, `UPDATE sampler_conversation c SET pending_intent_id=NULL, pending_intent_kind=NULL
 		FROM sampler_session s WHERE s.conversation_id=c.id AND s.id='fixture-target'`)
-	if count := expire(6*time.Hour, 100, 10); count != 1 {
-		t.Fatalf("age expired %d cells, want 1", count)
+	if count := expire(6*time.Hour, 100, 10); count != 2 {
+		t.Fatalf("age expired %d cells, want the uncommitted notification and the other old result", count)
 	}
 	if count := expire(6*time.Hour, 8, 10); count != 0 {
 		t.Fatalf("byte cap expired %d cells ahead of an unanswered call", count)
@@ -95,21 +125,26 @@ func TestExpirationKeepsNewerResultsAndCellIdentity(t *testing.T) {
 		WHERE cell_id='fixture-unanswered'`); count != 1 {
 		t.Fatal("retirement removed an unanswered call")
 	}
-	testpg.Exec(t, db, `INSERT INTO code_mode_call_result(session_id,cell_id,seq,result_proto)
-		VALUES ('fixture-target','fixture-unanswered',1,'12')`)
+	settleCall(t, db, "fixture-target", "fixture-unanswered")
 	if count := expire(6*time.Hour, 8, 1); count != 1 {
 		t.Fatalf("byte cap expired %d cells, want the newly settled oldest cell", count)
 	}
-	if count := expire(6*time.Hour, 8, 1); count != 1 {
-		t.Fatalf("byte cap expired %d cells, want the second oldest cell", count)
+	for _, cell := range []string{"fixture-cancelled-unprepared", "fixture-over-cap"} {
+		if count := expire(6*time.Hour, 8, 1); count != 1 {
+			t.Fatalf("byte cap expired %d cells, want 1", count)
+		}
+		if got := testpg.Count(t, db, `SELECT count(*) FROM code_mode_cell WHERE
+			session_id='fixture-target' AND cell_id=$1 AND result_expired_at IS NOT NULL`, cell); got != 1 {
+			t.Fatalf("byte cap did not expire %s in finish order", cell)
+		}
 	}
 	if count := expire(6*time.Hour, 8, 1); count != 0 {
 		t.Fatalf("idempotent cleanup expired %d cells, want 0", count)
 	}
 	if got := testpg.Count(t, db, `SELECT count(*) FROM code_mode_cell WHERE result_expired_at IS NOT NULL
 		AND start_proto IS NULL AND catalog_digest IS NULL
-		AND cell_id IN ('fixture-too-old','fixture-over-cap','fixture-unanswered')`); got != 3 {
-		t.Fatalf("kept %d expired handles, want 3", got)
+		AND cell_id IN ('fixture-too-old','fixture-over-cap','fixture-unanswered','fixture-unsent-notify','fixture-cancelled-unprepared')`); got != 5 {
+		t.Fatalf("kept %d expired handles, want 5", got)
 	}
 	if got := testpg.Count(t, db, `SELECT count(*) FROM code_mode_cell
 		WHERE cell_id = 'fixture-collected' AND result_collected_at IS NOT NULL AND result_expired_at IS NULL`); got != 1 {
@@ -149,6 +184,7 @@ func TestSweepDistinguishesDeliveredFromExpired(t *testing.T) {
 		SELECT $1,$2,origin.id,digest,'start',clock_timestamp(),2 FROM origin CROSS JOIN code_mode_catalog`, session, cell)
 	testpg.Exec(t, db, `INSERT INTO code_mode_cell_event(session_id,cell_id,seq,kind,event_proto)
 		VALUES ($1,$2,1,'call','call'),($1,$2,2,'finished','done')`, session, cell)
+	linkPendingCall(t, db, session, cell)
 
 	sweep := func() {
 		t.Helper()
@@ -163,8 +199,7 @@ func TestSweepDistinguishesDeliveredFromExpired(t *testing.T) {
 	if n := testpg.Count(t, db, `SELECT count(*) FROM code_mode_cell_event`); n != 2 {
 		t.Fatalf("removed payloads with an unanswered call: %d remain", n)
 	}
-	testpg.Exec(t, db, `INSERT INTO code_mode_call_result(session_id,cell_id,seq,result_proto)
-		VALUES ($1,$2,1,'answer')`, session, cell)
+	settleCall(t, db, session, cell)
 	sweep()
 	sweep()
 	if testpg.Count(t, db, `SELECT count(*) FROM code_mode_cell_event`) != 0 ||
