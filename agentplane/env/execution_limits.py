@@ -25,6 +25,12 @@ def standard_execution_limits() -> config_pb2.ExecutionLimits:
             max_stdin_queue_chunks_per_process=128,
             session_retention=Duration(seconds=3_600),
             process_retention=Duration(seconds=30),
+            unary_processes=config_pb2.UnaryProcessLimits(
+                start_wait=Duration(nanos=500_000_000),
+                max_wait=Duration(seconds=5),
+                max_idle_timeout=Duration(seconds=60),
+                max_output_bytes=8_192,
+            ),
         ),
         codex=config_pb2.CodexProtocolLimits(
             max_message_bytes=16_777_216,
