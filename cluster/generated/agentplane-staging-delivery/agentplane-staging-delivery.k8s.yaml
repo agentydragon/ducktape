@@ -88,7 +88,7 @@ spec:
                   key: uri
                   name: postgres-session-dispatcher
             - name: OTEL_SERVICE_NAME
-              value: runner-gateway
+              value: controlplane
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: service.namespace=agentplane,deployment.environment.name=agentplane-staging
             - name: OTEL_TRACES_EXPORTER
