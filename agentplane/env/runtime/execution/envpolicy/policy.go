@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 )
 
 // Policy builds a child environment on the executor; `env` is applied over it.
@@ -43,16 +44,24 @@ func FromProto(policy *executorpb.ExecutionEnvironmentPolicy) *Policy {
 	return &Policy{Inherit: policy.Inherit, IgnoreDefaultExcludes: policy.IgnoreDefaultExcludes, Exclude: exclude, Set: set, IncludeOnly: includeOnly}
 }
 
-var (
-	core       = regexp.MustCompile(`(?i)^(PATH|SHELL|TMPDIR|TEMP|TMP|HOME|LANG|LC_ALL|LC_CTYPE|LOGNAME|USER)$`)
-	restricted = []string{
-		"CODEX_EXEC_SERVER_NOISE_AUTH_TOKEN", "NODE_REPL_AUTH_TOKEN", "CODEX_GUARDIAN_DECISIONS_API_KEY",
-		"OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
-	}
-)
+func contains(names []string, key string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, key) })
+}
 
 // Build applies the Codex shell policy. A nil policy inherits nothing.
-func (p *Policy) Build(explicit map[string]string) ([]string, error) {
+func (p *Policy) Build(explicit map[string]string, rules *envconfig.NativeEnvironmentPolicy) ([]string, error) {
+	// CLEANUP(added 2027-01-01): delete once all Runtime writers supply environment_policy.
+	if rules == nil {
+		rules = &envconfig.NativeEnvironmentPolicy{
+			Core: &envconfig.NativeEnvironmentPolicy_Names{Names: []string{
+				"PATH", "SHELL", "TMPDIR", "TEMP", "TMP", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "USER",
+			}},
+			Restricted: &envconfig.NativeEnvironmentPolicy_Names{Names: []string{
+				"CODEX_EXEC_SERVER_NOISE_AUTH_TOKEN", "NODE_REPL_AUTH_TOKEN", "CODEX_GUARDIAN_DECISIONS_API_KEY",
+				"OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
+			}},
+		}
+	}
 	env := map[string]string{}
 	if p != nil {
 		// Codex disables its *KEY*, *SECRET* and *TOKEN* filters by default.
@@ -65,7 +74,7 @@ func (p *Policy) Build(explicit map[string]string) ([]string, error) {
 		case "core", "all":
 			for _, entry := range os.Environ() {
 				k, v, ok := strings.Cut(entry, "=")
-				if !ok || (p.Inherit == "core" && !core.MatchString(k)) {
+				if !ok || (p.Inherit == "core" && !contains(rules.GetCore().GetNames(), k)) {
 					continue
 				}
 				env[k] = v
@@ -89,7 +98,7 @@ func (p *Policy) Build(explicit map[string]string) ([]string, error) {
 	maps.Copy(env, explicit)
 	result := make([]string, 0, len(env))
 	for _, k := range slices.Sorted(maps.Keys(env)) {
-		if !slices.ContainsFunc(restricted, func(name string) bool { return strings.EqualFold(name, k) }) {
+		if !contains(rules.GetRestricted().GetNames(), k) {
 			result = append(result, k+"="+env[k])
 		}
 	}

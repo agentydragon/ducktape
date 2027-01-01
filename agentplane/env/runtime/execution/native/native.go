@@ -115,6 +115,11 @@ func NewWithLauncher(limits *envconfig.NativeExecutionLimits, launcher CommandLa
 	return s, nil
 }
 
+// EnvironmentPolicy is a copy of the executor policy for Session launches.
+func (s *Server) EnvironmentPolicy() *envconfig.NativeEnvironmentPolicy {
+	return proto.CloneOf(s.limits.GetEnvironmentPolicy())
+}
+
 func newServer(limits *envconfig.NativeExecutionLimits) *Server {
 	s := &Server{lifetime: uuid.New(), limits: limits, sessions: make(map[string]*Session), fatal: make(chan error, 1), waitChild: waitChild}
 	s.owned = &Session{server: s, processes: make(map[string]*process), starting: make(map[string]struct{}), changed: make(chan struct{})}

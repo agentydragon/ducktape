@@ -356,7 +356,7 @@ func (h Handler) dispatch(ctx context.Context, s *native.Session, method string,
 	case "environment/status":
 		return map[string]any{"status": "ready"}, nil
 	case "process/start":
-		env, err := p.EnvPolicy.Build(p.Env)
+		env, err := p.EnvPolicy.Build(p.Env, h.Server.EnvironmentPolicy())
 		if err != nil {
 			return nil, err
 		}

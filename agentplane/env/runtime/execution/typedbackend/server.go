@@ -116,7 +116,7 @@ func (s *Server) StartProcess(ctx context.Context, r *pb.StartProcessRequest) (*
 	if err != nil {
 		return &pb.StartProcessResponse{Status: rejected(err)}, nil
 	}
-	env, err := envpolicy.FromProto(r.EnvironmentPolicy).Build(r.Environment)
+	env, err := envpolicy.FromProto(r.EnvironmentPolicy).Build(r.Environment, s.native.EnvironmentPolicy())
 	if err != nil {
 		return &pb.StartProcessResponse{Status: rejected(err)}, nil
 	}

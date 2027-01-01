@@ -123,12 +123,14 @@ func (e *Executor) startProcess(ctx context.Context, argv []string, cwd string, 
 	}, nil
 }
 
-// envPolicy makes processes inherit the executor's environment, as wrapped Codex's do: Codex's
-// default shell environment policy (inherit all, default excludes ignored) with the Session's
-// variables set. Without a policy the exec-server passes only `env`, so PATH and HOME are missing.
-// Codex rust-v0.162.1 config/src/shell_environment_policy.rs From<ShellEnvironmentPolicyToml>.
+// The deployment selects inheritance; the Sampler adds this Session's variables.
 func (e *Executor) envPolicy() *executorpb.ExecutionEnvironmentPolicy {
-	return &executorpb.ExecutionEnvironmentPolicy{Inherit: "all", IgnoreDefaultExcludes: true, Exclude: []string{}, Set: e.environment, IncludeOnly: []string{}}
+	inherit := e.inherit
+	// CLEANUP(added 2027-01-01): remove once every Sampler deployment sets executor_inherit.
+	if inherit == "" {
+		inherit = "all"
+	}
+	return &executorpb.ExecutionEnvironmentPolicy{Inherit: inherit, IgnoreDefaultExcludes: true, Set: e.environment}
 }
 
 // newChunkID is six random hex digits.
