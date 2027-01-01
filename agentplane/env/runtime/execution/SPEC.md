@@ -90,7 +90,8 @@ Read can return on first output. Both set `more` when retained bytes remain beyo
 The byte offset spans both streams. A short page may leave an incomplete
 UTF-8 character for the next read. Binary output is returned as bytes. A request exceeding
 the configured wait, output or idle limit returns `INVALID_ARGUMENT` before dispatch to a
-process. Omit wait for the configured start wait or a nonblocking read. Closing stdin
+process. An over-limit error names `wait`, `idle_timeout` or `max_bytes` and reports the
+configured maximum in seconds or bytes. Omit wait for the configured start wait or a nonblocking read. Closing stdin
 drains previously admitted text before EOF. Neither start nor write is replayed on loss.
 
 Using a running process refreshes its idle deadline. Listing does not. Idle expiry terminates

@@ -109,6 +109,21 @@ func (r *Processes) lookup(id string) (*process, error) {
 	return p, nil
 }
 
+type LimitError struct {
+	Field   string
+	Maximum string
+}
+
+func (e *LimitError) Error() string {
+	return fmt.Sprintf("%s exceeds the configured maximum of %s", e.Field, e.Maximum)
+}
+
+func (e *LimitError) Unwrap() error { return ErrInvalidRequest }
+
+func durationLimit(field string, limit time.Duration) error {
+	return &LimitError{Field: field, Maximum: fmt.Sprintf("%gs", limit.Seconds())}
+}
+
 type OutputRequest struct {
 	MinBytes int
 	Offset   uint64
@@ -131,15 +146,30 @@ func (r *Processes) page(req OutputRequest, start bool) (PageRequest, error) {
 	if req.MaxBytes != nil {
 		page.MaxBytes = int(*req.MaxBytes)
 	}
-	if page.Wait < 0 || page.Wait > limits.GetMaxWait().AsDuration() || page.MaxBytes <= 0 || page.MaxBytes > int(limits.GetMaxOutputBytes()) {
-		return PageRequest{}, fmt.Errorf("%w: output request outside configured limits", ErrInvalidRequest)
+	if page.Wait < 0 {
+		return PageRequest{}, fmt.Errorf("%w: wait must be nonnegative", ErrInvalidRequest)
+	}
+	if page.Wait > limits.GetMaxWait().AsDuration() {
+		return PageRequest{}, durationLimit("wait", limits.GetMaxWait().AsDuration())
+	}
+	if page.MaxBytes <= 0 {
+		return PageRequest{}, fmt.Errorf("%w: max_bytes must be positive", ErrInvalidRequest)
+	}
+	if page.MaxBytes > int(limits.GetMaxOutputBytes()) {
+		return PageRequest{}, &LimitError{Field: "max_bytes", Maximum: fmt.Sprint(limits.GetMaxOutputBytes())}
 	}
 	return page, nil
 }
 
 func (r *Processes) Start(ctx context.Context, req StartRequest, idle time.Duration, output OutputRequest) (string, OutputPage, error) {
-	if idle <= 0 || idle > r.table.server.limits.GetUnaryProcesses().GetMaxIdleTimeout().AsDuration() || req.ProcessID != "" {
-		return "", OutputPage{}, fmt.Errorf("%w: invalid idle timeout or caller-selected process ID", ErrInvalidRequest)
+	if req.ProcessID != "" {
+		return "", OutputPage{}, fmt.Errorf("%w: caller cannot choose a process ID", ErrInvalidRequest)
+	}
+	if idle <= 0 {
+		return "", OutputPage{}, fmt.Errorf("%w: idle_timeout must be positive", ErrInvalidRequest)
+	}
+	if limit := r.table.server.limits.GetUnaryProcesses().GetMaxIdleTimeout().AsDuration(); idle > limit {
+		return "", OutputPage{}, durationLimit("idle_timeout", limit)
 	}
 	page, err := r.page(output, true)
 	if err != nil {
