@@ -10988,7 +10988,6 @@ data:
           service: agentplane.action_service.ActionService
         available: true
         caller_profile_id: caller_identity
-        service_profile_id: action_service
       egress_admin:
         title: Egress decisions and health
         description: Read the egress proxy's health and the requests it allowed or refused. The receiver limits results to the selected caller's authority.
@@ -10999,7 +10998,6 @@ data:
           service: agentplane.egress.EgressAdminService
         available: true
         caller_profile_id: caller_identity
-        service_profile_id: action_service
       egress_rules:
         title: Egress rules
         description: "Read the hosts, methods and paths your egress policies let you reach, and your credential placeholders. The Action Service has no egress rules: call this RPC as yourself."
@@ -11010,7 +11008,6 @@ data:
           service: agentplane.egress.EgressRulesService
         available: true
         caller_profile_id: caller_identity
-        service_profile_id: action_service
       environments:
         title: Environments
         description: Find, create, configure, suspend, resume and delete Environments, and manage Volumes and storage pools.
@@ -11021,7 +11018,6 @@ data:
           service: agentplane.environments.v1.EnvironmentService
         available: true
         caller_profile_id: caller_identity
-        service_profile_id: action_service
       executor:
         title: Executor
         description: Use native gRPC to run processes in an Environment bound to your Identity. No Executor Actions.
@@ -11032,7 +11028,6 @@ data:
           service: agentplane.executor.Executor
         available: true
         caller_profile_id: caller_identity
-        service_profile_id: action_service
       github:
         title: GitHub MCP
         description: GitHub's operator-linked MCP tools; every Action remains subject to operator approval.
@@ -11213,7 +11208,6 @@ data:
           service: agentplane.history_service.HistoryService
         available: true
         caller_profile_id: caller_identity
-        service_profile_id: action_service
       history_wait:
         title: History waits
         description: Wait for a turn to complete in a Session's retained History using each Action's selected authority.
@@ -11223,7 +11217,6 @@ data:
           endpoint: history
         available: true
         caller_profile_id: caller_identity
-        service_profile_id: action_service
       home_assistant:
         title: Home Assistant MCP
         description: Home Assistant tools; every Action remains subject to operator approval.
@@ -11259,7 +11252,6 @@ data:
           service: agentplane.policy.v1.PolicyService
         available: true
         caller_profile_id: caller_identity
-        service_profile_id: action_service
       sandbox:
         title: Sandbox
         description: Sandboxes that run as the calling ServiceAccount, and bounded commands in them. A sandbox reaches what its caller's egress bindings allow and is admitted back to this service as that same caller, so it confers no authority the caller did not hold.
@@ -11290,7 +11282,6 @@ data:
           service: agentplane.runner_gateway.dispatcher.SessionDispatcherService
         available: true
         caller_profile_id: caller_identity
-        service_profile_id: action_service
       ssh:
         title: SSH
         description: SSH commands on configured targets; every Action remains subject to operator approval.
@@ -11347,11 +11338,7 @@ data:
           service: agentplane.thread_service.api.threads.ThreadService
         available: true
         caller_profile_id: caller_identity
-        service_profile_id: action_service
     execution_profiles:
-      action_service:
-        description: Use the Agentplane Action Service workload SVID. Results are limited to the service's grants and the requested scope.
-        execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
       caller_identity:
         description: Delegate the submitting Identity or name the operator Identity that must approve and run the Action. The receiver applies the delegated Identity's grants.
         execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY
