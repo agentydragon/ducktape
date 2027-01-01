@@ -116,7 +116,8 @@ ACCOUNT_ROLES: dict[str, tuple[BoundRole, ...]] = {
     "shared-diagnostics": _PUBLIC_ROLES,
     "finance-agent": (*_PUBLIC_ROLES, COINBASE, OVH_BILLING, SPEND_POLICY, PLAID_DIAGNOSTICS),
     "haku": (*_HAKU_ROLES, PLAID_DIAGNOSTICS),
-    # Legacy Claude has the cluster reader but not the two namespaced KubeVirt readers.
+    # The dedicated claude-ai account has the cluster reader but omits the two namespaced KubeVirt readers.
+    # The claude-ai Identity can use both readers through the shared-diagnostics account in baseline.
     "claude-ai": (
         COINBASE,
         PLAID_DIAGNOSTICS,

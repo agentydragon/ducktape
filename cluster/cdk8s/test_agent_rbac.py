@@ -320,7 +320,7 @@ def test_claude_ai_service_account_is_not_a_haku_profile_alias(
 
 
 def test_standing_identity_account_gains_only_the_approved_diagnostics(rendering: Rendering) -> None:
-    """The standing Identity keeps its legacy permissions and can now use the shared diagnostics account."""
+    """The standing Identity retains its dedicated account grants and uses shared diagnostics through baseline."""
     caller = "claude-ai"
     previous = rendering.rbac.identity("ServiceAccount", caller, _NAMESPACE)
     # Reconstruct the former direct grants independently of the account's role sets.
