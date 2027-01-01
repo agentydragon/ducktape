@@ -74,14 +74,8 @@ func resolveUpstreamPools(p *egressconfig.UpstreamPools) proxy.UpstreamPoolLimit
 
 func resolveDurations(s *egressconfig.Settings) durations {
 	postgres := s.GetPostgres()
-	cutoff := s.GetStalePolicyCutoff().AsDuration()
-	// CLEANUP(added 2027-01-01): require stale_policy_cutoff in config.proto and
-	// remove this fallback once the rendered staging ConfigMap supplies the key.
-	if s.GetStalePolicyCutoff() == nil {
-		cutoff = 5 * time.Minute
-	}
 	return durations{
-		stalePolicyCutoff:        cutoff,
+		stalePolicyCutoff:        s.GetStalePolicyCutoff().AsDuration(),
 		databaseOperationTimeout: s.GetDatabaseOperationTimeout().AsDuration(),
 		idleTimeout:              s.GetIdleTimeout().AsDuration(),
 		readHeaderTimeout:        s.GetReadHeaderTimeout().AsDuration(),

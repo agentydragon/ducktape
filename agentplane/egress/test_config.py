@@ -34,6 +34,7 @@ def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
         ),
         idle_timeout=Duration(seconds=120),
         read_header_timeout=Duration(seconds=30),
+        stale_policy_cutoff=Duration(seconds=40),
         decision_history_size=200,
         decision_retention=Duration(seconds=7 * 24 * 3600),
         decision_queue_size=2000,
@@ -88,6 +89,7 @@ def test_policy_service_caller_is_the_proxy() -> None:
     [
         ("idle_timeout", Settings(idle_timeout=Duration())),
         ("read_header_timeout", Settings(read_header_timeout=Duration())),
+        ("stale_policy_cutoff", Settings(stale_policy_cutoff=Duration())),
     ],
 )
 def test_proxy_timeouts_are_required_and_positive(field: str, zero: Settings) -> None:

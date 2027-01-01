@@ -90,6 +90,7 @@ PROXY_PORT = 8888
 # The server idle timeout outlasts the sidecar's upstream connection pool (60 seconds).
 IDLE_TIMEOUT_SECONDS = 120
 READ_HEADER_TIMEOUT_SECONDS = 30
+STALE_POLICY_CUTOFF_SECONDS = 5 * 60
 CONNECT_HANDSHAKE_TIMEOUT_SECONDS = 10
 MAX_CONNECT_REFUSAL_BODY_BYTES = 64 * 1024
 PROXY_MTLS_SECRET = "agentplane-egress-proxy-tls"
@@ -536,6 +537,7 @@ class Egress(Construct):
             ),
             idle_timeout=duration_pb2.Duration(seconds=IDLE_TIMEOUT_SECONDS),
             read_header_timeout=duration_pb2.Duration(seconds=READ_HEADER_TIMEOUT_SECONDS),
+            stale_policy_cutoff=duration_pb2.Duration(seconds=STALE_POLICY_CUTOFF_SECONDS),
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
             admin_grpc_service_callers=[
                 APP_URI,
