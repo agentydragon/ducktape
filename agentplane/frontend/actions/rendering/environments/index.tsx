@@ -14,6 +14,7 @@ import {
 import { VolumeLayout } from "../../../../proto/volume_pb";
 import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
 import { getEnvironmentRead, getVolumeRead, listEnvironmentsRead, listVolumesRead } from "../../reads/environments";
+import { EnvironmentResultActions } from "../../../environments/environment_menu";
 import { EnvironmentLink, IdentityLink, VolumeLabel } from "../../../references/links";
 import { environmentOperatingMode, environmentPhase } from "../../../environments/environment_status";
 import { purposeName, volumeNoun } from "../../../environments/volume_purpose";
@@ -26,20 +27,24 @@ function Environment({ value }: { value: EnvironmentDescriptor }): ReactNode {
   const mode = state && environmentOperatingMode(value);
   const backend = value.configuration?.spec?.backend.case;
   return (
-    <Stack gap={4}>
-      <EnvironmentLink uid={value.uid} recordedName={value.name} size="sm" />
-      {backend === "kubernetesPod" && <Text size="sm">Pod</Text>}
-      {backend === "kubernetesVm" && <Text size="sm">VM</Text>}
-      {mode && <Badge variant="light">{mode}</Badge>}
-      {readiness && readiness.state !== ReadinessState.UNSPECIFIED ? (
-        <Text size="sm">
-          {ReadinessState[readiness.state]}
-          {readiness.detail && `: ${readiness.detail}`}
-        </Text>
-      ) : (
-        state && <Text size="sm">{environmentPhase(value)}</Text>
+    <EnvironmentResultActions<HTMLDivElement> environment={value}>
+      {(trigger) => (
+        <Stack {...trigger} gap={4}>
+          <EnvironmentLink uid={value.uid} recordedName={value.name} size="sm" />
+          {backend === "kubernetesPod" && <Text size="sm">Pod</Text>}
+          {backend === "kubernetesVm" && <Text size="sm">VM</Text>}
+          {mode && <Badge variant="light">{mode}</Badge>}
+          {readiness && readiness.state !== ReadinessState.UNSPECIFIED ? (
+            <Text size="sm">
+              {ReadinessState[readiness.state]}
+              {readiness.detail && `: ${readiness.detail}`}
+            </Text>
+          ) : (
+            state && <Text size="sm">{environmentPhase(value)}</Text>
+          )}
+        </Stack>
       )}
-    </Stack>
+    </EnvironmentResultActions>
   );
 }
 

@@ -1509,3 +1509,19 @@ it("requires both preset slots to reuse available volumes when no pools exist", 
   await act(async () => launchButton(container).click());
   expect(post.mock.calls[0]![0]).toMatchObject(specMatching("tree", "store"));
 });
+
+it("opens Environment actions from a row without navigating and keeps Delete gated", async () => {
+  liveEnvironmentData.opening = { environments: [readyEnvironment("context-test", "test-context-uid")] };
+  const { container } = await render();
+  const row = container.querySelector<HTMLTableRowElement>('tr[aria-haspopup="menu"]');
+  if (!row) throw new Error("Expected a row with Environment actions");
+  await act(async () => row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+  const menu = document.querySelector('[role="menu"]');
+  expect(menu?.textContent).toContain("Copy link");
+  expect(menu?.textContent).toContain("Suspend");
+  const remove = [...(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])].find((item) =>
+    item.textContent?.startsWith("Delete")
+  );
+  expect(remove?.disabled).toBe(true);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});

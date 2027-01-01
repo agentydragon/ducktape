@@ -67,3 +67,28 @@ visual("test_environments_stale", desktop, async (page, capture) => {
   await expect(page.locator('[data-connection="stale"]').first()).toBeAttached();
   await capture({ target: page.locator("#app") });
 });
+
+visual("test_environment_row_context_menu", "touch", async (page, capture) => {
+  await mount(page, "/environments");
+  const link = page.getByRole("link", { name: "suspended-environment", exact: true }).first();
+  await expect(link).toBeVisible();
+  if (page.viewportSize()!.width >= 560) {
+    await link.click({ button: "right" });
+  } else {
+    await link.scrollIntoViewIfNeeded();
+    const box = (await link.boundingBox())!;
+    const touch = { pointerType: "touch", pointerId: 1, isPrimary: true, clientX: box.x + 10, clientY: box.y + 10 };
+    await page.clock.install();
+    await link.dispatchEvent("pointerdown", touch);
+    await page.clock.fastForward(600);
+    await link.dispatchEvent("pointerup", touch);
+    await link.dispatchEvent("click");
+    await page.clock.fastForward(250);
+  }
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "Resume" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+  await capture();
+  await menu.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(page.getByRole("dialog", { name: "Delete suspended-environment?" })).toBeVisible();
+});

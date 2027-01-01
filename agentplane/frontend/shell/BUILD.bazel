@@ -55,6 +55,7 @@ ts_library(
         "//:node_modules/react-router",
         "//agentplane/frontend/actions:sidebar",
         "//agentplane/frontend/app_config:frontend_config",
+        "//agentplane/frontend/environments:environment_menu",
         "//agentplane/frontend/environments:live",
         "//agentplane/frontend/references:paths",
         "//agentplane/frontend/sessions:history_view_recorder",

@@ -4,8 +4,7 @@ import { SessionStatus_Materialization } from "../../controlplane/session_dispat
 
 import { NotificationStatus } from "../notifications/notification_status";
 import { Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text } from "@mantine/core";
-import { HeaderMenuTrigger } from "../ui/header_menu/trigger";
-import { IconPlus, IconTrash } from "../ui/icons";
+import { IconPlus } from "../ui/icons";
 import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
 import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
 import { BackButton } from "../ui/back_button";
@@ -27,7 +26,8 @@ import { ActionPolicyWatch } from "../actions/policy";
 import { EgressLog } from "../egress/egress";
 import { EnvironmentIdentity } from "./identity";
 import { useEnvironmentWatch, environmentInventoryFresh, useRequiredEnvironmentsLive } from "./live";
-import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, LifecycleFailure, SuspendResume } from "./lifecycle";
+import { ConfirmDelete, LifecycleFailure, SuspendResume } from "./lifecycle";
+import { EnvironmentActions, type EnvironmentDeletion } from "./environment_menu";
 import { identityBindingsPath } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { BindingsPlaceholder, BindingsTable } from "../policy/table";
@@ -153,10 +153,7 @@ export function EnvironmentPage({
   useEffect(() => {
     if (launch === "thread" || launch === "session") setLaunching(true);
   }, [launch]);
-  const [confirmingDelete, setConfirmingDelete] = useState<{
-    target: EnvironmentRef;
-    identityUid?: string;
-  } | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState<EnvironmentDeletion | null>(null);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [sessionLimit, setSessionLimit] = useState(200);
 
@@ -393,72 +390,59 @@ export function EnvironmentPage({
             onClose={() => setNotificationsOpen(false)}
           />
           <SuspendResume environment={environment} />
-          <Menu position="bottom-end">
-            <HeaderMenuTrigger label="More Environment actions" />
-            <Menu.Dropdown>
-              <Menu.Item hiddenFrom="sm" onClick={() => setNotificationsOpen(true)}>
-                Notifications
-              </Menu.Item>
-              {traceSearch && (
-                <Menu.Item
-                  component="a"
-                  href={traceSearchUrl(traceSearch, { kind: "environment", id: environment.uid })}
-                  target="_blank"
-                  rel="noreferrer"
-                  leftSection={<GrafanaIcon />}
-                >
-                  Environment traces Grafana
+          <EnvironmentActions
+            environment={environment}
+            fresh
+            label="More Environment actions"
+            onDelete={setConfirmingDelete}
+            headerItems={
+              <>
+                <Menu.Item hiddenFrom="sm" onClick={() => setNotificationsOpen(true)}>
+                  Notifications
                 </Menu.Item>
-              )}
-              {langfuseEnvironmentUrl && (
-                <Menu.Item
-                  component="a"
-                  href={langfuseEnvironmentUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  leftSection={<LangfuseIcon />}
-                >
-                  Identity LLM traces Langfuse
-                </Menu.Item>
-              )}
-              {headlamp &&
-                headlampLinks(headlamp, environment).map((link) => (
+                {traceSearch && (
                   <Menu.Item
-                    key={link.url}
                     component="a"
-                    href={link.url}
+                    href={traceSearchUrl(traceSearch, { kind: "environment", id: environment.uid })}
                     target="_blank"
                     rel="noreferrer"
-                    leftSection={<HeadlampIcon />}
+                    leftSection={<GrafanaIcon />}
                   >
-                    {link.label} Headlamp
+                    Environment traces Grafana
                   </Menu.Item>
-                ))}
-              <Menu.Item
-                color="red"
-                leftSection={<IconTrash />}
-                disabled={!deletable(environment)}
-                onClick={() =>
-                  setConfirmingDelete({
-                    target: { name: environment.name, uid: environment.uid },
-                    identityUid: environment.identityUid,
-                  })
-                }
-              >
-                Delete
-                {!deletable(environment) && (
-                  <Text size="xs" c="dimmed">
-                    {DELETE_NEEDS_SUSPENDED}
-                  </Text>
                 )}
-              </Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
+                {langfuseEnvironmentUrl && (
+                  <Menu.Item
+                    component="a"
+                    href={langfuseEnvironmentUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    leftSection={<LangfuseIcon />}
+                  >
+                    Identity LLM traces Langfuse
+                  </Menu.Item>
+                )}
+                {headlamp &&
+                  headlampLinks(headlamp, environment).map((link) => (
+                    <Menu.Item
+                      key={link.url}
+                      component="a"
+                      href={link.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      leftSection={<HeadlampIcon />}
+                    >
+                      {link.label} Headlamp
+                    </Menu.Item>
+                  ))}
+              </>
+            }
+          />
         </TopbarActions>
       )}
       {confirmingDelete && (
         <ConfirmDelete
-          target={confirmingDelete.target}
+          target={confirmingDelete}
           identityUid={confirmingDelete.identityUid}
           onCancel={() => setConfirmingDelete(null)}
           onDeleted={() => {

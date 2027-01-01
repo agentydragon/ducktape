@@ -211,6 +211,7 @@ ts_library(
         "//:node_modules/react-router",
         "//agentplane/frontend/actions:policy",
         "//agentplane/frontend/egress:credential_watch",
+        "//agentplane/frontend/environments:environment_menu",
         "//agentplane/frontend/environments:live",
         "//agentplane/frontend/policy:effective_sets",
         "//agentplane/frontend/policy:metadata",

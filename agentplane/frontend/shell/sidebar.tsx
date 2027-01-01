@@ -20,7 +20,8 @@ import { ActionsSidebarSection } from "../actions/sidebar";
 import { HistoryRecorderTools } from "../../../util/frontend/transcript/history_recorder_tools";
 import { ResizeHandle, usePaneSize } from "../../../util/frontend/resize_handle";
 import "./sidebar.css";
-import { useRequiredEnvironmentsLive } from "../environments/live";
+import { EnvironmentActions } from "../environments/environment_menu";
+import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "../environments/live";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { useSessionInventory } from "../sessions/live";
 import { ThreadIndex } from "../threads/index";
@@ -76,7 +77,8 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
       activity.value.activeTurnId
     );
   }).length;
-  const environments = useRequiredEnvironmentsLive().snapshot;
+  const environmentInventory = useRequiredEnvironmentsLive();
+  const environments = environmentInventory.snapshot;
   const [picking, setPicking] = useState(false);
   const launchLabel = showThreads ? "New thread" : "New session";
   const actionsPage = useMatch("/actions");
@@ -132,17 +134,25 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
         {picking && (
           <Modal opened onClose={() => setPicking(false)} title={launchLabel + " · Choose an Environment"}>
             <Stack gap="xs">
-              {environments?.map(({ name }) => (
-                <Button
-                  key={name}
-                  variant="light"
-                  onClick={() => {
-                    setPicking(false);
-                    goTo(environmentPath(name) + "?launch=" + (showThreads ? "thread" : "session"));
-                  }}
+              {environments?.map((environment) => (
+                <EnvironmentActions<HTMLButtonElement>
+                  key={environment.uid}
+                  environment={environment}
+                  fresh={environmentInventoryFresh(environmentInventory)}
                 >
-                  {name}
-                </Button>
+                  {(trigger) => (
+                    <Button
+                      {...trigger}
+                      variant="light"
+                      onClick={() => {
+                        setPicking(false);
+                        goTo(environmentPath(environment.name) + "?launch=" + (showThreads ? "thread" : "session"));
+                      }}
+                    >
+                      {environment.name}
+                    </Button>
+                  )}
+                </EnvironmentActions>
               ))}
               <Button
                 variant="subtle"
