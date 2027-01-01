@@ -31,8 +31,9 @@ ServiceAccount or Identity cannot inherit old authority.
   outside this slice.
 - Direct Identity and delegated Identity callers use the effective Identity as the grant subject.
   The delegated actor remains authentication provenance and never supplies resume authority.
-- An Identity grant never overrides a requested stop. Policy readiness is required for Identity
-  eligibility and every retry; a missing or unavailable policy view fails closed.
+- A matching `resume` grant also permits explicit resume after a requested stop, including a stop
+  requested by an operator. Policy readiness is required for Identity eligibility and every retry;
+  a missing or unavailable policy view fails closed. Automatic wake still respects requested stops.
 - Dispatcher automatic wake for rows attributed as an Identity workload or Identity delegation may
   wake an idle-suspended Environment under the existing
   `spec.resumePolicy.allowOwnServiceAccount` opt-in. The Environment's `spec.identity` must name that
