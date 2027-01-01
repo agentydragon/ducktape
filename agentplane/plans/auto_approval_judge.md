@@ -1,7 +1,7 @@
 # Auto-approval judges for Agentplane
 
-**Candidate plan, 2026-12-31, extended 2027-01-01. Consent and the reviewer grant are decided
-([open questions 1 to 3](#open-questions)); nothing has a build go.** Rai,
+**Candidate plan, 2026-12-31, extended 2027-01-01. Consent, the reviewer grant and the opt-in are decided
+([open questions 1 to 4](#open-questions)); nothing has a build go.** Rai,
 2027-01-01 21:08 UTC: "if we do it I'd want it to be built as opt in like perhaps per session flags or such", and
 "I think I like guardian approach".
 
@@ -257,7 +257,8 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    `DECISION_PENDING`, which keeps meaning Rai is being asked, as that page requires of any non-blocking kind;
    Web Push and the operator queue don't show it. Everything else goes to Rai as now.
 2. **Opt-in.** Off by default. A setting on the Session record in the Session Dispatcher names a reviewer preset. A
-   SessionPreset can set it at launch and Rai can change it. The Action Service reads it from `WatchSessions` and
+   SessionPreset can set it at launch and Rai can turn it on or off mid-Session (chosen on his card, 2027-01-01
+   21:49 UTC, "On the Session"). The Action Service reads it from `WatchSessions` and
    keys on the request's `session_provenance`. Only the central Sampler sets provenance today
    ([client](../sampler/internal/actions/client.go)), so the first scope is Sampler Sessions. Hosted-harness CLI
    requests go to Rai as now. Provenance becomes consent-relevant rather than audit-only
@@ -375,8 +376,8 @@ Ranked; Rai answers one at a time.
 3. **The reviewer grant.** **Decided** (Rai's card, 2027-01-01 21:48 UTC, "New policy kind in PolicySets"): a
    typed kind with the `auto_approve` selectors and required rule text, bound to an Identity through PolicyBindings
    ([step 3](#agentplane-an-opt-in-reviewer)). Building it still waits on his hold on new kinds.
-4. **Where the opt-in lives:** the Session record (proposed), the SessionPreset only, or an Identity binding; and
-   whether it can change mid-Session.
+4. **Where the opt-in lives.** **Decided** (Rai's card, 2027-01-01 21:49 UTC, "On the Session"): a Session
+   setting naming a reviewer preset, set by a launch preset or by Rai, changeable mid-Session.
 5. **Reviewer lifetime:** one per reviewed Session (proposed) or per Identity; serialize, or fork when busy as
    Guardian does.
 6. **Deny:** deny and let the agent try another way (proposed), or hand every deny to Rai.
