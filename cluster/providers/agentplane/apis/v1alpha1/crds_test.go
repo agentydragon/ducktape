@@ -278,7 +278,8 @@ func checkGrants(t *testing.T, a admission) {
 		return object{"environment": object{"operations": operations, "environments": targets}}
 	}
 	const uid = "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"
-	pinned := object{"name": "dev-1", "uid": uid}
+	pinnedIdentity := object{"name": "dev-1", "uid": uid}
+	pinnedEnvironment := object{"uid": "43ef2d7a-43b4-45c9-ad87-9a2e9f26c606"}
 
 	hosts := []any{"api.example.com"}
 	worker := object{"name": "worker"}
@@ -309,29 +310,29 @@ func checkGrants(t *testing.T, a admission) {
 	check("legacy-entity-array", false, action("homeAssistantEntityControl", object{"entities": object{"light.office": []any{"turn_on"}}}))
 	check("missing-repository", false, action("githubRepository", object{"owner": "owner"}))
 	check("missing-entities", false, action("homeAssistantEntityControl", object{}))
-	check("environment-and-identity", true, environment(resume, object{"environment": object{"name": "worker", "uid": uid}, "boundIdentity": pinned}))
+	check("environment-and-identity", true, environment(resume, object{"environment": pinnedEnvironment, "boundIdentity": pinnedIdentity}))
 	check("unpinned-identity", false, environment(resume, object{"boundIdentity": worker}))
-	check("pinned-identity", true, environment(resume, object{"boundIdentity": pinned}))
+	check("pinned-identity", true, environment(resume, object{"boundIdentity": pinnedIdentity}))
 	check("self", true, environment(resume, self))
 	check("bind-self", true, environment(bind, self))
-	check("read", true, environment([]any{"OPERATION_READ"}, object{"environment": pinned}))
-	check("multiple-operations", true, environment([]any{"OPERATION_READ", "OPERATION_RESUME", "OPERATION_BIND_SESSION", "OPERATION_SUSPEND", "OPERATION_CONFIGURE"}, object{"environment": pinned, "boundIdentity": pinned}))
-	check("multiple-targets", true, environment(resume, object{"environment": pinned}, self))
+	check("read", true, environment([]any{"OPERATION_READ"}, object{"environment": pinnedEnvironment}))
+	check("multiple-operations", true, environment([]any{"OPERATION_READ", "OPERATION_RESUME", "OPERATION_BIND_SESSION", "OPERATION_SUSPEND", "OPERATION_CONFIGURE"}, object{"environment": pinnedEnvironment, "boundIdentity": pinnedIdentity}))
+	check("multiple-targets", true, environment(resume, object{"environment": pinnedEnvironment}, self))
 
 	check("invalid-host", false, object{"http": object{"hosts": []any{"*example.com"}}})
 	check("wildcard-credential", false, object{"http": object{"hosts": []any{"*"}, "credentialRef": credential}})
 	check("wildcard-internal", false, object{"http": object{"hosts": []any{"*"}, "clusterInternal": true}})
-	check("malformed-uid", false, environment(resume, object{"environment": object{"name": "dev-1", "uid": "dev-1"}}))
+	check("malformed-uid", false, environment(resume, object{"environment": object{"uid": "dev-1"}}))
 	check("missing-environments", false, object{"environment": object{"operations": resume}})
 	check("missing-operations", false, object{"environment": object{"environments": []any{unpinned}}})
 	check("unpinned-environment", false, environment(resume, unpinned))
 	check("send", false, environment([]any{"OPERATION_SEND_MESSAGE"}, unpinned))
 	check("unpinned-bind", false, environment(bind, unpinned))
 	check("unpinned-resume-bind", false, environment([]any{"OPERATION_RESUME", "OPERATION_BIND_SESSION"}, unpinned))
-	check("environment-delete", true, environment([]any{"OPERATION_DELETE"}, self, object{"environment": pinned}))
+	check("environment-delete", true, environment([]any{"OPERATION_DELETE"}, self, object{"environment": pinnedEnvironment}))
 	check("environment-create-self", true, environment([]any{"OPERATION_CREATE"}, self))
-	check("environment-create-pinned-identity", false, environment([]any{"OPERATION_CREATE"}, object{"boundIdentity": pinned}))
-	check("environment-create-pinned-environment", false, environment([]any{"OPERATION_CREATE"}, object{"environment": pinned, "boundIdentity": object{"self": true}}))
+	check("environment-create-pinned-identity", false, environment([]any{"OPERATION_CREATE"}, object{"boundIdentity": pinnedIdentity}))
+	check("environment-create-pinned-environment", false, environment([]any{"OPERATION_CREATE"}, object{"environment": pinnedEnvironment, "boundIdentity": object{"self": true}}))
 	check("empty-environment", false, environment(resume, object{}))
 	check("empty-environment", false, environment(resume, object{"environment": object{}}))
 	check("empty-identity", false, environment(resume, object{"boundIdentity": object{}}))

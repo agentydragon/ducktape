@@ -114,11 +114,8 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 				}
 				b.Name = ""
 			}
-			if target := selector.GetEnvironment(); target != nil {
-				if target.Uid == "" {
-					return nil, fmt.Errorf("Environment requires a UID")
-				}
-				target.Name = ""
+			if target := selector.GetEnvironment(); target != nil && target.Uid == "" {
+				return nil, fmt.Errorf("Environment requires a UID")
 			}
 		}
 	}
