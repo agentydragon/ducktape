@@ -48,12 +48,9 @@ func (c Sessions) ListEnvironments(ctx context.Context, r *environmentpb.ListEnv
 	if err != nil {
 		return nil, err
 	}
-	if r.GetLimit() < 1 || r.GetLimit() > maxLimit {
-		return nil, status.Errorf(codes.InvalidArgument, "limit must be between 1 and %d", maxLimit)
-	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	return c.s.listAll(ctx, r, caller)
+	return c.s.listEnvironments(ctx, r, caller)
 }
 
 func (c Sessions) Follow(ctx context.Context, send func(*environmentpb.WatchEnvironmentsResponse) error) error {

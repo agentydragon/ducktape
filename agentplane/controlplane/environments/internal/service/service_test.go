@@ -43,6 +43,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -1021,6 +1022,63 @@ func TestDirectComponentReaderListAndGetWithoutAServiceAccount(t *testing.T) {
 	unchanged := objects.environment(t, environmentName)
 	if !unchanged.Spec.Running || unchanged.Spec.WakeGeneration != 0 {
 		t.Fatalf("discovery changed Environment desired state: running=%t generation=%d", unchanged.Spec.Running, unchanged.Spec.WakeGeneration)
+	}
+}
+
+func TestListAndGetEnvironmentFieldMask(t *testing.T) {
+	first := environmentObject(environmentUID)
+	second := environmentObject(otherEnvironmentUID)
+	second.Name = first.Name + "-second"
+	objects := readerWithEnvironments(t, first, second)
+	rpc := serveDiscoveryWithComponentReader(t, objects, runtimeconfig.Catalog{}, nil)
+	ctx := serviceContext(t, peertls.ActionsURI)
+	mask := &fieldmaskpb.FieldMask{Paths: []string{"observed_state.readiness.state"}}
+	read := func(uid string, m *fieldmaskpb.FieldMask) *environmentpb.EnvironmentDescriptor {
+		t.Helper()
+		got, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid, FieldMask: m})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.GetEnvironment()
+	}
+	unmasked := read(environmentUID, nil)
+	if unmasked.GetName() != first.Name || unmasked.GetConfiguration() == nil || unmasked.GetActions() == nil {
+		t.Fatalf("omitted mask lost full details: %v", unmasked)
+	}
+	want := &environmentpb.EnvironmentDescriptor{
+		Uid: environmentUID,
+		ObservedState: &environmentpb.EnvironmentObservedState{
+			Readiness: &environmentpb.Readiness{State: unmasked.GetObservedState().GetReadiness().GetState()},
+		},
+	}
+	if got := read(environmentUID, mask); !proto.Equal(got, want) {
+		t.Fatalf("masked Get = %v, want %v", got, want)
+	}
+	page, err := rpc.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: 1, FieldMask: mask})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items := page.GetItems(); len(items) != 1 || !proto.Equal(items[0], want) || page.GetNextPageToken() == "" {
+		t.Fatalf("masked first page = %v, want %v and a continuation", page, want)
+	}
+	next, err := rpc.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{
+		Limit: 1, PageToken: page.GetNextPageToken(), FieldMask: mask,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items := next.GetItems(); len(items) != 1 || items[0].GetUid() != otherEnvironmentUID || next.GetNextPageToken() != "" {
+		t.Fatalf("masked next page = %v, want only the second Environment", next)
+	}
+	for _, invalid := range []*fieldmaskpb.FieldMask{
+		{}, {Paths: []string{"configuration.no_such_field"}}, {Paths: []string{"configuration.configurations.model"}},
+	} {
+		if _, err := rpc.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: 1, FieldMask: invalid}); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("List invalid mask %v: %v, want InvalidArgument", invalid, err)
+		}
+		if _, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: environmentUID, FieldMask: invalid}); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("Get invalid mask %v: %v, want InvalidArgument", invalid, err)
+		}
 	}
 }
 

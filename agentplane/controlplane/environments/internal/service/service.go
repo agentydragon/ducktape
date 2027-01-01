@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/view"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/grpc/fieldmask"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -246,23 +247,44 @@ func (s *Service) broadReader(ctx context.Context, caller environmentCaller) boo
 }
 
 func (s *Service) ListEnvironments(ctx context.Context, request *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {
-	if request == nil || request.GetLimit() < 1 || request.GetLimit() > maxLimit {
-		return nil, status.Errorf(codes.InvalidArgument, "limit must be between 1 and %d", maxLimit)
-	}
 	identity, err := environmentSubject(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if s.broadReader(ctx, identity) {
-		return s.listAll(ctx, request, identity)
+	return s.listEnvironments(ctx, request, identity)
+}
+
+func (s *Service) listEnvironments(
+	ctx context.Context, request *environmentpb.ListEnvironmentsRequest, caller environmentCaller,
+) (*environmentpb.ListEnvironmentsResponse, error) {
+	if request.GetLimit() < 1 || request.GetLimit() > maxLimit {
+		return nil, status.Errorf(codes.InvalidArgument, "limit must be between 1 and %d", maxLimit)
 	}
-	if identity.identity == nil {
+	mask, err := fieldmask.ForResource(request.GetFieldMask(), &environmentpb.EnvironmentDescriptor{}, "uid")
+	if err != nil {
+		return nil, err
+	}
+	var response *environmentpb.ListEnvironmentsResponse
+	switch {
+	case s.broadReader(ctx, caller):
+		response, err = s.listAll(ctx, request, caller)
+	case caller.identity != nil:
+		response, err = s.listIdentityEnvironments(ctx, request, caller)
+	default:
 		if request.GetPageToken() != "" {
 			return nil, status.Error(codes.InvalidArgument, "page token is not valid for this inventory")
 		}
 		return &environmentpb.ListEnvironmentsResponse{Items: []*environmentpb.EnvironmentDescriptor{}}, nil
 	}
-	return s.listIdentityEnvironments(ctx, request, identity)
+	if err != nil {
+		return nil, err
+	}
+	if mask != nil {
+		for _, item := range response.GetItems() {
+			mask.Filter(item)
+		}
+	}
+	return response, nil
 }
 
 // listIdentityEnvironments filters by self or explicit read access and then fences
@@ -338,7 +360,11 @@ func (s *Service) listAll(ctx context.Context, request *environmentpb.ListEnviro
 }
 
 func (s *Service) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.GetEnvironmentResponse, error) {
-	descriptor, err := s.environmentDescriptor(ctx, request.GetEnvironmentUid())
+	identity, err := environmentSubject(ctx)
+	if err != nil {
+		return nil, err
+	}
+	descriptor, _, err := s.getEnvironment(ctx, request, identity)
 	if err != nil {
 		return nil, err
 	}
@@ -393,18 +419,29 @@ func environmentIdentityRecord(record *requester.Snapshot) *environmentpb.GetEnv
 	return &environmentpb.GetEnvironmentIdentityRecordResponse{}
 }
 
-// getEnvironment returns both the full caller-authorized snapshot and the currently reported Pod
-// name so a watch can observe that exact projection without following a stale incarnation.
+// getEnvironment returns the caller-authorized snapshot and the currently reported Pod name.
+// Unmasked reads give watches the full projection without following a stale incarnation.
 func (s *Service) getEnvironment(
 	ctx context.Context,
 	request *environmentpb.GetEnvironmentRequest,
 	identity environmentCaller,
 ) (*environmentpb.EnvironmentDescriptor, string, error) {
+	mask, err := fieldmask.ForResource(request.GetFieldMask(), &environmentpb.EnvironmentDescriptor{}, "uid")
+	if err != nil {
+		return nil, "", err
+	}
 	target, err := s.requestTarget(ctx, request)
 	if err != nil {
 		return nil, "", err
 	}
-	return s.readEnvironment(ctx, target.GetName(), target.GetUid(), identity)
+	descriptor, pod, err := s.readEnvironment(ctx, target.GetName(), target.GetUid(), identity)
+	if err != nil {
+		return nil, "", err
+	}
+	if mask != nil {
+		mask.Filter(descriptor)
+	}
+	return descriptor, pod, nil
 }
 
 // readEnvironment accepts an empty expected UID only for explicit name discovery. Even then the
