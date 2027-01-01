@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
@@ -82,6 +83,15 @@ func (c config) environmentService() *policycontrollerconfig.EnvironmentServiceP
 // workloadNamespaces are the namespaces whose workload registrations this controller issues; empty issues none.
 func (c config) workloadNamespaces() []string {
 	return c.settings.GetKubernetes().GetWorkloadIssuance().GetNamespaces()
+}
+
+func policyExpiryInterval(s *policycontrollerconfig.Settings) time.Duration {
+	if interval := s.GetPolicyExpiryInterval(); interval != nil {
+		return interval.AsDuration()
+	}
+	// CLEANUP(added 2027-01-01): Require policy_expiry_interval and remove the fallback once both
+	// staging Policy replicas mount the settings that specify it.
+	return s.GetBindingSweepInterval().AsDuration()
 }
 
 var claimOwnerKinds = map[policycontrollerconfig.ClaimOwnerKind]policyrpc.ClaimOwnerKind{
