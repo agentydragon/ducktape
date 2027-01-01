@@ -127,9 +127,9 @@ service PolicyService {
   rpc WatchIdentities(WatchIdentitiesRequest) returns (stream WatchIdentitiesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Reads the store, not a watch view, so it sees an Identity as soon as CreateIdentity returns.
   // Read through the Action Service's watch cache by name or UID, returning only the live incarnation.
-  rpc ResolveIdentityReference(GetIdentityRequest) returns (agentplane.proto.Identity);
+  rpc ResolveIdentityReference(ResolveIdentityReferenceRequest) returns (ResolveIdentityReferenceResponse);
+  // Reads the store, not a watch view, so it sees an Identity as soon as CreateIdentity returns.
   rpc GetIdentity(GetIdentityRequest) returns (GetIdentityResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
@@ -491,6 +491,12 @@ message GetIdentityRequest {
   string uid = 2 [(buf.validate.field).string.uuid = true, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE];
 }
 message GetIdentityResponse { Identity identity = 1; }
+message ResolveIdentityReferenceRequest {
+  // Give exactly one of name and uid.
+  string name = 1;
+  string uid = 2 [(buf.validate.field).string.uuid = true, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE];
+}
+message ResolveIdentityReferenceResponse { agentplane.proto.Identity identity = 1; }
 // The stream opens with one `upsert` per Identity, then `caught_up`. Afterwards, an Identity whose name has a new UID
 // since the previous read is sent as one `upsert` of the new incarnation, with no `removed` for the old one; a client
 // replaces by name. `removed` names an Identity that no longer exists under that name, and a client applies it only

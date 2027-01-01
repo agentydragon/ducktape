@@ -76,16 +76,16 @@ func TestActionsResolveOnlyTheIdentityReference(t *testing.T) {
 	}, peertls.ActionsURI, peertls.AppURI)
 	actions := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, peertls.ActionsURI))
 	app := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, peertls.AppURI))
-	for _, request := range []*policypb.GetIdentityRequest{{Name: agent.Name}, {Uid: agent.UID}} {
+	for _, request := range []*policypb.ResolveIdentityReferenceRequest{{Name: agent.Name}, {Uid: agent.UID}} {
 		got, err := actions.ResolveIdentityReference(testContext(t), request)
-		if err != nil || got.GetName() != agent.Name || got.GetUid() != agent.UID {
+		if err != nil || got.GetIdentity().GetName() != agent.Name || got.GetIdentity().GetUid() != agent.UID {
 			t.Fatalf("resolve %v: got %v, %v", request, got, err)
 		}
 	}
-	if _, err := actions.ResolveIdentityReference(testContext(t), &policypb.GetIdentityRequest{Name: "missing-reference"}); status.Code(err) != codes.NotFound {
+	if _, err := actions.ResolveIdentityReference(testContext(t), &policypb.ResolveIdentityReferenceRequest{Name: "missing-reference"}); status.Code(err) != codes.NotFound {
 		t.Fatalf("unknown Identity: %v, want NotFound", err)
 	}
-	if _, err := app.ResolveIdentityReference(testContext(t), &policypb.GetIdentityRequest{Name: agent.Name}); status.Code(err) != codes.PermissionDenied {
+	if _, err := app.ResolveIdentityReference(testContext(t), &policypb.ResolveIdentityReferenceRequest{Name: agent.Name}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("App lookup: %v, want PermissionDenied", err)
 	}
 }
