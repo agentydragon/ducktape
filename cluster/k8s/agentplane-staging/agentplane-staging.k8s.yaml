@@ -5122,6 +5122,11 @@ data:
         "prompt_image_input_bytes": 1073741824,
         "code_mode_default_output_tokens": 10000
       },
+      "code_mode_supervisor_database_role": "code_mode_supervisor",
+      "code_mode_pool_reader": {
+        "recovery_batch": 16,
+        "max_event_window": 32
+      },
       "service_caller_methods": {
         "callers": {
           "spiffe://agentplane/sessions": {
@@ -16439,22 +16444,6 @@ data:
     policy_namespace: agentplane-staging
     metrics_bind_address: :8080
     health_probe_bind_address: :8081
-    reader_services:
-      - spiffe://agentplane/actions
-      - spiffe://agentplane/app
-      - spiffe://agentplane/crossplane-provider-agentplane
-      - spiffe://agentplane/egress-proxy
-      - spiffe://agentplane/history-ingress
-      - spiffe://agentplane/llm-ingress
-      - spiffe://agentplane/mcp-edge
-      - spiffe://agentplane/sandbox-controller
-      - spiffe://agentplane/sessions
-      - spiffe://agentplane/threads
-    writer_services:
-      - spiffe://agentplane/app
-      - spiffe://agentplane/crossplane-provider-agentplane
-    policy_manager_services:
-      - spiffe://agentplane/crossplane-provider-agentplane
     workload_writer_namespaces:
       environment_controller:
         - agentplane-staging
@@ -16522,6 +16511,139 @@ data:
       actors:
         - spiffe_id: spiffe://agentplane/actions
       tool_hosts: true
+    service_caller_methods:
+      callers:
+        spiffe://agentplane/actions:
+          methods:
+            - /agentplane.policy.v1.PolicyService/GetIdentity
+            - /agentplane.policy.v1.PolicyService/GetPolicyBinding
+            - /agentplane.policy.v1.PolicyService/GetPolicySet
+            - /agentplane.policy.v1.PolicyService/ListPolicyBindings
+            - /agentplane.policy.v1.PolicyService/ListPolicySetNames
+            - /agentplane.policy.v1.PolicyService/ResolvePolicySetReferences
+            - /agentplane.policy.v1.PolicyService/WatchIdentities
+            - /agentplane.policy.v1.PolicyService/WatchPolicyBindings
+            - /agentplane.policy.v1.PolicyService/WatchPolicySets
+        spiffe://agentplane/app:
+          methods:
+            - /agentplane.policy.v1.PolicyService/GetIdentity
+            - /agentplane.policy.v1.PolicyService/GetPolicyBinding
+            - /agentplane.policy.v1.PolicyService/GetPolicySet
+            - /agentplane.policy.v1.PolicyService/ListPolicyBindings
+            - /agentplane.policy.v1.PolicyService/ListPolicySetNames
+            - /agentplane.policy.v1.PolicyService/ResolvePolicySetReferences
+            - /agentplane.policy.v1.PolicyService/WatchIdentities
+            - /agentplane.policy.v1.PolicyService/WatchPolicyBindings
+            - /agentplane.policy.v1.PolicyService/WatchPolicySets
+            - /agentplane.policy.v1.PolicyService/CreateIdentity
+            - /agentplane.policy.v1.PolicyService/DeleteIdentity
+            - /agentplane.policy.v1.PolicyService/GrantIdentityPolicyBinding
+            - /agentplane.policy.v1.PolicyService/RevokeIdentityPolicyBinding
+        spiffe://agentplane/crossplane-provider-agentplane:
+          methods:
+            - /agentplane.policy.v1.PolicyService/GetIdentity
+            - /agentplane.policy.v1.PolicyService/GetPolicyBinding
+            - /agentplane.policy.v1.PolicyService/GetPolicySet
+            - /agentplane.policy.v1.PolicyService/ListPolicyBindings
+            - /agentplane.policy.v1.PolicyService/ListPolicySetNames
+            - /agentplane.policy.v1.PolicyService/ResolvePolicySetReferences
+            - /agentplane.policy.v1.PolicyService/WatchIdentities
+            - /agentplane.policy.v1.PolicyService/WatchPolicyBindings
+            - /agentplane.policy.v1.PolicyService/WatchPolicySets
+            - /agentplane.policy.v1.PolicyService/CreateIdentity
+            - /agentplane.policy.v1.PolicyService/DeleteIdentity
+            - /agentplane.policy.v1.PolicyService/GrantIdentityPolicyBinding
+            - /agentplane.policy.v1.PolicyService/RevokeIdentityPolicyBinding
+            - /agentplane.policy.v1.PolicyService/CreateEgressCredential
+            - /agentplane.policy.v1.PolicyService/CreatePolicyBinding
+            - /agentplane.policy.v1.PolicyService/CreatePolicySet
+            - /agentplane.policy.v1.PolicyService/DeleteEgressCredential
+            - /agentplane.policy.v1.PolicyService/DeletePolicyBinding
+            - /agentplane.policy.v1.PolicyService/DeletePolicySet
+            - /agentplane.policy.v1.PolicyService/GetEgressCredential
+            - /agentplane.policy.v1.PolicyService/UpdateEgressCredential
+            - /agentplane.policy.v1.PolicyService/UpdatePolicyBinding
+            - /agentplane.policy.v1.PolicyService/UpdatePolicySet
+        spiffe://agentplane/egress-proxy:
+          methods:
+            - /agentplane.policy.v1.PolicyService/GetIdentity
+            - /agentplane.policy.v1.PolicyService/GetPolicyBinding
+            - /agentplane.policy.v1.PolicyService/GetPolicySet
+            - /agentplane.policy.v1.PolicyService/ListPolicyBindings
+            - /agentplane.policy.v1.PolicyService/ListPolicySetNames
+            - /agentplane.policy.v1.PolicyService/ResolvePolicySetReferences
+            - /agentplane.policy.v1.PolicyService/WatchIdentities
+            - /agentplane.policy.v1.PolicyService/WatchPolicyBindings
+            - /agentplane.policy.v1.PolicyService/WatchPolicySets
+            - /agentplane.policy.v1.PolicyService/WatchEgressCredentials
+        spiffe://agentplane/history-ingress:
+          methods:
+            - /agentplane.policy.v1.PolicyService/GetIdentity
+            - /agentplane.policy.v1.PolicyService/GetPolicyBinding
+            - /agentplane.policy.v1.PolicyService/GetPolicySet
+            - /agentplane.policy.v1.PolicyService/ListPolicyBindings
+            - /agentplane.policy.v1.PolicyService/ListPolicySetNames
+            - /agentplane.policy.v1.PolicyService/ResolvePolicySetReferences
+            - /agentplane.policy.v1.PolicyService/WatchIdentities
+            - /agentplane.policy.v1.PolicyService/WatchPolicyBindings
+            - /agentplane.policy.v1.PolicyService/WatchPolicySets
+        spiffe://agentplane/llm-ingress:
+          methods:
+            - /agentplane.policy.v1.PolicyService/GetIdentity
+            - /agentplane.policy.v1.PolicyService/GetPolicyBinding
+            - /agentplane.policy.v1.PolicyService/GetPolicySet
+            - /agentplane.policy.v1.PolicyService/ListPolicyBindings
+            - /agentplane.policy.v1.PolicyService/ListPolicySetNames
+            - /agentplane.policy.v1.PolicyService/ResolvePolicySetReferences
+            - /agentplane.policy.v1.PolicyService/WatchIdentities
+            - /agentplane.policy.v1.PolicyService/WatchPolicyBindings
+            - /agentplane.policy.v1.PolicyService/WatchPolicySets
+        spiffe://agentplane/mcp-edge:
+          methods:
+            - /agentplane.policy.v1.PolicyService/GetIdentity
+            - /agentplane.policy.v1.PolicyService/GetPolicyBinding
+            - /agentplane.policy.v1.PolicyService/GetPolicySet
+            - /agentplane.policy.v1.PolicyService/ListPolicyBindings
+            - /agentplane.policy.v1.PolicyService/ListPolicySetNames
+            - /agentplane.policy.v1.PolicyService/ResolvePolicySetReferences
+            - /agentplane.policy.v1.PolicyService/WatchIdentities
+            - /agentplane.policy.v1.PolicyService/WatchPolicyBindings
+            - /agentplane.policy.v1.PolicyService/WatchPolicySets
+        spiffe://agentplane/sandbox-controller:
+          methods:
+            - /agentplane.policy.v1.PolicyService/GetIdentity
+            - /agentplane.policy.v1.PolicyService/GetPolicyBinding
+            - /agentplane.policy.v1.PolicyService/GetPolicySet
+            - /agentplane.policy.v1.PolicyService/ListPolicyBindings
+            - /agentplane.policy.v1.PolicyService/ListPolicySetNames
+            - /agentplane.policy.v1.PolicyService/ResolvePolicySetReferences
+            - /agentplane.policy.v1.PolicyService/WatchIdentities
+            - /agentplane.policy.v1.PolicyService/WatchPolicyBindings
+            - /agentplane.policy.v1.PolicyService/WatchPolicySets
+            - /agentplane.policy.v1.PolicyService/ReportPolicyBindingCondition
+        spiffe://agentplane/sessions:
+          methods:
+            - /agentplane.policy.v1.PolicyService/GetIdentity
+            - /agentplane.policy.v1.PolicyService/GetPolicyBinding
+            - /agentplane.policy.v1.PolicyService/GetPolicySet
+            - /agentplane.policy.v1.PolicyService/ListPolicyBindings
+            - /agentplane.policy.v1.PolicyService/ListPolicySetNames
+            - /agentplane.policy.v1.PolicyService/ResolvePolicySetReferences
+            - /agentplane.policy.v1.PolicyService/WatchIdentities
+            - /agentplane.policy.v1.PolicyService/WatchPolicyBindings
+            - /agentplane.policy.v1.PolicyService/WatchPolicySets
+            - /agentplane.policy.v1.PolicyService/ReportPolicyBindingCondition
+        spiffe://agentplane/threads:
+          methods:
+            - /agentplane.policy.v1.PolicyService/GetIdentity
+            - /agentplane.policy.v1.PolicyService/GetPolicyBinding
+            - /agentplane.policy.v1.PolicyService/GetPolicySet
+            - /agentplane.policy.v1.PolicyService/ListPolicyBindings
+            - /agentplane.policy.v1.PolicyService/ListPolicySetNames
+            - /agentplane.policy.v1.PolicyService/ResolvePolicySetReferences
+            - /agentplane.policy.v1.PolicyService/WatchIdentities
+            - /agentplane.policy.v1.PolicyService/WatchPolicyBindings
+            - /agentplane.policy.v1.PolicyService/WatchPolicySets
 immutable: false
 ---
 apiVersion: v1
