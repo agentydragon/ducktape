@@ -177,7 +177,12 @@ func NewWithLimits(limits *envconfig.NativeExecutionLimits) (*Server, error) {
 	if err := protosettings.Validate(limits); err != nil {
 		return nil, err
 	}
-	return newServer(proto.CloneOf(limits)), nil
+	resolved := proto.CloneOf(limits)
+	if resolved.ProcessService == nil {
+		resolved.ProcessService = resolved.UnaryProcesses
+		resolved.UnaryProcesses = nil
+	}
+	return newServer(resolved), nil
 }
 
 // NewWithLauncher uses an external owner for command placement. A nil launcher
@@ -201,8 +206,8 @@ func newServer(limits *envconfig.NativeExecutionLimits) *Server {
 	return s
 }
 
-func (r *Processes) Limits() *envconfig.UnaryProcessLimits {
-	return proto.CloneOf(r.table.server.limits.GetUnaryProcesses())
+func (r *Processes) Limits() *envconfig.ProcessServiceLimits {
+	return proto.CloneOf(r.table.server.limits.GetProcessService())
 }
 
 // Fatal reports lost ownership of a child. The embedding owner must fence the
@@ -860,7 +865,7 @@ func (p *process) maybeClose() {
 		p.closedSeq = &seq
 		retention := p.server.limits.GetProcessRetention()
 		if p.session == p.server.owned {
-			retention = p.server.limits.GetUnaryProcesses().GetRetention()
+			retention = p.server.limits.GetProcessService().GetRetention()
 		}
 		p.retentionTimer = time.AfterFunc(retention.AsDuration(), func() { p.session.reclaim(p.id, p) })
 	}

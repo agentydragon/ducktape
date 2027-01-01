@@ -131,7 +131,7 @@ type OutputRequest struct {
 }
 
 func (r *Processes) page(req OutputRequest, start bool) (PageRequest, error) {
-	limits := r.table.server.limits.GetUnaryProcesses()
+	limits := r.table.server.limits.GetProcessService()
 	page := PageRequest{MinBytes: req.MinBytes, Offset: req.Offset, MaxBytes: int(limits.GetMaxOutputBytes()), WaitForClose: start}
 	if start {
 		if req.Offset != 0 {
@@ -167,7 +167,7 @@ func (r *Processes) Start(ctx context.Context, req StartRequest, idle time.Durat
 	if idle <= 0 {
 		return "", OutputPage{}, fmt.Errorf("%w: idle_timeout must be positive", ErrInvalidRequest)
 	}
-	if limit := r.table.server.limits.GetUnaryProcesses().GetMaxIdleTimeout().AsDuration(); idle > limit {
+	if limit := r.table.server.limits.GetProcessService().GetMaxIdleTimeout().AsDuration(); idle > limit {
 		return "", OutputPage{}, durationLimit("idle_timeout", limit)
 	}
 	page, err := r.page(output, true)
