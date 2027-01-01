@@ -5153,6 +5153,7 @@ data:
           }
         }
       },
+      "code_mode_backend": "CODE_MODE_BACKEND_POSTGRES_POOL",
       "code_mode_cell_limits": {
         "heap_bytes": 16777216,
         "external_bytes": 1048576,
@@ -16638,6 +16639,7 @@ data:
             - /agentplane.policy.v1.PolicyService/WatchIdentities
             - /agentplane.policy.v1.PolicyService/WatchPolicyBindings
             - /agentplane.policy.v1.PolicyService/WatchPolicySets
+            - /agentplane.policy.v1.PolicyService/ResolveIdentityReference
         spiffe://agentplane/app:
           methods:
             - /agentplane.policy.v1.PolicyService/GetIdentity
