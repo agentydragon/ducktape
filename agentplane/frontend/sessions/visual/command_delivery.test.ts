@@ -472,7 +472,7 @@ visual("test_debug_history_latest_session_pending_raw", desktop, async (page, ca
   const drawer = page.getByRole("dialog", { name: "Chronological debug" });
   const row = drawer.locator('[data-debug-observation="26"]');
   const summary = row.locator(".ui-disclosure-summary");
-  await expect(summary).toHaveText("Observation 26 · command_admitted");
+  await expect(summary).toHaveText("Observation 26 · COMMAND_ADMITTED");
   await summary.click();
   await expect(row.locator(".ui-code-block")).toContainText("Continue past the failing test");
   await capture();
