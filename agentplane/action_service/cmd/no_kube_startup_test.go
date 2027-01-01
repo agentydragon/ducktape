@@ -68,7 +68,7 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	}}}}})
 	binding, err := policy.Manager().CreatePolicyBinding(t.Context(), &policypb.CreatePolicyBindingRequest{
 		Name: bindingName, Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: identity.Name}}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}},
 			PolicySetRefs: []*resourcepb.SetReference{{Name: setName}},
 		},
 	})
