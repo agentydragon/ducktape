@@ -1,4 +1,3 @@
-import type { EnvironmentRef } from "./client";
 import { type BackendDraft, backendDraft, BackendFields, specBackend, workspaceLayout } from "./backend";
 import { useLaunchStorage } from "./launch_storage";
 import { storageClass } from "./volumes";
@@ -54,7 +53,7 @@ import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { EffectivePolicySets } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { EnvironmentLink, IdentityLink } from "../references/links";
-import { createEnvironment, createVolume, launchEnvironment } from "./client";
+import { createEnvironment, createVolume, type EnvironmentRef, launchEnvironment } from "./client";
 
 // Creates have no item yet; this key names them for other views of the change.
 const ENVIRONMENT_CREATE = ["environment", "create"];

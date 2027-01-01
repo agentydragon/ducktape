@@ -10,7 +10,7 @@ import type { EnvironmentDescriptor } from "../../controlplane/environments/api/
 import { useIdentityResolution } from "../references/directory";
 import { environmentPath, identityPath, sessionPath } from "../references/paths";
 import { IconArchive, IconArchiveOff, IconChevronDown, IconHistory, IconSearch, IdentityIcon } from "../ui/icons";
-import { type JSX, useEffect, useId, useState } from "react";
+import { type JSX, useId, useState } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
 import { type SessionListItem } from "./inventory";
