@@ -91,7 +91,7 @@ KUBERNETES_INSPECTION_READS_SET = "kubernetes-inspection-reads"
 # Haku's Environment reads too. cluster/cdk8s/external_creds/app.py approves this namespace's copy.
 _COINBASE_SECRET = "coinbase-api-credentials"
 _OVH_BILLING_SECRET = "ovh-billing-credentials"
-_GITHUB_DOWNLOADS_POLICY = "github-downloads"
+GITHUB_DOWNLOADS_POLICY = "github-downloads"
 MIMIR_READS_POLICY = "mimir-reads"
 # AnkiWeb sync for haku-anki, which runs as the haku-ui account (see the binding below).
 ANKIWEB_SYNC_POLICY = "ankiweb-sync"
@@ -235,7 +235,7 @@ _HAKU_CLAUDE_BASE_POLICIES = (
     ALERTMANAGER_READS_POLICY,
     *HAKU_SHARED_CORE_POLICIES,
     COINBASE_POLICY,
-    _GITHUB_DOWNLOADS_POLICY,
+    GITHUB_DOWNLOADS_POLICY,
     *HAKU_SHARED_GITHUB_POLICIES,
 )
 
@@ -810,7 +810,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     PolicySet(
         scope,
         "egresspolicy-github-downloads",
-        metadata=ApiObjectMetadata(name=_GITHUB_DOWNLOADS_POLICY, namespace=_NAMESPACE),
+        metadata=ApiObjectMetadata(name=GITHUB_DOWNLOADS_POLICY, namespace=_NAMESPACE),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
                 grants=[
