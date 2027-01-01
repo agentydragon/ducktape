@@ -165,8 +165,7 @@ async def an_identity_drives_a_session_it_was_granted(
 
 
 async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
-    """Subscribe after completion. Keep the turn open until the replay is acknowledged, so the notice
-    wakes no new turn."""
+    """Subscribe after completion and answer the model request that sees the replay notice."""
     session = str(agent.agent.session_id)
     body = json.dumps(
         {
@@ -196,18 +195,37 @@ async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
                     json_command("rpc", "sessions", "ReadMailbox", json.dumps({"sessionId": session, "limit": 100}))
                 )
                 inbox = json_format.Parse(raw, session_dispatcher_pb2.ReadMailboxResponse())
-                events = [entry.event for entry in inbox.entries if entry.event.provider == "actions"]
-                assert events
-                action_event = json_format.Parse(events[-1].payload, action_service_pb2.ActionEvent())
-                assert action_event.state == action_service_pb2.ACTION_STATE_SUCCEEDED, events
+                replay = [
+                    entry
+                    for entry in inbox.entries
+                    if entry.event.provider == "actions" and entry.event.source_event_key.startswith(f"{request_id}:")
+                ]
+                assert replay, "no replayed Action events"
+                terminal = replay[-1]
+                action_event = json_format.Parse(terminal.event.payload, action_service_pb2.ActionEvent())
+                assert action_event.state == action_service_pb2.ACTION_STATE_SUCCEEDED, action_event
 
-        assert list(events[-1].subscription_ids) == [subscription]
-        await command(
+                # Acknowledgement doesn't withdraw an inbox notice already queued for the harness.
+                # Keep driving model requests until one actually includes the notice for this cursor.
+                prefix = "Agentplane inbox notice: "
+                notices = [
+                    json.loads(text.removeprefix(prefix)) for text in request.user_texts if text.startswith(prefix)
+                ]
+                assert any(
+                    notice["inbox_id"] == inbox.mailbox.mailbox_id
+                    and notice["through_at_preparation"] >= terminal.cursor
+                    for notice in notices
+                ), "the model has not received the terminal replay notice"
+
+        assert list(terminal.event.subscription_ids) == [subscription]
+        acknowledged = await command(
             json_command(
                 "rpc",
                 "sessions",
                 "AcknowledgeMailbox",
-                json.dumps({"sessionId": session, "throughCursor": str(inbox.entries[-1].cursor)}),
+                json.dumps({"sessionId": session, "throughCursor": str(terminal.cursor)}),
             )
         )
+        receipt = json_format.Parse(acknowledged, session_dispatcher_pb2.AcknowledgeMailboxResponse())
+        assert receipt.mailbox.acknowledged == terminal.cursor
         await agent.model.reply(request, Text("Read and acknowledged."))
