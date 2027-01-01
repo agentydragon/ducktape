@@ -1,6 +1,7 @@
 # Auto-approval judges for Agentplane
 
-**Candidate plan, 2026-12-31, extended 2027-01-01. Nothing is decided; Rai has not picked an option.** Rai,
+**Candidate plan, 2026-12-31, extended 2027-01-01. Only the source of consent is decided
+([open question 1](#open-questions)); nothing has a build go.** Rai,
 2027-01-01 21:08 UTC: "if we do it I'd want it to be built as opt in like perhaps per session flags or such", and
 "I think I like guardian approach".
 
@@ -341,12 +342,16 @@ Ranked; Rai answers one at a time.
    and whatever message role that arrives on it should not count as the same as my ability to grant consent for
    neither the classifier. I expect that llms probably have some standardized documented instruction hierarchy
    behavior that might be possible to lean onto but it would need us to think about the mapping a bit."
-   **Candidate:** decide by platform-recorded origin, [step 6](#agentplane-an-opt-in-reviewer), not by model role.
-   Both harnesses give consent only to the human's own messages and treat agent mail as evidence.
+   **Decided** (Rai's card, 2027-01-01 21:41 UTC, "Only inputs you sent"): the reviewer counts as consent only
+   inputs the Dispatcher records as Rai's, [step 6](#agentplane-an-opt-in-reviewer), not model roles. Agent input,
+   mail, Action results and tool output are evidence. Both harnesses likewise give consent only to the human's own
+   messages.
 2. **Consent for delegated work.** Under 1, a worker Session Rai never wrote to has no consent evidence. Codex lets a
    worker's reviewer read the root thread's user messages; Claude Code reviews the delegation in the parent. For
    Agentplane: read the creating Session's operator inputs, review the delegating `CreateSession` or
-   `SubmitInput`, or both.
+   `SubmitInput`, or both. The Session record stores the creator Identity, or the service actor with its delegated
+   Identity and Action request, but not the creating Session (`session_record`,
+   [baseline](../controlplane/session_dispatcher/migrations/00077_baseline.sql)).
 3. **The reviewer grant:** its shape (Actions, selectors, rule text) and whether it is a new grant kind.
 4. **Where the opt-in lives:** the Session record (proposed), the SessionPreset only, or an Identity binding; and
    whether it can change mid-Session.
