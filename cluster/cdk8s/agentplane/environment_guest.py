@@ -48,6 +48,19 @@ def guest_config_data(
         **dict.fromkeys(workload_pod.NO_PROXY_VAR_NAMES, no_proxy),
         **dict.fromkeys((*workload_pod.CA_BUNDLE_VAR_NAMES, "NIX_SSL_CERT_FILE", "PIP_CERT"), str(CA_BUNDLE)),
     }
+    command_environment = config_pb2.EnvironmentVariables(
+        values={
+            **network,
+            **env.workload_env,
+            **agent_cli_environment(service_urls(env, egress_host=gateway)),
+            "HOME": f"{state['mount']}/home",
+            "USER": "agent",
+            "LOGNAME": "agent",
+            "PATH": f"/run/current-system/sw/bin:{disks['runtime']['mount']}/bin",
+            "TZDIR": "/usr/share/zoneinfo",
+            "JAVA_TOOL_OPTIONS": f"-Djavax.net.ssl.trustStore={JAVA_TRUST_STORE} -Djavax.net.ssl.trustStoreType=PKCS12",
+        }
+    )
     config = runtime_settings(
         env,
         session_reconcile_concurrency=session_reconcile_concurrency,
@@ -73,19 +86,8 @@ def guest_config_data(
         model_config_target=guest_address(PLATFORM_ROUTES_PORT),
         egress_host=gateway,
         environment_runtime_environment=config_pb2.EnvironmentVariables(values=network),
-        harness_environment=config_pb2.EnvironmentVariables(
-            values={
-                **network,
-                **env.workload_env,
-                **agent_cli_environment(service_urls(env, egress_host=gateway)),
-                "HOME": f"{state['mount']}/home",
-                "USER": "agent",
-                "LOGNAME": "agent",
-                "PATH": f"/run/current-system/sw/bin:{disks['runtime']['mount']}/bin",
-                "TZDIR": "/usr/share/zoneinfo",
-                "JAVA_TOOL_OPTIONS": f"-Djavax.net.ssl.trustStore={JAVA_TRUST_STORE} -Djavax.net.ssl.trustStoreType=PKCS12",
-            }
-        ),
+        harness_environment=command_environment,
+        process_environment=command_environment,
         claude_binary="/run/current-system/sw/bin/claude",
         codex_binary="/run/current-system/sw/bin/codex",
         environment=config_pb2.Environment(

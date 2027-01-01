@@ -14,6 +14,10 @@ func Execution() *envconfig.ExecutionLimits {
 
 func Native() *envconfig.NativeExecutionLimits {
 	return &envconfig.NativeExecutionLimits{
+		EnvironmentPolicy: &envconfig.NativeEnvironmentPolicy{
+			Core:       &envconfig.NativeEnvironmentPolicy_Names{Names: []string{"TEST_CORE"}},
+			Restricted: &envconfig.NativeEnvironmentPolicy_Names{Names: []string{"TEST_RESTRICTED"}},
+		},
 		MaxSessions:                   new(int32(256)),
 		MaxProcessesPerSession:        new(int32(512)),
 		MaxFilesPerSession:            new(int32(128)),
