@@ -408,7 +408,7 @@ func dial(p *actionconfig.ServicePeer) (*grpc.ClientConn, error) {
 // a server that is down leaves its group unavailable, not the service stopped. linkages read the tokens of the
 // OAuth-backed groups.
 func mcpExecutors(
-	groups *catalog.Catalog, linkages mcpexec.Linkages, patternBudget time.Duration,
+	groups *catalog.Catalog, linkages mcpexec.Linkages, timing mcpexec.Timing, patternBudget time.Duration,
 ) (map[string]*mcpexec.Executor, error) {
 	byGroup := map[string]*mcpexec.Executor{}
 	for key, group := range groups.Groups() {
@@ -416,7 +416,7 @@ func mcpExecutors(
 		if !isMCP {
 			continue
 		}
-		executor, err := mcpexec.New(groups, key, binding, linkages, mcpexec.DefaultTiming(), patternBudget)
+		executor, err := mcpexec.New(groups, key, binding, linkages, timing, patternBudget)
 		if err != nil {
 			return nil, err
 		}
@@ -436,7 +436,7 @@ func webPush(c config, d deps, db *sql.DB, requests *store.Store) (*push.Identit
 	if err != nil {
 		return nil, nil, err
 	}
-	notifier, err := push.NewNotifier(db, requests, identity, d.PushTransport, push.DefaultTiming())
+	notifier, err := push.NewNotifier(db, requests, identity, d.PushTransport, c.pushTiming())
 	return identity, notifier, err
 }
 
@@ -667,7 +667,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		}
 	}
 	requests := store.New(db)
-	supervisors, err := mcpExecutors(c.actionGroups, linkages, c.argumentPatternBudget())
+	supervisors, err := mcpExecutors(c.actionGroups, linkages, c.mcpExecutorTiming(), c.argumentPatternBudget())
 	if err != nil {
 		return err
 	}
