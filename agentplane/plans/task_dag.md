@@ -89,6 +89,7 @@ flowchart TD
     ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
     ACTION_BUILD_BOX_STORAGE[Build storage limits] --> MCP_POD_MIGRATION
     MCP_POD_MIGRATION --> MCP_SANDBOX_RETIRE[Remove legacy Actions and Pod access]
+    CLAUDE_AI_VOLUME_POOL[Unscheduled: claude-ai creates Volumes in its own pool] --> MCP_POD_MIGRATION
 ```
 
 - **`MCP_POD_MANUAL` · candidate.**
@@ -125,6 +126,12 @@ flowchart TD
   until [`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)
   lands, so the canary uses the direct route. With operator approval for the staging grant, repeat the
   workflow over MCP and verify peer denial.
+- **`CLAUDE_AI_VOLUME_POOL` · unscheduled.** Rai, 2027-01-01 14:12 UTC: "For volumes: I'd like to just create a
+  separate volume pool for Claude-ai or two and allow you to create and delete your volumes inside that pool".
+  Today `claude-ai` launches only from one operator-created Volume pair, so it runs one Environment at a time,
+  while several threads each keep their own box. Volume writes need the Environments admin, and PolicyService has
+  no Volume grant. Add one or two storage pools for `claude-ai` and a grant to create and delete Volumes in named
+  pools, bound to its Identity. The pool's capacity bounds its storage.
 - **`MCP_POD_MIGRATION` · blocked on automatic approval, recovery and storage.** Observe
   `claude-ai` create, execute, inspect, list and dispose on the new path.
 - **`MCP_SANDBOX_RETIRE` · blocked on migration.** Remove the `sandbox` group, its executor
