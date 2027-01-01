@@ -27,6 +27,17 @@ WHERE uid=$1 AND deleting AND allocation_started_at IS NULL AND NOT allocation_u
 -- name: ActiveVolumes :many
 SELECT uid FROM environment_volume WHERE NOT retired AND uid>$1 ORDER BY uid LIMIT $2;
 
+-- name: VolumePage :many
+SELECT v.uid, v.purpose, v.layout, v.filesystem, k.storage_class, v.capacity_bytes,
+       v.pool_uid, v.identity_uid, c.namespace, c.name, c.claim_uid,
+       COALESCE(v.environment_uid::text, '')::text AS environment_uid, v.deleting
+FROM environment_volume v
+JOIN storage_pool_kubernetes k ON k.pool_uid = v.pool_uid
+LEFT JOIN environment_volume_kubernetes_claim c ON c.volume_uid = v.uid
+WHERE NOT v.retired AND v.uid > sqlc.arg(after_uid)
+ORDER BY v.uid
+LIMIT sqlc.arg(page_limit);
+
 -- name: BindVolume :one
 UPDATE environment_volume v SET environment_uid=$1
 FROM environment_volume_kubernetes_claim c

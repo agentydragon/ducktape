@@ -394,7 +394,7 @@ type pausedVolumePageClaim struct {
 
 func (c *pausedVolumePageClaim) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 	if _, ok := obj.(*corev1.PersistentVolumeClaim); ok && key.Name == c.name {
-		c.once.Do(func() { close(c.entered) })
+		c.once.Do(func() { c.entered <- struct{}{} })
 		select {
 		case <-c.release:
 		case <-ctx.Done():
@@ -437,7 +437,7 @@ func TestVolumePagesAcrossConcurrentAttachmentAndDeletion(t *testing.T) {
 	retired := create(36, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE)
 	pause := &pausedVolumePageClaim{
 		WithWatch: objects.objects, name: firstPage[0].GetKubernetes().GetClaimName(),
-		entered: make(chan struct{}), release: make(chan struct{}),
+		entered: make(chan struct{}, 1), release: make(chan struct{}),
 	}
 	reader, _ := serveDiscoveryWithOptions(t, policy, objects.reading(pause), runtimeconfig.Catalog{}, nil, nil)
 	type pageResult struct {
@@ -492,6 +492,27 @@ func TestVolumePagesAcrossConcurrentAttachmentAndDeletion(t *testing.T) {
 	if got := grpcstream.Opening(t, stream); !slices.EqualFunc(got, all, func(a, b *pb.Volume) bool { return proto.Equal(a, b) }) {
 		t.Fatalf("opening Volume watch = %v; want %v", got, all)
 	}
+
+	// A retirement after the page query affects the live PVC observation, not the page membership.
+	snapshotPause := &pausedVolumePageClaim{
+		WithWatch: objects.objects, name: firstPage[0].GetKubernetes().GetClaimName(),
+		entered: make(chan struct{}, 1), release: make(chan struct{}),
+	}
+	snapshotReader, _ := serveDiscoveryWithOptions(t, policy, objects.reading(snapshotPause), runtimeconfig.Catalog{}, nil, nil)
+	go func() {
+		page, err := snapshotReader.ListVolumes(ctx, &pb.ListVolumesRequest{})
+		result <- pageResult{page, err}
+	}()
+	channeltest.Receive(t, ctx, snapshotPause.entered, "snapshot page reaches its first PVC")
+	if _, err := writer.DeleteVolume(ctx, &pb.DeleteVolumeRequest{Uid: uid(2)}); err != nil {
+		t.Fatal(err)
+	}
+	close(snapshotPause.release)
+	snapshot := channeltest.Receive(t, ctx, result, "snapshot Volume page")
+	storedThenRetired := proto.CloneOf(firstPage[1])
+	storedThenRetired.GetKubernetes().State = pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_MISSING
+	firstPage[1] = storedThenRetired
+	checkPage(snapshot.page, &pb.ListVolumesResponse{Volumes: firstPage, NextAfterUid: uid(32)}, snapshot.err)
 }
 
 func testPool(name string, ceiling *int64) *pb.CreateStoragePoolRequest {
