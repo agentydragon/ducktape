@@ -44,7 +44,7 @@ from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.app import config_pb2 as app_config
-from agentplane.code_mode import supervisor_limits_pb2
+from agentplane.code_mode import cell_pb2, supervisor_limits_pb2
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 from agentplane.env import config_pb2 as env_config
 from agentplane.env.execution_limits import (
@@ -972,6 +972,18 @@ def environment() -> Environment:
                 else {}
             ),
             max_live_sessions=32,
+            # Keep the reader, limits and supervisor during rollback while any pool handles remain.
+            code_mode_backend=sampler_config.CODE_MODE_BACKEND_POSTGRES_POOL,
+            code_mode_cell_limits=cell_pb2.CellLimits(
+                heap_bytes=16 << 20,
+                external_bytes=1 << 20,
+                unread_output_bytes=64 << 10,
+                run_time=duration_pb2.Duration(seconds=120),
+                store_value_bytes=64 << 10,
+                store_session_keys=64,
+                store_session_bytes=1 << 20,
+                call_result_bytes=512 << 10,
+            ),
             code_mode_pool_reader=sampler_config.CodeModePoolReaderLimits(recovery_batch=16, max_event_window=32),
             tool_budgets=sampler_config.ToolBudgets(
                 foreground_yield_ms=30_000,

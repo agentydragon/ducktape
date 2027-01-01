@@ -11,7 +11,7 @@ import pytest
 import pytest_bazel
 from cdk8s import Chart
 from cdk8s_plus_34 import ConfigMap, EnvValue
-from google.protobuf import duration_pb2
+from google.protobuf import duration_pb2, json_format
 from more_itertools import one
 
 from agentplane.net.peertls.config import (
@@ -159,6 +159,13 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert "environment_namespace" not in config
     assert config["code_mode_supervisor_database_role"] == "code_mode_supervisor"
     assert config["code_mode_pool_reader"] == {"recovery_batch": 16, "max_event_window": 32}
+    # The writer must decode the actual mounted settings on the switch image.
+    parsed = json_format.ParseDict(config, config_pb2.Settings())
+    assert parsed.code_mode_backend == config_pb2.CODE_MODE_BACKEND_POSTGRES_POOL
+    assert parsed.code_mode_cell_limits.heap_bytes == 16 << 20
+    assert parsed.code_mode_cell_limits.external_bytes == 1 << 20
+    assert parsed.code_mode_cell_limits.unread_output_bytes == 64 << 10
+    assert parsed.code_mode_cell_limits.run_time.seconds == 120
     assert config["code_mode_host"] == "/usr/local/bin/codex-code-mode-host"
     assert config["history_export_page_entries"] == 512
     assert config["history_export_pages_per_turn"] == 4

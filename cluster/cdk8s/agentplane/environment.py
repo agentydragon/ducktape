@@ -22,6 +22,9 @@ from agentplane.action_service.catalog import Key
 
 # Aliased: the LLM Ingress's config_pb2 below holds this module's other config messages.
 from agentplane.app import config_pb2 as app_config
+
+# Aliased: the LLM ingress schema module is also `config_pb2`.
+from agentplane.code_mode import cell_pb2
 from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 
@@ -32,8 +35,6 @@ from agentplane.identity.operator import config_pb2 as operator_config_pb2  # co
 from agentplane.llm_ingress import config_pb2
 from agentplane.llm_ingress.models import default_attribution
 from agentplane.proto import backoff_pb2
-
-# Aliased: the LLM ingress schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.sampler.supervisor import config_pb2 as supervisor_config  # collides with the Sampler schema
 from cluster.cdk8s.secret_ref import SecretKey
@@ -95,6 +96,8 @@ class CentralSamplerProps:
     connection_credentials: Mapping[str, SecretKey] = field(default_factory=dict)
     setup_script_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=3600))
     code_mode_max_yield_time: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=300))
+    code_mode_backend: sampler_config.CodeModeBackend | None = None
+    code_mode_cell_limits: cell_pb2.CellLimits | None = None
     code_mode_pool_reader: sampler_config.CodeModePoolReaderLimits | None = None
     code_mode_supervisor: supervisor_config.Settings | None = None
     executor_initialize_timeout: duration_pb2.Duration = field(

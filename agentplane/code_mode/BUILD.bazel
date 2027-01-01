@@ -31,6 +31,14 @@ proto_library(
 )
 
 py_proto_library_with_mypy_stubs(
+    name = "cell_pb2",
+    deps = [
+        ":cell_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+py_proto_library_with_mypy_stubs(
     name = "supervisor_limits_pb2",
     deps = [
         ":supervisor_limits_proto",
