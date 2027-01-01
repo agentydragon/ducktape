@@ -1965,10 +1965,17 @@ expiry or a revocation.
 ### `AGENT_PERMISSION_REQUESTS` — request and manage permissions on an Identity
 
 The [Policy SPEC](../policy/SPEC.md#granting-and-revoking-permissions) covers the grant and revoke
-Actions and their approval cards (Rai, 2026-12-31 at 12:44 and 12:46 UTC).
+Actions and their approval cards (Rai, 2026-12-31 at 12:44 and 12:46 UTC). Two questions remain
+from the closed draft [#26995](https://github.com/agentydragon/ducktape/pull/26995):
 
-- **Draft [#26995](https://github.com/agentydragon/ducktape/pull/26995):** take what is still useful
-  from the earlier agent workflow, then let Rai decide when to close the draft.
+- **Access with no existing PolicySet.** A one-off permission needs `CreatePolicySet` and then a grant.
+  The grant expires, but the set stays. Decide who deletes it. Approving both steps together is
+  [`ACTION_REQUEST_CHAINS`](#action_request_chains--approve-a-chain-or-group-of-actions-together).
+- **An auto-approval candidate** for
+  [`AUTO_APPROVAL_DESIGN`](#auto_approval_design--approve-more-actions-without-the-operator): a short
+  self-grant of one named PolicySet, up to a maximum lifetime. A rule that matches only the Action name
+  would also cover any set, including sets with `admin` or `auto_approve` grants. The draft kept
+  shared set edits and changes to approval authority operator-approved.
 
 ### `MANAGED_SA_RBAC` — grants for accounts without an Environment
 
@@ -2774,7 +2781,7 @@ opening a Sampler Session names its Identity (required since [#29687](https://gi
 Environment, setup script or `cwd`. Left is the wire form: (A) make `CentralSamplerV1Placement.executor_environment_uid`
 optional, stop writing it, then reserve it; (B) add a placement kind and migrate the V1 rows.
 **Recommendation:** A. It needs no row migration and lets readers land first. #15436's attachment proposal
-is superseded; the PR stays open for Rai to close.
+is superseded.
 
 **Exit:** Rai picks the wire form.
 
