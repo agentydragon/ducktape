@@ -2,6 +2,29 @@
 
 See the [December 20–23 staging investigation](thread_orchestration_audit.md) for the first case review.
 
+## 2027-01-01 · Open: a worker kept skipping its inbox after a task-scoped instruction
+
+**Observed.** At 14:59 UTC an orchestrating agent sent
+[worker Session `c83916a1-c3b0-490d-9644-4e060e9cf8e4`](https://agentplane-staging.allegedly.works/#/sessions/c83916a1-c3b0-490d-9644-4e060e9cf8e4)
+a diagnosis task that ended: “Please stop re-reading your inbox on routine notices while you
+work on this.” From about 15:06 the worker stopped acknowledging entries; its acknowledged
+cursor stayed at 4493. From 15:12 it answered each inbox notice with “Inbox notice left unread
+as requested”. The diagnosis finished around 15:19. The worker kept skipping notices through
+its later tasks, including PR check and review notices for its own open PRs, until the
+operator noticed around 19:40. The orchestrator lifted the instruction at 19:45.
+
+**Cause.** The orchestrator gave the instruction; the worker did not decide it. “While you work
+on this” named no end the worker could check, and no later message revoked it. The instruction
+meant to keep routine notices from interrupting the diagnosis.
+
+**Lesson for orchestrators.** An instruction that suspends standing guidance names its end
+(“until you report the diagnosis”) and is lifted explicitly in the next task message.
+
+**Open question.** Should inbox notices have a mode the worker or orchestrator can set for
+focused work, such as batching routine notices, instead of the agent ignoring them? A Session
+whose acknowledged cursor falls far behind its inbox could also be easier for the operator to
+spot.
+
 ## 2026-12-28 · Open: a worker requested operator approval to read its own inbox
 
 **Observed.** Between 19:38 and 20:18 PST, the operator approved 14 `ReadMailbox` requests
