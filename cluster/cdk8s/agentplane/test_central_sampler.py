@@ -93,7 +93,8 @@ def test_code_mode_supervisor_uses_its_own_database_and_health_settings(
     limits = config["limits"]
     sampler_config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert sampler_config["code_mode_supervisor_database_role"] == "code_mode_supervisor"
-    assert sampler_config["code_mode_pool_reader"] == {"recovery_batch": 16, "max_event_window": 32}
+    assert sampler_config["code_mode_pool_reader"]["recovery_batch"] == 16
+    assert sampler_config["code_mode_pool_reader"]["max_event_window"] == 32
     # The running stdio Sampler must decode the mounted pool settings before new cells switch.
     parsed = json_format.ParseDict(sampler_config, config_pb2.Settings())
     assert "code_mode_backend" not in sampler_config
@@ -186,7 +187,17 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert "environment_namespace" not in config
     assert "code_mode_backend" not in config
-    assert config["code_mode_pool_reader"] == {"recovery_batch": 16, "max_event_window": 32}
+    assert config["code_mode_pool_reader"] == {
+        "recovery_batch": 16,
+        "max_event_window": 32,
+        "result_retention": {
+            "max_uncollected_age": "3600s",
+            "uncollected_bytes_per_session": 8 << 20,
+            "sweep_interval": "60s",
+            "sessions_per_sweep": 32,
+            "cells_per_session": 32,
+        },
+    }
     assert config["code_mode_supervisor_database_role"] == "code_mode_supervisor"
     assert {container["name"] for container in pod["containers"]} == {
         central_sampler.NAME,
