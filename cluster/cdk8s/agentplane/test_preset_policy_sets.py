@@ -114,7 +114,7 @@ def test_gaffer_write_policies_are_finance_agent_only(staging_manifests: list[di
 
 def test_haku_preset_keeps_downloads_and_its_two_llm_routes(staging_manifests: list[dict[str, Any]]) -> None:
     binding = find_resource(staging_manifests, "PolicyBinding", "haku")
-    assert binding["spec"]["forProvider"]["subject"] == {"identity": {"name": "haku"}}
+    assert binding["spec"]["forProvider"]["subject"] == {"identityName": "haku"}
     selected = [ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]]
     assert "github-downloads" in selected
     assert {policy for policy in selected if policy.startswith("llm-routes-")} == {
@@ -155,7 +155,7 @@ def test_organization_haiku_route_has_only_the_canary_binding(staging_manifests:
         if doc["kind"] == "PolicyBinding"
         and any(ref.get("name") in matching_sets for ref in doc["spec"]["forProvider"]["policySetRefs"])
     ]
-    assert bindings == [{"identity": {"name": "public-coder"}}]
+    assert bindings == [{"identityName": "public-coder"}]
 
 
 def test_threads_adds_guidance_to_the_full_ducktape_workspace() -> None:

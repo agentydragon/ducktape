@@ -36,7 +36,7 @@ def _bound_sets(resources: list[dict[str, Any]], identity: str) -> set[str]:
         for binding in resources
         if binding["kind"] == "PolicyBinding"
         and binding["metadata"]["namespace"] == staging.ENV.namespace
-        and binding["spec"]["forProvider"]["subject"].get("identity", {}).get("name") == identity
+        and binding["spec"]["forProvider"]["subject"].get("identityName") == identity
         for ref in binding["spec"]["forProvider"]["policySetRefs"]
     }
 

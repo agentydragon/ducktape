@@ -65,7 +65,7 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
     for name in ("claude-ai", "haku"):
         assert (staging.ENV.namespace, name) in identities
         binding = one(doc for doc in _of(staging_manifests, "PolicyBinding") if doc["metadata"]["name"] == name)
-        assert binding["spec"]["forProvider"]["subject"] == {"identity": {"name": name}}
+        assert binding["spec"]["forProvider"]["subject"] == {"identityName": name}
         selected = [ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]]
         assert "coinbase" in selected
         account = kubernetes_account_ref.account(staging.ENV.namespace, name)
@@ -82,7 +82,7 @@ def test_retained_environment_launch_grant_is_bound_to_claude_ai(staging_manifes
         for doc in _of(staging_manifests, "PolicyBinding")
         if {"name": name} in doc["spec"]["forProvider"]["policySetRefs"]
     ]
-    assert holders == [{"identity": {"name": "claude-ai"}}]
+    assert holders == [{"identityName": "claude-ai"}]
     policy = one(doc for doc in _of(staging_manifests, "PolicySet") if doc["metadata"]["name"] == name)
     grant = one(policy["spec"]["forProvider"]["grants"])["environment"]
     assert grant["environments"] == [{"boundIdentity": {"self": True}}]
@@ -116,13 +116,13 @@ def test_only_reviewed_sets_apply_to_all_identities(staging_manifests: list[dict
             policy = one(doc for doc in _of(staging_manifests, "PolicySet") if doc["metadata"]["name"] == name)
             assert policy["spec"]["forProvider"]["grants"] == expected[name]
             continue
-        assert set(subject) == {"identity"}, binding["metadata"]["name"]
+        assert set(subject) == {"identityName"}, binding["metadata"]["name"]
         if binding["metadata"]["name"] == OPERATOR_ADMIN_SET:
             # This recipient is created by the separate Authentik Workspace.
-            assert subject == {"identity": {"name": STAGING_IDENTITY_NAME}}
+            assert subject == {"identityName": STAGING_IDENTITY_NAME}
             assert binding["spec"]["referencePolicies"]["identity"] == {"resolve": "IfNotPresent"}
             continue
-        assert (binding["metadata"]["namespace"], subject["identity"]["name"]) in identities, binding["metadata"]
+        assert (binding["metadata"]["namespace"], subject["identityName"]) in identities, binding["metadata"]
         assert binding["spec"]["referencePolicies"]["identity"] == {"resolve": "Always"}, binding["metadata"]
     assert sorted(shared) == sorted(expected)
 

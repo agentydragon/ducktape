@@ -27,7 +27,7 @@ def git_owned_policy_binding_spec(
             identity=PolicyBindingSpecReferencePoliciesIdentity(
                 resolve=PolicyBindingSpecReferencePoliciesIdentityResolve.ALWAYS
             )
-            if subject.identity is not None
+            if subject.identity_name is not None
             else None,
             policy_sets={
                 name: PolicyBindingSpecReferencePoliciesPolicySets(

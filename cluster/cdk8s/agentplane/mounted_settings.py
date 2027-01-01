@@ -37,8 +37,8 @@ def preset_launch_sets(docs: Sequence[Document]) -> dict[str, list[str]]:
     """Each App launch preset's name -> the PolicySets that the PolicyBindings of the Identity it acts as name."""
     bound: dict[str, list[str]] = {}
     for doc in docs:
-        if doc["kind"] == "PolicyBinding" and "identity" in doc["spec"]["forProvider"]["subject"]:
-            bound.setdefault(doc["spec"]["forProvider"]["subject"]["identity"]["name"], []).extend(
+        if doc["kind"] == "PolicyBinding" and "identityName" in doc["spec"]["forProvider"]["subject"]:
+            bound.setdefault(doc["spec"]["forProvider"]["subject"]["identityName"], []).extend(
                 ref["name"] for ref in doc["spec"]["forProvider"]["policySetRefs"]
             )
     return {preset["name"]: bound[preset["existing_identity"]] for preset in app(docs)["environment_preset_list"]}

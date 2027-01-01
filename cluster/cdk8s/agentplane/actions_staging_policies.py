@@ -14,7 +14,6 @@ from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
     PolicyBindingSpecForProvider,
     PolicyBindingSpecForProviderPolicySetRefs,
     PolicyBindingSpecForProviderSubject,
-    PolicyBindingSpecForProviderSubjectIdentity,
     PolicyBindingSpecReferencePolicies,
     PolicyBindingSpecReferencePoliciesIdentity,
     PolicyBindingSpecReferencePoliciesIdentityResolve,
@@ -509,9 +508,7 @@ def _add_operator_admin(scope: Construct) -> None:
         metadata=ApiObjectMetadata(name=policy_name, namespace=_NAMESPACE),
         spec=PolicyBindingSpec(
             for_provider=PolicyBindingSpecForProvider(
-                subject=PolicyBindingSpecForProviderSubject(
-                    identity=PolicyBindingSpecForProviderSubjectIdentity(name=STAGING_IDENTITY_NAME)
-                ),
+                subject=PolicyBindingSpecForProviderSubject(identity_name=STAGING_IDENTITY_NAME),
                 policy_set_refs=[PolicyBindingSpecForProviderPolicySetRefs(name=policy_name)],
             ),
             reference_policies=PolicyBindingSpecReferencePolicies(
