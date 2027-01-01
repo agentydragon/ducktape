@@ -711,7 +711,7 @@ func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, envi
 			return err
 		}
 		if replacementSessionID != "" {
-			return persistExecutorSession(ctx, tx, conversation.ID, &replacementSessionID, shell)
+			return s.persistExecutorSession(ctx, tx, conversation.ID, &replacementSessionID, shell)
 		}
 		return nil
 	})
@@ -787,7 +787,7 @@ func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversat
 			return s.updateConversation(ctx, tx, conversation)
 		}
 	}
-	return persistExecutorSession(ctx, tx, conversation.ID, nil, nil)
+	return s.persistExecutorSession(ctx, tx, conversation.ID, nil, nil)
 }
 
 func (s *Store) checkRecovery(ctx context.Context, tx *sql.Tx, owner Owner) error {

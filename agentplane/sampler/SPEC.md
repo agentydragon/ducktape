@@ -78,8 +78,11 @@ the wire scope carries the incarnation fence without attribution. Environments c
 Identity against the fixed Environment binding and supplies Identity attribution. A denial never
 falls back to Gateway.
 
-Before switching routes in either direction, drain live process handles. Their native execution
-sessions belong to the original attribution and cannot resume under the other owner.
+The Sampler records whether the native execution session belongs to the Session or its Identity.
+Drain live handles before switching routes in either direction. If any remain, the next operation
+retires those handles and opens a fresh execution session under the new owner. The interrupted
+operation reports session replacement without replay. An earlier process may still have run.
+A permission denial alone never establishes that a retained session was lost.
 
 Reusing an identifier with a different payload conflicts. The integration app owns neither this
 admission nor the continuation database.

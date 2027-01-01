@@ -79,7 +79,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		environment: map[string]string{"AGENTPLANE_SESSION_ID": session.ID}, processLocks: map[string]*sync.Mutex{}, processChanges: processChanges,
 	}
 	executor.workspacePrepared.Store(session.WorkspacePrepared)
-	initialSessionID, err := store.ExecutorSessionToResume(ctx, owner)
+	initialSessionID, ownerChanged, err := store.ExecutorSessionToResume(ctx, owner)
 	if err != nil {
 		_ = connection.Close()
 		return nil, nil, err
@@ -87,7 +87,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	bindings := &storeBindings{store: store, owner: owner, workspacePrepared: &executor.workspacePrepared}
 	executor.transport = transport.New(transport.Config{
 		Client: client, Connection: connection, Journal: bindings, Bindings: bindings, ProcessChanges: processChanges,
-		EnvironmentUID: request.GetExecutor().GetTarget().GetUid(), Scope: scope, Lifetime: ctx, InitialSessionID: initialSessionID,
+		EnvironmentUID: request.GetExecutor().GetTarget().GetUid(), Scope: scope, Lifetime: ctx, InitialSessionID: initialSessionID, InitialOwnerChanged: ownerChanged,
 		RPCTimeout:           settings.RPCTimeout(),
 		EffectJournalTimeout: settings.EffectJournalTimeout(),
 		CleanupTimeout:       settings.ExecutorCleanupTimeout(),
