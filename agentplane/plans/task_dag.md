@@ -52,7 +52,7 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
 - [Sampler Sessions without an Environment attachment](#environment-free-central-sessions): the Identity route
   and per-call targets, then readers, writers and the contract.
 - The [MCP Pod milestone](#mcp-pod-milestone), then moving `claude-ai` off `sandbox/*`. Process tools work over
-  MCP; who owns a process is [deferred](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs). The milestone
+  MCP; who owns a process is [deferred](#process_ownership_design--who-owns-a-processservice-process). The milestone
   is still the next concrete goal (2026-12-28; reaffirmed 20:40 UTC): **an agent connected through MCP starts a
   Pod and runs commands in it under automatic approval.** Keep `sandbox/*` working for `claude-ai` until it has
   moved. The milestone section lists the gaps in order.
@@ -88,7 +88,7 @@ flowchart TD
     ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
     ACTION_BUILD_BOX_STORAGE[Build storage limits] --> MCP_POD_MIGRATION
     MCP_POD_MIGRATION --> MCP_SANDBOX_RETIRE[Remove legacy Actions and Pod access]
-    CLAUDE_AI_VOLUME_POOL[Unscheduled: claude-ai creates Volumes in its own pool] --> MCP_POD_MIGRATION
+    CLAUDE_AI_VOLUME_POOL[In flight: claude-ai creates Volumes in its own pool] --> MCP_POD_MIGRATION
 ```
 
 - **`MCP_POD_MANUAL` · candidate.**
@@ -125,7 +125,7 @@ flowchart TD
   until [`NAMED_IDENTITY_ACTIONS`](#named_identity_actions--actions-run-as-the-identity-the-request-names)
   lands, so the canary uses the direct route. With operator approval for the staging grant, repeat the
   workflow over MCP and verify peer denial.
-- **`CLAUDE_AI_VOLUME_POOL` · unscheduled.** Rai, 2027-01-01 14:12 UTC: "For volumes: I'd like to just create a
+- **`CLAUDE_AI_VOLUME_POOL` · in flight, with the new Volume grant kind.** Operator, 2027-01-01 14:12 UTC: "For volumes: I'd like to just create a
   separate volume pool for Claude-ai or two and allow you to create and delete your volumes inside that pool".
   Today `claude-ai` launches only from one operator-created Volume pair, so it runs one Environment at a time,
   while several threads each keep their own box. Volume writes need the Environments admin, and PolicyService has
@@ -2503,7 +2503,7 @@ flowchart LR
     ENVIRONMENT_SHARED_IDENTITY[Environments sharing an Identity, section 3]
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
     CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form for opening without an Environment]
-    SAMPLER_GATEWAY_EXECUTOR_REMOVAL[Ready: remove the Sampler's Gateway Executor path]
+    SAMPLER_GATEWAY_EXECUTOR_REMOVAL[Ready: census, then drop the owner-change path and its column]
     SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open]
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Blocked: Sampler Sessions use any Environment of their Identity]
     CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending the Environment]
@@ -2562,7 +2562,8 @@ flowchart LR
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
     RUNTIME_SERVICE_ADDRESSES_DESIGN[Decision, unscheduled: address HarnessHost and Executor apart from their Environment]
     RUNTIME_INCARNATION_FENCE_DESIGN[Decision, unscheduled: keep the Runtime incarnation fence at all]
-    UNARY_EXECUTOR_API_DESIGN[Process ID and executor lifetime settled; ownership deferred]
+    PROCESS_OWNERSHIP_DESIGN[Decision, deferred: who owns a ProcessService process]
+    PROCESS_OWNERSHIP_DESIGN --> EXECUTOR_SESSION_RETIREMENT[Blocked: Sampler moves to ProcessService; OpenSession goes]
 ```
 
 ### `DISPATCHER_PERSISTENCE_MODEL_DESIGN` — decide on an immediate-or-fail send
@@ -2705,17 +2706,17 @@ on operator hold. Same-principal work can proceed.
 
 ### `SAMPLER_GATEWAY_EXECUTOR_REMOVAL` — remove the Sampler's Gateway Executor path
 
-**Ready; the Sampler has called Executor through the Environments
-[Identity route](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization) on
-staging since 2027-01-01 13:03 UTC ([#29999](https://github.com/agentydragon/ducktape/pull/29999)).** Remove what
-only the Runtime Gateway route needed, each step once the previous one is live:
+**Ready.** The Sampler calls Executor only through the Environments
+[Identity route](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization); its
+`gateway` setting ([#30036](https://github.com/agentydragon/ducktape/pull/30036)) and the Runtime Gateway's Sampler
+admission ([#30043](https://github.com/agentydragon/ducktape/pull/30043)) are gone. Remove the rest, each step once
+the previous one is live:
 
-1. The Sampler drops the `gateway` variant of its `executor` settings and the client behind it.
-2. The Runtime Gateway stops admitting the Central Sampler's Executor calls. It keeps serving HarnessHost and
-   lifecycle calls from the control plane.
-3. Once no open binding has `executor_identity_owned = false`, the Sampler drops the owner-change replacement path
-   ([#29990](https://github.com/agentydragon/ducktape/pull/29990)) and stops reading the column.
-4. A separate migration PR drops `sampler_conversation.executor_identity_owned`.
+1. Once no open binding has `executor_identity_owned = false`, the Sampler drops the owner-change replacement path
+   ([#29990](https://github.com/agentydragon/ducktape/pull/29990)) and stops reading the column. If no caller
+   still sets `ExecutionScope.session_id`, which the Identity route refuses, the Runtime drops that attribution
+   and the proto reserves the field.
+2. A separate migration PR drops `sampler_conversation.executor_identity_owned`.
 
 **Exit:** the Sampler has one Executor route and the column is gone.
 
@@ -3038,31 +3039,28 @@ Do not delete retained runner stores, native conversations or History. Confirm e
 routing to the private store, suspended-queue retry and restart on the deployed images before retiring
 old paths.
 
-### `UNARY_EXECUTOR_API_DESIGN` — unary forms of the streaming Executor RPCs
+### `PROCESS_OWNERSHIP_DESIGN` — who owns a ProcessService process
 
-**Decision, partly made; operator, 2026-12-31 UTC: "we will need to migrate some stuff to unary rpcs too";
-20:45 UTC: "The plan was that we would make the interface be unary-rpc-ish".** Tools can't hold the
-[`OpenSession` stream](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing) that supplies the
-incarnation for later calls. **Decided** (decision card, 20:50 UTC: "Caller-owned processes"): on the
-[native executor](../env/runtime/execution/README.md), a tool
-carries only the Environment UID and a process ID. `GetExecutor`, `ListProcesses` and `ReleaseProcess` replace
-`OpenSession`, `OpenFile` and `CloseFile`; `StartProcess` takes an idle timeout, and files are read by path.
-
-Settled in review (Plan lane, 2026-12-31): the process ID is the one opaque value a tool carries; there is
-no separate executor token. It embeds a random UUID that the native backend mints at each start, for Pod and
-VM placement alike. The Runtime checks it on every call and answers a typed "executor restarted, process lost"
-error on mismatch. Process calls carry no incarnation fence: a Runtime restart that keeps the backend must
-not orphan a live process. Ownership comes from admission, never from the ID.
-
-Deferred by the operator: who owns a process. 2026-12-31 23:19 UTC: "About process calls, I am not sure, I'd like
-to delay the decision. I think it might be easiest if we just said that processes belong to the environment and we
-don't try to even separate anything like different sessions running on the same executor." The drawback he names:
-"higher risk of different sessions interfering with each other when in the same sandbox and that would be to be
-either thought about or prompted against and tested". The alternative is ownership by the Session or Identity that
-started the process. Handlers keep ownership behind one seam so either rule is a small change.
+**Decision, deferred by the operator.** A [ProcessService](../controlplane/environments/api/process_service.proto)
+tool carries only the Environment UID and a process ID; no execution session holds the process. 2026-12-31 23:19
+UTC: "About process calls, I am not sure, I'd like to delay the decision. I think it might be easiest if we just
+said that processes belong to the environment and we don't try to even separate anything like different sessions
+running on the same executor." The drawback he names: "higher risk of different sessions interfering with each
+other when in the same sandbox and that would be to be either thought about or prompted against and tested". The
+alternative is ownership by the Session or Identity that started the process. Handlers keep ownership behind one
+seam so either rule is a small change.
 
 **Exit:** an ownership rule; if processes belong to the Environment, a plan for keeping Sessions in one
 Environment from interfering, by prompting or tests.
+
+### `EXECUTOR_SESSION_RETIREMENT` — move the Sampler to ProcessService and retire `OpenSession`
+
+**Blocked on `PROCESS_OWNERSHIP_DESIGN`.** Decision card, 2026-12-31 20:50 UTC: "Caller-owned processes":
+`GetExecutor`, `ListProcesses` and `ReleaseProcess` replace `OpenSession`, `OpenFile` and `CloseFile`. ProcessService
+serves the new forms; the Sampler still opens an execution session per Environment. Move it to ProcessService under
+the chosen ownership rule, then remove the session-bound Executor RPCs once no caller's image uses them.
+
+**Exit:** the Executor service has no `OpenSession`, `OpenFile` or `CloseFile`.
 
 ### `RUNTIME_SERVICE_ADDRESSES_DESIGN` — address HarnessHost and Executor apart from their Environment
 
