@@ -78,8 +78,7 @@ unknown admission and same-ID reconciliation. Keep Runtime journal acceptance di
 harness execution. Loss of Runtime storage ends that Runtime's native state. Retained History
 has a separate lifetime.
 
-The [service database inventory](system_overview.md#database-inventory) and
-[K3s test-tier proposal](#cnpg-free-k3s-integration-tier) cover independent database dependencies.
+The [service database inventory](system_overview.md#database-inventory) covers independent database dependencies.
 
 ## API transports and agent workflows
 
@@ -311,16 +310,4 @@ runner's journal push and acknowledgement protocol, drives the Session Dispatche
 for the runner's journal receipt to arrive at that endpoint. Correlate the delivered command by
 Session ID and command ID; verify ingress cursor acknowledgements and that Quiesce reaches
 `QUIESCED` only after the exact sealed cursor is acknowledged. This exercises queued delivery,
-runner journaling and the ingress flush contract without a History fold or archive read. It is a no-History test tier, not a CNPG-free tier: the Dispatcher still uses its
-PostgreSQL queue.
-
-## CNPG-free K3s integration tier
-
-Compare the [K3s fixture](../system_tests/deployment/fixture_database.py), which
-runs a PostgreSQL Deployment, with flows that could run without PostgreSQL.
-Omit Dispatcher admission. The delivery test above depends on its queue even
-without History. Omit GitHub Observer and History where independent flows allow it.
-
-Cover Pod and VM runner paths with test ingress where needed. The K3s VM rendering uses KubeVirt
-under emulation and a Bazel-built guest. Select independently usable flows and record their
-remaining state owners under the [test-tier gate](../plans/task_dag.md#cnpg_free_k3s_integration_tier--add-a-narrow-database-independent-integration-tier).
+runner journaling and the ingress flush contract without a History fold or archive read.

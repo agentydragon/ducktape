@@ -2556,7 +2556,6 @@ flowchart LR
     RUNNER_IDENTITY_LEGACY_CLEANUP[Blocked: retire old identity assumptions]
     IDLE_SUSPEND_UI_DRIVE[Operator: remaining VM idle-suspend/send-to-wake UI drive, section 7]
     RUNNER_HARNESS_OBJECTS_DESIGN[Decision: process diagnostics and placement, section 3]
-    CNPG_FREE_K3S_INTEGRATION_TIER[Blocked: add a PostgreSQL-free K3s tier]
     RUNNER_STORE_SESSION_IDENTITY --> RUNNER_IDENTITY_LEGACY_CLEANUP
     HARNESS_IDENTITY_DESIGN --> RUNNER_STORE_SESSION_IDENTITY
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
@@ -2863,13 +2862,6 @@ Environment. Update backend and app together. Preserve pending messages,
 idempotency, source authorization and wrong/stale Identity denial. Require
 Environment fencing and unattended wake authority only for operations on
 actual targets. Never fabricate or pick a target.
-
-### `CNPG_FREE_K3S_INTEGRATION_TIER` — add a narrow database-independent integration tier
-
-**Blocked on finding independent flows.** Scope [Pod and VM integration](../docs/runner_delivery_and_harness_design.md#cnpg-free-k3s-integration-tier)
-without PostgreSQL. Select direct Runtime or other independent flows, preserving
-real authorization. Document omitted services and remaining state owners.
-Exclude Dispatcher admission. No production database or sender-grant changes.
 
 ### `DELIVERY_DESTINATION_AUTHORITY_DESIGN` — assign Session send authority and internal fences
 
