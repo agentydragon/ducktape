@@ -13940,50 +13940,6 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
-  name: cluster-diagnostics
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - http:
-          clusterInternal: true
-          hosts:
-            - seaweedfs-master.seaweedfs.svc.cluster.local
-          methods:
-            - GET
-          paths:
-            - /collection/info
-            - /dir/status
-            - /healthz
-            - /metrics
-            - /readyz
-            - /stats/counter
-            - /stats/health
-            - /stats/memory
-            - /vol/status
-      - http:
-          clusterInternal: true
-          hosts:
-            - seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs.svc.cluster.local
-            - seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs.svc.cluster.local
-            - seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs.svc.cluster.local
-            - seaweedfs-volume-ssd-piraeus-0.seaweedfs.svc.cluster.local
-            - seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs.svc.cluster.local
-            - seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs.svc.cluster.local
-          methods:
-            - GET
-          paths:
-            - /healthz
-            - /metrics
-            - /readyz
-            - /stats/counter
-            - /stats/disk
-            - /stats/memory
-            - /status
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
   name: coinbase
   namespace: agentplane-staging
 spec:
@@ -15993,25 +15949,6 @@ spec:
         method: schemeToken
         scheme: Bearer
 ---
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: k8s-account-shared-diagnostics
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - http:
-          clusterInternal: true
-          credentialRef:
-            name: k8s-account-shared-diagnostics
-          hosts:
-            - kubernetes.default.svc.cluster.local
-  referencePolicies:
-    credentials:
-      k8s-account-shared-diagnostics:
-        resolve: Always
----
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -16166,7 +16103,6 @@ spec:
     policySetRefs:
       - name: baseline
       - name: inference-experiments
-      - name: k8s-account-shared-diagnostics
       - name: github-agentydragon-agent
       - name: buildbuddy
       - name: gaffer-private-contribute
@@ -16177,7 +16113,6 @@ spec:
       - name: llm-routes-anthropic
       - name: llm-routes-openai
       - name: llm-routes-google
-      - name: cluster-diagnostics
       - name: k8s-account-public-coder
       - name: ducktape-pr-failed-jobs
     subject:
@@ -16189,8 +16124,6 @@ spec:
       baseline:
         resolve: Always
       buildbuddy:
-        resolve: Always
-      cluster-diagnostics:
         resolve: Always
       common-github-read:
         resolve: Always
@@ -16205,8 +16138,6 @@ spec:
       inference-experiments:
         resolve: Always
       k8s-account-public-coder:
-        resolve: Always
-      k8s-account-shared-diagnostics:
         resolve: Always
       llm-routes-anthropic:
         resolve: Always
@@ -16252,7 +16183,6 @@ spec:
     policySetRefs:
       - name: baseline
       - name: inference-experiments
-      - name: k8s-account-shared-diagnostics
       - name: finance-agent-haku
       - name: haku-gitlab
       - name: google-readonly
@@ -16274,7 +16204,6 @@ spec:
       - name: llm-routes-local
       - name: llm-routes-anthropic
       - name: ducktape-pr-failed-jobs
-      - name: cluster-diagnostics
       - name: coinbase
       - name: ovh-billing
       - name: k8s-account-haku
@@ -16289,8 +16218,6 @@ spec:
       aiquota-read:
         resolve: Always
       baseline:
-        resolve: Always
-      cluster-diagnostics:
         resolve: Always
       coinbase:
         resolve: Always
@@ -16321,8 +16248,6 @@ spec:
       inference-experiments:
         resolve: Always
       k8s-account-haku:
-        resolve: Always
-      k8s-account-shared-diagnostics:
         resolve: Always
       kubernetes-inspection-reads:
         resolve: Always
@@ -16374,7 +16299,6 @@ spec:
     policySetRefs:
       - name: baseline
       - name: inference-experiments
-      - name: k8s-account-shared-diagnostics
       - name: aiquota-read
       - name: finance-agent-agentplane
       - name: health-insurance-finance-agent
@@ -16387,7 +16311,6 @@ spec:
       - name: llm-routes-anthropic
       - name: llm-routes-openai
       - name: llm-routes-google
-      - name: cluster-diagnostics
       - name: coinbase
       - name: ovh-billing
       - name: k8s-account-finance-agent
@@ -16403,8 +16326,6 @@ spec:
       baseline:
         resolve: Always
       buildbuddy:
-        resolve: Always
-      cluster-diagnostics:
         resolve: Always
       coinbase:
         resolve: Always
@@ -16423,8 +16344,6 @@ spec:
       inference-experiments:
         resolve: Always
       k8s-account-finance-agent:
-        resolve: Always
-      k8s-account-shared-diagnostics:
         resolve: Always
       llm-routes-anthropic:
         resolve: Always
