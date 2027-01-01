@@ -616,7 +616,9 @@ including attached and deleting ones, with links to the attached Environments an
 that keep each harness store. Agentplane's columns (purpose, capacity, attachment, Sessions, pool,
 layout) come before the Kubernetes claim state and storage class. On a phone they fold under the
 volume's ID. Tapping or clicking a row anywhere outside its links and controls expands it: its
-Agentplane IDs, then its Kubernetes claim. An unattached volume whose claim a launch cannot mount
+Agentplane IDs, then its Kubernetes claim. Expanded volumes and pools give labels only the space
+they need; long IDs and claim names use the remaining width and wrap there.
+An unattached volume whose claim a launch cannot mount
 reads **Not attached** with a warning mark that says why on hover, focus or tap.
 
 Only the inventory offers deletion. Every row has a delete button. An unattached volume with a
