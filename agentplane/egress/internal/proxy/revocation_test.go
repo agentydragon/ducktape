@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/informer"
@@ -293,6 +294,87 @@ func readWatchLine(ctx context.Context, reader *bufio.Reader) (string, error) {
 		return got.line, got.err
 	case <-ctx.Done():
 		return "", ctx.Err()
+	}
+}
+
+func TestStalePolicyStreamLifetime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const cutoff = 10 * time.Second
+		index := policy.NewIndex()
+		index.Health.MarkSynced()
+		p := &Proxy{options: Options{Policy: index, StalePolicyCutoff: cutoff}}
+		aborted := make(chan struct{})
+		allow := func(bool) bool { return true }
+		active, stop, ok := p.track(t.Context(), allow, func() { close(aborted) })
+		if !ok {
+			t.Fatal("stream refused")
+		}
+		defer stop()
+		index.Health.RecordFailure(reader.PolicyBindings, errors.New("disconnected"))
+		synctest.Wait()
+		if _, _, reason := p.trackWithReason(t.Context(), allow, func() {}); reason != "policy_unavailable" {
+			t.Fatalf("new request during outage: %q", reason)
+		}
+		time.Sleep(cutoff / 2)
+		index.Health.RecordSuccess(reader.PolicyBindings)
+		synctest.Wait()
+		time.Sleep(cutoff)
+		if active.Err() != nil {
+			t.Fatal("a fresh snapshot did not cancel the old cutoff")
+		}
+		index.Health.RecordFailure(reader.PolicyBindings, errors.New("lost again"))
+		time.Sleep(cutoff / 2)
+		index.Health.RecordFailure(reader.PolicySets, errors.New("overlapping outage"))
+		index.Health.RecordSuccess(reader.PolicyBindings)
+		time.Sleep(cutoff/2 - time.Nanosecond)
+		synctest.Wait()
+		if active.Err() != nil {
+			t.Fatal("stream cut before the deadline")
+		}
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		select {
+		case <-aborted:
+		default:
+			t.Fatal("stream survived the continuous outage cutoff")
+		}
+		if got := p.staleDisconnects.Load(); got != 1 {
+			t.Fatalf("forced disconnects = %d, want 1", got)
+		}
+	})
+}
+
+func TestStalePolicyClosesOpenStream(t *testing.T) {
+	l := newLab(t)
+	l.options.StalePolicyCutoff = 500 * time.Millisecond
+	l.start(t, "127.0.0.1:0")
+	canceled := make(chan struct{})
+	upstream, _ := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		defer close(canceled)
+		fmt.Fprintln(w, "connected")
+		w.(http.Flusher).Flush()
+		<-req.Context().Done()
+	}))
+	port := portOf(upstream)
+	_, client := l.tunnel(t, port, true)
+	ctx := bounded(t)
+	response, err := client.RoundTrip(request(ctx, port, "/stream", true, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	stream := bufio.NewReader(response.Body)
+	if line, err := readWatchLine(ctx, stream); err != nil || line != "connected\n" {
+		t.Fatalf("opening stream: %q, %v", line, err)
+	}
+	failWatch(l, reader.PolicyBindings)
+	if line, err := readWatchLine(ctx, stream); line != "" || err == nil || ctx.Err() != nil {
+		t.Fatalf("expected stream abort: %q, %v", line, err)
+	}
+	select {
+	case <-canceled:
+	case <-ctx.Done():
+		t.Fatal("upstream still running after stale cutoff")
 	}
 }
 

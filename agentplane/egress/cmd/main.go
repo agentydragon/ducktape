@@ -318,6 +318,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		GitHubAuthorTimeout:            c.githubAPI.authorTimeout,
 		GitHubStackPRLookupParallelism: c.githubAPI.stackPRLookupParallelism,
 		IdleTimeout:                    c.durations.idleTimeout,
+		StalePolicyCutoff:              c.durations.stalePolicyCutoff,
 		ReadHeaderTimeout:              c.durations.readHeaderTimeout,
 	}
 	if c.settings.GetPostgres() != nil {

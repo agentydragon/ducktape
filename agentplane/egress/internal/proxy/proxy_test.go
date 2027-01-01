@@ -261,6 +261,7 @@ func newLabForWorkload(t *testing.T, identityPolicy *policyservice.Fixture, idle
 			return nil
 		},
 		Authentication: authentication, IdleTimeout: idleTimeout, ReadHeaderTimeout: readHeaderTimeout,
+		StalePolicyCutoff: 30 * time.Second,
 		// Loopback addresses stand in for upstream hosts.
 		Upstream: upstream.NewResolver(
 			[]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},

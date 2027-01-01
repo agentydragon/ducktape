@@ -37,6 +37,7 @@ type config struct {
 // durations are the settings' Duration fields, resolved once. Zero PostgreSQL durations mean no
 // postgres block.
 type durations struct {
+	stalePolicyCutoff                                               time.Duration
 	databaseOperationTimeout                                        time.Duration
 	idleTimeout, readHeaderTimeout, decisionRetention               time.Duration
 	postgresCancelTimeout, postgresSetupTimeout, postgresDrainGrace time.Duration
@@ -73,7 +74,14 @@ func resolveUpstreamPools(p *egressconfig.UpstreamPools) proxy.UpstreamPoolLimit
 
 func resolveDurations(s *egressconfig.Settings) durations {
 	postgres := s.GetPostgres()
+	cutoff := s.GetStalePolicyCutoff().AsDuration()
+	// CLEANUP(added 2026-12-31): require stale_policy_cutoff in config.proto and
+	// remove this fallback once the rendered staging ConfigMap supplies the key.
+	if s.GetStalePolicyCutoff() == nil {
+		cutoff = 5 * time.Minute
+	}
 	return durations{
+		stalePolicyCutoff:        cutoff,
 		databaseOperationTimeout: s.GetDatabaseOperationTimeout().AsDuration(),
 		idleTimeout:              s.GetIdleTimeout().AsDuration(),
 		readHeaderTimeout:        s.GetReadHeaderTimeout().AsDuration(),

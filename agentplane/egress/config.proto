@@ -70,6 +70,8 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];
+  // Maximum continuous policy watch outage tolerated by admitted traffic.
+  google.protobuf.Duration stale_policy_cutoff = 39 [(buf.validate.field).duration.gt = {}];
   UpstreamPools upstream_pools = 34 [(buf.validate.field).required = true];
   // Shared gRPC listener address serving rules, health and, when configured, EgressAdmin. Absent means 0.0.0.0:8081.
   string admin_listen_address = 12 [(buf.validate.field).string.min_len = 1];
