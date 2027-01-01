@@ -329,6 +329,10 @@ spec:
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
+      name: agentplane-code-mode-supervisor
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
       name: agentplane-control-plane
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
