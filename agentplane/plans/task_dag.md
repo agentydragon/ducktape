@@ -32,8 +32,8 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
   step 3's canary, then step 4 retires the Action Service profile and the receivers' by-name admissions. In flight.
 - [Code Mode pool activation](#code_mode_pool_activation--run-code-mode-cells-in-the-owned-postgresql-pool),
   then removing the pinned upstream host. In flight.
-- `CLEANUP` tombstones in code: Web Push JSON and the Volume `storage_class` column
-  (assigned to workers, dispatcher thread, 20:12 UTC).
+- `CLEANUP` tombstones whose gates hold on live staging, such as Web Push JSON
+  (the closeouts worker, reported by the dispatcher thread 2027-01-01 10:55 UTC).
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs) for Policy, History,
   Sampler and Dispatcher.
 - [UIDs as canonical references](#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup).
@@ -44,15 +44,15 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
   The candidate [release gate](#release_sequencing_gate--hold-a-rollout-step-until-live-predicates-hold)
   would hold each step until its live predicates pass; it has no go.
 - [Anthropic routes through LLM ingress](#anthropic_routes_via_llm_ingress--central-samplers-anthropic-api-routes-through-llm-ingress):
-  finish the Haiku canary checks. Catalog expansion and removing the disabled direct plumbing are separate,
-  unscheduled decisions.
+  the Haiku canary checks passed on 2027-01-01 except a bounded restart, whose next run needs Rai's separate
+  approval. Catalog expansion and removing the disabled direct plumbing are separate, unscheduled decisions.
 
 **Executor and Environment wiring and agent RPCs in one consistent state.**
 
 - [Sampler Sessions without an Environment attachment](#environment-free-central-sessions): the Identity route
   and per-call targets, then readers, writers and the contract.
-- [Unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs), then process
-  Actions and the [MCP Pod milestone](#mcp-pod-milestone), then moving `claude-ai` off `sandbox/*`. The milestone
+- The [MCP Pod milestone](#mcp-pod-milestone), then moving `claude-ai` off `sandbox/*`. Process tools work over
+  MCP; who owns a process is [deferred](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs). The milestone
   is still the next concrete goal (2026-12-28; reaffirmed 20:40 UTC): **an agent connected through MCP starts a
   Pod and runs commands in it under automatic approval.** Keep `sandbox/*` working for `claude-ai` until it has
   moved. The milestone section lists the gaps in order.
@@ -73,16 +73,13 @@ be a thing we prioritize if there are still gaps in it, I assume at least execut
 mcp". Follow the [staging workflow](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
 The caller runs as itself. Neither a native Session nor a new Identity is required.
 
-Gaps on devel, in order: a launch from an operator-created Volume pair; process Actions, since no Executor
-RPC is callable over MCP yet; the manual proof; then a staging grant with budget and lifetime limits that the
-caller uses over MCP as its own Identity.
+`claude-ai` launches from its operator-created Volume pair and runs processes over MCP as itself
+(2027-01-01). Left, in order: the manual proof's capacity check; then a staging grant with budget and
+lifetime limits that the caller uses over MCP as its own Identity.
 
 ```mermaid
 flowchart TD
-    MCP_POD_LAUNCH[In flight: launch from an operator-created Volume pair]
-    MCP_POD_LAUNCH --> MCP_POD_MANUAL[Verify launch, command and deletion with approval]
-    MCP_PROCESS_ACTIONS[In flight: process Actions on an existing Environment] --> MCP_POD_MANUAL
-    UNARY_EXECUTOR_API_DESIGN[Process ID and executor lifetime settled; ownership deferred, section 13] --> MCP_PROCESS_ACTIONS
+    MCP_POD_MANUAL[Candidate: verify capacity returns after deletion]
     MCP_POD_MANUAL --> MCP_POD_AUTO[Grant self-service launch and execution in staging]
     MCP_POD_ADMISSION[Enforce ownership, budgets and expiry] --> MCP_POD_AUTO
     COMPUTE_POOLS[Unscheduled: pool CPU and memory capacity]
@@ -94,33 +91,10 @@ flowchart TD
     MCP_POD_MIGRATION --> MCP_SANDBOX_RETIRE[Remove legacy Actions and Pod access]
 ```
 
-- **`MCP_POD_LAUNCH` · in flight; the Environments worker, reported by the dispatcher thread 2026-12-31 21:43 UTC.**
-  Retained Volumes first (decision card, 2026-12-31 20:44 UTC:
-  "Retained Volumes"). An operator creates a workspace and HarnessStore Volume pair once per Identity, and a
-  grant-backed create ([#29733](https://github.com/agentydragon/ducktape/pull/29733)) launches from it and
-  keeps it on delete. Verify that such a Pod boots and its Executor becomes ready. Booting without a
-  HarnessStore ([#28579](https://github.com/agentydragon/ducktape/pull/28579), stale draft) is off the
-  milestone path.
-  1. Crossplane Volume kind ([#29762](https://github.com/agentydragon/ducktape/pull/29762), merged).
-  2. The `claude-ai` pair in staging ([#29772](https://github.com/agentydragon/ducktape/pull/29772)).
-  3. Once both Volumes are Ready, a PolicySet granting `claude-ai` create and delete, plus read, resume and
-     suspend of its own Environments. No configure and no idle suspend (operator, 2026-12-31 21:00 UTC:
-     "I would not require idle suspension").
-- **`MCP_PROCESS_ACTIONS` · in flight; the Executor worker, reported by the dispatcher thread 2026-12-31 21:43 UTC.**
-  Process ownership is deferred in [unary Executor RPCs](#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs);
-  handlers keep it behind one seam.
-  Start on an existing authorized Environment, named by the request's `environment_uid`.
-  Follow the [process Actions plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
-  Reach the process from another replica, fence calls by executor lifetime and
-  bound output and waits. Require the same authority for start and write. Never replay an
-  uncertain effect. The [handlers and process table](../env/runtime/execution/SPEC.md#caller-owned-processes)
-  landed in [#29824](https://github.com/agentydragon/ducktape/pull/29824). Verify both placements mount the
-  limits before requiring them. Check [tool host admission](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
-  before publishing the group, then prove the route in staging.
-- **`MCP_POD_MANUAL` · capstone after launch and process Actions; partly run by `claude-ai`, 2027-01-01
-  04:22 UTC.** With manual approval, launch from MCP, distinguish stdout and stderr, verify exit 7,
-  interact with a long command, interrupt it and delete the Pod. Verify capacity returns even after
-  timeout. The run did all but the capacity check over MCP, with no approval needed.
+- **`MCP_POD_MANUAL` · candidate.**
+  On 2027-01-01 `claude-ai` launched from MCP, told stdout from stderr, saw exit 7, drove a long command,
+  interrupted it and deleted the Pod, with no approval needed. Left: verify capacity returns after
+  deletion, even after a timeout.
 - **`MCP_POD_ADMISSION` · operator decisions.** Create and delete grants are enforced
   ([#29728](https://github.com/agentydragon/ducktape/pull/29728), [#29733](https://github.com/agentydragon/ducktape/pull/29733),
   [#29734](https://github.com/agentydragon/ducktape/pull/29734)).
@@ -933,7 +907,7 @@ flowchart LR
     CLAUDE_CODE_WEB_BRIDGE[Unscheduled: a frontend for Claude Code web sessions]
     SESSION_LAUNCH_FRICTION[Alongside: fewer clicks on reused environments]
     ENVIRONMENT_BULK_DELETE[Unscheduled: delete selected Environments]
-    SERVICE_CALLER_METHOD_MAP[Candidate: one map of callers to RPCs]
+    SERVICE_CALLER_METHOD_MAP[In flight: one map of callers to RPCs]
     SERVICE_OPERATORS_REMOVAL_DESIGN[Unscheduled: design removal of service operators]
     WAKE_ON_MESSAGE_REVIEW[Decision, unscheduled: reconsider automatic wake on send]
     DATABASE_READER_DESIGN[Design: whether to restore read-only database access]
@@ -1076,7 +1050,8 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
 
 ### `SERVICE_CALLER_METHOD_MAP` — one map of callers to RPCs
 
-**Candidate; operator, 2026-12-28.** Review the smaller direct service caller lists in Policy, History,
+**In flight; the Environments worker, reported by the dispatcher thread 2027-01-01 10:55 UTC.** Requested by the operator on 2026-12-28.
+Review the smaller direct service caller lists in Policy, History,
 Sampler and Dispatcher. Where a list still grants several RPCs together, use a map from caller to
 allowed gRPC methods. Use the deployed [EnvironmentService caller map](../controlplane/environments/SPEC.md#environmentservice-listener)
 as the reference. Wake and explicit resume authority remain separate.
@@ -1196,7 +1171,7 @@ proceed independently of the bridge refactor.
 
 #### `NAMED_IDENTITY_ACTIONS` — Actions run as the Identity the request names
 
-**In flight; the Identity worker, reported by the dispatcher thread 2026-12-31 20:12 UTC.** Rai, 14:08 UTC:
+**In flight; the Identity worker, reported by the dispatcher thread 2027-01-01 10:55 UTC.** Rai, 2026-12-31 14:08 UTC:
 "The whole "run as service" thing will go away. Actions service will stop offering sending rpcs as its own
 identity and will only allow acting as admin identity." The operator's card at 14:12 UTC: the request names the Identity
 it runs as, the caller's own by default, and only a person signed in with that Identity's login approves it
@@ -1560,7 +1535,7 @@ thinking/compaction validity. No worker or priority is assigned.
 
 ### `CODE_MODE_POOL_ACTIVATION` — run Code Mode cells in the owned PostgreSQL pool
 
-**In flight; the Actions worker, reported by the dispatcher thread 2026-12-31 20:12 UTC.** Rai chose to own
+**In flight; the Runtime and Actions workers, reported by the dispatcher thread 2027-01-01 10:55 UTC.** Rai chose to own
 the host rather than patch Codex's, a shared pool first, a process per cell, Rust with prebuilt `rusty_v8`,
 each `store` committing at once, and kept results under a time limit and a per-Session byte cap
 (2026-12-31; [plan](../sampler/plans/code_mode_isolates.md)). Per-Session placement stays an unscheduled
@@ -2501,7 +2476,7 @@ flowchart LR
     ENVIRONMENT_SHARED_IDENTITY[Environments sharing an Identity, section 3]
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
     CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form for opening without an Environment]
-    SAMPLER_IDENTITY_EXECUTOR[Candidate: Sampler reaches Executors through the Identity route]
+    SAMPLER_IDENTITY_EXECUTOR[In flight: Sampler reaches Executors through the Identity route]
     SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open]
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Blocked: Sampler Sessions use any Environment of their Identity]
     CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending the Environment]
@@ -2704,7 +2679,7 @@ on operator hold. Same-principal work can proceed.
 
 ### `SAMPLER_IDENTITY_EXECUTOR` — the Sampler reaches Executors through the Identity route
 
-**Candidate. Rai, 2026-12-31 20:04 UTC:** "I think the plan is we make env executors reachable by workers from
+**In flight; the Executor worker, reported by the dispatcher thread 2027-01-01 10:55 UTC.** Rai, 2026-12-31 20:04 UTC: "I think the plan is we make env executors reachable by workers from
 sampler via their identity and then sessions from sampler can just no longer have their attachment to envs in
 spec and just talk to whatever env has the right identity". Today the Sampler calls Executor through the Runtime
 Gateway, which admits its service certificate and takes the Session as attribution
@@ -2987,14 +2962,15 @@ per service. [Open migrations](grpc_http_facade.md) follow their Go ports.
 
 ```mermaid
 flowchart LR
-    APP_TYPED_SESSION_OVERRIDES[Ready: typed Session overrides in the App's CreateSession]
+    APP_TYPED_SESSION_OVERRIDES[In flight: typed Session overrides in the App's CreateSession]
     SESSION_ENVIRONMENT_SETUP_DESIGN -. may drop setup_script .-> APP_TYPED_SESSION_OVERRIDES
     WEB_PUSH_SERVICE[Decision, unscheduled: Web Push as its own sender]
 ```
 
 ### `APP_TYPED_SESSION_OVERRIDES` — typed Session overrides in the App's CreateSession
 
-**Ready; the reader landed in [#29893](https://github.com/agentydragon/ducktape/pull/29893) (2027-01-01).**
+**In flight; the Research worker switches the writer, reported by the dispatcher thread 2027-01-01 10:55 UTC.** The reader landed in
+[#29893](https://github.com/agentydragon/ducktape/pull/29893).
 The App's Connect routes are migrated, and `AppService.CreateSession` accepts `SessionOverrides` beside the
 `Struct` spec and `Value` setup script, refusing a request that mixes them. Next, the browser writer sends
 `overrides`. Then reserve `spec` and `setup_script` once legacy and rollback bundles and the cached-client
@@ -3147,7 +3123,7 @@ flowchart LR
     POLICY_WATCH_FRESHNESS -. partition behavior .-> WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN
     ENVIRONMENT_RECORD_GRANULARITY -. record shape to declare .-> ENVIRONMENT_DECLARATIONS
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
-    UID_CANONICAL_REFERENCES[In progress: UIDs as canonical references, names for lookup]
+    UID_CANONICAL_REFERENCES[In flight: UIDs as canonical references, names for lookup]
     POLICY_DELETE_REFERENCED[Unscheduled: deleting an egress credential that others name]
     RECORD_COLOCATION_DESIGN -. same block or cascade question .-> POLICY_DELETE_REFERENCED
     LINKED_DELETE_RULES[Decision: one deletion rule per kind of link]
@@ -3218,7 +3194,8 @@ RPCs, clients, settings and fixtures.
 
 ### `UID_CANONICAL_REFERENCES` — use UIDs as canonical references and names for lookup
 
-**Operator direction, December 5 and 11, 2026.** Migrate [one reference per PR](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference).
+**In flight; the Observer worker, reported by the dispatcher thread 2027-01-01 10:55 UTC.** Operator direction, December 5 and 11, 2026.
+Migrate [one reference per PR](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference).
 Use UIDs for stored references and service requests. Keep unique live names for lookup,
 display and Git. Choose pinning or following replacement per declaration.
 
@@ -3584,7 +3561,7 @@ the log. Verify the History Service reconnects with no data movement. Update the
 ### Stored data cutovers
 
 Use the [migration census](migration_census.md) to check remaining rows. Record counts alongside
-the serving staging revisions. Retire a format when no retained data or live consumer needs it.
+the serving staging revisions. The closeouts worker runs it (reported by the dispatcher thread 2027-01-01 10:55 UTC). Retire a format when no retained data or live consumer needs it.
 
 Session inbox content is outside the ProtoJSON migration. Agents read these messages directly,
 including natural-language mail, provider events and Dispatcher cancellation notices with embedded
@@ -3597,7 +3574,7 @@ evidence. Preserve correlation and fragment ordering during reconstruction.
 
 #### `RELEASE_SEQUENCING_GATE` — hold a rollout step until live predicates hold
 
-**Candidate, research only.** Rai, 2026-12-31 20:29 UTC: "checking predicates like "agentplane sampler
+**In flight, research only; the Research worker, reported by the dispatcher thread 2027-01-01 10:55 UTC.** Rai, 2026-12-31 20:29 UTC: "checking predicates like "agentplane sampler
 must be reporting healthy from a image cut from at least this image and this migration must report
 complete" would be nice, the existing issue should cover that as a thing". Rollout steps are sequenced
 by hand today: reader before writer, image before config, removals after callers' images are pinned.
