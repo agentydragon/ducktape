@@ -520,7 +520,7 @@ func (h healthChecker) Check(ctx context.Context, request *healthpb.HealthCheckR
 func TestAdmissionRejectsInvalidOrStaleScopeBeforeEffect(t *testing.T) {
 	config := Config{IncarnationUID: "test-incarnation"}
 	scope := &executorpb.ExecutionScope{
-		ExpectedIncarnationUid: config.IncarnationUID, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-session"},
+		ExpectedIncarnationUid: config.IncarnationUID, IdentityUid: new("test-identity"),
 	}
 	connect := func(server executorpb.ExecutorServer) executorpb.ExecutorClient {
 		g := grpc.NewServer()
@@ -556,9 +556,9 @@ func TestAdmissionRejectsInvalidOrStaleScopeBeforeEffect(t *testing.T) {
 		t.Fatalf("metadata for current scope: %v, %v", info, err)
 	}
 	identity := proto.CloneOf(scope)
-	identity.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: scope.GetSessionId()}
+	identity.IdentityUid = new("test-other")
 	if _, err := metadata(t.Context(), identity); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("Identity used a sampler handle with an equal attribution string: %v", err)
+		t.Fatalf("another Identity used the handle: %v", err)
 	}
 	asIdentity, err := open(identity)
 	if err != nil || asIdentity.GetExecutionSessionId() == "" {
@@ -573,11 +573,10 @@ func TestAdmissionRejectsInvalidOrStaleScopeBeforeEffect(t *testing.T) {
 		code   codes.Code
 	}{
 		{"incarnation", func(s *executorpb.ExecutionScope) { s.ExpectedIncarnationUid = "old-incarnation" }, codes.FailedPrecondition},
-		{"missing attribution", func(s *executorpb.ExecutionScope) { s.Attribution = nil }, codes.InvalidArgument},
-		{"identity", func(s *executorpb.ExecutionScope) { s.Attribution = &executorpb.ExecutionScope_IdentityUid{} }, codes.InvalidArgument},
-		{"session", func(s *executorpb.ExecutionScope) { s.Attribution = &executorpb.ExecutionScope_SessionId{} }, codes.InvalidArgument},
-		{"session-too-long", func(s *executorpb.ExecutionScope) {
-			s.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: strings.Repeat("x", 129)}
+		{"missing attribution", func(s *executorpb.ExecutionScope) { s.IdentityUid = nil }, codes.InvalidArgument},
+		{"identity", func(s *executorpb.ExecutionScope) { s.IdentityUid = new("") }, codes.InvalidArgument},
+		{"identity-too-long", func(s *executorpb.ExecutionScope) {
+			s.IdentityUid = new(strings.Repeat("x", 129))
 		}, codes.InvalidArgument},
 	} {
 		t.Run(test.name, func(t *testing.T) {

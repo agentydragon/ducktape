@@ -80,7 +80,7 @@ func TestCallerProcessSurvivesRuntimeReplacement(t *testing.T) {
 	pb.RegisterProcessBackendServiceServer(backend, &typedbackend.ProcessServer{Native: core})
 	client := pb.NewProcessBackendServiceClient(grpcserver.ConnectInMemory(t, backend))
 	const uid = "aceb28ad-b4bc-467a-b68a-6db5c0969b6c"
-	scope := &executorpb.ExecutionScope{Attribution: &executorpb.ExecutionScope_IdentityUid{IdentityUid: "test-caller"}}
+	scope := &executorpb.ExecutionScope{IdentityUid: new("test-caller")}
 	var id string
 	t.Run("start", func(t *testing.T) {
 		cfg := directExecutionConfig(t, &service.API{Processes: client})

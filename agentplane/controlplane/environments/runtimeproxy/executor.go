@@ -50,6 +50,6 @@ func (g *Server) identityExecutionRoute(ctx context.Context, uid string, scope *
 		a.ExpectedPeerURI != c.Destination.PeerURI || net.JoinHostPort(a.Host, strconv.Itoa(int(a.Port))) != c.Destination.Target {
 		return nil, forwarding.EnvironmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
 	}
-	scope.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: caller.UID}
+	scope.IdentityUid = new(caller.UID)
 	return c, nil
 }

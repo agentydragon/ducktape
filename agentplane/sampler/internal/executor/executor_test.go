@@ -1095,7 +1095,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 	}
 	reconnectTimeout := 2 * time.Second
 	e := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{
-		environmentUID: request.GetExecutor().GetTarget().GetUid(), scope: &executorpb.ExecutionScope{ExpectedIncarnationUid: "original", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: request.SessionId}},
+		samplerSessionID: request.SessionId, environmentUID: request.GetExecutor().GetTarget().GetUid(), scope: &executorpb.ExecutionScope{ExpectedIncarnationUid: "original"},
 		rpcTimeout: 30 * time.Millisecond, reconnectTimeout: reconnectTimeout,
 	})
 	establishFakeExecutorSession(t, e, client)
@@ -1401,6 +1401,7 @@ func TestEffectJournalWaitsForConversationLock(t *testing.T) {
 }
 
 type fakeExecutorConfig struct {
+	samplerSessionID     string
 	environmentUID       string
 	scope                *executorpb.ExecutionScope
 	rpcTimeout           time.Duration
@@ -1428,7 +1429,7 @@ func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore
 		config = configs[0]
 	}
 	if config.scope == nil {
-		config.scope = &executorpb.ExecutionScope{Attribution: &executorpb.ExecutionScope_SessionId{SessionId: owner.ConversationID}}
+		config.scope = &executorpb.ExecutionScope{IdentityUid: new("test-identity")}
 	}
 	if config.initializeTimeout == 0 {
 		config.initializeTimeout = time.Minute
@@ -1467,7 +1468,7 @@ func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore
 	bindings := &storeBindings{store: store, owner: owner, workspacePrepared: &executor.workspacePrepared}
 	executor.transport = transport.New(transport.Config{
 		Client: client, Journal: bindings, Bindings: bindings, ProcessChanges: processChanges,
-		EnvironmentUID: config.environmentUID, Scope: config.scope, Lifetime: t.Context(), InitialSessionID: initialSessionID,
+		SamplerSessionID: config.samplerSessionID, EnvironmentUID: config.environmentUID, Scope: config.scope, Lifetime: t.Context(), InitialSessionID: initialSessionID,
 		RPCTimeout: config.rpcTimeout, InitializeTimeout: config.initializeTimeout, ReconnectTimeout: config.reconnectTimeout,
 		EffectJournalTimeout: config.effectJournalTimeout,
 	})

@@ -29,7 +29,7 @@ func (s *Store) ExecutorSession(ctx context.Context, owner Owner) (string, bool,
 
 // ExecutorSessionToResume returns the session pinned by live remote process handles.
 // Check both under the same owner lock. Unread output from exited processes is local.
-func (s *Store) ExecutorSessionToResume(ctx context.Context, owner Owner) (sessionID string, ownerChanged bool, err error) {
+func (s *Store) ExecutorSessionToResume(ctx context.Context, owner Owner) (sessionID string, err error) {
 	err = s.transaction(ctx, "sampler.executor_session_to_resume", func(ctx context.Context, tx *sql.Tx) error {
 		var retained sql.NullString
 		if err := lockOwnerField(ctx, tx, owner, "executor_session", &retained); err != nil {
@@ -42,15 +42,10 @@ func (s *Store) ExecutorSessionToResume(ctx context.Context, owner Owner) (sessi
 		if !retained.Valid {
 			return &protocol.UnknownEffectError{Reason: "live execution handles have no retained execution session; session substitution is unsafe"}
 		}
-		var identityOwned bool
-		if err := lockOwnerField(ctx, tx, owner, "executor_identity_owned", &identityOwned); err != nil {
-			return err
-		}
 		sessionID = retained.String
-		ownerChanged = identityOwned != s.identityExecutor
 		return nil
 	})
-	return sessionID, ownerChanged, err
+	return sessionID, err
 }
 
 // BindInitialExecutorSession atomically stores the verified first-open incarnation and native
@@ -121,7 +116,10 @@ func (s *Store) SetExecutorSession(ctx context.Context, owner Owner, sessionID s
 
 func (s *Store) persistExecutorSession(ctx context.Context, tx *sql.Tx, conversationID string, sessionID, shell *string) error {
 	return sqlcdb.New(tx).SetExecutorSession(ctx, sqlcdb.SetExecutorSessionParams{
-		ExecutorSession: sessionID, ExecutorShell: shell, IdentityOwned: sessionID != nil && s.identityExecutor, ConversationID: conversationID,
+		ExecutorSession: sessionID, ExecutorShell: shell, ConversationID: conversationID,
+		// CLEANUP(added 2027-01-01): remove the writer once every Sampler replica runs an image
+		// containing #30101. Older replicas would abandon a new binding marked false.
+		IdentityOwned: sessionID != nil,
 	})
 }
 

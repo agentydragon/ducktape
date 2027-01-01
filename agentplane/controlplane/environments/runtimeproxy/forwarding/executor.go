@@ -54,7 +54,7 @@ func (s *executorServer) executionConnection(
 	if scope == nil || !newSession && scope.GetExpectedIncarnationUid() == "" {
 		return nil, nil, nil, status.Error(codes.InvalidArgument, "execution scope and expected incarnation are required")
 	}
-	if scope.GetAttribution() != nil {
+	if scope.IdentityUid != nil {
 		return nil, nil, nil, status.Error(codes.InvalidArgument, "Identity callers must omit execution attribution")
 	}
 	connection, err := s.resolve(ctx, uid, scope)

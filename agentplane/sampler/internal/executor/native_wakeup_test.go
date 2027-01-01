@@ -61,7 +61,7 @@ func TestSetupRecoversAfterConnectionExhaustion(t *testing.T) {
 	pb.RegisterExecutorServer(holder, proxy)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	stream, err := pb.NewExecutorClient(grpcserver.ConnectInMemory(t, holder)).OpenSession(ctx, &pb.OpenSessionRequest{RequestId: "holder", Scope: &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "holder"}}})
+	stream, err := pb.NewExecutorClient(grpcserver.ConnectInMemory(t, holder)).OpenSession(ctx, &pb.OpenSessionRequest{RequestId: "holder", Scope: &pb.ExecutionScope{IdentityUid: new("test-holder")}})
 	if err != nil {
 		t.Fatal(err)
 	}

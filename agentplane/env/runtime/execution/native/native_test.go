@@ -67,7 +67,7 @@ func TestSessionLookupRequiresOriginalAttribution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, other := range []Attribution{{IdentityUID: "test-other"}, {SessionID: owner.IdentityUID}, {}} {
+	for _, other := range []Attribution{{IdentityUID: "test-other"}, {}} {
 		if _, err := server.Session(other, session.ID()); !errors.Is(err, ErrForeignSession) {
 			t.Errorf("foreign lookup = %v, want foreign session", err)
 		}

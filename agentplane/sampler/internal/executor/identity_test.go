@@ -23,7 +23,7 @@ type identityReceiver struct {
 }
 
 func (r *identityReceiver) check(ctx context.Context, uid string, scope *pb.ExecutionScope) {
-	if uid != "test-env" || scope.GetExpectedIncarnationUid() != "test-incarnation" || scope.GetAttribution() != nil {
+	if uid != "test-env" || scope.GetExpectedIncarnationUid() != "test-incarnation" || scope.IdentityUid != nil {
 		r.t.Errorf("destination = %q, scope = %v", uid, scope)
 	}
 	values := metadata.ValueFromIncomingContext(ctx, auth.DelegationMetadataKey)
@@ -60,7 +60,7 @@ func TestIdentityExecutorDelegatesSession(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	client := pb.NewExecutorClient(conn)
-	scope := &pb.ExecutionScope{ExpectedIncarnationUid: "test-incarnation", Attribution: &pb.ExecutionScope_SessionId{SessionId: session}}
+	scope := &pb.ExecutionScope{ExpectedIncarnationUid: "test-incarnation"}
 	stream, err := client.OpenSession(ctx, &pb.OpenSessionRequest{EnvironmentUid: "test-env", Scope: scope})
 	if err != nil {
 		t.Fatal(err)
@@ -70,8 +70,5 @@ func TestIdentityExecutorDelegatesSession(t *testing.T) {
 	}
 	if _, err := client.StartProcess(ctx, &pb.StartProcessRequest{EnvironmentUid: "test-env", Scope: scope}); err != nil {
 		t.Fatal(err)
-	}
-	if scope.GetSessionId() != session {
-		t.Fatal("dispatch changed journal attribution")
 	}
 }

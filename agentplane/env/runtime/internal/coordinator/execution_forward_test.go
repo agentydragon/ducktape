@@ -72,14 +72,14 @@ func startDirectExecutionTestClient(t *testing.T, r *Runtime, incarnation string
 	}
 }
 
-func (h *directExecutionTestClient) open(ctx context.Context, sessionID, requestID string) (executorpb.Executor_OpenSessionClient, error) {
-	return h.executor.OpenSession(ctx, &executorpb.OpenSessionRequest{Scope: h.scope(sessionID), RequestId: requestID})
+func (h *directExecutionTestClient) open(ctx context.Context, identityUID, requestID string) (executorpb.Executor_OpenSessionClient, error) {
+	return h.executor.OpenSession(ctx, &executorpb.OpenSessionRequest{Scope: h.scope(identityUID), RequestId: requestID})
 }
 
-func (h *directExecutionTestClient) scope(sessionID string) *executorpb.ExecutionScope {
+func (h *directExecutionTestClient) scope(identityUID string) *executorpb.ExecutionScope {
 	return &executorpb.ExecutionScope{
 		ExpectedIncarnationUid: h.incarnation,
-		Attribution:            &executorpb.ExecutionScope_SessionId{SessionId: sessionID},
+		IdentityUid:            new(identityUID),
 	}
 }
 
@@ -220,11 +220,11 @@ func newBlockingDirectExecutor() *blockingDirectExecutor {
 	return &blockingDirectExecutor{started: make(chan struct{}), release: make(chan struct{})}
 }
 
-func (e *blockingDirectExecutor) startAndWaitForDispatch(t *testing.T, client *directExecutionTestClient, sessionID string) <-chan error {
+func (e *blockingDirectExecutor) startAndWaitForDispatch(t *testing.T, client *directExecutionTestClient, identityUID string) <-chan error {
 	t.Helper()
 	completed := make(chan error, 1)
 	go func() {
-		_, err := client.executor.StartProcess(client.callCtx, &executorpb.StartProcessRequest{Scope: client.scope(sessionID)})
+		_, err := client.executor.StartProcess(client.callCtx, &executorpb.StartProcessRequest{Scope: client.scope(identityUID)})
 		completed <- err
 	}()
 	select {

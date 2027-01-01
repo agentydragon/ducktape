@@ -163,11 +163,11 @@ func TestIdentityExecutor(t *testing.T) {
 		t.Fatalf("unfenced resume = %v", err)
 	}
 	start(direct, command, codes.OK)
-	command.Scope.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: b.Identity.UID}
+	command.Scope.IdentityUid = new(b.Identity.UID)
 	start(direct, command, codes.InvalidArgument)
-	command.Scope.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: a.Identity.UID}
+	command.Scope.IdentityUid = new("")
 	start(delegated, command, codes.InvalidArgument)
-	command.Scope.Attribution = nil
+	command.Scope.IdentityUid = nil
 	missing := proto.CloneOf(command)
 	missing.EnvironmentUid = ""
 	start(direct, missing, codes.InvalidArgument)

@@ -33,7 +33,7 @@ func TestCloseFileMarksUnknownHandle(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-identity"}}
+	scope := &pb.ExecutionScope{IdentityUid: new("test-identity")}
 	session, err := core.OpenAttributedSession(attribution(scope), "")
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestStartRejectsDefaultExcludes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-identity"}}
+	scope := &pb.ExecutionScope{IdentityUid: new("test-identity")}
 	session, err := core.OpenAttributedSession(attribution(scope), "")
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestProcessStartEnvironment(t *testing.T) {
 	server := &ProcessServer{Native: core}
 	response, err := server.StartProcess(t.Context(), &backend.StartProcessRequest{
 		Environment: map[string]string{"TEST_PROCESS_KEY_SECRET_TOKEN": "configured"},
-		Scope:       &pb.ExecutionScope{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-caller"}},
+		Scope:       &pb.ExecutionScope{IdentityUid: new("test-caller")},
 		Request: &process.StartProcessRequest{
 			Cwd: "file:///tmp", Argv: []string{"/bin/sh", "-c", `printf "%s:%s" "$TEST_PROCESS_KEY_SECRET_TOKEN" "$TEST_PROCESS_OMITTED"`},
 			IdleTimeout: durationpb.New(time.Minute), Wait: durationpb.New(5 * time.Second),
@@ -161,7 +161,7 @@ func TestProcessStartRefusals(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = core.Close() })
 	server := &ProcessServer{Native: core}
-	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-caller"}}
+	scope := &pb.ExecutionScope{IdentityUid: new("test-caller")}
 	dir := t.TempDir()
 	cwd := (&url.URL{Scheme: "file", Path: dir}).String()
 	start := func(uri string, argv ...string) error {
@@ -208,7 +208,7 @@ func TestTextPagesAndBackendReplacement(t *testing.T) {
 		return backend.NewProcessBackendServiceClient(grpcserver.ConnectInMemory(t, s))
 	}
 	client := connect(core)
-	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-caller"}}
+	scope := &pb.ExecutionScope{IdentityUid: new("test-caller")}
 	const uid = "fc578ee3-96ad-4e81-8d32-f203052c4a45"
 	start := &process.StartProcessRequest{EnvironmentUid: uid, Cwd: "file:///tmp", IdleTimeout: durationpb.New(time.Minute)}
 	read := &process.ReadProcessRequest{EnvironmentUid: uid, Wait: durationpb.New(time.Second)}
@@ -334,7 +334,7 @@ func TestProcessExitReasonsAndList(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = core.Close() })
 	server := &ProcessServer{Native: core}
-	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-caller"}}
+	scope := &pb.ExecutionScope{IdentityUid: new("test-caller")}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	for i, tc := range []struct {

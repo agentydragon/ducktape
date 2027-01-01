@@ -39,7 +39,7 @@ func probe(ctx context.Context, resume *string) (string, error) {
 	}
 	defer conn.Close()
 	client := executor.NewExecutorClient(conn)
-	scope := &executor.ExecutionScope{Attribution: &executor.ExecutionScope_SessionId{SessionId: "vm-oom-probe"}}
+	scope := &executor.ExecutionScope{IdentityUid: new("vm-oom-probe")}
 	stream, err := client.OpenSession(ctx, &executor.OpenSessionRequest{Scope: scope, RequestId: "vm-oom-open", ResumeSessionId: resume})
 	if err != nil {
 		return "", err

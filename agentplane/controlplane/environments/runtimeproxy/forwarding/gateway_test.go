@@ -53,7 +53,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	}
 	foreign := proto.CloneOf(scope)
 	foreign.ExpectedIncarnationUid = c.PodUID
-	foreign.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: "test-foreign"}
+	foreign.IdentityUid = new("test-foreign")
 	if _, _, _, err := server.executionConnection(t.Context(), identity.Uid, foreign, false); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("executor admitted caller-supplied Identity attribution: %v", err)
 	}

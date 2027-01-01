@@ -43,7 +43,7 @@ func (r *Runtime) admitExecutionCall(ctx context.Context, scope *executorpb.Exec
 		if callerOwned {
 			// Authorize this connection's current destination. Only the backend
 			// lifetime in the process ID fences a caller-owned process across calls.
-			scope = &executorpb.ExecutionScope{Attribution: scope.GetAttribution(), ExpectedIncarnationUid: authorization.IncarnationUID()}
+			scope = &executorpb.ExecutionScope{IdentityUid: new(scope.GetIdentityUid()), ExpectedIncarnationUid: authorization.IncarnationUID()}
 		}
 		if err := validateExecutionScope(scope, r.config.Launch.GetEnvironment(), authorization.EnvironmentUID(), authorization.IncarnationUID()); err != nil {
 			return err
@@ -91,7 +91,7 @@ func (r *Runtime) registerExecutionCallLocked(cancel context.CancelFunc, release
 }
 
 func validateExecutionScope(scope *executorpb.ExecutionScope, environment *envconfig.EnvironmentIdentity, environmentUID, incarnationUID string) error {
-	if (scope.GetSessionId() == "" && scope.GetIdentityUid() == "") || scope.GetExpectedIncarnationUid() == "" {
+	if scope.GetIdentityUid() == "" || scope.GetExpectedIncarnationUid() == "" {
 		return status.Error(codes.InvalidArgument, "execution scope is incomplete")
 	}
 	if environmentUID != environment.GetUid() {

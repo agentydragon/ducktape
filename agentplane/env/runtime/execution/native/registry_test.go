@@ -22,20 +22,18 @@ func TestCallerOwnedProcesses(t *testing.T) {
 	if err != nil || !page.Closed || page.ExitCode == nil || *page.ExitCode != 7 || streamText(page, "stdout") != "out" || streamText(page, "stderr") != "err" {
 		t.Fatalf("start: %+v, %v", page, err)
 	}
-	for _, other := range []Attribution{{SessionID: owner.IdentityUID}, {IdentityUID: "other"}} {
-		foreign, err := server.Processes(other)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(foreign.List()) != 0 {
-			t.Fatal("foreign process listed")
-		}
-		_, read := foreign.Read(t.Context(), id, OutputRequest{})
-		_, terminate := foreign.Terminate(id)
-		for name, err := range map[string]error{"read": read, "write": foreign.Write(t.Context(), id, []byte("x"), false), "signal": foreign.Signal(id), "terminate": terminate, "release": foreign.Release(id)} {
-			if !errors.Is(err, ErrUnknownProcess) {
-				t.Errorf("foreign %s: %v", name, err)
-			}
+	foreign, err := server.Processes(Attribution{IdentityUID: "test-other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(foreign.List()) != 0 {
+		t.Fatal("foreign process listed")
+	}
+	_, read := foreign.Read(t.Context(), id, OutputRequest{})
+	_, terminate := foreign.Terminate(id)
+	for name, err := range map[string]error{"read": read, "write": foreign.Write(t.Context(), id, []byte("x"), false), "signal": foreign.Signal(id), "terminate": terminate, "release": foreign.Release(id)} {
+		if !errors.Is(err, ErrUnknownProcess) {
+			t.Errorf("foreign %s: %v", name, err)
 		}
 	}
 	second, err := server.Processes(owner)

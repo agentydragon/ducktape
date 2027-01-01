@@ -66,8 +66,10 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		return nil, nil, err
 	}
 	client := executorpb.NewExecutorClient(connection)
-	scope := &executorpb.ExecutionScope{
-		ExpectedIncarnationUid: request.GetExpectedIncarnationUid(), Attribution: &executorpb.ExecutionScope_SessionId{SessionId: session.ID},
+	scope := &executorpb.ExecutionScope{ExpectedIncarnationUid: request.GetExpectedIncarnationUid()}
+	if settings.GetInsecureLocaltestDirectExecutor() != nil {
+		// Only the direct test backend bypasses Environments admission.
+		scope.IdentityUid = new(request.GetExecutionIdentity().GetUid())
 	}
 	processChanges := &processChangeBroadcaster{}
 	executor := &Executor{
@@ -77,7 +79,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		environment: map[string]string{"AGENTPLANE_SESSION_ID": session.ID}, processLocks: map[string]*sync.Mutex{}, processChanges: processChanges,
 	}
 	executor.workspacePrepared.Store(session.WorkspacePrepared)
-	initialSessionID, ownerChanged, err := store.ExecutorSessionToResume(ctx, owner)
+	initialSessionID, err := store.ExecutorSessionToResume(ctx, owner)
 	if err != nil {
 		_ = connection.Close()
 		return nil, nil, err
@@ -85,7 +87,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	bindings := &storeBindings{store: store, owner: owner, workspacePrepared: &executor.workspacePrepared}
 	executor.transport = transport.New(transport.Config{
 		Client: client, Connection: connection, Journal: bindings, Bindings: bindings, ProcessChanges: processChanges,
-		EnvironmentUID: request.GetExecutor().GetTarget().GetUid(), Scope: scope, Lifetime: ctx, InitialSessionID: initialSessionID, InitialOwnerChanged: ownerChanged,
+		SamplerSessionID: session.ID, EnvironmentUID: request.GetExecutor().GetTarget().GetUid(), Scope: scope, Lifetime: ctx, InitialSessionID: initialSessionID,
 		RPCTimeout:           settings.RPCTimeout(),
 		EffectJournalTimeout: settings.EffectJournalTimeout(),
 		CleanupTimeout:       settings.ExecutorCleanupTimeout(),
@@ -117,7 +119,7 @@ func (e *Executor) prepareWorkspace(ctx context.Context) error {
 	if observation.exitCode == nil || *observation.exitCode != 0 {
 		return &toolcontract.Rejection{Message: fmt.Sprintf("workspace preparation did not complete successfully (process session_id %d): %s; the requested operation was not dispatched", sessionID, tooloutput.LossyUTF8(observation.output.WithOmissionMarker()))}
 	}
-	if err := e.store.PreparedWorkspace(ctx, e.owner, e.transport.ScopeSnapshot().GetSessionId()); err != nil {
+	if err := e.store.PreparedWorkspace(ctx, e.owner, e.transport.SamplerSessionID()); err != nil {
 		return err
 	}
 	e.workspacePrepared.Store(true)

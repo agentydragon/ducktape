@@ -2473,7 +2473,7 @@ flowchart LR
     ENVIRONMENT_SHARED_IDENTITY[Environments sharing an Identity, section 3]
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
     CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form for opening without an Environment]
-    SAMPLER_GATEWAY_EXECUTOR_REMOVAL[Ready: census, then drop the owner-change path and its column]
+    SAMPLER_GATEWAY_EXECUTOR_REMOVAL[Ready: stop writing executor_identity_owned, then drop it]
     SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open]
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Blocked: Sampler Sessions use any Environment of their Identity]
     CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending the Environment]
@@ -2679,14 +2679,14 @@ on operator hold. Same-principal work can proceed.
 **Ready.** The Sampler calls Executor only through the Environments
 [Identity route](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization); its
 `gateway` setting ([#30036](https://github.com/agentydragon/ducktape/pull/30036)) and the Runtime Gateway's Sampler
-admission ([#30043](https://github.com/agentydragon/ducktape/pull/30043)) are gone. Remove the rest, each step once
-the previous one is live:
+admission ([#30043](https://github.com/agentydragon/ducktape/pull/30043)) are gone.
+[#30101](https://github.com/agentydragon/ducktape/pull/30101) removes the Sampler's owner-change replacement
+path and stops reading `executor_identity_owned`. It also removes Session attribution from Runtime and
+reserves `ExecutionScope.session_id`. Older Sampler replicas still need the ownership marker to resume handles.
 
-1. Once no open binding has `executor_identity_owned = false`, the Sampler drops the owner-change replacement path
-   ([#29990](https://github.com/agentydragon/ducktape/pull/29990)) and stops reading the column. If no caller
-   still sets `ExecutionScope.session_id`, which the Identity route refuses, the Runtime drops that attribution
-   and the proto reserves the field.
-2. A separate migration PR drops `sampler_conversation.executor_identity_owned`.
+1. Once every Sampler replica runs an image containing #30101, stop writing `executor_identity_owned`.
+2. Once every Sampler replica has stopped writing it, drop `sampler_conversation.executor_identity_owned`
+   in a separate migration PR.
 
 **Exit:** the Sampler has one Executor route and the column is gone.
 
