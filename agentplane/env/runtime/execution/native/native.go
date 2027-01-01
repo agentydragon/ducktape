@@ -36,6 +36,7 @@ var (
 	ErrUnknownProcess  = errors.New("process not found")
 	ErrProcessExists   = errors.New("process ID already exists")
 	ErrInvalidRequest  = errors.New("invalid request")
+	ErrStartRefused    = errors.New("no process started")
 	ErrUnknownFile     = errors.New("file handle not found")
 )
 
@@ -459,11 +460,16 @@ func (s *Session) start(r StartRequest, owner Attribution, idle time.Duration) e
 		return errors.New("child wait ownership requires linux amd64 or arm64")
 	}
 	if r.ProcessID == "" || len(r.Argv) == 0 || r.Argv[0] == "" {
-		return fmt.Errorf("%w: process ID and argv required", ErrInvalidRequest)
+		return fmt.Errorf("%w: %w: process ID and argv required", ErrInvalidRequest, ErrStartRefused)
+	}
+	for i, arg := range r.Argv {
+		if strings.ContainsRune(arg, 0) {
+			return fmt.Errorf("%w: %w: argv[%d] contains NUL", ErrInvalidRequest, ErrStartRefused, i)
+		}
 	}
 	dir, err := filePath(r.Cwd)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: cwd %q: %w", ErrStartRefused, r.Cwd, err)
 	}
 	if len(r.ProcessID) > 256 {
 		return fmt.Errorf("%w: process ID too long", ErrInvalidRequest)
@@ -482,6 +488,18 @@ func (s *Session) start(r StartRequest, owner Attribution, idle time.Duration) e
 		}
 		s.starts.Done()
 	}()
+	// Only preflight can promise no launch. Files may change before exec;
+	// a lost launcher response must still be treated as uncertain.
+	info, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("%w: cwd %q: %w", ErrStartRefused, r.Cwd, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%w: cwd %q is not a directory", ErrStartRefused, r.Cwd)
+	}
+	if err := unix.Access(dir, unix.X_OK); err != nil {
+		return fmt.Errorf("%w: cwd %q: %w", ErrStartRefused, r.Cwd, err)
+	}
 	executable := r.Argv[0]
 	if !strings.ContainsRune(executable, '/') {
 		path := "/bin:/usr/bin"
@@ -505,9 +523,17 @@ func (s *Session) start(r StartRequest, owner Attribution, idle time.Duration) e
 			}
 		}
 		if found == "" {
-			return errors.New("executable not found in child PATH")
+			return fmt.Errorf("%w: executable %q not found in child PATH", ErrStartRefused, executable)
 		}
 		executable = found
+	}
+	path := executable
+	if !filepath.IsAbs(path) {
+		// Preserve symlinks followed by "..", as the child would.
+		path = dir + "/" + path
+	}
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || unix.Access(path, unix.X_OK) != nil {
+		return fmt.Errorf("%w: cannot execute %q", ErrStartRefused, r.Argv[0])
 	}
 	cmd := exec.Command(executable, r.Argv[1:]...)
 	cmd.Args[0] = r.Argv[0]
