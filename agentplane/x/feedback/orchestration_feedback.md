@@ -2,7 +2,7 @@
 
 See the [December 20–23 staging investigation](thread_orchestration_audit.md) for the first case review.
 
-## 2027-01-01 · Open: a worker kept skipping its inbox after a task-scoped instruction
+## 2027-01-01 · Open: Session status notices flooded a worker, then an instruction silenced its inbox
 
 **Observed.** At 14:59 UTC an orchestrating agent sent
 [worker Session `c83916a1-c3b0-490d-9644-4e060e9cf8e4`](https://agentplane-staging.allegedly.works/#/sessions/c83916a1-c3b0-490d-9644-4e060e9cf8e4)
@@ -13,17 +13,80 @@ as requested”. The diagnosis finished around 15:19. The worker kept skipping n
 its later tasks, including PR check and review notices for its own open PRs, until the
 operator noticed around 19:40. The orchestrator lifted the instruction at 19:45.
 
-**Cause.** The orchestrator gave the instruction; the worker did not decide it. “While you work
-on this” named no end the worker could check, and no later message revoked it. The instruction
-meant to keep routine notices from interrupting the diagnosis.
+**Why the orchestrator said it.** The worker did not decide this; the orchestrator did. At its
+14:53 check it found the worker's 13:17 failure report about 90 minutes late: later turns
+started by inbox notices (“Routine session activity only …”) had replaced it as the worker's
+last report. 57 of the worker's 59 turns between 13:17 and 15:00 started from notices alone.
+The orchestrator did not look at what the notices were. “While you work on this” named no end
+the worker could check, and no later message revoked it.
+
+**What the inbox held.**
+
+- From December 31 08:44 to January 1 19:51 the worker received 2,232 inputs. 2,165 were inbox
+  notices, and 419 of its 460 turns started from notices alone.
+- From 15:06 to 19:45 the inbox gained 622 entries: 306 Session status entries from one
+  subscription, 310 GitHub entries from five PR subscriptions and six Action request events.
+  None needed action.
+- The Session subscription watches the
+  [Runtime worker `3c668cb0-ad69-44d4-b201-139dcecf391d`](https://agentplane-staging.allegedly.works/#/sessions/3c668cb0-ad69-44d4-b201-139dcecf391d).
+  The Actions worker created it at 04:55 with `agentplane notifications subscribe session`,
+  while the two split a Code Mode task by mailbox. Nobody cancelled it when that work merged
+  around 13:10.
+- Its 306 entries are full status snapshots. The pending command count rose 133 times and fell
+  117 times, a turn started 39 times and went idle 39 times, and 10 entries reported
+  `REASON_STREAM_LOST`.
+
+**A chain, not a loop.**
+
+- The Runtime worker watches the `rendered` branch head. Each push adds two entries to its
+  inbox: the webhook and the branch-head observation. 955 of its first 1,000 inputs were
+  notices, and 98 of those 130 turns started from notices alone.
+- Each notice delivered to the Runtime worker is a queued command, and each turn sets and
+  clears its active turn. Every such change is a new status snapshot, so it becomes an entry in
+  the Actions worker's inbox and wakes that worker.
+- One push to `rendered` thus leads to one Runtime worker turn and several entries and turns
+  for the Actions worker. The Runtime worker does not watch the Actions worker, so the chain
+  ends there. Because a notice delivery itself changes the receiving Session's status, two
+  Sessions watching each other would keep waking each other.
+- The orchestrator is a Claude thread outside Agentplane. It reads workers through History on
+  an hourly check and has no Agentplane inbox. The queue, turn and stream counts above are the
+  Actions worker's own summary of its 306 entries.
+
+**Second-level cause: both watches outlived their reasons.**
+
+- The Runtime worker created its `rendered` watch at 08:58 to learn when the Code Mode supervisor
+  image got pinned. That need ended when the sidecar merged at 13:10. At 19:33 it cancelled its
+  PR watches and kept this one. 222 commits reached `rendered` between 08:58 and 20:05.
+- The Actions worker's Session subscription served a handoff. The orchestrator had split the
+  task and told it to mail the Runtime worker the supervisor facts. The Runtime worker was a
+  peer, not a worker the Actions worker created or managed. The Actions worker gave no reason
+  for subscribing. It subscribed in the same command as its first message to that peer.
+- The Session source takes only a Session ID. It delivers the current record, then a coalesced
+  snapshot on every meaningful status change, and it has no filter.
+- The [delegation guide](../../action_service/docs/agents/session_delegation.md#follow-worker-progress)
+  says to subscribe on creating or taking over a worker, and to cancel on no longer managing it.
+  Nothing told either worker to cancel a watch once its reason was gone.
+- Most notices steered a running turn rather than starting one. Of the Runtime worker's 1,041
+  notices from December 31 08:44 to January 1 20:05, 917 arrived during a running turn and 124
+  started one. None queued. Still, 120 of its 152 turns had only notices as input. At least
+  1,705 of the Actions worker's 2,165 notices arrived during a running turn.
+
+**Operator's decision (January 1, 20:09 UTC).** “we should make sure that agents know that their
+subscriptions are theirs to manage, i.e. if they subscribed to something and the reason is no
+longer there, they should unsubscribe from it”. The orchestrator had both workers cancel their
+watches. The agent-facing text for subscriptions and watches is to say so as a plain instruction,
+with no new mechanism.
+
+**Operator's thoughts, not decisions.**
+
+- Even a watch that was still needed should not have reported every status change to the
+  watching Session.
+- Session subscriptions as built may cause amplification. He had in mind something narrower, such
+  as telling an orchestrator that a Session it started has just completed its turn.
+- He does not want to choose a solution yet.
 
 **Lesson for orchestrators.** An instruction that suspends standing guidance names its end
 (“until you report the diagnosis”) and is lifted explicitly in the next task message.
-
-**Open question.** Should inbox notices have a mode the worker or orchestrator can set for
-focused work, such as batching routine notices, instead of the agent ignoring them? A Session
-whose acknowledged cursor falls far behind its inbox could also be easier for the operator to
-spot.
 
 ## 2026-12-28 · Open: a worker requested operator approval to read its own inbox
 
