@@ -48,12 +48,10 @@ errors use PostgreSQL `json` to preserve opaque values, including escaped NUL an
 Service executors serialize RPC replies with protobuf field names and include any public
 response wrapper. Store that JSON once. Replay never decodes it against the current RPC schema.
 
-The service applies Goose migrations before opening listeners or starting workers. Replicas use
-the environment's rolling deployment profile, and a startup probe waits for migration and service
-initialization before normal health checks begin. Goose serializes concurrent starts with its
-PostgreSQL session lock. Schema changes must remain compatible with old and new replicas during a
-roll. Empty databases start at [baseline 39](migrations/00039_baseline.sql). For older backups,
-follow the [restore procedure](../postgres/migrate/README.md#postgresql-baselines).
+The startup probe waits for [Goose](../postgres/migrate/README.md) and service initialization.
+Keep schema changes compatible with overlapping replicas. Empty databases start at
+[baseline 39](migrations/00039_baseline.sql); see the
+[restore procedure](../postgres/migrate/README.md#postgresql-baselines) for older backups.
 
 Nullable delegated actor snapshots and typed Session or Connection/grant UUID columns record
 attribution. Absence denotes a direct call or an admitting writer that predates attribution
@@ -100,12 +98,8 @@ certificate resolves to the live Identity incarnation named by its WorkloadCrede
 a live PolicyBinding. Owned workloads retain their existing incarnation checks; a standing workload
 requires no Environment or Pod. The service reads every Identity through PolicyService (required `policy_service`
 setting). Service certificates supply no workload, ServiceAccount or Pod proof.
-Kubernetes bearer tokens are refused, including valid tokens for the former audience. No TokenReview
-client is constructed for receiver admission. `reader_accounts` and `connection_delegation_actor` are
-not accepted receiver settings. The shared listener schema has one authentication mode, `spiffe`, and
-refuses any other mode while decoding, so a `kubernetes_bearer` entry stops startup rather than
-granting nothing.
-Operator RPCs retain their separately verified OIDC contract and explicit service-plus-OIDC exception.
+The listener accepts only `spiffe` as its workload authentication mode; Kubernetes bearer tokens
+are refused. Operator RPCs verify OIDC independently, including on the service-plus-OIDC path.
 
 The Gate admits only explicitly listed full gRPC method names; any other method is denied before
 its handler runs. ActionService methods use workload admission, while OperatorActionService,
