@@ -3,8 +3,9 @@ import type { EnvironmentDescriptor } from "../../controlplane/environments/api/
 import { SessionStatus_Materialization } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
 import { NotificationStatus } from "../notifications/notification_status";
-import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text } from "@mantine/core";
-import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
+import { Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text } from "@mantine/core";
+import { HeaderMenuTrigger } from "../ui/header_menu/trigger";
+import { IconPlus, IconTrash } from "../ui/icons";
 import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
 import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
 import { LastSeen } from "../ui/last_seen";
@@ -395,11 +396,7 @@ export function EnvironmentPage({
           />
           <SuspendResume environment={environment} />
           <Menu position="bottom-end">
-            <Menu.Target>
-              <ActionIcon size="sm" variant="subtle" color="gray" aria-label="More Environment actions">
-                <IconDotsVertical />
-              </ActionIcon>
-            </Menu.Target>
+            <HeaderMenuTrigger label="More Environment actions" />
             <Menu.Dropdown>
               <Menu.Item hiddenFrom="sm" onClick={() => setNotificationsOpen(true)}>
                 Notifications

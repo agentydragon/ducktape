@@ -282,6 +282,7 @@ ts_library(
         "//agentplane/frontend/transport:query",
         "//agentplane/frontend/ui:change_failure",
         "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui/header_menu",
         "//agentplane/thread_service/api:threads_pb",
     ],
 )

@@ -4,7 +4,8 @@ import { useContext, type JSX, useState } from "react";
 import type { Thread } from "../../thread_service/api/threads_pb";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
-import { IconArchive, IconArchiveOff, IconDotsVertical } from "../ui/icons";
+import { HeaderMenuTrigger } from "../ui/header_menu/trigger";
+import { IconArchive, IconArchiveOff } from "../ui/icons";
 import { threads } from "./client";
 import { IndexDetails } from "./index_provider";
 
@@ -70,19 +71,13 @@ export function ThreadActions({
         </Tooltip>
       ) : (
         <Menu position="bottom-end">
-          <Menu.Target>
-            <ActionIcon
-              ref={shownBy}
-              size="sm"
-              variant="subtle"
-              color="gray"
-              aria-label="Thread actions"
-              disabled={disabled}
-              loading={pending}
-            >
-              <IconDotsVertical size={16} />
-            </ActionIcon>
-          </Menu.Target>
+          <HeaderMenuTrigger
+            label="Thread actions"
+            iconSize={16}
+            buttonRef={shownBy}
+            disabled={disabled}
+            loading={pending}
+          />
           <Menu.Dropdown>
             <Menu.Item
               disabled={disabled}
