@@ -629,7 +629,7 @@ async def _wakes_only_opted_in_environment(
     gateway_config = json.loads(await cluster.kubectl("get", "configmap", f"{WORKLOAD}-settings", "-o", "json"))
     gateway_settings = yaml.safe_load(gateway_config["data"]["settings.yaml"])
     expected_dispatcher_callers = {"spiffe://agentplane/app", "spiffe://agentplane/github-observer"}
-    assert set(gateway_settings["dispatcher_service_callers"]) == expected_dispatcher_callers
+    assert set(gateway_settings["service_caller_methods"]["callers"]) == expected_dispatcher_callers
 
     policies = list(LAUNCH_DEFAULT_POLICY_SETS)
     suffix = uuid4().hex[:8]

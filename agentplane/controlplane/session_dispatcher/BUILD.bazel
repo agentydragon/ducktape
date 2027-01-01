@@ -10,6 +10,20 @@ load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 package(default_visibility = ["//agentplane:__subpackages__"])
 
 py_library(
+    name = "service_callers",
+    srcs = ["service_callers.py"],
+    visibility = [
+        "//agentplane/controlplane/session_dispatcher/testing:__pkg__",
+        "//cluster/cdk8s/agentplane:__pkg__",
+    ],
+    deps = [
+        "//agentplane/controlplane/session_dispatcher:config_pb2",
+        "//agentplane/net/peertls:config",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+    ],
+)
+
+py_library(
     name = "client",
     srcs = ["client.py"],
     deps = [

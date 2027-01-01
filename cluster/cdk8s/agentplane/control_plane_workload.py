@@ -24,6 +24,7 @@ from constructs import Construct
 from google.protobuf import duration_pb2
 
 from agentplane.controlplane.session_dispatcher import config_pb2
+from agentplane.controlplane.session_dispatcher.service_callers import service_caller_methods
 from agentplane.identity.auth import delegation_pb2
 from agentplane.llm_ingress import config_pb2 as llm_ingress_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
@@ -259,7 +260,7 @@ class ControlPlane(Construct):
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             gateway_tls=client.client_tls(RUNTIME_PROXY_URI, client_uri=SESSIONS_URI),
             gateway_target=runtime_gateway.service(namespace).authority,
-            dispatcher_service_callers=sorted({APP_URI, GITHUB_OBSERVER_URI}),
+            service_caller_methods=service_caller_methods((APP_URI, GITHUB_OBSERVER_URI)),
             dispatcher_service_delegation=dispatcher_service_delegation,
             # The defaults the file has always spelled out.
             max_queued_per_session=1000,
