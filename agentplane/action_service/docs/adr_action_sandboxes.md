@@ -9,6 +9,9 @@
 
 ## Replacement direction
 
+The [unified Environment API proposal](../../docs/unified_environments.md) works through
+the create, command and disposal calls and a phased migration from these boxes.
+
 The operator's words, 2026-12-26: unify Action boxes "with machinery that makes environments in
 agentplane - or at least from similar legos", so that Environments and Action-Service-launched boxes
 "have a single interface for both of them eventually". A box-style Environment "could totally still
