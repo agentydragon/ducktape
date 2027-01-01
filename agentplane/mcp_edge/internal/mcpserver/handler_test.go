@@ -440,6 +440,29 @@ func TestAWaitUsesTheLastReceiptOnlyOnCleanStreamEnd(t *testing.T) {
 	}
 }
 
+func TestAWaitStopsAtTheFirstMalformedReceipt(t *testing.T) {
+	other := testRequest(pb.ActionState_ACTION_STATE_SUCCEEDED)
+	other.Id = "00000000-0000-0000-0000-0000000000a2"
+	for _, tc := range []struct {
+		name  string
+		frame *pb.ActionRequest
+	}{
+		{"empty", nil},
+		{"different request", other},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := &recordingCore{}
+			watch := sendThenFail(codes.OK, testRequest(pb.ActionState_ACTION_STATE_RUNNING), tc.frame,
+				testRequest(pb.ActionState_ACTION_STATE_SUCCEEDED))
+			session := newHarness(t, recorder.core(nil, watch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
+			result := callTool(t, session, "get_action_request", `{"request_id": "`+testRequestID+`", "wait": {"wait_seconds": 10}}`)
+			if got := text(t, result); !result.IsError || got != string(updatesLost) {
+				t.Fatalf("answer = %q (error %v), want %q", got, result.IsError, updatesLost)
+			}
+		})
+	}
+}
+
 func TestAWatchTheCoreEndsEarlyReturnsTheDefinedToolError(t *testing.T) {
 	for _, tc := range []struct {
 		code codes.Code

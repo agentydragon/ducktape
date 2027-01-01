@@ -268,17 +268,11 @@ func (s *Session) Await(ctx context.Context, requestID string) (*action_servicep
 			return retryableStreamError(ctx, err)
 		}
 		for {
-			frame, recvErr := actionwatch.Recv(stream, requestID)
+			receipt, recvErr := actionwatch.Recv(stream, requestID)
 			if recvErr != nil {
 				return retryableStreamError(ctx, recvErr)
 			}
-			// Await returns the last nonempty frame alongside any error.
-			if frame.Receipt != nil {
-				last = frame.Receipt
-			}
-			if frame.ValidationErr != nil {
-				return frame.ValidationErr
-			}
+			last = receipt
 			if actionstate.Terminal(last.GetState()) {
 				return nil
 			}

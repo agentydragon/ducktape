@@ -8,26 +8,24 @@ import (
 	"google.golang.org/grpc"
 )
 
-// Frame separates a malformed receipt from a stream failure. Receipt is the
-// actual payload, even if the server sent a different request.
-type Frame struct {
-	Receipt       *pb.ActionRequest
-	ValidationErr error
-}
+var (
+	ErrEmptyReceipt = errors.New("Action Service watch returned an empty receipt")
+	ErrWrongRequest = errors.New("Action Service watch returned a different request")
+)
 
-// Recv reads one frame. It returns stream errors (including EOF) unchanged
+// Recv returns only receipts for requestID. It passes stream errors (including EOF) through unchanged
 // so the host can decide when to stop waiting or reconnect.
-func Recv(stream grpc.ServerStreamingClient[pb.WatchActionRequestResponse], requestID string) (Frame, error) {
+func Recv(stream grpc.ServerStreamingClient[pb.WatchActionRequestResponse], requestID string) (*pb.ActionRequest, error) {
 	response, err := stream.Recv()
 	if err != nil {
-		return Frame{}, err
+		return nil, err
 	}
-	frame := Frame{Receipt: response.GetActionRequest()}
-	switch {
-	case frame.Receipt == nil:
-		frame.ValidationErr = errors.New("Action Service watch returned an empty receipt")
-	case frame.Receipt.GetId() != requestID:
-		frame.ValidationErr = errors.New("Action Service watch returned a different request")
+	receipt := response.GetActionRequest()
+	if receipt == nil {
+		return nil, ErrEmptyReceipt
 	}
-	return frame, nil
+	if receipt.GetId() != requestID {
+		return nil, ErrWrongRequest
+	}
+	return receipt, nil
 }
