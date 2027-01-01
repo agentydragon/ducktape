@@ -3,7 +3,7 @@ package v1alpha1
 import "k8s.io/apimachinery/pkg/runtime"
 
 // Grant mirrors the permission oneof. Each item keeps its original position.
-// +kubebuilder:validation:XValidation:rule="[has(self.http), has(self.git), has(self.github), has(self.postgres), has(self.session), has(self.environment), has(self.autoApprove), has(self.readStoragePoolInventory), has(self.llmRoute), has(self.admin)].filter(p, p).size() == 1",message="Select exactly one variant."
+// +kubebuilder:validation:XValidation:rule="[has(self.http), has(self.git), has(self.github), has(self.postgres), has(self.session), has(self.environment), has(self.volume), has(self.autoApprove), has(self.readStoragePoolInventory), has(self.llmRoute), has(self.admin)].filter(p, p).size() == 1",message="Select exactly one variant."
 type Grant struct {
 	HTTP                     *HTTPAccess        `json:"http,omitempty"`
 	Git                      *GitAccess         `json:"git,omitempty"`
@@ -11,10 +11,25 @@ type Grant struct {
 	Postgres                 *PostgresAccess    `json:"postgres,omitempty"`
 	Session                  *SessionAccess     `json:"session,omitempty"`
 	Environment              *EnvironmentAccess `json:"environment,omitempty"`
+	Volume                   *VolumeAccess      `json:"volume,omitempty"`
 	AutoApprove              *ActionApproval    `json:"autoApprove,omitempty"`
 	ReadStoragePoolInventory *Marker            `json:"readStoragePoolInventory,omitempty"`
 	LLMRoute                 *LLMRouteAccess    `json:"llmRoute,omitempty"`
 	Admin                    *AdminAccess       `json:"admin,omitempty"`
+}
+
+// VolumeAccess lets the subject create or delete its own Volumes in exact storage pools.
+type VolumeAccess struct {
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=2
+	// +kubebuilder:validation:items:Enum=OPERATION_CREATE;OPERATION_DELETE
+	Operations []string `json:"operations"`
+	// PoolUIDs pins the backend UIDs, not the names or Kubernetes UIDs of StoragePool objects.
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:items:Pattern=`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`
+	PoolUIDs []string `json:"poolUids"`
 }
 
 // LLMRouteAccess lets its holder call these LLM routes through LLM ingress.
