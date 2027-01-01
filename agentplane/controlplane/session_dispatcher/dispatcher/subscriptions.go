@@ -354,7 +354,7 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.WatchSubscriptionsRequest, 
 
 func (s *Service) ReportProviderStatus(ctx context.Context, request *dispatcherpb.ReportProviderStatusRequest) (*dispatcherpb.ReportProviderStatusResponse, error) {
 	r := request.GetSubscription()
-	caller, err := s.providerCaller(ctx)
+	caller, err := providerCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
