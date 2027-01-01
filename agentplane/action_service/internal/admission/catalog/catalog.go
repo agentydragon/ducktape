@@ -431,30 +431,24 @@ func ApplyGroupProfiles(group *Group, actions map[string]ActionDefinition) (map[
 	if err := ValidateActionNames(group, actions); err != nil {
 		return nil, err
 	}
-	if group.Reflected() && group.ServiceProfileID == "" {
-		return nil, fmt.Errorf("reflected RPCs require a service profile")
+	if group.Reflected() && group.CallerProfileID == "" && group.ServiceProfileID == "" {
+		return nil, fmt.Errorf("reflected RPCs require a caller or service profile")
 	}
 	if !group.Reflected() && group.CallerProfileID == "" {
 		return actions, nil
 	}
+	var profiles []string
+	for _, id := range []string{group.CallerProfileID, group.ServiceProfileID} {
+		if id != "" {
+			profiles = append(profiles, id)
+		}
+	}
+	slices.Sort(profiles)
 	for name, definition := range actions {
 		if strings.Contains(name, "__") {
 			return nil, fmt.Errorf("invalid direct Action name %q", name)
 		}
-		if group.Reflected() {
-			definition.AllowedProfiles = []string{group.ServiceProfileID}
-			if group.CallerProfileID != "" {
-				definition.AllowedProfiles = append(definition.AllowedProfiles, group.CallerProfileID)
-				slices.Sort(definition.AllowedProfiles)
-			}
-			actions[name] = definition
-			continue
-		}
-		definition.AllowedProfiles = []string{group.CallerProfileID}
-		if group.ServiceProfileID != "" {
-			definition.AllowedProfiles = append(definition.AllowedProfiles, group.ServiceProfileID)
-			slices.Sort(definition.AllowedProfiles)
-		}
+		definition.AllowedProfiles = slices.Clone(profiles)
 		actions[name] = definition
 	}
 	return actions, nil

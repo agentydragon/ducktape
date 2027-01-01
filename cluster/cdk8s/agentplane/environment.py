@@ -250,21 +250,17 @@ class ActionsProps:
     # CiliumNetworkPolicy egress rules appended after the shared DNS/kube-apiserver/
     # postgres rules: this environment's OIDC provider, MCP servers, ...
     extra_egress: Sequence[CiliumNetworkPolicySpecEgress] = field(default_factory=tuple)
-    # Exposed services offer direct tools and reflected Actions. Reflected groups can also offer a profile
-    # for an approval by a named operator Identity.
+    # Exposed services offer direct tools. Either profile also enables their reflected Actions.
     exposed_services: frozenset[ExposedServiceKey] = frozenset()
     exposed_service_profile_id: Key | None = None
     exposed_caller_profile_id: Key | None = None
     history_wait: ServiceActionGroupProps | None = None
 
     def __post_init__(self) -> None:
-        if self.exposed_caller_profile_id is not None and not self.exposed_services:
-            raise ValueError("exposed_caller_profile_id requires exposed_services")
-        if bool(self.exposed_services) != (self.exposed_service_profile_id is not None):
-            raise ValueError(
-                "exposed_service_profile_id is set exactly when exposed_services is not empty: "
-                f"{self.exposed_services=}, {self.exposed_service_profile_id=}"
-            )
+        if not self.exposed_services and (
+            self.exposed_caller_profile_id is not None or self.exposed_service_profile_id is not None
+        ):
+            raise ValueError("exposed profiles require exposed_services")
 
 
 @dataclass(frozen=True)

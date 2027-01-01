@@ -3,7 +3,7 @@
 From this one list come the Action Service's grpc groups and endpoints, the MCP Edge and Central Sampler tool peers
 and their network rules, the Environment sidecar's platform routes, the central proxy's passthrough targets and the
 `agentplane` CLI's `AGENTPLANE_RPC_SERVICES`. An environment offers a subset as tools and Actions
-(`ActionsProps.exposed_services`), and its receivers admit direct tools and the Action Service by the same keys.
+(`ActionsProps.exposed_services`). Direct peers use that set; separately configured profiles offer Actions.
 """
 
 from __future__ import annotations
@@ -223,28 +223,32 @@ def proxy_passthrough_services(namespace: str) -> tuple[ServiceRef, ...]:
     )
 
 
+def _reflected_services(env: Environment) -> tuple[ExposedService, ...]:
+    if env.actions.exposed_caller_profile_id is None and env.actions.exposed_service_profile_id is None:
+        return ()
+    return offered(env)
+
+
 def service_action_groups(env: Environment) -> dict[str, config_pb2.ActionGroup]:
     """Attach the profiles offered by reflected RPCs and History waits."""
     groups: dict[str, config_pb2.ActionGroup] = {}
-    service_profile_id = env.actions.exposed_service_profile_id
-    if service_profile_id is not None:
-        for service in offered(env):
-            groups[service.key] = config_pb2.ActionGroup(
-                title=service.title,
-                description=service.description,
-                executor=config_pb2.Executor(
-                    executor_kind=executor_kind_pb2.EXECUTOR_KIND_GRPC,
-                    description=(
-                        "Call the service with the authority selected by the Action's execution profile. "
-                        "To act as yourself, call the RPC directly."
-                    ),
-                    endpoint=service.endpoint.key,
-                    service=service.service,
+    for service in _reflected_services(env):
+        groups[service.key] = config_pb2.ActionGroup(
+            title=service.title,
+            description=service.description,
+            executor=config_pb2.Executor(
+                executor_kind=executor_kind_pb2.EXECUTOR_KIND_GRPC,
+                description=(
+                    "Call the service with the authority selected by the Action's execution profile. "
+                    "To act as yourself, call the RPC directly."
                 ),
-                available=True,
-                caller_profile_id=env.actions.exposed_caller_profile_id,
-                service_profile_id=service_profile_id,
-            )
+                endpoint=service.endpoint.key,
+                service=service.service,
+            ),
+            available=True,
+            caller_profile_id=env.actions.exposed_caller_profile_id,
+            service_profile_id=env.actions.exposed_service_profile_id,
+        )
     history_wait = env.actions.history_wait
     if history_wait is not None:
         groups[actions.HISTORY_WAIT_GROUP] = config_pb2.ActionGroup(
@@ -266,7 +270,7 @@ def service_action_groups(env: Environment) -> dict[str, config_pb2.ActionGroup]
 
 def grpc_endpoints(env: Environment) -> dict[str, config_pb2.ServicePeer]:
     """The Action Service's peers for the endpoints its service groups name."""
-    endpoints = {service.endpoint.key: service.endpoint for service in offered(env)}
+    endpoints = {service.endpoint.key: service.endpoint for service in _reflected_services(env)}
     if env.actions.history_wait is not None:
         history = _history(env.namespace)
         endpoints[history.key] = history
@@ -279,8 +283,6 @@ def grpc_endpoints(env: Environment) -> dict[str, config_pb2.ServicePeer]:
 def configure_tools(scope: Construct, env: Environment) -> tuple[peertls_config_pb2.ToolPeer, ...]:
     """MCP Edge's and the Central Sampler's peers for the offered services, which they call as the agent, and the
     network rules between them."""
-    if env.actions.exposed_service_profile_id is None:
-        return ()
     services = offered(env)
     peers = tuple(
         peertls_config_pb2.ToolPeer(
