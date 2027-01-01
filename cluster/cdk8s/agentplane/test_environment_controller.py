@@ -15,9 +15,11 @@ from agentplane.action_service import config_pb2
 # Aliased: the Environment Service's config_pb2 holds this module's `Settings`.
 from agentplane.app import config_pb2 as app_config
 from agentplane.controlplane.environments.config_pb2 import RuntimeGatewaySettings, Settings
+from agentplane.env.api import executor_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
+    CENTRAL_SAMPLER_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     ENVIRONMENT_CONTROLLER_URI,
     POLICY_CONTROLLER_URI,
@@ -352,7 +354,11 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
     assert controller_settings.environment_service.HasField("runtime_proxy")
     proxy = controller_settings.environment_service.runtime_proxy
     assert proxy.HasField("identity_executor")
-    assert not proxy.identity_executor.HasField("service_delegation")
+    grant = proxy.identity_executor.service_delegation
+    assert [actor.spiffe_id for actor in grant.actors] == [CENTRAL_SAMPLER_URI]
+    assert not grant.tool_hosts
+    executor = executor_pb2.DESCRIPTOR.services_by_name["Executor"]
+    assert set(grant.methods) == {f"/{executor.full_name}/{method.name}" for method in executor.methods}
     processes = proxy.identity_executor.process_delegation
     assert processes.tool_hosts
     assert not processes.actors

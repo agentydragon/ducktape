@@ -374,7 +374,7 @@ def test_direct_tools_do_not_require_a_profile(scratch_app_factory: Callable[[],
     assert {peer["group"] for peer in edge} == set(direct.exposed_services)
     runtime_proxy = mounted_settings.environments(docs)["environment_service"]["runtime_proxy"]
     assert "identity_executor" in runtime_proxy
-    assert "service_delegation" not in runtime_proxy["identity_executor"]
+    assert runtime_proxy["identity_executor"]["service_delegation"]["actors"] == [{"spiffe_id": CENTRAL_SAMPLER_URI}]
     assert not set(mounted_settings.actions(docs)["action_groups"]) & set(direct.exposed_services)
 
 
@@ -388,7 +388,7 @@ def test_staging_keeps_direct_tools_and_native_executor(staging_manifests: list[
     assert processes["server_uri"] == SESSION_DISPATCHER_URI
     runtime_proxy = mounted_settings.environments(staging_manifests)["environment_service"]["runtime_proxy"]
     assert "identity_executor" in runtime_proxy
-    assert "service_delegation" not in runtime_proxy["identity_executor"]
+    assert runtime_proxy["identity_executor"]["service_delegation"]["actors"] == [{"spiffe_id": CENTRAL_SAMPLER_URI}]
 
 
 def test_native_executor_without_process_tools_admits_no_tool_hosts(scratch_app: App) -> None:
