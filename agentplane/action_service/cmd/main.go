@@ -436,7 +436,7 @@ func webPush(c config, d deps, db *sql.DB, requests *store.Store) (*push.Identit
 	if err != nil {
 		return nil, nil, err
 	}
-	notifier, err := push.NewNotifier(db, requests, identity, settings.GetPublicBaseUrl(), d.PushTransport, push.DefaultTiming())
+	notifier, err := push.NewNotifier(db, requests, identity, d.PushTransport, push.DefaultTiming())
 	return identity, notifier, err
 }
 

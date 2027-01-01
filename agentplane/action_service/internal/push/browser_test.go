@@ -13,7 +13,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -23,8 +22,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push_servicepb"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"google.golang.org/protobuf/proto"
 )
 
 // browser is a test browser's push subscription: the keys it registers, which decrypt what is pushed to it.
@@ -105,16 +106,6 @@ func (b browser) decrypt(t *testing.T, body []byte) []byte {
 		t.Fatal("the record does not end with the last record's delimiter")
 	}
 	return plaintext[:len(plaintext)-1]
-}
-
-// message is a push's payload, as the service worker reads it.
-type message struct {
-	Kind        string `json:"kind"`
-	ActionID    string `json:"action_id"`
-	ActionGroup string `json:"action_group"`
-	ActionName  string `json:"action_name"`
-	Version     int64  `json:"version"`
-	URL         string `json:"url"`
 }
 
 // received is a push as the push service received it.
@@ -210,7 +201,7 @@ func (s *pushService) await(t *testing.T, b browser, count int) []received {
 // read checks a push as the browser's push service and the browser check it, and returns its payload: the VAPID
 // header that names applicationServerKey and is signed by its private key, for the push service's origin; the
 // delivery headers; the payload encrypted to the browser.
-func (b browser) read(t *testing.T, push received, applicationServerKey string) message {
+func (b browser) read(t *testing.T, push received, applicationServerKey string) string {
 	t.Helper()
 	for header, want := range map[string]string{
 		"Content-Encoding": "aes128gcm", "Ttl": "600", "Urgency": "high", "Topic": "agentplane-actions",
@@ -245,9 +236,20 @@ func (b browser) read(t *testing.T, push received, applicationServerKey string) 
 	}, 0); err != nil || claims.Expiry == nil || claims.Expiry.Time().After(time.Now().Add(24*time.Hour)) {
 		t.Errorf("VAPID claims %+v: %v", claims, err)
 	}
-	var got message
-	if err := json.Unmarshal(b.decrypt(t, push.body), &got); err != nil {
+	var got web_push_servicepb.ApprovalPush
+	if err := proto.Unmarshal(b.decrypt(t, push.body), &got); err != nil {
 		t.Fatal(err)
 	}
-	return got
+	if len(got.ProtoReflect().GetUnknown()) != 0 {
+		t.Fatal("approval push contains fields outside the invalidation")
+	}
+	switch {
+	case got.GetShow() != nil:
+		return "show"
+	case got.GetRetract() != nil:
+		return "retract"
+	default:
+		t.Fatal("approval push has no change")
+		return ""
+	}
 }

@@ -13,12 +13,14 @@ go_library(
     deps = [
         "//agentplane/action_service:config_go_proto",
         "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/api:web_push_service_go_proto",
         "//agentplane/action_service/internal/sqlcdb",
         "//agentplane/action_service/internal/store",
         "//agentplane/observability",
         "//agentplane/postgres",
         "@com_github_google_uuid//:uuid",
         "@com_github_sherclockholmes_webpush_go//:webpush-go",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 
@@ -44,6 +46,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/api:web_push_service_go_proto",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/migrations",
         "//agentplane/action_service/testing/settingstest",
@@ -53,5 +56,6 @@ go_test(
         "@com_github_go_jose_go_jose_v4//:go-jose",
         "@com_github_go_jose_go_jose_v4//jwt",
         "@com_github_google_uuid//:uuid",
+        "@org_golang_google_protobuf//proto",
     ],
 )
