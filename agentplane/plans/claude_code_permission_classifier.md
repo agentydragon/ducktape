@@ -6,7 +6,7 @@
 
 `claude --version` reports `2.1.337 (Claude Code)`. The Nix wrapper executes `/nix/store/xh9q1zw1xyifmcpnp9cvwl5mdv1j1jf1-claude-code-2.1.337/bin/.claude-wrapped`: x86-64 ELF, Build ID `f23f6c3eadc87d8ebfeed1e74033bf3a1a55394c`, SHA-256 `8537cb3992925a7f4445b674f882823a8bc3fa708be02d6e581211f64e85ab9a`. It embeds Bun JavaScript, including minified but readable functions and prompt templates. Function names below are minifier output, useful only for this artifact. Offsets are **decimal byte offsets in the ELF**, not JavaScript line numbers. For example, `dd if="$binary" bs=1 skip=364773554 count=4500 status=none` shows the call construction; assign `binary` to the path above first. Search for a named function to recover a longer region. No session content or credentials were captured.
 
-This is the workstation build; the [hosted package lock](../../nix/flake.lock) may resolve to a different build. The loaded configuration, provider, enabled features and server decision can change the path. Embedded strings establish what the client can request, not how effective the monitor is or what weights a model alias uses.
+This is the workstation build; the [hosted package lock](../../flake.lock) may resolve to a different build. The loaded configuration, provider, enabled features and server decision can change the path. Embedded strings establish what the client can request, not how effective the monitor is or what weights a model alias uses.
 
 ## Gate and request
 

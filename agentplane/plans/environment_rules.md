@@ -11,7 +11,7 @@ replacement supplies no evidence of that intent.
 ## Remaining operations
 
 - Decide how to extend `read` to `GetEnvironmentIdentityRecord`. Today
-  [service readers](../controlplane/environments/internal/service/methods.go)
+  [services granted that RPC](../controlplane/environments/SPEC.md#environmentservice-listener)
   own the record API. Keep inventory access distinct.
 - Add explicit `suspend` and `delete` grants for Identity callers. Keep
   [manager admission](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization).
