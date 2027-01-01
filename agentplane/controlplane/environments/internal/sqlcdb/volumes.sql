@@ -24,9 +24,6 @@ UPDATE environment_volume SET deleting=true WHERE uid=$1 AND NOT retired;
 UPDATE environment_volume SET retired=true
 WHERE uid=$1 AND deleting AND allocation_started_at IS NULL AND NOT allocation_uncertain AND NOT retired;
 
--- name: ActiveVolumes :many
-SELECT uid FROM environment_volume WHERE NOT retired AND uid>$1 ORDER BY uid LIMIT $2;
-
 -- name: VolumePage :many
 SELECT v.uid, v.purpose, v.layout, v.filesystem, k.storage_class, v.capacity_bytes,
        v.pool_uid, v.identity_uid, c.namespace, c.name, c.claim_uid,
