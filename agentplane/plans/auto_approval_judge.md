@@ -1,10 +1,39 @@
 # Auto-approval judges for Agentplane
 
-**Candidate plan, 2026-12-31. Nothing is decided; Rai has not picked an option.**
+**Candidate plan, 2026-12-31, extended 2027-01-01. Nothing is decided; Rai has not picked an option.** Rai,
+2027-01-01 21:08 UTC: "if we do it I'd want it to be built as opt in like perhaps per session flags or such", and
+"I think I like guardian approach".
 
-**Codex:** Guardian reviews eligible nested effects in Code Mode; deterministic approvals can skip inference.
-**Claude Code:** Code Mode exists. Auto mode reviews the JavaScript cell once; permission rules still apply to its calls.
-**Agentplane:** Keep existing approvals first. At the measured human-path volume, a short review would cost $0.04–$0.13/day at reference API prices.
+**Codex:** Guardian is a second, read-only Codex session per thread, woken for each approval request after
+static rules. Opt-in per thread. Nested Code Mode effects are reviewed one by one.
+**Claude Code:** auto mode is a per-action classifier call that reads user messages and tool calls, not the
+agent's prose or tool output. On by default in interactive sessions. A Code Mode cell is reviewed once.
+**Agentplane:** [an opt-in reviewer Session](#agentplane-an-opt-in-reviewer) between `auto_approve` grants and
+Rai, counting only Rai's own inputs as consent. A short review would cost $0.04–$0.13/day at the measured
+human-path volume and reference API prices.
+
+## Side by side
+
+**Sources.** Codex from source at the hosted pin `rust-v0.174.0`, rechecked at `cfbdbdcc` (2026-12-28).
+Claude Code from its live docs and Anthropic's [engineering post][claude-post] (2026-03-25); **(binary notes)**
+marks facts only in the [binary notes](claude_code_permission_classifier.md), which Anthropic does not document.
+**Unverified** marks what no source here shows.
+
+| Aspect           | Codex Guardian                                                                                                                                                                                                                                  | Claude Code auto mode                                                                                                                                                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Opt-in           | [`approvals_reviewer = "auto_review"`][thread-reviewer] per thread, or [per turn][turn-reviewer]; [default `user`][reviewer-default], a human. Feature `guardian_approval` is stable and on.                                                    | Permission mode per session. `auto` is the [starting mode][claude-auto] of interactive sessions from v2.1.283; `-p` and SDK runs pass `--permission-mode auto`.                                                                                  |
+| What is reviewed | Each approval request left after static rules and permission hooks: commands, terminal input, patches, network, MCP, permission requests, each nested Code Mode call. [Managed human checkpoints][approval] never go to Guardian.               | What [rules and the read-only fast path][claude-order] leave: shell, web, MCP, out-of-project writes, subagent spawns, `SendMessage`. A Code Mode cell once. A subagent at spawn, per action, and its report at return.                          |
+| Reviewer runtime | [A second Codex session per parent thread][pool]; each approval is a turn on it, with the same cache key and a transcript delta; an ephemeral fork when busy. Idle between approvals; the parent waits.                                         | One model call per action, no agent loop. Client-side, or server-side inside the session's own model request. Stage 1 emits one token; stage 2 reasons only if stage 1 flags ([post][claude-post]).                                              |
+| What it sees     | Policy as base instructions; retained user messages, then up to 40 recent entries within 20k message and 10k tool token allowances; the pending action as typed JSON. Read-only shell in a read-only sandbox, no network, to check local facts. | User messages, `CLAUDE.md`, tool calls; not tool results, not the agent's prose ([post][claude-post]; binary notes: prose under an option). Host facts such as `git status`. A per-tool projection of the pending call (binary notes). No tools. |
+| Trusted consent  | User and developer messages, `AGENTS.md`, `request_user_input` answers ([template]). All else is untrusted evidence.                                                                                                                            | User messages. An approval must name the action's specifics and covers one action; a stated boundary blocks until lifted ([docs][claude-intent]). Intent can't clear `hard_deny`.                                                                |
+| Other agents     | [Typed agent messages][agent-message] render as untrusted `Agent message from {author}`. [Worker reviewers][root-evidence] read the root thread's user messages as authorization.                                                               | A cross-session message ["never counts as your consent"][claude-xsession]. In a subagent "the orchestrator's instruction _is_ the user message", so the parent's classifier checks the spawn ([post][claude-post]).                              |
+| Model            | [`codex-auto-review`][provider] on ChatGPT sign-in, `gpt-5.6-luna` on an API key, low effort; else the parent model.                                                                                                                            | [Sonnet 5 by default][claude-model], else the session model; `CLAUDE_CODE_AUTO_MODE_MODEL` overrides. The server-side model is undocumented.                                                                                                     |
+| Cost             | One reviewer turn per request on a cheap model, reusing the cache. **Unverified:** tokens per review.                                                                                                                                           | Server-side checks ride on the model request with [no separate charge][claude-billing]; own requests bill as tokens. Stage 2 is almost all cache hits ([post][claude-post]).                                                                     |
+| Verdict          | [Strict JSON][output] `{risk_level, user_authorization, outcome, rationale}`. Defaults: low and medium allow; high allows only at ≥ medium authorization and narrow scope; critical denies. Policy text can be stricter.                        | Block or not, with the matched policy name as the reason. Binary notes: `<block>yes\|no</block>` plus category and reason.                                                                                                                       |
+| Failure          | [3 attempts][attempts] in a [90 s budget][timeout], then the call is rejected with a review-failure message. No human prompt.                                                                                                                   | No verdict denies. [From 2027-02-16][claude-fallback-end], without server checks: prompt, or deny in `-p`, background and SDK runs.                                                                                                              |
+| Repeated denials | [Interrupt the turn][breaker] after 3 consecutive denials or 10 of the turn's last 50.                                                                                                                                                          | [Pause auto mode and prompt][claude-fallback] after 3 in a row or 20 total; not configurable.                                                                                                                                                    |
+| Configuration    | `[auto_review]` `timeout_ms`, `policy` text, `circuit_break_action`; managed policy fills the [template] slots.                                                                                                                                 | `autoMode` `environment`, `allow`, `soft_deny`, `hard_deny` in prose. [Precedence][claude-precedence]: `hard_deny`, `soft_deny`, `allow`, then explicit user intent.                                                                             |
+| Measurement      | At `cfbdbdcc`, experimental [GV3 verdicts run in shadow][gv3-shadow] beside GV2 without effect. **Unverified:** published rates.                                                                                                                | Post: stage 1 8.5% false positives; full pipeline 0.4% false positives, 17% false negatives on real overeager actions.                                                                                                                           |
 
 ## Codex: what Guardian sees and decides
 
@@ -28,6 +57,45 @@ or granting permission.
   escape. [Explicit human approval requirements and requests for which Guardian supplies no decision][approval]
   can go to a human. A Guardian refusal or exhausted review error rejects the current call; it does not open a prompt
   automatically. Recoverable failures can retry within the [90-second default overall budget][timeout].
+
+### How the reviewer runs
+
+**Source.** The reviewer is a second Codex session, not a background watcher. [One reusable reviewer serves each
+parent thread][pool]. An idle trunk session takes each approval as a new turn on the same conversation, which keeps
+its prompt-cache key. A busy trunk hands the review to an ephemeral fork of its last committed state, so parallel
+approvals don't block each other ([session][session]). Between approvals it does nothing; the parent's call waits
+for the verdict.
+
+- **API.** The reviewer turn goes through Codex's ordinary model client as a Responses request. The verdict schema
+  is `final_output_json_schema` and the parent's response ID is metadata ([turn][turn]).
+- **Locked down.** Its [tools][tools] are `exec_command`, `write_stdin`, `view_image`, `exec` and `wait` in a
+  managed read-only sandbox, with `approval_policy = never`; `cfbdbdcc` adds `environment_info`. It runs without
+  inherited exec-policy rules or other nonessential features ([session][session]).
+- **Failure.** It makes up to [3 attempts][attempts] within the budget. Parse errors, stale authorization, rate
+  limits and overload [retry][retry]. A [circuit breaker][breaker] interrupts the parent's turn after 3 consecutive
+  denials, or 10 in the turn's last 50 reviews (1 for either on the cyber policy).
+- **Outcome rules.** The default policy has [allow/deny rules per risk category][policy-rules]. For example, it
+  denies a payload that could credibly hold sensitive data unless the user authorized it for that destination.
+- **Flags.** [`guardian_approval` is on by default; `guardianv2` and `guardianv3` are off][flags]. V2's scorer runs
+  beside the agent and calls Responses directly, with no tools ([request][v2-request]). A usable cached score can
+  decide an approval; otherwise the synchronous reviewer runs ([approval][v2-approval]).
+- **Agentplane today.** Hosted Codex runs with `approval_policy=never` ([tiers](#hosted-claude-and-codex)), so
+  Guardian never runs there.
+
+### Messages from other agents
+
+**Source.** Authorization comes from the human's own messages, whichever agent is acting.
+
+- **Agent mail is evidence.** A typed agent message enters the reviewer's transcript as untrusted assistant
+  context, `Agent message from {author}`; an assistant-role message carrying inter-agent JSON loses the protected
+  status of the agent's own final answers ([transcript][agent-message]). A compaction summary sent with the user
+  role is demoted the same way.
+- **Workers inherit the root's consent.** A spawned worker's reviewer reads [bounded root evidence][root-evidence]:
+  the root thread's user messages, labelled `inherited` and ordered before local entries, which can revoke them.
+  So a multi-agent team shares one source of consent, the human in the root thread, and the parent's reviewer
+  configuration. This answers Rai's 2026-12-31 20:16 UTC question about Codex teams.
+- **Plain user input is trusted.** The template trusts every user-role message. Input a host injects as a user
+  turn counts as the user's, whoever wrote it.
 
 ### Models
 
@@ -126,6 +194,19 @@ docs cover multiple versions, connection types and feature settings.
   server verdict “denies the action rather than run it unreviewed.” In an unattended `-p` run without a permission host,
   blocked calls need a `PermissionRequest` hook approval to run. [Server-side checks][claude-billing] generally
   come with the model request and no separate classifier charge. Billed client-side checks add a model round trip.
+- **Consent and other agents.** A message from another session ["never counts as your consent"][claude-xsession]
+  and can't answer a permission prompt. For subagents the [post][claude-post] gives the reason for checking
+  delegation in the parent: "Inside the subagent, the orchestrator's instruction _is_ the user message, so tasks look
+  fully authorized." The classifier checks the task at spawn, each subagent action, and the report at return,
+  where a flag only prepends a warning. Outgoing `SendMessage` is reviewed too.
+- **What it leaves out, and why.** The [post][claude-post]: "we strip out Claude's own messages and tool outputs,
+  making it reasoning-blind by design", so the agent can't argue the classifier into a decision, and hostile
+  tool output never reaches it. Including them measured worse; tool calls alone lost the user-intent anchor. A
+  separate server-side probe screens tool results for injection before the agent reads them.
+- **Server checks only, from 2027-02-16.** Claude Code's own classifier requests [end][claude-fallback-end]. Behind a
+  gateway, checks need `anthropic-beta` and `safeguards` forwarded and `safeguard_results` returned
+  ([requirements][claude-gateway]); without them, actions auto mode would check prompt, or are denied in `-p`,
+  background and SDK runs.
 
 Neither harness guarantees a whole conversation in each judge request. Claude Code builds a filtered transcript, whose contents and authority markings depend on session and tool type; see the binary report for the recovered path and limits.
 
@@ -162,39 +243,117 @@ subscription accounting. For comparison, 100 illustrative Astra turns/day at 20,
 of that; short review of every Action is **3.6–12.1%**. The same main turns on Luna cost $0.25/day, so the
 review budget can rival the main model on a cheap route. These are cost scenarios, not measured turn usage.
 
-## Where the three tiers would sit
+## Agentplane: an opt-in reviewer
 
-**Proposal.** Deterministic approvals already work: [Action policy](../action_service/docs/action_policies.md)
-matches the caller's typed `auto_approve` grant and exact profile at admission. No match currently waits for
-Rai. A judge can go between those two paths for a reviewed set of candidates. Measure it in shadow first.
+**Proposal, not a build go.** Guardian's shape fits Rai's ask: a reviewer Session per reviewed Session, opt-in
+like `approvals_reviewer`, a typed verdict and configured rule text. Claude Code adds two things: keep the judged
+agent's prose and tool output out of consent, and review delegation itself. Today an Action is decided only by a
+matching `auto_approve` grant at admission or by Rai ([Action policy](../action_service/docs/action_policies.md)).
 
-| Path                                       | Deterministic → judge → human                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Central Sampler → Action Service           | Keep deterministic checks before inference. Sampler can supply bounded, attributable evidence for the **resolved nested action**. [Action Service](../action_service/internal/rpc/submit.go) should own the approval decision and bind it to the exact arguments, target and profile. One judge round trip on the selected lane; an abstention, timeout, or invalid response stays pending for Rai. A refusal can hold or deny the exact request; any override is a separate human decision.                        |
-| Hosted Claude or Codex, inside the harness | The native permissions and reviewer see rich local context for shell, file and connector effects. The current adapters launch [Codex with `approval_policy=never`](../env/runtime/internal/harnesses/codex/server.go) and [Claude with `bypassPermissions`](../env/runtime/internal/harnesses/claude/adapter.go). Enabling a reviewer changes that launch contract and needs an unattended fallback. Native approval is local evidence, not an Agentplane grant.                                                    |
-| Hosted harness → Agentplane                | Submitted Actions use the same admission tiers as Sampler submissions. [Direct identity RPCs](../sampler/internal/residentruntime/session/codemode_actions.go) use receiver authorization and bypass Action admission. An optional receiver monitor sees typed args, target and authenticated provenance, usually without the harness transcript. It can hold or refuse an already-authorized effect; unavailable review leaves a gated effect unexecuted. Never retry under a more powerful profile as a fallback. |
+1. **Tiers.** `auto_approve` grants decide first, unchanged, in the insert transaction
+   ([evaluate once](../action_service/docs/action_policies.md#evaluate-once)). With no match, a request from an
+   opted-in Session that a reviewer grant covers enters a new state, `REVIEW_PENDING`. It is not
+   `DECISION_PENDING`, which keeps meaning Rai is being asked, as that page requires of any non-blocking kind;
+   Web Push and the operator queue don't show it. Everything else goes to Rai as now.
+2. **Opt-in.** Off by default. A setting on the Session record in the Session Dispatcher names a reviewer preset. A
+   SessionPreset can set it at launch and Rai can change it. The Action Service reads it from `WatchSessions` and
+   keys on the request's `session_provenance`. Only the central Sampler sets provenance today
+   ([client](../sampler/internal/actions/client.go)), so the first scope is Sampler Sessions. Hosted-harness CLI
+   requests go to Rai as now. Provenance becomes consent-relevant rather than audit-only
+   ([`SessionProvenance`](../proto/delegation.proto)), so admission must check that the named Session runs as
+   `caller_identity`.
+3. **What it may approve.** A typed grant on the caller's Identity lists the Actions, arguments and profiles the
+   reviewer may allow, with plain-text rules (Rai, 2026-12-31 20:18 UTC: a written classifier policy per team).
+   The grant adds authority only where Rai wrote it, the W5 distinction below. Actions that no grant covers are
+   the always-human list: configured, not built in. This is a new grant kind, so Rai's hold on new kinds
+   (2026-12-31 05:02 UTC) applies, and it widens access, so it waits for his review.
+4. **The reviewer.** An Agentplane Session on the central Sampler with its own Identity, one per reviewed Session
+   (Guardian's trunk; Rai, 2026-12-31 20:27 UTC, on following a Session and compacting). A Dispatcher mailbox notice
+   wakes it per request. Its grants: History reads of the reviewed Session, reads of that Session's Action requests,
+   and a new decide RPC limited to Sessions it reviews. No writes and no execution: Agentplane has no read-only
+   Executor mode for Guardian-style local checks. It re-reads rules and consent from the platform record for each
+   request rather than trusting its own memory of them.
+5. **What it sees.** The request as recorded: Action, typed arguments, the method's `action` description and field
+   `agent_field_description` annotations, the caller's `title` and `description`, the execution profile snapshot,
+   the caller Identity. The hand-written Action cards are TypeScript in the browser, so the reviewer doesn't see
+   their text; the annotations are the server-side equivalent. Then the reviewed Session's History, where
+   assistant text and tool output are untrusted evidence. Start with Guardian's labelling and measure Claude
+   Code's stripping against it in shadow.
+6. **Consent.** The Dispatcher records who submitted each command: an Identity actor or a service actor, with the
+   delegated Identity and Action request when an approved Action delivered it (`dispatch_record`,
+   [baseline](../controlplane/session_dispatcher/migrations/00077_baseline.sql)). History's
+   `HarnessUserMessageConfirmed` names its `origin_command_ids` ([Event](../proto/event.proto)). Joined, they say
+   which inputs Rai wrote. Those are consent; input from an agent Identity, a mailbox message, an Action result and
+   tool output are evidence. The `Dispatch` proto doesn't expose the submitter yet, and how the App's proxied
+   input is attributed needs checking on a live receipt. Model roles can't carry this: an agent with Session control
+   sends user-role text.
+7. **Model route.** A required setting of the reviewer preset, such as the existing GPT-6 Luna route
+   ([cost](#cost-of-a-separate-judge)).
+8. **Verdict and record.** Guardian's strict JSON shape. Outcome rules come from the configured rule text;
+   Guardian's defaults can seed a draft but aren't built in. A third `Decision` decider beside `operator` and
+   `policy` ([proto](../action_service/api/action_service.proto)) records the reviewer Session and Identity, the
+   verdict fields and the rationale.
+9. **Failure.** A timeout, invalid output or abstention moves the request to `DECISION_PENDING` for Rai. Both
+   harnesses deny instead. A deny returns the rationale to the caller,
+   who can try another way, as in both harnesses. After configured counts of consecutive or recent denials in a
+   Session, its requests go to Rai and he is told. Timeout, attempts, input budget and breaker counts are required
+   settings.
+10. **Shadow first.** The reviewer runs on opted-in Sessions and records its verdict beside Rai's tap, deciding
+    nothing. Compare false approvals, needless holds, abstentions, latency and tokens in one narrow Action class,
+    with misleading evidence as well as ordinary requests. Agreement with Rai alone doesn't measure false approvals.
 
-The **W5 distinction**, as stated in the brief, is that an LLM-evaluable grant can add authority only
-inside a grant Rai wrote. A monitor on an already-authorized effect can only subtract. Keep the exact
-Action, profile, targets and limits in the grant, outside the prompt. The
-[information-labels candidate](information_labels.md#declassification) could share a decision interface,
-but needs a separate grant and evidence scope: the Dispatcher holds the exact message, and its decider
-can release only the grant's labels to its listed recipient or leave the message held. An Action reviewer
-does not inherit that authority or access to the message context.
+The **W5 distinction**, as stated in the brief: an LLM-evaluable grant can add authority only inside a grant Rai
+wrote. A monitor on an already-authorized effect can only subtract. Keep the exact Action, profile, targets and
+limits in the grant, outside the prompt. The [information-labels candidate](information_labels.md#declassification)
+could share a decision interface, but needs a separate grant and evidence scope: the Dispatcher holds the exact
+message, and its decider can release only the grant's labels to its listed recipient or leave the message held.
+An Action reviewer does not inherit that authority or access to the message context.
 
-Before considering enforcement, compare the judge against reviewed examples in a narrow action class:
-false approvals, unnecessary holds, abstentions, latency and billable tokens. Test misleading evidence
-as well as ordinary requests. Operator agreement alone does not measure false approvals.
+### Hosted Claude and Codex
+
+Native reviewers see local shell and file context that Agentplane doesn't. The adapters launch
+[Codex with `approval_policy=never`](../env/runtime/internal/harnesses/codex/server.go) and
+[Claude with `bypassPermissions`](../env/runtime/internal/harnesses/claude/adapter.go). Codex could opt in per
+thread and Claude with `--permission-mode auto`. That changes the launch contract and needs an unattended fallback,
+with two more constraints:
+
+- **Consent.** Agentplane delivers input as user turns, so either reviewer would treat an agent's `SubmitInput` as
+  the user's consent. This confirms Rai's 2026-12-31 20:23 UTC suspicion. Agentplane doesn't use Codex's typed
+  agent-message channel.
+- **Claude behind our route.** The adapter sets `ANTHROPIC_BASE_URL`, so from 2027-02-16 auto mode needs our route
+  to pass the server-check fields through. **Unverified:** whether LiteLLM does.
+
+Native verdicts stay inside the harness and grant nothing in Agentplane. Submitted Actions use the same admission
+tiers as Sampler submissions. [Direct identity RPCs](../sampler/internal/residentruntime/session/codemode_actions.go)
+use receiver authorization and bypass Action admission. An optional receiver monitor there sees typed arguments,
+target and authenticated provenance, usually without the transcript. It can hold or refuse an already-authorized
+effect; unavailable review leaves a gated effect unexecuted. Never retry under a more powerful profile as a
+fallback.
 
 ## Open questions
 
-- **Consent in messages versus messages between agents.** Rai, 2026-12-31 20:14 UTC: "there is tension
-  between: it's nice to be able to verbally for me give written consent/permission in a message and for an
-  agent and its permission classifiers to pick it up accordingly, rather than me having to go delete or edit
-  some policy somewhere manually. Against: I'll want to have agents doing a lot of cross agent communication
-  and whatever message role that arrives on it should not count as the same as my ability to grant consent for
-  neither the classifier. I expect that llms probably have some standardized documented instruction hierarchy
-  behavior that might be possible to lean onto but it would need us to think about the mapping a bit."
+Ranked; Rai answers one at a time.
+
+1. **Consent in messages versus messages between agents.** Rai, 2026-12-31 20:14 UTC: "there is tension
+   between: it's nice to be able to verbally for me give written consent/permission in a message and for an
+   agent and its permission classifiers to pick it up accordingly, rather than me having to go delete or edit
+   some policy somewhere manually. Against: I'll want to have agents doing a lot of cross agent communication
+   and whatever message role that arrives on it should not count as the same as my ability to grant consent for
+   neither the classifier. I expect that llms probably have some standardized documented instruction hierarchy
+   behavior that might be possible to lean onto but it would need us to think about the mapping a bit."
+   **Candidate:** decide by platform-recorded origin, [step 6](#agentplane-an-opt-in-reviewer), not by model role.
+   Both harnesses give consent only to the human's own messages and treat agent mail as evidence.
+2. **Consent for delegated work.** Under 1, a worker Session Rai never wrote to has no consent evidence. Codex lets a
+   worker's reviewer read the root thread's user messages; Claude Code reviews the delegation in the parent. For
+   Agentplane: read the creating Session's operator inputs, review the delegating `CreateSession` or
+   `SubmitInput`, or both.
+3. **The reviewer grant:** its shape (Actions, selectors, rule text) and whether it is a new grant kind.
+4. **Where the opt-in lives:** the Session record (proposed), the SessionPreset only, or an Identity binding; and
+   whether it can change mid-Session.
+5. **Reviewer lifetime:** one per reviewed Session (proposed) or per Identity; serialize, or fork when busy as
+   Guardian does.
+6. **Deny:** deny and let the agent try another way (proposed), or hand every deny to Rai.
+7. **First Action class** for the shadow run.
 
 [recorded]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server/README.md#recorded-guardian-reviews-experimental
 [register]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/tools/spec_plan.rs#L1056-L1066
@@ -226,6 +385,31 @@ as well as ordinary requests. Operator agreement alone does not measure false ap
 [elastic]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/guardian-context/src/allocation.rs#L204-L270
 [output]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/ext/guardian-reviewer/src/assessment.rs#L20-L115
 [async-prompt]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/prompts/templates/guardian/classifier_instructions.md#L1-L82
+[pool]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/ext/guardian-reviewer/src/pool.rs#L1-L4
+[session]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/guardian/review.rs#L259-L272
+[turn]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/ext/guardian-reviewer/src/settings.rs#L85-L125
+[tools]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/ext/guardian-reviewer/src/settings.rs#L43-L65
+[attempts]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/ext/guardian-reviewer/src/lib.rs#L92
+[retry]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/ext/guardian-reviewer/src/retry.rs#L177-L200
+[breaker]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/ext/guardian-reviewer/src/circuit_breaker.rs#L1-L80
+[policy-rules]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/prompts/templates/guardian/policy.md#L8-L60
+[flags]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/features/src/lib.rs#L2309-L2410
+[v2-request]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/ext/guardian-v2/src/async_scorer/sampler.rs#L1-L2
+[v2-approval]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/ext/guardian-v2/src/async_scorer/approval.rs#L1-L45
+[thread-reviewer]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/src/protocol/v2/thread.rs#L93-L96
+[turn-reviewer]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-protocol/src/protocol/v2/turn.rs#L54-L57
+[reviewer-default]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/protocol/src/config_types.rs#L195-L201
+[agent-message]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/guardian-context/src/transcript.rs#L245-L299
+[root-evidence]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/agent/control/user_authorization.rs#L1-L10
+[gv3-shadow]: https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/guardian/shadow.rs#L1-L2
+[claude-auto]: https://code.claude.com/docs/en/permission-modes#which-mode-a-session-starts-in
+[claude-intent]: https://code.claude.com/docs/en/permission-modes#approvals-you-state-in-conversation
+[claude-fallback]: https://code.claude.com/docs/en/permission-modes#when-auto-mode-falls-back
+[claude-precedence]: https://code.claude.com/docs/en/auto-mode-config#override-the-block-and-allow-rules
+[claude-xsession]: https://code.claude.com/docs/en/cross-session-messaging#how-a-session-treats-an-incoming-message
+[claude-fallback-end]: https://code.claude.com/docs/en/auto-mode-classifier-billing#when-claude-codes-own-classifier-requests-end
+[claude-gateway]: https://code.claude.com/docs/en/auto-mode-classifier-billing#make-the-session-eligible
+[claude-post]: https://www.anthropic.com/engineering/claude-code-auto-mode
 [claude-mode]: https://code.claude.com/docs/en/permission-modes
 [claude-config]: https://code.claude.com/docs/en/auto-mode-config
 [claude-order]: https://code.claude.com/docs/en/permission-modes#how-the-classifier-evaluates-actions
