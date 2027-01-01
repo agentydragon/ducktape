@@ -527,6 +527,7 @@ ts_library(
         "//agentplane/frontend/ui:brand_icons",
         "//agentplane/frontend/ui:change_failure",
         "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui/header_menu",
         "//agentplane/proto:session_pb",
     ],
 )

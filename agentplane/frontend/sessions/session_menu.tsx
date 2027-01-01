@@ -1,4 +1,4 @@
-import { ActionIcon, Loader, Menu } from "@mantine/core";
+import { Loader, Menu } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, type ReactNode, useState } from "react";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
@@ -17,7 +17,8 @@ import { harnessLabel } from "./model_catalog";
 import { TopbarActions } from "../shell/topbar";
 import { useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
-import { IconArchive, IconArchiveOff, IconDotsVertical, IconHistory } from "../ui/icons";
+import { HeaderMenuTrigger } from "../ui/header_menu/trigger";
+import { IconArchive, IconArchiveOff, IconHistory } from "../ui/icons";
 import { archiveSession, setSessionAdmission } from "./dispatcher_client";
 import type { SessionListItem } from "./inventory";
 import { useRequiredSessionsLive, useSessionListing } from "./live";
@@ -26,11 +27,7 @@ import { archiveBlockReason, sessionActivityFresh, sessionArchiveChange } from "
 export function SessionMenu({ children }: { children: ReactNode }): JSX.Element {
   return (
     <Menu position="bottom-end" withArrow shadow="md">
-      <Menu.Target>
-        <ActionIcon size="sm" variant="subtle" color="gray" aria-label="More">
-          <IconDotsVertical />
-        </ActionIcon>
-      </Menu.Target>
+      <HeaderMenuTrigger label="More" />
       <Menu.Dropdown>{children}</Menu.Dropdown>
     </Menu>
   );
