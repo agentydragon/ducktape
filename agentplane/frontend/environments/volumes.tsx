@@ -17,6 +17,7 @@ import {
 } from "@mantine/core";
 import { ContentRow } from "../ui/content_row/row";
 import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router";
 import { Fragment, type JSX, type ReactNode, useMemo, useState } from "react";
 import {
   KubernetesVolumeState as State,
@@ -796,6 +797,8 @@ export function VolumePicker({
 
 export function VolumesPage(): JSX.Element {
   const { items, current, status } = useVolumeInventory();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedVolume = searchParams.get("volume");
   // Pools have a list but no watch. Re-read their totals when reservations
   // change. A response for an older set of volumes must not replace this one.
   const reservations = useMemo(() => items?.map((v) => [v.poolUid, v.uid]) ?? [], [items]);
@@ -903,6 +906,24 @@ export function VolumesPage(): JSX.Element {
       <Text size="sm">
         These volumes survive Environment deletion. Storage owned by an Environment is not listed here.
       </Text>
+      {selectedVolume && (
+        <Group gap="xs">
+          <Text size="sm">Volume: {selectedVolume}</Text>
+          <Button
+            size="compact-sm"
+            variant="subtle"
+            onClick={() =>
+              setSearchParams((params) => {
+                const next = new URLSearchParams(params);
+                next.delete("volume");
+                return next;
+              })
+            }
+          >
+            Show all volumes
+          </Button>
+        </Group>
+      )}
       {failures.map((failure) => (
         <Text key={failure} role="alert" c="red" style={{ overflowWrap: "anywhere" }}>
           {failure}
@@ -952,14 +973,19 @@ export function VolumesPage(): JSX.Element {
         </Stack>
       ) : (
         <LastSeen status={status}>
-          <VolumeTable
-            items={items}
-            poolNames={poolNames}
-            references={references}
-            referencesStatus={inventory?.stream ?? null}
-            onDelete={openDeletion}
-            stale={!current || pending}
-          />
+          {selectedVolume && !items.some(({ uid }) => uid === selectedVolume) ? (
+            <Text size="sm">This retained Volume is not in the inventory.</Text>
+          ) : (
+            <VolumeTable
+              key={selectedVolume}
+              items={selectedVolume ? items.filter(({ uid }) => uid === selectedVolume) : items}
+              poolNames={poolNames}
+              references={references}
+              referencesStatus={inventory?.stream ?? null}
+              onDelete={openDeletion}
+              stale={!current || pending}
+            />
+          )}
         </LastSeen>
       )}
       {request && (

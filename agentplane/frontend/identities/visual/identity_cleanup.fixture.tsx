@@ -8,6 +8,7 @@ import { registerRoutes } from "../../testing/fetch_mock";
 import { LiveProviders } from "../../testing/live_page";
 import { mountPage } from "../../testing/page_frame";
 import { bindEnvironmentIdentity } from "../../environments/testing/environment_states";
+import { addAttachedTestVolumes } from "../../environments/testing/volume_routes";
 import { addDispatcherSession } from "../../testing/dispatcher_inventory_fixtures";
 
 registerRoutes(...environmentScreenRoutes);
@@ -27,10 +28,11 @@ function mountRoute(route: string): void {
 declare global {
   interface Window {
     cleanup: {
+      addAttachedTestVolumes: typeof addAttachedTestVolumes;
       mountRoute: typeof mountRoute;
       addDispatcherSession: typeof addDispatcherSession;
       bindEnvironmentIdentity: typeof bindEnvironmentIdentity;
     };
   }
 }
-window.cleanup = { mountRoute, addDispatcherSession, bindEnvironmentIdentity };
+window.cleanup = { addAttachedTestVolumes, mountRoute, addDispatcherSession, bindEnvironmentIdentity };

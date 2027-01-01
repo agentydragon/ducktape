@@ -17,14 +17,14 @@ import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { SuspensePlaceholder } from "../ui/placeholder";
-import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
+import { EnvironmentLink, IdentityLink, SessionLink, VolumeLink } from "../references/links";
 import { checkIdentityDelete, deleteIdentity, type DeleteOutcome } from "../identities/client";
 import { sessionEnvironmentUid } from "../sessions/placement";
 import { listIdentitySessions } from "../sessions/dispatcher_client";
 import { identityOrigin } from "../identities/origin";
 import { remainingIdentityReferences, type IdentityReference } from "../identities/references";
 import { useIdentities, usePolicyResources } from "../policy/watch";
-import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "./live";
+import { environmentInventoryFresh, useRequiredEnvironmentsLive, useVolumeInventory } from "./live";
 import { deleteEnvironment, type EnvironmentRef, resumeEnvironment, suspendEnvironment } from "./client";
 import { environmentOperatingMode, environmentPhase } from "./environment_status";
 import { IconPlayerPause, IconPlayerPlay } from "../ui/icons";
@@ -149,6 +149,37 @@ function CleanupReference({ reference }: { reference: IdentityReference }): JSX.
 }
 
 /** What deleting asks before it happens; rendered only while the question stands. */
+const RELEASE_PREVIEW_LIMIT = 3;
+
+function ReleasedVolumes({ uid }: { uid: string }): JSX.Element | null {
+  const { items, current, status } = useVolumeInventory();
+  const attached = items?.filter((volume) => volume.environmentUid === uid) ?? [];
+  if (current && attached.length === 0) return null;
+  return (
+    <Text size="sm">
+      Retained Volumes released for reuse:{" "}
+      {!current ? (
+        <SuspensePlaceholder waitingFor={status.name} shape="word" width="6em" />
+      ) : (
+        <>
+          {attached.slice(0, RELEASE_PREVIEW_LIMIT).map((volume, index) => (
+            <span key={volume.uid}>
+              {index > 0 && ", "}
+              <VolumeLink uid={volume.uid} purpose={volume.purpose} />
+            </span>
+          ))}
+          {attached.length > RELEASE_PREVIEW_LIMIT && (
+            <>
+              {" "}
+              <span>+{attached.length - RELEASE_PREVIEW_LIMIT} more</span>
+            </>
+          )}
+        </>
+      )}
+    </Text>
+  );
+}
+
 export function ConfirmDelete({
   target,
   identityUid,
@@ -177,7 +208,6 @@ export function ConfirmDelete({
   const { identities, current: identitiesCurrent } = useIdentities();
   const identity = identityUid ? (identities?.find((item) => item.identity?.uid === identityUid) ?? null) : null;
   const identityUID = identity?.identity?.uid;
-  const cleanupLabel = "Delete its Identity too";
   const policy = usePolicyResources(identityUID ? { case: "identityUid", value: identityUID } : undefined, identityUID);
   const current = inventory.snapshot?.find((item) => item.name === target.name && item.uid === target.uid);
   const inventoryReady = environmentInventoryFresh(inventory) && current?.identityUid === identityUid;
@@ -333,9 +363,10 @@ export function ConfirmDelete({
     >
       <Stack>
         <Text size="sm">
-          Deleting this Environment releases retained volumes for reuse and deletes storage owned by the Environment.
-          You can still read Session history, but you cannot resume Sessions hosted here.
+          Deleting this Environment deletes its own storage. Retained Volumes are kept. You can still read Session
+          history, but you cannot resume Sessions hosted here.
         </Text>
+        <ReleasedVolumes uid={target.uid} />
         {sessionError ? (
           <Alert color="red" role="alert">
             Could not check Sessions: {sessionError}. Reopen this dialog to retry.
@@ -358,10 +389,11 @@ export function ConfirmDelete({
           <Stack gap="xs" component="section" aria-label="Identity cleanup">
             <Checkbox
               // The label holds what cleanup waits for, which is not part of the checkbox's name.
-              aria-label={cleanupLabel}
               label={
-                <Group component="span" gap={6} wrap="nowrap" display="inline-flex">
-                  {cleanupLabel}
+                <Group component="span" gap={6} display="inline-flex">
+                  <span>
+                    Also delete bound Identity <IdentityLink uid={identityUid} />
+                  </span>
                   {cleanupHeld && "waitingFor" in cleanupHeld && (
                     <SuspensePlaceholder waitingFor={cleanupHeld.waitingFor} shape="dot" />
                   )}
@@ -372,9 +404,6 @@ export function ConfirmDelete({
               disabled={environmentDeleted || pending || (!selected && !canDeleteIdentity)}
               onChange={(event) => setSelected(event.currentTarget.checked)}
             />
-            <Text size="sm">
-              Bound Identity: <IdentityLink uid={identityUid} />.
-            </Text>
             {!!references?.length && (
               <>
                 <Text size="sm" c="dimmed">

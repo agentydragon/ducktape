@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { EnvironmentDescriptorSchema } from "../../controlplane/environments/api/environment_service_pb";
+import { EnvironmentDescriptorSchema, VolumeSchema } from "../../controlplane/environments/api/environment_service_pb";
 import { IdentitySchema } from "../../policy/api/policy_service_pb";
 import {
   SessionSchema,
@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   inventory: null as unknown,
   identities: null as unknown,
   policy: null as unknown,
+  volumes: [] as import("../../controlplane/environments/api/environment_service_pb").Volume[],
   sessions: vi.fn(),
   checkIdentityDelete: vi.fn(),
   deleteIdentity: vi.fn(),
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("./live", () => ({
   useRequiredEnvironmentsLive: () => mocks.inventory,
+  useVolumeInventory: () => ({ items: mocks.volumes, current: true }),
   environmentInventoryFresh: (live: { stream: { standing: string }; health: { healthy: boolean } }) =>
     live.stream.standing === "current" && live.health.healthy,
 }));
@@ -43,6 +45,7 @@ vi.mock("./client", () => ({ deleteEnvironment: mocks.deleteEnvironment }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.volumes = [];
 });
 
 async function mountConfirmation(identityUid: string | undefined) {
@@ -240,5 +243,23 @@ it("names what Delete and identity cleanup wait for until the Sessions are liste
   expect(waits()).toEqual([]);
   expect(button("Delete").disabled).toBe(false);
   expect(checkbox!.disabled).toBe(false);
+  await unmount();
+});
+
+it("links the first three exact attached retained Volumes and counts the rest", async () => {
+  mocks.volumes = [
+    ...["local-volume-a", "local-volume-b", "local-volume-c", "local-volume-d"].map((uid) =>
+      create(VolumeSchema, { uid, environmentUid: "environment-uid" })
+    ),
+    create(VolumeSchema, { uid: "local-volume-other", environmentUid: "replaced-environment-uid" }),
+  ];
+  const { unmount } = await mountConfirmation("reader-uid");
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('[role="dialog"] a[href^="/volumes?volume="]')];
+  expect(links.map((link) => new URL(link.href).searchParams.get("volume"))).toEqual([
+    "local-volume-a",
+    "local-volume-b",
+    "local-volume-c",
+  ]);
+  expect(document.body.textContent).toContain("+1 more");
   await unmount();
 });

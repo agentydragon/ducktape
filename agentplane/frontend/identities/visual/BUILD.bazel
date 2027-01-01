@@ -18,6 +18,7 @@ agentplane_ts_visual_test(
         "//:node_modules/react-router",
         "//agentplane/frontend/environments/testing:environment_screens",
         "//agentplane/frontend/environments/testing:environment_states",
+        "//agentplane/frontend/environments/testing:volume_routes",
         "//agentplane/frontend/identities/testing:identity_screens",
         "//agentplane/frontend/testing:dispatcher_inventory_fixtures",
         "//agentplane/frontend/testing:fetch_mock",
