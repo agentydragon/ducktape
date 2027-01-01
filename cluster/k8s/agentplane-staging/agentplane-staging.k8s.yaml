@@ -16630,12 +16630,6 @@ data:
       callers:
         spiffe://agentplane/actions:
           methods:
-            - /agentplane.policy.v1.PolicyService/GetIdentity
-            - /agentplane.policy.v1.PolicyService/GetPolicyBinding
-            - /agentplane.policy.v1.PolicyService/GetPolicySet
-            - /agentplane.policy.v1.PolicyService/ListPolicyBindings
-            - /agentplane.policy.v1.PolicyService/ListPolicySetNames
-            - /agentplane.policy.v1.PolicyService/ResolvePolicySetReferences
             - /agentplane.policy.v1.PolicyService/WatchIdentities
             - /agentplane.policy.v1.PolicyService/WatchPolicyBindings
             - /agentplane.policy.v1.PolicyService/WatchPolicySets
