@@ -67,31 +67,31 @@ func unavailableIdentity(ctx context.Context, operation string, err error) error
 	return status.Error(codes.Unavailable, "Identity could not be "+operation)
 }
 
-// GetIdentity reads the store itself, not a watch view, so it sees an Identity as soon as CreateIdentity returns.
-func (s *Service) ResolveIdentityReference(ctx context.Context, request *policypb.GetIdentityRequest) (*identitypb.Identity, error) {
-	identity, err := s.lookupIdentity(ctx, request)
+func (s *Service) ResolveIdentityReference(ctx context.Context, request *policypb.ResolveIdentityReferenceRequest) (*policypb.ResolveIdentityReferenceResponse, error) {
+	identity, err := s.lookupIdentity(ctx, request.GetName(), request.GetUid())
 	if err != nil {
 		return nil, err
 	}
-	return &identitypb.Identity{Name: identity.Name, Uid: identity.UID.String()}, nil
+	return &policypb.ResolveIdentityReferenceResponse{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID.String()}}, nil
 }
 
+// GetIdentity reads the store itself, not a watch view, so it sees an Identity as soon as CreateIdentity returns.
 func (s *Service) GetIdentity(ctx context.Context, request *policypb.GetIdentityRequest) (*policypb.GetIdentityResponse, error) {
 	if err := s.requireRecordReader(ctx, policypb.PolicyService_GetIdentity_FullMethodName); err != nil {
 		return nil, err
 	}
-	identity, err := s.lookupIdentity(ctx, request)
+	identity, err := s.lookupIdentity(ctx, request.GetName(), request.GetUid())
 	if err != nil {
 		return nil, err
 	}
 	return &policypb.GetIdentityResponse{Identity: identityMessage(identity, s.namespace)}, nil
 }
 
-func (s *Service) lookupIdentity(ctx context.Context, request *policypb.GetIdentityRequest) (identitystore.Record, error) {
-	if (request.GetName() == "") == (request.GetUid() == "") {
+func (s *Service) lookupIdentity(ctx context.Context, name, uid string) (identitystore.Record, error) {
+	if (name == "") == (uid == "") {
 		return identitystore.Record{}, status.Error(codes.InvalidArgument, "exactly one Identity name or UID is required")
 	}
-	return s.selectedIdentity(ctx, request.GetName(), request.GetUid())
+	return s.selectedIdentity(ctx, name, uid)
 }
 
 func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteIdentityRequest) (*policypb.DeleteIdentityResponse, error) {
