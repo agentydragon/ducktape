@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   identities: null as unknown,
   policy: null as unknown,
   sessions: vi.fn(),
+  checkIdentityDelete: vi.fn(),
   deleteIdentity: vi.fn(),
   deleteEnvironment: vi.fn(),
 }));
@@ -34,6 +35,7 @@ vi.mock("../policy/watch", () => ({
   usePolicyResources: () => ({ resources: mocks.policy, current: true }),
 }));
 vi.mock("../identities/client", () => ({
+  checkIdentityDelete: mocks.checkIdentityDelete,
   deleteIdentity: mocks.deleteIdentity,
 }));
 vi.mock("../sessions/dispatcher_client", () => ({ listIdentitySessions: mocks.sessions }));
@@ -55,6 +57,7 @@ async function mountConfirmation(identityUid: string | undefined) {
   mocks.policy = { bindings: [], sets: [] };
   mocks.sessions.mockResolvedValue([]);
   mocks.deleteEnvironment.mockResolvedValue(undefined);
+  mocks.checkIdentityDelete.mockResolvedValue({ case: "allowed" });
   mocks.deleteIdentity.mockResolvedValue({ case: "deleted" });
   const container = document.createElement("div");
   document.body.append(container);
@@ -100,13 +103,24 @@ it("waits for Environment removal and rechecks references before retrying identi
   await act(async () => checkbox!.click());
   await act(async () => button("Delete").click());
   expect(mocks.deleteEnvironment).toHaveBeenCalledWith(target);
+  expect(mocks.checkIdentityDelete).not.toHaveBeenCalled();
   expect(mocks.deleteIdentity).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain("Environment deletion has not completed in inventory");
   mocks.inventory = { ...(mocks.inventory as object), snapshot: [] };
   await render();
   await settled();
+  mocks.checkIdentityDelete.mockResolvedValueOnce({
+    case: "referenced",
+    references: [{ kind: "Connection", name: "local-test-connection" }],
+  });
   await act(async () => button("Retry identity deletion").click());
-  expect(mocks.deleteIdentity).toHaveBeenCalledTimes(1);
+  expect(mocks.deleteIdentity).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("Connection local-test-connection");
+  await settled();
+  await act(async () => button("Retry identity deletion").click());
+  const identity = create(IdentitySchema, { identity: { namespace: "tools", name: "reader", uid: "reader-uid" } });
+  expect(mocks.checkIdentityDelete).toHaveBeenNthCalledWith(2, identity);
+  expect(mocks.deleteIdentity).toHaveBeenCalledExactlyOnceWith(identity);
   expect(onDeleted).toHaveBeenCalledTimes(1);
   await unmount();
 });
@@ -121,6 +135,7 @@ it.each([
     expect(checkbox === null ? "absent" : checkbox.disabled ? "disabled" : "enabled").toBe(cleanup);
     await act(async () => button("Delete").click());
     expect(mocks.deleteEnvironment).toHaveBeenCalledWith(target);
+    expect(mocks.checkIdentityDelete).not.toHaveBeenCalled();
     expect(mocks.deleteIdentity).not.toHaveBeenCalled();
     expect(onDeleted).toHaveBeenCalledTimes(1);
     await unmount();

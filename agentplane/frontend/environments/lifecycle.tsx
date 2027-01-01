@@ -18,7 +18,7 @@ import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { SuspensePlaceholder } from "../ui/placeholder";
 import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
-import { deleteIdentity, type DeleteOutcome } from "../identities/client";
+import { checkIdentityDelete, deleteIdentity, type DeleteOutcome } from "../identities/client";
 import { sessionEnvironmentUid } from "../sessions/placement";
 import { listIdentitySessions } from "../sessions/dispatcher_client";
 import { identityOrigin } from "../identities/origin";
@@ -256,6 +256,20 @@ export function ConfirmDelete({
     if (blockers.length) throw new Error("An Environment, Session or policy binding still refers to this Identity");
   }
 
+  async function finishIdentityDelete(expected: Identity): Promise<DeleteOutcome> {
+    try {
+      // The selected Environment's claim can block the dry run until teardown finishes.
+      checkIdentity(expected, false, await listIdentitySessions());
+      const check = await checkIdentityDelete(expected);
+      if (check.case !== "allowed") return check;
+      // Refresh the local guards after the RPC; PolicyService also checks again when deleting.
+      checkIdentity(expected, false, await listIdentitySessions());
+      return await deleteIdentity(expected);
+    } catch (reason: unknown) {
+      return { case: "failed", error: displayableError(reason) };
+    }
+  }
+
   useEffect(() => {
     let active = true;
     void listIdentitySessions().then(
@@ -283,13 +297,7 @@ export function ConfirmDelete({
       setEnvironmentDeleted(true);
       if (selected && identity) {
         setDeletingIdentity(identity);
-        try {
-          checkIdentity(identity, false, await listIdentitySessions());
-        } catch (reason: unknown) {
-          setOutcome({ case: "failed", error: displayableError(reason) });
-          return;
-        }
-        const result = await deleteIdentity(identity);
+        const result = await finishIdentityDelete(identity);
         if (result.case !== "deleted") {
           setOutcome(result);
           return;
@@ -303,14 +311,9 @@ export function ConfirmDelete({
 
   async function retryIdentityDelete(): Promise<void> {
     if (!deletingIdentity) return;
-    try {
-      checkIdentity(deletingIdentity, false, await listIdentitySessions());
-      const result = await deleteIdentity(deletingIdentity);
-      if (result.case === "deleted") onDeleted();
-      else setOutcome(result);
-    } catch (reason: unknown) {
-      setOutcome({ case: "failed", error: displayableError(reason) });
-    }
+    const result = await finishIdentityDelete(deletingIdentity);
+    if (result.case === "deleted") onDeleted();
+    else setOutcome(result);
   }
 
   function close(): void {
