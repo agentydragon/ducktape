@@ -1,5 +1,6 @@
 import {
   ActionIcon,
+  Box,
   Button,
   Checkbox,
   Group,
@@ -301,11 +302,13 @@ function PoolTable({ pools }: { pools: StoragePool[] }): JSX.Element {
               </ExpandingRow>
               {open && (
                 <DetailsRow columns={3}>
-                  <Field label="Pool UID" mono>
-                    {uid}
-                  </Field>
-                  <Field label="Requested">{requestedBytes.toString()} bytes</Field>
-                  {ceiling !== undefined && <Field label="Ceiling">{ceiling.toString()} bytes</Field>}
+                  <DetailFields>
+                    <Field label="Pool UID" mono>
+                      {uid}
+                    </Field>
+                    <Field label="Requested">{requestedBytes.toString()} bytes</Field>
+                    {ceiling !== undefined && <Field label="Ceiling">{ceiling.toString()} bytes</Field>}
+                  </DetailFields>
                 </DetailsRow>
               )}
             </Fragment>
@@ -387,16 +390,34 @@ function DetailsRow({ columns, children }: { columns: number; children: ReactNod
   );
 }
 
+/** Align the labels at their natural width, leaving the rest of the row to the values. */
+function DetailFields({ children }: { children: ReactNode }): JSX.Element {
+  return (
+    <Box
+      component="dl"
+      m={0}
+      style={{
+        display: "grid",
+        gridTemplateColumns: "max-content minmax(0, 1fr)",
+        alignItems: "baseline",
+        gap: "calc(var(--mantine-spacing-xs) / 4) var(--mantine-spacing-xs)",
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
+
 function Field({ label, mono = false, children }: { label: string; mono?: boolean; children: ReactNode }): JSX.Element {
   return (
-    <Group gap="xs" wrap="nowrap" align="baseline">
-      <Text size="xs" c="dimmed" w="7rem" style={{ flex: "none" }}>
+    <>
+      <Text component="dt" size="xs" c="dimmed">
         {label}
       </Text>
-      <Text size="xs" ff={mono ? "monospace" : undefined} style={{ overflowWrap: "anywhere", minWidth: 0 }}>
+      <Text component="dd" m={0} size="xs" ff={mono ? "monospace" : undefined} style={{ overflowWrap: "anywhere" }}>
         {children}
       </Text>
-    </Group>
+    </>
   );
 }
 
@@ -409,37 +430,41 @@ function VolumeDetails({ volume: v }: { volume: Volume }): JSX.Element {
         <Text size="xs" fw={600}>
           Agentplane
         </Text>
-        <Field label="Volume UID" mono>
-          {v.uid}
-        </Field>
-        <Field label="Pool UID" mono>
-          {v.poolUid}
-        </Field>
-        {v.environmentUid && (
-          <Field label="Environment">
-            <EnvironmentLink uid={v.environmentUid} />
+        <DetailFields>
+          <Field label="Volume UID" mono>
+            {v.uid}
           </Field>
-        )}
-        <Field label="Identity">
-          <IdentityLink uid={v.identityUid} />
-        </Field>
+          <Field label="Pool UID" mono>
+            {v.poolUid}
+          </Field>
+          {v.environmentUid && (
+            <Field label="Environment">
+              <EnvironmentLink uid={v.environmentUid} />
+            </Field>
+          )}
+          <Field label="Identity">
+            <IdentityLink uid={v.identityUid} />
+          </Field>
+        </DetailFields>
       </Stack>
       <Stack gap={2}>
         <Text size="xs" fw={600}>
           Kubernetes
         </Text>
-        {claim?.claimName && (
-          <Field label="Claim" mono>
-            {claim.namespace}/{claim.claimName}
-          </Field>
-        )}
-        {claim?.claimUid && (
-          <Field label="Claim UID" mono>
-            {claim.claimUid}
-          </Field>
-        )}
-        <Field label="Claim state">{backingState(v)}</Field>
-        <Field label="Storage class">{storageClass(v)}</Field>
+        <DetailFields>
+          {claim?.claimName && (
+            <Field label="Claim" mono>
+              {claim.namespace}/{claim.claimName}
+            </Field>
+          )}
+          {claim?.claimUid && (
+            <Field label="Claim UID" mono>
+              {claim.claimUid}
+            </Field>
+          )}
+          <Field label="Claim state">{backingState(v)}</Field>
+          <Field label="Storage class">{storageClass(v)}</Field>
+        </DetailFields>
       </Stack>
     </SimpleGrid>
   );
