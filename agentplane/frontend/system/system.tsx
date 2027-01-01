@@ -16,7 +16,7 @@ import { formatBytes } from "../ui/format_bytes";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";
-import { TopbarTitle } from "../shell/topbar";
+import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import "./system.css";
 
 const REFRESH_SECONDS = 15;
@@ -29,9 +29,7 @@ export function SystemStatus(): JSX.Element {
   return (
     <Stack gap="lg">
       <TopbarTitle>
-        <Title order={1} size="h4">
-          System
-        </Title>
+        <PageTitleBar name="System" />
       </TopbarTitle>
       <Stack gap="xs">
         <Title order={2} size="h4">

@@ -1,20 +1,9 @@
-import {
-  Alert,
-  Button,
-  Checkbox,
-  Code,
-  Group,
-  NativeSelect,
-  Paper,
-  Stack,
-  Text,
-  TextInput,
-  Title,
-} from "@mantine/core";
+import { Alert, Button, Checkbox, Code, Group, NativeSelect, Paper, Stack, Text, TextInput } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 
 import { IdentityLink } from "../references/links";
+import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { required, timestampText } from "../transport/response_fields";
@@ -85,26 +74,38 @@ export function ConnectionConsent({
   const authorizeProgress = useMutationProgress(authorizeChange.mutationKey);
   const decision = useMutationProgress(["connection-request", handle]);
 
+  const heading = (
+    <TopbarTitle>
+      <PageTitleBar
+        name={
+          completed === null
+            ? "Connect to Agentplane Actions"
+            : completed === "deny"
+              ? "Connection denied"
+              : "Continue authorization"
+        }
+      />
+    </TopbarTitle>
+  );
   if (completed !== null) {
     return (
-      <Stack>
-        <Title order={2}>{completed === "deny" ? "Connection denied" : "Continue authorization"}</Title>
+      <>
+        {heading}
         <Text>
           {completed === "deny"
             ? "No access was granted. You can close this tab."
             : "Continuing to the identity provider. Access is not active until OAuth authorization finishes."}
         </Text>
-      </Stack>
+      </>
     );
   }
 
   const identities = preview?.identities ?? [];
   const selectedIdentity = identities.find((candidate) => candidate.name === identityName);
   const existing = preview?.connections.find((connection) => connection.id === connectionId);
-  return (
+  const form = (
     <Paper withBorder p="lg" maw={760} w="100%" mx="auto">
       <Stack>
-        <Title order={2}>Connect to Agentplane Actions</Title>
         {readError && (
           <Text role="alert" c="red">
             {readError}
@@ -115,7 +116,6 @@ export function ConnectionConsent({
         )}
         {preview && (
           <>
-            <Text>This client is requesting access to the Actions service.</Text>
             <Stack gap={4}>
               <Text fw={600}>Registered client (client-supplied name)</Text>
               <Text style={{ overflowWrap: "anywhere" }}>{client}</Text>
@@ -273,6 +273,12 @@ export function ConnectionConsent({
         )}
       </Stack>
     </Paper>
+  );
+  return (
+    <>
+      {heading}
+      {form}
+    </>
   );
 }
 

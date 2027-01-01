@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act } from "react";
+import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { create } from "@bufbuild/protobuf";
@@ -15,6 +15,7 @@ import {
 } from "../../mcp_edge/api/connection_service_pb";
 import { IdentitySchema } from "../../proto/identity_pb";
 import { answerConnectionRPCs, mountConnectionService, type Sent } from "./testing/test_support";
+import { TopbarContext } from "../shell/topbar";
 import { ConnectionConsent } from "./consent";
 import type { ConsentPreview } from "./connection_service_client";
 import { sampleConnection } from "./testing/fixture";
@@ -63,7 +64,16 @@ const decisions = (sent: Sent[]): unknown[] => sent.filter(({ path }) => path ==
 
 /** Mounts the consent page for `opaque-handle` and waits for its preview to arrive or fail. */
 async function render(navigate = vi.fn()): Promise<HTMLDivElement> {
-  const container = await mountConnectionService(<ConnectionConsent handle="opaque-handle" navigate={navigate} />);
+  function ConsentInShell() {
+    const [title, setTitle] = useState<HTMLElement | null>(null);
+    return (
+      <TopbarContext.Provider value={{ title, actions: null }}>
+        <header ref={setTitle} />
+        <ConnectionConsent handle="opaque-handle" navigate={navigate} />
+      </TopbarContext.Provider>
+    );
+  }
+  const container = await mountConnectionService(<ConsentInShell />);
   await vi.waitFor(() =>
     expect(container.querySelector('[aria-label="Waiting for authorization request"]')).toBeNull()
   );
@@ -139,7 +149,9 @@ describe("ConnectionConsent", () => {
         },
       },
     ]);
-    expect(container.textContent).toContain("Continue authorization");
+    expect(container.querySelector('header [role="heading"][aria-level="1"]')?.textContent).toBe(
+      "Continue authorization"
+    );
   });
 
   it("requires an explicit live Identity and continues only after authorization", async () => {
@@ -189,7 +201,9 @@ describe("ConnectionConsent", () => {
     const container = await render(navigate);
     expect(container.textContent).toContain("No live Identities exist");
     await act(async () => button(container, "Deny").click());
-    await vi.waitFor(() => expect(container.textContent).toContain("Connection denied"));
+    await vi.waitFor(() =>
+      expect(container.querySelector('header [role="heading"][aria-level="1"]')?.textContent).toBe("Connection denied")
+    );
     expect(decisions(sent)).toEqual([{ handle: "opaque-handle", expectedVersion: "1", deny: {} }]);
     expect(navigate).not.toHaveBeenCalled();
   });
