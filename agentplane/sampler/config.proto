@@ -137,8 +137,10 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // CLEANUP(added 2027-01-01): require once every Sampler deployment sets executor_inherit.
-  string executor_inherit = 101 [(buf.validate.field).string = {in: ["all", "core", "none"]}];
+  string executor_inherit = 101 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {in: ["all", "core", "none"]}
+  ];
 
   string executor_codex = 15 [
     (buf.validate.field).required = true,

@@ -107,7 +107,7 @@ For [ProcessService](execution/SPEC.md#caller-owned-processes), the Runtime reso
 [`process_environment`](../config.proto) at startup. `inherit` names individual variables
 from the Runtime environment after `environment_runtime_environment` is applied.
 `values` supplies literal entries. Naming a variable in both fails startup.
-During rollout, omission passes an empty environment. The Runtime supplies this map
+An explicit empty block selects no variables. The Runtime supplies this map
 on the private executor call. The command receives only these entries, without any
 name filtering, harness variables or caller overrides.
 
