@@ -164,7 +164,7 @@ it("requires confirmation, permits cancelling, and preserves the row after unlin
   const container = await render();
   await act(async () => button(container, "Unlink").click());
   expect(unbinds(sent)).toEqual([]);
-  expect(container.querySelector(`[data-connection-id="${row.id}"]`)?.textContent).toContain(
+  expect(container.querySelector(`[data-unlink-connection-id="${row.id}"]`)?.textContent).toContain(
     "Work already claimed will continue"
   );
   await act(async () => button(container, "Cancel").click());
@@ -196,14 +196,16 @@ it("holds and reports only the client being unlinked", async () => {
   };
 
   await act(async () => button(row(first), "Unlink").click());
-  await act(async () => button(row(first), "Confirm unlink").click());
-  await vi.waitFor(() => expect(button(row(first), "Confirm unlink").dataset.loading).toBe("true"));
+  const confirmation = container.querySelector<HTMLElement>(`[data-unlink-connection-id="${first.id}"]`);
+  if (!confirmation) throw new Error("Missing unlink confirmation");
+  await act(async () => button(confirmation, "Confirm unlink").click());
+  await vi.waitFor(() => expect(button(confirmation, "Confirm unlink").dataset.loading).toBe("true"));
   expect(button(row(second), "Unlink").disabled).toBe(false);
 
   await act(async () => refuse());
   await vi.waitFor(() => expect(container.textContent).toContain("test unlink refused"));
   expect(row(second).nextElementSibling?.textContent ?? "").not.toContain("test unlink refused");
-  expect(row(first).nextElementSibling?.textContent).toContain("test unlink refused");
+  expect(confirmation.nextElementSibling?.textContent).toContain("test unlink refused");
 });
 it("refreshes stale unlink state without destructive automatic retry", async () => {
   let rows = [sampleConnection()];

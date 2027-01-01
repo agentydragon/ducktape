@@ -16,6 +16,7 @@ import { archiveBlockReason, sessionArchiveChange, sessionDisplayStatus } from "
 import { useMutationProgress } from "../transport/query";
 import type { StreamStatus } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
+import { ContentRow } from "../ui/content_row/row";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { SessionStatusIndicator } from "./session_status_indicator";
 import { timestampLabel } from "./session_presentation";
@@ -24,11 +25,9 @@ function EnvironmentSessionsHead(): JSX.Element {
   return (
     <Table.Thead>
       <Table.Tr>
-        <Table.Th />
         <Table.Th>Session</Table.Th>
         <Table.Th visibleFrom="sm">Harness</Table.Th>
         <Table.Th visibleFrom="sm">Last activity</Table.Th>
-        <Table.Th />
       </Table.Tr>
     </Table.Thead>
   );
@@ -43,21 +42,27 @@ export function EnvironmentSessionsPlaceholder({ status }: { status: StreamStatu
         waitingFor={status.name}
         since={status.connection.since}
         shape="table"
-        columns={5}
+        columns={3}
         count={3}
         row={(width) => (
           <>
-            <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-              <Skeleton circle height="var(--agentplane-icon-size)" />
-            </Table.Td>
             <Table.Td>
-              <SkeletonOf text="sm" width={width}>
-                <Button variant="subtle" px="xs" />
-              </SkeletonOf>
-              <Stack gap={0} px="xs" hiddenFrom="sm">
-                <SkeletonText size="xs" width="60%" />
-                <SkeletonText size="xs" width="30%" />
-              </Stack>
+              <ContentRow
+                leading={<Skeleton circle height="var(--agentplane-icon-size)" />}
+                title={<SkeletonText size="sm" width={width} />}
+                actions={
+                  <Group justify="flex-end">
+                    <SkeletonOf>
+                      <ActionIcon variant="subtle" />
+                    </SkeletonOf>
+                  </Group>
+                }
+              >
+                <Stack gap={0} px="xs" hiddenFrom="sm">
+                  <SkeletonText size="xs" width="60%" />
+                  <SkeletonText size="xs" width="30%" />
+                </Stack>
+              </ContentRow>
             </Table.Td>
             <Table.Td visibleFrom="sm">
               <SkeletonText width="5rem" />
@@ -65,13 +70,6 @@ export function EnvironmentSessionsPlaceholder({ status }: { status: StreamStatu
             </Table.Td>
             <Table.Td visibleFrom="sm">
               <SkeletonText width="5rem" />
-            </Table.Td>
-            <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-              <Group justify="flex-end">
-                <SkeletonOf>
-                  <ActionIcon variant="subtle" />
-                </SkeletonOf>
-              </Group>
             </Table.Td>
           </>
         )}
@@ -137,32 +135,78 @@ function EnvironmentSessionRow({
   const activity = lastEventAt ? <TimeAgo value={lastEventAt} /> : "No events yet";
   return (
     <Table.Tr>
-      <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-        <SessionStatusIndicator
-          sessionId={sessionId}
-          kind={status.kind}
-          label={status.label}
-          stale={status.stale}
-          closed={status.closed}
-        />
-      </Table.Td>
       <Table.Td>
-        {/* The id is only useful once you're in the Session's own detail view (which
-          shows it beside the name); the list links by name where one exists. */}
-        <Button variant="subtle" px="xs" onClick={() => onOpen(sessionId)}>
-          {metadata.name ?? sessionId}
-        </Button>
-        {/* On a phone the other columns fold under the name, leaving room for the actions. */}
-        <Stack gap={0} px="xs" hiddenFrom="sm">
-          <Text size="xs" c="dimmed">
-            {harnessLabel(attachedHarness(summary.attached))}
-            {spec?.model ? ` · ${spec.model}` : ""}
-          </Text>
-          <Text size="xs" c="dimmed">
-            {activity}
-          </Text>
-        </Stack>
-        <ChangeFailure error={archiving.error} size="xs" px="xs" />
+        <ContentRow
+          leading={
+            <SessionStatusIndicator
+              sessionId={sessionId}
+              kind={status.kind}
+              label={status.label}
+              stale={status.stale}
+              closed={status.closed}
+            />
+          }
+          title={
+            <Button variant="subtle" px="xs" onClick={() => onOpen(sessionId)}>
+              {metadata.name ?? sessionId}
+            </Button>
+          }
+          actions={
+            <Group justify="flex-end">
+              <Menu position="bottom-end">
+                <Menu.Target>
+                  {/* The archive runs from the menu, so its progress shows on the menu's button. */}
+                  <ActionIcon
+                    ref={archiving.shownBy}
+                    variant="subtle"
+                    aria-label={`More actions for ${sessionId}`}
+                    loading={archiving.pending}
+                  >
+                    <IconDotsVertical />
+                  </ActionIcon>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  {traceSearch && (
+                    <Menu.Item
+                      component="a"
+                      href={traceSearchUrl(traceSearch, { kind: "session", id: sessionId })}
+                      target="_blank"
+                      rel="noreferrer"
+                      leftSection={<GrafanaIcon />}
+                    >
+                      Session traces Grafana
+                    </Menu.Item>
+                  )}
+                  {metadata.archived ? (
+                    <Menu.Item leftSection={<IconArchiveOff />} onClick={() => archive.mutate(false)}>
+                      Unarchive
+                    </Menu.Item>
+                  ) : (
+                    <Menu.Item
+                      disabled={archiveBlock !== null}
+                      title={archiveBlock ?? undefined}
+                      leftSection={<IconArchive />}
+                      onClick={() => archive.mutate(true)}
+                    >
+                      {archiveBlock ?? "Archive"}
+                    </Menu.Item>
+                  )}
+                </Menu.Dropdown>
+              </Menu>
+            </Group>
+          }
+        >
+          <Stack gap={0} px="xs" hiddenFrom="sm">
+            <Text size="xs" c="dimmed">
+              {harnessLabel(attachedHarness(summary.attached))}
+              {spec?.model ? ` · ${spec.model}` : ""}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {activity}
+            </Text>
+          </Stack>
+          <ChangeFailure error={archiving.error} size="xs" px="xs" />
+        </ContentRow>
       </Table.Td>
       <Table.Td visibleFrom="sm">
         <Text size="sm">{harnessLabel(attachedHarness(summary.attached))}</Text>
@@ -173,50 +217,6 @@ function EnvironmentSessionRow({
         )}
       </Table.Td>
       <Table.Td visibleFrom="sm">{activity}</Table.Td>
-      <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-        <Group justify="flex-end">
-          <Menu position="bottom-end">
-            <Menu.Target>
-              {/* The archive runs from the menu, so its progress shows on the menu's button. */}
-              <ActionIcon
-                ref={archiving.shownBy}
-                variant="subtle"
-                aria-label={`More actions for ${sessionId}`}
-                loading={archiving.pending}
-              >
-                <IconDotsVertical />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              {traceSearch && (
-                <Menu.Item
-                  component="a"
-                  href={traceSearchUrl(traceSearch, { kind: "session", id: sessionId })}
-                  target="_blank"
-                  rel="noreferrer"
-                  leftSection={<GrafanaIcon />}
-                >
-                  Session traces Grafana
-                </Menu.Item>
-              )}
-              {metadata.archived ? (
-                <Menu.Item leftSection={<IconArchiveOff />} onClick={() => archive.mutate(false)}>
-                  Unarchive
-                </Menu.Item>
-              ) : (
-                <Menu.Item
-                  disabled={archiveBlock !== null}
-                  title={archiveBlock ?? undefined}
-                  leftSection={<IconArchive />}
-                  onClick={() => archive.mutate(true)}
-                >
-                  {archiveBlock ?? "Archive"}
-                </Menu.Item>
-              )}
-            </Menu.Dropdown>
-          </Menu>
-        </Group>
-      </Table.Td>
     </Table.Tr>
   );
 }

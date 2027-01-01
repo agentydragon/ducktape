@@ -1,4 +1,5 @@
 import { ActionIcon, Badge, Box, Button, Group, Stack, Switch, Table, Text, Tooltip } from "@mantine/core";
+import { ContentRow } from "../ui/content_row/row";
 import { type JSX, useState } from "react";
 import { useSearchParams } from "react-router";
 
@@ -56,20 +57,36 @@ function IdentityRow({
   return (
     <Table.Tr>
       <Table.Td>
-        <Stack gap={4} align="flex-start">
-          {identity.identity && (
-            <IdentityLink
-              uid={identity.identity.uid}
-              recordedName={name}
-              inactive={!current}
-              size="sm"
-              onClick={(event) => {
-                if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                event.preventDefault();
-                onOpen(name);
-              }}
-            />
-          )}
+        <ContentRow
+          title={
+            identity.identity && (
+              <IdentityLink
+                uid={identity.identity.uid}
+                recordedName={name}
+                inactive={!current}
+                size="sm"
+                onClick={(event) => {
+                  if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  onOpen(name);
+                }}
+              />
+            )
+          }
+          actions={
+            <Tooltip label={`Delete ${name}`} withArrow>
+              <ActionIcon
+                color="red"
+                variant="subtle"
+                aria-label={`Delete ${name}`}
+                disabled={!current}
+                onClick={() => setConfirming(true)}
+              >
+                <IconTrash />
+              </ActionIcon>
+            </Tooltip>
+          }
+        >
           <Text size="sm" px="xs">
             {identity.spec?.description}
           </Text>
@@ -97,33 +114,21 @@ function IdentityRow({
               {references}
             </div>
           </Stack>
-        </Stack>
+          {/* The identity watch drops the row once the delete lands. */}
+          <ConfirmIdentityDelete
+            identity={identity}
+            opened={confirming}
+            onClose={() => setConfirming(false)}
+            onDeleted={() => {}}
+          />
+        </ContentRow>
       </Table.Td>
+
       <Table.Td visibleFrom="sm">{policySets}</Table.Td>
       <Table.Td visibleFrom="sm">
         <AccountsReached reached={reached} />
       </Table.Td>
       <Table.Td visibleFrom="sm">{references}</Table.Td>
-      <Table.Td>
-        <Tooltip label={`Delete ${name}`} withArrow>
-          <ActionIcon
-            color="red"
-            variant="subtle"
-            aria-label={`Delete ${name}`}
-            disabled={!current}
-            onClick={() => setConfirming(true)}
-          >
-            <IconTrash />
-          </ActionIcon>
-        </Tooltip>
-        {/* The identity watch drops the row once the delete lands. */}
-        <ConfirmIdentityDelete
-          identity={identity}
-          opened={confirming}
-          onClose={() => setConfirming(false)}
-          onDeleted={() => {}}
-        />
-      </Table.Td>
     </Table.Tr>
   );
 }
@@ -138,10 +143,18 @@ function IdentityRowSkeleton({ width }: { width: string }): JSX.Element {
   return (
     <>
       <Table.Td>
-        <Stack gap={4}>
-          <SkeletonOf text="sm" width={width}>
-            <Button variant="subtle" px="xs" />
-          </SkeletonOf>
+        <ContentRow
+          title={
+            <SkeletonOf text="sm" width={width}>
+              <Button variant="subtle" px="xs" />
+            </SkeletonOf>
+          }
+          actions={
+            <SkeletonOf>
+              <ActionIcon variant="subtle" />
+            </SkeletonOf>
+          }
+        >
           <Box px="xs">
             <SkeletonText width="80%" />
           </Box>
@@ -156,7 +169,7 @@ function IdentityRowSkeleton({ width }: { width: string }): JSX.Element {
               </div>
             ))}
           </Stack>
-        </Stack>
+        </ContentRow>
       </Table.Td>
       <Table.Td visibleFrom="sm">
         <Group gap="xs">
@@ -167,11 +180,6 @@ function IdentityRowSkeleton({ width }: { width: string }): JSX.Element {
       <Table.Td visibleFrom="sm">{badge}</Table.Td>
       <Table.Td visibleFrom="sm">
         <SkeletonText width={width} />
-      </Table.Td>
-      <Table.Td>
-        <SkeletonOf>
-          <ActionIcon variant="subtle" />
-        </SkeletonOf>
       </Table.Td>
     </>
   );
@@ -186,7 +194,6 @@ function IdentityTableHead(): JSX.Element {
         <Table.Th visibleFrom="sm">Policy sets</Table.Th>
         <Table.Th visibleFrom="sm">Kubernetes accounts</Table.Th>
         <Table.Th visibleFrom="sm">Referenced by</Table.Th>
-        <Table.Th aria-label="Actions" />
       </Table.Tr>
     </Table.Thead>
   );
@@ -240,7 +247,7 @@ export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JS
             waitingFor={waiting.name}
             since={waiting.connection.since}
             shape="table"
-            columns={5}
+            columns={4}
             count={3}
             row={(width) => <IdentityRowSkeleton width={width} />}
           />
@@ -253,7 +260,7 @@ export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JS
             <Table.Tbody>
               {rows.length === 0 && (
                 <Table.Tr>
-                  <Table.Td colSpan={5}>
+                  <Table.Td colSpan={4}>
                     <Text size="sm" c="dimmed">
                       {onlyUnreferenced ? "Every identity has a referring binding." : "No identities."}
                     </Text>

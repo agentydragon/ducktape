@@ -24,6 +24,7 @@ import {
 
 import { CallerGrants } from "./caller_grants";
 import { InlineName } from "../ui/inline_name";
+import { ContentRow } from "../ui/content_row/row";
 import { ChangeFailure } from "../ui/change_failure";
 import { GrantStatus, type Connection } from "../../mcp_edge/api/connection_service_pb";
 import type { Identity } from "../../proto/identity_pb";
@@ -170,24 +171,42 @@ function ConnectionRow({
     <Fragment>
       <Table.Tr ref={changes.shownBy} data-connection-id={row.id}>
         <Table.Td>
-          <InlineName
-            label="Client name"
-            name={row.displayName}
-            maxLength={200}
-            disabled={busy}
-            className="agentplane-connection-name"
-            mark={<PendingMark mutationKey={renameChange.mutationKey} />}
-            onCommit={(name) => {
-              // A Connection always has a name: a blank one leaves the stored name standing.
-              if (name !== null) rename.mutate(name);
-            }}
-          />
-          <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-            Client ID · {grant?.clientId ?? "—"}
-          </Text>
-          <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-            Connection ID · {row.id}
-          </Text>
+          <ContentRow
+            title={
+              <InlineName
+                label="Client name"
+                name={row.displayName}
+                maxLength={200}
+                disabled={busy}
+                className="agentplane-connection-name"
+                mark={<PendingMark mutationKey={renameChange.mutationKey} />}
+                onCommit={(name) => {
+                  // A Connection always has a name: a blank one leaves the stored name standing.
+                  if (name !== null) rename.mutate(name);
+                }}
+              />
+            }
+            actions={
+              unlinking === null && (
+                <Button
+                  color="red"
+                  variant="light"
+                  size="xs"
+                  disabled={busy || row.grants.every((candidate) => candidate.status === GrantStatus.REVOKED)}
+                  onClick={() => onUnlinking(row)}
+                >
+                  Unlink
+                </Button>
+              )
+            }
+          >
+            <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+              Client ID · {grant?.clientId ?? "—"}
+            </Text>
+            <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+              Connection ID · {row.id}
+            </Text>
+          </ContentRow>
         </Table.Td>
         <Table.Td>
           {row.boundIdentity ? (
@@ -273,8 +292,10 @@ function ConnectionRow({
             <Text c="dimmed">Unbound</Text>
           )}
         </Table.Td>
-        <Table.Td>
-          {unlinking !== null ? (
+      </Table.Tr>
+      {unlinking !== null && (
+        <Table.Tr data-unlink-connection-id={row.id}>
+          <Table.Td colSpan={2}>
             <Alert color="orange" title={`Unlink ${row.displayName}?`}>
               <Text size="sm">
                 Revokes access until the client is authorized again. Work already claimed will continue.
@@ -294,31 +315,20 @@ function ConnectionRow({
                 </Button>
               </Group>
             </Alert>
-          ) : (
-            <Group justify="flex-end">
-              <Button
-                color="red"
-                variant="light"
-                size="xs"
-                disabled={busy || row.grants.every((candidate) => candidate.status === GrantStatus.REVOKED)}
-                onClick={() => onUnlinking(row)}
-              >
-                Unlink
-              </Button>
-            </Group>
-          )}
-        </Table.Td>
-      </Table.Tr>
+          </Table.Td>
+        </Table.Tr>
+      )}
+
       {changes.error !== null && (
         <Table.Tr>
-          <Table.Td colSpan={3}>
+          <Table.Td colSpan={2}>
             <ChangeFailure error={changes.error} />
           </Table.Td>
         </Table.Tr>
       )}
       {grantsExpanded && row.boundIdentity && currentIdentityIsLive && (
         <Table.Tr>
-          <Table.Td colSpan={3}>
+          <Table.Td colSpan={2}>
             <div id={`caller-grants-${row.id}`}>
               <CallerGrants key={`${row.boundIdentity.name}/${row.boundIdentity.uid}`} identity={row.boundIdentity} />
             </div>
@@ -335,7 +345,6 @@ function ClientTableHead(): JSX.Element {
       <Table.Tr>
         <Table.Th>Client</Table.Th>
         <Table.Th>Identity</Table.Th>
-        <Table.Th />
       </Table.Tr>
     </Table.Thead>
   );
@@ -390,16 +399,26 @@ export function Connections(): JSX.Element {
             waitingFor={stream.name}
             since={stream.connection.since}
             shape="table"
-            columns={3}
+            columns={2}
             count={2}
             row={(width) => (
               <>
                 <Table.Td>
-                  <SkeletonOf text="sm" width={width}>
-                    <TextInput variant="unstyled" size="sm" />
-                  </SkeletonOf>
-                  <SkeletonText size="xs" width="70%" />
-                  <SkeletonText size="xs" width="80%" />
+                  <ContentRow
+                    title={
+                      <SkeletonOf text="sm" width={width}>
+                        <TextInput variant="unstyled" size="sm" />
+                      </SkeletonOf>
+                    }
+                    actions={
+                      <SkeletonOf width="4rem">
+                        <Button size="xs" variant="light" />
+                      </SkeletonOf>
+                    }
+                  >
+                    <SkeletonText size="xs" width="70%" />
+                    <SkeletonText size="xs" width="80%" />
+                  </ContentRow>
                 </Table.Td>
                 <Table.Td>
                   <Stack gap={2}>
@@ -410,13 +429,6 @@ export function Connections(): JSX.Element {
                       <Button size="xs" variant="subtle" />
                     </SkeletonOf>
                   </Stack>
-                </Table.Td>
-                <Table.Td>
-                  <Group justify="flex-end">
-                    <SkeletonOf width="4rem">
-                      <Button size="xs" variant="light" />
-                    </SkeletonOf>
-                  </Group>
                 </Table.Td>
               </>
             )}

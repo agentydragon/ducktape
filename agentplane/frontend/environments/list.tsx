@@ -48,6 +48,7 @@ import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import { WakeOnSendCheckbox } from "./wake_on_send";
 import { useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
+import { ContentRow } from "../ui/content_row/row";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { EffectivePolicySets } from "../policy/effective_sets";
@@ -519,7 +520,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
             waitingFor={live.stream.name}
             since={live.stream.connection.since}
             shape="table"
-            columns={6}
+            columns={4}
             count={3}
             row={(width) => <EnvironmentRowSkeleton width={width} />}
           />
@@ -535,36 +536,67 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
                 return (
                   <Fragment key={row.name}>
                     <Table.Tr>
-                      <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                        <Stack gap={4} align="flex-start">
-                          <EnvironmentStatusTrigger environment={row} />
-                          {resourceWarnings.get(row.uid)?.map(({ warning, stale }) => (
-                            <ResourceWarningBadge key={warning.resourceId} warning={warning} stale={stale} scoped />
-                          ))}
-                        </Stack>
-                      </Table.Td>
                       <Table.Td>
-                        <EnvironmentLink
-                          uid={row.uid}
-                          recordedName={row.name}
-                          size="sm"
-                          style={{ display: "block", lineHeight: "var(--mantine-line-height-sm)" }}
-                        />
-                        {/* On a phone the other columns fold under the name, leaving room for the actions. */}
-                        <Stack gap="xs" hiddenFrom="sm">
-                          <Text size="xs" c="dimmed">
-                            {node}
-                          </Text>
-                          <WakeOnSendCheckbox
-                            environment={row}
-                            disabled={!fresh || deleting(row)}
-                            label="Wake on message"
-                          />
-                          <Group gap="xs" wrap="nowrap">
-                            <Text size="sm">Suspend when idle (min)</Text>
-                            <IdleSuspendInput environment={row} disabled={!fresh || deleting(row)} />
-                          </Group>
-                        </Stack>
+                        <ContentRow
+                          leading={<EnvironmentStatusTrigger environment={row} />}
+                          title={
+                            <EnvironmentLink
+                              uid={row.uid}
+                              recordedName={row.name}
+                              size="sm"
+                              style={{ display: "block", lineHeight: "var(--mantine-line-height-sm)" }}
+                            />
+                          }
+                          actions={
+                            <Group gap="xs" wrap="nowrap" justify="flex-end">
+                              <SuspendResume stale={!fresh} environment={row} />
+                              <Menu position="bottom-end">
+                                <Menu.Target>
+                                  <ActionIcon variant="subtle" aria-label={`More actions for ${row.name}`}>
+                                    <IconDotsVertical />
+                                  </ActionIcon>
+                                </Menu.Target>
+                                <Menu.Dropdown>
+                                  <Menu.Item
+                                    color="red"
+                                    disabled={!fresh || !deletable(row)}
+                                    leftSection={<IconTrash />}
+                                    onClick={() =>
+                                      setConfirmingDelete({
+                                        target: { name: row.name, uid: row.uid },
+                                        identityUid: row.identityUid,
+                                      })
+                                    }
+                                  >
+                                    Delete
+                                  </Menu.Item>
+                                </Menu.Dropdown>
+                              </Menu>
+                            </Group>
+                          }
+                        >
+                          {!!resourceWarnings.get(row.uid)?.length && (
+                            <Group gap={4}>
+                              {resourceWarnings.get(row.uid)?.map(({ warning, stale }) => (
+                                <ResourceWarningBadge key={warning.resourceId} warning={warning} stale={stale} scoped />
+                              ))}
+                            </Group>
+                          )}
+                          <Stack gap="xs" hiddenFrom="sm">
+                            <Text size="xs" c="dimmed">
+                              {node}
+                            </Text>
+                            <WakeOnSendCheckbox
+                              environment={row}
+                              disabled={!fresh || deleting(row)}
+                              label="Wake on message"
+                            />
+                            <Group gap="xs" wrap="nowrap">
+                              <Text size="sm">Suspend when idle (min)</Text>
+                              <IdleSuspendInput environment={row} disabled={!fresh || deleting(row)} />
+                            </Group>
+                          </Stack>
+                        </ContentRow>
                       </Table.Td>
                       <Table.Td visibleFrom="sm">{node}</Table.Td>
                       <Table.Td visibleFrom="sm">
@@ -572,33 +604,6 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
                       </Table.Td>
                       <Table.Td visibleFrom="sm">
                         <IdleSuspendInput environment={row} disabled={!fresh || deleting(row)} />
-                      </Table.Td>
-                      <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                        <Group gap="xs" wrap="nowrap" justify="flex-end">
-                          <SuspendResume stale={!fresh} environment={row} />
-                          <Menu position="bottom-end">
-                            <Menu.Target>
-                              <ActionIcon variant="subtle" aria-label={`More actions for ${row.name}`}>
-                                <IconDotsVertical />
-                              </ActionIcon>
-                            </Menu.Target>
-                            <Menu.Dropdown>
-                              <Menu.Item
-                                color="red"
-                                disabled={!fresh || !deletable(row)}
-                                leftSection={<IconTrash />}
-                                onClick={() =>
-                                  setConfirmingDelete({
-                                    target: { name: row.name, uid: row.uid },
-                                    identityUid: row.identityUid,
-                                  })
-                                }
-                              >
-                                Delete
-                              </Menu.Item>
-                            </Menu.Dropdown>
-                          </Menu>
-                        </Group>
                       </Table.Td>
                     </Table.Tr>
                     <LifecycleFailureRow environment={row} />
@@ -623,24 +628,35 @@ function EnvironmentRowSkeleton({ width }: { width: string }): JSX.Element {
   );
   return (
     <>
-      <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-        <Skeleton circle height="var(--agentplane-icon-size)" />
-      </Table.Td>
       <Table.Td>
-        <SkeletonText size="sm" width={width} />
-        <Stack gap="xs" hiddenFrom="sm">
-          <SkeletonText size="xs" width="50%" />
-          <Group gap="xs" wrap="nowrap">
-            <SkeletonOf>
-              <Checkbox />
-            </SkeletonOf>
-            <SkeletonText width="7rem" />
-          </Group>
-          <Group gap="xs" wrap="nowrap">
-            <SkeletonText width="9rem" />
-            {idle}
-          </Group>
-        </Stack>
+        <ContentRow
+          leading={<Skeleton circle height="var(--agentplane-icon-size)" />}
+          title={<SkeletonText size="sm" width={width} />}
+          actions={
+            <Group gap="xs" wrap="nowrap" justify="flex-end">
+              <SkeletonOf>
+                <ActionIcon variant="light" />
+              </SkeletonOf>
+              <SkeletonOf>
+                <ActionIcon variant="subtle" />
+              </SkeletonOf>
+            </Group>
+          }
+        >
+          <Stack gap="xs" hiddenFrom="sm">
+            <SkeletonText size="xs" width="50%" />
+            <Group gap="xs" wrap="nowrap">
+              <SkeletonOf>
+                <Checkbox />
+              </SkeletonOf>
+              <SkeletonText width="7rem" />
+            </Group>
+            <Group gap="xs" wrap="nowrap">
+              <SkeletonText width="9rem" />
+              {idle}
+            </Group>
+          </Stack>
+        </ContentRow>
       </Table.Td>
       <Table.Td visibleFrom="sm">
         <SkeletonText width={width} />
@@ -651,16 +667,6 @@ function EnvironmentRowSkeleton({ width }: { width: string }): JSX.Element {
         </SkeletonOf>
       </Table.Td>
       <Table.Td visibleFrom="sm">{idle}</Table.Td>
-      <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-        <Group gap="xs" wrap="nowrap" justify="flex-end">
-          <SkeletonOf>
-            <ActionIcon variant="light" />
-          </SkeletonOf>
-          <SkeletonOf>
-            <ActionIcon variant="subtle" />
-          </SkeletonOf>
-        </Group>
-      </Table.Td>
     </>
   );
 }
@@ -669,12 +675,10 @@ function EnvironmentTableHead(): JSX.Element {
   return (
     <Table.Thead>
       <Table.Tr>
-        <Table.Th>Status</Table.Th>
         <Table.Th>Name</Table.Th>
         <Table.Th visibleFrom="sm">Node</Table.Th>
         <Table.Th visibleFrom="sm">Wake on message</Table.Th>
         <Table.Th visibleFrom="sm">Suspend when idle (min)</Table.Th>
-        <Table.Th />
       </Table.Tr>
     </Table.Thead>
   );
@@ -686,7 +690,7 @@ function LifecycleFailureRow({ environment }: { environment: EnvironmentRef }): 
   if (error === null) return null;
   return (
     <Table.Tr>
-      <Table.Td colSpan={6}>
+      <Table.Td colSpan={4}>
         <ChangeFailure error={error} />
       </Table.Td>
     </Table.Tr>

@@ -198,6 +198,7 @@ ts_library(
         "//agentplane/frontend/ui:mark_glyph",
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:status_mark",
+        "//agentplane/frontend/ui/content_row",
         "//agentplane/proto:volume_pb",
         "//util/frontend:disclosure",
     ],

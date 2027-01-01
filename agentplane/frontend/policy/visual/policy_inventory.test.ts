@@ -117,3 +117,22 @@ visual("test_dense_policy_pills_share_compact_spacing", "both", async (page, cap
   expect(policySetGap).toEqual(await measuredGap(list));
   await capture({ target: owned, checkpoint: "binding-policy-sets" });
 });
+
+visual("test_binding_title_leaves_policy_sets_the_full_row", "both", async (page, capture) => {
+  await page.evaluate(() => window.grants.addRealisticPolicyGrants());
+  await mount(page, "/identities/coder-identity?tab=bindings");
+  const row = page.getByRole("row").filter({ hasText: "coder-identity-owned" });
+  const status = row.getByRole("img").first();
+  const revoke = row.getByRole("button", { name: "Revoke coder-identity-owned", exact: true });
+  const firstBadge = row.getByRole("button", { name: "basic", exact: true });
+  const lastBadge = row.getByRole("button", { name: "ssh-reads", exact: true });
+  await expect(row.getByRole("cell")).toHaveCount(1);
+  for (const control of [status, revoke, firstBadge, lastBadge]) await expect(control).toBeVisible();
+  const [statusBox, revokeBox, firstBox] = await Promise.all(
+    [status, revoke, firstBadge].map((control) => control.boundingBox())
+  );
+  expect(firstBox!.y).toBeGreaterThan(statusBox!.y + statusBox!.height);
+  expect(firstBox!.y).toBeGreaterThan(revokeBox!.y + revokeBox!.height);
+  expect(Math.abs(firstBox!.x - statusBox!.x)).toBeLessThanOrEqual(4);
+  await capture({ target: row });
+});

@@ -68,9 +68,10 @@ visual("test_connection_unlink_confirmation", "both", async (page, capture) => {
   await openSettings(page);
   const row = page.locator(`[data-connection-id="${BOUND_CONNECTION}"]`);
   await row.getByRole("button", { name: "Unlink", exact: true }).click();
-  const confirm = row.getByRole("button", { name: "Confirm unlink" });
+  const confirmation = page.locator(`[data-unlink-connection-id="${BOUND_CONNECTION}"]`);
+  const confirm = confirmation.getByRole("button", { name: "Confirm unlink" });
   await expect(confirm).toBeVisible();
-  await expect(row.getByText("Work already claimed will continue", { exact: false })).toBeVisible();
+  await expect(confirmation.getByText("Work already claimed will continue", { exact: false })).toBeVisible();
   await expect(row.getByRole("button", { name: "Unlink", exact: true })).toHaveCount(0);
   if (page.viewportSize()!.width < 600) {
     expect(await page.locator(".mantine-Modal-content").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
