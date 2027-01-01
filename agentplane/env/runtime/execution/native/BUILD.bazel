@@ -7,6 +7,8 @@ go_library(
     srcs = [
         "native.go",
         "output.go",
+        "process.go",
+        "process_io.go",
         "registry.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native",
