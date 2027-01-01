@@ -250,17 +250,44 @@ py_test(
     ],
 )
 
-py_test(
-    name = "test_block_storage",
-    srcs = ["test_block_storage.py"],
-    exec_properties = K3S_EXEC_PROPERTIES,
+py_library(
+    name = "block_storage_fixtures",
+    srcs = ["block_storage_fixtures.py"],
     deps = [
         ":block_storage",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//pytest",
+    ],
+)
+
+py_test(
+    name = "test_block_storage_api",
+    srcs = ["test_block_storage_api.py"],
+    deps = [
+        ":block_storage",
+        ":block_storage_fixtures",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/testing:kubernetes_apiserver",
-        "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_block_storage",
+    srcs = ["test_block_storage.py"],
+    deps = [
+        ":block_storage",
+        ":block_storage_fixtures",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:cluster",
         "//agentplane/testing:retry",
         "@pypi//aiohttp",
         "@pypi//kubernetes_asyncio",
