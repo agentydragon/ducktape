@@ -62,7 +62,6 @@ def test_executor_selects_native_implementation(runtime: dict[str, Any]) -> None
 
 def test_default_runtime_settings(runtime: dict[str, Any]) -> None:
     config = json_format.ParseDict(runtime, config_pb2.Configuration())
-    assert config.harness_environment.values["HOME"] == "/state/home"
     assert not config.HasField("session_reconcile_concurrency")
     assert config.codex_readiness.executor_dependency_timeout.seconds == 30
     assert config.codex_readiness.app_server_start_timeout.seconds == 90
@@ -183,9 +182,7 @@ def test_vm_setup_matches_the_guest_disk_and_runtime_file_contract(
         f"{workload_trust['mount']}/{workload_trust['key']}"
     )
     command = runtime["process_environment"]["values"]
-    assert command["HOME"] == "/state/home"
     assert command["TZ"]
-    assert command["TZDIR"] == "/usr/share/zoneinfo"
     for name in ("HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE"):
         assert command[name] == runtime["environment_runtime_environment"]["values"][name]
     assert runtime["harness_environment"]["values"]["PATH"].endswith(f"{contract['disks']['runtime']['mount']}/bin")

@@ -365,7 +365,6 @@ class Environment:
     # Non-secret environment defaults shared by every runner Pod workload container;
     # the common pod builder applies them, and the runner explicitly forwards these names to harnesses.
     workload_env: Mapping[str, str] = field(default_factory=lambda: {"TZ": "America/Los_Angeles"})
-    # Image-owned values explicitly inherited by harnesses. Runtime configuration can override
-    # these through harness_environment.values; undeclared Runner variables reach no harness.
+    # Image-owned values inherited by Pod harnesses and Executor processes.
     # Nixpkgs glibc needs TZDIR to resolve the deployment's TZ against the image's zoneinfo.
     harness_inherited_env: Sequence[str] = ("TZDIR",)
