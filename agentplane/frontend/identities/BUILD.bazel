@@ -225,6 +225,7 @@ ts_library(
         "//agentplane/frontend/ui:change_failure",
         "//agentplane/frontend/ui:last_seen",
         "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui/content_section:section",
         "//agentplane/frontend/ui/content_tabs",
         "//agentplane/frontend/ui/resource_links",
         "//agentplane/policy/api:policy_service_pb",

@@ -93,7 +93,7 @@ for (const kind of ["vm", "pod"]) {
 
 visual("test_environment_status", "both", async (page, capture) => {
   await mount(page, "/environments/ready-environment?tab=status");
-  const diagnostics = page.getByTestId("environment-environment-runtime-diagnostics");
+  const diagnostics = page.getByRole("region", { name: "Runtime diagnostics" });
   await page.getByText("PID 18001", { exact: true }).waitFor({ state: "visible" });
   await diagnostics.getByText("Blocked at History acknowledgement", { exact: false }).waitFor({ state: "visible" });
   await page.getByText("Acknowledged cursor · 18 of 19 · sealed yes", { exact: true }).waitFor({ state: "visible" });

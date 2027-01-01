@@ -668,6 +668,12 @@ The migration data comes from that service's own `MigrationService.WatchMigratio
 operator-only plain proxy.
 Health checks, journal storage and migrations each wait and go stale as § Waiting and stale content says.
 
+## Resource details sections
+
+Identity detail and Environment status use compact, consistent spacing between sections and between each
+section heading and its content. A section heading is one level below the page title; a subsection title
+is one level below its containing section. The same heading order applies at phone and desktop widths.
+
 ## Policy binding status
 
 A reader's refusal applies only to the binding generation it observed. A condition for another
