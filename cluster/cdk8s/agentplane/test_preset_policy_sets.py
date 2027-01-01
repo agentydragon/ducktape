@@ -152,7 +152,7 @@ def test_ducktape_presets_keep_fork_and_remote_build_contract(staging_manifests:
     assert ssd.workspace.pool_name == ssd.harness_store.pool_name == "ssd-local"
 
 
-def test_organization_haiku_route_has_only_the_canary_binding(staging_manifests: list[dict[str, Any]]) -> None:
+def test_organization_haiku_canary_is_unbound(staging_manifests: list[dict[str, Any]]) -> None:
     route = "anthropic-api/ant-messages/claude-haiku-5-5"
     matching_sets = {
         doc["metadata"]["name"]
@@ -167,7 +167,7 @@ def test_organization_haiku_route_has_only_the_canary_binding(staging_manifests:
         if doc["kind"] == "PolicyBinding"
         and any(ref.get("name") in matching_sets for ref in doc["spec"]["forProvider"]["policySetRefs"])
     ]
-    assert bindings == [{"identityName": "public-coder"}]
+    assert not bindings
 
 
 def test_threads_adds_guidance_to_the_full_ducktape_workspace() -> None:
