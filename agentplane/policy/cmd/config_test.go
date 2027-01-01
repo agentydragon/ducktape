@@ -16,7 +16,7 @@ import (
 
 func requiredSettings() map[string]any {
 	return map[string]any{
-		"policy_namespace": "policies", "database_max_connections": 8, "binding_sweep_interval": "60s",
+		"policy_namespace": "policies", "database_max_connections": 8, "binding_sweep_interval": "60s", "policy_expiry_interval": "60s",
 		"rpc": rpcListener(),
 		"kubernetes": map[string]any{
 			"environment_service": environmentServicePeer(peertls.EnvironmentControllerURI, peertls.PolicyControllerURI, 5),

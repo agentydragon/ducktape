@@ -51,6 +51,7 @@ def _settings(**overrides: Any) -> config_pb2.Settings:
         "rpc": _RPC,
         "database_max_connections": 8,
         "binding_sweep_interval": "60s",
+        "policy_expiry_interval": "60s",
     }
     for key, value in overrides.items():
         if value is None:
@@ -102,6 +103,7 @@ def test_valid_settings(overrides: dict[str, Any]) -> None:
     [
         pytest.param({"database_max_connections": None}, id="no connection limit"),
         pytest.param({"database_max_connections": 101}, id="connection limit too high"),
+        pytest.param({"policy_expiry_interval": None}, id="no policy expiry interval"),
         pytest.param({"binding_sweep_interval": "0s"}, id="sweep interval too low"),
         pytest.param({"binding_sweep_interval": "3601s"}, id="sweep interval too high"),
         pytest.param(
