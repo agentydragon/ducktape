@@ -164,7 +164,8 @@ mod tests {
                     tools_json: b"[]".to_vec(),
                     heap_bytes: 16 * 1024 * 1024,
                     external_bytes: 4096,
-                    max_pending: 4,
+                    // All five media calls enqueue before the isolate processes acknowledgements.
+                    max_pending: 5,
                 },
                 started,
                 outbound,
