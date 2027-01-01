@@ -25,6 +25,25 @@ visual("test_identity_bindings", "both", async (page, capture) => {
   await capture({ target: page.locator("#app") });
 });
 
+visual("test_long_binding_title", "both", async (page, capture, viewport) => {
+  await page.evaluate(() => window.bindings.mountLongBinding());
+  const table = page.getByRole("table");
+  const name = "test-build-artifact-publisher-for-repository-validation-and-package-signoffs";
+  const title = table.getByText(name, { exact: true });
+  const revoke = table.getByRole("button", { name: `Revoke ${name}`, exact: true });
+  await expect(title).toBeVisible();
+  await expect(revoke).toBeEnabled();
+  await capture({ target: table });
+  const titleBounds = (await title.boundingBox())!;
+  const actionBounds = (await revoke.boundingBox())!;
+  if (viewport.width < 600) {
+    expect(actionBounds.y).toBeGreaterThanOrEqual(titleBounds.y + titleBounds.height);
+  } else {
+    expect(actionBounds.x).toBeGreaterThanOrEqual(titleBounds.x + titleBounds.width);
+    expect(actionBounds.y).toBeLessThan(titleBounds.y + titleBounds.height);
+  }
+});
+
 visual("test_identity_bindings_stale_refusal_hover", "both", async (page, capture) => {
   await mount(page, "/identities/environment-policy-identity?tab=bindings");
   await page.getByRole("img", { name: "Diagnostics pending", exact: true }).hover();
