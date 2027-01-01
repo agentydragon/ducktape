@@ -87,7 +87,7 @@ Runtime incarnation and boot; the [backend lifetime](../../../env/runtime/execut
 in the process ID fences subsequent calls. The standalone gateway does not register ProcessService.
 
 The backend provisionally restricts process access to the starting Identity or Session
-until Rai decides whether to share processes within an Environment. This choice does not
+until the operator decides whether to share processes within an Environment. This choice does not
 change the binding check for direct or delegated callers.
 
 Runtime Session creation and commands, including queued interrupts, are writes: the proxy
