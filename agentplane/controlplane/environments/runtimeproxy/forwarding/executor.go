@@ -64,6 +64,12 @@ func executionEnvironmentStatus(err error) error {
 		return Unavailable(err)
 	}
 	base := environmentError.GRPCStatus()
+	switch environmentError.state {
+	case executorpb.ExecutionEnvironmentFailure_STATE_STARTING,
+		executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY,
+		executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE:
+		base = status.New(base.Code(), "Environment's Executor is not ready yet: "+base.Message()+"; retry shortly")
+	}
 	withDetail, detailErr := base.WithDetails(&executorpb.ExecutionEnvironmentFailure{
 		State: environmentError.state, Outcome: executorpb.ExecutionEnvironmentFailure_OUTCOME_NOT_DISPATCHED,
 	})

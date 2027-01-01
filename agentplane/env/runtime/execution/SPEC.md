@@ -80,6 +80,10 @@ UID (Identity or Session) for both lookup and listing. Only the in-memory proces
 carries that attribution. The Environment's bound-Identity check applies independently
 on every call.
 
+While the Environment starts, `GetExecutor` returns `UNAVAILABLE` with a retry hint.
+A missing Environment returns `NOT_FOUND`. Environments checks the caller's binding
+before reporting readiness.
+
 For `StartProcess`, `INVALID_ARGUMENT` and `FAILED_PRECONDITION` mean no process started.
 The working directory must already exist. A lost reply can mean the command ran.
 Never repeat an uncertain start.

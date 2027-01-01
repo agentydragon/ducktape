@@ -30,11 +30,17 @@ func (e *executionEnvironmentUnavailableError) GRPCStatus() *status.Status {
 
 func EnvironmentUnavailable(state executorpb.ExecutionEnvironmentFailure_State) error {
 	switch state {
-	case executorpb.ExecutionEnvironmentFailure_STATE_SUSPENDED,
-		executorpb.ExecutionEnvironmentFailure_STATE_STARTING,
-		executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY:
+	case executorpb.ExecutionEnvironmentFailure_STATE_SUSPENDED:
 		return &executionEnvironmentUnavailableError{
-			state: state, code: codes.Unavailable, msg: "destination unavailable; no offline admission",
+			state: state, code: codes.Unavailable, msg: "Environment is suspended or suspending",
+		}
+	case executorpb.ExecutionEnvironmentFailure_STATE_STARTING:
+		return &executionEnvironmentUnavailableError{
+			state: state, code: codes.Unavailable, msg: "Environment is starting",
+		}
+	case executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY:
+		return &executionEnvironmentUnavailableError{
+			state: state, code: codes.Unavailable, msg: "Environment workload is not ready",
 		}
 	case executorpb.ExecutionEnvironmentFailure_STATE_QUIESCING:
 		return &executionEnvironmentUnavailableError{

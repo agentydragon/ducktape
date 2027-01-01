@@ -141,7 +141,7 @@ func (r *environmentResolver) readyDestination(ctx context.Context, record *envi
 		return environmentView{}, forwarding.EnvironmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_QUIESCING)
 	}
 	if view.phase != phaseRunning && view.phase != phaseQuiescing && !(allowSuspending && view.phase == phaseSuspend) {
-		return environmentView{}, status.Error(codes.Unavailable, "destination unavailable; no offline admission")
+		return environmentView{}, forwarding.EnvironmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY)
 	}
 	if view.incarnation == nil {
 		return environmentView{}, forwarding.EnvironmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_STARTING)
