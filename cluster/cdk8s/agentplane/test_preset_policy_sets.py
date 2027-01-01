@@ -152,7 +152,7 @@ def test_ducktape_presets_keep_fork_and_remote_build_contract(staging_manifests:
     assert ssd.workspace.pool_name == ssd.harness_store.pool_name == "ssd-local"
 
 
-def test_organization_haiku_canary_is_unbound(staging_manifests: list[dict[str, Any]]) -> None:
+def test_staging_grants_no_organization_haiku_route(staging_manifests: list[dict[str, Any]]) -> None:
     route = "anthropic-api/ant-messages/claude-haiku-5-5"
     matching_sets = {
         doc["metadata"]["name"]
@@ -160,12 +160,15 @@ def test_organization_haiku_canary_is_unbound(staging_manifests: list[dict[str, 
         if doc["kind"] == "PolicySet"
         and any(route in grant.get("llmRoute", {}).get("names", []) for grant in doc["spec"]["forProvider"]["grants"])
     }
-    assert matching_sets == {"llm-routes-haiku-canary"}
+    assert not matching_sets
+    assert not any(
+        doc["kind"] == "PolicySet" and doc["metadata"]["name"] == "llm-routes-haiku-canary" for doc in staging_manifests
+    )
     bindings = [
         doc["spec"]["forProvider"]["subject"]
         for doc in staging_manifests
         if doc["kind"] == "PolicyBinding"
-        and any(ref.get("name") in matching_sets for ref in doc["spec"]["forProvider"]["policySetRefs"])
+        and any(ref.get("name") == "llm-routes-haiku-canary" for ref in doc["spec"]["forProvider"]["policySetRefs"])
     ]
     assert not bindings
 
