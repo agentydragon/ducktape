@@ -146,8 +146,7 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
             ],
         ),
         # The haku and finance-agent Identities name staging's own credentials (haku: haku-gitlab, haku-mailbox;
-        # finance-agent: finance-agent-agentplane). haku-agent, the Identity Haku's own ServiceAccount acts as, stays
-        # separate: it does not rerun failed ducktape CI jobs.
+        # finance-agent: finance-agent-agentplane).
         identity(
             _HAKU_IDENTITY,
             UUID("c2c9d940-d231-4f35-b7ca-f0e5805cd5a8"),

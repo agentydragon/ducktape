@@ -7,11 +7,8 @@ from typing import Any
 import pytest
 import pytest_bazel
 
-from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref, staging
-from cluster.cdk8s.agentplane.actions_staging_policies import (
-    DUCKTAPE_PR_FAILED_JOBS_SET,
-    GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
-)
+from cluster.cdk8s.agentplane import gaffer_archive, staging
+from cluster.cdk8s.agentplane.actions_staging_policies import GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET
 from cluster.cdk8s.agentplane.app_settings import environment_preset_named
 from cluster.cdk8s.agentplane.egress import (
     BASELINE_POLICY,
@@ -70,7 +67,7 @@ def test_baseline_grants_and_holders(staging_manifests: list[dict[str, Any]]) ->
         if BASELINE_POLICY in sets:
             assert legacy - {"public-coder-pr-visuals"} <= sets, doc["metadata"]["name"]
             holders.add(doc["metadata"]["name"])
-    assert holders == {"claude-ai", "finance-agent", "haku", "haku-agent", "public-coder"}
+    assert holders == {"claude-ai", "finance-agent", "haku", "public-coder"}
 
 
 def test_agents_can_list_alertmanager_alerts(staging_manifests: list[dict[str, Any]]) -> None:
@@ -94,7 +91,7 @@ def test_agents_can_list_alertmanager_alerts(staging_manifests: list[dict[str, A
         "public-coder-ducktape-ssd",
         "public-coder-threads",
     }
-    for name in ("claude-ai", "haku-agent"):
+    for name in ("claude-ai", "haku"):
         binding = find_resource(staging_manifests, "PolicyBinding", name)
         assert {"name": policy} in binding["spec"]["forProvider"]["policySetRefs"]
     proxy = find_resource(staging_manifests, "CiliumNetworkPolicy", "egress-staging-credentials")
@@ -143,20 +140,15 @@ def test_gaffer_write_policies_are_finance_agent_only(staging_manifests: list[di
     assert _holders(staging_manifests, GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET) == {"finance-agent"}
 
 
-def test_haku_preset_binds_what_its_account_binding_names(staging_manifests: list[dict[str, Any]]) -> None:
-    """The haku preset's Identity covers every Action set the `haku-agent` binding names, plus Haku's one
-    write. The haku-agent binding is the reviewed bundle; the preset's Identity has its own binding."""
-    binding = find_resource(staging_manifests, "PolicyBinding", "haku-agent")
-    preset = preset_launch_sets(staging_manifests)["haku"]
-    assert len(preset) == len(set(preset))
-    action_sets = {
-        doc["metadata"]["name"]
-        for doc in staging_manifests
-        if doc["kind"] == "PolicySet" and any("autoApprove" in rule for rule in doc["spec"]["forProvider"]["grants"])
+def test_haku_preset_keeps_downloads_and_its_two_llm_routes(staging_manifests: list[dict[str, Any]]) -> None:
+    binding = find_resource(staging_manifests, "PolicyBinding", "haku")
+    assert binding["spec"]["forProvider"]["subject"] == {"identity": {"name": "haku"}}
+    selected = [ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]]
+    assert "github-downloads" in selected
+    assert {policy for policy in selected if policy.startswith("llm-routes-")} == {
+        "llm-routes-anthropic",
+        "llm-routes-local",
     }
-    bound = {ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]} & action_sets
-    assert DUCKTAPE_PR_FAILED_JOBS_SET not in bound
-    assert set(preset) & action_sets == bound | {DUCKTAPE_PR_FAILED_JOBS_SET}
 
 
 def test_ducktape_presets_keep_fork_and_remote_build_contract(staging_manifests: list[dict[str, Any]]) -> None:
@@ -204,34 +196,8 @@ def test_threads_adds_guidance_to_the_full_ducktape_workspace() -> None:
     assert "threads__PostThreadMessage" in threads.instructions.removeprefix(ducktape.instructions)
 
 
-def test_haku_and_claude_account_policy_order(staging_manifests: list[dict[str, Any]]) -> None:
-    bindings = {
-        doc["metadata"]["name"]: [ref["name"] for ref in doc["spec"]["forProvider"]["policySetRefs"]]
-        for doc in staging_manifests
-        if doc["kind"] == "PolicyBinding" and doc["metadata"]["name"] in {"haku-agent", "claude-ai"}
-    }
-    claude_only = {
-        "buildbuddy",
-        "mimir-reads",
-        kubernetes_account_ref.account(staging.ENV.namespace, "claude-ai").credential_name,
-    }
-    haku_only = {"cluster-diagnostics", "ovh-billing"}
-    haku, claude = bindings["haku-agent"], bindings["claude-ai"]
-    haku_account_use = kubernetes_account_ref.account(staging.ENV.namespace, "haku").credential_name
-    claude_account_use = kubernetes_account_ref.account(staging.ENV.namespace, "claude-ai").credential_name
-    assert len(haku) == len(set(haku))
-    assert len(claude) == len(set(claude))
-    assert set(claude) - set(haku) == claude_only
-    assert set(haku) - set(claude) == {haku_account_use} | haku_only
-    assert haku[-1] == haku_account_use
-    assert claude[-1] == claude_account_use
-    assert [policy for policy in claude if policy not in claude_only] == [
-        policy for policy in haku if policy != haku_account_use and policy not in haku_only
-    ]
-
-
 def test_postscanmail_is_granted_to_haku_accounts(staging_manifests: list[dict[str, Any]]) -> None:
-    for name in ("haku-agent", "claude-ai"):
+    for name in ("haku", "claude-ai"):
         binding = find_resource(staging_manifests, "PolicyBinding", name)
         assert "postscanmail-read" in [ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]]
     assert _holders(staging_manifests, "postscanmail-read") == {"haku"}

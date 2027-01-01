@@ -109,7 +109,6 @@ _GITHUB_IDENTITY_READS = {"github": ["get_me"]}
 _SSH_READS = {"ssh": ["list_targets"]}
 
 CLAUDE_AI = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="claude-ai"), identity="claude-ai")
-HAKU_AGENT = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="haku-agent"), identity="haku-agent")
 
 
 def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderGrants]:
@@ -205,7 +204,7 @@ COMMON_GITHUB_READ_SET = "common-github-read"
 DUCKTAPE_PR_FAILED_JOBS_SET = "ducktape-pr-failed-jobs"
 GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET = "gaffer-private-branch-and-pr-creation"
 
-# The reviewed Action reads and sandbox use bound to the claude-ai and haku-agent Identities. The
+# The reviewed Action reads and sandbox use bound to the claude-ai and haku Identities. The
 # binding's existence is the grant: deleting it puts every one of these Actions back on the human path.
 HAKU_SHARED_ACTION_SETS = (
     GITHUB_READS_SET,
@@ -233,7 +232,7 @@ HAKU_SHARED_CORE_POLICIES = (
 
 HAKU_SHARED_GITHUB_POLICIES = (GITHUB_CLONE_POLICY, GITHUB_AGENTYDRAGON_AGENT_POLICY, GITHUB_ACTIONS_LOGS_POLICY)
 
-_HAKU_CLAUDE_BASE_POLICIES = (
+_CLAUDE_BASE_POLICIES = (
     BASELINE_POLICY,
     BASIC_POLICY,
     INFERENCE_EXPERIMENTS_POLICY,
@@ -582,28 +581,6 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         automount_token=False,
     )
 
-    # A dedicated identity for the "haku" environment preset (staging_config.py), which clones
-    # haku-state and works from there the way Haku itself does. Separate from claude-ai
-    # rather than reusing it: claude-ai is the Claude.ai MCP connector's principal, and
-    # Haku's own credentials (haku-gitlab, haku-mailbox) are bound to claude-ai today only
-    # because claude-ai happens to be "the connection Haku runs through" (see the
-    # egress PolicyBinding comment below) -- a historical accident, not a reason to keep growing
-    # that account's authority. haku-agent is a static caller identity, not the per-Environment
-    # ServiceAccount on managed runner Pods; Coinbase key delivery to those runners is tracked
-    # in #8596.
-    ServiceAccount(
-        scope,
-        "serviceaccount-haku-agent",
-        metadata=ApiObjectMetadata(
-            name=HAKU_AGENT.service_account.name,
-            namespace=HAKU_AGENT.service_account.namespace,
-            annotations={
-                "description": "The principal for the 'haku' environment preset: agents that clone haku-state and work from it, the way Haku itself does."
-            },
-        ),
-        automount_token=False,
-    )
-
     _exact_actions_policy_set(
         scope,
         GITHUB_READS_SET,
@@ -734,7 +711,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             annotations={
                 "description": (
                     "ESO copy of the view-only Coinbase CDP key from external-creds, read by explicitly "
-                    "authorized Haku, finance-agent, claude-ai, and haku-agent sandboxes."
+                    "authorized Haku, finance-agent and claude-ai sandboxes."
                 )
             },
         ),
@@ -877,7 +854,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     # Kubernetes API rights stay behind its named account use set and static RBAC.
     #
     # `haku-gitlab` substitutes the account-wide token of Haku's GitLab account, so an Environment of
-    # this caller's acts as haku-agent across every project that account belongs to. It is here
+    # this caller acts as the haku-agent GitLab user across every project that account belongs to. It is here
     # because the operator asked for it; it is not a default any caller should inherit. `packages`
     # is the opposite end: public mirrors, no credential, GET and HEAD.
     # `github-clone` is a strict subset of `github-agentydragon-agent`; kept bound so clone still
@@ -887,23 +864,18 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     # just create: it can edit and close what it opened -- by the operator's explicit choice, the
     # same shape of tradeoff `haku-gitlab` above already accepts for GitLab.
     #
-    # TODO: `haku-gitlab` and `haku-mailbox` stay bound here for now even though haku-agent
-    # (below) exists specifically to run in-cluster Haku-like Environments: claude-ai is still the
-    # identity the same *logical* Haku agent runs as from Claude.ai/Claude Code's own
-    # out-of-cluster infrastructure, so it still needs Haku's credentials (haku/TODO.md). Revisit
-    # whether claude-ai should keep carrying them once haku-agent has been in use for a while.
+    # Haku also runs as claude-ai for its out-of-cluster Claude sessions; see haku/TODO.md.
     _account_binding(
         scope,
         CLAUDE_AI,
         policies=[
-            *_HAKU_CLAUDE_BASE_POLICIES,
+            *_CLAUDE_BASE_POLICIES,
             BUILDBUDDY_POLICY,
             MIMIR_READS_POLICY,
             *HAKU_SHARED_ACTION_SETS,
             # Read-only PostScan Mail: Haku's Claude threads read the operator's scanned mail too.
             POSTSCANMAIL_READ_POLICY,
-            # Operator, 2026-12-30: "Let's give them all routes with Todo to consider revisiting" (claude-ai
-            # and haku-agent).
+            # Review the claude-ai route grants under LLM_ROUTE_GRANT_REVIEW in agentplane/plans/task_dag.md.
             *llm_route_sets.account_route_sets(),
         ],
         kubernetes_account="claude-ai",
@@ -1030,24 +1002,6 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         spec=git_owned_policy_binding_spec(
             subject=haku_gitlab_ci.binding_subject(), policy_sets=[HAKU_GITLAB_CI_BUILD_FETCH_POLICY]
         ),
-    )
-
-    # Haku-like Environments get Coinbase only through this explicit combined PolicySet selection.
-    # haku-agent acts as the `haku` preset's Kubernetes account: one kubectl identity for Haku. It
-    # also receives SeaweedFS status and OVH billing egress.
-    _account_binding(
-        scope,
-        HAKU_AGENT,
-        policies=[
-            *_HAKU_CLAUDE_BASE_POLICIES,
-            *HAKU_SHARED_ACTION_SETS,
-            POSTSCANMAIL_READ_POLICY,
-            SEAWEEDFS_STATUS_POLICY,
-            OVH_BILLING_POLICY,
-            # Every LLM route set, as for claude-ai above.
-            *llm_route_sets.account_route_sets(),
-        ],
-        kubernetes_account="haku",
     )
 
     # Every sandbox Action, auto-approved. Approving each one individually would not be a

@@ -14,8 +14,8 @@
 - Reassess `haku-gitlab` and `haku-mailbox` on
   [`claude-ai`](../cluster/cdk8s/agentplane/actions_staging_policies.py).
   Other agents sharing that connection inherit its grants. Verify web-home use
-  and provision separate connections before removing shared access. Check
-  `haku-agent` and the launched `haku` Sandbox independently.
+  and provision separate connections before removing shared access. Check the
+  launched `haku` Sandbox independently.
 - Scope GitHub access by repository. Compare proxy path rules with upstream
   installation tokens. Design reviewed mid-session changes and revocation.
 - Close [egress gaps](docs/security.md#known-gaps-tracked). Check force-proxy

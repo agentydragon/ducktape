@@ -299,24 +299,22 @@ def test_agent_permission_superset_and_finance_parity(rendering: Rendering) -> N
     }
 
 
-@pytest.mark.parametrize("account", ["claude-ai", "haku-agent"])
-def test_legacy_agentplane_accounts_are_not_haku_profile_aliases(
-    rendering: Rendering, account: str, namespace_readers: set[BoundRole]
+def test_claude_ai_service_account_is_not_a_haku_profile_alias(
+    rendering: Rendering, namespace_readers: set[BoundRole]
 ) -> None:
     agent_rbac = rendering.rbac
     expected: set[Permission] = set()
-    if account == "claude-ai":
-        for kind, name, namespace in (
-            ("ClusterRole", "cluster-diagnostics-reader", None),
-            ("Role", "claude-ai-coinbase-reader", _NAMESPACE),
-            ("Role", "claude-ai-sandbox-reader", _NAMESPACE),
-            ("Role", "agent-haku-console-metadata-reader", "haku-console"),
-            ("Role", "agent-clickhouse-diagnostics-reader", "clickhouse"),
-            ("Role", "agentplane-policy-reader", _NAMESPACE),
-        ):
-            expected.update(agent_rbac.rules(kind, name, namespace))
-        expected.update(agent_rbac.bound(namespace_readers))
-    actual = agent_rbac.identity("ServiceAccount", account, _NAMESPACE)
+    for kind, name, namespace in (
+        ("ClusterRole", "cluster-diagnostics-reader", None),
+        ("Role", "claude-ai-coinbase-reader", _NAMESPACE),
+        ("Role", "claude-ai-sandbox-reader", _NAMESPACE),
+        ("Role", "agent-haku-console-metadata-reader", "haku-console"),
+        ("Role", "agent-clickhouse-diagnostics-reader", "clickhouse"),
+        ("Role", "agentplane-policy-reader", _NAMESPACE),
+    ):
+        expected.update(agent_rbac.rules(kind, name, namespace))
+    expected.update(agent_rbac.bound(namespace_readers))
+    actual = agent_rbac.identity("ServiceAccount", "claude-ai", _NAMESPACE)
     assert not uncovered(actual, expected)
     assert not uncovered(expected, actual)
 
@@ -338,29 +336,11 @@ def test_standing_identity_account_preserves_exact_previous_kubernetes_rights(re
     assert not uncovered(current, previous), f"Identity account gained {sorted(map(str, uncovered(current, previous)))}"
 
 
-def test_haku_agent_acts_as_the_haku_preset_account_and_loses_no_rights(rendering: Rendering) -> None:
-    """haku-agent shares the `haku` preset's account, a superset of the rights it held before."""
-    previous = rendering.rbac.identity("ServiceAccount", "haku-agent", _NAMESPACE)
-    previous |= rendering.rbac.bound(
-        {
-            BoundRole("Role", "claude-ai-coinbase-reader", _NAMESPACE),
-            BoundRole("Role", "plaid-finance-diagnostics-reader", "plaid-mcp"),
-        }
-    )
-    current = rendering.binding("haku-agent")
-    assert not uncovered(previous, current), f"haku-agent lost {sorted(map(str, uncovered(previous, current)))}"
-
-
 def test_agent_permission_denials(rendering: Rendering) -> None:
     rbac = rendering.rbac
     profiles = {name: rendering.launch(name) for name in ("public-coder", "finance-agent", "haku")}
-    profiles.update(
-        {
-            # Direct ServiceAccount RoleBindings remain independent of the standing Identity PolicyBinding.
-            caller: rbac.identity("ServiceAccount", caller, _NAMESPACE) | rendering.binding(caller)
-            for caller in ("claude-ai", "haku-agent")
-        }
-    )
+    # Direct ServiceAccount RoleBindings remain independent of the standing Identity PolicyBinding.
+    profiles["claude-ai"] = rbac.identity("ServiceAccount", "claude-ai", _NAMESPACE) | rendering.binding("claude-ai")
     profiles.update(
         {
             "haku-console": rbac.identity("Group", "haku:access-profile:haku"),
