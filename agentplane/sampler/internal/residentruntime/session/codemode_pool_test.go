@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
@@ -19,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
@@ -176,6 +178,28 @@ func TestPoolExecContinuesThroughOwnerChangeAndDefaultRollback(t *testing.T) {
 }
 
 func TestPoolWorkerToolReplyCommitsWithoutLegacyProtocol(t *testing.T) {
+	invocations := 0
+	reply := settleFixturePoolTool(t, "fixture_tool", func(_ context.Context, name string, input json.RawMessage) (any, error) {
+		invocations++
+		if name != "fixture_tool" || string(input) != `{"fixture":true}` {
+			t.Fatalf("nested invocation = %s %s", name, input)
+		}
+		return "fixture nested result", nil
+	})
+	if invocations != 1 || len(reply.GetToolResultJson()) == 0 {
+		t.Fatalf("invocations = %d, reply = %v; want one invocation and a tool result", invocations, reply)
+	}
+}
+
+func TestPoolWorkerGetsUnsupportedToolRejection(t *testing.T) {
+	reply := settleFixturePoolTool(t, "fixture_unsupported", (&executor.Executor{}).Invoke)
+	if got := reply.GetError(); got != `unsupported nested tool "fixture_unsupported"` {
+		t.Fatalf("reply = %v; want the rejection before dispatch", reply)
+	}
+}
+
+func settleFixturePoolTool(t *testing.T, name string, invoke func(context.Context, string, json.RawMessage) (any, error)) *codemodepb.CallResult {
+	t.Helper()
 	ctx := t.Context()
 	store, _, owner := storetest.ClaimedSession(t, integrationDatabase)
 	const handle = "fixture-pool-tool-cell"
@@ -194,7 +218,7 @@ func TestPoolWorkerToolReplyCommitsWithoutLegacyProtocol(t *testing.T) {
 		t.Fatalf("worker claim = %+v, %v", claim, err)
 	}
 	invocation := &codemodepb.Call{Request: &codemodepb.Call_InvokeTool{InvokeTool: &codemodepb.InvokeTool{
-		Name: "fixture_tool", ArgumentsJson: []byte(`{"fixture":true}`),
+		Name: name, ArgumentsJson: []byte(`{"fixture":true}`),
 	}}}
 	if _, err := worker.Append(ctx, claim, []*codemodepb.CellEvent{
 		{Payload: &codemodepb.CellEvent_Call{Call: invocation}},
@@ -203,14 +227,7 @@ func TestPoolWorkerToolReplyCommitsWithoutLegacyProtocol(t *testing.T) {
 	}
 	runtime := &Driver{store: store}
 	runtime.settings.Settings = &samplerconfig.Settings{CodeModeCellLimits: fixturePoolLimits()}
-	invocations := 0
-	tools := &CodeMode{store: store, owner: owner, invokeTool: func(_ context.Context, name string, input json.RawMessage) (any, error) {
-		invocations++
-		if name != "fixture_tool" || string(input) != `{"fixture":true}` {
-			t.Fatalf("nested invocation = %s %s", name, input)
-		}
-		return "fixture nested result", nil
-	}}
+	tools := &CodeMode{store: store, owner: owner, invokeTool: invoke}
 	pending, err := store.UnansweredCodeModeCalls(ctx, owner, 1)
 	if err != nil || len(pending) != 1 {
 		t.Fatalf("pending calls = %+v, %v", pending, err)
@@ -218,12 +235,18 @@ func TestPoolWorkerToolReplyCommitsWithoutLegacyProtocol(t *testing.T) {
 	if err := runtime.settlePoolCall(ctx, tools, pending[0]); err != nil {
 		t.Fatal(err)
 	}
-	if invocations != 1 || postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_call_result a
+	var wire []byte
+	if err := store.DB().QueryRowContext(ctx, `SELECT a.result_proto FROM code_mode_call_result a
 		JOIN code_mode_call_intent link USING (session_id, cell_id, seq)
 		JOIN sampler_intent i ON i.id=link.intent_id
-		WHERE a.cell_id=$1 AND i.result_proto IS NOT NULL`, handle) != 1 {
-		t.Fatal("expected one tool invocation and its paired durable answer and intent evidence")
+		WHERE a.cell_id=$1 AND i.result_proto IS NOT NULL`, handle).Scan(&wire); err != nil {
+		t.Fatalf("expected a durable answer and its paired intent evidence: %v", err)
 	}
+	var reply codemodepb.CallResult
+	if err := proto.Unmarshal(wire, &reply); err != nil {
+		t.Fatal(err)
+	}
+	return &reply
 }
 
 func fixturePoolLimits() *codemodepb.CellLimits {
