@@ -11,6 +11,7 @@ import { useCredentialMetadata } from "../egress/credential_watch";
 import { ActionPolicyWatch } from "../actions/policy";
 import { EffectivePolicySets } from "../policy/effective_sets";
 import { BINDING_GRANT_HELP, BindingsTable } from "../policy/table";
+import { EnvironmentActions } from "../environments/environment_menu";
 import { EnvironmentLink } from "../references/links";
 import { BackButton } from "../ui/back_button";
 import { useIdentities, usePolicyResources } from "../policy/watch";
@@ -209,8 +210,18 @@ export function IdentityPage({
               {environmentInventoryFresh(inventory) && environments?.length === 0 && <Text size="sm">None</Text>}
               {!!environments?.length && (
                 <ResourceLinkList>
-                  {environments.map(({ uid }) => (
-                    <EnvironmentLink key={uid} uid={uid} size="sm" />
+                  {environments.map((environment) => (
+                    <EnvironmentActions<HTMLSpanElement>
+                      key={environment.uid}
+                      environment={environment}
+                      fresh={environmentInventoryFresh(inventory)}
+                    >
+                      {(trigger) => (
+                        <span {...trigger}>
+                          <EnvironmentLink uid={environment.uid} size="sm" />
+                        </span>
+                      )}
+                    </EnvironmentActions>
                   ))}
                 </ResourceLinkList>
               )}

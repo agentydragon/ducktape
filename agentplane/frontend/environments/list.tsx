@@ -1,3 +1,4 @@
+import type { EnvironmentRef } from "./client";
 import { type BackendDraft, backendDraft, BackendFields, specBackend, workspaceLayout } from "./backend";
 import { useLaunchStorage } from "./launch_storage";
 import { storageClass } from "./volumes";
@@ -21,7 +22,6 @@ import {
   Autocomplete,
   Group,
   Input,
-  Menu,
   MultiSelect,
   Select,
   Skeleton,
@@ -30,16 +30,16 @@ import {
   Text,
   TextInput,
 } from "@mantine/core";
-import { IconDotsVertical, IconTrash } from "../ui/icons";
 import { useMutation } from "@tanstack/react-query";
-import { Fragment, type JSX, useCallback, useEffect, useState } from "react";
+import { type JSX, useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { getEnvironmentForm, listEnvironmentPresets } from "../app_config/client";
 import { type NewEnvironmentDefaults, type EnvironmentPreset } from "../../app/public_config_pb";
 import { IdleSuspendField, IdleSuspendInput } from "./idle_suspend";
-import { ConfirmDelete, deletable, deleting, lifecycleKey, SuspendResume } from "./lifecycle";
+import { ConfirmDelete, deleting, lifecycleKey, SuspendResume } from "./lifecycle";
+import { EnvironmentActions, type EnvironmentDeletion } from "./environment_menu";
 import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "./live";
 import { RuntimeAssignments } from "./runtime_assignments";
 import { placeholderEnvironmentName, environmentNameError } from "./environment_name";
@@ -54,7 +54,7 @@ import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { EffectivePolicySets } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { EnvironmentLink, IdentityLink } from "../references/links";
-import { createEnvironment, createVolume, type EnvironmentRef, launchEnvironment } from "./client";
+import { createEnvironment, createVolume, launchEnvironment } from "./client";
 
 // Creates have no item yet; this key names them for other views of the change.
 const ENVIRONMENT_CREATE = ["environment", "create"];
@@ -156,11 +156,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
   // The PolicySets a new Environment may name; a preset pre-fills the pick and the operator edits it.
   const [policySets, setPolicySets] = useState<string[]>([]);
-  // Keep the exact UID selected when opening the confirmation, even if its name is reused.
-  const [confirmingDelete, setConfirmingDelete] = useState<{
-    target: EnvironmentRef;
-    identityUid?: string;
-  } | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState<EnvironmentDeletion | null>(null);
   const live = useRequiredEnvironmentsLive();
   const fresh = environmentInventoryFresh(live);
   const rows = live.snapshot ?? [];
@@ -305,9 +301,9 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
       <TopbarTitle>
         <PageTitleBar name="Environments" />
       </TopbarTitle>
-      {confirmingDelete !== null && (
+      {confirmingDelete && (
         <ConfirmDelete
-          target={confirmingDelete.target}
+          target={confirmingDelete}
           identityUid={confirmingDelete.identityUid}
           onCancel={() => setConfirmingDelete(null)}
           onDeleted={() => setConfirmingDelete(null)}
@@ -534,80 +530,74 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
                 const ip = podIp(row);
                 const node = `${row.kubernetesDiagnostics?.pod?.nodeName ?? "—"} ${ip ? `(${ip})` : ""}`;
                 return (
-                  <Fragment key={row.name}>
-                    <Table.Tr>
-                      <Table.Td>
-                        <ContentRow
-                          leading={<EnvironmentStatusTrigger environment={row} />}
-                          title={
-                            <EnvironmentLink
-                              uid={row.uid}
-                              recordedName={row.name}
-                              size="sm"
-                              style={{ display: "block", lineHeight: "var(--mantine-line-height-sm)" }}
-                            />
-                          }
-                          actions={
-                            <Group gap="xs" wrap="nowrap" justify="flex-end">
-                              <SuspendResume stale={!fresh} environment={row} />
-                              <Menu position="bottom-end">
-                                <Menu.Target>
-                                  <ActionIcon variant="subtle" aria-label={`More actions for ${row.name}`}>
-                                    <IconDotsVertical />
-                                  </ActionIcon>
-                                </Menu.Target>
-                                <Menu.Dropdown>
-                                  <Menu.Item
-                                    color="red"
-                                    disabled={!fresh || !deletable(row)}
-                                    leftSection={<IconTrash />}
-                                    onClick={() =>
-                                      setConfirmingDelete({
-                                        target: { name: row.name, uid: row.uid },
-                                        identityUid: row.identityUid,
-                                      })
-                                    }
-                                  >
-                                    Delete
-                                  </Menu.Item>
-                                </Menu.Dropdown>
-                              </Menu>
-                            </Group>
-                          }
-                        >
-                          {!!resourceWarnings.get(row.uid)?.length && (
-                            <Group gap={4}>
-                              {resourceWarnings.get(row.uid)?.map(({ warning, stale }) => (
-                                <ResourceWarningBadge key={warning.resourceId} warning={warning} stale={stale} scoped />
-                              ))}
-                            </Group>
-                          )}
-                          <Stack gap="xs" hiddenFrom="sm">
-                            <Text size="xs" c="dimmed">
-                              {node}
-                            </Text>
-                            <WakeOnSendCheckbox
-                              environment={row}
-                              disabled={!fresh || deleting(row)}
-                              label="Wake on message"
-                            />
-                            <Group gap="xs" wrap="nowrap">
-                              <Text size="sm">Suspend when idle (min)</Text>
-                              <IdleSuspendInput environment={row} disabled={!fresh || deleting(row)} />
-                            </Group>
-                          </Stack>
-                        </ContentRow>
-                      </Table.Td>
-                      <Table.Td visibleFrom="sm">{node}</Table.Td>
-                      <Table.Td visibleFrom="sm">
-                        <WakeOnSendCheckbox environment={row} disabled={!fresh || deleting(row)} />
-                      </Table.Td>
-                      <Table.Td visibleFrom="sm">
-                        <IdleSuspendInput environment={row} disabled={!fresh || deleting(row)} />
-                      </Table.Td>
-                    </Table.Tr>
-                    <LifecycleFailureRow environment={row} />
-                  </Fragment>
+                  <EnvironmentActions<HTMLTableRowElement>
+                    key={row.uid}
+                    environment={row}
+                    fresh={fresh}
+                    label={`More actions for ${row.name}`}
+                    onDelete={setConfirmingDelete}
+                  >
+                    {(trigger, overflow) => (
+                      <>
+                        <Table.Tr {...trigger}>
+                          <Table.Td>
+                            <ContentRow
+                              leading={<EnvironmentStatusTrigger environment={row} />}
+                              title={
+                                <EnvironmentLink
+                                  uid={row.uid}
+                                  recordedName={row.name}
+                                  size="sm"
+                                  style={{ display: "block", lineHeight: "var(--mantine-line-height-sm)" }}
+                                />
+                              }
+                              actions={
+                                <Group gap="xs" wrap="nowrap" justify="flex-end">
+                                  <SuspendResume stale={!fresh} environment={row} />
+                                  {overflow}
+                                </Group>
+                              }
+                            >
+                              {!!resourceWarnings.get(row.uid)?.length && (
+                                <Group gap={4}>
+                                  {resourceWarnings.get(row.uid)?.map(({ warning, stale }) => (
+                                    <ResourceWarningBadge
+                                      key={warning.resourceId}
+                                      warning={warning}
+                                      stale={stale}
+                                      scoped
+                                    />
+                                  ))}
+                                </Group>
+                              )}
+                              <Stack gap="xs" hiddenFrom="sm">
+                                <Text size="xs" c="dimmed">
+                                  {node}
+                                </Text>
+                                <WakeOnSendCheckbox
+                                  environment={row}
+                                  disabled={!fresh || deleting(row)}
+                                  label="Wake on message"
+                                />
+                                <Group gap="xs" wrap="nowrap">
+                                  <Text size="sm">Suspend when idle (min)</Text>
+                                  <IdleSuspendInput environment={row} disabled={!fresh || deleting(row)} />
+                                </Group>
+                              </Stack>
+                            </ContentRow>
+                          </Table.Td>
+                          <Table.Td visibleFrom="sm">{node}</Table.Td>
+                          <Table.Td visibleFrom="sm">
+                            <WakeOnSendCheckbox environment={row} disabled={!fresh || deleting(row)} />
+                          </Table.Td>
+                          <Table.Td visibleFrom="sm">
+                            <IdleSuspendInput environment={row} disabled={!fresh || deleting(row)} />
+                          </Table.Td>
+                        </Table.Tr>
+                        <LifecycleFailureRow environment={row} />
+                      </>
+                    )}
+                  </EnvironmentActions>
                 );
               })}
             </Table.Tbody>

@@ -673,6 +673,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/frontend/actions:environment_reads",
+        "//agentplane/frontend/environments:environment_menu",
         "//agentplane/frontend/environments:environment_status",
         "//agentplane/frontend/environments:volume_purpose",
         "//agentplane/frontend/references:links",

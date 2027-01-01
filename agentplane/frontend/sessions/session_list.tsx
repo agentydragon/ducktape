@@ -2,14 +2,15 @@
  * Sessions grouped by their Environment, including empty Environments and retained Sessions whose
  * Environment no longer exists: the sidebar's navigation and the landing page's whole content.
  */
+import { EnvironmentActions } from "../environments/environment_menu";
 import { EnvironmentStatusTrigger } from "../environments/status_tooltip";
-import { ActionIcon, Button, Menu, Skeleton, Switch, Text, TextInput, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Skeleton, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 import { useIdentityResolution } from "../references/directory";
 import { environmentPath, identityPath, sessionPath } from "../references/paths";
 import { IconArchive, IconArchiveOff, IconChevronDown, IconHistory, IconSearch, IdentityIcon } from "../ui/icons";
-import { type JSX, useEffect, useId, useRef, useState } from "react";
+import { type JSX, useEffect, useId, useState } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
 import { type SessionListItem } from "./inventory";
@@ -31,6 +32,7 @@ import { groupSessions, type SessionGroup } from "./session_groups";
 import { type SessionNotices, useSessionNotices } from "../notifications/session_notices";
 import { SessionStatusIndicator } from "./session_status_indicator";
 import { TimeAgo } from "../ui/time_ago";
+import { RowContextMenu, useRowContextMenu } from "../ui/row_context_menu";
 import {
   archiveBlockReason,
   sessionArchiveChange,
@@ -44,9 +46,6 @@ import { SessionMenuItems } from "./session_menu";
 
 type SessionPanel = "notifications" | "delivery" | "debug";
 type OpenSession = (sessionItem: SessionListItem, panel?: SessionPanel) => void;
-type MenuPoint = { x: number; y: number };
-const LONG_PRESS_MS = 500;
-const TOUCH_SLOP_PX = 10;
 
 function GroupStateIcon({
   inventory,
@@ -154,21 +153,9 @@ function SessionRow({
   const readonly = historical || (environment === null && !sessionItem.session?.status?.acceptsDetachedInput);
   const status = sessionDisplayStatus(sessionItem, fresh);
   const archiveBlock = archiveBlockReason(sessionItem, fresh);
-  const [menuPoint, setMenuPoint] = useState<MenuPoint | null>(null);
-  const press = useRef<{ id: number; point: MenuPoint; timer: number } | null>(null);
-  const suppressClick = useRef(false);
-  const cancelPress = () => {
-    if (press.current !== null) window.clearTimeout(press.current.timer);
-    press.current = null;
-  };
-  useEffect(
-    () => () => {
-      if (press.current !== null) window.clearTimeout(press.current.timer);
-    },
-    []
-  );
+  const menu = useRowContextMenu<HTMLDivElement>();
   const openPanel = (panel: SessionPanel) => {
-    setMenuPoint(null);
+    menu.close();
     onOpen(sessionItem, panel);
   };
   const className = [
@@ -187,57 +174,16 @@ function SessionRow({
         className={className}
         role="button"
         tabIndex={0}
-        aria-haspopup="menu"
-        aria-expanded={menuPoint !== null}
+        {...menu.row}
         title={
           historical ? "Historical transcript — read only" : readonly ? "Environment deleted — read only" : undefined
         }
         onClick={() => {
-          if (suppressClick.current || menuPoint !== null) {
-            suppressClick.current = false;
-            return;
-          }
-          onOpen(sessionItem);
+          if (menu.point === null) onOpen(sessionItem);
         }}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          cancelPress();
-          setMenuPoint({ x: event.clientX, y: event.clientY });
-        }}
-        onPointerDown={(event) => {
-          suppressClick.current = false;
-          if (
-            event.pointerType !== "touch" ||
-            !event.isPrimary ||
-            (event.target instanceof Element && event.target.closest("button, a"))
-          )
-            return;
-          const point = { x: event.clientX, y: event.clientY };
-          const timer = window.setTimeout(() => {
-            press.current = null;
-            suppressClick.current = true;
-            setMenuPoint(point);
-          }, LONG_PRESS_MS);
-          press.current = { id: event.pointerId, point, timer };
-        }}
-        onPointerMove={(event) => {
-          const active = press.current;
-          if (
-            active?.id === event.pointerId &&
-            Math.hypot(event.clientX - active.point.x, event.clientY - active.point.y) > TOUCH_SLOP_PX
-          )
-            cancelPress();
-        }}
-        onPointerUp={cancelPress}
-        onPointerCancel={cancelPress}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
-          if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-            event.preventDefault();
-            const { left, bottom } = event.currentTarget.getBoundingClientRect();
-            setMenuPoint({ x: left, y: bottom });
-            return;
-          }
+          menu.row.onKeyDown?.(event);
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             onOpen(sessionItem);
@@ -288,36 +234,17 @@ function SessionRow({
           </ActionIcon>
         </Tooltip>
       </div>
-      <Menu opened={menuPoint !== null} onClose={() => setMenuPoint(null)} position="bottom-start" shadow="md">
-        <Menu.Target>
-          <div
-            aria-hidden="true"
-            style={{
-              position: "fixed",
-              left: menuPoint?.x,
-              top: menuPoint?.y,
-              width: 1,
-              height: 1,
-              pointerEvents: "none",
-            }}
-          />
-        </Menu.Target>
-        <Menu.Dropdown>
-          {menuPoint !== null && (
-            <SessionMenuItems
-              sessionItem={sessionItem}
-              environment={environment ?? undefined}
-              environmentUid={
-                (sessionItem.session && sessionEnvironmentUid(sessionItem.session)) || summary.environmentUid
-              }
-              harness={harness}
-              onNotifications={() => openPanel("notifications")}
-              onDeliveryHistory={() => openPanel("delivery")}
-              onDebug={() => openPanel("debug")}
-            />
-          )}
-        </Menu.Dropdown>
-      </Menu>
+      <RowContextMenu point={menu.point} close={menu.close}>
+        <SessionMenuItems
+          sessionItem={sessionItem}
+          environment={environment ?? undefined}
+          environmentUid={(sessionItem.session && sessionEnvironmentUid(sessionItem.session)) || summary.environmentUid}
+          harness={harness}
+          onNotifications={() => openPanel("notifications")}
+          onDeliveryHistory={() => openPanel("delivery")}
+          onDebug={() => openPanel("debug")}
+        />
+      </RowContextMenu>
     </>
   );
 }
@@ -360,23 +287,35 @@ function SessionGroupSection({
   return (
     <div>
       <div className="agentplane-session-group-links">
-        <div className={`agentplane-sidebar-list-group-label${currentEnvironment ? " current" : ""}`}>
-          <GroupStateIcon inventory={inventory} environment={group.environment} historical={group.historical} />
-          {group.environment === null ? (
-            groupLabel
-          ) : (
-            <Link
-              className="agentplane-sidebar-list-group-link"
-              aria-current={currentEnvironment ? "page" : undefined}
-              // A suspended Environment's name is the gray of its icon rather than the link blue.
-              style={suspended ? { color: ENVIRONMENT_STATUS_MARKS.suspended.color } : undefined}
-              to={environmentPath(group.environmentName)}
-              onClick={onNavigate}
-            >
-              {groupLabel}
-            </Link>
-          )}
-        </div>
+        {group.environment === null ? (
+          <div className={`agentplane-sidebar-list-group-label${currentEnvironment ? " current" : ""}`}>
+            <GroupStateIcon inventory={inventory} environment={null} historical={group.historical} />
+            {groupLabel}
+          </div>
+        ) : (
+          <EnvironmentActions<HTMLDivElement>
+            environment={group.environment}
+            fresh={environmentInventoryFresh(inventory)}
+          >
+            {(trigger) => (
+              <div
+                {...trigger}
+                className={`agentplane-sidebar-list-group-label${currentEnvironment ? " current" : ""}`}
+              >
+                <GroupStateIcon inventory={inventory} environment={group.environment} historical={group.historical} />
+                <Link
+                  className="agentplane-sidebar-list-group-link"
+                  aria-current={currentEnvironment ? "page" : undefined}
+                  style={suspended ? { color: ENVIRONMENT_STATUS_MARKS.suspended.color } : undefined}
+                  to={environmentPath(group.environmentName)}
+                  onClick={onNavigate}
+                >
+                  {groupLabel}
+                </Link>
+              </div>
+            )}
+          </EnvironmentActions>
+        )}
         {group.environment?.identityUid && (
           <GroupIdentity
             uid={group.environment.identityUid}
