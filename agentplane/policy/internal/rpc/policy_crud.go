@@ -338,7 +338,7 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 	switch stored := desired.(type) {
 	case *recordspb.PolicySet:
 		old, _ := previous.(*recordspb.PolicySet)
-		if err := checkEnvironmentTargets(tx, stored.GetSpec()); err != nil {
+		if err := lockBoundIdentities(tx, stored.GetSpec()); err != nil {
 			return err
 		}
 		err := tx.CheckPolicySetCredentials(stored.GetSpec(), old.GetSpec())
@@ -356,16 +356,9 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 	return nil
 }
 
-func checkEnvironmentTargets(tx *identitystore.PolicyTx, spec *resourcepb.PolicySetSpec) error {
+func lockBoundIdentities(tx *identitystore.PolicyTx, spec *resourcepb.PolicySetSpec) error {
 	for _, rule := range spec.GetGrants() {
 		for _, selector := range rule.GetEnvironment().GetEnvironments() {
-			// An Environment target is pinned by UID alone.
-			if target := selector.GetEnvironment(); target != nil {
-				if target.GetUid() == "" {
-					return status.Error(codes.FailedPrecondition, "supply the Environment UID explicitly")
-				}
-				target.Name = ""
-			}
 			b := selector.GetBoundIdentity()
 			if b == nil || b.GetSelf() {
 				continue

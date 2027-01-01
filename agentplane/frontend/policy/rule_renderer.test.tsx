@@ -144,7 +144,8 @@ it("renders every supported rule family with its configured scope and restrictio
         value: {
           operations: [EnvironmentAccess_Operation.RESUME, EnvironmentAccess_Operation.BIND_SESSION],
           environments: [
-            { environment: { name: "test-environment" } },
+            { environment: { uid: "44444444-0000-4000-8000-000000000002" } },
+            { environment: {} },
             { boundIdentity: { self: true } },
             { boundIdentity: { uid: "10000000-0000-4000-8000-000000000001" } },
           ],
@@ -215,6 +216,8 @@ it("renders every supported rule family with its configured scope and restrictio
       "light.test_room: turn_on, turn_off",
       "test_home: call_service",
       "22222222",
+      "Environment 44444444 (pinned)",
+      "Environment not configured (no UID pin)",
       "bound Identity of the binding subject",
       "bound Identity 10000000 (pinned)",
       "11111111",

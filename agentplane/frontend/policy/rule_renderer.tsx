@@ -210,10 +210,10 @@ function SelectedEnvironment({
 }): ReactNode {
   return environment.uid ? (
     <>
-      Environment <EnvironmentLink uid={environment.uid} recordedName={environment.name} /> (pinned)
+      Environment <EnvironmentLink uid={environment.uid} /> (pinned)
     </>
   ) : (
-    <>Environment {environment.name}, including a recreated Environment with the same name</>
+    "Environment not configured (no UID pin)"
   );
 }
 

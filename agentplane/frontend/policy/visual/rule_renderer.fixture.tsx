@@ -172,7 +172,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
             value: {
               operations: [EnvironmentAccess_Operation.RESUME, EnvironmentAccess_Operation.BIND_SESSION],
               environments: [
-                { environment: { name: "test-environment", uid: "00000000-0000-4000-8000-000000000002" } },
+                { environment: { uid: "44444444-0000-4000-8000-000000000002" } },
                 { boundIdentity: { self: true } },
               ],
             },
