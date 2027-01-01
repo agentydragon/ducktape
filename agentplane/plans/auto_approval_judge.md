@@ -1,7 +1,7 @@
 # Auto-approval judges for Agentplane
 
-**Candidate plan, 2026-12-31, extended 2027-01-01. Only the source of consent is decided
-([open question 1](#open-questions)); nothing has a build go.** Rai,
+**Candidate plan, 2026-12-31, extended 2027-01-01. Only where consent comes from is decided
+([open questions 1 and 2](#open-questions)); nothing has a build go.** Rai,
 2027-01-01 21:08 UTC: "if we do it I'd want it to be built as opt in like perhaps per session flags or such", and
 "I think I like guardian approach".
 
@@ -271,7 +271,11 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
 4. **The reviewer.** An Agentplane Session on the central Sampler with its own Identity, one per reviewed Session
    (Guardian's trunk; Rai, 2026-12-31 20:27 UTC, on following a Session and compacting). A Dispatcher mailbox notice
    wakes it per request. Its grants: History reads of the reviewed Session, reads of that Session's Action requests,
-   and a new decide RPC limited to Sessions it reviews. No writes and no execution: Agentplane has no read-only
+   and a new decide RPC limited to Sessions it reviews. It decides by calling that RPC, exposed as a tool like any
+   Agentplane RPC, not through a final-output schema as Guardian does: a typed request carries the verdict fields
+   and an explicit abstain, the Action Service checks the caller is the Session's reviewer and the request is still
+   `REVIEW_PENDING`, and any reviewer placement can call it. A turn that ends without a call times out to Rai
+   (step 9). No writes and no execution: Agentplane has no read-only
    Executor mode for Guardian-style local checks. It re-reads rules and consent from the platform record for each
    request rather than trusting its own memory of them.
 5. **What it sees.** The request as recorded: Action, typed arguments, the method's `action` description and field
@@ -349,9 +353,11 @@ Ranked; Rai answers one at a time.
 2. **Consent for delegated work.** Under 1, a worker Session Rai never wrote to has no consent evidence. Codex lets a
    worker's reviewer read the root thread's user messages; Claude Code reviews the delegation in the parent. For
    Agentplane: read the creating Session's operator inputs, review the delegating `CreateSession` or
-   `SubmitInput`, or both. The Session record stores the creator Identity, or the service actor with its delegated
-   Identity and Action request, but not the creating Session (`session_record`,
-   [baseline](../controlplane/session_dispatcher/migrations/00077_baseline.sql)).
+   `SubmitInput`, or both. **Decided** (Rai's card, 2027-01-01 21:43 UTC, "Inherit within one Identity"): a
+   worker's reviewer also reads Rai's inputs to the Session that created it, up the chain, while every hop runs as
+   the same Identity; consent never crosses an Identity. The Session record stores the creator Identity, or the
+   service actor with its delegated Identity and Action request, but not the creating Session (`session_record`,
+   [baseline](../controlplane/session_dispatcher/migrations/00077_baseline.sql)), so the Dispatcher must record it.
 3. **The reviewer grant:** its shape (Actions, selectors, rule text) and whether it is a new grant kind.
 4. **Where the opt-in lives:** the Session record (proposed), the SessionPreset only, or an Identity binding; and
    whether it can change mid-Session.
