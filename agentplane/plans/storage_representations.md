@@ -64,6 +64,26 @@ For [oversized spans](../debug/storage/2026_11_12_history.md#oversized-spans), c
 
 Start within one owner. Before any cross-service reference, decide ownership, authorization scope, lifetime and collection. A digest conveys no authority. Publish references atomically with content and protect shared values across Session deletion. Reuse native types and serializers.
 
+Staging preview (2027-01-01 18:02 UTC, read-only Action
+`bc93f88e-530b-47c5-8c98-fcfdd073f2ef`, Goose 65, History image `740425a`):
+
+- The first 12,000 projection chunks by key fell within one Session; six were larger than
+  the 256 KiB comparison cap. Comparing equal bytes within each field found 1,186,892 bytes
+  of repeated stored chunk values, 1,093,988 of them in output chunks. Keeping one copy per
+  group and charging 64 bytes per reference gave a modeled 1,082,749 bytes of savings in
+  this sample. It did not measure page reclamation or represent the full deployment.
+- A separate scan of 16,000 manifests reconstructed 160 selected output revisions (3.89 MiB
+  of logical output). None had a linked loose native or semantic completion event to compare;
+  114 had a linked packed semantic completion. The query did not decode packed blocks, so
+  it did not measure how much output is shared with either event stream.
+- Total relation sizes including indexes and TOAST were 7.41 GiB for projection chunks,
+  3.79 GiB for manifests, 13.67 GiB for evidence links, 15.32 GiB for native links, 26.01 GiB
+  for packed events and 0.66 GiB for loose events. These sizes do not quantify duplication.
+
+Measure actual packed event bodies and projection bytes across multiple Sessions before
+choosing a sharing unit. Account separately for link and index costs and verify that every
+call and revision keeps its identity.
+
 ## Reduce metadata and webhook repetition
 
 - Review [event blocks](../history_service/internal/storage/blocks.go), small chunks, revisions, link keys and entity indexes. Compare smaller keys, chunk coalescing, redundant link removal and additional packable kinds. Preserve observation identity, source links and immutable revisions. Measure sparse indexes over sorted immutable segments against [projection costs](../debug/storage/README.md#inside-postgresql-december-19).
