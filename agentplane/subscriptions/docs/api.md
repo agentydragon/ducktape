@@ -15,41 +15,16 @@ Use the last subscription version as the list cursor. The caller-chosen creation
 to the Session. Repeating a creation request with the same key returns the original subscription
 even after cancellation. Cancelling a watch preserves the Action and earlier inbox entries.
 
-Subscription creation and views use a `source` that is a oneof with `actions`, `github`, `threads` or `session`. The common envelope
-owns session, idempotency, and lifetime. Actions owns its request ID and starting sequence.
-The CLI accepts this JSON with `notifications subscribe create --request-file`:
+The [agent workflow guide](agents/subscriptions.md#follow-an-action) shows a create request.
+The returned `source` is immutable: its starting position is not a worker checkpoint.
+A [`MailboxEvent`](../../controlplane/session_dispatcher/api/session_dispatcher.proto) is keyed by
+`provider` and `source_event_key` within one Session. One entry can match several subscriptions.
+In ProtoJSON the provider's `payload` bytes are base64.
 
-```json
-{
-  "sessionId": "session-id",
-  "idempotencyKey": "follow-action",
-  "source": {
-    "actions": { "requestId": "d49b85b5-849f-4e7d-a644-d4a8b8c16127", "afterSequence": 0 }
-  }
-}
-```
-
-The returned `source` is the immutable subscription specification, including its original starting
-sequence, not a moving worker checkpoint. Mailbox entries are keyed by their provider and source event key in the Dispatcher; one
-event can match multiple subscriptions. Payload content remains provider-defined:
-
-```json
-{
-  "cursor": "1",
-  "event": {
-    "actions": { "requestId": "d49b85b5-849f-4e7d-a644-d4a8b8c16127", "sequence": 1 }
-  },
-  "payload": { "sequence": "1", "state": "ACTION_STATE_DECISION_PENDING", "at": "2026-10-04T12:00:00Z", "actor": null },
-  "subscriptionIds": ["ecf2527e-12cc-4506-b21c-7f82669466ce"]
-}
-```
-
-New Action payloads are ProtoJSON of [`ActionEvent`](../../action_service/api/action_service.proto)
-with proto field names. `sequence` is a decimal string, `state` is a protobuf enum name, and `at`
-is a UTC RFC 3339 timestamp. `actor` is null unless an authenticated actor caused the event; its
-variants are `caller` (optionally with `caller_uid`), `caller_identity`, and `operator`.
-The source event key is `<request_id>:<sequence>:protojson-v1`. Retained entries keep their
-original payload and key; a replay across the cutover can leave one entry in each format.
+Current Action events contain snake_case ProtoJSON of
+[`ActionEvent`](../../action_service/api/action_service.proto). Their source key is
+`<request_id>:<sequence>:protojson-v1`. Retained entries keep their original payload and key;
+a replay across the format change can leave one entry in each format.
 
 For Session status, use `"source": {"session": {"sessionId": "WATCHED_SESSION_ID"}}`. The outer
 `sessionId` selects a different receiving inbox. Both creation and renewal require inbox ownership
@@ -59,10 +34,8 @@ bytes contain a protobuf JSON [Dispatcher Session](../../controlplane/session_di
 The [status comparison](../../controlplane/session_dispatcher/README.md#session-status-subscriptions)
 coalesces updates and excludes clock changes. No History or SessionSpec is included.
 
-An Action cancellation's `actor` is attribution: `account` retains a ServiceAccount namespace and
-name, `identity` retains an Identity name and UID, and `issuer` plus `subject` identifies an operator.
-These forms are exclusive. Recreating an Identity does not rewrite a stored actor. Source access is
-checked against the request owner independently of the actor who cancelled it.
+The `actor` in an Action cancellation is recorded attribution. Recreating an Identity does not
+rewrite it. Source access follows the request owner independently of who cancelled it.
 
 Pull-request subscriptions include the Agentplane-generated `mergeability_changed` selector by
 default. Selecting it explicitly replaces the defaults and accepts no `actions` filter. The service

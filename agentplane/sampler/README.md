@@ -130,11 +130,8 @@ matching, including an optional exact profile selector; a policy without that se
 unprofiled submissions. Unprofiled Actions keep their existing raw arguments. See the
 [Action tools contract](SPEC.md#action-tools) for principal and recovery behavior.
 
-Before configuring this client, deploy and pin the Action Service image that serves
-both watches and accepts sampler Session delegation. Enable its explicit sampler trust setting.
-Deploy the sampler image before
-adding `actions` to its settings. Rollback removes client activation first, then receiver
-trust, before reverting images. Retain Action receipts and the additive attribution schema.
+Action Service must admit Sampler Session delegation before enabling this client. For rollback,
+disable the client before removing receiver trust. Retain Action receipts and the additive attribution schema.
 
 Set `gateway.target` to the standalone Runtime Gateway, `runtime-gateway.<namespace>.svc:8082`;
 each call names its environment by UID. Each Gateway replica watches assignments independently, so the

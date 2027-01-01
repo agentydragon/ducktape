@@ -1,16 +1,10 @@
 # MCP edge
 
-The standalone `mcp-edge` binary is the external MCP endpoint and Connection/OAuth authority. It
-owns its PostgreSQL schema, serves the operator [`ConnectionService`](api/connection_service.proto)
-over gRPC, and, when OAuth is configured, serves `/mcp` and the OAuth protocol routes.
-It calls the Action Service, and the [services it offers as tools](#service-tools), over gRPC with its own
-service SVID and a method-scoped, Connection-backed Identity delegation.
-The Action Service keeps upstream MCP linkage and CIMD, but does not serve external `/mcp`, OAuth,
-or ConnectionService endpoints.
-
-The HTTP listener serves `/mcp` and OAuth routes, plus `GET /healthz` and `GET /readyz`.
-ConnectionService has no HTTP/JSON routes: the browser reaches it through the App's Connect facade,
-which calls the TLS gRPC listener.
+`mcp-edge` owns external Connections and OAuth. With OAuth configured, its HTTP listener serves
+`/mcp` and the OAuth routes. The App's Connect facade calls the edge's TLS gRPC
+[`ConnectionService`](api/connection_service.proto). The edge exposes no separate JSON API.
+For backend calls the edge presents its SVID and delegates the Connection's effective Identity.
+The Action Service owns upstream MCP linkage and CIMD.
 
 For a failed Action or an unknown execution outcome, `get_action_result` and direct Action tools
 return `isError: true` and structured content containing `request_id`, `state`, and the retained
@@ -47,31 +41,24 @@ HTTP client or execution environment and remains available when the Action catal
 It creates no Action request and grants no authority. The guide is returned as `{path, markdown}`
 in structured content with the same JSON text fallback.
 
-The edge and CLI read the shared docs service; use `list_actions`, `get_action` and
-`get_action_policy` for current operations, schemas and permissions. The MCP initialization
-instructions point to the guide reader, while detailed workflows stay out of standing context.
+The edge and CLI read the shared docs service. Use `list_actions`, `get_action` and
+`get_action_policy` for current operations, schemas and permissions.
 
 ## Authority
 
-The MCP edge's admission gate protects the nine `ConnectionService` methods with the configured
-operator OIDC issuer. Every call requires one valid operator bearer.
-When `operator_services` is configured, the listener admits only those
-service SVIDs, verified against `rpc.spiffe.ca_file`, as an additional peer check. Calls still require a valid operator bearer, which supplies
-the operator authority. Certificate-only calls, other service SVIDs and all delegation metadata are
-refused. `Health.Check`, `Health.List` and `Health.Watch` remain registered on the TLS listener;
-kubelet probes use the HTTP health routes. The gate
-re-verifies the bearer for a watch and requires the same operator. Its drain context ends active watches
-and refuses new protected calls. Each MCP request resolves its issued bearer through
-the current grant and Connection binding. Consent and operator rebind choose a live Identity from
-PolicyService and pin its exact Kubernetes UID. Resolution checks that UID through PolicyService; an
-unavailable, deleted or replaced Identity refuses the request. The operator-facing picker also
-requires a current Identity watch.
+`ConnectionService` requires an operator OIDC bearer. A certificate-bearing call also requires
+a service SVID in `operator_services`, verified against `rpc.spiffe.ca_file`. The gate refuses
+delegation metadata.
+Watches recheck the bearer for the same operator; drain ends watches and refuses new protected calls.
+Consent and rebind require a live PolicyService Identity and pin its exact UID. The operator
+picker requires a current Identity watch.
 
 For each admitted Action RPC the edge presents its `spiffe://agentplane/mcp-edge` service SVID,
 pinning `spiffe://agentplane/actions` as the server. It adds typed Connection ID, grant
-ID and effective Identity provenance. The edge resolves the external
-bearer against its live grant and Connection binding and checks the exact Identity UID before
-dispatch. Action middleware separately admits the configured edge actor, accepts typed Connection
+ID and effective Identity provenance. For every MCP request, the edge resolves the bearer against
+the current grant and Connection binding. It checks the exact Identity UID with PolicyService
+and refuses the request if PolicyService is unavailable or the Identity was deleted or replaced.
+Action middleware separately admits the configured edge actor, accepts typed Connection
 provenance only on explicitly configured methods, and validates the effective Identity; it does not
 re-resolve the edge's grant or Connection. The delegation IDs do not grant authority by themselves.
 The edge does not request or cache tokens for other ServiceAccounts. It rechecks the grant, binding
