@@ -12,6 +12,7 @@ import pytest
 import pytest_asyncio
 import pytest_bazel
 from fastapi import FastAPI, Request
+from httpx_sse import EventSource, ServerSentEvent
 from pydantic import ValidationError
 
 from dashboard.aiquota import collector
@@ -451,27 +452,13 @@ def _make_snapshot(used_percent: float, fetched_at: datetime) -> QuotaSnapshot:
     )
 
 
-async def _read_view(lines: AsyncIterator[str]) -> AllQuotasView:
+async def _read_view(events: AsyncIterator[ServerSentEvent]) -> AllQuotasView:
     while True:
-        event, data = await _read_event(lines)
-        if event == "health":
+        frame = await anext(events)
+        if frame.event == "health":
             continue
-        assert event == "view"
-        return AllQuotasView.model_validate_json(data)
-
-
-async def _read_event(lines: AsyncIterator[str]) -> tuple[str, str]:
-    event: str | None = None
-    data: str | None = None
-    async for line in lines:
-        if line.startswith("event: "):
-            event = line.removeprefix("event: ")
-        elif line.startswith("data: "):
-            data = line.removeprefix("data: ")
-        elif not line and event is not None:
-            assert data is not None
-            return event, data
-    raise AssertionError("event stream ended before an event")
+        assert frame.event == "view"
+        return AllQuotasView.model_validate_json(frame.data)
 
 
 async def test_events_report_failed_initial_fetch_and_recover_after_new_view() -> None:
@@ -496,10 +483,10 @@ async def test_events_report_failed_initial_fetch_and_recover_after_new_view() -
         httpx.AsyncClient(base_url=url) as client,
         client.stream("GET", "/api/quota/v1/events", headers=auth) as response,
     ):
-        lines = response.aiter_lines().__aiter__()
-        event, data = await _read_event(lines)
-        assert event == "health"
-        failed = SourceHealth.model_validate_json(data)
+        events = EventSource(response).aiter_sse()
+        frame = await anext(events)
+        assert frame.event == "health"
+        failed = SourceHealth.model_validate_json(frame.data)
         assert failed.status is HealthStatus.UNAVAILABLE
         assert not failed.waiting
         assert failed.observed_at is None
@@ -507,11 +494,10 @@ async def test_events_report_failed_initial_fetch_and_recover_after_new_view() -
         fetcher.failed = False
         refreshed = await client.get("/api/quota/v1/quotas", headers=auth)
         assert refreshed.status_code == 200
-        event, _ = await _read_event(lines)
-        assert event == "view"
-        event, data = await _read_event(lines)
-        assert event == "health"
-        healthy = SourceHealth.model_validate_json(data)
+        assert (await anext(events)).event == "view"
+        frame = await anext(events)
+        assert frame.event == "health"
+        healthy = SourceHealth.model_validate_json(frame.data)
         assert healthy.status is HealthStatus.HEALTHY
         assert not healthy.waiting
         assert healthy.freshness.value == "current"
@@ -558,8 +544,8 @@ async def test_events_send_current_view_and_broadcast_on_demand_refresh(monkeypa
         client.stream("GET", "/api/quota/v1/events", headers=auth) as first,
         client.stream("GET", "/api/quota/v1/events", headers=auth) as second,
     ):
-        first_lines = first.aiter_lines().__aiter__()
-        initial = await _read_view(first_lines)
+        first_events = EventSource(first).aiter_sse()
+        initial = await _read_view(first_events)
         assert first.headers["content-type"].startswith("text/event-stream")
         assert first.headers["cache-control"] == "no-store"
         assert first.headers["x-accel-buffering"] == "no"
@@ -570,8 +556,8 @@ async def test_events_send_current_view_and_broadcast_on_demand_refresh(monkeypa
         assert quotas_response.status_code == 200
         assert initial.providers[0].display == AllQuotasView.model_validate(quotas_response.json()).providers[0].display
 
-        second_lines = second.aiter_lines().__aiter__()
-        second_view = await _read_view(second_lines)
+        second_events = EventSource(second).aiter_sse()
+        second_view = await _read_view(second_events)
         assert second_view.providers[0].display == initial.providers[0].display
         assert provider.fetches == 1  # The second client used the service's fresh cache.
 
@@ -579,8 +565,8 @@ async def test_events_send_current_view_and_broadcast_on_demand_refresh(monkeypa
         provider.used_percent = 52.0
         quota_response = await client.get("/api/quota/v1/quotas", headers=auth)
         assert quota_response.status_code == 200
-        first_update = await _read_view(first_lines)
-        second_update = await _read_view(second_lines)
+        first_update = await _read_view(first_events)
+        second_update = await _read_view(second_events)
         first_update_result = first_update.providers[0].last_output.result
         assert isinstance(first_update_result, FetchSuccess)
         assert first_update_result.windows[0].used_percent == 52.0
@@ -590,14 +576,14 @@ async def test_events_send_current_view_and_broadcast_on_demand_refresh(monkeypa
         provider.fail = True
         stale_response = await client.get("/api/quota/v1/quotas", headers=auth)
         assert stale_response.status_code == 200
-        stale_update = await _read_view(first_lines)
+        stale_update = await _read_view(first_events)
         assert (
             stale_update.providers[0].display
             == AllQuotasView.model_validate(stale_response.json()).providers[0].display
         )
-        event, data = await _read_event(first_lines)
-        assert event == "health"
-        provider_health = SourceHealth.model_validate_json(data)
+        frame = await anext(first_events)
+        assert frame.event == "health"
+        provider_health = SourceHealth.model_validate_json(frame.data)
         assert provider_health.status is HealthStatus.DEGRADED
         assert provider_health.freshness.value == "current"
         stale_provider = stale_update.providers[0]
@@ -716,7 +702,7 @@ async def test_scheduled_only_polling_serves_every_read_from_the_collector(tmp_p
             assert (await client.get(path)).status_code == 200
         async with client.stream("GET", "/api/quota/v1/events") as response:
             assert response.status_code == 200
-            assert (await _read_view(response.aiter_lines())).providers[0].stale_at == stale_at
+            assert (await _read_view(EventSource(response).aiter_sse())).providers[0].stale_at == stale_at
         assert fetcher.calls == 1
 
 
@@ -744,22 +730,20 @@ async def test_clickhouse_failure_does_not_block_snapshot_publication() -> None:
         assert not collector.has_persisted
         assert (await client.get("/readyz/quota")).status_code == 503
         async with client.stream("GET", "/api/quota/v1/events") as response:
-            lines = response.aiter_lines().__aiter__()
-            event, _ = await _read_event(lines)
-            assert event == "view"
-            event, data = await _read_event(lines)
-            assert event == "health"
-            degraded = SourceHealth.model_validate_json(data)
+            events = EventSource(response).aiter_sse()
+            assert (await anext(events)).event == "view"
+            frame = await anext(events)
+            assert frame.event == "health"
+            degraded = SourceHealth.model_validate_json(frame.data)
             assert degraded.status is HealthStatus.DEGRADED
             assert degraded.detail.startswith("Quota collection failed")
 
             sink.fail = False
             await collector.poll_once()
-            event, _ = await _read_event(lines)
-            assert event == "view"
-            event, data = await _read_event(lines)
-            assert event == "health"
-            recovered = SourceHealth.model_validate_json(data)
+            assert (await anext(events)).event == "view"
+            frame = await anext(events)
+            assert frame.event == "health"
+            recovered = SourceHealth.model_validate_json(frame.data)
             assert recovered.status is HealthStatus.HEALTHY
 
 
@@ -811,9 +795,9 @@ async def test_event_stream_updates_without_polling_and_disconnect_cleans_up(mon
         httpx.AsyncClient(base_url=url) as client,
         client.stream("GET", "/api/quota/v1/events", headers={"Authorization": "Bearer test-bearer"}) as response,
     ):
-        lines = response.aiter_lines().__aiter__()
-        first = (await _read_view(lines)).providers[0].display_windows[0]
-        second = (await _read_view(lines)).providers[0].display_windows[0]
+        events = EventSource(response).aiter_sse()
+        first = (await _read_view(events)).providers[0].display_windows[0]
+        second = (await _read_view(events)).providers[0].display_windows[0]
         assert second.elapsed > first.elapsed
         assert fetcher.calls == 1  # Presentation updates do not poll providers per client.
     async with asyncio.timeout(1):
