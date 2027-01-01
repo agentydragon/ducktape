@@ -29,6 +29,7 @@ from agentplane.controlplane.environments.testing.controller_site import Control
 from agentplane.history_service import config_pb2
 from agentplane.history_service.api import history_service_pb2, session_ingress_pb2, session_ingress_pb2_grpc
 from agentplane.history_service.client import EVERY_SUMMARY_FIELD, HistoryServiceClient
+from agentplane.history_service.service_callers import service_caller_methods
 from agentplane.identity.auth import delegation_pb2, listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
@@ -439,18 +440,11 @@ async def go_history_service(
             key_file=str(sampler_key),
             client_uri=CENTRAL_SAMPLER_URI,
         )
-        history_api = history_service_pb2.DESCRIPTOR.services_by_name["HistoryService"]
-        read_methods = sorted(f"/{history_api.full_name}/{method.name}" for method in history_api.methods)
         settings = config_pb2.Settings(
             read_database_pool=DatabasePool(max_open=6, max_idle=3),
             fold_database_pool=DatabasePool(max_open=4, max_idle=2),
             ingress_database_pool=DatabasePool(max_open=12, max_idle=6),
-            service_caller_methods=config_pb2.ServiceCallerMethods(
-                callers={
-                    caller: config_pb2.ServiceCallerMethods.Grant(methods=read_methods)
-                    for caller in (APP_URI, CENTRAL_SAMPLER_URI)
-                }
-            ),
+            service_caller_methods=service_caller_methods(readers=(APP_URI, CENTRAL_SAMPLER_URI)),
             service_delegation=actions_delegation,
             policy_service=policy_service,
             request_timeout=Duration(seconds=10),

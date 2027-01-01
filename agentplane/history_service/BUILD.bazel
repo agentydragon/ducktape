@@ -122,6 +122,16 @@ py_proto_library_with_mypy_stubs(
     ],
 )
 
+py_library(
+    name = "service_callers",
+    srcs = ["service_callers.py"],
+    visibility = [
+        "//agentplane/history_service:__subpackages__",
+        "//cluster/cdk8s/agentplane:__pkg__",
+    ],
+    deps = ["//agentplane/history_service:config_pb2"],
+)
+
 py_test(
     name = "test_config",
     srcs = ["test_config.py"],
