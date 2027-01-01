@@ -1,4 +1,4 @@
-import { CopyButton, Menu, Text } from "@mantine/core";
+import { Menu, Text } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type HTMLAttributes, type JSX, type ReactNode, useState } from "react";
 import { useHref } from "react-router";
@@ -9,7 +9,7 @@ import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { HeaderMenuTrigger } from "../ui/header_menu/trigger";
 import { IconPlayerPause, IconPlayerPlay, IconTrash } from "../ui/icons";
-import { RowContextMenu, useRowContextMenu } from "../ui/row_context_menu";
+import { CopyLinkMenuItem, RowContextMenu, useRowContextMenu } from "../ui/row_context_menu";
 import { type EnvironmentRef, resumeEnvironment, suspendEnvironment } from "./client";
 import { environmentOperatingMode } from "./environment_status";
 import { ConfirmDelete, DELETE_NEEDS_SUSPENDED, deletable, deleting } from "./lifecycle";
@@ -46,13 +46,7 @@ function EnvironmentMenuItems({
         {operation}
       </Menu.Item>
       <ChangeFailure error={progress.error} size="xs" px="xs" />
-      <CopyButton value={new URL(href, window.location.href).href}>
-        {({ copy, copied }) => (
-          <Menu.Item closeMenuOnClick={false} onClick={copy}>
-            {copied ? "Copied link" : "Copy link"}
-          </Menu.Item>
-        )}
-      </CopyButton>
+      <CopyLinkMenuItem href={href} />
       <Menu.Item
         color="red"
         leftSection={<IconTrash />}
