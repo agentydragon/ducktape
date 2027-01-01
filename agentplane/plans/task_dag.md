@@ -2556,7 +2556,6 @@ flowchart LR
     RUNNER_IDENTITY_LEGACY_CLEANUP[Blocked: retire old identity assumptions]
     IDLE_SUSPEND_UI_DRIVE[Operator: remaining VM idle-suspend/send-to-wake UI drive, section 7]
     RUNNER_HARNESS_OBJECTS_DESIGN[Decision: process diagnostics and placement, section 3]
-    CNPG_FREE_K3S_INTEGRATION_TIER[Blocked: add a PostgreSQL-free K3s tier]
     RUNNER_STORE_SESSION_IDENTITY --> RUNNER_IDENTITY_LEGACY_CLEANUP
     HARNESS_IDENTITY_DESIGN --> RUNNER_STORE_SESSION_IDENTITY
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
@@ -2864,13 +2863,6 @@ idempotency, source authorization and wrong/stale Identity denial. Require
 Environment fencing and unattended wake authority only for operations on
 actual targets. Never fabricate or pick a target.
 
-### `CNPG_FREE_K3S_INTEGRATION_TIER` — add a narrow database-independent integration tier
-
-**Blocked on finding independent flows.** Scope [Pod and VM integration](../docs/runner_delivery_and_harness_design.md#cnpg-free-k3s-integration-tier)
-without PostgreSQL. Select direct Runtime or other independent flows, preserving
-real authorization. Document omitted services and remaining state owners.
-Exclude Dispatcher admission. No production database or sender-grant changes.
-
 ### `DELIVERY_DESTINATION_AUTHORITY_DESIGN` — assign Session send authority and internal fences
 
 **Decision.** For extensions to [Session-ID delivery](session_send_authority.md),
@@ -2995,24 +2987,19 @@ per service. [Open migrations](grpc_http_facade.md) follow their Go ports.
 
 ```mermaid
 flowchart LR
-    APP_API_GRPC_FACADE[Selected, unscheduled: uniform app gRPC APIs with Connect facades]
+    APP_TYPED_SESSION_OVERRIDES[Unscheduled: typed Session overrides in the App's CreateSession]
+    SESSION_ENVIRONMENT_SETUP_DESIGN -. may drop setup_script .-> APP_TYPED_SESSION_OVERRIDES
     WEB_PUSH_SERVICE[Decision, unscheduled: Web Push as its own sender]
 ```
 
-### `APP_API_GRPC_FACADE` — uniform app gRPC APIs with Connect facades
+### `APP_TYPED_SESSION_OVERRIDES` — typed Session overrides in the App's CreateSession
 
-**Selected, unscheduled (operator, 2026-10-31).** Inventory remaining app
-routes and review each wrapper. Keep the [Environment console WebSocket](../docs/grpc_services.md#browser-facades)
-as a protocol exception. Preserve the same-origin proxy and keep backend
-checks at their owners. Direct access and operator attribution are separate
-decisions. No service rename or History submission preflight required.
+**Unscheduled.** The App's Connect routes are migrated. What's left is the [typed overrides](grpc_http_facade.md#open)
+item: `AppService.CreateSession` still takes a `Struct` spec and a `Value` setup script. Preserve preset
+inheritance, explicit zero, empty and null, strict validation and the caller-minted ID.
+If `SESSION_ENVIRONMENT_SETUP_DESIGN` drops Session setup scripts, `setup_script` goes instead of being typed.
 
-Migrate browser contracts to protobuf, Connect and generated TypeScript
-codecs. [Type Session overrides](grpc_http_facade.md#open) without losing
-omitted, null or empty semantics. Remove replaced handwritten and OpenAPI
-paths. Document protocol exceptions for login, assets, probes and telemetry.
-Test ordinary calls, denials, CSRF, errors, client-chosen IDs, idempotency,
-ambiguous outcomes and stream reconnects.
+**Exit.** A typed override contract, with the HTTP, cached-client and rollback migration.
 
 ### `WEB_PUSH_SERVICE` — Web Push as its own sender
 
