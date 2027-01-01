@@ -290,7 +290,7 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 		// DeleteIdentity removes this grant in the transaction that tombstones the Identity.
 		Labels: map[string]string{resolution.IdentityUIDLabel: uid},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: identity.Name}}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: uid}}},
 			PolicySetRefs: requestedSets(request.GetPolicySets()),
 		},
 		Grant: keyed,

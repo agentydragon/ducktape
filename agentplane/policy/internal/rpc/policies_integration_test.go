@@ -578,11 +578,16 @@ func TestGrantAndIdentityDeletionFenceAcrossReplicas(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var previous *policypb.GrantIdentityPolicyBindingRequest
 	for range 8 {
 		ctx := testContext(t)
 		created, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "same-name", Description: "one incarnation"})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if previous != nil {
+			_, err := f.actions.GrantIdentityPolicyBinding(ctx, previous)
+			wantCode(t, "old grant cannot follow a same-name replacement", err, codes.NotFound)
 		}
 		uid := created.GetIdentity().GetIdentity().GetUid()
 		request := &policypb.GrantIdentityPolicyBindingRequest{
@@ -608,6 +613,7 @@ func TestGrantAndIdentityDeletionFenceAcrossReplicas(t *testing.T) {
 		}
 		_, err = f.actions.GrantIdentityPolicyBinding(ctx, request)
 		wantCode(t, "old UID cannot grant", err, codes.NotFound)
+		previous = request
 	}
 }
 
