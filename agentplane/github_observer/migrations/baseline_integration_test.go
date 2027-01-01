@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
+	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -51,6 +53,57 @@ func TestFreshBaselineSupportsObserverStore(t *testing.T) {
 	assertApplied(t, db, 73)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal("second startup:", err)
+	}
+}
+
+func TestRetireActionsSubscriptions(t *testing.T) {
+	db := cloneDatabase(t)
+	ctx := t.Context()
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 75); err != nil {
+		t.Fatal(err)
+	}
+
+	store := subscriptionstore.New(db, transaction.New(db))
+	owner := subscriptionstore.Owner{Identity: model.Identity{Name: "test-watch-owner", UID: "test-watch-uid"}}
+	expires := time.Now().Add(time.Hour)
+	expiredAction, activeAction, githubWatch := uuid.New(), uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{expiredAction, activeAction} {
+		source := sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()})
+		if err := store.Follow(ctx, id, owner, source, sourceadapter.ActionsAuthorization{}, expires); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := sourceadapter.WrapGitHubSource(githubmodel.Source{
+		Repository: "test-owner/test-repo",
+		Subject:    githubmodel.BranchSubject{Name: "test-branch"},
+	})
+	auth := sourceadapter.GitHubAuthorization{Access: githubstate.AccessKey{AppID: 1, InstallationID: 2, RepositoryID: 3}}
+	if err := store.Follow(ctx, githubWatch, owner, source, auth, expires); err != nil {
+		t.Fatal(err)
+	}
+	// An expired GitHub row must survive too: expiry alone is not the deletion criterion.
+	postgres.Exec(t, db, "UPDATE subscription SET expires_at = now() - interval '1 minute' WHERE id IN ($1, $2)", expiredAction, githubWatch)
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "cannot retire unexpired Observer Actions subscriptions") {
+		t.Fatalf("migration with an unexpired Actions watch: %v", err)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM subscription"); got != 3 {
+		t.Fatalf("subscriptions after refused migration = %d, want 3", got)
+	}
+
+	postgres.Exec(t, db, "UPDATE subscription SET expires_at = now() - interval '1 minute' WHERE id = $1", activeAction)
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	assertApplied(t, db, 76)
+	if got := postgres.Count(t, db, "SELECT count(*) FROM subscription WHERE source_provider = 'actions'"); got != 0 {
+		t.Fatalf("Actions subscriptions after migration = %d, want 0", got)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM subscription WHERE id = $1 AND source_provider = 'github'", githubWatch); got != 1 {
+		t.Fatalf("retained GitHub subscriptions = %d, want 1", got)
 	}
 }
 

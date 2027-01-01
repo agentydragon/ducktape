@@ -21,8 +21,10 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/github_observer/internal/sourceadapter",
+        "//agentplane/github_observer/internal/sources/github/state",
         "//agentplane/github_observer/internal/subscriptionstore",
         "//agentplane/github_observer/internal/transaction",
+        "//agentplane/subscriptions/github/model",
         "//agentplane/subscriptions/model",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
