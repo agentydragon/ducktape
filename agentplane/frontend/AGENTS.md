@@ -1,5 +1,37 @@
 Frontend contract: [`SPEC.md`](SPEC.md); update it when it changes.
 
+## UI principles
+
+Check every UI change against these. Where another section or file holds the detail, follow it. Action cards and
+the notifications that offer Approve and Deny also follow the
+[compact card guarantee](actions/AGENTS.md#action-presentation-conventions).
+
+- **Every element adds information.** Never repeat a label, target or kind word that the screen or an icon already
+  shows. Drop chips and headings that never change, and never show two tables of the same records. A minor state is
+  an icon with hover text, not a badge; help text that would always show sits behind an info icon with hover text. No
+  disclosure that opens to nothing.
+- **One concept, one shared piece.** Before building, find the component that already shows the concept
+  (`references/links.tsx`, `policy/effective_sets.tsx`, `ui/back_button.tsx`, the [icon index](ui/README.md), the
+  pieces in [Loading and progress](#loading-and-progress)) and use it. Where two screens show one thing differently,
+  extract the piece and convert both in the same change. The same kind of content gets the same, compact spacing.
+- **Sizes follow the text and the theme.** Icons take no size prop: `ui/icon_size.css` sizes them in `em`.
+  Placeholders come from the element they replace ([Live status and reconnects](#live-status-and-reconnects)), and
+  links take their `size` prop ([Naming](#naming-environments-identities-and-sessions)). Tooltips use the page's own
+  color scheme (`shell/theme.css`). Never a pixel size someone must keep in step by hand; follow the library's own
+  pattern where it has one.
+- **State is precise and steady.** See [Loading and progress](#loading-and-progress) and the two sections after it.
+  An update changes only what changed: no layout jumps, re-mounted trees or blank frames.
+- **The phone is a first-class screen.** Check every screen at phone width. What does not fit moves to a menu or a
+  new line; narrow side columns never squeeze the main content; no panel covers the work in progress. Hover-only
+  controls take no space until shown, and stay visible on touchscreens.
+- **Presentation is typed and hand-written.** One renderer per Action
+  ([Native RPC renderers](actions/AGENTS.md#native-rpc-renderers)); objects by UID through the shared links. Prefer
+  an enum's raw value name to words derived from it. Never write parsers for shell or SQL command lines, or decoders
+  for encoded payloads, to prettify what is shown. Never put deployment constants (repository owners or names) in
+  source.
+- **Show the change before it lands.** One PR per coherent UI change, with before and after images in its
+  description ([root `AGENTS.md` § Testing](../../AGENTS.md#testing)).
+
 ## Verifying a visual change
 
 Visual tests (`--test_tag_filters=visual`) have no pixel baselines; passing only means every scene
