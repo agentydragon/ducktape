@@ -11629,6 +11629,15 @@ data:
     service_delegation:
       actors:
         - spiffe_id: spiffe://agentplane/actions
+    mcp_executor_timing:
+      refresh: 300s
+      lifecycle: 15s
+      execution: 600s
+      stable: 30s
+    push_timing:
+      sweep: 30s
+      retry: 5s
+      send: 10s
 immutable: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
