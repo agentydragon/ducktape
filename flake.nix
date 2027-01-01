@@ -464,15 +464,6 @@
         };
 
       homeConfigurations = {
-        # NixOS VM
-        # TODO: unused - no current host runs this config, but CI still builds it. Consider deleting.
-        nixos-vm = mkHome {
-          hostname = "nixos-vm";
-          enableGui = true;
-          isNixOS = true;
-
-        };
-
         # Atlas Proxmox VE host
         atlas = mkHome {
           hostname = "atlas";

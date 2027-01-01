@@ -24,5 +24,5 @@ running GPD or checking both playbooks.
   derived from the controller’s `playbook_dir` in [atlas.yaml](atlas.yaml).
 - For a target checkout, verify Git host keys and register the target’s public
   key with the relevant forges. Use `~/code/ducktape` on `devel`.
-  Follow [standalone Home Manager setup](../nix/README.md#standalone-home-manager-configs-atlas-nixos-vm-claude-web)
+  Follow [standalone Home Manager setup](../nix/README.md#standalone-home-manager-configs-atlas-claude-web)
   for Atlas (`--impure` for nixGL). GPD still uses [`legacy_gui`](TODO.md).
