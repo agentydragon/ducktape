@@ -33,45 +33,27 @@ CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {
 Field names are illustrative. H and W are free Volumes of A that an operator created once.
 Image choice and placement come later as new fields.
 
-1. **Retained Volumes first** (operator decision card, 2026-12-31 20:44 UTC: "Retained Volumes"). An operator
-   creates a workspace and HarnessStore Volume pair once per Identity. A [grant-backed create](../controlplane/environments/internal/service/management_grants.go)
-   launches from the pair and keeps it on delete, and files survive suspend. Each pair serves one Environment
-   at a time. Agents allocating their own Volumes needs [Volume grants](#agent-volume-grants) and comes later.
-   Scratch is off the milestone path.
-2. **Boot from the pair.** Verify that a grant-backed Pod boots and its Executor becomes ready. Booting
-   without a HarnessStore (draft [#28579](https://github.com/agentydragon/ducktape/pull/28579)) is off this path.
-3. **Authorize the caller.** Create and delete check the caller's own grant
-   ([#29733](https://github.com/agentydragon/ducktape/pull/29733)): its UID must match the acting Identity,
-   and the launch accepts only the granted fields. Left: cap Environments and their lifetime per Identity,
-   because nobody reviews these launches, and grant them on staging. Both await operator decisions.
-4. **Expose process tools and prove them in staging.** Generate the direct tools from the unary
-   [ProcessService](../controlplane/environments/api/process_service.proto). Environments checks the
-   [Identity binding](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing) on every call.
-   - Require `limits.native.unary_processes` once Pod and VM Runtimes both mount the updated
-     ConfigMaps. Check that Environments admits MCP Edge and Central Sampler as tool hosts
-     before publishing the group. Named Actions require a login
-     Identity, which cannot be bound to an Environment, so omit the Action Service actor.
-   - A tool carries the Environment UID and the opaque process ID across replicas. The
-     [native backend](../env/runtime/execution/SPEC.md#caller-owned-processes) checks the process
-     lifetime and provisionally matches caller attribution. [Ownership is deferred](task_dag.md#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs).
-   - Check short commands in one bounded call, longer commands by ID and byte offset. Preserve
-     non-UTF-8 output. File RPCs can come later.
-   - **Approval:** start and write need the same grant, because input to a shell can run anything.
-     Reading one's own process can be automatic from the start. Never retry an uncertain start or write.
-   - From MCP on a fresh Environment (older Runtimes may serve the pre-#29846 backend), print distinct markers to stdout and stderr and exit 7. Check both and the exit
-     code. Read a long command's output in parts, send it input, then interrupt it. Delete the
-     Environment and verify that capacity returns, including after a timeout. Inspect Action receipts
-     for calls that use Actions. Direct tools run as the Connection Identity without an Action.
-   - Give B the same role. B must fail to launch as A, or to execute on or delete A's Pod. If
-     Volumes are included, B must fail to attach A's. Reject an over-budget request before
-     reserving resources.
-5. **Move `claude-ai`, then remove the `sandbox` group.** Cover what it uses today: `create`, `exec`,
+Landed: a [grant-backed create](../controlplane/environments/internal/service/management_grants.go) launches
+from an operator-created workspace and HarnessStore Volume pair, and the caller runs processes through the
+unary [ProcessService](../controlplane/environments/api/process_service.proto) tools over MCP, as itself
+(`claude-ai`, 2027-01-01). Agents allocating their own Volumes needs [Volume grants](#agent-volume-grants) and
+comes later, as do file RPCs.
+
+1. **Finish the manual proof.** Delete the Environment and verify that capacity returns, including after a
+   timeout.
+2. **Limit and grant automatic launches.** Cap Environments and their lifetime per Identity, because nobody
+   reviews these launches, and grant them on staging. Both await operator decisions. Start and write need
+   the same grant, because input to a shell can run anything; reading one's own process can be automatic.
+   Give B the same role.
+   B must fail to launch as A, or to execute on or delete A's Pod. If Volumes are included, B must fail to
+   attach A's. Reject an over-budget request before reserving resources.
+3. **Move `claude-ai`, then remove the `sandbox` group.** Cover what it uses today: `create`, `exec`,
    `get`, `list` and `dispose`. Meet the box
    [recovery](task_dag.md#action_build_box_lifecycle--recover-and-clean-up-command-boxes) and
    [storage](task_dag.md#action_build_box_storage--size-storage-for-build-boxes) needs on
    Environments. Watch a `claude-ai` conversation do its work on the new path. Then delete the group,
    its executor and the Action Service's own Pod and `pods/exec` permissions.
-6. **Later: launch workers with their own Identity.** `launch_sandbox` was deleted without a
+4. **Later: launch workers with their own Identity.** `launch_sandbox` was deleted without a
    replacement for this (operator, 2026-12-28). Until then, use manually approved `environments/create`
    with an existing Identity. [`AGENT_IDENTITY_PROVISIONING`](task_dag.md#agent_identity_provisioning--let-agents-request-new-identities-and-permissions) covers the rest.
 
