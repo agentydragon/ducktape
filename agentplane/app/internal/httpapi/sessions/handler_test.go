@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -30,6 +31,39 @@ func TestCreateSessionTargetWireCompatibility(t *testing.T) {
 	}
 	if jsonRequest.GetEnvironmentUid() != "abc" || !proto.Equal(&binaryRequest, &jsonRequest) {
 		t.Fatalf("targets: JSON %q, binary %q", jsonRequest.GetEnvironmentUid(), binaryRequest.GetEnvironmentUid())
+	}
+}
+
+func TestLegacyCreateSessionCounter(t *testing.T) {
+	reader := metrics.Global(t)
+	handler := NewHandler(Dependencies{})
+	assertCount := func(want float64) {
+		t.Helper()
+		got := metrics.Scalars(t, reader)
+		if count, present := got[legacyCreateRequestsMetric]; !present || count != want {
+			t.Fatalf("legacy request counter: got %v (present: %v), want %v", count, present, want)
+		}
+	}
+	assertCount(0)
+	// Use requests that fail validation before looking up any dependencies. Even refused
+	// requests show that a legacy caller is still active.
+	spec := &structpb.Struct{}
+	script := structpb.NewNullValue()
+	for _, test := range []struct {
+		request *apppb.CreateSessionRequest
+		want    float64
+	}{
+		{&apppb.CreateSessionRequest{Overrides: &apppb.SessionOverrides{}}, 0},
+		{&apppb.CreateSessionRequest{}, 0},
+		{&apppb.CreateSessionRequest{Spec: spec}, 1},
+		{&apppb.CreateSessionRequest{SetupScript: script}, 2},
+		{&apppb.CreateSessionRequest{Spec: spec, SetupScript: script}, 3},
+		{&apppb.CreateSessionRequest{Spec: spec, Overrides: &apppb.SessionOverrides{}}, 4},
+	} {
+		if _, err := handler.CreateSession(t.Context(), test.request); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("CreateSession error = %v, want InvalidArgument", err)
+		}
+		assertCount(test.want)
 	}
 }
 
