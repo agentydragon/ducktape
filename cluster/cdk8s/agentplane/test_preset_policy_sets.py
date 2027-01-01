@@ -6,7 +6,10 @@ import pytest
 import pytest_bazel
 
 from cluster.cdk8s.agentplane import gaffer_archive, staging
-from cluster.cdk8s.agentplane.actions_staging_policies import GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET
+from cluster.cdk8s.agentplane.actions_staging_policies import (
+    GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
+    SEAWEEDFS_STATUS_POLICY,
+)
 from cluster.cdk8s.agentplane.app_settings import environment_preset_named
 from cluster.cdk8s.agentplane.egress import (
     BASELINE_POLICY,
@@ -43,6 +46,15 @@ def test_baseline_is_bound_to_the_intended_identities(staging_manifests: list[di
         if doc["kind"] == "PolicyBinding" and {"name": BASELINE_POLICY} in doc["spec"]["forProvider"]["policySetRefs"]
     }
     assert holders == {"claude-ai", "finance-agent", "haku", "public-coder"}
+
+
+def test_baseline_includes_the_existing_seaweedfs_status_rules(staging_manifests: list[dict[str, Any]]) -> None:
+    baseline = find_resource(staging_manifests, "PolicySet", BASELINE_POLICY)["spec"]["forProvider"]["grants"]
+    diagnostics = find_resource(staging_manifests, "PolicySet", SEAWEEDFS_STATUS_POLICY)["spec"]["forProvider"][
+        "grants"
+    ]
+    assert diagnostics
+    assert all(grant in baseline for grant in diagnostics)
 
 
 def test_agents_can_list_alertmanager_alerts(staging_manifests: list[dict[str, Any]]) -> None:

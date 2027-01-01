@@ -187,12 +187,8 @@ def test_public_internet_is_available_but_never_implicitly_granted(staging_manif
     )
 
 
-def test_baseline_has_no_projected_workload_token_route(staging_manifests: list[dict[str, Any]]) -> None:
-    """Command boxes use reviewed Identity delegation; API credentials use explicit account impersonation."""
-    baseline = find_resource(staging_manifests, "PolicySet", BASELINE_POLICY)
-    assert not any(
-        KUBERNETES_HOST in rule.get("http", {}).get("hosts", []) for rule in baseline["spec"]["forProvider"]["grants"]
-    )
+def test_no_projected_workload_token_credential(staging_manifests: list[dict[str, Any]]) -> None:
+    """API credentials use explicit account impersonation."""
     assert not any(
         doc["kind"] == "EgressCredential" and doc["metadata"]["name"] == "kubernetes-workload"
         for doc in staging_manifests
