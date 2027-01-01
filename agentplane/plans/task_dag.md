@@ -199,7 +199,6 @@ are superseded. The chain lives in [section 13](#13-delivery-boundaries-apis-and
 
 ```mermaid
 flowchart LR
-    SAMPLER_IDENTITY_EXECUTOR[Sampler reaches Executors through the Identity route] --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
     SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open] --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Sessions use any Environment of their Identity]
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT[Readers: no Environment in the spec]
     CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form] --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
@@ -913,7 +912,6 @@ flowchart LR
     ACTION_PRESENTATION_ANNOTATIONS[Unscheduled: proto annotations for common Action presentations]
     ACTION_GRPC_BRIDGE_THIN -. related method annotations .-> ACTION_PRESENTATION_ANNOTATIONS
     SERVICE_CALLER_METHOD_MAP -. related receiver grants .-> ACTION_GRPC_BRIDGE_THIN
-    AGENT_RPC_WATCH_HEALTH[Verify: inspect provider health for one watch in staging]
     NAMED_IDENTITY_ACTIONS[In flight: Actions run as the named Identity, then retire the Action Service profile]
     ACTION_GRPC_BRIDGE_THIN -. refused writes .-> NAMED_IDENTITY_ACTIONS
     AGENT_THREAD_LIFECYCLE[Unscheduled: agents create, close and leave Threads]
@@ -1110,14 +1108,19 @@ both tool hosts' peers, the receivers' `tool_hosts` flags and the CLI's service 
 
 Left:
 
-1. **Discovery cost.** Dropped as a check (Rai, 2026-12-31 12:45 UTC): "I expect that we will actually at some
-   point start reducing the number of tools we actually directly give to agents, rather give them progressive
-   discovery." See [`AGENT_GENERIC_RPC_TOOLS`](#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
+1. **A second entry per service.** Annotating a method of a configured service already suffices: MCP Edge, the
+   Central Sampler and the Action Service find it through the shared `rpctool.Methods` discovery. A new service
+   also needs an `ExposedServiceKey` member in [`environment.py`](../../cluster/cdk8s/agentplane/environment.py),
+   because each Environment names its offered subset by key. Derive the key from the `exposed_services.py` entry.
 2. **Writes a delegated Identity can't make.** Threads, Egress, History, Environments and PolicyService honor
    `admin {S}` on delegated Actions, so an operator-approved call runs as the operator's Identity
    (`NAMED_IDENTITY_ACTIONS`). Environment create and delete take Identity grants (`MCP_POD_ADMISSION`).
    Without admin, receivers still refuse PolicyService writes, Volume and storage pool writes and
    `SetEnvironmentIdentity`. Operator, 2026-12-31: "For now hold off on adding the grants that don't yet exist."
+
+Discovery cost is not a check (Rai, 2026-12-31 12:45 UTC): "I expect that we will actually at some point start
+reducing the number of tools we actually directly give to agents, rather give them progressive discovery." See
+[`AGENT_GENERIC_RPC_TOOLS`](#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
 
 The one hand-written Action, `history_wait/wait_for_turn`, keeps both profiles. Operator, 2026-12-31: "I don't like
 history wait as a thing hence why I don't want to fossilize it into a rpc at least yet".
@@ -1162,10 +1165,6 @@ database and the role is dropped.
 **Operator request, 2026-12-28.** Let agents complete routine work via Actions without a shell.
 Start with the [prioritized RPC inventory](agent_rpc_actions.md). Existing delegated groups can
 proceed independently of the bridge refactor.
-
-- **`AGENT_RPC_WATCH_HEALTH` · staging check.** As an inbox owner, use the
-  [single-watch Action](../subscriptions/docs/agents/subscriptions.md) to read an active watch's
-  `provider_status` after the provider reports. Verify that a different Identity cannot read it.
 
 #### `NAMED_IDENTITY_ACTIONS` — Actions run as the Identity the request names
 
@@ -2474,7 +2473,7 @@ flowchart LR
     ENVIRONMENT_SHARED_IDENTITY[Environments sharing an Identity, section 3]
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
     CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form for opening without an Environment]
-    SAMPLER_IDENTITY_EXECUTOR[In flight: Sampler reaches Executors through the Identity route]
+    SAMPLER_GATEWAY_EXECUTOR_REMOVAL[Ready: remove the Sampler's Gateway Executor path]
     SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open]
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Blocked: Sampler Sessions use any Environment of their Identity]
     CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending the Environment]
@@ -2495,7 +2494,6 @@ flowchart LR
     SESSION_HISTORY_PRESENTATION[Blocked: Session history and environment presentation]
     TURN_STATE_PLACEMENT_DESIGN[Unscheduled: decide where turn states live]
     CENTRAL_SESSION_CREATION_CONTRACT --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    SAMPLER_IDENTITY_EXECUTOR --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
     SAMPLER_EXECUTOR_TARGET_DESIGN --> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. if calls wake .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
@@ -2675,26 +2673,21 @@ History. Preserve accepted mail and prevent grant expansion. Align cross-princip
 policy with Identity, attachment and lifetime reviews. Keep History read policy
 on operator hold. Same-principal work can proceed.
 
-### `SAMPLER_IDENTITY_EXECUTOR` — the Sampler reaches Executors through the Identity route
+### `SAMPLER_GATEWAY_EXECUTOR_REMOVAL` — remove the Sampler's Gateway Executor path
 
-**In flight; the Executor worker, reported by the dispatcher thread 2027-01-01 10:55 UTC.** Rai, 2026-12-31 20:04 UTC: "I think the plan is we make env executors reachable by workers from
-sampler via their identity and then sessions from sampler can just no longer have their attachment to envs in
-spec and just talk to whatever env has the right identity". Today the Sampler calls Executor through the Runtime
-Gateway, which admits its service certificate and takes the Session as attribution
-([Executor routing](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing)). Move it to the
-Environments [Identity route](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
-as a delegate of the Session's Identity. That route refuses an Environment bound to another Identity.
-Each Session still uses its one fixed Environment in this step.
+**Ready; the Sampler has called Executor through the Environments
+[Identity route](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization) on
+staging since 2027-01-01 13:03 UTC ([#29999](https://github.com/agentydragon/ducktape/pull/29999)).** Remove what
+only the Runtime Gateway route needed, each step once the previous one is live:
 
-- Grant the Sampler `service_delegation` on Executor methods under `identity_executor`. Staging admits only
-  direct workload Identities there ([`environment_controller.py`](../../cluster/cdk8s/agentplane/environment_controller.py)),
-  so the grant widens who may act for an Identity: Rai reviews it.
-- Attribution becomes the Identity, not the Session. Keep the Session in the delegation provenance, so
-  Executor and History evidence still name it.
-- Grant and an image that can dial either route first, then the settings switch.
+1. The Sampler drops the `gateway` variant of its `executor` settings and the client behind it.
+2. The Runtime Gateway stops admitting the Central Sampler's Executor calls. It keeps serving HarnessHost and
+   lifecycle calls from the control plane.
+3. Once no open binding has `executor_identity_owned = false`, the Sampler drops the owner-change replacement path
+   ([#29990](https://github.com/agentydragon/ducktape/pull/29990)) and stops reading the column.
+4. A separate migration PR drops `sampler_conversation.executor_identity_owned`.
 
-**Exit:** on staging, Sampler commands go through Environments, a Session whose Identity differs from the
-Environment's binding gets `PERMISSION_DENIED`, and the Gateway serves the Central Sampler no Executor calls.
+**Exit:** the Sampler has one Executor route and the column is gone.
 
 ### `SAMPLER_EXECUTOR_TARGET_DESIGN` — how a Sampler call names its Environment
 
@@ -2719,7 +2712,7 @@ Environment's binding gets `PERMISSION_DENIED`, and the Gateway serves the Centr
 
 ### `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` — Sampler Sessions use any Environment of their Identity
 
-**Blocked on `SAMPLER_IDENTITY_EXECUTOR` and `SAMPLER_EXECUTOR_TARGET_DESIGN`.** Key the Sampler's executor
+**Blocked on `SAMPLER_EXECUTOR_TARGET_DESIGN`.** Key the Sampler's executor
 binding by Session and Environment: native execution session, incarnation fence, working directory and
 process handles. Record each call's Environment UID in its executor intent, so History shows which
 Environments a Session used. A failure on one Environment leaves the others usable. Sessions created with
@@ -2771,7 +2764,7 @@ Environment incarnation atomically with admission or fence changes.
 
 Test shared access, mismatches, concurrent rebind and wake, replacement,
 revocation and accepted work for direct, delegated and privileged callers.
-Sampler calls get this check from the Identity route (`SAMPLER_IDENTITY_EXECUTOR`).
+Sampler calls get this check from the Environments Identity route.
 
 <a id="central-session-environment-independence"></a>
 
