@@ -518,6 +518,21 @@ func (s *Policy) identityCanReadTarget(ctx context.Context, target *Target, call
 	return s.IdentityCanReadTarget(ctx, target, caller, bound)
 }
 
+// CheckVolumeGrant requires a live caller with a grant for the operation and exact pool.
+func (s *Policy) CheckVolumeGrant(ctx context.Context, caller *identitypb.Identity, operation resourcepb.VolumeAccess_Operation, ownerUID, poolUID string) error {
+	if s.environmentRules == nil || s.policyReady == nil || s.policyReady() != nil {
+		return status.Error(codes.Unavailable, "Volume policy unavailable")
+	}
+	live, err := s.callerIdentityCurrent(ctx, caller)
+	if err != nil {
+		return status.Error(codes.Unavailable, "Volume caller unavailable")
+	}
+	if !live || !access.AllowsVolume(s.environmentRules, reader.Identity{UID: caller.GetUid()}, operation, ownerUID, poolUID) {
+		return status.Error(codes.PermissionDenied, "Volume operation requires ownership and a grant for this pool")
+	}
+	return nil
+}
+
 // CheckStoragePoolRead requires a current Identity and a live policy grant.
 func (s *Policy) CheckStoragePoolRead(ctx context.Context, caller *identitypb.Identity) error {
 	if s.environmentRules == nil || s.policyReady == nil || s.policyReady() != nil {

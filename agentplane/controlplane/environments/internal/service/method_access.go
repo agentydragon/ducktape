@@ -93,6 +93,8 @@ func admitsWorkload(method string) bool {
 		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName,
 		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName,
 		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName,
+		environmentpb.EnvironmentService_CreateVolume_FullMethodName,
+		environmentpb.EnvironmentService_DeleteVolume_FullMethodName,
 		environmentpb.EnvironmentService_GetStoragePool_FullMethodName,
 		environmentpb.EnvironmentService_ListStoragePools_FullMethodName:
 		return true

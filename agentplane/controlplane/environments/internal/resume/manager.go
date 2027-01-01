@@ -33,6 +33,10 @@ func NewManager(options lifecycle.Options) (*Manager, error) {
 	return &Manager{policy: policy}, nil
 }
 
+func (s *Manager) CheckVolumeGrant(ctx context.Context, caller *identitypb.Identity, operation resourcepb.VolumeAccess_Operation, ownerUID, poolUID string) error {
+	return s.policy.CheckVolumeGrant(ctx, caller, operation, ownerUID, poolUID)
+}
+
 func (s *Manager) CheckStoragePoolRead(ctx context.Context, caller *identitypb.Identity) error {
 	return s.policy.CheckStoragePoolRead(ctx, caller)
 }

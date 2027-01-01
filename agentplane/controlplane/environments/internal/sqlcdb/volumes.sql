@@ -14,7 +14,7 @@ LEFT JOIN environment_volume_kubernetes_claim c ON c.volume_uid = v.uid
 WHERE v.uid = $1 AND NOT v.retired;
 
 -- name: LockVolume :one
-SELECT purpose, environment_uid, deleting, retired, allocation_started_at, allocation_uncertain
+SELECT purpose, identity_uid, environment_uid, deleting, retired, allocation_started_at, allocation_uncertain
 FROM environment_volume WHERE uid=$1 FOR UPDATE;
 
 -- name: MarkDeleting :exec

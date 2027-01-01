@@ -6,10 +6,12 @@ go_library(
         "catalog.go",
         "environment.go",
         "records.go",
+        "volume.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/client/resolution",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
+        "//agentplane/canonicaluuid",
         "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/grants",

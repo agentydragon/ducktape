@@ -93,6 +93,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/grpc/requestvalidation",
         "//agentplane/grpc/rpctool",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth:delegation_go_proto",

@@ -1,19 +1,28 @@
 // @vitest-environment happy-dom
 import { create } from "@bufbuild/protobuf";
 import { MantineProvider, Stack } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
+import { StoragePoolSchema } from "../../controlplane/environments/api/environment_service_pb";
 import { CredentialSchema, Target_Method, type Credential } from "../../egress/api/egress_rules_pb";
 import {
   GrantSchema,
   GitPushRule_Operation,
   EnvironmentAccess_Operation,
   SessionAccess_Operation,
+  VolumeAccess_Operation,
   type Grant,
 } from "../../policy/api/policy_types_pb";
+import * as EnvironmentsClientModule from "../environments/client";
 import { PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
+
+vi.mock("../environments/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof EnvironmentsClientModule>()),
+  listStoragePools: vi.fn(),
+}));
 
 async function mountRules(
   rules: Grant[],
@@ -43,6 +52,46 @@ async function unmount(container: HTMLDivElement, root: ReturnType<typeof create
   await act(async () => root.unmount());
   container.remove();
 }
+
+it("names the pools in the Volume rule preview and Grant card", async () => {
+  const uid = "18a3ce80-7aa0-4538-9f78-7c1f4de972e8";
+  const missing = "18a3ce80-7aa0-4538-9f78-7c1f4de972e9";
+  vi.mocked(EnvironmentsClientModule.listStoragePools).mockResolvedValueOnce([
+    create(StoragePoolSchema, { uid, name: "test-ssd" }),
+  ]);
+  const rule = create(GrantSchema, {
+    permission: { case: "volume", value: { operations: [VolumeAccess_Operation.CREATE], poolUids: [uid, missing] } },
+  });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <QueryClientProvider client={queryClient}>
+            <PolicyRulePreview rule={rule} />
+            <PolicyRuleRenderer rule={rule} credentials={null} />
+          </QueryClientProvider>
+        </MantineProvider>
+      );
+    });
+    await vi.waitFor(() => {
+      for (const selector of ['[data-policy-rule-preview="volume"]', '[data-policy-rule="volume"]']) {
+        const text = container.querySelector(selector)?.textContent;
+        expect(text).toContain("test-ssd");
+        expect(text).not.toContain(uid);
+        expect(text).toContain("Unknown pool · " + missing);
+      }
+    });
+    expect(EnvironmentsClientModule.listStoragePools).toHaveBeenCalledTimes(1);
+  } finally {
+    await unmount(container, root);
+    queryClient.clear();
+    vi.mocked(EnvironmentsClientModule.listStoragePools).mockReset();
+  }
+});
 
 it("shows an egress rule's hosts, methods and paths and leaves its defaults unsaid", async () => {
   const { container, root } = await mountRules([
