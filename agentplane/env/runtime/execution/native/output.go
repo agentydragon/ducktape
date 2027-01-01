@@ -8,7 +8,7 @@ import (
 )
 
 // PageRequest uses a byte offset across all streams. A start waits for closure
-// or a full page; a subsequent read waits for MinBytes (one by default).
+// or output beyond the first page; a read waits for MinBytes (one by default).
 type PageRequest struct {
 	Offset       uint64
 	MaxBytes     int
@@ -56,7 +56,9 @@ func (s *Session) ReadPage(ctx context.Context, id string, req PageRequest) (Out
 			return OutputPage{}, fmt.Errorf("%w: offset beyond process output", ErrInvalidRequest)
 		}
 		available := end - req.Offset
-		if p.closed || p.failure != nil || available >= uint64(req.MaxBytes) ||
+		// At exactly one page the next pipe chunk can still arrive within
+		// the start wait. Leave the extra byte for the next cursor.
+		if p.closed || p.failure != nil || available > uint64(req.MaxBytes) ||
 			(!req.WaitForClose && available >= uint64(max(1, req.MinBytes))) || !time.Now().Before(deadline) {
 			page := p.outputPageLocked(req, end)
 			p.mu.Unlock()

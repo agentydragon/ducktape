@@ -98,7 +98,7 @@ message StartProcessRequest {
   ];
   google.protobuf.Duration wait = 6 [
     (buf.validate.field).duration.gte = {},
-    (agentplane.proto.agent_field_description) = "Wait for closure or a full page. Omit to wait briefly for a short command, or use 0s to return immediately."
+    (agentplane.proto.agent_field_description) = "Wait for closure or output beyond the first page. Omit to wait briefly for a short command, or use 0s to return immediately."
   ];
   optional int32 max_bytes = 7 [
     (buf.validate.field).int32.gte = 1,
