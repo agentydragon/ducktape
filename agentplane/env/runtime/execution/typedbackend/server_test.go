@@ -82,6 +82,36 @@ func TestStartRejectsDefaultExcludes(t *testing.T) {
 	}
 }
 
+func TestProcessLimitErrors(t *testing.T) {
+	limits := limitstest.Native()
+	limits.UnaryProcesses.MaxIdleTimeout = durationpb.New(900 * time.Second)
+	core, err := native.NewWithLimits(limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	r, err := core.Processes(native.Attribution{IdentityUID: "test-caller"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		idle time.Duration
+		page native.OutputRequest
+		want native.LimitError
+	}{
+		{1000 * time.Second, native.OutputRequest{}, native.LimitError{Field: "idle_timeout", Maximum: "900s"}},
+		{time.Minute, native.OutputRequest{Wait: new(6 * time.Second)}, native.LimitError{Field: "wait", Maximum: "5s"}},
+		{time.Minute, native.OutputRequest{MaxBytes: new(int32(8193))}, native.LimitError{Field: "max_bytes", Maximum: "8192"}},
+	} {
+		req := native.StartRequest{Cwd: "file:///tmp", Argv: []string{"/bin/true"}}
+		_, _, err := r.Start(t.Context(), req, tc.idle, tc.page)
+		var limit *native.LimitError
+		if status.Code(processError(err)) != codes.InvalidArgument || !errors.As(err, &limit) || *limit != tc.want {
+			t.Errorf("start: %v, want INVALID_ARGUMENT with %+v", err, tc.want)
+		}
+	}
+}
+
 func TestProcessStartRefusals(t *testing.T) {
 	launches := 0
 	launch := func(context.Context, *exec.Cmd, bool) (native.ManagedCommand, error) {
