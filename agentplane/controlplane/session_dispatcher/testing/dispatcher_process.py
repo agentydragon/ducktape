@@ -205,7 +205,7 @@ async def run_dispatcher(
                     runtime_transport.SESSIONS_URI, server_uri=runtime_transport.RUNTIME_PROXY_URI
                 ),
                 gateway_target=environment_service.runtime_target,
-                service_caller_methods=service_caller_methods([runtime_transport.APP_URI]),
+                service_caller_methods=service_caller_methods(app=runtime_transport.APP_URI),
                 central_sampler=central_sampler,
                 dispatcher_service_delegation=actions_delegation,
             )

@@ -110,7 +110,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert settings["identity_claim_sync_interval"] == "60s"
     assert settings["rpc"]["listen_address"] == "0.0.0.0:8080"
     assert int(settings["rpc"]["listen_address"].rsplit(":", 1)[1]) == listener_ports["grpc"]
-    assert set(settings["service_caller_methods"]["callers"]) == {APP_URI, GITHUB_OBSERVER_URI}
+    assert set(settings["service_caller_methods"]["callers"]) == {APP_URI}
     service = find_resource(staging_manifests, "Service", session_dispatcher.NAME)["spec"]
     assert service["selector"] == {"app.kubernetes.io/name": session_dispatcher.NAME}
     assert service["selector"].items() <= deployment["spec"]["template"]["metadata"]["labels"].items()
@@ -204,7 +204,7 @@ def test_dispatcher_admits_action_events_without_a_sessions_group(scratch_app: A
         if isinstance(node, ConfigMap) and node.name == f"{session_dispatcher.NAME}-settings"
     )
     settings = yaml.safe_load(config.data["settings.yaml"])
-    assert set(settings["service_caller_methods"]["callers"]) == {APP_URI, GITHUB_OBSERVER_URI}
+    assert set(settings["service_caller_methods"]["callers"]) == {APP_URI}
     assert "dispatcher_service_delegation" not in settings
 
 
@@ -248,11 +248,11 @@ def test_dispatcher_senders_have_credentials_and_egress(staging_manifests: list[
     settings = mounted_settings.sessions(staging_manifests)
     callers = set(settings["service_caller_methods"]["callers"])
     dispatchers = (app.NAME, github_observer.NAME)
-    assert callers == {
-        uri
-        for sender in dispatchers
-        for uri in find_resource(staging_manifests, "Certificate", f"{sender}-workload")["spec"]["uris"]
-    }
+    assert callers == set(find_resource(staging_manifests, "Certificate", f"{app.NAME}-workload")["spec"]["uris"])
+    # The Observer needs a certificate and a route for the separate provider RPCs.
+    assert find_resource(staging_manifests, "Certificate", f"{github_observer.NAME}-workload")["spec"]["uris"] == [
+        GITHUB_OBSERVER_URI
+    ]
     database = find_resource(staging_manifests, "Database", "session-dispatcher")["spec"]
     assert database["name"] == "session_dispatcher"
     assert database["owner"] == "session_dispatcher"
