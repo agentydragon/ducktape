@@ -15,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -91,7 +90,7 @@ func (f *fixture) policyBinding(namespace, name string, subject auth.Identity, s
 		Identity: &policypb.PolicyResourceIdentity{Namespace: namespace, Name: name},
 		Spec: &resourcepb.PolicyBindingSpec{
 			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}},
-			PolicySetRefs: policyspec.RequestedSets(sets...),
+			PolicySetRefs: f.identities.PolicySetRefs(f.t, sets...),
 		},
 	}
 }

@@ -6,7 +6,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -81,7 +80,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 		}
 		callers[selector] = s.namespace.identities.RegisterStandingWorkload(t, identity, id)
 		s.connections.workloads[selector] = id
-		binding := &policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Namespace: s.policy, Name: "admit-" + name}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}, PolicySetRefs: policyspec.RequestedSets("fixture-admission")}}
+		binding := &policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Namespace: s.policy, Name: "admit-" + name}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}, PolicySetRefs: s.namespace.identities.PolicySetRefs(t, "fixture-admission")}}
 		s.namespace.identities.SeedPolicies(t, binding)
 		eventually.Eventually(t, "the workload Identity binding", func() bool {
 			admitted, _ := s.index.AdmitsIdentity(identity)
