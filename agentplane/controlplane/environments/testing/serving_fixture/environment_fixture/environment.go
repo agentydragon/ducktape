@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecontrol"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/serving"
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
@@ -65,6 +66,25 @@ func Run(ctx context.Context, ready chan<- serving.API) error {
 			},
 			Readers:           split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_READERS")),
 			ControllerCallers: split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_CONTROLLER_CALLERS")),
+		}
+		if os.Getenv("ENVIRONMENTS_TEST_SAMPLER_EXECUTOR") == "1" {
+			runtimeProxy.IdentityExecutor = &environmentsconfig.RuntimeProxy_IdentityExecutor{
+				ServiceDelegation: &delegationconfig.ServiceDelegation{
+					Actors: []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.CentralSamplerURI)}},
+					Methods: []string{
+						executorpb.Executor_OpenSession_FullMethodName,
+						executorpb.Executor_StartProcess_FullMethodName,
+						executorpb.Executor_ReadProcess_FullMethodName,
+						executorpb.Executor_WriteProcess_FullMethodName,
+						executorpb.Executor_SignalProcess_FullMethodName,
+						executorpb.Executor_TerminateProcess_FullMethodName,
+						executorpb.Executor_GetFileMetadata_FullMethodName,
+						executorpb.Executor_OpenFile_FullMethodName,
+						executorpb.Executor_ReadFile_FullMethodName,
+						executorpb.Executor_CloseFile_FullMethodName,
+					},
+				},
+			}
 		}
 	}
 	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, identitycache.Peer{

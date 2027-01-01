@@ -153,10 +153,11 @@ message Settings {
   reserved 3, 22 to 26, 28, 29;
   reserved history_token_file, gateway_token_file, gateway_target, gateway_tls, direct_executor_target,
     direct_executor_insecure_localtest, context_source_writes, event_block_v2_writes;
+  reserved 83;
+  reserved gateway;
   // Where executor RPCs go.
   oneof executor {
     option (buf.validate.oneof).required = true;
-    Gateway gateway = 83;
     IdentityExecutor identity_executor = 100;
     DirectExecutor insecure_localtest_direct_executor = 84;
   }
@@ -451,27 +452,6 @@ message BufferLimits {
       lte: 65536
     }
   ];
-}
-
-// The Runtime gateway that relays executor RPCs.
-message Gateway {
-  option (buf.validate.message).cel = {
-    id: "gateway.caller"
-    message: "gateway tls must present the central Sampler SVID"
-    expression: "this.tls.client_uri == 'spiffe://agentplane/central-sampler'"
-  };
-  option (buf.validate.message).cel = {
-    id: "gateway.server"
-    message: "gateway tls server_uri must name the Runtime gateway listener"
-    expression: "this.tls.server_uri == 'spiffe://agentplane/runtime-proxy'"
-  };
-
-  // A fixed address; placeholders are not supported.
-  string target = 1 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.pattern = "^[^{}]+$"
-  ];
-  agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
 }
 
 // Executor on the Environments listener, delegated as the Session's Identity.

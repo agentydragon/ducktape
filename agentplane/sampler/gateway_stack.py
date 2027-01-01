@@ -47,7 +47,7 @@ from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
     ENVIRONMENT_CONTROLLER_URI,
-    RUNTIME_PROXY_URI,
+    SESSION_DISPATCHER_URI,
     SESSIONS_URI,
 )
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
@@ -59,6 +59,7 @@ from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.postgres import create_temporary_database
 from testing.sqlalchemy_engines import postgres_async_engine
+from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/env/runtime/execution/testing:executor_companion
 # gazelle:include_dep //agentplane/history_service/testing:fixtures
@@ -233,7 +234,11 @@ async def gateway_stack(
 ) -> AsyncIterator[GatewayStack]:
     sampler = ServiceAccountRef(namespace="test-central", name="sampler")
     policy_controller = await policy_controllers.serving(environment.namespace)
-    with create_temporary_database(postgres_admin_url, "central_history_" + uuid4().hex) as history_database:
+    # Reserve the shared listener first: the Sampler and Dispatcher dial one another.
+    with (
+        create_temporary_database(postgres_admin_url, "central_history_" + uuid4().hex) as history_database,
+        listen_tcp() as rpc_listener,
+    ):
         migrate_history_database(history_database)
         async with (
             postgres_async_engine(database_url) as engine,
@@ -313,9 +318,9 @@ async def gateway_stack(
                     "/opt/codex/bin/codex",
                     code_mode_host,
                     undeclared_outputs_dir(),
-                    gateway=sampler_config_pb2.Gateway(
-                        target=environments.runtime_target,
-                        tls=environments.tls_for(CENTRAL_SAMPLER_URI, server_uri=RUNTIME_PROXY_URI),
+                    identity_executor=sampler_config_pb2.IdentityExecutor(
+                        target=f"localhost:{rpc_listener.port}",
+                        tls=environments.tls_for(CENTRAL_SAMPLER_URI, server_uri=SESSION_DISPATCHER_URI),
                     ),
                     history_target=history.ingress_target,
                     history_tls=history.history_tls,
@@ -327,6 +332,7 @@ async def gateway_stack(
                     run_dispatcher(
                         environments,
                         policy_controller,
+                        rpc_listener=rpc_listener,
                         central_sampler=config_pb2.CentralSampler(target=stub.target, tls=stub.client_tls),
                         actions_delegation=actions_delegation(
                             "/agentplane.runner_gateway.dispatcher.SessionDispatcherService",

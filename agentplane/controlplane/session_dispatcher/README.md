@@ -30,7 +30,7 @@ using the Sessions service SVID, scoped to the Environment namespace. The Dispat
 Sessions calls HarnessHost through the [Runtime gateway](../../runtime_gateway/SPEC.md)
 at `runtime-gateway:8082`, presenting `spiffe://agentplane/sessions` and verifying
 `spiffe://agentplane/runtime-proxy`. The client supplies the Environment UID and original
-command ID. Central delivery calls the sampler, which uses the same gateway for Executor.
+command ID. Central delivery calls the sampler, which calls Executor through Environments as a delegate of the Session's Identity.
 
 [Admission](internal/store/store.go) locks the Environment row to reject teardown before Dispatcher cleanup. Existing owners can settle in-flight work. Dispatcher automatic wake retains each row's attribution, and commits the requester's budget debit
 with the guarded generation write on the shared database. Environments applies

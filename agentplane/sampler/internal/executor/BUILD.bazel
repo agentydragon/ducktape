@@ -16,7 +16,6 @@ go_library(
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
         "//agentplane/env/api:executor_go_proto",
-        "//agentplane/grpc/svidclient",
         "//agentplane/identity/auth/grpc",
         "//agentplane/net/peertls",
         "//agentplane/observability/grpctracing",

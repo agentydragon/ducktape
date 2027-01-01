@@ -301,8 +301,7 @@ async def test_live_read_resumes_across_runtime_proxy_outage(
 ) -> None:
     """The in-flight read fails over to the same native session once a rolled or crashed proxy returns."""
     stack = gateway_stack
-    proxy = stack.environments.runtime_proxy
-    assert proxy is not None
+    proxy = stack.dispatcher_service
     live = await _start_live_read(stack, environment, tmp_path, "read")
     async with capture_sampler_failure(stack, live.session_id):
 
@@ -332,8 +331,7 @@ async def test_outage_past_resume_budget_reports_unknown_outcome(
     A rolling proxy would finish the in-flight read first and so leave nothing uncertain.
     """
     stack = gateway_stack
-    proxy = stack.environments.runtime_proxy
-    assert proxy is not None
+    proxy = stack.dispatcher_service
     live = await _start_live_read(stack, environment, tmp_path, "read")
     async with capture_sampler_failure(stack, live.session_id):
         settled: list[tuple[ModelExchange[Request], str]] = []
@@ -370,8 +368,7 @@ async def test_exec_server_loss_during_outage_notifies_model(
 ) -> None:
     """The exec-server dies while the proxy is down; the model learns its session is gone and continues on a new one."""
     stack = gateway_stack
-    proxy = stack.environments.runtime_proxy
-    assert proxy is not None
+    proxy = stack.dispatcher_service
     live = await _start_live_read(stack, environment, tmp_path, "read")
     async with capture_sampler_failure(stack, live.session_id):
 

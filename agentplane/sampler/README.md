@@ -82,7 +82,7 @@ See [effect recovery](docs/effect_json_rollout.md) for settlement nullness and r
 `//agentplane/sampler/cmd:service_image` packages the service and pinned code-mode host.
 The [k3s acceptance scenarios](../system_tests/README.md#central-sampler) run that image in its
 own Pod, migrate before serving, and use service SVIDs over mTLS for
-Gateway and History. The service and its shared JavaScript host use the Pod container's aggregate
+Environments and History. The service and its shared JavaScript host use the Pod container's aggregate
 CPU and memory limits.
 
 Server-owned configuration names the service, provider connections and credential sources,
@@ -97,7 +97,7 @@ Go checks in `internal/settings` reject invalid settings, and unknown keys are l
 The service reads credential files before each request so projected service-account tokens can
 rotate. The database URL is not a setting: the service and its maintenance commands read it only
 from `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL`, a Secret-backed environment variable, and refuse to start
-without it. Gateway mode requires `gateway.target` and the sampler service SVID in `gateway.tls`. The sampler uses one generated `Executor` client for its Gateway and direct
+without it. The sampler uses one generated `Executor` client for Environments and direct
 local-test targets. It keeps one `OpenSession` gRPC stream to Runner and sends process and file
 operations as typed unary RPCs. Runner owns the connection to Codex's exec-server; the gRPC stream
 is not the Codex session itself. Closing the stream releases that adapter connection without
@@ -106,9 +106,9 @@ to 30 seconds, then expires it and terminates processes still running in it. The
 durable session storage or new process policy. Unary request IDs correlate with the
 sampler's durable intent journal; they do not deduplicate or cache server results. Configure
 `executor_reconnect_timeout` to bound attempts to resume a
-retained native session during a Gateway outage, independently of the first-open and typed RPC
+retained native session during a proxy outage, independently of the first-open and typed RPC
 timeouts. An outage longer than the exec-server's detached-session lifetime can return a definitive
-native loss response when Gateway recovers; the sampler then records a model notice before later work.
+native loss response when the proxy recovers; the sampler then records a model notice before later work.
 
 Optional `actions` settings contain `target` and a complete `tls` service-SVID source
 (`cert_file`, `key_file`, `ca_file`, or `workload_api_socket`). The client requires the sampler's exact
@@ -136,13 +136,10 @@ Deploy the sampler image before
 adding `actions` to its settings. Rollback removes client activation first, then receiver
 trust, before reverting images. Retain Action receipts and the additive attribution schema.
 
-Set `gateway.target` to the standalone Runtime Gateway, `runtime-gateway.<namespace>.svc:8082`;
-each call names its environment by UID. Each Gateway replica watches assignments independently, so the
-load-balanced Service works with multiple replicas. A fixed
-`insecure_localtest_direct_executor.target` supports standalone fixtures without the proxy only
-when the target is a loopback IP address.
-Choose exactly one of `gateway` and `insecure_localtest_direct_executor`. Proxy service-SVID mode verifies the
-receiver and sends no bearer. Optional `history_target` enables retained History export with the sampler service SVID in
+Set `identity_executor.target` to `controlplane.<namespace>.svc:8080`. Each call names
+its Environment by UID. Standalone fixtures can instead set
+`insecure_localtest_direct_executor.target` to a loopback IP address and port.
+Optional `history_target` enables retained History export with the sampler service SVID in
 `history_tls`.
 
 `max_live_sessions` caps concurrent active-execution slots, not resident Session drivers. A replica
@@ -353,15 +350,13 @@ ranges before retrying. Keep the original upper bounds if the Session has since 
 
 ## Agentplane opt in
 
-Staging selects the sampler service SVID for Gateway Executor and History export. History retains
-the typed Session delegation envelope naming the execution Identity; the certificate proves the
-sampler actor only. LLM ingress uses the same service SVID and typed Identity/Session delegation.
-Gateway and History callers have no bearer option.
+Staging uses the Sampler service SVID for Executor, History export and LLM ingress.
+Each call delegates as the execution Identity with the Session as provenance.
 
-- Gateway `central_sampler.tls` presents the Sessions role SVID and verifies the sampler server.
-  The sampler's `gateway.tls` presents its own SVID and verifies the Gateway server for Executor calls.
-  The [Gateway method rules](../controlplane/environments/runtimeproxy/server.go) authorize the Central Sampler
-  service SVID for the `Executor` API the Runner serves inside the Environment.
+- The Dispatcher's `central_sampler.tls` presents the Sessions role SVID and verifies the sampler server.
+  The Sampler's `identity_executor.tls` verifies `spiffe://agentplane/session-dispatcher`.
+  [Environments](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing) checks the
+  delegated Identity against the Environment's binding before forwarding each Executor call.
 - The sampler exports to History with `history_tls` configured
   with the History server URI, trust bundle, and central sampler client SVID. History explicitly
   grants the sampler service in its ingress policy; it retains the distinct executor
@@ -414,7 +409,7 @@ process with the pinned code-mode host, the native executor and PostgreSQL; only
 Leaf packages have colocated test targets; `bbr test //agentplane/sampler/...` includes them
 in the Go and automated acceptance sweep. `//agentplane/history_service/internal/ingress:integration_test`
 additionally checks real sampler export and History projection across recovery. Integration targets use real PostgreSQL,
-pinned upstream host/executor processes, authenticated Gateway/History and scripted provider wire
+pinned upstream host/executor processes, authenticated Environments/History and scripted provider wire
 fixtures. Scripted acceptance does not establish live provider or subscription compatibility.
 Responses Lite compaction uses Codex's remote-v2 beta protocol. Anthropic uses native server-side
 on-demand compaction; choose a supporting model. The manual

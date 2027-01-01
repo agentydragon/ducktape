@@ -15,6 +15,7 @@ go_library(
         "//agentplane/controlplane/environments/internal/recordstore",
         "//agentplane/controlplane/environments/internal/runtimecontrol",
         "//agentplane/controlplane/environments/internal/serving",
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/grpc/discovery",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth:delegation_go_proto",

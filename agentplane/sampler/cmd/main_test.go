@@ -80,7 +80,7 @@ func validStartupDiagnosticConfig(t *testing.T) *samplerconfig.Settings {
 		"code_mode_host": "/usr/local/bin/codex-code-mode-host",
 		"executor_codex": "/usr/local/bin/codex",
 		"logs": "/tmp/sampler-logs",
-		"gateway": {"target": "runtime-gateway.fixture.svc:8082", "tls": {"ca_file": "/fixture/ca.pem", "server_uri": "spiffe://agentplane/runtime-proxy", "cert_file": "/fixture/svid/tls.crt", "key_file": "/fixture/svid/tls.key", "client_uri": "spiffe://agentplane/central-sampler"}},
+		"identity_executor": {"target": "controlplane.fixture.svc:8080", "tls": {"ca_file": "/fixture/ca.pem", "server_uri": "spiffe://agentplane/session-dispatcher", "cert_file": "/fixture/svid/tls.crt", "key_file": "/fixture/svid/tls.key", "client_uri": "spiffe://agentplane/central-sampler"}},
 		"max_live_sessions": 1,
 		"database_pool": {"max_open": 4, "max_idle": 2},
 		"buffer_limits": {"code_mode_journal_queue_events": 8, "content_working_set_bytes": 4096, "content_working_set_entries": 16},

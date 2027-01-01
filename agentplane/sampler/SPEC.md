@@ -52,8 +52,8 @@ Dispatcher supplies the execution Identity named by the executor's Environment. 
 UID and retains the UID alone in the immutable configuration across retries and restarts. The authenticated sampler
 actor remains the journal producer identity and is retained separately by History. History and
 Executor connections verify the exact receiver service URI and present
-`spiffe://agentplane/central-sampler` over mTLS. `gateway.tls.server_uri` must be
-`spiffe://agentplane/runtime-proxy`, the `runtime-gateway` Service's identity.
+`spiffe://agentplane/central-sampler` over mTLS. `identity_executor.tls.server_uri` must be
+`spiffe://agentplane/session-dispatcher`, the Control Plane's server identity.
 The Dispatcher uses its one configured central sampler target; callers select the V1 placement. Model and effort must be server-configured. HarnessHost RPCs require a verified client
 service SVID with a grant for that exact RPC in `service_caller_methods`. The same rule applies to
 `SamplerAdminService` compaction and recovery RPCs. The receiver does not use bearer tokens,
@@ -70,13 +70,10 @@ provenance. LLM ingress receives the same typed proof when the connection select
 service SVID. Neither JavaScript nor tool arguments can name or override the typed delegation; History
 refuses a push whose announced Identity, Session or journal kind differs from the envelope, and both
 receivers refuse an Identity incarnation that no longer exists, as they refuse an Environment whose
-Identity is gone. Direct Anthropic connections carry no delegation. The `gateway` Executor route
-uses the Sampler SVID and sends Session attribution. With `identity_executor`, the Sampler verifies
-`spiffe://agentplane/session-dispatcher` and sends the retained Identity and Session provenance
+Identity is gone. Direct Anthropic connections carry no delegation. The Sampler sends the retained Identity and Session provenance
 on every Executor call, including stream opens and reconnects. The journal keeps the Session;
 the wire scope carries the incarnation fence without attribution. Environments checks the live
-Identity against the fixed Environment binding and supplies Identity attribution. A denial never
-falls back to Gateway.
+Identity against the fixed Environment binding and supplies Identity attribution. A denial is final.
 
 The Sampler records whether the native execution session belongs to the Session or its Identity.
 Drain live handles before switching routes in either direction. If any remain, the next operation
@@ -84,8 +81,9 @@ retires those handles and opens a fresh execution session under the new owner. T
 operation reports session replacement without replay. An earlier process may still have run.
 A permission denial alone never establishes that a retained session was lost.
 
-**Executor rollback.** Restore `gateway` settings on the current image and wait for every
-Sampler replica to use them. Idle Sessions keep their Identity-owned handles until their next
+**Executor rollback.** First verify Gateway still admits Sampler Executor calls. Restore
+a Sampler image supporting both routes on every replica before restoring `gateway`
+settings. Wait for every replica to switch. Idle Sessions keep their Identity-owned handles until their next
 Executor operation. Before deploying an image that ignores `executor_identity_owned`, run
 this query on the Sampler database. It uses the [`HasLiveProcess`](internal/sqlcdb/process.sql)
 predicate to count Identity-owned bindings with live handles, even without an active lease.
@@ -206,7 +204,7 @@ documented definitive-loss rejection and complete native evidence are durably re
 operation that found the lost session is not dispatched, affected process handles are abandoned,
 and the model is notified before later operations can use the fresh session.
 
-An authenticated Gateway may report `ExecutionEnvironmentFailure` after it verifies the exact
+An authenticated Environments proxy may report `ExecutionEnvironmentFailure` after it verifies the exact
 Environment UID and refuses a request before forwarding it. Scoped Runtime may report a local
 readiness refusal before native dispatch. The catchable error is an `ExecutionFailure`
 ([`executor_intent.proto`](internal/executorintent/executor_intent.proto)) in protojson with proto
@@ -219,7 +217,7 @@ records `request_outcome: OUTCOME_NOT_DISPATCHED`. A later model-requested opera
 the environment is available; no current request is replayed and the JavaScript host remains
 attached.
 
-A typed `EnvironmentIncarnationChanged` detail from the authenticated Gateway or Runner permits the
+A typed `EnvironmentIncarnationChanged` detail from the authenticated Environments proxy or Runner permits the
 sampler to adopt a new incarnation only when its Environment UID matches the fixed destination. The
 new fence, retirement of old execution handles, and a model-visible notice commit atomically before
 a fresh native session opens. The notice names the old/new incarnation and explains lost process
@@ -359,7 +357,7 @@ where available, and a text view of at most 8 KiB of retained bytes plus an omis
 bytes omitted by the retained head/tail buffer from bytes hidden only in the error view. The complete
 retained bytes are base64 in `buffered.retained` of the `tool` result `BoundaryRecord` in History after export.
 Correlate by process ID and the executor intent ID when available. The process remains abandoned and no exit is inferred. Other nested failures
-retain their ordinary string messages unless Gateway or scoped Runtime supplies a typed,
+retain their ordinary string messages unless Environments proxy or scoped Runtime supplies a typed,
 pre-dispatch environment failure. That structured error includes `environment_state` and
 `request_outcome`; a process/read error also retains the observed cursor and output. Large result records use the normal `record_id` and
 `fragment_index` reassembly contract.
@@ -672,7 +670,7 @@ or command dispatch. A same-Environment incarnation change is adopted only after
 session open succeeds; old process and file handles are retired before the new binding can prepare
 the workspace. The structured rejection returns the current UID only after the target has been
 authorized. Omitting the argument preserves the existing verified same-Environment adoption behavior.
-This UID fences the Gateway-visible execution incarnation; it does not detect an executor-container
+This UID fences the proxy-visible execution incarnation; it does not detect an executor-container
 restart inside the same Pod, and native process/file handles remain bound to their original
 execution session.
 
@@ -905,7 +903,7 @@ For a retained session, a reconnect retries `OpenSession` on `Unavailable` or an
 until the separate `executor_reconnect_timeout` budget or the
 caller's earlier deadline. The first open uses `executor_initialize_timeout`. Each attempt
 has a five-second handshake limit and a separate durable initialization intent. The old stream ends
-before another attempt starts. A temporary Gateway outage therefore leaves the native session ID,
+before another attempt starts. A temporary proxy outage therefore leaves the native session ID,
 process handles and read cursor intact while reconnection is in progress, including during idle
 process reconciliation. Once the retry budget expires, the failed read is settled as unknown and its
 handle is abandoned with the last observed output. A read can occupy its driver for the initial RPC,
@@ -985,12 +983,10 @@ incarnation of the same Environment, clears retained native-session identity, an
 after old handles are abandoned. Ordinary same-Environment incarnation changes can also rebind automatically at initialization as described
 above; this operator path remains for a blocked Session. See [blocked Session recovery](docs/blocked_session_recovery.md).
 
-The sampler uses one generated typed `Executor` client for direct local-test and Gateway targets.
-The `Executor` service contract terminates at the Environment's Runner, which reaches only its configured
-loopback adapter; Gateway proxies the same service after authorizing the sampler and checking the
-Environment UID and incarnation. The configured Gateway target is the stable `runtime-gateway` Service;
-each replica routes to its local Runner connection using the Environment UID and incarnation. No
-caller-chosen executor URL crosses the API. The Runner's adapter holds its local WebSocket on the server-streaming
+The Sampler uses one generated typed `Executor` client for direct local tests and Environments.
+Environments checks the delegated Identity against the Environment binding and routes the
+call to the Runner by Environment UID and incarnation. The Runner reaches only its configured
+loopback adapter. No caller-chosen executor URL crosses the API. The Runner's adapter holds its local WebSocket on the server-streaming
 `OpenSession` connection. An active stream blocks executor Environment autosuspend until it closes.
 Dispatcher does not relay tools.
 

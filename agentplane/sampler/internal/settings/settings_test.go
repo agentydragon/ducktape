@@ -55,13 +55,6 @@ func useIdentityExecutor(c *samplerconfig.Settings) *samplerconfig.IdentityExecu
 	return c.GetIdentityExecutor()
 }
 
-func useGateway(c *samplerconfig.Settings) *samplerconfig.Gateway {
-	c.Executor = &samplerconfig.Settings_Gateway{
-		Gateway: &samplerconfig.Gateway{Target: proto.String("test-gateway.fixture.invalid:8080"), Tls: svid(peertls.RuntimeProxyURI)},
-	}
-	return c.GetGateway()
-}
-
 func ingressConnection(c *samplerconfig.Settings) *samplerconfig.Connection {
 	connection := c.Connections["provider"]
 	connection.Auth = testsupport.AgentplaneIngressAuth()
@@ -73,13 +66,10 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 	for name, mutate := range map[string]func(*samplerconfig.Settings){
 		"fixture":                       func(*samplerconfig.Settings) {},
 		"Executor through Environments": func(c *samplerconfig.Settings) { useIdentityExecutor(c) },
-		"History and Gateway over the central Sampler SVID": func(c *samplerconfig.Settings) {
-			useGateway(c)
+		"History and Executor over the central Sampler SVID": func(c *samplerconfig.Settings) {
+			useIdentityExecutor(c)
 			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
 			c.HistoryTls = svid(peertls.HistoryIngressURI)
-		},
-		"Gateway through the Environments Runtime proxy": func(c *samplerconfig.Settings) {
-			useGateway(c).Tls = svid(peertls.RuntimeProxyURI)
 		},
 		"ingress over the central Sampler SVID": func(c *samplerconfig.Settings) { ingressConnection(c) },
 		"Anthropic route":                       func(c *samplerconfig.Settings) { c.Models["claude"] = anthropicModel() },
@@ -468,15 +458,9 @@ func TestExecutorRules(t *testing.T) {
 		{"no executor", func(c *samplerconfig.Settings) { c.Executor = nil }, []string{"required"}},
 		{"Identity Executor on Gateway listener", func(c *samplerconfig.Settings) { useIdentityExecutor(c).Tls = svid(peertls.RuntimeProxyURI) }, []string{"identity_executor.server"}},
 		{"Identity Executor with wrong caller", func(c *samplerconfig.Settings) { useIdentityExecutor(c).Tls.ClientUri = proto.String(peertls.AppURI) }, []string{"identity_executor.caller"}},
-		{"gateway without TLS", func(c *samplerconfig.Settings) { useGateway(c).Tls = nil }, []string{"gateway.caller", "gateway.server", "required"}},
-		{"gateway wrong caller", func(c *samplerconfig.Settings) {
-			useGateway(c).Tls.ClientUri = proto.String(peertls.AppURI)
-		}, []string{"gateway.caller"}},
-		{"gateway wrong server", func(c *samplerconfig.Settings) {
-			useGateway(c).Tls = svid(peertls.ActionsURI)
-		}, []string{"gateway.server"}},
-		{"gateway target placeholder", func(c *samplerconfig.Settings) {
-			useGateway(c).Target = proto.String("test-gateway.{namespace}.svc:8080")
+		{"Identity Executor without TLS", func(c *samplerconfig.Settings) { useIdentityExecutor(c).Tls = nil }, []string{"identity_executor.caller", "identity_executor.server", "required"}},
+		{"Identity Executor target placeholder", func(c *samplerconfig.Settings) {
+			useIdentityExecutor(c).Target = proto.String("test-environments.{namespace}.svc:8080")
 		}, []string{"string.pattern"}},
 		{"direct executor without target", func(c *samplerconfig.Settings) {
 			c.GetInsecureLocaltestDirectExecutor().Target = nil
