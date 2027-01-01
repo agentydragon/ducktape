@@ -324,16 +324,6 @@ func (h lifecycleHarness) delegatedResume(t *testing.T, caller auth.Identity, ge
 	return err
 }
 
-// requireRequestedStopDetails fails unless the denial err carries the requested-stop eligibility.
-func requireRequestedStopDetails(t *testing.T, err error) {
-	t.Helper()
-	st, _ := status.FromError(err)
-	eligibility, ok := st.Details()[0].(*environmentlifecyclepb.ResumeEligibility)
-	if !ok || eligibility.GetReason() != environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_OPERATOR_REQUESTED_STOP {
-		t.Fatalf("requested-stop denial details = %v", st.Details())
-	}
-}
-
 func TestServiceWithoutOperatorRoleCannotResumeIdleSuspendedEnvironment(t *testing.T) {
 	objects := testObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 4), executionUID)
 	h := newHarness(t, objects, nil)
@@ -412,17 +402,48 @@ func TestIdentityGrantSubjectUIDAndExpiryAreChecked(t *testing.T) {
 	})
 }
 
-func TestIdentityGrantNeverOverridesRequestedStop(t *testing.T) {
-	environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, false, observedstate.SuspendedByRequested, 6)
+func TestIdentityExplicitResumeAfterOperatorSuspend(t *testing.T) {
+	environment := suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 6)
 	objects := testIdentityObjects(t, environment, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
 	rules := selfResumeRules(caller, nil)
-	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
-	err := h.delegatedResume(t, caller, 6)
-	if status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("requested-stop resume = %v; want PermissionDenied", err)
+	h := newIdentityHarness(t, policy, objects, []string{peertls.AppURI}, rules, func() error { return nil })
+	rpc := environmentpb.NewEnvironmentServiceClient(h.conn)
+	if _, err := rpc.SuspendEnvironment(directContext(t, peertls.AppURI), &environmentpb.SuspendEnvironmentRequest{EnvironmentUid: testEnvironmentUID}); err != nil {
+		t.Fatal(err)
 	}
-	requireRequestedStopDetails(t, err)
+	if got := objects.environment(t); got.Spec.Running {
+		t.Fatal("operator suspend did not set desired running to false")
+	}
+	assessment, err := h.service.AssessAutomaticWake(t.Context(), targetHandle(testEnvironmentUID),
+		lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Uid: caller.UID}})
+	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED ||
+		assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP {
+		t.Fatalf("automatic wake on requested stop = %v, %v", assessment, err)
+	}
+	ctx := delegatedContextFor(t, caller)
+	response, err := rpc.ResumeEnvironment(ctx, resumeRequest(testEnvironmentUID, 6))
+	if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED ||
+		response.GetEligibility().GetReason() != environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_ALLOWED_IDENTITY_GRANT {
+		t.Fatalf("explicit resume on requested stop = %v, %v", response, err)
+	}
+	if got := objects.environment(t); !got.Spec.Running || got.Spec.WakeGeneration != 7 {
+		t.Fatalf("resume stored %+v", got.Spec)
+	}
+}
+
+func TestIdentityWithoutResumeGrantCannotOverrideRequestedStop(t *testing.T) {
+	environment := suspendedEnvironment(nil, false, observedstate.SuspendedByRequested, 6)
+	objects := testIdentityObjects(t, environment, executionUID)
+	policy, caller := newExecutionIdentity(t, objects)
+	h := newIdentityHarness(t, policy, objects, nil, access.NewIndex(), func() error { return nil })
+	err := h.delegatedResume(t, caller, 6)
+	if status.Code(err) != codes.PermissionDenied || status.Convert(err).Message() != "caller is not authorized to resume this Environment" {
+		t.Fatalf("resume without grant = %v; want PermissionDenied", err)
+	}
+	if got := objects.environment(t); got.Spec.Running || got.Spec.WakeGeneration != 6 {
+		t.Fatalf("denied resume changed Environment spec: %+v", got.Spec)
+	}
 }
 
 func TestIdentityResumeFailsClosedWithoutPolicyReadiness(t *testing.T) {
@@ -576,43 +597,17 @@ func TestServiceWithoutDelegationGrantCannotDelegateTokenlessResume(t *testing.T
 	}
 }
 
-func TestTargetReplacementAndRequestedStopAreNotOrdinaryResumeTargets(t *testing.T) {
-	t.Run("replacement UID", func(t *testing.T) {
-		environment := suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 1)
-		environment.UID = replacementEnvironmentUID
-		objects := testIdentityObjects(t, environment, executionUID)
-		policy, caller := newExecutionIdentity(t, objects)
-		rules := selfResumeRules(caller, nil)
-		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
-		err := h.delegatedResume(t, caller, 1)
-		if status.Code(err) != codes.NotFound {
-			t.Fatalf("replacement target returned %v, want NotFound", err)
-		}
-	})
-	t.Run("requested stop is sticky", func(t *testing.T) {
-		environment := suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, false, observedstate.SuspendedByRequested, 1)
-		objects := testIdentityObjects(t, environment, executionUID)
-		policy, caller := newExecutionIdentity(t, objects)
-		rules := selfResumeRules(caller, nil)
-		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
-		err := h.delegatedResume(t, caller, 1)
-		if status.Code(err) != codes.PermissionDenied {
-			t.Fatalf("ordinary requested-stop resume returned %v, want PermissionDenied", err)
-		}
-		requireRequestedStopDetails(t, err)
-	})
-	t.Run("recorded Requested status stays sticky during reconciliation", func(t *testing.T) {
-		environment := suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByRequested, 1)
-		objects := testIdentityObjects(t, environment, executionUID)
-		policy, caller := newExecutionIdentity(t, objects)
-		rules := selfResumeRules(caller, nil)
-		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
-		err := h.delegatedResume(t, caller, 1)
-		if status.Code(err) != codes.PermissionDenied {
-			t.Fatalf("recorded requested-stop resume returned %v, want PermissionDenied", err)
-		}
-		requireRequestedStopDetails(t, err)
-	})
+func TestIdentityCannotResumeReplacementEnvironment(t *testing.T) {
+	environment := suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 1)
+	environment.UID = replacementEnvironmentUID
+	objects := testIdentityObjects(t, environment, executionUID)
+	policy, caller := newExecutionIdentity(t, objects)
+	rules := selfResumeRules(caller, nil)
+	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
+	err := h.delegatedResume(t, caller, 1)
+	if status.Code(err) != codes.NotFound {
+		t.Fatalf("replacement target returned %v, want NotFound", err)
+	}
 }
 
 func TestDirectServiceOperatorCanResumeRequestedStopWithoutToken(t *testing.T) {

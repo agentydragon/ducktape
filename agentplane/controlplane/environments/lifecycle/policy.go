@@ -181,13 +181,8 @@ func (s *Policy) applyResume(
 		}
 
 		idleSuspended := view.Status.StopStage == observedstate.StopStageStopped && idleSuspensionAtCurrentGeneration(view)
-		if !idleSuspended {
-			if view.Spec.Running {
-				return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED, environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED, view.Spec.WakeGeneration)
-			}
-			if !operator {
-				return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP, view.Spec.WakeGeneration)
-			}
+		if !idleSuspended && view.Spec.Running {
+			return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED, environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED, view.Spec.WakeGeneration)
 		}
 
 		nextGeneration := view.Spec.WakeGeneration + 1
@@ -317,12 +312,6 @@ func (s *Policy) identityEligibility(ctx context.Context, view *environmentapi.E
 	granted, err := s.identityHolds(ctx, view, caller, resourcepb.EnvironmentAccess_OPERATION_RESUME)
 	if err != nil {
 		return nil, err
-	}
-	if view.StopRequested() {
-		if !granted {
-			return denied(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_CALLER_NOT_EXECUTION_ACCOUNT), nil
-		}
-		return denied(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_OPERATOR_REQUESTED_STOP), nil
 	}
 	if granted {
 		return allowed(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_ALLOWED_IDENTITY_GRANT), nil
