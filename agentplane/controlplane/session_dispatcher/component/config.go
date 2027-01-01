@@ -57,8 +57,7 @@ func LoadConfig() (Config, error) {
 	return c, nil
 }
 
-// validate checks what config.proto cannot express: SPIFFE caller grammar, the delegation method table, the
-// PolicyService peer and the database URL. Its errors never echo the database URL.
+// Validation errors never echo the database URL.
 func (c Config) validate() error {
 	s := c.settings
 	if _, err := c.sessionMethods(nil); err != nil {
@@ -107,7 +106,7 @@ func (c Config) wakePolicy() store.WakePolicy {
 	}
 }
 
-// durations reads each duration setting; the claim settings are zero when claims are disabled.
+// Claim durations are zero when claims are disabled.
 type durations struct {
 	identityClaimSyncInterval, identityClaimTimeout, watchLease time.Duration
 	mailboxNoticeQuiet, mailboxNoticeMaxWait                    time.Duration

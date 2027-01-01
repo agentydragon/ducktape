@@ -119,8 +119,7 @@ def _add_dispatcher_workload(
             memory=MemoryResources(request=memory_request, limit=memory_limit),
         ),
         termination_grace=Duration.seconds(60),
-        # A Recreate drops Dispatcher admission and delivery, so the Gateway rolls
-        # (a surged replica is Ready before the old one goes) even where the environment recreates.
+        # Keep a ready replica during rollout: Recreate interrupts Dispatcher admission and delivery.
         replica_profile=replace(
             env.replicas,
             strategy=DeploymentStrategy.rolling_update(
@@ -258,7 +257,6 @@ class ControlPlane(Construct):
             gateway_target=runtime_gateway.service(namespace).authority,
             service_caller_methods=service_caller_methods(app=APP_URI),
             dispatcher_service_delegation=dispatcher_service_delegation,
-            # The defaults the file has always spelled out.
             max_queued_per_session=1000,
             dispatch_limits=config_pb2.DispatchLimits(active=1024, recent_per_category=20, filter_commands=1000),
             wake_budget=config_pb2.WakeBudget(

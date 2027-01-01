@@ -39,7 +39,6 @@ func (c *Config) SharePolicy(peer identitycache.Peer, namespace string, view *Po
 	}
 }
 
-// EnvironmentAPI is the management and lifecycle surface of the control plane.
 type EnvironmentAPI = serving.API
 
 // LoadControlPlaneConfig reads the Environments settings, which keep their records in the Sessions database.
@@ -65,7 +64,7 @@ func LoadControlPlaneConfig(sessions string) (Config, error) {
 	return c, nil
 }
 
-// validateConfig checks what config.proto cannot express; protosettings.Load has applied the schema's rules.
+// protosettings.Load has already applied the schema rules.
 func validateConfig(c Config) error {
 	s := c.settings
 	if c.databaseURL == "" {
@@ -87,8 +86,7 @@ func validateConfig(c Config) error {
 	return nil
 }
 
-// identityClaimsOwner is the Environment Controller's claim owner: disabled without ever calling dial, otherwise over the
-// connection dial returns.
+// Disabled claims never dial PolicyService.
 func identityClaimsOwner(
 	settings *environmentsconfig.IdentityClaims, dial func() (identityclaims.Claims, error),
 ) (*environmentclaims.Owner, error) {
@@ -104,12 +102,4 @@ func identityClaimsOwner(
 		return nil, err
 	}
 	return environmentclaims.New(claims, enabled.GetRequestTimeout().AsDuration(), enabled.GetSyncInterval().AsDuration())
-}
-
-// ValidateControlPlane prevents starting a second controller without environment_service.
-func (c Config) ValidateControlPlane() error {
-	if c.settings.EnvironmentService == nil {
-		return errors.New("Environments needs environment_service")
-	}
-	return nil
 }

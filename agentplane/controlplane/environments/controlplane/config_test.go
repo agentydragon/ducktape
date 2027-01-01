@@ -419,17 +419,6 @@ func TestSettingsIgnoreAdditions(t *testing.T) {
 	}
 }
 
-func TestControlPlaneWithEnvironmentService(t *testing.T) {
-	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings+environmentRuntimeProxySettings))
-	c, err := LoadControlPlaneConfig(testDatabaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := c.ValidateControlPlane(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestSharedPolicyScope(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, baseSettings+catalogSettings))
 	cfg, err := LoadControlPlaneConfig(testDatabaseURL)
