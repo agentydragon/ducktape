@@ -35,7 +35,7 @@ Image choice and placement come later as new fields.
 
 Landed: a [grant-backed create](../controlplane/environments/internal/service/management_grants.go) launches
 from an operator-created workspace and HarnessStore Volume pair, and the caller runs processes through the
-unary [ProcessService](../controlplane/environments/api/process_service.proto) tools over MCP, as itself
+[ProcessService](../controlplane/environments/api/process_service.proto) tools over MCP, as itself
 (`claude-ai`, 2027-01-01). Agents allocating their own Volumes needs [Volume grants](#agent-volume-grants) and
 comes later, as do file RPCs.
 

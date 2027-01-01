@@ -102,8 +102,10 @@ Other facts the design builds on:
 - [`internal/acceptance`](../internal/acceptance/) runs the Sampler's production parts in one process with
   the real host, the native executor and PostgreSQL, including host-loss and store tests.
 - [Routing by `environment_uid`](../../controlplane/environments/runtimeproxy/SPEC.md#destination-and-deadline) is in place, and
-  [unary Executor RPCs](../../plans/task_dag.md#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs) are proposed. Processes owned by their
-  caller instead of by one execution session could outlive a handoff; today a lost host abandons them.
+  [ProcessService](../../controlplane/environments/api/process_service.proto) runs processes that no execution
+  session holds; the Sampler still uses the session-bound Executor
+  ([`EXECUTOR_SESSION_RETIREMENT`](../../plans/task_dag.md#executor_session_retirement--move-the-sampler-to-processservice-and-retire-opensession)).
+  Such processes could outlive a handoff; today a lost host abandons them.
 
 ## Scope of an owned host
 
@@ -319,8 +321,8 @@ three unnecessary.
   delivered output. A background cell reports completion even with no pending wait.
 - **On interruption**, leave committed values in place. Return unread output as partial, name the
   uncertain calls and mark the cell interrupted. An external command may still be running. Saved process
-  IDs alone do not restore live process handles; caller-owned processes under the
-  [unary Executor proposal](../../plans/task_dag.md#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs) could.
+  IDs alone do not restore live process handles; ProcessService processes, which no execution session holds,
+  could.
 
 ## Drain and recovery
 
