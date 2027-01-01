@@ -111,11 +111,10 @@ flowchart TD
   Follow the [process Actions plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
   Reach the process from another replica, fence calls by executor lifetime and
   bound output and waits. Require the same authority for start and write. Never replay an
-  uncertain effect. Landing: bounded native output and waits
-  ([#29763](https://github.com/agentydragon/ducktape/pull/29763)), unary budgets in Runtime settings
-  ([#29764](https://github.com/agentydragon/ducktape/pull/29764)) and the `ProcessService` contract
-  ([#29767](https://github.com/agentydragon/ducktape/pull/29767)). Next: handlers, the process registry and
-  Environments proxy wiring.
+  uncertain effect. The [handlers and process table](../env/runtime/execution/SPEC.md#caller-owned-processes)
+  landed in [#29824](https://github.com/agentydragon/ducktape/pull/29824). Verify both placements mount the
+  limits before requiring them. Check [tool host admission](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+  before publishing the group, then prove the route in staging.
 - **`MCP_POD_MANUAL` · capstone after launch and process Actions.** With manual approval, launch
   from MCP, distinguish stdout and stderr, verify exit 7, interact with a long command, interrupt
   it and delete the Pod. Verify capacity returns even after timeout.
@@ -3059,7 +3058,7 @@ old paths.
 20:45 UTC: "The plan was that we would make the interface be unary-rpc-ish".** Tools can't hold the
 [`OpenSession` stream](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing) that supplies the
 incarnation for later calls. **Decided** (decision card, 20:50 UTC: "Caller-owned processes"): on the
-[native executor](../env/runtime/execution/README.md), processes belong to the caller's attribution, and a tool
+[native executor](../env/runtime/execution/README.md), a tool
 carries only the Environment UID and a process ID. `GetExecutor`, `ListProcesses` and `ReleaseProcess` replace
 `OpenSession`, `OpenFile` and `CloseFile`; `StartProcess` takes an idle timeout, and files are read by path.
 
