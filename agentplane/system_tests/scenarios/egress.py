@@ -211,7 +211,7 @@ async def its_identity_reads_rules_directly_and_cannot_submit_as_itself(
     )
 
 
-async def _granted_request(cluster: Cluster) -> tuple[str, int, str]:
+async def _granted_request(cluster: Cluster) -> tuple[str, int, str, str]:
     """The intercepted destination the fixture's runtime-grant PolicySet admits."""
     async with policy_manager_client(cluster) as manager:
         policy = await manager.get_policy_set(runtime_grant.POLICY_SET)
@@ -220,7 +220,7 @@ async def _granted_request(cluster: Cluster) -> tuple[str, int, str]:
     rule = grant.http
     (host,) = rule.hosts
     port = await cluster.kubectl("get", "service", "app", "-o", "jsonpath={.spec.ports[0].port}")
-    return host, int(port), rule.paths[0]
+    return host, int(port), rule.paths[0], policy.identity.uid
 
 
 async def a_policy_granted_after_the_environment_is_running_takes_effect(
@@ -236,7 +236,7 @@ async def a_policy_granted_after_the_environment_is_running_takes_effect(
 
     `view` must name no policy that admits the granted request.
     """
-    host, port, path = await _granted_request(cluster)
+    host, port, path, set_uid = await _granted_request(cluster)
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.uid, harness)
     agent = await Agent.create(client, dispatcher, environment=view, harness=harness, model=offered_model)
@@ -249,7 +249,7 @@ async def a_policy_granted_after_the_environment_is_running_takes_effect(
     assert refused.outcome == Decision.OUTCOME_DENY, f"an unbound Environment was admitted: {refused!r}"
 
     async with PolicyObjects(cluster=cluster) as policies:
-        await policies.create_binding(f"{view.name}-egress", environment=view, policy_sets=[runtime_grant.POLICY_SET])
+        await policies.create_binding(f"{view.name}-egress", environment=view, policy_set_uids=[set_uid])
         # Observe the read-only request, not one replica's acknowledgement of the binding.
         with tracer.start_as_current_span(
             "system_test.egress.policy_binding.observe", record_exception=False, set_status_on_exception=False

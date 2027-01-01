@@ -41,7 +41,7 @@ async def an_identity_drives_a_session_it_was_granted(
     worker_view = await environments(f"{environment_prefix}-worker-{harness}")
     worker = await environment_identity(cluster, worker_view)
     grant = f"{environment_prefix}-{uuid4().hex[:8]}"
-    await policy_objects.create_set(
+    set_uid = await policy_objects.create_set(
         grant,
         [
             {
@@ -58,7 +58,7 @@ async def an_identity_drives_a_session_it_was_granted(
             },
         ],
     )
-    await policy_objects.create_binding(grant, environment=delegator_view, policy_sets=[grant])
+    await policy_objects.create_binding(grant, environment=delegator_view, policy_set_uids=[set_uid])
     await policy_objects.wait_ready(grant, "EnvironmentReady")
     delegator = await ScriptedAgent.create(
         client, dispatcher, delegator_view, harness=harness, model=offered_model, upstream=scripted

@@ -75,7 +75,7 @@ async def wait_for_kubernetes_probe(
 
 
 @asynccontextmanager
-async def standing_account(cluster: Cluster, account: str, policy_set: str) -> AsyncIterator[PolicyObjects]:
+async def standing_account(cluster: Cluster, account: str, policy_set: str) -> AsyncIterator[tuple[PolicyObjects, str]]:
     """Provision the same independent account, credential and use set as the staging chart."""
     account_namespace = kubernetes_accounts_namespace(cluster.namespace)
     await cluster.kubectl(
@@ -96,7 +96,7 @@ async def standing_account(cluster: Cluster, account: str, policy_set: str) -> A
                     "targets": [{"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}],
                 },
             )
-            await policies.create_set(
+            set_uid = await policies.create_set(
                 policy_set,
                 [
                     {
@@ -108,7 +108,7 @@ async def standing_account(cluster: Cluster, account: str, policy_set: str) -> A
                     }
                 ],
             )
-            yield policies
+            yield policies, set_uid
     finally:
         await cluster.kubectl(
             "delete", "serviceaccount", account, "-n", account_namespace, "--ignore-not-found", "--wait=true"
@@ -128,7 +128,7 @@ async def create_kubernetes_probe(
     account = f"probe-{suffix}"
     value = secrets.token_urlsafe(32)
     named_metadata = {"namespace": cluster.namespace, "name": name}
-    async with standing_account(cluster, account, policy_set) as policies:
+    async with standing_account(cluster, account, policy_set) as (policies, set_uid):
         try:
             await cluster.kubectl(
                 "create",
@@ -161,7 +161,7 @@ async def create_kubernetes_probe(
                     "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": name},
                 },
             )
-            await policies.create_binding(f"{policy_set}-use", environment=view, policy_sets=[policy_set])
+            await policies.create_binding(f"{policy_set}-use", environment=view, policy_set_uids=[set_uid])
             yield name, cluster.namespace, value, account, policy_set
         finally:
             await cluster.kubectl("delete", "rolebinding,role,configmap", name, "--ignore-not-found", "--wait=true")

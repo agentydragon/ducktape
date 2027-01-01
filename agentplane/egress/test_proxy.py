@@ -394,7 +394,7 @@ _CONTRACT_PATH = "/google.devtools.build.v1.PublishBuildEvent/PublishBuildToolEv
 BINDING = f"{ENVIRONMENT_A}-{_CONTRACT_CREDENTIAL}"
 
 
-async def seed(server: KubernetesApiServer, policy: PolicyController) -> str:
+async def seed(server: KubernetesApiServer, policy: PolicyController) -> tuple[str, str]:
     """Workload A's running Environment, and the credential URI its runner's registration was accepted with for its
     Pod. A is bound to a policy that substitutes the contract credential on the contract path and admits `/public/**`
     as is. Its Identity is created through `policy`, whose start created `NAMESPACE`."""
@@ -423,7 +423,7 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> str:
                 "targets": [{"header": "x-buildbuddy-api-key", "method": "wholeValue"}],
             },
         )
-        await manager.create_policy_set(
+        created_set = await manager.create_policy_set(
             _CONTRACT_CREDENTIAL,
             {
                 "grants": [
@@ -439,12 +439,16 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> str:
             },
         )
         await manager.create_policy_binding(
-            BINDING, {"subject": {"identity": {"name": SUBJECT_A}}, "policySetRefs": [{"name": _CONTRACT_CREDENTIAL}]}
+            BINDING,
+            {
+                "subject": {"identity": {"uid": identity.identity.uid}},
+                "policySetRefs": [{"uid": created_set.identity.uid}],
+            },
         )
     site = await controller_site(server, policy, ENVIRONMENT_NAMESPACE)
     environment = await site.create(ENVIRONMENT_A, identity.identity.uid)
     _, credential_id = await site.run_pod(environment)
-    return workload_uri(ENVIRONMENT_NAMESPACE, ENVIRONMENT_A, credential_id)
+    return workload_uri(ENVIRONMENT_NAMESPACE, ENVIRONMENT_A, credential_id), identity.identity.uid
 
 
 async def revoke_binding(policy: PolicyController) -> None:
@@ -458,6 +462,7 @@ class Egress:
     """The running proxy and the scripted world around it."""
 
     replica: GoReplica
+    identity_uid: str
     client_tls: ssl.SSLContext
     client_certificate: tuple[Path, Path]
     api: KubernetesApiServer
@@ -499,7 +504,7 @@ async def egress(
         recording_upstream() as upstream,
         admission_upstream(history_db_url, "CONNECT") as opaque_upstream,
     ):
-        runner_uri = await seed(api, policy)
+        runner_uri, identity_uid = await seed(api, policy)
         svid_server_directory = tmp_path / "svid-server"
         svid_server_directory.mkdir()
         svid_server = issue_workload_leaf(runtime_ca, EGRESS_PROXY_URI, svid_server_directory, dns_name="localhost")
@@ -520,6 +525,7 @@ async def egress(
         settings.tls_passthrough_targets[:] = [f"{UPSTREAM_HOST}:{opaque_upstream.port}"]
         async with go_replica(settings, database_url=history_db_url, directory=tmp_path, tunnel_rules=True) as running:
             yield Egress(
+                identity_uid=identity_uid,
                 replica=running,
                 client_tls=client_tls,
                 client_certificate=client_certificate,
@@ -580,7 +586,7 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
             local_upstream_port = urlsplit(forwarder.url).port
             assert local_upstream_port is not None
             async with egress.policy.client(POLICY_MANAGER_URI) as manager:
-                await manager.create_policy_set(
+                created_set = await manager.create_policy_set(
                     policy_set,
                     {
                         "grants": [
@@ -599,7 +605,11 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                     },
                 )
                 await manager.create_policy_binding(
-                    binding, {"subject": {"identity": {"name": SUBJECT_A}}, "policySetRefs": [{"name": policy_set}]}
+                    binding,
+                    {
+                        "subject": {"identity": {"uid": egress.identity_uid}},
+                        "policySetRefs": [{"uid": created_set.identity.uid}],
+                    },
                 )
 
             client_ca = write_ca(egress.interception_ca, egress.tmp_path, "postgres-client")[0]
@@ -987,12 +997,12 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
         recording_upstream() as upstream,
     ):
         # The replicas have independent live Environment objects and client SVIDs, under the same test root.
-        runner_uris = [await seed(first_api, first_policy), await seed(second_api, second_policy)]
+        runners = [await seed(first_api, first_policy), await seed(second_api, second_policy)]
         server_directory = tmp_path / "replica-proxy-server"
         server_directory.mkdir()
         server_certificate = issue_workload_leaf(ca, EGRESS_PROXY_URI, server_directory, dns_name="localhost")
         client_contexts = []
-        for index, runner_uri in enumerate(runner_uris):
+        for index, (runner_uri, _) in enumerate(runners):
             directory = tmp_path / f"replica-client-{index}"
             directory.mkdir()
             certificate = issue_workload_leaf(ca, runner_uri, directory)
