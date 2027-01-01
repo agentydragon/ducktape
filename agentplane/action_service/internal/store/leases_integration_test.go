@@ -316,6 +316,38 @@ func TestTheSweepLeavesLiveLeasesAndReturnsTheLapsedInRequestOrder(t *testing.T)
 	}
 }
 
+func TestExecutorHeartbeatIsFreshAfterWaitingForTheRow(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	if err := f.RecordExecutorHeartbeat(ctx, testExecutor); err != nil {
+		t.Fatal(err)
+	}
+	gate, err := f.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback()
+	if _, err := gate.ExecContext(ctx, `SELECT FROM action_executor_heartbeat WHERE executor_id = $1 FOR UPDATE`, testExecutor); err != nil {
+		t.Fatal(err)
+	}
+	done := async(func() error { return f.RecordExecutorHeartbeat(ctx, testExecutor) })
+	f.awaitBlocked(t, 1)
+	var beforeRelease time.Time
+	if err := gate.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&beforeRelease); err != nil {
+		t.Fatal(err)
+	}
+	if err := gate.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := await(t, done); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_executor_heartbeat
+		WHERE executor_id = $1 AND heartbeat_at >= $2`, testExecutor, beforeRelease) != 1 {
+		t.Fatal("the executor heartbeat was already stale when the row became available")
+	}
+}
+
 func TestAnExecutorHeartbeatIsRecordedOnceAndRenewed(t *testing.T) {
 	f := newFixture(t)
 	if err := f.RecordExecutorHeartbeat(t.Context(), testExecutor); err != nil {

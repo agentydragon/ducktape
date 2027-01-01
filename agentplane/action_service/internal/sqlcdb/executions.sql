@@ -5,11 +5,13 @@ SELECT id, state, executor_id, lease_token FROM action_execution WHERE request_i
 SELECT request_id FROM action_execution WHERE state = $1 ORDER BY created_at, request_id;
 
 -- name: ClaimExecution :exec
-UPDATE action_execution SET state = $2, executor_id = $3, lease_token = $4, lease_expires_at = $5
+UPDATE action_execution SET state = $2, executor_id = $3, lease_token = $4,
+    lease_expires_at = clock_timestamp() + make_interval(secs => sqlc.arg(lease_seconds)::float8)
 WHERE request_id = $1;
 
 -- name: RenewLease :exec
-UPDATE action_execution SET lease_expires_at = $2 WHERE request_id = $1;
+UPDATE action_execution SET lease_expires_at = clock_timestamp() + make_interval(secs => sqlc.arg(lease_seconds)::float8)
+WHERE request_id = $1;
 
 -- name: StartExecution :exec
 UPDATE action_execution SET state = $2, started_at = $3 WHERE request_id = $1;
@@ -25,23 +27,29 @@ WHERE request_id = sqlc.arg(request_id)::uuid;
 
 -- name: ExpiredCandidates :many
 SELECT request_id FROM action_execution
-WHERE state IN ('dispatching', 'running') AND lease_expires_at < $1 ORDER BY request_id;
+WHERE state IN ('dispatching', 'running') AND lease_expires_at < statement_timestamp() ORDER BY request_id;
 
 -- name: LockExpired :one
-SELECT executor_id FROM action_execution
-WHERE request_id = $1 AND state IN ('dispatching', 'running') AND lease_expires_at < $2 FOR UPDATE;
+-- A renewal can commit while the sweep waits. Compare the locked deadline.
+WITH locked AS MATERIALIZED (
+    SELECT executor_id, lease_expires_at FROM action_execution
+    WHERE request_id = $1 AND state IN ('dispatching', 'running') FOR UPDATE
+)
+SELECT executor_id FROM locked WHERE lease_expires_at < clock_timestamp();
 
 -- name: ExpireExecution :exec
 UPDATE action_execution
 SET state = sqlc.arg(state), error = sqlc.arg(failure)::bytea, completed_at = sqlc.arg(completed_at)
 WHERE request_id = sqlc.arg(request_id);
 
--- name: Heartbeat :one
-SELECT heartbeat_at FROM action_executor_heartbeat WHERE executor_id = $1;
+-- name: ExecutorHealthy :one
+SELECT EXISTS (SELECT FROM action_executor_heartbeat WHERE executor_id = $1
+    AND heartbeat_at >= statement_timestamp() - make_interval(secs => sqlc.arg(health_seconds)::float8));
 
 -- name: RecordHeartbeat :exec
-INSERT INTO action_executor_heartbeat (executor_id, started_at, heartbeat_at) VALUES ($1, $2, $2)
-ON CONFLICT (executor_id) DO UPDATE SET heartbeat_at = EXCLUDED.heartbeat_at;
+INSERT INTO action_executor_heartbeat (executor_id, started_at, heartbeat_at)
+VALUES ($1, statement_timestamp(), statement_timestamp())
+ON CONFLICT (executor_id) DO UPDATE SET heartbeat_at = clock_timestamp();
 
 -- name: CancelExecution :exec
 UPDATE action_execution SET state = $2, completed_at = $3 WHERE request_id = $1;

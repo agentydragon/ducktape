@@ -67,9 +67,11 @@ func TestClaimReservesTheOnlyExecutionAndGrantsItsLease(t *testing.T) {
 	f := newFixture(t)
 	allowed := f.allowed(t, caller, "claimed")
 
-	before := time.Now()
+	var before time.Time
+	if err := f.db.QueryRowContext(t.Context(), `SELECT clock_timestamp()`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
 	claim := f.claim(t, allowed.ID)
-	after := time.Now()
 	if claim.RequestID != allowed.ID || claim.ExecutorID != testExecutor || claim.Token == uuid.Nil {
 		t.Errorf("claim %+v", claim)
 	}
@@ -79,8 +81,9 @@ func TestClaimReservesTheOnlyExecutionAndGrantsItsLease(t *testing.T) {
 		t.Errorf("request %+v, execution %+v", got, got.Execution)
 	}
 	if postgres.Count(t, f.db, `SELECT count(*) FROM action_execution
-		WHERE request_id = $1 AND executor_id = $2 AND lease_token = $3 AND lease_expires_at BETWEEN $4 AND $5`,
-		allowed.ID, claim.ExecutorID, claim.Token, before.Add(leaseWindow).Add(-time.Millisecond), after.Add(leaseWindow)) != 1 {
+		WHERE request_id = $1 AND executor_id = $2 AND lease_token = $3
+		AND lease_expires_at - make_interval(secs => $4) BETWEEN $5 AND clock_timestamp()`,
+		allowed.ID, claim.ExecutorID, claim.Token, leaseWindow.Seconds(), before) != 1 {
 		t.Error("the claim's lease was not recorded for the lease window")
 	}
 	events := f.events(t, allowed.ID)
