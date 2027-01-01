@@ -661,8 +661,8 @@ component's health check first. Each service with a journal then gets
 its own section, headed by its name and status, holding that service's tables. History's and
 Sampler's sections each show the service's journal storage (Session count, PostgreSQL's estimate of
 its blocks and the block table's size on disk), its Goose schema version, why
-background migrations pause, and each background migration's state, rows updated and cursor. The
-Action Service and Session Dispatcher sections also show migrations, without journal storage.
+background migrations pause, and each background migration's state, rows updated and cursor. On a
+phone, a migration cursor uses the whole row below the state and count. The Action Service and Session Dispatcher sections also show migrations, without journal storage.
 System shows “Unknown to this replica” alongside the reported state when the responding replica
 can see a migration but has no batch registered for it. Another replica may be running it.
 The migration data comes from that service's own `MigrationService.WatchMigrations` through the App's
