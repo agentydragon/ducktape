@@ -44,31 +44,24 @@ Image choice and placement come later as new fields.
    ([#29733](https://github.com/agentydragon/ducktape/pull/29733)): its UID must match the acting Identity,
    and the launch accepts only the granted fields. Left: cap Environments and their lifetime per Identity,
    because nobody reviews these launches, and grant them on staging. Both await operator decisions.
-4. **Add process Actions and prove them in staging.** Wrap the [executor's process RPCs](../env/api/executor.proto),
-   or something close to them (operator, 2026-12-28), rather than one run-a-command call. Proposed: a
-   small unary service on Environments, which already forwards Executor calls and checks the
-   [Identity binding](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
-   on each one. Generate its Actions from annotations.
-   - **Route:** callers name the Environment with the request's `environment_uid` (operator,
-     2026-12-31). [Native gRPC](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing)
-     carries streams and bytes directly. For JSON tools, support ProtoJSON base64 in
-     [`rpctool`](../grpc/rpctool/) or use text fields.
-   - **Operations:** start, read, write, signal and terminate a process. File RPCs can come later.
-   - **Processes:** Actions cannot hold the `OpenSession` stream, so processes belong to the caller
-     (operator decision card, 2026-12-31 20:50 UTC: "Caller-owned processes"). A tool carries the
-     Environment UID and a process ID; details are in [unary Executor RPCs](task_dag.md#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs).
-     Test calls from another Environments replica.
-   - **One call for short commands:** let start wait briefly and return output and the exit code. A
-     longer command returns its process ID for later reads. Bound the wait and the output.
-   - **Messages:** callers give the Environment, session, command and directory, and get text back.
-     Say when output is not valid UTF-8. Return the incarnation at session creation and require it
-     afterwards. Leave out attribution and native frames.
+4. **Expose process tools and prove them in staging.** Generate the direct tools from the unary
+   [ProcessService](../controlplane/environments/api/process_service.proto). Environments checks the
+   [Identity binding](../controlplane/environments/runtimeproxy/SPEC.md#executor-routing) on every call.
+   - Require `limits.native.unary_processes` once Pod and VM Runtimes both mount the updated
+     ConfigMaps. Check that Environments admits MCP Edge and Central Sampler as tool hosts
+     before publishing the group. Named Actions require a login
+     Identity, which cannot be bound to an Environment, so omit the Action Service actor.
+   - A tool carries the Environment UID and the opaque process ID across replicas. The
+     [native backend](../env/runtime/execution/SPEC.md#caller-owned-processes) checks the process
+     lifetime and provisionally matches caller attribution. [Ownership is deferred](task_dag.md#unary_executor_api_design--unary-forms-of-the-streaming-executor-rpcs).
+   - Check short commands in one bounded call, longer commands by ID and byte offset. Preserve
+     non-UTF-8 output. File RPCs can come later.
    - **Approval:** start and write need the same grant, because input to a shell can run anything.
      Reading one's own process can be automatic from the start. Never retry an uncertain start or write.
-   - From MCP, print distinct markers to stdout and stderr and exit 7. Check both and the exit
+   - From MCP on a fresh Environment (older Runtimes may serve the pre-#29846 backend), print distinct markers to stdout and stderr and exit 7. Check both and the exit
      code. Read a long command's output in parts, send it input, then interrupt it. Delete the
      Environment and verify that capacity returns, including after a timeout. Inspect Action receipts
-     for automatic approval throughout.
+     for calls that use Actions. Direct tools run as the Connection Identity without an Action.
    - Give B the same role. B must fail to launch as A, or to execute on or delete A's Pod. If
      Volumes are included, B must fail to attach A's. Reject an over-budget request before
      reserving resources.
