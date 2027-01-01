@@ -208,6 +208,17 @@ class Actions(Construct):
                         drain=duration_pb2.Duration(seconds=20),
                         stop=duration_pb2.Duration(seconds=5),
                     ),
+                    mcp_executor_timing=config_pb2.McpExecutorTiming(
+                        refresh=duration_pb2.Duration(seconds=300),
+                        lifecycle=duration_pb2.Duration(seconds=15),
+                        execution=duration_pb2.Duration(seconds=600),
+                        stable=duration_pb2.Duration(seconds=30),
+                    ),
+                    push_timing=config_pb2.PushTiming(
+                        sweep=duration_pb2.Duration(seconds=30),
+                        retry=duration_pb2.Duration(seconds=5),
+                        send=duration_pb2.Duration(seconds=10),
+                    ),
                     background_migrations=database.background_migrations(),
                     argument_pattern_budget=duration_pb2.Duration(seconds=1),
                     policy_recovery_wait=duration_pb2.Duration(seconds=5),
