@@ -36,6 +36,12 @@ Around them:
   would run basically indefinitely".
 - 20:22: "maybe one way might be something like letting the agent set up a callback that runs every N secs or
   someting from which it can do things like read notifications, send itself notices, etc.?"
+- 20:43, after reading how Codex's Persistent mode works (below): "Wonder if we should maybe try that. I guess that
+  together with something like an instruction to by default deliver prs and to get them to green might maybe be
+  enough without even having to hang on a separate notification mechanism - ie letting the model handle it, but it
+  would probably need me to actually test it out". 20:48: "If we go test it it might also mean having to change
+  things like the agentplane guide or telling the agent to disregard the subscription requirements or such, so
+  testing the things in parallel with normal sessions might be annoying".
 
 ## Evidence: the January 1 inbox flood
 
@@ -111,6 +117,23 @@ No order, nothing chosen.
    - Registration. Per subscription or per inbox? Is it cancelled with the subscription and on close?
 7. **What to measure.** `CI_WAKE_BASELINE` counts missed work and duplicates. Should it also count notices that
    needed no action and notice-only turns, as the January 1 evidence does?
+8. **Is one long turn enough?** The operator's 20:43 direction: a Persistent-style turn that sleeps between checks
+   and wakes on new input, plus a default "deliver PRs and get them green" instruction, with no separate notification
+   mechanism. The operator would trial it beside normal Sessions (20:48). On `devel` `2fa50ffe`:
+   - Wrapped Codex: the Environment image's Codex is 0.174.0 (`pkgsUnstable.codex`, nixpkgs `a349d4b3`). It has the
+     `persistent` effort, sends it as Responses effort `disabled`, and turns on `sleep` for Persistent turns. The
+     24 h turn budget came later. LLM ingress serves GPT-6.3 Astra's entry from the pinned upstream catalog
+     (`openai/codex` `219674a3`), which lists `persistent` and its instructions. Dispatcher and Runtime pass any
+     effort to Codex; the App holds launch-form and preset efforts to the route's `low`…`max`. Input during a turn
+     reaches Codex as a second `turn/start`, which joins the running turn and ends a `sleep`
+     ([harness protocols](../env/native/docs/harness_protocols.md)).
+   - Central Sampler: refuses efforts outside the model's list, which comes from the same route declaration as the
+     App's. No sleep: a cell stops after 120 s. Queued input makes a foreground cell yield.
+   - Instructions: platform instructions and guides are one text per deployment. They say to end the turn and let a
+     notice start the next (`/platform.md`) and to subscribe to each worker (injected platform instructions).
+     `ducktape_pr_instructions.md` sends each PR to `/notifications/github.md`, which says to subscribe. A
+     SessionPreset's `instructions` come after the platform instructions, so a trial preset can override them for
+     its Sessions but not remove them.
 
 ## Prior art, checked 2027-01-01
 
