@@ -57,8 +57,12 @@ a field a harness adds sends every such call to the JSON view while the tests st
 
 ## Session view UX
 
-The [October disclosure review](../debug/thread_view_weirdness.md) records remaining feedback on
-wrapped output counts, failure indicators, and the raw-frame layout.
+Open feedback from the October disclosure review ([#10874](https://github.com/agentydragon/ducktape/pull/10874)):
+
+- Output counts source lines, so a long line that wraps on a phone makes the count understate the height. Open:
+  should the label convey the rendered height?
+- Stronger failed-call indicators are deferred: a nonzero exit does not always signal trouble.
+- Observation and raw-frame layout polish, including narrow wrapping, is deferred.
 
 - **Consider squashing the "observation" naming layer**: not remembered as a deliberate design choice. `Event`
   (`agentplane/proto/event.proto`)'s payload is a `oneof` field literally named `observation`; that name then propagated

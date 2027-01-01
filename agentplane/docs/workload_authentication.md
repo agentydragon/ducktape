@@ -41,10 +41,8 @@ cleared or the Environment, and with it the record, is removed. See the [egress 
 
 ## Environment rollout and recovery
 
-The [2026-11-12 Sandbox Identity cutover record](sandbox_identity_cutover_2026_11_12/README.md)
-contains the accepted live checks, exact serving revisions and owned-resource cleanup. Environments use
-bound Identities, default Kubernetes ServiceAccounts with token automount disabled, and separately
-selected grants. Direct and delegated Identity callers need both
+Environments use bound Identities, default Kubernetes ServiceAccounts with token automount disabled, and
+separately selected grants. Direct and delegated Identity callers need both
 [`create` on the execution Identity and `bind_session` on the Environment](../controlplane/session_dispatcher/dispatcher/api.go).
 An approved broker uses its own platform authority.
 

@@ -185,7 +185,8 @@ Investigate on recurrence. Later passes and Runtime COSI changes establish no ca
 - For native cleanup and the separate [Runtime.Close deadline](../env/runtime/debug/2026-11-01_runtime_close_wait_timeout.md),
   capture shutdown stages and joins. The [path reconstruction workaround](https://github.com/agentydragon/ducktape/pull/13442)
   remains unselected.
-- For Dispatcher waiting on Environment stop, inspect the [captured diagnostics](../debug/dispatcher_cleanup_timeout.md)
+- For Dispatcher waiting on Environment stop, inspect the `dispatcher-cleanup-*/diagnostics.json` that
+  [`capture_cleanup_diagnostics`](../system_tests/driver/environment_diagnostics.py) writes to undeclared outputs
   before changing lifecycle behavior.
 
 ### Release decisions
@@ -219,8 +220,7 @@ flowchart LR
 ### Identity and Sessions follow-up, 2026-11-13
 
 Session execution and inbox ownership use recorded Identity, MCP Connections delegate their exact
-live Identity, and components authenticate with role service SVIDs
-([rollout record](../docs/sandbox_identity_cutover_2026_11_12/README.md)). The remaining lanes:
+live Identity, and components authenticate with role service SVIDs. The remaining lanes:
 
 | Remaining lane                    | Current outcome                                              | Remaining boundary                                                                                                                                                                                      |
 | --------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1701,7 +1701,10 @@ an alternative, and fold the Action tiles into the surfaces `ACTION_SURFACES_DES
 **Unscheduled; operator, 2026-10-12 PDT: low priority, not to build now.** Make Agentplane's
 frontend a custom frontend for Claude Code web sessions: show their conversations and send them
 messages, by shimming the web interface's control protocol. Builds on the viewer and syncer under
-`devinfra/` and the reverse-engineering in `agentydragon/gaffer-private`.
+`devinfra/` and the reverse-engineering in `agentydragon/gaffer-private`. Claude Code's Remote Control
+(`claude remote-control`) carries the same `stream-json` frames as stdio, but only to Anthropic's bridge: the
+WebSocket hosts are hardcoded and allowlisted, so it cannot be pointed at an Agentplane endpoint (read from the
+2.1.245 bundle).
 
 ### K3s startup experiment constraints
 
@@ -2222,7 +2225,7 @@ The operator limited orchestration to Action Decisions until migration (2026-10-
 
 **Operator decision.** Should missing grants block resume? Prefer optional grants without
 renewing expired or revoked bindings. Otherwise identify prerequisites durably and define
-missing-grant reporting and operator re-grant. Check [credential rotation](../docs/sandbox_identity_cutover_2026_11_12/README.md#live-checks),
+missing-grant reporting and operator re-grant. Check credential rotation on resume,
 Secret writer responsibility, [policy expiry](../policy/SPEC.md#expiry) and
 [RBAC reconciliation](../policy/SPEC.md#revocation-timing).
 
@@ -3089,8 +3092,7 @@ response instead.
 
 This section tracks the remaining Identity-related design, implementation and deployment evidence;
 actor provenance and Kubernetes account grants remain separate from service authentication. The
-[Identities ADR](../docs/adr_identities.md) owns the decided model, and the accepted
-Environment deployment is recorded in the [live evidence](../docs/sandbox_identity_cutover_2026_11_12/README.md).
+[Identities ADR](../docs/adr_identities.md) owns the decided model.
 
 The target is one identity source with three credential forms (operator decision, 2026-11-10;
 [ADR](../docs/adr_identities.md#one-identity-three-credential-forms)):
