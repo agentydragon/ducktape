@@ -223,6 +223,7 @@ ts_library(
         "//agentplane/frontend/ui:icons",
         "//agentplane/frontend/ui:last_seen",
         "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui/resource_links",
         "//agentplane/policy/api:policy_service_pb",
         "//util/frontend:help_tooltip",
     ],

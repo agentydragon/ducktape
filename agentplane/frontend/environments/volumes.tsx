@@ -34,6 +34,7 @@ import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links"
 import { formatBytes } from "../ui/format_bytes";
 import { purposeName } from "./volume_purpose";
 import { IconAlertTriangle, IconChevronDown, IconChevronRight, IconX } from "../ui/icons";
+import { ResourceLinkList } from "../ui/resource_links/list";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { deleteVolume, listStoragePools } from "./client";
@@ -663,7 +664,7 @@ function VolumeTable({
                               </Text>
                             )}
                             {sessions && (!Array.isArray(sessions) || sessions.length > 0) && (
-                              <Group gap="xs">{sessions}</Group>
+                              <ResourceLinkList wrap>{sessions}</ResourceLinkList>
                             )}
                             <Text size="xs" c="dimmed">
                               Kubernetes · <KubernetesSummary volume={v} />
@@ -692,9 +693,7 @@ function VolumeTable({
                       )}
                       {!onPick && (
                         <Table.Td visibleFrom="sm">
-                          <Stack gap={2} align="flex-start">
-                            {sessions}
-                          </Stack>
+                          <ResourceLinkList>{sessions}</ResourceLinkList>
                         </Table.Td>
                       )}
                       {!onPick && (
