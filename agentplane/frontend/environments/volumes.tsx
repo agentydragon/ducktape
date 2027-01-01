@@ -915,7 +915,7 @@ export function VolumesPage(): JSX.Element {
         <Text size="sm" c="dimmed">
           Snapshot of requested capacity, including volumes pending deletion.
         </Text>
-        {pools.isFetching || pools.isPending ? (
+        {pools.isPending || (pools.isFetching && pools.data === undefined) ? (
           <Placeholder waitingFor="Storage pools" since={since} shape="lines" count={2} />
         ) : pools.isError ? (
           <Text size="sm" role="alert" c="red">

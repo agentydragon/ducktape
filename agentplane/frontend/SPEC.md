@@ -615,7 +615,8 @@ The Volumes page (/volumes) lists storage pools with their backend, storage
 class, requested capacity and ceiling. A missing ceiling means unlimited, shown as ∞;
 zero blocks allocations. Expand a pool for its UID and exact byte counts.
 The snapshot refreshes when watched pool membership changes or the operator
-clicks **Refresh pools**. A failed read removes the totals. Volume rows match
+clicks **Refresh pools**. While it refreshes, the last completed table stays visible with its details
+expanded; updated totals replace the old values in the same rows. A failed read removes the totals. Volume rows match
 the current pool by UID, with the full UID in the volume details. A pool UID
 missing from the snapshot reads as unknown. Search includes pool
 names and UIDs. Volume management works independently of the pool read.

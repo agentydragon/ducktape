@@ -7,7 +7,7 @@ import {
   VolumeSchema,
 } from "../../../controlplane/environments/api/environment_service_pb";
 import { VolumeLayout, VolumePurpose } from "../../../proto/volume_pb";
-import { rpcRoute, type Route } from "../../testing/fetch_mock";
+import { rpcRoute, UNANSWERED, type Route } from "../../testing/fetch_mock";
 import { liveRpcWatch, publishStreams } from "../../testing/network";
 import { SceneFlags } from "../../testing/scene_flags";
 import { requiredEnvironment } from "./environment_inventory";
@@ -84,6 +84,28 @@ export function addAttachedTestVolumes(environment: string, count: number): void
   }
 }
 
+let nextPoolRead: (() => Promise<bigint> | typeof UNANSWERED) | undefined;
+let finishPoolRead: ((bytes: bigint) => void) | undefined;
+
+export function delayNextPoolRead({ forScreenshot = false }: { forScreenshot?: boolean } = {}): void {
+  nextPoolRead = forScreenshot
+    ? () => UNANSWERED
+    : () =>
+        new Promise((resolve) => {
+          finishPoolRead = resolve;
+        });
+}
+
+export function finishDelayedPoolRead(bytes: bigint): void {
+  if (!finishPoolRead) throw new Error("No delayed pool read");
+  finishPoolRead(bytes);
+  finishPoolRead = undefined;
+}
+
+export function failNextPoolRead(): void {
+  nextPoolRead = () => fail(Code.Unavailable, "Test pool read failed");
+}
+
 const caughtUp = { frame: { case: "caughtUp", value: {} } } as const;
 
 export const volumeRoutes: Route[] = [
@@ -106,17 +128,26 @@ export const volumeRoutes: Route[] = [
       volumeFlags.has("volumeStreamDropped")
     );
   }),
-  rpcRoute(EnvironmentService.method.listStoragePools, () => ({
-    pools: [
-      { uid: "test-pool-uid", name: "builds", storageClass: "hdd", ceilingBytes: 200n << 30n },
-      { uid: "test-fast-pool-uid", name: "fast", storageClass: "ssd", ceilingBytes: undefined },
-    ].map(({ uid, name, storageClass, ceilingBytes }) => ({
-      uid,
-      name,
-      spec: { backend: { case: "kubernetes" as const, value: { storageClass } }, ceilingBytes },
-      requestedBytes: retainedVolumes.reduce((sum, v) => (v.poolUid === uid ? sum + v.capacityBytes : sum), 0n),
-    })),
-  })),
+  rpcRoute(EnvironmentService.method.listStoragePools, async () => {
+    const read = nextPoolRead;
+    nextPoolRead = undefined;
+    const result = read?.();
+    if (result === UNANSWERED) return result;
+    const buildsBytes = await result;
+    return {
+      pools: [
+        { uid: "test-pool-uid", name: "builds", storageClass: "hdd", ceilingBytes: 200n << 30n },
+        { uid: "test-fast-pool-uid", name: "fast", storageClass: "ssd", ceilingBytes: undefined },
+      ].map(({ uid, name, storageClass, ceilingBytes }) => ({
+        uid,
+        name,
+        spec: { backend: { case: "kubernetes" as const, value: { storageClass } }, ceilingBytes },
+        requestedBytes:
+          (name === "builds" ? buildsBytes : undefined) ??
+          retainedVolumes.reduce((sum, v) => (v.poolUid === uid ? sum + v.capacityBytes : sum), 0n),
+      })),
+    };
+  }),
   rpcRoute(EnvironmentService.method.createVolume, ({ uid, purpose, layout, capacityBytes, poolUid, identityUid }) => {
     if (capacityBytes > 64n << 30n) return fail(Code.ResourceExhausted, "Pool capacity exceeded");
     const volume = create(VolumeSchema, {
