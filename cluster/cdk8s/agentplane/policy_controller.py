@@ -121,11 +121,10 @@ class PolicyController(Construct):
             },
             workload_writer_namespaces=workload_writer_namespaces,
             service_caller_methods=service_caller_methods(
-                # Dispatcher uses the Sessions SVID. Actions still reads the enforcement view.
+                # Dispatcher uses the Sessions SVID.
                 readers={
                     *provider,
                     *policy_manager_services,
-                    ACTIONS_URI,
                     APP_URI,
                     EGRESS_PROXY_URI,
                     SESSIONS_URI,
@@ -138,6 +137,7 @@ class PolicyController(Construct):
                 writers={APP_URI, *provider},
                 managers=policy_manager_services,
                 identity_reference_readers=(ACTIONS_URI,),
+                watch_only_readers=(ACTIONS_URI,),
             ),
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
             claim_owner_kinds={
