@@ -8,6 +8,7 @@ import (
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -43,7 +44,7 @@ func TestAdmissionRequiresAllowedServiceSVID(t *testing.T) {
 			settings := fixtureSettings()
 			settings.ServiceCallers = []string{peertls.SessionsURI}
 			host := HarnessHost{Sampler: Sampler{Settings: settings}}
-			admitted, cancel, owner, err := host.admitted(ctx)
+			admitted, cancel, owner, err := host.admitted(ctx, harnesshostpb.HarnessHost_CreateSession_FullMethodName)
 			defer cancel()
 			if status.Code(err) != tc.want {
 				t.Fatalf("admission=%v,want=%s", err, tc.want)
@@ -75,7 +76,7 @@ func TestSamplerAdminUsesSeparateServiceGrant(t *testing.T) {
 		{actor: peertls.ActionsURI, want: codes.OK},
 	} {
 		ctx := serviceContext(t, tc.actor)
-		_, cancel, principal, err := admin.admitted(ctx)
+		_, cancel, principal, err := admin.admitted(ctx, sampleradminpb.SamplerAdminService_Compact_FullMethodName)
 		cancel()
 		if status.Code(err) != tc.want {
 			t.Fatalf("admin admission for %s=%v, want %s", tc.actor, err, tc.want)
@@ -90,6 +91,31 @@ func TestSamplerAdminUsesSeparateServiceGrant(t *testing.T) {
 	}
 	if _, err := host.SubmitInput(serviceContext(t, peertls.ActionsURI), &harnesshostpb.SubmitInputRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Errorf("SubmitInput with admin grant: %v, want PermissionDenied", err)
+	}
+}
+
+func TestDirectCallerMapRestrictsEachSamplerRPC(t *testing.T) {
+	const caller = peertls.SessionsURI
+	settings := fixtureSettings()
+	settings.ServiceCallers = nil
+	settings.AdminServiceCallers = nil
+	settings.ServiceCallerMethods = &samplerconfig.ServiceCallerMethods{
+		Callers: map[string]*samplerconfig.ServiceCallerMethods_Grant{
+			caller: {Methods: []string{harnesshostpb.HarnessHost_CreateSession_FullMethodName}},
+		},
+	}
+	sampler := Sampler{Settings: settings}
+	host := HarnessHost{Sampler: sampler}
+	admin := SamplerAdmin{Sampler: sampler}
+	ctx := serviceContext(t, caller)
+	if _, err := host.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("granted create did not reach request validation: %v", err)
+	}
+	if _, err := host.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("ungranted submit using same grant: %v", err)
+	}
+	if _, err := admin.Compact(ctx, &sampleradminpb.CompactRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("ungranted admin RPC: %v", err)
 	}
 }
 

@@ -13,6 +13,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings",
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
+        "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/history_service:config_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/journal/eventblock",
@@ -21,6 +22,7 @@ go_library(
         "//agentplane/protosettings",
         "//agentplane/protosettings/backoff",
         "//agentplane/sampler:config_go_proto",
+        "//agentplane/sampler/api:sampler_admin_go_proto",
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/providers/chatcompletions",
         "//agentplane/sampler/providers/responses",

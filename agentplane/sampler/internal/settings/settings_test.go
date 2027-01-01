@@ -118,6 +118,37 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 	}
 }
 
+func TestDirectCallerMapRejectsUnknownOrUnservedRPCs(t *testing.T) {
+	const caller = "spiffe://agentplane/system-test-runtime-proxy-reader"
+	const create = "/agentplane.harness_host.HarnessHost/CreateSession"
+	for _, tc := range []struct {
+		name, method string
+		legacy       bool
+	}{
+		{name: "unknown", method: create + "Typo"},
+		{name: "unserved by Sampler", method: strings.TrimSuffix(create, "CreateSession") + "RestoreHandoff"},
+		{name: "both grant formats", method: create, legacy: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := newSettings(func(c *samplerconfig.Settings) {
+				c.ServiceCallers = nil
+				c.AdminServiceCallers = nil
+				if tc.legacy {
+					c.ServiceCallers = []string{caller}
+				}
+				c.ServiceCallerMethods = &samplerconfig.ServiceCallerMethods{
+					Callers: map[string]*samplerconfig.ServiceCallerMethods_Grant{
+						caller: {Methods: []string{tc.method}},
+					},
+				}
+			})
+			if fields, _ := validationError(t, err); !slices.Contains(fields, "service_caller_methods") {
+				t.Fatalf("wrong validation field: %v", err)
+			}
+		})
+	}
+}
+
 func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

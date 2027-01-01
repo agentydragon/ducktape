@@ -37,8 +37,8 @@ type Sampler struct {
 }
 
 // admitted returns the exact service SPIFFE ID used as the Session owner key.
-func (s *HarnessHost) admitted(ctx context.Context) (context.Context, context.CancelFunc, string, error) {
-	return admitted(ctx, s.Settings.RPCTimeout(), s.Settings.GetServiceCallers())
+func (s *Sampler) admitted(ctx context.Context, method string) (context.Context, context.CancelFunc, string, error) {
+	return admitted(ctx, s.Settings.RPCTimeout(), s.Settings.ServiceCallersFor(method))
 }
 
 func admitted(ctx context.Context, timeout time.Duration, serviceCallers []string) (context.Context, context.CancelFunc, string, error) {
@@ -127,7 +127,7 @@ func samplerError(ctx context.Context, err error) error {
 }
 
 func (s *HarnessHost) CreateSession(ctx context.Context, request *harnesshostpb.CreateSessionRequest) (*harnesshostpb.CreateSessionResponse, error) {
-	ctx, cancel, principal, err := s.admitted(ctx)
+	ctx, cancel, principal, err := s.admitted(ctx, harnesshostpb.HarnessHost_CreateSession_FullMethodName)
 	defer cancel()
 	if err != nil {
 		return nil, err
@@ -171,17 +171,8 @@ func (s *HarnessHost) sessionConfiguration(request *harnesshostpb.CreateSessionR
 	return configuration, nil
 }
 
-func (s *HarnessHost) command(ctx context.Context, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
-	return s.commandUsing(ctx, sessionID, command, s.admitted)
-}
-
-func (s *Sampler) commandUsing(
-	ctx context.Context,
-	sessionID string,
-	command *commandpb.Command,
-	admit func(context.Context) (context.Context, context.CancelFunc, string, error),
-) (*eventlogpb.EventEntry, error) {
-	ctx, cancel, principal, err := admit(ctx)
+func (s *Sampler) command(ctx context.Context, method, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
+	ctx, cancel, principal, err := s.admitted(ctx, method)
 	defer cancel()
 	if err != nil {
 		return nil, err
@@ -335,21 +326,21 @@ func isChatGPTResponsesRoute(model string) bool {
 }
 
 func (s *HarnessHost) SubmitInput(ctx context.Context, r *harnesshostpb.SubmitInputRequest) (*harnesshostpb.SubmitInputResponse, error) {
-	entry, err := s.command(ctx, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: r.GetText()}}})
+	entry, err := s.command(ctx, harnesshostpb.HarnessHost_SubmitInput_FullMethodName, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: r.GetText()}}})
 	return &harnesshostpb.SubmitInputResponse{Admission: entry}, err
 }
 
 func (s *HarnessHost) ChangeModel(ctx context.Context, r *harnesshostpb.ChangeModelRequest) (*harnesshostpb.ChangeModelResponse, error) {
-	entry, err := s.command(ctx, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: r.GetModel()}}})
+	entry, err := s.command(ctx, harnesshostpb.HarnessHost_ChangeModel_FullMethodName, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: r.GetModel()}}})
 	return &harnesshostpb.ChangeModelResponse{Admission: entry}, err
 }
 
 func (s *HarnessHost) ChangeReasoningEffort(ctx context.Context, r *harnesshostpb.ChangeReasoningEffortRequest) (*harnesshostpb.ChangeReasoningEffortResponse, error) {
-	entry, err := s.command(ctx, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: r.GetEffort()}}})
+	entry, err := s.command(ctx, harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: r.GetEffort()}}})
 	return &harnesshostpb.ChangeReasoningEffortResponse{Admission: entry}, err
 }
 
 func (s *HarnessHost) InterruptTurn(ctx context.Context, r *harnesshostpb.InterruptTurnRequest) (*harnesshostpb.InterruptTurnResponse, error) {
-	entry, err := s.command(ctx, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: r.GetTurnId()}}})
+	entry, err := s.command(ctx, harnesshostpb.HarnessHost_InterruptTurn_FullMethodName, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: r.GetTurnId()}}})
 	return &harnesshostpb.InterruptTurnResponse{Admission: entry}, err
 }
