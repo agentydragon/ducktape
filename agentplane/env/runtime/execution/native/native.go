@@ -535,7 +535,7 @@ func (s *Session) start(r StartRequest, owner Attribution, idle time.Duration) e
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || unix.Access(path, unix.X_OK) != nil {
 		return fmt.Errorf("%w: cannot execute %q", ErrStartRefused, r.Argv[0])
 	}
-	cmd := exec.Command(executable, r.Argv[1:]...)
+	cmd := exec.Command(path, r.Argv[1:]...)
 	cmd.Args[0] = r.Argv[0]
 	if r.Arg0 != nil {
 		cmd.Args[0] = *r.Arg0

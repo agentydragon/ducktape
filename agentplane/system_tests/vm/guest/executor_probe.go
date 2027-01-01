@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/url"
 	"os"
 	"time"
 
@@ -40,7 +39,8 @@ func probe(ctx context.Context, resume *string) (string, error) {
 	}
 	defer conn.Close()
 	client := executor.NewExecutorClient(conn)
-	stream, err := client.OpenSession(ctx, &executor.OpenSessionRequest{RequestId: "vm-oom-open", ResumeSessionId: resume})
+	scope := &executor.ExecutionScope{Attribution: &executor.ExecutionScope_SessionId{SessionId: "vm-oom-probe"}}
+	stream, err := client.OpenSession(ctx, &executor.OpenSessionRequest{Scope: scope, RequestId: "vm-oom-open", ResumeSessionId: resume})
 	if err != nil {
 		return "", err
 	}
@@ -56,24 +56,21 @@ func probe(ctx context.Context, resume *string) (string, error) {
 		if session != *resume {
 			return "", fmt.Errorf("resumed session %q, expected %q", session, *resume)
 		}
-		if err := runFollowUp(ctx, client, session); err != nil {
+		if err := runFollowUp(ctx, client, scope, session); err != nil {
 			return "", err
 		}
 	}
 	return session, nil
 }
 
-func runFollowUp(ctx context.Context, client executor.ExecutorClient, session string) error {
-	dir, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	cwd := (&url.URL{Scheme: "file", Path: dir}).String()
+func runFollowUp(ctx context.Context, client executor.ExecutorClient, scope *executor.ExecutionScope, session string) error {
 	const processID = "vm-oom-followup"
-	const marker = "same-native-session"
+	// The command socket requires an absolute executable, but the child
+	// must see the original relative argv[0].
+	const marker = "same-native-session:./bash"
 	started, err := client.StartProcess(ctx, &executor.StartProcessRequest{
-		RequestId: "vm-oom-start", ExecutionSessionId: session, ProcessId: processID,
-		Argv: []string{"/bin/sh", "-c", "printf '%s' " + marker}, Cwd: cwd,
+		Scope: scope, RequestId: "vm-oom-start", ExecutionSessionId: session, ProcessId: processID,
+		Argv: []string{"./bash", "-c", `printf 'same-native-session:%s' "$0"`}, Cwd: "file:///bin",
 	})
 	if err != nil {
 		return err
@@ -82,7 +79,7 @@ func runFollowUp(ctx context.Context, client executor.ExecutorClient, session st
 		return fmt.Errorf("start follow-up command: %v", started)
 	}
 	request := &executor.ReadProcessRequest{
-		RequestId: "vm-oom-read", ExecutionSessionId: session, ProcessId: processID, MaxBytes: 4096, WaitMs: 500,
+		Scope: scope, RequestId: "vm-oom-read", ExecutionSessionId: session, ProcessId: processID, MaxBytes: 4096, WaitMs: 500,
 	}
 	var output []byte
 	for {
