@@ -94,6 +94,7 @@ class CentralSamplerProps:
     connection_credentials: Mapping[str, SecretKey] = field(default_factory=dict)
     setup_script_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=3600))
     code_mode_max_yield_time: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=300))
+    code_mode_pool_reader: sampler_config.CodeModePoolReaderLimits | None = None
     executor_initialize_timeout: duration_pb2.Duration = field(
         default_factory=lambda: duration_pb2.Duration(seconds=30)
     )
