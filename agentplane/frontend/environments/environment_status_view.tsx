@@ -32,6 +32,7 @@ import { HelpTooltip } from "../../../util/frontend/help_tooltip";
 import { IdleSuspendInput } from "./idle_suspend";
 import { JsonView } from "../../../util/frontend/json_view";
 import { deleting } from "./lifecycle";
+import { ContentSection } from "../ui/content_section/section";
 import { RawSwitch } from "../ui/raw_switch";
 import {
   containerStatuses,
@@ -542,8 +543,7 @@ function EnvironmentRuntimeDiagnostics({
   const { value: state, connection } = useWatchValue(follow, false, enabled ? uid + "/" + (incarnation ?? "") : null);
   const status = useOptionalStreamStatus("Runtime diagnostics", enabled ? connection : null);
   return (
-    <Stack gap="xs" data-testid="environment-environment-runtime-diagnostics">
-      <Title order={5}>Runtime diagnostics</Title>
+    <ContentSection title="Runtime diagnostics">
       <Text size="xs" c="dimmed">
         Read-only Runtime lifecycle and harness process diagnostics.
       </Text>
@@ -575,7 +575,9 @@ function EnvironmentRuntimeDiagnostics({
               </Text>
             ) : (
               <Stack gap="xs">
-                <Title order={6}>Harness processes</Title>
+                <Title order={3} size="h6">
+                  Harness processes
+                </Title>
                 {state.value.processes.map((process) => (
                   <Paper key={process.processId} withBorder p="sm" radius="md">
                     <Stack gap={4}>
@@ -599,7 +601,7 @@ function EnvironmentRuntimeDiagnostics({
           </Stack>
         </LastSeen>
       )}
-    </Stack>
+    </ContentSection>
   );
 }
 
@@ -618,7 +620,7 @@ export function StatusView({
 }): JSX.Element {
   const [raw, setRaw] = useState(false);
   return (
-    <Stack gap="md">
+    <Stack gap="sm">
       <Group justify="flex-end">
         <RawSwitch raw={raw} onChange={setRaw} />
       </Group>

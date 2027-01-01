@@ -169,6 +169,7 @@ ts_library(
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:raw_switch",
         "//agentplane/frontend/ui:time_ago",
+        "//agentplane/frontend/ui/content_section:section",
         "//util/frontend:help_tooltip",
         "//util/frontend:json_view",
     ],

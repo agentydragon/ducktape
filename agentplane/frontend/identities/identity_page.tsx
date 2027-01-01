@@ -1,4 +1,4 @@
-import { Button, Group, MultiSelect, Select, Stack, Tabs, Text, Title } from "@mantine/core";
+import { Button, Group, MultiSelect, Select, Stack, Tabs, Text } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useState } from "react";
 
@@ -24,6 +24,7 @@ import { AccountsReached, OriginBadge } from "./summary";
 import { grantIdentityPolicyBinding, revokeIdentityPolicyBinding } from "./client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
+import { ContentSection } from "../ui/content_section/section";
 import { ContentTabPanel } from "../ui/content_tabs/panel";
 import { ResourceLinkList } from "../ui/resource_links/list";
 import { LastSeen } from "../ui/last_seen";
@@ -130,8 +131,7 @@ function DeleteIdentity({
 }): JSX.Element {
   const [confirming, setConfirming] = useState(false);
   return (
-    <Stack component="section" aria-label="Delete identity" gap="xs">
-      <Title order={5}>Delete</Title>
+    <ContentSection title="Delete" label="Delete identity">
       <Text size="sm" c="dimmed">
         Deleting it also deletes what it owns: {split.own.length} {split.own.length === 1 ? "binding" : "bindings"}. The
         Policy Controller checks what still references it before you confirm.
@@ -147,7 +147,7 @@ function DeleteIdentity({
         onClose={() => setConfirming(false)}
         onDeleted={onDeleted}
       />
-    </Stack>
+    </ContentSection>
   );
 }
 
@@ -193,15 +193,14 @@ export function IdentityPage({
       )}
       {identity && resources && split && (
         <LastSeen status={shown}>
-          <Stack>
-            <Stack gap={4}>
+          <Stack gap="sm">
+            <Stack gap="xs">
               <Text>{identity.spec?.description}</Text>
               <Group gap="xs">
                 <OriginBadge origin={identityOrigin(identity)} />
               </Group>
             </Stack>
-            <Stack component="section" aria-label="Environments using this identity" gap={4}>
-              <Title order={5}>Environments using this identity</Title>
+            <ContentSection title="Environments using this identity">
               {!environmentInventoryFresh(inventory) && (
                 <Text size="sm" c="dimmed">
                   Waiting for current environment inventory…
@@ -225,14 +224,13 @@ export function IdentityPage({
                   ))}
                 </ResourceLinkList>
               )}
-            </Stack>
-            <Stack component="section" aria-label="Kubernetes accounts" gap="xs">
-              <Title order={5}>Kubernetes accounts</Title>
+            </ContentSection>
+            <ContentSection title="Kubernetes accounts">
               <Text size="sm" c="dimmed">
                 The ServiceAccounts this identity&apos;s bindings let it act as on the API server.
               </Text>
               <AccountsReached reached={kubernetesAccounts(resources.bindings, setsByUid, credentials)} />
-            </Stack>
+            </ContentSection>
             <Tabs
               value={tab}
               onChange={(value) => {
@@ -257,11 +255,11 @@ export function IdentityPage({
                 </Stack>
               </ContentTabPanel>
               <ContentTabPanel value="bindings">
-                <Stack component="section" aria-label={`Bindings for ${name}`} gap="xs">
-                  <Group gap={4}>
-                    <Title order={5}>Bindings</Title>
-                    <HelpTooltip topic="Bindings" description={BINDING_GRANT_HELP} />
-                  </Group>
+                <ContentSection
+                  title="Bindings"
+                  label={`Bindings for ${name}`}
+                  headingHelp={<HelpTooltip topic="Bindings" description={BINDING_GRANT_HELP} />}
+                >
                   <ManageBindings
                     key={identity.identity?.uid}
                     identity={identity}
@@ -269,7 +267,7 @@ export function IdentityPage({
                     sets={resources.sets}
                     current={current}
                   />
-                </Stack>
+                </ContentSection>
               </ContentTabPanel>
               <ContentTabPanel value="actions">
                 {tab === "actions" && identity.identity?.uid && (

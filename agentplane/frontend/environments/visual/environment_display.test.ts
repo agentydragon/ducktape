@@ -7,7 +7,7 @@ import { desktop, visual } from "../../../../testing/frontend_visual/visual_page
 vi.setConfig({ testTimeout: 30000 });
 async function status(page: Page, name: string, preset?: string) {
   await page.evaluate(([name, preset]) => window.display.mountEnvironmentStatus(name, preset), [name, preset] as const);
-  const diagnostics = page.getByTestId("environment-environment-runtime-diagnostics");
+  const diagnostics = page.getByRole("region", { name: "Runtime diagnostics" });
   await expect(diagnostics).toBeAttached();
   return diagnostics;
 }
@@ -29,6 +29,7 @@ visual("test_environment_status_idle_suspended", "both", async (page, capture) =
   const include = await status(page, "idle-suspended-environment");
   const minutes = page.getByLabel("Idle suspend minutes for idle-suspended-environment");
   await expect(minutes).toHaveValue("30");
+  await expect(include.getByRole("heading", { name: "Runtime diagnostics", level: 2 })).toBeVisible();
   await expect(include).toContainText("Runtime diagnostics are unavailable until it is running.");
   await capture({ target: page.getByRole("table").filter({ has: minutes }), include });
 });
