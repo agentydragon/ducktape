@@ -5,7 +5,7 @@ Run JavaScript to call tools and return results to the model.
 - On the PostgreSQL worker, use `new ArrayBuffer(n)` for a fixed-size buffer. Resizable ArrayBuffers (`maxByteLength`) throw; WebAssembly is unavailable.
 {{ input_contract }}
 - `yield_time_ms` limits how long the tool waits for output, not how long the cell runs. A new cell defaults to {{ default_exec_yield_time_ms }} ms; the server may cap the wait.
-- `max_output_tokens` sets an approximate output budget for this tool result (default {{ default_output_tokens }} tokens).
+- `max_output_tokens` sets an approximate output budget for this tool result. Defaults to {{ default_output_tokens }} tokens.
 - Await tool calls and timers you need before the cell ends. On the PostgreSQL worker, completion waits for output, yield, and pending `store()` and `notify()` calls, but does not order those calls against other operations inside the cell.
 
 Global helpers:
@@ -20,5 +20,5 @@ Global helpers:
 - `setTimeout(callback, millis = 0)`: Schedules a callback and returns a timer ID. A pending timer alone does not keep the cell alive; await a Promise resolved by the callback if you need it to run.
 - `clearTimeout(id)`: Cancels a pending timer.
 - `ALL_TOOLS`: The cell's tool catalog. Each entry includes the callable `name`, the underlying `tool_name`, and a `description` with argument and result types when available.
-- Discover configured Actions in `ALL_TOOLS`. Action results use MCP `CallToolResult`: inspect `content`, `structuredContent`, and `isError`. Execution failures can include typed `ExecutionError` ProtoJSON in `structuredContent.error`.
+- Discover configured Actions in `ALL_TOOLS`; their descriptions include the full input JSON Schema. Action results use MCP `CallToolResult`: inspect `content`, `structuredContent`, and `isError`. Execution failures can include typed `ExecutionError` ProtoJSON in `structuredContent.error`.
 - `yield_control()`: Asks the Sampler to return available output from this cell. The cell can keep running; use the returned cell ID to collect later output.
