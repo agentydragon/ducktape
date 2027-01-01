@@ -73,8 +73,7 @@ class PolicyObjects:
         return created.identity.uid
 
     async def create_set(self, name: str, grants: list[dict[str, Any]]) -> str:
-        await self._create("set", name, {"grants": grants})
-        return name
+        return await self._create("set", name, {"grants": grants})
 
     async def create_egress_credential(self, name: str, spec: dict[str, Any]) -> str:
         return await self._create("credential", name, spec)
@@ -83,9 +82,11 @@ class PolicyObjects:
         return await self.create_set(name, [{"autoApprove": policy} for policy in auto_approve])
 
     async def create_binding(
-        self, name: str, *, environment: environment_service_pb2.EnvironmentDescriptor, policy_sets: list[str]
+        self, name: str, *, environment: environment_service_pb2.EnvironmentDescriptor, policy_set_uids: list[str]
     ) -> str:
-        return await self.create_identity_binding(name, identity_uid=environment.identity_uid, policy_sets=policy_sets)
+        return await self.create_identity_binding(
+            name, identity_uid=environment.identity_uid, policy_set_uids=policy_set_uids
+        )
 
     async def delete_binding(self, name: str) -> None:
         """Withdraw a binding this scope created; its later cleanup tolerates the absence."""
@@ -94,10 +95,10 @@ class PolicyObjects:
         async with policy_manager_client(self.cluster) as manager:
             await manager.delete_policy_binding(record_uid=uid)
 
-    async def create_identity_binding(self, name: str, *, identity_uid: str, policy_sets: list[str]) -> str:
+    async def create_identity_binding(self, name: str, *, identity_uid: str, policy_set_uids: list[str]) -> str:
         spec: dict[str, Any] = {
             "subject": {"identity": {"uid": identity_uid}},
-            "policySetRefs": [{"name": policy} for policy in policy_sets],
+            "policySetRefs": [{"uid": uid} for uid in policy_set_uids],
         }
         await self._create("binding", name, spec)
         return name
@@ -114,9 +115,10 @@ class PolicyObjects:
     ) -> tuple[str, str]:
         """Create and bind an Action policy set to `environment`'s Identity."""
         suffix = uuid4().hex[:8]
-        set_name = await self.create_policy_set(f"systest-{name}-{suffix}", auto_approve)
+        set_name = f"systest-{name}-{suffix}"
+        set_uid = await self.create_policy_set(set_name, auto_approve)
         binding_name = await self.create_binding(
-            f"{environment.name}-{name}-{suffix}", environment=environment, policy_sets=[set_name]
+            f"{environment.name}-{name}-{suffix}", environment=environment, policy_set_uids=[set_uid]
         )
         return set_name, binding_name
 

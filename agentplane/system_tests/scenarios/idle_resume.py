@@ -46,8 +46,10 @@ async def _resume_grant(cluster: Cluster, view: environment_service_pb2.Environm
         }
     ]
     async with PolicyObjects(cluster=cluster) as policies:
-        await policies.create_set(name, rules)
-        binding = await policies.create_identity_binding(name, identity_uid=view.identity_uid, policy_sets=[name])
+        set_uid = await policies.create_set(name, rules)
+        binding = await policies.create_identity_binding(
+            name, identity_uid=view.identity_uid, policy_set_uids=[set_uid]
+        )
         await policies.wait_ready(binding, "EnvironmentReady")
         yield
 

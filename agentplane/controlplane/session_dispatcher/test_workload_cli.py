@@ -99,7 +99,7 @@ async def test_workload_session_binding(
     assert refused["error"]["source"] == "grpc"
 
     async with environment.policy_controller.client(POLICY_MANAGER_URI) as manager:
-        await manager.create_policy_set(
+        created_set = await manager.create_policy_set(
             "bind",
             {
                 "grants": [
@@ -116,7 +116,8 @@ async def test_workload_session_binding(
             },
         )
         binding = await manager.create_policy_binding(
-            "bind", {"subject": {"identity": {"name": identity.name}}, "policySetRefs": [{"name": "bind"}]}
+            "bind",
+            {"subject": {"identity": {"uid": identity.uid}}, "policySetRefs": [{"uid": created_set.identity.uid}]},
         )
         await manager.wait_for_binding("bind", "EnvironmentReady", timeout_s=15, poll_s=0.1)
         created = await cli(*create)

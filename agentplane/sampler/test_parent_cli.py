@@ -45,7 +45,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         environment.policy_controller.client(POLICY_MANAGER_URI) as manager,
     ):
         instructions = "Standing child instruction: include the marker from the request."
-        await manager.create_policy_set(
+        created_set = await manager.create_policy_set(
             "parent-actions",
             {
                 "grants": [
@@ -62,8 +62,8 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         await manager.create_policy_binding(
             "parent-actions",
             {
-                "subject": {"identity": {"name": environment.execution_identity_name}},
-                "policySetRefs": [{"name": "parent-actions"}],
+                "subject": {"identity": {"uid": environment.execution_identity.uid}},
+                "policySetRefs": [{"uid": created_set.identity.uid}],
             },
         )
 
@@ -219,7 +219,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         existing = await rpc("sessions", "GetSession", session_id=native)
         assert existing["session"]["sessionId"] == native
         assert existing["session"]["identity"] == MessageToDict(environment.execution_identity)
-        await manager.create_policy_set(
+        created_set = await manager.create_policy_set(
             "bind-child",
             {
                 "grants": [
@@ -246,8 +246,8 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         await manager.create_policy_binding(
             "bind-child",
             {
-                "subject": {"identity": {"name": environment.execution_identity_name}},
-                "policySetRefs": [{"name": "bind-child"}],
+                "subject": {"identity": {"uid": environment.execution_identity.uid}},
+                "policySetRefs": [{"uid": created_set.identity.uid}],
             },
         )
         await manager.wait_for_binding("bind-child", "EnvironmentReady", timeout_s=15, poll_s=0.1)
