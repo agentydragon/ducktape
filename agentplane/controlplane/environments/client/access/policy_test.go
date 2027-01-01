@@ -22,10 +22,10 @@ const (
 
 func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
 	index := indexFor(t, &resourcepb.EnvironmentSelector{
-		Environment:   &resourcepb.EnvironmentTarget{Name: "test-first", Uid: otherUID},
+		Environment:   &resourcepb.EnvironmentTarget{Uid: otherUID},
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: otherUID},
 	}, &resourcepb.EnvironmentSelector{
-		Environment:   &resourcepb.EnvironmentTarget{Name: "test-target", Uid: testTarget},
+		Environment:   &resourcepb.EnvironmentTarget{Uid: testTarget},
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: otherUID},
 	})
 	target := environment("test-target", testTarget, "test-worker")
@@ -104,8 +104,10 @@ func TestSelfSelectorResolvesAgainstTheLookupIdentity(t *testing.T) {
 	}
 }
 
-func TestEnvironmentNameWithoutAUIDCannotGrant(t *testing.T) {
-	selector := &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Name: "test-target"}}
+func TestRetiredEnvironmentNameCannotGrant(t *testing.T) {
+	target := &resourcepb.EnvironmentTarget{}
+	target.ProtoReflect().SetUnknown([]byte{0x0a, 1, 'x'}) // retired field 1
+	selector := &resourcepb.EnvironmentSelector{Environment: target}
 	if _, err := ParseRule(rule(selector)); err == nil {
 		t.Fatal("an unpinned Environment name was accepted")
 	}
@@ -135,15 +137,15 @@ func TestEvaluateRequiresAValidSupportedOperationAndIdentityCaller(t *testing.T)
 func TestParseRuleRefusesOperationsFieldsAndMalformedSelectors(t *testing.T) {
 	valid := rule(&resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: testTarget}})
 	invalid := map[string]*resourcepb.Grant{
-		"wrong type":             {Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{}}},
-		"missing operation":      {Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Environments: valid.GetEnvironment().Environments}}},
-		"unsupported operation":  ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{999}, valid.GetEnvironment().Environments...),
-		"duplicate operation":    ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_RESUME}, valid.GetEnvironment().Environments...),
-		"missing selectors":      {Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME}}}},
-		"empty selector":         rule(&resourcepb.EnvironmentSelector{}),
-		"empty Environment name": rule(&resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{}}),
-		"pin on self":            rule(&resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true, Uid: testUID}}),
-		"empty bound Identity":   rule(&resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{}}),
+		"wrong type":               {Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{}}},
+		"missing operation":        {Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Environments: valid.GetEnvironment().Environments}}},
+		"unsupported operation":    ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{999}, valid.GetEnvironment().Environments...),
+		"duplicate operation":      ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_RESUME}, valid.GetEnvironment().Environments...),
+		"missing selectors":        {Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME}}}},
+		"empty selector":           rule(&resourcepb.EnvironmentSelector{}),
+		"empty Environment target": rule(&resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{}}),
+		"pin on self":              rule(&resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true, Uid: testUID}}),
+		"empty bound Identity":     rule(&resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{}}),
 		"irrelevant field": func() *resourcepb.Grant {
 			r := proto.CloneOf(valid)
 			r.ProtoReflect().SetUnknown([]byte{8, 1})
@@ -306,7 +308,7 @@ func TestCreateRuleRejectsSelectorsOtherThanSelf(t *testing.T) {
 
 func TestBindSessionNamedEnvironmentAlsoPinsBoundIdentity(t *testing.T) {
 	for _, uid := range []string{"", testTarget} {
-		named := &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Name: "test-target", Uid: uid}}
+		named := &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: uid}}
 		if _, err := ParseRule(ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION}, named)); err == nil {
 			t.Fatalf("bind_session accepted an Environment without boundIdentity (UID %s)", uid)
 		}

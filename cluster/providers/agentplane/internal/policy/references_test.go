@@ -473,7 +473,7 @@ func TestPolicySetPinsSurviveObservation(t *testing.T) {
 	}
 	session := stored.Grants[0].GetSession().TargetIdentity
 	selector := stored.Grants[1].GetEnvironment().Environments[0]
-	if session.Uid != "original" || selector.Environment.Name != "" || selector.Environment.Uid != "target" || selector.BoundIdentity.Uid != "original" {
+	if session.Uid != "original" || selector.Environment.Uid != "target" || selector.BoundIdentity.Uid != "original" {
 		t.Fatalf("expected UID-only selectors, got %v", stored)
 	}
 	observed, err := policySetDesired(t.Context(), service, cr, stored)

@@ -29,7 +29,8 @@ message OidcLogin {
 }
 
 message EnvironmentTarget {
-  string name = 1;
+  reserved 1;
+  reserved "name";
   string uid = 2;
 }
 
