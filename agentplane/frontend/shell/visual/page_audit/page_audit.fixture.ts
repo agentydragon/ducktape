@@ -55,7 +55,7 @@ function previewTitle(screen: Screen): void {
   if (screen === "session" || screen === "environment" || screen === "identity" || screen === "thread") {
     const bar = slot.querySelector(".agentplane-page-title-bar");
     const title = bar?.querySelector(".agentplane-page-title-text");
-    if (!title) throw new Error("Missing existing detail header");
+    if (!bar || !title) throw new Error("Missing existing detail header");
     slot.querySelector(".agentplane-page-title-parent")?.remove();
     const link = document.createElement("a");
     link.href = collection[screen][1];
@@ -63,16 +63,19 @@ function previewTitle(screen: Screen): void {
     link.className = "agentplane-page-title-parent";
     link.style.color = "var(--mantine-color-dimmed)";
     link.style.whiteSpace = "nowrap";
-    title.before(link);
+    bar.prepend(link);
     return;
   }
 
-  const heading =
+  // Consent and System already use the approved title bar on devel.
+  if ((screen === "system" || screen === "consent") && slot.querySelector(".agentplane-page-title-bar")) return;
+  const heading = document.querySelector(
     screen === "system"
-      ? slot.querySelector("h1")
-      : document.querySelector(
-          screen === "consent" ? ".agentplane-shell-main-content h2" : ".agentplane-shell-main-content h1"
-        );
+      ? ".agentplane-topbar-title h1"
+      : screen === "consent"
+        ? ".agentplane-shell-main-content h2"
+        : ".agentplane-shell-main-content h1"
+  );
   if (!heading?.textContent) throw new Error("Missing original page heading");
   const bar = document.createElement("div");
   bar.className = "agentplane-page-title-bar";

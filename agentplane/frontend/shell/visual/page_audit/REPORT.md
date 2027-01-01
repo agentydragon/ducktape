@@ -45,7 +45,8 @@ the baseline screens whose titles are not changed by these choices.
 2. **Where parents and related resources go.** The baseline has three
    different back controls. The approved arrow-only change uses one labeled
    `BackButton` in a separate PR. For orientation beyond the arrow, pick
-   whether `PageTitleBar.parent` should include a collection prefix. Keep
+   whether to show a linked collection label. The preview places it before
+   the entity icon and name together, or before the name on Identity. Keep
    `PageTitleBar.related` for cross-links such as Thread ↔ Session; the link
    names the related record.
 3. **Header crowding.** Environment, Session, and Thread put different amounts

@@ -24,10 +24,10 @@ const screens = [
 ] as const;
 
 const titleChoices = {
-  session: "Linked Sessions prefix",
-  environment: "Linked Environments prefix",
+  session: "Sessions link before the entity icon",
+  environment: "Environments link before the entity icon",
   identity: "Linked Identities prefix",
-  thread: "Linked Threads prefix",
+  thread: "Authored Threads link before the entity icon",
   action: "Action title in the shell header",
   system: "Shared shell title styling",
   consent: "Consent title in the shell header",
@@ -75,12 +75,38 @@ for (const [screen, title] of screens) {
     );
     if (screen in titleChoices) {
       const label = titleChoices[screen as keyof typeof titleChoices];
+      let header = page.locator(".agentplane-topbar");
+      if (screen === "action") {
+        // Include the old title's body row and the new topbar title in the same crop.
+        await page.evaluate(() => {
+          const topbar = document.querySelector(".agentplane-topbar");
+          const bodyHeading = document.querySelector(".agentplane-shell-main-content h1");
+          if (!topbar || !bodyHeading) throw new Error("Missing Action title crop anchors");
+          const top = topbar.getBoundingClientRect();
+          const bottom = bodyHeading.getBoundingClientRect().bottom;
+          const crop = document.createElement("div");
+          crop.dataset.auditHeaderCrop = "";
+          Object.assign(crop.style, {
+            position: "fixed",
+            pointerEvents: "none",
+            left: `${top.left}px`,
+            top: `${top.top}px`,
+            width: `${top.width}px`,
+            height: `${bottom - top.top + 8}px`,
+          });
+          document.body.append(crop);
+        });
+        header = page.locator("[data-audit-header-crop]");
+      }
       await capture({ checkpoint: "01-before", label: "Before — current devel" });
+      await capture({ checkpoint: "01-before-header", target: header, label: "Before — page header" });
       await page.evaluate((screen) => window.titleAudit.previewTitle(screen), screen);
       await expect(page.locator(".agentplane-topbar-title").getByRole("heading", { level: 1 })).toBeVisible();
       await capture({ checkpoint: "02-after", label: "After — " + label });
+      await capture({ checkpoint: "02-after-header", target: header, label: "After — " + label });
     } else {
       await capture();
+      if (screen !== "mcp") await capture({ checkpoint: "page-header", target: page.locator(".agentplane-topbar") });
     }
     if (screen !== "home") return;
     if (viewport.width <= 560) await page.getByRole("button", { name: "Toggle navigation" }).click();
