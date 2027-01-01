@@ -1,21 +1,10 @@
 {
-  "source_devel_commit": "72d0794c57c140d3c782ab243fe215ae0a53eb5f",
-  "window_utc": ["2026-12-24T00:00:00Z", "2026-12-31T00:00:00Z"],
-  "previous_report_commit": "2f955f78f2c5d56c18c872aafe2f499cb42e18ec",
+  "source_devel_commit": "cc8e443f1c41a0c14eaea5f86f14195805d674b1",
+  "window_utc": ["2026-12-25T00:00:00Z", "2027-01-01T00:00:00Z"],
+  "previous_report_commit": "ad3b17d7859409dd450f1337775afe5cfbed5675",
   "pr_reviews": {
-    "definition": "Latest visual review of each PR, by UTC day of its last update. A review counts for a cause when a known drifting test changed and at most 4 screenshots of its target changed. Real UI changes to those screens are not separated out. 24 to 29 December are the counts published in the previous report. 30 December was read on 31 December at 13:00 UTC, so PRs updated again since then count on their later day.",
+    "definition": "Latest visual review of each PR, by UTC day of its last update. A review counts for a cause when a known drifting test changed and at most 4 screenshots of its target changed. Real UI changes to those screens are not separated out. 25 to 30 December are the counts published in earlier reports. 31 December was read on 1 January at 13:00 UTC, so PRs updated again since then count on their later day.",
     "daily": [
-      {
-        "day": "2026-12-24",
-        "reviews": 78,
-        "unpublished": 7,
-        "any": 64,
-        "session_browser": 58,
-        "pending_state": 14,
-        "random_uuid": 0,
-        "action_card_raster": 8,
-        "grafana_panels": 0
-      },
       {
         "day": "2026-12-25",
         "reviews": 63,
@@ -81,14 +70,25 @@
         "random_uuid": 7,
         "action_card_raster": 7,
         "grafana_panels": 0
+      },
+      {
+        "day": "2026-12-31",
+        "reviews": 145,
+        "unpublished": 11,
+        "any": 90,
+        "session_browser": 78,
+        "pending_state": 8,
+        "random_uuid": 0,
+        "action_card_raster": 8,
+        "grafana_panels": 0
       }
     ],
     "total": {
-      "reviews": 823,
-      "unpublished": 41,
-      "any": 572,
-      "session_browser": 524,
-      "pending_state": 163,
+      "reviews": 890,
+      "unpublished": 45,
+      "any": 598,
+      "session_browser": 544,
+      "pending_state": 157,
       "random_uuid": 94,
       "action_card_raster": 86,
       "grafana_panels": 16
@@ -278,51 +278,70 @@
       "note": "The mechanism remains, so text can move by a pixel or a hover highlight can disappear."
     }
   ],
-  "after_fixes": {
-    "definition": "Latest review of each PR updated in the period, against devel baselines. Lone: at most 4 screenshots of a target changed. The two returned tests are counted separately.",
-    "since_utc": "2026-12-30T13:00:00Z",
-    "until_utc": "2026-12-31T12:55:00Z",
-    "reviews": 178,
-    "compared": 164,
-    "screenshots_compared": 167605,
-    "lone_changed": 102,
-    "unexplained": 0,
-    "title_bar_drift": {
-      "prs": [29298, 29310],
-      "fix_pr": 29315
-    },
-    "changed_in": [
-      29273, 29298, 29310, 29315, 29350, 29385, 29394, 29396, 29398, 29401,
-      29443, 29444, 29446, 29460, 29464
-    ]
-  },
   "returned": {
     "cause_pr": 29385,
-    "merged": "2026-12-30T20:14:43Z",
+    "caused": "2026-12-30T20:14:43Z",
     "fix_pr": 29660,
+    "merged": "2026-12-31T14:02:23Z",
     "tests": [
       "test_archived_session_page_survives_deleted_environment_and_reload",
       "test_transferred_commands_show_unknown_and_queued_delivery_after_reload"
     ],
     "before": {
-      "since_utc": "2026-12-30T13:00:00Z",
-      "until_utc": "2026-12-30T20:14:43Z",
-      "reviews": 48,
-      "compared": 47,
-      "screenshots_compared": 63281,
-      "affected": 1
+      "since_utc": "2026-12-31T00:00:00Z",
+      "until_utc": "2026-12-31T14:02:23Z",
+      "reviews": 94,
+      "compared": 84,
+      "screenshots_compared": 59006,
+      "affected": 77,
+      "any": 77
     },
     "after": {
-      "since_utc": "2026-12-30T20:14:43Z",
-      "until_utc": "2026-12-31T12:55:00Z",
-      "reviews": 130,
-      "compared": 117,
-      "screenshots_compared": 104324,
-      "affected": 97
+      "since_utc": "2026-12-31T14:02:23Z",
+      "until_utc": "2027-01-01T12:38:00Z",
+      "reviews": 144,
+      "compared": 127,
+      "screenshots_compared": 160749,
+      "affected": 2,
+      "any": 35
     },
+    "after_same_day": {
+      "since_utc": "2026-12-31T14:02:23Z",
+      "until_utc": "2027-01-01T00:00:00Z",
+      "reviews": 51,
+      "compared": 50,
+      "screenshots_compared": 64715,
+      "affected": 1,
+      "any": 13
+    }
+  },
+  "small_drifts": {
+    "since_utc": "2026-12-30T00:00:00Z",
+    "until_utc": "2027-01-01T12:38:00Z",
+    "fix_pr": 30010,
     "fix_runs": {
-      "runs": 10,
-      "invocation": "8e13995e-88ee-4b5c-ae55-c2292f9d1894"
+      "text": "Without the change, each of the three differed within 12 runs. With it, 118 of 119 screenshots of the affected tests were the same in all 20 runs. One differed once, in faint edge pixels that are not explained yet. Runs without and with the change:",
+      "invocations": [
+        "528ba0f1-60a9-45f6-97fc-c39776c9d9a0",
+        "67006449-2c49-4c28-b54e-0caeb7eb2e65",
+        "b0d00b08-3c8f-4e8e-8a87-54736fe2b828"
+      ],
+      "runs": 20,
+      "screenshots": 119,
+      "drifted": 1
+    },
+    "reviews": {
+      "unread_dot": 15,
+      "spinner": 7,
+      "underline": 5
+    },
+    "prs": {
+      "unread_dot": [
+        29460, 29654, 29756, 29806, 29807, 29825, 29905, 29912, 29957, 29960,
+        29963, 29969, 29989, 29991, 29996
+      ],
+      "spinner": [29957, 29960, 29963, 29969, 29989, 29991, 29997],
+      "underline": [29980, 29989, 29991, 29996, 29997]
     }
   }
 }
