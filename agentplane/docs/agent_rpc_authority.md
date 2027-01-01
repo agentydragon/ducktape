@@ -2,12 +2,11 @@
 
 The receiver authorizes every call. Choose the route according to whose authority the call needs.
 
-| Agent asks for                                          | Route                                                           | Who decides                                                                                              |
-| ------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| An annotated RPC as itself                              | MCP Edge or Central Sampler → receiver                          | The receiver checks the agent's Identity.                                                                |
-| A reflected RPC under another Identity                  | An Action with a named caller profile and `run_as_identity_uid` | A person signed in with that Identity's login approves, then the receiver checks that Identity's grants. |
-| `history_wait/wait_for_turn` as itself                  | Action Service, caller profile without a named UID → History    | `OWN_IDENTITY` auto-approval, then History checks the caller's Identity.                                 |
-| The Action Service's own authority, while still offered | Action Service, `action_service` profile → receiver             | Action policy or the operator, then the receiver checks the service's grants.                            |
+| Agent asks for                         | Route                                                           | Who decides                                                                                              |
+| -------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| An annotated RPC as itself             | MCP Edge or Central Sampler → receiver                          | The receiver checks the agent's Identity.                                                                |
+| A reflected RPC under another Identity | An Action with a named caller profile and `run_as_identity_uid` | A person signed in with that Identity's login approves, then the receiver checks that Identity's grants. |
+| `history_wait/wait_for_turn` as itself | Action Service, caller profile without a named UID → History    | `OWN_IDENTITY` auto-approval, then History checks the caller's Identity.                                 |
 
 A refused call ends there. Neither host changes credentials or resubmits the call as an Action
 ([Code Mode](../sampler/internal/residentruntime/session/codemode_actions.go)). The agent may make a separate,

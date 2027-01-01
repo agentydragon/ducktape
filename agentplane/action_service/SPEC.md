@@ -201,11 +201,11 @@ effective Identity remains the owner and policy subject. The setting is disabled
 requires listener SPIFFE client trust. It is a separate admission map: the MCP edge keeps its
 Connection-only methods and cannot use Session provenance.
 
-When the Action Service mounts its own API as a `grpc` group, its SVID, `spiffe://agentplane/actions`,
-can read reflection and call annotated methods. With typed Action provenance it calls as the effective
-Identity. The Action Service profile sends no delegation: `QueryActionRequests` and
-`ListActionRequestEvents` read every request, and `GetActionPolicy` requires an explicit Identity UID.
-Only an Identity caller can omit the policy selector.
+When the Action Service mounts its own API as a `grpc` group, its SVID,
+`spiffe://agentplane/actions`, reads reflection. Self-hosted Actions call annotated methods with typed Action provenance and the effective
+Identity. An Identity with the Actions admin grant can query every
+request and read its events through an approved Action. `GetActionPolicy` reads the selected
+Identity's policy; an omitted selector reads the effective Identity's own policy.
 
 An Identity caller is admitted while a live `PolicyBinding` of the policy namespace names its
 Identity incarnation, whether or not the binding grants an Action rule; the index answers only
@@ -216,7 +216,7 @@ name and UID on its requests and cancellation events, and owns,
 reads, cancels and spends idempotency keys by incarnation: a later Identity of the same name shares
 nothing with it, as it shares none of its bindings. Its policy is the bindings naming its Identity.
 The [Session delegation executor](#session-delegation-actions) uses the recorded Identity
-incarnation or the Action Service principal according to the selected execution profile. MCP groups
+incarnation or the named operator Identity for staging Actions. MCP groups
 run for the Identity, and the `sandbox` group gives it boxes of its own. If an older release cannot
 interpret a stored caller kind, its receipt omits the caller and has no workload owner. Executors
 that act as the caller refuse that request.
@@ -320,8 +320,8 @@ cannot acquire replacement consent by reusing its client, redirect and PKCE tupl
 ## Cancellation
 
 Only the authenticated owning caller can cancel a request. Session and Connection tools call as
-the delegated Identity. The Action Service profile calls as the service itself, which owns no
-requests. A missing or non-owned request returns a confirmed `NOT_FOUND` RPC error.
+the delegated Identity. A named approval and an Actions admin grant do not transfer ownership.
+A missing or non-owned request returns a confirmed `NOT_FOUND` RPC error.
 Cancellation takes no expected version;
 operator-all review authority does not grant a cancellation override. Pending Decisions and approved
 but unclaimed Executions can be cancelled atomically against approval and dispatch. Success guarantees
@@ -372,9 +372,9 @@ submission first or, in `ORDER_LEFT_PENDING`, only those that left `ACTION_STATE
 when each first left it. Pages of `limit` continue by `cursor` or `after_id`. It filters by state, idempotency
 key, submitting Identity, group, Action name (with group), a creation window that includes `created_since` and
 excludes `created_before`, and whether a policy allowed the request without an operator. A `field_mask` of `ActionRequest` paths keeps only those fields of
-each request, and always `id`; a path `ActionRequest` lacks fails `INVALID_ARGUMENT`. A caller confined to its own requests that names another Identity fails `PERMISSION_DENIED`. It is the
-Action Service's only Action. Callers read their own requests directly. The service profile
-can read every request, subject to the service profile's Action policy.
+each request, and always `id`; an unknown path fails `INVALID_ARGUMENT`. Callers read their own
+requests directly; naming another Identity in that scope fails `PERMISSION_DENIED`. An approved named
+Action with the Actions admin grant can read every request.
 
 ## MCP edge request path
 
@@ -465,28 +465,18 @@ so the earlier box's SVID never resolves against it.
 
 ## Session delegation Actions
 
-Previously admitted caller requests and caller-profile history waits forward the recorded Identity
-incarnation. The Action Service authenticates as the delegating actor and includes the effective
-Identity, Action request UUID and Execution UUID in the shared delegation envelope. The receivers
-check the live Identity and apply its resource permissions. A missing Identity UID or retained
-ServiceAccount caller cannot use this path.
-
-An `action_service` profile calls the receivers directly with the Action Service SVID. Each receiver
-enforces its configured RPC grants. A selected service profile can reach resources that the caller's
-Identity cannot see. For service-authorized Session mutations that name an Environment, Actions
-confirms its exact namespace, name and UID with Environment Service and passes the UID to Dispatcher
-as a precondition. Execution uses the same authority throughout. A refusal never causes a retry with
-another principal. Ambiguous mutation replies end as `execution_unknown` without replay.
+Caller-profile requests use the recorded submitting Identity, unless the request names a different
+operator Identity. The Action Service authenticates as the delegating actor and includes the effective
+Identity, Action request UUID and Execution UUID in the shared delegation envelope. Receivers
+check the live Identity and apply its grants. A missing Identity UID or retained ServiceAccount
+caller cannot use the ordinary caller Identity path.
 
 Reflection compiles annotated unary methods into bindings shared by discovery and dispatch.
-Sampler and MCP Edge call those methods directly as the agent. Only an explicit
-`service_profile_id` selection can submit a new reflected Action. The worker retains
-`caller_profile_id` to execute outstanding requests against the original method and
-authority. Hand-written history waits still support both profiles. A service request
-must match the policy's profile ID, Action and arguments for automatic approval.
-A request with no matching rule waits for an operator
-unless the caller required a policy decision. The decision covers that request's Action, arguments
-and profile. Each receiver still enforces its grants at execution.
+Sampler and MCP Edge call those methods directly as the agent. To submit a reflected Action on
+staging, select the caller profile and name the operator Identity that must approve and run the
+request. The approval covers the Action, arguments and profile; it does not change request ownership.
+Hand-written History waits can use the caller profile as the submitting Identity. Execution uses the same authority throughout. A refusal never causes a retry with another
+principal. Ambiguous mutation replies end as `execution_unknown` without replay.
 
 For reflected unary Actions, admission records the full RPC path independently of the Action
 name. Hand-written Actions such as `history_wait/wait_for_turn` own their behavior and have no RPC pin. Under
@@ -495,22 +485,24 @@ and unary handlers, or an authority no longer supported. This pins the method, n
 revision. Drain older unary requests before upgrading: they lack the required method pin.
 
 A `grpc` group offers the annotated unary methods of the service it names on its endpoint, under the
-group's own key, title and description. Each of its Actions allows only the group's service profile: an
-agent calls the same RPCs as itself through MCP Edge or the Sampler, with no Action. A stored request under
-another profile is refused. Its Actions withdraw while the service does not answer reflection. Settings refuse a `grpc_endpoints` entry that no group names.
+group's own key, title and description. Discovery lists each Action's configured profile IDs.
+Staging offers the caller profile for named approval. Agents call the same RPCs directly as
+themselves, without an Action. Discovery withdraws the Actions while the service does not answer
+reflection. Settings refuse a `grpc_endpoints` entry that no group names.
 
 `environments/ListEnvironments` and `environments/GetEnvironment` return the current snapshot immediately. Caller Identity
-inventory contains only Environments bound to that exact live Identity. A service profile can return
-the namespace inventory when the Environment Service grants Actions that read. Both paths scope
-pagination to the selected authority. Explicit resume uses the exact target and a fresh resume
-token. Environment Service evaluates the Identity's `resume` grant and target lifecycle policy for
-caller execution. Service execution requires the configured direct `ResumeEnvironment` operator
-grant. Automatic wake follows the separate wake-on-send policy. The `sessions` group
+inventory contains only Environments bound to that exact live Identity. An approved Action using
+an Environments admin grant can read the namespace inventory. Pagination stays scoped to the
+effective Identity. Explicit resume uses the exact target and a fresh resume token. Environment
+Service applies the Identity's `resume` grant or the Action admin path and checks the target's
+lifecycle policy. Automatic wake follows the separate wake-on-send policy. For Action-attributed
+work, the Dispatcher asks Environments to wake using the Action actor's broker grant. That grant
+does not authorize explicit resume. The `sessions` group
 exposes creation, input submission with caller-minted command IDs, input-delivery and History
 observation, cancellation by command ID before possible forwarding,
 interruption of the exact observed turn, retained Dispatcher Session and History-summary reads, and
-paginated retained turns with explicit coverage and source errors. For `sessions/CreateSession`, both
-execution modes require an explicit `identity.uid`, including for self. Caller execution requires
+paginated retained turns with explicit coverage and source errors. For
+`sessions/CreateSession`, always supply an explicit `identity.uid`, including for self. Caller execution requires
 `create` on the Identity and `bind_session` on the Environment specified in `spec.placement`.
 Dispatcher checks the exact Environment and execution
 Identity at admission. Retained projections preserve facts already observed when another source is
@@ -522,19 +514,17 @@ Actions operate on existing Environments under existing grants.
 Create names an existing acting Identity and a
 [typed spec](../controlplane/environments/internal/service/SPEC.md#environment-specs) with its Volumes. It does not create an Identity, assign policies or grant the caller
 access. The app's preset label is not an Action argument.
-Review the exact Identity, spec and Volume UIDs before authorizing a service profile.
+Review the exact acting Identity, spec and Volume UIDs before approving an Environment creation Action.
 Delete requires the exact Environment UID and requests teardown after suspension.
-With the Environment Service's `DeleteEnvironment` grant, an approved request can target
-an Environment created by any service.
+An approved Action with the Environments admin grant can target an Environment created by any service.
 It does not suspend the Environment or delete its Identity or Volumes.
 
 `environments/SetEnvironmentIdentity` and the pool writes `CreateStoragePool`, `UpdateStoragePool` and
-`DeleteStoragePool` refuse every caller Identity. They run only under a service profile whose SVID the
-Environment Service grants that RPC in `service_caller_methods`.
+`DeleteStoragePool` use the operator admin path when called through Actions. The receiver checks
+the named Identity's Environments admin grant and the Action provenance.
 
-Storage Actions use the same profile selection as other `environments` Actions. Without
-a configured allowlist, they delegate to the recorded caller Identity.
-The Environment Service checks the selected principal's grants on every call.
+Storage Actions use the same profile selection as other `environments` Actions.
+The Environment Service checks the effective Identity's grants on every call.
 Use the pool UID returned by `ListStoragePools` or `GetStoragePool` (by name) for
 `CreateVolume`. The other Volume Actions are `GetVolume`, `ListVolumes` and
 `DeleteVolume`. Each list accepts the previous page's `next_after_uid` as `after_uid`.

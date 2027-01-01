@@ -17,19 +17,22 @@ service on it; `history_wait` runs a hand-written wait against History.
 execution, holds the worker lease and classifies RPC failures. The Session Dispatcher checks the
 Environment and execution Identity when a command requires it.
 
-Call annotated unary RPCs directly as the agent through Code Mode, MCP Edge or the CLI. Reflected Actions allow only the service profile, which a request must name. Each endpoint has two connections: `caller_identity` calls (History waits only) carry the delegation envelope, and
-`action_service` calls use the Actions SVID alone.
+Call annotated unary RPCs directly as yourself through Code Mode, MCP Edge or the CLI. Staging
+offers `caller_identity` for reflected Actions. To request approval to run the RPC as an operator
+Identity, name its UID in `run_as_identity_uid` and select the group's caller profile. Someone
+signed in with that Identity's login must approve. The submitting Identity still owns the request.
+History waits can also use the caller profile without naming a different Identity.
 
-- `caller_identity` forwards the retained caller Identity name and UID with the durable Action request
-  and execution UUIDs. Receivers check the live Identity and its own access. A missing, replaced or legacy ServiceAccount caller cannot use Identity delegation.
-- `action_service` uses Actions' direct service SVID. Each receiver independently checks the grant for the RPC
-  the selected Action calls. Admission still follows the caller's policies and can require an
-  operator decision. A decision covers the submitted Action and its arguments.
+The Action Service sends the effective Identity and the durable request and execution IDs.
+Receivers check that the Identity is still live and apply its grants, including any admin grant
+the receiver recognizes for Actions. A missing, replaced or legacy ServiceAccount caller cannot use
+the ordinary caller Identity path.
 
-Caller Identity discovery shows only Environments currently bound to that exact Identity. A direct
-Actions inventory grant can expose a bounded page of the deployment's Environments. Both paths
-return opaque continuation tokens that must be used with the same authority. Exact reads can answer
-not found for an absent resource or one outside the selected authority's visibility.
+Direct Environment discovery shows Environments bound to the caller. A named Action with an
+Environments admin grant can read across Identities. Use the same authority for continuation pages.
+An exact read can return not found for an absent resource or one outside the selected authority.
+Automatic wake for Action-attributed work uses the Environments wake broker grant; that grant
+does not authorize inventory reads or explicit resume.
 
 For `sessions/CreateSession`, caller Identity needs `session_access.create` on the execution Identity
 and `bind_session` on the Environment. Always supply `identity.uid`, even for self.
