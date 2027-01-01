@@ -133,7 +133,7 @@ function names and offsets are version-specific. Do not publish the whole binary
 
 ## Remote Control and RemoteIO answer a different question
 
-[Remote Control inspection](claude_remote_control.md) covers 2.1.245: conversation SDK frames travel
+[Remote Control](../plans/task_dag.md#claude_code_web_bridge--claude-code-web-sessions-in-agentplane) in 2.1.245 carries conversation SDK frames
 between the UI/controller and a worker CLI. The
 [2.1.292 RemoteIO spike](../env/native/claude/x/remote_io/README.md) similarly moves user/control ingress
 and SDK-output transport. Its crash probes retain native files and use `--resume`. Neither proves
