@@ -42,14 +42,14 @@ func Local(api *grpc.ServiceDesc) protoreflect.ServiceDescriptor {
 }
 
 // Compile builds api's Actions from its local descriptor, as a grpc group builds them from its endpoint's reflection.
-func Compile(api *grpc.ServiceDesc, delegated, service grpc.ClientConnInterface) (*serviceexec.Group, error) {
-	handlers := serviceexec.NewGroup(serviceexec.Connections{Delegated: delegated, Service: service})
+func Compile(api *grpc.ServiceDesc, delegated grpc.ClientConnInterface) (*serviceexec.Group, error) {
+	handlers := serviceexec.NewGroup(serviceexec.Connections{Delegated: delegated})
 	return handlers, handlers.AddUnaryMethods(Local(api), time.Second)
 }
 
 // CompileWait builds a history_wait group's hand-written Actions.
-func CompileWait(delegated, service grpc.ClientConnInterface) (*serviceexec.Group, error) {
-	handlers := serviceexec.NewGroup(serviceexec.Connections{Delegated: delegated, Service: service})
+func CompileWait(delegated grpc.ClientConnInterface) (*serviceexec.Group, error) {
+	handlers := serviceexec.NewGroup(serviceexec.Connections{Delegated: delegated})
 	return handlers, history.RegisterWait(handlers, time.Second)
 }
 
@@ -65,8 +65,7 @@ type RecordingBackend struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	historypb.UnimplementedHistoryServiceServer
-	T      *testing.T
-	Direct bool
+	T *testing.T
 	// identity, when set, is the Identity every call must be delegated for instead of the
 	// test ServiceAccount.
 	Identity       *identitypb.Identity
@@ -115,11 +114,8 @@ func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environm
 	b.GotGet = proto.CloneOf(request)
 	// The Environment acts as the delegating Identity.
 	descriptor := &environmentpb.EnvironmentDescriptor{Name: CallerName, Uid: request.GetEnvironmentUid()}
-	if b.Identity != nil || !b.Direct {
-		identity := b.recordedIdentity()
-		if uid := identity.GetUid(); uid != "" {
-			descriptor.IdentityUid = proto.String(uid)
-		}
+	if uid := b.recordedIdentity().GetUid(); uid != "" {
+		descriptor.IdentityUid = proto.String(uid)
 	}
 	return &environmentpb.GetEnvironmentResponse{Environment: descriptor}, nil
 }
@@ -225,12 +221,7 @@ func (b *RecordingBackend) ListSessionTurns(ctx context.Context, request *histor
 func (b *RecordingBackend) assertCaller(ctx context.Context) {
 	b.T.Helper()
 	metadata, ok := metadata.FromIncomingContext(ctx)
-	if b.Direct {
-		if len(metadata.Get("authorization")) != 0 || len(metadata.Get(auth.DelegationMetadataKey)) != 0 {
-			b.T.Error("direct service profile attached delegation metadata")
-		}
-		return
-	}
+
 	if !ok || len(metadata.Get("authorization")) != 0 {
 		b.T.Fatalf("authorization metadata = %v, want none beside the Action Service SVID", metadata.Get("authorization"))
 	}
@@ -320,7 +311,7 @@ var (
 func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, api *grpc.ServiceDesc, opts ...grpc.ServerOption) *serviceexec.Group {
 	t.Helper()
 	return delegatedExecutor(t, backend, func(delegated grpc.ClientConnInterface) (*serviceexec.Group, error) {
-		return Compile(api, delegated, nil)
+		return Compile(api, delegated)
 	}, opts...)
 }
 
@@ -328,7 +319,7 @@ func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, api *grpc.Ser
 func NewDelegatedWaitExecutor(t *testing.T, backend *RecordingBackend) *serviceexec.Group {
 	t.Helper()
 	return delegatedExecutor(t, backend, func(delegated grpc.ClientConnInterface) (*serviceexec.Group, error) {
-		return CompileWait(delegated, nil)
+		return CompileWait(delegated)
 	})
 }
 
@@ -356,25 +347,6 @@ func delegatedExecutor(
 	}
 	t.Cleanup(func() { _ = connection.Close() })
 	executor, err := compile(connection)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return executor
-}
-
-// NewServiceProfileExecutor builds api's Actions on an Action Service connection to backend.
-func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, api *grpc.ServiceDesc) *serviceexec.Group {
-	t.Helper()
-	if backend.T == nil {
-		backend.T = t
-	}
-	backend.Direct = true
-	server := grpc.NewServer()
-	environmentpb.RegisterEnvironmentServiceServer(server, backend)
-	dispatcherpb.RegisterSessionDispatcherServiceServer(server, backend)
-	historypb.RegisterHistoryServiceServer(server, backend)
-	conn := grpcserver.ConnectInMemory(t, server)
-	executor, err := Compile(api, nil, conn)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -91,7 +91,7 @@ service EnvironmentService {
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Request resume by Environment UID. For a direct call, use the resume_token from a fresh environments__GetEnvironment. If your grants do not allow direct resume, request this Action with the caller_identity profile and set run_as_identity_uid to the operator Identity UID for approval. An approved Environments admin can resume without a token. Acceptance does not mean readiness; refresh the descriptor after an uncertain reply."
+      description: "Request resume by Environment UID. For a direct call, use the resume_token from a fresh environments__GetEnvironment. If your grants do not allow direct resume, request this Action with the caller_identity profile and set run_as_identity_uid to the operator Identity UID for approval. Ask your orchestrator for the UID, or look up the operator's Identity by name with policy__GetIdentity and copy identity.identity.uid. An approved Environments admin can resume without a token. Acceptance does not mean readiness; refresh the descriptor after an uncertain reply."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -103,7 +103,7 @@ service EnvironmentService {
   rpc SuspendEnvironment(SuspendEnvironmentRequest) returns (SuspendEnvironmentResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Request that an Environment stop. Its Runtime closes admission and seals its Sessions' journals before it stops. Acceptance does not mean it has stopped: read its operating mode with environments__GetEnvironment. If your grants allow direct resume, use environments__ResumeEnvironment. Otherwise, request the ResumeEnvironment Action with the caller_identity profile and set run_as_identity_uid to the operator Identity UID for approval."
+      description: "Request that an Environment stop. Its Runtime closes admission and seals its Sessions' journals before it stops. Acceptance does not mean it has stopped: read its operating mode with environments__GetEnvironment. If your grants allow direct resume, use environments__ResumeEnvironment. Otherwise, request the ResumeEnvironment Action with the caller_identity profile and set run_as_identity_uid to the operator Identity UID for approval. Ask your orchestrator for that UID if you don't know it."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }

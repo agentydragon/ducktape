@@ -39,15 +39,14 @@ func TestExternalNamedActionReachesActionAdmission(t *testing.T) {
 	environments, _ := inventory.Start(t, integrationDatabase.Clone(t), externalPolicyNamespace, policy.View(), ca)
 	actions := startActionsBinary(t, ca, policy, group, method, func(settings map[string]any, leaf peertls.Config) {
 		settings["action_groups"] = map[string]any{group: map[string]any{
-			"title": "Environments", "description": "Read inventory", "caller_profile_id": profile, "service_profile_id": "service",
+			"title": "Environments", "description": "Read inventory", "caller_profile_id": profile,
 			"executor": map[string]string{
 				"executor_kind": "EXECUTOR_KIND_GRPC", "description": "Read inventory", "endpoint": "test-environments",
 				"service": environmentpb.EnvironmentService_ServiceDesc.ServiceName,
 			},
 		}}
 		settings["execution_profiles"] = map[string]any{
-			profile:   map[string]any{"execution_mode": "EXECUTION_PROFILE_MODE_CALLER_IDENTITY", "description": "Named approval", "allow_named_identity": true},
-			"service": map[string]any{"execution_mode": "EXECUTION_PROFILE_MODE_ACTION_SERVICE", "description": "Service inventory"},
+			profile: map[string]any{"execution_mode": "EXECUTION_PROFILE_MODE_CALLER_IDENTITY", "description": "Named approval", "allow_named_identity": true},
 		}
 		settings["grpc_endpoints"] = map[string]any{"test-environments": actionPeer(leaf, environments, peertls.EnvironmentControllerURI)}
 		settings["operator_oidc"] = map[string]string{

@@ -47,8 +47,7 @@ const testEndpoint = `grpc_endpoints:
 
 func testProfiles() map[string]*actionconfig.ExecutionProfile {
 	return map[string]*actionconfig.ExecutionProfile{
-		"self": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Delegate caller")},
-		"svc":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Actions SVID")},
+		"self": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Delegate caller"), AllowNamedIdentity: new(true)},
 	}
 }
 
@@ -191,7 +190,7 @@ func TestReflectedActionRefresh(t *testing.T) {
   threads:
     title: t
     description: d
-    service_profile_id: svc
+    caller_profile_id: self
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: rpc, endpoint: test-endpoint, service: agentplane.thread_service.api.threads.ThreadService}
 `+testEndpoint, testProfiles())
 	if err != nil {
@@ -203,7 +202,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 	}
 	cfg := config{settings: settings, actionGroups: groups}
 	group, _ := groups.Group("threads")
-	endpoint := grpcEndpoint{connections: serviceexec.Connections{Service: new(grpc.ClientConn)}, timeout: time.Second}
+	endpoint := grpcEndpoint{connections: serviceexec.Connections{Delegated: new(grpc.ClientConn)}, discovery: new(grpc.ClientConn), timeout: time.Second}
 	cache := reflectedSchemaCache(cfg, "threads", group, group.Executor.(catalog.ServiceBinding).Service, endpoint)
 	group.Discover = cache.discover
 	// Simulate fresh replies, including the files imported by the service.
@@ -281,9 +280,9 @@ func TestReflectedActionRefresh(t *testing.T) {
 	if _, _, err := groups.Resolve(t.Context(), "threads", "ReadThread"); !errors.Is(err, catalog.ErrUnknownAction) {
 		t.Fatalf("removed method: %v", err)
 	}
-	// Offers are service-only, and an approval under the caller profile no longer runs.
+	// Reflected Actions offer the named caller profile.
 	current := observed.Current(t.Context())
-	if len(current.DirectTools) != 0 || !slices.Equal(current.Actions["FetchThread"].AllowedProfiles, []string{"svc"}) {
+	if len(current.DirectTools) != 0 || !slices.Equal(current.Actions["FetchThread"].AllowedProfiles, []string{"self"}) {
 		t.Fatalf("unexpected RPC offer: %v", current.DirectTools)
 	}
 	// An approval for the previous RPC name must not invoke FetchThread.
@@ -292,11 +291,11 @@ func TestReflectedActionRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	self, _ := groups.Profile("self")
-	svc, _ := groups.Profile("svc")
-	if snapshot.supportsAuthority(groups, snapshot.actions["FetchThread"], self) || !snapshot.supportsAuthority(groups, snapshot.actions["FetchThread"], svc) {
-		t.Fatal("caller profile still runs, or the service profile does not")
+	if !snapshot.supportsAuthority(groups, snapshot.actions["FetchThread"], self) {
+		t.Fatal("reflected Action lost its caller profile")
 	}
-	req := store.ExecutionRequest{Action: store.ActionIdentity{Group: "threads", Name: "FetchThread"}, RPCMethod: before.RPCMethod, ExecutionProfile: svc}
+	req := serviceexectest.RequestForGroup("threads", "FetchThread", nil)
+	req.RPCMethod, req.ExecutionProfile = before.RPCMethod, self
 	rejected := func() {
 		t.Helper()
 		outcome, err := snapshot.attempt(t.Context(), groups, req)
@@ -333,7 +332,6 @@ func TestAHandWrittenServiceGroupResolvesWithoutReflection(t *testing.T) {
     title: t
     description: d
     caller_profile_id: self
-    service_profile_id: svc
     executor: {executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: local, endpoint: test-endpoint}
 `+testEndpoint, testProfiles())
 	if err != nil {
@@ -346,7 +344,7 @@ func TestAHandWrittenServiceGroupResolvesWithoutReflection(t *testing.T) {
 	cfg := config{settings: settings, actionGroups: groups}
 	group, _ := groups.Group("history_wait")
 	// An unconnected endpoint: a hand-written group must never read reflection.
-	endpoint := grpcEndpoint{connections: serviceexec.Connections{Service: new(grpc.ClientConn)}, timeout: time.Second}
+	endpoint := grpcEndpoint{discovery: new(grpc.ClientConn), timeout: time.Second}
 	if _, err := endpointGroup(cfg, "history_wait", group, group.Executor.(catalog.ServiceBinding), endpoint); err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +356,7 @@ func TestAHandWrittenServiceGroupResolvesWithoutReflection(t *testing.T) {
 		t.Fatalf("history_wait offered %v, available=%v", slices.Collect(maps.Keys(current.Actions)), current.Available)
 	}
 	wait := current.Actions["wait_for_turn"]
-	if wait.RPCMethod != "" || !slices.Equal(wait.AllowedProfiles, []string{"self", "svc"}) {
+	if wait.RPCMethod != "" || !slices.Equal(wait.AllowedProfiles, []string{"self"}) {
 		t.Fatalf("wait_for_turn = method %q profiles %v", wait.RPCMethod, wait.AllowedProfiles)
 	}
 	if pin := current.DirectTools["wait_for_turn"]; pin == nil || *pin != "self" {
@@ -377,18 +375,17 @@ func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
   first:
     title: First History
     description: The first mount.
-    service_profile_id: svc
+    caller_profile_id: self
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: rpc, endpoint: test-endpoint, service: agentplane.history_service.HistoryService}
   second:
     title: Second History
     description: The second mount.
-    service_profile_id: svc
+    caller_profile_id: self
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: rpc, endpoint: test-endpoint, service: agentplane.history_service.HistoryService}
   history_wait:
     title: Waits
     description: Hand-written waits.
     caller_profile_id: self
-    service_profile_id: svc
     executor: {executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: local, endpoint: test-endpoint}
 `+testEndpoint, testProfiles())
 	if err != nil {
@@ -399,7 +396,7 @@ func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config{settings: settings, actionGroups: groups}
-	endpoint := grpcEndpoint{connections: serviceexec.Connections{Delegated: conn, Service: conn}, timeout: 5 * time.Second}
+	endpoint := grpcEndpoint{connections: serviceexec.Connections{Delegated: conn}, discovery: conn, timeout: 5 * time.Second}
 	for key, group := range groups.Groups() {
 		if _, err := endpointGroup(cfg, key, group, group.Executor.(catalog.ServiceBinding), endpoint); err != nil {
 			t.Fatal(err)
@@ -413,7 +410,7 @@ func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
 		if group.Title != title || group.Executor.(catalog.ServiceBinding).Kind != action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC {
 			t.Fatalf("%s group = %q %+v", key, group.Title, group.Executor)
 		}
-		if !slices.Equal(summary.AllowedProfiles, []string{"svc"}) || summary.RPCMethod != historypb.HistoryService_GetSessionSummary_FullMethodName {
+		if !slices.Equal(summary.AllowedProfiles, []string{"self"}) || summary.RPCMethod != historypb.HistoryService_GetSessionSummary_FullMethodName {
 			t.Fatalf("%s GetSessionSummary = method %q profiles %v", key, summary.RPCMethod, summary.AllowedProfiles)
 		}
 		if pin := group.DirectTools["GetSessionSummary"]; pin != nil {

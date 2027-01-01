@@ -30,7 +30,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	policy := externalPolicy(t, ca)
 	caller := policy.CreateIdentityAndWait(t, "delegated-caller")
 	foreign := policy.CreateIdentityAndWait(t, "foreign-owner")
-	const callerProfile, serviceProfile = "test-caller", "test-service"
+	const callerProfile = "test-caller"
 	policy.SeedDatabasePolicySet(t, "delegate-reads-and-create", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
 		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*resourcepb.ActionNames{
 			"environments": {Names: []string{"ListEnvironments", "GetEnvironment"}},
@@ -55,15 +55,14 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 			group := func(title, endpoint, service string) map[string]any {
 				return map[string]any{
 					"title": title, "description": title + " through caller delegation",
-					"service_profile_id": serviceProfile,
+					"caller_profile_id": callerProfile,
 					"executor": map[string]string{
 						"executor_kind": "EXECUTOR_KIND_GRPC", "description": "Use the selected authority", "endpoint": endpoint, "service": service,
 					},
 				}
 			}
 			settings["execution_profiles"] = map[string]any{
-				callerProfile:  map[string]string{"execution_mode": "EXECUTION_PROFILE_MODE_CALLER_IDENTITY", "description": "Use the caller's Identity"},
-				serviceProfile: map[string]string{"execution_mode": "EXECUTION_PROFILE_MODE_ACTION_SERVICE", "description": "Use the Action Service"},
+				callerProfile: map[string]any{"allow_named_identity": true, "execution_mode": "EXECUTION_PROFILE_MODE_CALLER_IDENTITY", "description": "Use the caller's Identity"},
 			}
 			settings["action_groups"] = map[string]any{
 				"environments": group("Environments", "test-environments", environmentpb.EnvironmentService_ServiceDesc.ServiceName),

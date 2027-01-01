@@ -13,8 +13,7 @@ import (
 // Known reports whether this release can run an Action under mode. A stored profile from a newer release may carry
 // a mode it cannot.
 func Known(mode action_servicepb.ExecutionProfileMode) bool {
-	return mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY ||
-		mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE
+	return mode == action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY
 }
 
 // SelectID resolves an Action's profile from its catalog allowlist. A nil

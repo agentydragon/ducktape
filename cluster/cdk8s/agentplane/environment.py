@@ -212,11 +212,9 @@ class WebPushProps:
 
 @dataclass(frozen=True)
 class ServiceActionGroupProps:
-    """The profiles History waits offer each of their Actions under. History authorizes each call, so it refuses the
-    combinations it grants no one."""
+    """The caller Identity profile for History waits."""
 
     caller_profile_id: Key
-    service_profile_id: Key | None = None
 
 
 class ExposedServiceKey(StrEnum):
@@ -258,9 +256,8 @@ class ActionsProps:
     # CiliumNetworkPolicy egress rules appended after the shared DNS/kube-apiserver/
     # postgres rules: this environment's OIDC provider, MCP servers, ...
     extra_egress: Sequence[CiliumNetworkPolicySpecEgress] = field(default_factory=tuple)
-    # Exposed services offer direct tools. Either profile also enables their reflected Actions.
+    # Exposed services offer direct tools. A caller profile also enables their reflected Actions.
     exposed_services: frozenset[ExposedServiceKey] = frozenset()
-    exposed_service_profile_id: Key | None = None
     exposed_caller_profile_id: Key | None = None
     history_wait: ServiceActionGroupProps | None = None
 
@@ -270,10 +267,8 @@ class ActionsProps:
             and ExposedServiceKey.EXECUTOR not in self.exposed_services
         ):
             raise ValueError("ProcessService requires the Identity Executor route")
-        if not self.exposed_services and (
-            self.exposed_caller_profile_id is not None or self.exposed_service_profile_id is not None
-        ):
-            raise ValueError("exposed profiles require exposed_services")
+        if not self.exposed_services and self.exposed_caller_profile_id is not None:
+            raise ValueError("exposed_caller_profile_id requires exposed_services")
 
 
 @dataclass(frozen=True)

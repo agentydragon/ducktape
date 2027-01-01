@@ -124,9 +124,8 @@ type Group struct {
 	// ObservedActions is the last discovery published for open watches. Nil means
 	// unavailable. New requests still call Discover, including after failures.
 	ObservedActions map[string]ActionDefinition
-	// CallerProfileID delegates a live Identity. ServiceProfileID calls with service authority.
-	CallerProfileID  string
-	ServiceProfileID string
+	// CallerProfileID delegates a live Identity.
+	CallerProfileID string
 	// HiddenActions remain executable for already-admitted requests but are not discoverable or newly submittable.
 	HiddenActions map[string]struct{}
 	// DirectTools are the Actions a Connection also sees as MCP tools of its own, named
@@ -311,8 +310,8 @@ func New(groups map[string]*actionconfig.ActionGroup, profiles map[string]*actio
 		changed: make(chan struct{}),
 	}
 	for id, profile := range profiles {
-		if profile.GetAllowNamedIdentity() && profile.GetExecutionMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
-			return nil, fmt.Errorf("profile %s: allow_named_identity requires caller identity mode", id)
+		if profile.GetExecutionMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
+			return nil, fmt.Errorf("profile %s: only caller identity mode is supported", id)
 		}
 		c.profiles[id] = &action_servicepb.ExecutionProfile{
 			Id: id, Mode: profile.GetExecutionMode(), Description: profile.GetDescription(), AllowNamedIdentity: profile.GetAllowNamedIdentity(),
@@ -324,7 +323,7 @@ func New(groups map[string]*actionconfig.ActionGroup, profiles map[string]*actio
 		if err != nil {
 			return nil, fmt.Errorf("group %s: %w", key, err)
 		}
-		if group.CallerProfileID != "" || group.ServiceProfileID != "" {
+		if group.CallerProfileID != "" {
 			if _, ok := group.Executor.(ServiceBinding); !ok || len(group.DirectTools) != 0 {
 				return nil, fmt.Errorf("group %s: execution profiles require a service executor and no explicit direct_tools", key)
 			}
@@ -334,9 +333,7 @@ func New(groups map[string]*actionconfig.ActionGroup, profiles map[string]*actio
 			if id := group.CallerProfileID; group.Reflected() && id != "" && !c.profiles[id].GetAllowNamedIdentity() {
 				return nil, fmt.Errorf("group %s: a reflected caller profile must allow named Identities", key)
 			}
-			if id := group.ServiceProfileID; id != "" && c.profiles[id].GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE {
-				return nil, fmt.Errorf("group %s: invalid service profile", key)
-			}
+
 		}
 		if mcp, ok := group.Executor.(MCPBinding); ok && mcp.PresentationBindingID != "" {
 			if previous, exists := presentationBindings[mcp.PresentationBindingID]; exists {
@@ -355,14 +352,13 @@ func newGroup(key string, s *actionconfig.ActionGroup) (*Group, error) {
 		return nil, fmt.Errorf("executor: %w", err)
 	}
 	g := &Group{
-		Title:            s.GetTitle(),
-		CallerProfileID:  s.GetCallerProfileId(),
-		ServiceProfileID: s.GetServiceProfileId(),
-		Description:      s.GetDescription(),
-		Executor:         executor,
-		Available:        s.GetAvailable(),
-		Actions:          make(map[string]ActionDefinition),
-		HiddenActions:    make(map[string]struct{}, len(s.GetHiddenActions())),
+		Title:           s.GetTitle(),
+		CallerProfileID: s.GetCallerProfileId(),
+		Description:     s.GetDescription(),
+		Executor:        executor,
+		Available:       s.GetAvailable(),
+		Actions:         make(map[string]ActionDefinition),
+		HiddenActions:   make(map[string]struct{}, len(s.GetHiddenActions())),
 	}
 	for _, name := range s.GetHiddenActions() {
 		g.HiddenActions[name] = struct{}{}
@@ -431,24 +427,17 @@ func ApplyGroupProfiles(group *Group, actions map[string]ActionDefinition) (map[
 	if err := ValidateActionNames(group, actions); err != nil {
 		return nil, err
 	}
-	if group.Reflected() && group.CallerProfileID == "" && group.ServiceProfileID == "" {
-		return nil, fmt.Errorf("reflected RPCs require a caller or service profile")
+	if group.Reflected() && group.CallerProfileID == "" {
+		return nil, fmt.Errorf("reflected RPCs require a caller profile")
 	}
 	if !group.Reflected() && group.CallerProfileID == "" {
 		return actions, nil
 	}
-	var profiles []string
-	for _, id := range []string{group.CallerProfileID, group.ServiceProfileID} {
-		if id != "" {
-			profiles = append(profiles, id)
-		}
-	}
-	slices.Sort(profiles)
 	for name, definition := range actions {
 		if strings.Contains(name, "__") {
 			return nil, fmt.Errorf("invalid direct Action name %q", name)
 		}
-		definition.AllowedProfiles = slices.Clone(profiles)
+		definition.AllowedProfiles = []string{group.CallerProfileID}
 		actions[name] = definition
 	}
 	return actions, nil

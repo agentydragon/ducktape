@@ -361,8 +361,8 @@ def test_staging_rpc_actions_only_offer_caller_profile(staging_manifests: list[d
         assert "service_profile_id" not in group, key
 
 
-def test_direct_tools_do_not_require_service_profile(scratch_app_factory: Callable[[], App]) -> None:
-    direct = replace(staging.ENV.actions, exposed_service_profile_id=None, exposed_caller_profile_id=None)
+def test_direct_tools_do_not_require_a_profile(scratch_app_factory: Callable[[], App]) -> None:
+    direct = replace(staging.ENV.actions, exposed_caller_profile_id=None)
     env = replace(staging.ENV, actions=direct)
     docs = (
         staging.chart(scratch_app_factory(), env).to_json()
@@ -402,11 +402,7 @@ def test_native_executor_without_process_tools_admits_no_tool_hosts(scratch_app:
 
 def test_session_delegation_network_caller_requires_the_group() -> None:
     without_actions = replace(
-        staging.ENV.actions,
-        exposed_services=frozenset(),
-        exposed_service_profile_id=None,
-        exposed_caller_profile_id=None,
-        history_wait=None,
+        staging.ENV.actions, exposed_services=frozenset(), exposed_caller_profile_id=None, history_wait=None
     )
     env_without_actions = replace(staging.ENV, actions=without_actions)
     assert actions.history_service_callers(env_without_actions) == {}
@@ -415,11 +411,11 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
         return replace(
             staging.ENV,
             actions=replace(
-                without_actions, exposed_services=frozenset({key}), exposed_service_profile_id="test-service"
+                without_actions, exposed_services=frozenset({key}), exposed_caller_profile_id="test-caller"
             ),
         )
 
-    history_wait = ServiceActionGroupProps(caller_profile_id="test-caller", service_profile_id="test-service")
+    history_wait = ServiceActionGroupProps(caller_profile_id="test-caller")
     assert actions.history_service_callers(offering(ExposedServiceKey.SESSIONS)) == {}
     for env_with_history in (
         offering(ExposedServiceKey.HISTORY),
@@ -457,7 +453,6 @@ def test_service_action_groups_scope_endpoints_and_egress(
         actions=replace(
             staging.ENV.actions,
             exposed_services=frozenset() if history_wait else frozenset({ExposedServiceKey(group_key)}),
-            exposed_service_profile_id=None if history_wait else staging.ENV.actions.exposed_service_profile_id,
             exposed_caller_profile_id=None if history_wait else staging.ENV.actions.exposed_caller_profile_id,
             history_wait=staging.ENV.actions.history_wait if history_wait else None,
         ),

@@ -71,13 +71,12 @@ service ActionService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
-  // Besides the callers that may read a request, this service's own SVID reads every request here without delegation,
-  // which is how the Action's EXECUTION_PROFILE_MODE_ACTION_SERVICE profile runs.
+  // An Identity with the Actions admin grant may read across callers through an approved Action.
   rpc QueryActionRequests(QueryActionRequestsRequest) returns (QueryActionRequestsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Find Action requests, newest first, with their arguments, Decision and Execution. Called as yourself, it finds the requests your Identity submitted; under the Action Service profile, every request. An approved Action running as an Identity with the Actions admin grant can also query every request. Filter by submitting Identity, state, group, Action name, submission time, idempotency key and whether a policy allowed them, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters and order."
+      description: "Find Action requests, newest first, with their arguments, Decision and Execution. Called as yourself, it finds the requests your Identity submitted. An approved Action running as an Identity with the Actions admin grant can query every request. Filter by submitting Identity, state, group, Action name, submission time, idempotency key and whether a policy allowed them, and choose the fields returned with field_mask. For the next page pass next_cursor as cursor with the same filters and order."
     };
   }
 
@@ -118,7 +117,7 @@ service ActionService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Call directly as the submitting Identity to withdraw a request before dispatch is claimed. Check outcome: TOO_LATE cannot interrupt execution. Retrying the same request ID after cancellation returns ALREADY_CANCELLED. Another Identity or the Action Service profile gets NOT_FOUND."
+      description: "Call directly as the submitting Identity to withdraw a request before dispatch is claimed. Check outcome: TOO_LATE cannot interrupt execution. Retrying the same request ID after cancellation returns ALREADY_CANCELLED. Another Identity gets NOT_FOUND."
     };
   }
 

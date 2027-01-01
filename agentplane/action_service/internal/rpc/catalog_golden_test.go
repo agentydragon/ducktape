@@ -106,13 +106,12 @@ func TestServiceDiscoveryFollowsConfiguredKind(t *testing.T) {
   test-history:
     title: Service
     description: Service actions
-    service_profile_id: test-service
+    caller_profile_id: test-caller
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: RPC, endpoint: test-endpoint, service: agentplane.history_service.HistoryService}
   test-waits:
     title: Service
     description: Service actions
     caller_profile_id: test-caller
-    service_profile_id: test-service
     executor: {executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: RPC, endpoint: test-endpoint}
 grpc_endpoints:
   test-endpoint:
@@ -120,8 +119,7 @@ grpc_endpoints:
     request_timeout: 5s
     tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
 `, map[string]*actionconfig.ExecutionProfile{
-		"test-caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use caller authority")},
-		"test-service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Use service authority")},
+		"test-caller": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use caller authority"), AllowNamedIdentity: new(true)},
 	})
 	if err != nil {
 		t.Fatal(err)

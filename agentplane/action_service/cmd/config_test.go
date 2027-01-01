@@ -98,8 +98,8 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 func TestExecutionProfileSettingsTakeTheIDFromTheMapKey(t *testing.T) {
 	const settings = requiredFile + `execution_profiles:
   broker:
-    execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
-    description: Use service authority.
+    execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY
+    description: Use caller authority.
 `
 	c, err := loadTestConfig(t, settings)
 	if err != nil {
@@ -371,14 +371,12 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	}
 }
 
-func TestAGRPCGroupNamesAnEndpointAServiceAndOnlyItsServiceProfile(t *testing.T) {
+func TestAGRPCGroupNamesAnEndpointAServiceAndOnlyItsCallerProfile(t *testing.T) {
 	const grpcGroup = `execution_profiles:
   self:
     execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY
     description: Use the caller's Identity.
-  broker:
-    execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
-    description: Use service authority.
+    allow_named_identity: true
 grpc_endpoints:
   test-backend:
     target: test-backend.agentplane.svc:8080
@@ -393,7 +391,7 @@ action_groups:
   test-threads:
     title: Test threads
     description: Threads on the test backend.
-    service_profile_id: broker
+    caller_profile_id: self
     executor:
       executor_kind: EXECUTOR_KIND_GRPC
       description: Calls the test backend.
@@ -409,13 +407,13 @@ action_groups:
 		t.Fatalf("test-threads executor = %+v", binding)
 	}
 	for name, invalid := range map[string]string{
-		"unknown endpoint":    strings.Replace(grpcGroup, "endpoint: test-backend", "endpoint: missing", 1),
-		"no service":          strings.Replace(grpcGroup, "      service: agentplane.thread_service.api.threads.ThreadService\n", "", 1),
-		"no service profile":  strings.Replace(grpcGroup, "    service_profile_id: broker\n", "", 1),
-		"caller profile":      strings.Replace(grpcGroup, "    service_profile_id: broker\n", "    caller_profile_id: self\n    service_profile_id: broker\n", 1),
-		"caller-mode profile": strings.Replace(grpcGroup, "service_profile_id: broker", "service_profile_id: self", 1),
-		"unused endpoint":     grpcGroup[:strings.Index(grpcGroup, "action_groups:\n")],
-		"foreign caller":      strings.Replace(grpcGroup, peertls.ActionsURI, peertls.AppURI, 1),
+		"unknown endpoint":      strings.Replace(grpcGroup, "endpoint: test-backend", "endpoint: missing", 1),
+		"no service":            strings.Replace(grpcGroup, "      service: agentplane.thread_service.api.threads.ThreadService\n", "", 1),
+		"no caller profile":     strings.Replace(grpcGroup, "    caller_profile_id: self\n", "", 1),
+		"retired service mode":  strings.Replace(grpcGroup, "EXECUTION_PROFILE_MODE_CALLER_IDENTITY", "EXECUTION_PROFILE_MODE_ACTION_SERVICE", 1),
+		"retired profile field": strings.Replace(grpcGroup, "caller_profile_id: self", "service_profile_id: self", 1),
+		"unused endpoint":       grpcGroup[:strings.Index(grpcGroup, "action_groups:\n")],
+		"foreign caller":        strings.Replace(grpcGroup, peertls.ActionsURI, peertls.AppURI, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := loadTestConfig(t, requiredFile+invalid); err == nil {
@@ -474,13 +472,12 @@ func TestMCPClientIDCanComeFromItsProjectedSecretFile(t *testing.T) {
 
 func TestActionsPeersPresentTheActionServiceSVID(t *testing.T) {
 	const source = requiredFile + `execution_profiles:
-  self: {execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY, description: Use the caller's Identity.}
-  broker: {execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE, description: Use service authority.}
+  self: {execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY, description: Use the caller's Identity., allow_named_identity: true}
 action_groups:
   test-sessions:
     title: Test Sessions
     description: Sessions on the test backend.
-    service_profile_id: broker
+    caller_profile_id: self
     executor: {executor_kind: EXECUTOR_KIND_GRPC, description: Calls the test backend., endpoint: test-backend, service: agentplane.runner_gateway.dispatcher.SessionDispatcherService}
 grpc_endpoints:
   test-backend:
