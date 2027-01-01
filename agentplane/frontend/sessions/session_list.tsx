@@ -21,7 +21,7 @@ import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { ChangeFailure } from "../ui/change_failure";
 import { harnessLabel } from "./model_catalog";
 import { attachedHarness } from "./harness_behavior";
-import { SESSION_PAGE, useRequiredSessionsLive, useSessionListing } from "./live";
+import { useRequiredSessionsLive, useSessionListing } from "./live";
 import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "../environments/live";
 import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
@@ -359,7 +359,7 @@ export function SessionList({
   const environmentRoute = useMatch("/environments/:name");
   const live = useRequiredSessionsLive();
   const environmentsLive = useRequiredEnvironmentsLive();
-  const { listing, setListing, searchInput, setSearchInput, setHistoricalArchived } = useSessionListing();
+  const { pageSize, listing, setListing, searchInput, setSearchInput, setHistoricalArchived } = useSessionListing();
   const data = live.snapshot;
   const fresh = sessionActivityFresh(live);
   const filtersId = useId();
@@ -399,9 +399,7 @@ export function SessionList({
       <Switch
         size="xs"
         checked={listing.includeArchived}
-        onChange={(event) =>
-          setListing({ ...listing, includeArchived: event.currentTarget.checked, limit: SESSION_PAGE })
-        }
+        onChange={(event) => setListing({ ...listing, includeArchived: event.currentTarget.checked, limit: pageSize })}
         aria-label="Show archived sessions"
       />
     </div>
@@ -486,7 +484,7 @@ export function SessionList({
           <Button
             variant="subtle"
             size="compact-xs"
-            onClick={() => setListing({ ...listing, limit: listing.limit + SESSION_PAGE })}
+            onClick={() => setListing({ ...listing, limit: listing.limit + pageSize })}
           >
             Show more sessions
           </Button>

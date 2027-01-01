@@ -161,6 +161,7 @@ async function render(
   environments: Record<string, EnvironmentDescriptor>,
   options: {
     initialPath?: string;
+    pageSize?: number;
     settingsOpen?: boolean;
     open?: boolean;
     notices?: Record<
@@ -237,7 +238,7 @@ async function render(
     <QueryClientProvider client={createAppQueryClient()}>
       <ActionRenderingContext.Provider value={appActionRendering}>
         <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
-          <RoutedSessionsLiveProvider>
+          <RoutedSessionsLiveProvider pageSize={options.pageSize}>
             <EnvironmentsLiveProvider>
               <ConnectionIndicator changes={[]} />
               <Sidebar
@@ -688,30 +689,31 @@ it("shows archived sessions through the expanded filters and archives a session 
 });
 
 it("grows the window a page at a time and narrows it to a search", async () => {
-  const sessions = Array.from({ length: 51 }, (_, index) => {
+  const sessions = Array.from({ length: 4 }, (_, index) => {
     const row = environmentSession(`t-${index}`, `Listed session ${index}`, "demo");
     row.session!.createdAt = timestampFromDate(new Date(Date.parse("2026-01-01T00:00:00Z") - index * 1000));
     return row;
   });
-  await render(sessions, { demo: makeEnvironment("demo") });
-  expect(container.textContent).not.toContain("Listed session 50");
+  await render(sessions, { demo: makeEnvironment("demo") }, { pageSize: 2 });
+  expect(container.textContent).toContain("Listed session 1");
+  expect(container.textContent).not.toContain("Listed session 3");
 
   const more = [...container.querySelectorAll("button")].find((button) => button.textContent === "Show more sessions");
   if (!more) throw new Error("missing show-more button");
   await act(async () => more.click());
-  expect(container.textContent).toContain("Listed session 50");
+  expect(container.textContent).toContain("Listed session 3");
   expect(container.textContent).not.toContain("Show more sessions");
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const search = container.querySelector('input[aria-label="Search sessions"]');
   if (!(search instanceof HTMLInputElement)) throw new Error("missing search box");
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, "session 50");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, "session 3");
     search.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => vi.advanceTimersByTimeAsync(300));
-  expect(container.textContent).toContain("Listed session 50");
-  expect(container.textContent).not.toContain("Listed session 49");
+  expect(container.textContent).toContain("Listed session 3");
+  expect(container.textContent).not.toContain("Listed session 2");
 });
 
 it("keeps the open Session in the list while it is archived and the archive filter is off", async () => {
