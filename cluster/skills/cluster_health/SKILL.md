@@ -41,7 +41,7 @@ Run checks in parallel where possible.
   condition is not paging. Do not treat silenced maintenance alerts as healthy
   without checking the silence reason, creator, matcher, and expiry.
 
-In Agentplane, check `agentplane egress rules` for `alertmanager-reads`. When bound, use the
+In Agentplane, check `agentplane egress rules` for the Alertmanager rule in `baseline`. When bound, use the
 configured egress proxy to query the live list:
 
 ```bash

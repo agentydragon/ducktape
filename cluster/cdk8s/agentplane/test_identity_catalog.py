@@ -9,7 +9,7 @@ from more_itertools import one
 
 from cluster.cdk8s.agentplane import kubernetes_account_ref, mounted_settings, staging
 from cluster.cdk8s.agentplane.actions_staging_policies import OPERATOR_ADMIN_SET
-from cluster.cdk8s.agentplane.egress import BASIC_POLICY, KUBERNETES_HOST
+from cluster.cdk8s.agentplane.egress import BASELINE_POLICY, KUBERNETES_HOST
 from cluster.cdk8s.authentik.sso_providers import STAGING_IDENTITY_NAME
 
 _RBAC_GROUP = "rbac.authorization.k8s.io"
@@ -170,7 +170,7 @@ def test_api_server_is_reached_only_as_rendered_accounts(staging_manifests: list
         doc["metadata"]["name"]: [value for grant in doc["spec"]["forProvider"]["grants"] for value in grant.values()]
         for doc in _of(docs, "PolicySet")
     }
-    assert not [rule for rule in policy_sets[BASIC_POLICY] if KUBERNETES_HOST in rule.get("hosts", [])]
+    assert not [rule for rule in policy_sets[BASELINE_POLICY] if KUBERNETES_HOST in rule.get("hosts", [])]
     credentials = {
         doc["metadata"]["name"]: doc["spec"]["forProvider"]["source"] for doc in _of(docs, "EgressCredential")
     }

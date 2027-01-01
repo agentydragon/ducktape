@@ -36,7 +36,7 @@ from cluster.cdk8s.agentplane import (
     workload_tls,
 )
 from cluster.cdk8s.agentplane.egress import (
-    BASIC_POLICY,
+    BASELINE_POLICY,
     GITHUB_AGENTYDRAGON_AGENT_POLICY,
     INFERENCE_ALL_MODELS_POLICY,
     INFERENCE_EXPERIMENTS_POLICY,
@@ -210,11 +210,11 @@ def test_public_internet_is_available_but_never_implicitly_granted(staging_manif
     )
 
 
-def test_basic_has_no_projected_workload_token_route(staging_manifests: list[dict[str, Any]]) -> None:
+def test_baseline_has_no_projected_workload_token_route(staging_manifests: list[dict[str, Any]]) -> None:
     """Command boxes use reviewed Identity delegation; API credentials use explicit account impersonation."""
-    basic = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
+    baseline = find_resource(staging_manifests, "PolicySet", BASELINE_POLICY)
     assert not any(
-        KUBERNETES_HOST in rule.get("http", {}).get("hosts", []) for rule in basic["spec"]["forProvider"]["grants"]
+        KUBERNETES_HOST in rule.get("http", {}).get("hosts", []) for rule in baseline["spec"]["forProvider"]["grants"]
     )
     assert not any(
         doc["kind"] == "EgressCredential" and doc["metadata"]["name"] == "kubernetes-workload"
@@ -223,7 +223,7 @@ def test_basic_has_no_projected_workload_token_route(staging_manifests: list[dic
 
 
 def test_no_workload_route_to_github_observer(staging_manifests: list[dict[str, Any]]) -> None:
-    policy = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
+    policy = find_resource(staging_manifests, "PolicySet", BASELINE_POLICY)
     assert all(
         github_observer.service(staging.ENV.namespace).fqdn not in rule.get("http", {}).get("hosts", [])
         for rule in policy["spec"]["forProvider"]["grants"]
@@ -266,9 +266,11 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
     account = find_resource(staging_manifests, "ServiceAccount", "llm-ingress")
     assert account["automountServiceAccountToken"] is False
 
-    basic_policy = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
+    baseline_policy = find_resource(staging_manifests, "PolicySet", BASELINE_POLICY)
     allowed_hosts = [
-        host for rule in basic_policy["spec"]["forProvider"]["grants"] for host in rule.get("http", {}).get("hosts", [])
+        host
+        for rule in baseline_policy["spec"]["forProvider"]["grants"]
+        for host in rule.get("http", {}).get("hosts", [])
     ]
     assert llm_ingress.service(staging.ENV.namespace).fqdn not in allowed_hosts
 
@@ -292,9 +294,9 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
     history_origin = history.authority
     listener_url = platform_routes.listener_url()
     environments = environment_service.environments_service(namespace)
-    basic = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
+    baseline = find_resource(staging_manifests, "PolicySet", BASELINE_POLICY)
     assert all(
-        sessions.fqdn not in rule.get("http", {}).get("hosts", []) for rule in basic["spec"]["forProvider"]["grants"]
+        sessions.fqdn not in rule.get("http", {}).get("hosts", []) for rule in baseline["spec"]["forProvider"]["grants"]
     )
     proxy_settings = mounted_settings.egress(staging_manifests)
     assert environments.authority not in proxy_settings["tls_passthrough_targets"]
@@ -474,14 +476,14 @@ def test_ovh_billing_is_a_named_read_only_credential_with_scoped_egress(
 
 def test_inference_is_granted_separately_from_platform_operations(staging_manifests: list[dict[str, Any]]) -> None:
     granted = find_resource(staging_manifests, "PolicySet", INFERENCE_EXPERIMENTS_POLICY)
-    basic = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
+    baseline = find_resource(staging_manifests, "PolicySet", BASELINE_POLICY)
     for binding in (doc for doc in staging_manifests if doc["kind"] == "PolicyBinding"):
         policies = [ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]]
-        if BASIC_POLICY in policies:
+        if BASELINE_POLICY in policies:
             assert INFERENCE_EXPERIMENTS_POLICY in policies
     inference_hosts = {host for rule in granted["spec"]["forProvider"]["grants"] for host in rule["http"]["hosts"]}
     assert inference_hosts.isdisjoint(
-        host for rule in basic["spec"]["forProvider"]["grants"] for host in rule.get("http", {}).get("hosts", [])
+        host for rule in baseline["spec"]["forProvider"]["grants"] for host in rule.get("http", {}).get("hosts", [])
     )
     name = "litellm-cheap-experiments"
     denied_paths = {"/key/generate", "/key/info", "/user/new", "/config/update"}

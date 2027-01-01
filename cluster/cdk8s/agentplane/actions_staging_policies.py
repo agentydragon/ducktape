@@ -43,15 +43,11 @@ from cluster.cdk8s import agent_access_profiles as access
 from cluster.cdk8s.agentplane import kubernetes_account_ref, llm_route_sets
 from cluster.cdk8s.agentplane.actions import SANDBOX_GROUP
 from cluster.cdk8s.agentplane.egress import (
-    BASELINE_PLATFORM_RULES,
+    BASELINE_PLATFORM_GRANTS,
     BASELINE_POLICY,
-    BASIC_POLICY,
     BUILDBUDDY_POLICY,
-    GITHUB_ACTIONS_LOGS_POLICY,
     GITHUB_AGENTYDRAGON_AGENT_POLICY,
-    GITHUB_CLONE_POLICY,
     INFERENCE_EXPERIMENTS_POLICY,
-    PACKAGES_POLICY,
 )
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
     ACTIVITYWATCH_READ_POLICY,
@@ -103,8 +99,6 @@ HAKU_NOTEBOOK_FETCH_POLICY = "haku-notebook-fetch"
 
 # Staging-only Action PolicySets that the launch presets (staging_config.py) and the Identity
 # bindings below bind by name.
-GITHUB_IDENTITY_READS_SET = "github-identity-reads"
-SSH_READS_SET = "ssh-reads"
 _GITHUB_IDENTITY_READS = {"github": ["get_me"]}
 _SSH_READS = {"ssh": ["list_targets"]}
 
@@ -177,13 +171,7 @@ COINBASE_POLICY = "coinbase"
 OVH_BILLING_POLICY = "ovh-billing"
 # Keep the deployed PolicySet name. This grants only HTTP reads, independent of Kubernetes RBAC.
 SEAWEEDFS_STATUS_POLICY = "cluster-diagnostics"
-ALERTMANAGER_READS_POLICY = "alertmanager-reads"
 EGRESS_POLICIES = {
-    ALERTMANAGER_READS_POLICY: [
-        Rule.egress(
-            hosts=[alertmanager_endpoint.WEB.fqdn], methods=["GET"], paths=["/api/v2/alerts"], cluster_internal=True
-        )
-    ],
     COINBASE_POLICY: [Rule.egress(hosts=["api.coinbase.com"], methods=["GET"])],
     OVH_BILLING_POLICY: [
         Rule.egress(
@@ -208,21 +196,18 @@ GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET = "gaffer-private-branch-and-pr-creati
 # binding's existence is the grant: deleting it puts every one of these Actions back on the human path.
 HAKU_SHARED_ACTION_SETS = (
     GITHUB_READS_SET,
-    GITHUB_IDENTITY_READS_SET,
     SANDBOX_SELF_SET,
     HOME_ASSISTANT_READS_SET,
     GMAIL_READS_SET,
     GOOGLE_CALENDAR_READS_SET,
     TANA_READS_SET,
     GROCY_SF_READS_SET,
-    SSH_READS_SET,
     KUBERNETES_INSPECTION_READS_SET,
 )
 
 HAKU_SHARED_CORE_POLICIES = (
     HAKU_FINANCE_POLICY,
     HAKU_GITLAB_POLICY,
-    PACKAGES_POLICY,
     GOOGLE_READONLY_POLICY,
     ACTIVITYWATCH_READ_POLICY,
     AIQUOTA_READ_POLICY,
@@ -230,17 +215,13 @@ HAKU_SHARED_CORE_POLICIES = (
     PLAID_POSTGRES_READ_POLICY,
 )
 
-HAKU_SHARED_GITHUB_POLICIES = (GITHUB_CLONE_POLICY, GITHUB_AGENTYDRAGON_AGENT_POLICY, GITHUB_ACTIONS_LOGS_POLICY)
-
 _CLAUDE_BASE_POLICIES = (
     BASELINE_POLICY,
-    BASIC_POLICY,
     INFERENCE_EXPERIMENTS_POLICY,
-    ALERTMANAGER_READS_POLICY,
     *HAKU_SHARED_CORE_POLICIES,
     COINBASE_POLICY,
     GITHUB_DOWNLOADS_POLICY,
-    *HAKU_SHARED_GITHUB_POLICIES,
+    GITHUB_AGENTYDRAGON_AGENT_POLICY,
 )
 
 
@@ -558,8 +539,10 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             "artifacts, and public PR visual reports. Auto-approve GitHub get_me and SSH list_targets."
         ),
         rules=[
-            *(rule for grants in BASELINE_PLATFORM_RULES.values() for rule in grants),
-            *EGRESS_POLICIES[ALERTMANAGER_READS_POLICY],
+            *BASELINE_PLATFORM_GRANTS,
+            Rule.egress(
+                hosts=[alertmanager_endpoint.WEB.fqdn], methods=["GET"], paths=["/api/v2/alerts"], cluster_internal=True
+            ),
             AutoApproveIf.exact_actions(actions=_GITHUB_IDENTITY_READS),
             AutoApproveIf.exact_actions(actions=_SSH_READS),
         ],
@@ -586,15 +569,6 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         GITHUB_READS_SET,
         description="The reviewed read-only subset of GitHub MCP's default catalog; every other GitHub Action stays on the human path.",
         actions={"github": _GITHUB_READS_ACTIONS},
-    )
-    # `get_me` returns only the authenticated caller's own GitHub identity and has no
-    # repository or mutation surface. Kept separate so a caller can be granted the
-    # identity read without widening repository-scoped GitHub sets.
-    _exact_actions_policy_set(
-        scope,
-        GITHUB_IDENTITY_READS_SET,
-        description="The caller's own GitHub identity read, with no repository or mutation surface.",
-        actions=_GITHUB_IDENTITY_READS,
     )
     # The GitHub reads every coder-like agent gets: any repository a live, unauthenticated lookup
     # confirms public (`github_public_repository` positively confirms visibility rather than
@@ -855,10 +829,8 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     #
     # `haku-gitlab` substitutes the account-wide token of Haku's GitLab account, so an Environment of
     # this caller acts as the haku-agent GitLab user across every project that account belongs to. It is here
-    # because the operator asked for it; it is not a default any caller should inherit. `packages`
-    # is the opposite end: public mirrors, no credential, GET and HEAD.
-    # `github-clone` is a strict subset of `github-agentydragon-agent`; kept bound so clone still
-    # works if that credential is ever unbound again. `github-agentydragon-agent` (egress.py)
+    # because the operator asked for it; it is not a default any caller should inherit. Baseline
+    # public package downloads and GitHub clones use no credentials. `github-agentydragon-agent` (egress.py)
     # substitutes a write-capable PAT with no path limit, so an Environment of this caller's can act as
     # that bot across the whole GitHub REST API and git protocol -- not just clone/push, and not
     # just create: it can edit and close what it opened -- by the operator's explicit choice, the
@@ -1058,17 +1030,6 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         actions={"grocy_sf": _GROCY_SF_READS_ACTIONS},
         additional_rules=grocy_sf_read_egress_rules(),
         git_owned_credentials=[GROCY_SF_READONLY_CREDENTIAL],
-    )
-
-    # SSH MCP's `list_targets`: it names which machine/user targets are configured and whether
-    # each one's local key is present -- no hostname is dialed, no command runs, and no secret
-    # material is returned. Every other `ssh` Action (running a command against a target) stays
-    # on the human path.
-    _exact_actions_policy_set(
-        scope,
-        SSH_READS_SET,
-        description="Auto-approves the SSH MCP backend's list_targets, which only names configured targets and key availability; every other SSH Action stays on the human path.",
-        actions=_SSH_READS,
     )
 
     _exact_actions_policy_set(

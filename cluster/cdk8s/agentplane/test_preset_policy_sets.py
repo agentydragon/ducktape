@@ -1,7 +1,5 @@
 """Environment presets bind the Action policy sets their principals are meant to hold."""
 
-import json
-from collections import Counter
 from typing import Any
 
 import pytest
@@ -14,7 +12,6 @@ from cluster.cdk8s.agentplane.egress import (
     BASELINE_POLICY,
     BUILDBUDDY_POLICY,
     GITHUB_AGENTYDRAGON_AGENT_POLICY,
-    GITHUB_CLONE_POLICY,
     INFERENCE_ALL_MODELS_POLICY,
     PUBLIC_INTERNET_POLICY,
 )
@@ -39,7 +36,7 @@ def test_no_launch_preset_grants_public_internet(staging_manifests: list[dict[st
     assert not _holders(staging_manifests, PUBLIC_INTERNET_POLICY)
 
 
-def test_baseline_grants_and_holders(staging_manifests: list[dict[str, Any]]) -> None:
+def test_baseline_replaces_legacy_sets_and_preserves_holders(staging_manifests: list[dict[str, Any]]) -> None:
     legacy = {
         "alertmanager-reads",
         "basic",
@@ -51,39 +48,29 @@ def test_baseline_grants_and_holders(staging_manifests: list[dict[str, Any]]) ->
         "ssh-reads",
     }
 
-    def grants(policy: str) -> list[str]:
-        return [
-            json.dumps(rule, sort_keys=True)
-            for rule in find_resource(staging_manifests, "PolicySet", policy)["spec"]["forProvider"]["grants"]
-        ]
-
-    assert Counter(grants(BASELINE_POLICY)) == Counter(rule for policy in legacy for rule in grants(policy))
+    assert not legacy & {doc["metadata"]["name"] for doc in staging_manifests if doc["kind"] == "PolicySet"}
     holders = set()
     for doc in staging_manifests:
         if doc["kind"] != "PolicyBinding":
             continue
         sets = {ref["name"] for ref in doc["spec"]["forProvider"]["policySetRefs"]}
-        assert (BASELINE_POLICY in sets) == bool(legacy & sets), doc["metadata"]["name"]
+        assert not legacy & sets, doc["metadata"]["name"]
         if BASELINE_POLICY in sets:
-            assert legacy - {"public-coder-pr-visuals"} <= sets, doc["metadata"]["name"]
             holders.add(doc["metadata"]["name"])
     assert holders == {"claude-ai", "finance-agent", "haku", "public-coder"}
 
 
 def test_agents_can_list_alertmanager_alerts(staging_manifests: list[dict[str, Any]]) -> None:
-    policy = "alertmanager-reads"
-    grant = find_resource(staging_manifests, "PolicySet", policy)["spec"]["forProvider"]["grants"]
-    assert grant == [
-        {
-            "http": {
-                "hosts": ["monitoring-alertmanager.monitoring.svc.cluster.local"],
-                "methods": ["GET"],
-                "paths": ["/api/v2/alerts"],
-                "clusterInternal": True,
-            }
+    grants = find_resource(staging_manifests, "PolicySet", BASELINE_POLICY)["spec"]["forProvider"]["grants"]
+    assert {
+        "http": {
+            "hosts": ["monitoring-alertmanager.monitoring.svc.cluster.local"],
+            "methods": ["GET"],
+            "paths": ["/api/v2/alerts"],
+            "clusterInternal": True,
         }
-    ]
-    assert _holders(staging_manifests, policy) == {
+    } in grants
+    assert _holders(staging_manifests, BASELINE_POLICY) == {
         "finance-agent",
         "haku",
         "public-coder",
@@ -93,7 +80,7 @@ def test_agents_can_list_alertmanager_alerts(staging_manifests: list[dict[str, A
     }
     for name in ("claude-ai", "haku"):
         binding = find_resource(staging_manifests, "PolicyBinding", name)
-        assert {"name": policy} in binding["spec"]["forProvider"]["policySetRefs"]
+        assert {"name": BASELINE_POLICY} in binding["spec"]["forProvider"]["policySetRefs"]
     proxy = find_resource(staging_manifests, "CiliumNetworkPolicy", "egress-staging-credentials")
     assert {
         "toEndpoints": [
@@ -155,7 +142,7 @@ def test_ducktape_presets_keep_fork_and_remote_build_contract(staging_manifests:
     assert staging.ENV.app is not None
     cfg = staging.ENV.app.config
     launches = preset_launch_sets(staging_manifests)
-    expected_policies = {GITHUB_AGENTYDRAGON_AGENT_POLICY, GITHUB_CLONE_POLICY, BUILDBUDDY_POLICY}
+    expected_policies = {GITHUB_AGENTYDRAGON_AGENT_POLICY, BASELINE_POLICY, BUILDBUDDY_POLICY}
     for name in ("public-coder-ducktape", "public-coder-ducktape-ssd", "public-coder-threads"):
         preset = environment_preset_named(cfg, name)
         assert expected_policies <= set(launches[name]), name
