@@ -91,8 +91,7 @@ func (a *Invocation) rpcServices() (map[string]*cliconfig.RpcService, error) {
 	return listed, nil
 }
 
-// ConnectRPCService connects to the listed entry `name` and returns the proto service it serves.
-func (a *Invocation) ConnectRPCService(name string) (*grpc.ClientConn, protoreflect.FullName, error) {
+func (a *Invocation) rpcServiceByAlias(name string) (*cliconfig.RpcService, protoreflect.FullName, error) {
 	services, err := a.rpcServices()
 	if err != nil {
 		return nil, "", err
@@ -105,15 +104,22 @@ func (a *Invocation) ConnectRPCService(name string) (*grpc.ClientConn, protorefl
 	if !service.IsValid() {
 		return nil, "", UsageFailure("%s %q names an invalid service %q", RPCServicesVariable, name, entry.GetService())
 	}
-	connection, err := a.connect(name, entry)
-	return connection, service, err
+	return entry, service, nil
 }
 
 // ConnectGRPC connects to the one listed entry serving `service`, a full proto service name.
 func (a *Invocation) ConnectGRPC(service string) (*grpc.ClientConn, error) {
-	services, err := a.rpcServices()
+	name, entry, err := a.rpcServiceByProtoName(service)
 	if err != nil {
 		return nil, err
+	}
+	return a.connect(name, entry)
+}
+
+func (a *Invocation) rpcServiceByProtoName(service string) (string, *cliconfig.RpcService, error) {
+	services, err := a.rpcServices()
+	if err != nil {
+		return "", nil, err
 	}
 	var names []string
 	for name, entry := range services {
@@ -123,12 +129,12 @@ func (a *Invocation) ConnectGRPC(service string) (*grpc.ClientConn, error) {
 	}
 	switch len(names) {
 	case 0:
-		return nil, UsageFailure("%s lists no %s", RPCServicesVariable, service)
+		return "", nil, UsageFailure("%s lists no %s", RPCServicesVariable, service)
 	case 1:
-		return a.connect(names[0], services[names[0]])
+		return names[0], services[names[0]], nil
 	default:
 		slices.Sort(names)
-		return nil, UsageFailure("%s lists %s under several names: %s", RPCServicesVariable, service, strings.Join(names, ", "))
+		return "", nil, UsageFailure("%s lists %s under several names: %s", RPCServicesVariable, service, strings.Join(names, ", "))
 	}
 }
 
