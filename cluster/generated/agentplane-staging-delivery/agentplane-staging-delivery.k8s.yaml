@@ -398,6 +398,20 @@ data:
         controller_callers:
           - spiffe://agentplane/sandbox-controller
         identity_executor:
+          service_delegation:
+            actors:
+              - spiffe_id: spiffe://agentplane/central-sampler
+            methods:
+              - /agentplane.executor.Executor/OpenSession
+              - /agentplane.executor.Executor/StartProcess
+              - /agentplane.executor.Executor/ReadProcess
+              - /agentplane.executor.Executor/WriteProcess
+              - /agentplane.executor.Executor/SignalProcess
+              - /agentplane.executor.Executor/TerminateProcess
+              - /agentplane.executor.Executor/GetFileMetadata
+              - /agentplane.executor.Executor/OpenFile
+              - /agentplane.executor.Executor/ReadFile
+              - /agentplane.executor.Executor/CloseFile
           process_delegation:
             tool_hosts: true
       resource_metrics:
