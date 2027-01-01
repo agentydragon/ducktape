@@ -25,7 +25,7 @@ def standard_execution_limits() -> config_pb2.ExecutionLimits:
             max_stdin_queue_chunks_per_process=128,
             session_retention=Duration(seconds=3_600),
             process_retention=Duration(seconds=30),
-            unary_processes=config_pb2.ProcessServiceLimits(
+            process_service=config_pb2.ProcessServiceLimits(
                 start_wait=Duration(nanos=500_000_000),
                 # Leave five seconds of the tool peer's 30-second request timeout for transport.
                 max_wait=Duration(seconds=25),
