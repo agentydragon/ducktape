@@ -46,7 +46,7 @@ visual("test_session_notifications", desktop, async (page, capture) => {
   const cursors = page.getByText("Cursors: latest");
   await expect(diagnostics).toBeVisible();
   await expect(cursors).toBeHidden();
-  await expect(page.getByText("Latest notice through 7: runner admitted")).toBeVisible();
+  await expect(page.getByText("Latest notice through 7: RUNNER_ADMITTED")).toBeVisible();
   await expect(page.getByRole("dialog").locator(`a[href="${firstSessionHref}"]`)).toHaveCount(0);
   await capture();
   await diagnostics.click();
@@ -71,7 +71,7 @@ for (const { id, deleted, state, reason } of [
     );
     const drawer = page.getByRole("dialog", { name: /^Notifications/ });
     const explanation = drawer.getByText("This Session's required Environment was deleted.");
-    const delivery = state.toLowerCase().replaceAll("_", " ");
+    const delivery = state;
     const notice = drawer.getByText("Latest notice through 740: " + delivery, { exact: true });
     const showExplanation = deleted && state === "QUEUED_IN_DISPATCHER";
     if (showExplanation) {
@@ -142,8 +142,8 @@ visual("test_subscription_filter_shows_cancelled_only_on_request", desktop, asyn
   await expect(accepted).toBeInViewport();
   await expect(access).toBeInViewport();
   await capture({ checkpoint: "notification_dispatcher_subscriptions_all" });
-  await expect(page.getByText("owner/repo · pull request 1 · accepted · rate limited")).toBeVisible();
-  const denied = page.getByText("owner/repo · pull request 2 · accepted · access denied");
+  await expect(page.getByText("owner/repo · pull request 1 · accepted · RATE_LIMITED")).toBeVisible();
+  const denied = page.getByText("owner/repo · pull request 2 · accepted · ACCESS_DENIED");
   await expect(denied).toBeVisible();
   await denied.scrollIntoViewIfNeeded();
   const comments = page.getByText("Shared conversation comments: Conversation comments denied (HTTP 403)");
@@ -180,7 +180,7 @@ visual("test_environment_notifications", desktop, async (page, capture) => {
   await expect(page.getByText('"event":"pull_request","action":"synchronize"')).toBeVisible();
   await expect(page.getByText("Notice covered through #1 · 2 awaiting notice below")).toBeVisible();
   await expect(page.getByText("runner unavailable")).toBeVisible();
-  await expect(page.getByText("Notice: debounce · eligible in 1 min")).toBeVisible();
+  await expect(page.getByText("Notice: DEBOUNCE · eligible in 1 min")).toBeVisible();
   // A mailbox with no subscription history is not a disconnection.
   await expect(page.locator(stale)).toHaveCount(0);
   await capture();

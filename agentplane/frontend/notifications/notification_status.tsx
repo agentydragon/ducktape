@@ -41,12 +41,6 @@ function time(value: Timestamp | undefined): string {
   const text = iso(value);
   return text ? `${timeAgo(text)} (${isoTime(text)})` : "unknown";
 }
-function words(value: string): string {
-  return value
-    .replace(/^SOURCE_FAILURE_KIND_/, "")
-    .toLowerCase()
-    .replaceAll("_", " ");
-}
 function SharedRefresh({
   label,
   state,
@@ -100,7 +94,7 @@ function subscriptionLabel(sub: Subscription): string {
     sub.errorKind ??
     sub.github?.access.find((access) => access.errorKind !== undefined)?.errorKind ??
     sub.github?.subject?.errorKind;
-  if (failure !== undefined) return words(SourceFailureKind[failure] ?? "unknown");
+  if (failure !== undefined) return SourceFailureKind[failure] ?? `unknown (${failure})`;
   if (sub.github?.access.some((access) => !access.currentlyValid)) return "GitHub access not validated";
   return "no current source error";
 }
@@ -352,13 +346,17 @@ function InboxDetails({
           </Group>
           {notice && (
             <Text size="sm">
-              Latest notice through {notice.throughCursor.toString()}: {words(DeliveryState[notice.state] ?? "unknown")}
+              Latest notice through {notice.throughCursor.toString()}:{" "}
+              {DeliveryState[notice.state] ?? `unknown (${notice.state})`}
               {notice.reason && !noticeFailed(status) ? ` (${notice.reason})` : ""}
             </Text>
           )}
           {noticeFailed(status) && (
             <Text c="red" size="sm">
-              Delivery: {notice?.reason ?? words(DeliveryState[notice?.state ?? 0] ?? "unknown")}
+              Delivery:{" "}
+              {notice?.reason ??
+                DeliveryState[notice?.state ?? DeliveryState.UNSPECIFIED] ??
+                `unknown (${notice?.state})`}
             </Text>
           )}
           {deliveryWaiting && requiredEnvironmentDeleted && (
@@ -372,7 +370,7 @@ function InboxDetails({
           )}
           {status.wait !== MailboxNoticeWait.NONE && status.wait !== MailboxNoticeWait.UNSPECIFIED && (
             <Text size="sm">
-              Notice: {words(MailboxNoticeWait[status.wait] ?? "unknown")}
+              Notice: {MailboxNoticeWait[status.wait] ?? `unknown (${status.wait})`}
               {status.noticeDueAt ? ` · eligible ${time(status.noticeDueAt)}` : ""}
             </Text>
           )}

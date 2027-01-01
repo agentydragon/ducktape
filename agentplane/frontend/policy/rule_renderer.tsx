@@ -3,7 +3,7 @@ import { Box, Button, Group, Stack, Text } from "@mantine/core";
 import { EnvironmentLink, IdentityLink } from "../references/links";
 import { Fragment, type JSX, type ReactNode, useState } from "react";
 
-import { TargetSchema, type Credential, type Target } from "../../egress/api/egress_rules_pb";
+import { Target_Method, type Credential, type Target } from "../../egress/api/egress_rules_pb";
 import {
   GrantSchema,
   GitPushRule_Operation,
@@ -229,13 +229,11 @@ function SelectorSummary({ selector }: { selector: EnvironmentSelector }): React
 }
 
 function environmentOperation(op: EnvironmentAccess_Operation): string {
-  return EnvironmentAccess_Operation[op]?.replace(/^OPERATION_/, "").toLowerCase() ?? String(op);
+  return EnvironmentAccess_Operation[op] ?? String(op);
 }
 
 function sessionScope(session: SessionAccess): ReactNode {
-  const operations = session.operations.map(
-    (op) => SessionAccess_Operation[op]?.replace(/^OPERATION_/, "").toLowerCase() ?? String(op)
-  );
+  const operations = session.operations.map((op) => SessionAccess_Operation[op] ?? String(op));
   const target = session.targetIdentity;
   const identity = target?.self ? (
     "the binding subject's own Identity"
@@ -446,18 +444,8 @@ export function policyRuleTitle(rule: Grant): string {
 }
 
 function targetLabel(target: Target): string {
-  const value = toJson(TargetSchema, target);
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return "unknown target";
-  const method =
-    typeof value.method === "string"
-      ? value.method
-          .replace(/^METHOD_/, "")
-          .toLowerCase()
-          .replaceAll("_", " ")
-      : "unknown method";
-  return [method, value.header, value.field, value.scheme]
-    .filter((part) => typeof part === "string" && part)
-    .join(" · ");
+  const method = Target_Method[target.method] ?? `unknown method (${target.method})`;
+  return [method, target.header, target.field, target.scheme].filter(Boolean).join(" · ");
 }
 
 function CredentialDetails({
