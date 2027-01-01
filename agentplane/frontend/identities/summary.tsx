@@ -1,6 +1,7 @@
-import { Badge, Group, Text, Tooltip } from "@mantine/core";
+import { Badge, Text, Tooltip } from "@mantine/core";
 import type { JSX } from "react";
 
+import { PillGroup } from "../ui/pill_group/group";
 import type { KubernetesAccounts } from "./accounts";
 import type { IdentityOrigin } from "./origin";
 
@@ -21,7 +22,7 @@ export function OriginBadge({ origin }: { origin: IdentityOrigin }): JSX.Element
 
 export function AccountsReached({ reached }: { reached: KubernetesAccounts }): JSX.Element {
   return (
-    <Group gap={4}>
+    <PillGroup>
       {reached.accounts.map((account) => (
         <Badge key={account} variant="outline" color="gray" style={{ textTransform: "none" }}>
           {account}
@@ -38,6 +39,6 @@ export function AccountsReached({ reached }: { reached: KubernetesAccounts }): J
           not in view
         </Text>
       )}
-    </Group>
+    </PillGroup>
   );
 }

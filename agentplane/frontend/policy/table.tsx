@@ -1,5 +1,5 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { Badge, Box, Button, Group, Skeleton, Stack, Table, Text, Tooltip } from "@mantine/core";
+import { Badge, Box, Button, Skeleton, Stack, Table, Text, Tooltip } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
@@ -14,6 +14,7 @@ import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { BINDING_STATE_MARKS } from "../ui/status_mark";
 import { TimeAgo } from "../ui/time_ago";
 import { IDENTITY_UID_LABEL, policySetsByUid } from "./metadata";
+import { PillGroup } from "../ui/pill_group/group";
 import { PolicySetBadge } from "./set_badge";
 import { bindingState, matchesPolicySetVersion } from "./state";
 
@@ -152,7 +153,7 @@ export function BindingsTable({
           const expiresAt = expires ? timestampDate(expires) : null;
           const references = binding.spec?.policySetRefs ?? [];
           const labels = (
-            <Group gap={4} wrap="wrap">
+            <PillGroup>
               {references.length === 0 && (
                 <Text size="xs" c="red">
                   No pinned PolicySet references
@@ -194,7 +195,7 @@ export function BindingsTable({
                   />
                 );
               })}
-            </Group>
+            </PillGroup>
           );
           return (
             <Table.Tr
