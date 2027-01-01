@@ -23,6 +23,7 @@ from finance.augur.sim.observations import Decision
 from finance.augur.sim.results import Finished, Rollout
 from finance.augur.sim.schedule import Once
 from finance.augur.sim.session import ActionSession
+from finance.augur.sim.testing.accounts import declare_account
 from finance.augur.sim.testing.series import level_series
 from finance.augur.sim.testing.session import finish
 from finance.augur.sim.testing.tax_authority import filer
@@ -81,9 +82,7 @@ def _compose(case: Situation, rollout_id: int) -> World:
     if case.wages:
         openings.append((AgentId("employer"), case.wages))
     for agent_id, opening in openings:
-        world.declare_account(
-            account=AccountRef(agent_id=agent_id, account_id=AccountId("checking")), opening_balance=USD.quanta(opening)
-        )
+        declare_account(world, agent_id, opening)
     world.track(filer(ALICE, [FEDERAL], authority=IRS))
     world.declare_pool(
         agent_id=ALICE, account_id=AccountId("checking"), asset_id=AssetId(VTI.symbol), quantity_scale=VTI_SCALE

@@ -19,6 +19,7 @@ from finance.augur.sim.money import USD
 from finance.augur.sim.results import Finished, Paid, Rollout
 from finance.augur.sim.schedule import Once
 from finance.augur.sim.session import ActionSession
+from finance.augur.sim.testing.accounts import declare_account
 from finance.augur.sim.testing.bills import biller
 from finance.augur.sim.testing.rollouts import tax_by_jurisdiction
 from finance.augur.sim.testing.security_distributions import (
@@ -77,12 +78,6 @@ def _paths(payout: np.ndarray) -> tuple[Series, ...]:
     return level_series(blocks, rollout_count=1, horizon_months=HORIZON)
 
 
-def _account(world: World, agent_id: AgentId, balance: Decimal) -> None:
-    world.declare_account(
-        account=AccountRef(agent_id=agent_id, account_id=CHECKING), opening_balance=USD.quanta(balance)
-    )
-
-
 def compose(
     *,
     tax_character: Mapping[TransferIncomeCategory, int] = TREASURY,
@@ -107,8 +102,8 @@ def compose(
         horizon_months=HORIZON,
         income_sources=tuple(sorted({ORDINARY_INCOME, *categories}, key=income_source_sort_key)),
     )
-    _account(world, ALICE, opening_cash)
-    _account(world, IRS, Decimal(0))
+    declare_account(world, ALICE, opening_cash)
+    declare_account(world, IRS, Decimal(0))
     if is_taxed:
         # One single filer paying from checking to the irs agent; the rates, brackets and
         # exemptions come from the deployment's own jurisdiction records.

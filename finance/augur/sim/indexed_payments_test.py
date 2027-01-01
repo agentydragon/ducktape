@@ -19,6 +19,7 @@ from finance.augur.sim.money import USD
 from finance.augur.sim.results import Paid, Rollout
 from finance.augur.sim.schedule import Recurring
 from finance.augur.sim.session import ActionSession
+from finance.augur.sim.testing.accounts import account
 from finance.augur.sim.testing.bills import biller
 from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.world import World
@@ -42,11 +43,6 @@ def _indexed(base_amount: Decimal, *, base_month_index: int, adjustment_period_m
         base_month_index=base_month_index,
         adjustment_period_months=adjustment_period_months,
     )
-
-
-def _account(agent_id: AgentId, balance: Decimal) -> tuple[AccountRef, int]:
-    """An account and its opening balance."""
-    return AccountRef(agent_id=agent_id, account_id=CHECKING), USD.quanta(balance)
 
 
 def _compose(
@@ -95,7 +91,7 @@ def _compose(
 
 def _rent_worlds(amount: IndexedAmount, levels: list[list[float]], *, horizon_months: int) -> dict[int, World]:
     series = _series(levels, horizon_months=horizon_months)
-    accounts = (_account(AgentId("alice"), Decimal(20_000)), _account(AgentId("landlord"), Decimal(0)))
+    accounts = (account(AgentId("alice"), Decimal(20_000)), account(AgentId("landlord"), Decimal(0)))
     return {
         rollout_id: _compose(
             series,
@@ -176,7 +172,7 @@ def test_series_indexed_recurring_transfer_uses_same_amount_schedule() -> None:
                 0,
                 rollout_count=1,
                 horizon_months=13,
-                accounts=(_account(AgentId("tenant"), Decimal(20_000)), _account(AgentId("alice"), Decimal(0))),
+                accounts=(account(AgentId("tenant"), Decimal(20_000)), account(AgentId("alice"), Decimal(0))),
                 tenant_rent=amount,
             )
         }
@@ -202,9 +198,9 @@ def test_half_quantum_indexing_funds_same_month_claim_without_losing_cash() -> N
                 rollout_count=1,
                 horizon_months=3,
                 accounts=(
-                    _account(AgentId("alice"), Decimal(0)),
-                    _account(AgentId("landlord"), Decimal(0)),
-                    _account(AgentId("tenant"), Decimal(1)),
+                    account(AgentId("alice"), Decimal(0)),
+                    account(AgentId("landlord"), Decimal(0)),
+                    account(AgentId("tenant"), Decimal(1)),
                 ),
                 owed_rent=amount,
                 tenant_rent=amount,

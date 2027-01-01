@@ -52,7 +52,7 @@ from finance.augur.sim.results import Rollout
 from finance.augur.sim.schedule import Recurring
 from finance.augur.sim.session import ActionSession
 from finance.augur.sim.situs import compile_situs
-from finance.augur.sim.testing.accounts import ref
+from finance.augur.sim.testing.accounts import declare_account, ref
 from finance.augur.sim.testing.bills import biller
 from finance.augur.sim.testing.housing import financing, purchase
 from finance.augur.sim.testing.issuer_protocol import at_month, issuer_protocol
@@ -88,12 +88,6 @@ TENDER_PROCEEDS_QUANTA = TENDER_UNITS * int(TENDER_MARK) * QUANTA_PER_UNIT
 PROPERTY_HORIZON, PROPERTY_SALE_MONTH, CAPEX_MONTH = 36, 24, 12
 PROPERTY_LOCATION_ID = LocationId("loc")
 COUNTY = AgentId("county")
-
-
-def account(world: World, agent_id: AgentId, balance: Decimal | int = 0) -> None:
-    world.declare_account(
-        account=AccountRef(agent_id=agent_id, account_id=CHECKING), opening_balance=USD.quanta(balance)
-    )
 
 
 def path(key: LevelSeriesKey, levels: Sequence[Decimal], *, horizon_months: int) -> tuple[Series, ...]:
@@ -163,7 +157,7 @@ def security_sale_world() -> World:
         horizon_months=6,
         income_sources=(ORDINARY_INCOME,),
     )
-    account(world, ALICE, Decimal(1_000_000))
+    declare_account(world, ALICE, Decimal(1_000_000))
     hold_vti(world, LotId("bought"), quantity=SALE_UNITS, cost_basis=SALE_UNITS * 100, purchase_month=0)
     return world
 
@@ -176,8 +170,8 @@ def target_allocation_world() -> World:
         horizon_months=3,
         income_sources=(ORDINARY_INCOME,),
     )
-    account(world, ALICE, Decimal(1_000))
-    account(world, AgentId("landlord"))
+    declare_account(world, ALICE, Decimal(1_000))
+    declare_account(world, AgentId("landlord"))
     hold_vti(world, LotId("alice-vti"), quantity=200, cost_basis=10_000, purchase_month=-1)
     world.track(
         biller(
@@ -213,7 +207,7 @@ def private_equity_tender_world() -> World:
         horizon_months=TENDER_HORIZON,
         income_sources=(ORDINARY_INCOME,),
     )
-    account(world, ALICE, Decimal(100_000))
+    declare_account(world, ALICE, Decimal(100_000))
     world.declare_pool(agent_id=ALICE, account_id=CHECKING, asset_id=ACME_ASSET_ID, quantity_scale=ACME_SCALE)
     world.hold_lot(
         lot_id=LotId("acme-lot"),
@@ -258,7 +252,7 @@ def property_sale_world() -> World:
         (AgentId("irs"), 0),
         (COUNTY, 0),
     ):
-        account(world, agent_id, balance)
+        declare_account(world, agent_id, balance)
     world.track(filer(ALICE, [FEDERAL], authority=AgentId("irs")))
     world.declare_housing(
         Housing(

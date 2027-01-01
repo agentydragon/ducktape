@@ -13,7 +13,7 @@ from finance.augur.model.series import SecurityKey, SecuritySymbol
 from finance.augur.model.series_model import SeriesModelBundle
 from finance.augur.policy import sleeves
 from finance.augur.sim.actions import Action, LotSale, Sell
-from finance.augur.sim.books import AccountRef, SecurityLotState
+from finance.augur.sim.books import SecurityLotState
 from finance.augur.sim.external_series import compile_series, materialize_sampled_exogenous
 from finance.augur.sim.fixed_point import quantity_scale_for_asset, quantity_to_quanta
 from finance.augur.sim.ids import CHECKING, AccountId, AgentId, AssetId, JurisdictionId, LotId
@@ -27,6 +27,7 @@ from finance.augur.sim.session import ActionSession
 from finance.augur.sim.tax_authority import TaxAuthority
 from finance.augur.sim.tax_indexation import FixedNominalLaw
 from finance.augur.sim.tax_profile import TaxProfile, compile_profile
+from finance.augur.sim.testing.accounts import declare_account
 from finance.augur.sim.testing.series import level_series
 from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.world import World
@@ -124,9 +125,7 @@ def _compose(case: Situation, rollout_id: int) -> World:
         income_sources=(ORDINARY_INCOME,),
     )
     for agent_id in (ALICE, *(("irs",) if case.tax_profiles else ())):
-        world.declare_account(
-            account=AccountRef(agent_id=agent_id, account_id=AccountId("checking")), opening_balance=0
-        )
+        declare_account(world, agent_id)
     for profile in case.tax_profiles:
         world.track(TaxAuthority(compile_profile(profile, jurisdictions, currency=USD), indexation=FixedNominalLaw()))
     for (account_id, asset_id), quantity_scale in {

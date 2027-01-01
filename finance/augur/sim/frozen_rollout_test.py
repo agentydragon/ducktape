@@ -23,6 +23,7 @@ from finance.augur.sim.private_equity import TenderPolicy
 from finance.augur.sim.results import RejectedAction, Rollout
 from finance.augur.sim.schedule import Once
 from finance.augur.sim.session import ActionSession
+from finance.augur.sim.testing.accounts import declare_account
 from finance.augur.sim.testing.bills import biller
 from finance.augur.sim.testing.issuer_protocol import issuer_protocol
 from finance.augur.sim.testing.session import each, finish
@@ -48,12 +49,6 @@ PE_FREEZE_MONTH = 1
 PE_MARK_MONTHS = 3
 
 
-def account(world: World, agent_id: AgentId, account_id: AccountId = CHECKING, balance: Decimal | int = 0) -> None:
-    world.declare_account(
-        account=AccountRef(agent_id=agent_id, account_id=account_id), opening_balance=USD.quanta(balance)
-    )
-
-
 def unfundable(*, month: int, payer: AgentId, amount: Decimal | int) -> Biller:
     """One required payment larger than everything the payer has."""
 
@@ -72,7 +67,7 @@ def frozen_world(*, horizon_months: int) -> World:
 
     world = World(MarketPath((), 0, rollout_count=1), horizon_months=horizon_months, income_sources=(ORDINARY_INCOME,))
     for agent_id in (ALICE, VENDOR, IRS):
-        account(world, agent_id)
+        declare_account(world, agent_id)
     world.track(filer(ALICE, [FEDERAL], authority=IRS))
     world.track(unfundable(month=FAIL_MONTH, payer=ALICE, amount=Decimal(1)))
     return world
@@ -103,9 +98,9 @@ def private_equity_world(*, freeze: bool) -> World:
         horizon_months=PE_MARK_MONTHS,
         income_sources=(ORDINARY_INCOME,),
     )
-    account(world, PE_OWNER, balance=Decimal(100))
-    account(world, PE_OWNER, PRIVATE)
-    account(world, VENDOR)
+    declare_account(world, PE_OWNER, balance=Decimal(100))
+    declare_account(world, PE_OWNER, account_id=PRIVATE)
+    declare_account(world, VENDOR)
     world.declare_pool(agent_id=PE_OWNER, account_id=PRIVATE, asset_id=PE_ASSET_ID, quantity_scale=PE_SCALE)
     world.hold_lot(
         lot_id=LotId("pe-acme"),
