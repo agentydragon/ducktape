@@ -439,11 +439,18 @@ async def go_history_service(
             key_file=str(sampler_key),
             client_uri=CENTRAL_SAMPLER_URI,
         )
+        history_api = history_service_pb2.DESCRIPTOR.services_by_name["HistoryService"]
+        read_methods = sorted(f"/{history_api.full_name}/{method.name}" for method in history_api.methods)
         settings = config_pb2.Settings(
             read_database_pool=DatabasePool(max_open=6, max_idle=3),
             fold_database_pool=DatabasePool(max_open=4, max_idle=2),
             ingress_database_pool=DatabasePool(max_open=12, max_idle=6),
-            reader_service_callers=[APP_URI, CENTRAL_SAMPLER_URI],
+            service_caller_methods=config_pb2.ServiceCallerMethods(
+                callers={
+                    caller: config_pb2.ServiceCallerMethods.Grant(methods=read_methods)
+                    for caller in (APP_URI, CENTRAL_SAMPLER_URI)
+                }
+            ),
             service_delegation=actions_delegation,
             policy_service=policy_service,
             request_timeout=Duration(seconds=10),
