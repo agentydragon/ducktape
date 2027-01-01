@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 // guide reads use the documentation service and create no Action.
 type tools struct {
 	core              pb.ActionServiceClient
+	logger            *slog.Logger
 	docsURL           string
 	docsTimeout       time.Duration
 	maxWaitSeconds    float64
