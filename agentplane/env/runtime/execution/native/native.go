@@ -130,6 +130,7 @@ type process struct {
 	idle               time.Duration
 	expires            time.Time
 	idleTimer          *time.Timer
+	retentionTimer     *time.Timer
 	outputWaiters      int
 	mu                 sync.Mutex
 	reapRequested      bool
@@ -819,11 +820,16 @@ func (p *process) maybeClose() {
 		seq := p.next
 		p.next++
 		p.closedSeq = &seq
-		time.AfterFunc(p.server.limits.GetProcessRetention().AsDuration(), func() { p.session.reclaim(p.id, p) })
+		retention := p.server.limits.GetProcessRetention()
+		// CLEANUP(added 2026-12-31): Drop the fallback when UnaryProcessLimits.retention is required.
+		if unary := p.server.limits.GetUnaryProcesses(); p.session == p.server.owned && unary.GetRetention() != nil {
+			retention = unary.GetRetention()
+		}
+		p.retentionTimer = time.AfterFunc(retention.AsDuration(), func() { p.session.reclaim(p.id, p) })
 	}
 }
 
-// reclaim releases a closed process after its retention period.
+// reclaim releases a closed process on explicit release or retention expiry.
 func (s *Session) reclaim(id string, p *process) {
 	s.mu.Lock()
 	if s.closed || s.processes[id] != p {
@@ -837,6 +843,9 @@ func (s *Session) reclaim(id string, p *process) {
 		return
 	}
 	delete(s.processes, id)
+	if p.retentionTimer != nil {
+		p.retentionTimer.Stop()
+	}
 	// Releasing a managed process is a slow external call; other processes must not wait on s.mu.
 	s.mu.Unlock()
 	p.requestReapLocked()

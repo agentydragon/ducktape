@@ -998,6 +998,9 @@ func TestVMExecutionLimits(t *testing.T) {
 		{"missing codex limit", func(p *envconfig.ExecutionLimits) { p.Codex.MaxOpenFiles = nil }, "required"},
 		{"missing codex block", func(p *envconfig.ExecutionLimits) { p.Codex = nil }, "required"},
 		{"missing unary wait", func(p *envconfig.ExecutionLimits) { p.Native.UnaryProcesses.MaxWait = nil }, "required"},
+		{"zero unary retention", func(p *envconfig.ExecutionLimits) {
+			p.Native.UnaryProcesses.Retention = durationpb.New(0)
+		}, "duration.gt_lte"},
 		{"zero unary idle timeout", func(p *envconfig.ExecutionLimits) {
 			p.Native.UnaryProcesses.MaxIdleTimeout = durationpb.New(0)
 		}, "duration.gt_lte"},

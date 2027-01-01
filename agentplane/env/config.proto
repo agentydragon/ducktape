@@ -620,6 +620,13 @@ message UnaryProcessLimits {
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
+  // Keep closed processes and their output for this long unless released earlier.
+  // CLEANUP(added 2026-12-31): Require retention once both staging Runtime
+  // ConfigMaps supply it and Pod and VM launches mount those revisions.
+  google.protobuf.Duration retention = 5 [(buf.validate.field).duration = {
+    gt: {}
+    lte: {seconds: 2147483647}
+  }];
 }
 
 message CodexProtocolLimits {
