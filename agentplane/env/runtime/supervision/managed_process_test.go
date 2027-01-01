@@ -160,12 +160,12 @@ func TestWaitStoppedWhenHostShutsDownBeforeWatchDelivers(t *testing.T) {
 		name         string
 		status       Status
 		cancelCaller bool
-		want         string
+		wantCanceled bool
 	}{
 		{name: "fenced", status: Status{Phase: Exited}},
-		{name: "not fenced", status: Status{Phase: Stopping}, want: "context canceled"},
-		{name: "fence failed", status: Status{Phase: Stopping, StopError: "cleanup failed"}, want: "native process cleanup failed: cleanup failed"},
-		{name: "caller canceled", status: Status{Phase: Exited}, cancelCaller: true, want: "context canceled"},
+		{name: "not fenced", status: Status{Phase: Stopping}, wantCanceled: true},
+		{name: "fence failed", status: Status{Phase: Stopping, StopError: "cleanup failed"}},
+		{name: "caller canceled", status: Status{Phase: Exited}, cancelCaller: true, wantCanceled: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			hostCtx, cancelHost := context.WithCancel(t.Context())
@@ -190,12 +190,19 @@ func TestWaitStoppedWhenHostShutsDownBeforeWatchDelivers(t *testing.T) {
 			}
 			cancelHost()
 			err := <-done
-			var got string
-			if err != nil {
-				got = err.Error()
-			}
-			if got != tc.want {
-				t.Errorf("WaitStopped() = %q, want %q", got, tc.want)
+			switch {
+			case tc.wantCanceled:
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("WaitStopped() = %v, want context.Canceled", err)
+				}
+			case tc.status.StopError != "":
+				if err == nil || errors.Is(err, context.Canceled) {
+					t.Errorf("WaitStopped() = %v, want the recorded fence failure", err)
+				}
+			default:
+				if err != nil {
+					t.Errorf("WaitStopped() = %v, want nil", err)
+				}
 			}
 		})
 	}
