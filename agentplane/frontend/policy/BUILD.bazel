@@ -113,6 +113,36 @@ js_library(
 )
 
 ts_library(
+    name = "rules_in_force",
+    srcs = ["rules_in_force.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":effective_sets",
+        ":metadata",
+        ":set_rules",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/egress/api:egress_rules_pb",
+        "//agentplane/policy/api:policy_types_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "rules_in_force_test",
+    srcs = ["rules_in_force.test.tsx"],
+    deps = [
+        ":effective_sets",
+        ":metadata",
+        ":rules_in_force",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/policy/api:policy_service_pb",
+    ],
+)
+
+ts_library(
     name = "set_rules",
     srcs = ["set_rules.tsx"],
     tsconfig = TSCONFIG,

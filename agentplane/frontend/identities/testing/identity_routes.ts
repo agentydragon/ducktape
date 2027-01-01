@@ -1,7 +1,11 @@
 /** Mock Policy Service, with the Action policy and egress decisions of each Identity. */
-import { create } from "@bufbuild/protobuf";
+import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { ActionService } from "../../../action_service/api/action_service_pb";
+import {
+  ActionService,
+  CallerActionPolicySchema,
+  WatchActionPolicyResponseSchema,
+} from "../../../action_service/api/action_service_pb";
 import { EgressAdminService, WatchDecisionsResponseSchema } from "../../../egress/api/egress_admin_pb";
 import {
   PolicyService,
@@ -17,6 +21,9 @@ import { SceneFlags } from "../../testing/scene_flags";
 import { addIdentity, deleteIdentity, identities, identityBindings } from "./identities";
 
 export const identityFlags: SceneFlags<"identityStreamDropped"> = new SceneFlags();
+
+/** An Identity's Action policy rules (`auto_approve_if` as JSON) by UID, in place of the shared `actionPolicy`. */
+export const identityActionPolicies: Map<string, JsonValue[]> = new Map();
 
 function fail(code: Code, message: string): never {
   throw new ConnectError(message, code);
@@ -67,17 +74,23 @@ export const identityRoutes: Route[] = [
       signal
     )
   ),
-  rpcRoute(ActionService.method.watchActionPolicy, (input, signal) =>
-    rpcWatch(
+  rpcRoute(ActionService.method.watchActionPolicy, (input, signal) => {
+    const identity = {
+      name: identities.find((item) => item.identity?.uid === input.identityUid)?.identity?.name ?? "",
+      uid: input.identityUid ?? "",
+    };
+    const rules = identityActionPolicies.get(identity.uid);
+    return rpcWatch(
       [
-        actionPolicy({
-          name: identities.find((item) => item.identity?.uid === input.identityUid)?.identity?.name ?? "",
-          uid: input.identityUid ?? "",
-        }),
+        rules
+          ? create(WatchActionPolicyResponseSchema, {
+              actionPolicy: fromJson(CallerActionPolicySchema, { identity, synced: true, autoApproveIf: rules }),
+            })
+          : actionPolicy(identity),
       ],
       signal
-    )
-  ),
+    );
+  }),
   rpcRoute(EgressAdminService.method.watchDecisions, (input, signal) => {
     const uid = input.filter?.scope.case === "identityUid" ? input.filter.scope.value : undefined;
     const identity = identities.find((item) => item.identity?.uid === uid)?.identity;

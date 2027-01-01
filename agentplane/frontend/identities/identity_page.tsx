@@ -9,27 +9,28 @@ import { HelpTooltip } from "../../../util/frontend/help_tooltip";
 import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "../environments/live";
 import { useCredentialMetadata } from "../egress/credential_watch";
 import { ActionPolicyWatch } from "../actions/policy";
-import { EffectivePolicySets } from "../policy/effective_sets";
+import { boundSets, EffectivePolicySets } from "../policy/effective_sets";
+import { rulesInForce, RulesInForceList } from "../policy/rules_in_force";
+import { sectionsOf } from "../policy/set_rules";
 import { BINDING_GRANT_HELP, BindingsTable } from "../policy/table";
 import { EnvironmentActions } from "../environments/environment_menu";
 import { EnvironmentLink } from "../references/links";
 import { BackButton } from "../ui/back_button";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { PageTitleBar, TopbarTitle } from "../shell/topbar";
-import { kubernetesAccounts } from "./accounts";
 import { ConfirmIdentityDelete } from "./delete";
 import { identityOrigin } from "./origin";
 import { identityBindings, type IdentityBindings } from "./references";
-import { AccountsReached, OriginBadge } from "./summary";
+import { OriginBadge } from "./summary";
 import { grantIdentityPolicyBinding, revokeIdentityPolicyBinding } from "./client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { ContentSection } from "../ui/content_section/section";
 import { ContentTabPanel } from "../ui/content_tabs/panel";
-import { ResourceLinkList } from "../ui/resource_links/list";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
-import { IDENTITY_UID_LABEL, policySetsByUid } from "../policy/metadata";
+import { useNow } from "../ui/time_ago";
+import { IDENTITY_UID_LABEL } from "../policy/metadata";
 
 function ManageBindings({
   identity,
@@ -151,7 +152,61 @@ function DeleteIdentity({
   );
 }
 
-/** One identity: what it is, the Kubernetes accounts it reaches, its grants, and its delete. */
+/** A tab of the Identity page: a kind of rule in force, the Action policy, or where the rules come from. */
+interface PageTab {
+  value: string;
+  label: string;
+  count: number | null;
+}
+
+function TabLabel({ tab }: { tab: PageTab }): JSX.Element {
+  return (
+    <>
+      {tab.label}
+      {tab.count !== null && (
+        <Text span size="xs" c="dimmed">
+          {" "}
+          {tab.count}
+        </Text>
+      )}
+    </>
+  );
+}
+
+function IdentityEnvironments({ identityUid }: { identityUid: string | undefined }): JSX.Element {
+  const inventory = useRequiredEnvironmentsLive();
+  const fresh = environmentInventoryFresh(inventory);
+  const environments = inventory.snapshot?.filter((box) => box.identityUid === identityUid) ?? [];
+  return (
+    <Group component="section" aria-label="Environments using this identity" gap={6} align="center">
+      <Text size="sm" c="dimmed">
+        Environments
+      </Text>
+      {environments.map((environment) => (
+        <EnvironmentActions<HTMLSpanElement> key={environment.uid} environment={environment} fresh={fresh}>
+          {(trigger) => (
+            <span {...trigger}>
+              <EnvironmentLink uid={environment.uid} size="sm" />
+            </span>
+          )}
+        </EnvironmentActions>
+      ))}
+      {environments.length === 0 &&
+        (fresh ? (
+          <Text size="sm">none</Text>
+        ) : (
+          <Placeholder
+            waitingFor={inventory.stream.name}
+            since={inventory.stream.connection.since}
+            shape="word"
+            width="8em"
+          />
+        ))}
+    </Group>
+  );
+}
+
+/** One identity: what it is, the rules in force by kind, where they come from, and its delete. */
 export function IdentityPage({
   name,
   onBack,
@@ -162,22 +217,31 @@ export function IdentityPage({
   onDeleted: () => void;
 }): JSX.Element {
   const [params, setParams] = useSearchParams();
-  const selected = params.get("tab");
-  const tab = selected === "bindings" || selected === "actions" ? selected : "sets";
-  const inventory = useRequiredEnvironmentsLive();
   const { identities, current: identitiesCurrent, status: identityStatus } = useIdentities();
   const identity = identities?.find((candidate) => candidate.identity?.name === name) ?? null;
   // Select the exact Identity incarnation so a same-name replacement starts a separate watch.
   const identityUID = identity?.identity?.uid;
-  const environments = inventory.snapshot?.filter((box) => box.identityUid === identityUID);
   const policy = usePolicyResources(identityUID ? { case: "identityUid", value: identityUID } : undefined, identityUID);
   const credentials = useCredentialMetadata();
+  const now = useNow();
   const resources = policy.resources;
   const current = identitiesCurrent && policy.current;
   const shown = identityStatus.standing !== "current" || !policy.status ? identityStatus : policy.status;
   const waiting = resources === null && policy.status ? policy.status : identityStatus;
   const split = identity && resources ? identityBindings(identity, resources.bindings) : null;
-  const setsByUid = policySetsByUid(resources?.sets ?? []);
+  const bound = resources ? boundSets(name, resources.bindings, resources.sets, now) : [];
+  const sections = sectionsOf(rulesInForce(bound), ({ rule }) => rule.permission.case);
+  const tabs: PageTab[] = [
+    ...sections.map(({ section, rules }) =>
+      section.key === "actions"
+        ? { value: section.key, label: "Actions", count: null }
+        : { value: section.key, label: section.title, count: rules.length }
+    ),
+    { value: "sets", label: "Policy sets", count: bound.length },
+    { value: "bindings", label: "Bindings", count: resources?.bindings.length ?? null },
+  ];
+  const selected = params.get("tab");
+  const tab = tabs.find(({ value }) => value === selected)?.value ?? tabs[0]!.value;
   return (
     <Stack>
       <TopbarTitle>
@@ -194,65 +258,43 @@ export function IdentityPage({
       {identity && resources && split && (
         <LastSeen status={shown}>
           <Stack gap="sm">
-            <Stack gap="xs">
-              <Text>{identity.spec?.description}</Text>
+            <Stack gap={4}>
               <Group gap="xs">
+                {identity.spec?.description && <Text size="sm">{identity.spec.description}</Text>}
                 <OriginBadge origin={identityOrigin(identity)} />
               </Group>
+              <IdentityEnvironments identityUid={identityUID} />
             </Stack>
-            <ContentSection title="Environments using this identity">
-              {!environmentInventoryFresh(inventory) && (
-                <Text size="sm" c="dimmed">
-                  Waiting for current environment inventory…
-                </Text>
-              )}
-              {environmentInventoryFresh(inventory) && environments?.length === 0 && <Text size="sm">None</Text>}
-              {!!environments?.length && (
-                <ResourceLinkList>
-                  {environments.map((environment) => (
-                    <EnvironmentActions<HTMLSpanElement>
-                      key={environment.uid}
-                      environment={environment}
-                      fresh={environmentInventoryFresh(inventory)}
-                    >
-                      {(trigger) => (
-                        <span {...trigger}>
-                          <EnvironmentLink uid={environment.uid} size="sm" />
-                        </span>
-                      )}
-                    </EnvironmentActions>
-                  ))}
-                </ResourceLinkList>
-              )}
-            </ContentSection>
-            <ContentSection title="Kubernetes accounts">
-              <Text size="sm" c="dimmed">
-                The ServiceAccounts this identity&apos;s bindings let it act as on the API server.
-              </Text>
-              <AccountsReached reached={kubernetesAccounts(resources.bindings, setsByUid, credentials)} />
-            </ContentSection>
             <Tabs
               value={tab}
               onChange={(value) => {
                 if (!value) return;
                 const next = new URLSearchParams(params);
-                if (value !== "sets") next.set("tab", value);
-                else next.delete("tab");
+                next.set("tab", value);
                 setParams(next, { replace: true });
               }}
             >
               <Tabs.List>
-                <Tabs.Tab value="sets">Policy sets</Tabs.Tab>
-                <Tabs.Tab value="bindings">Bindings</Tabs.Tab>
-                <Tabs.Tab value="actions">Action policy</Tabs.Tab>
+                {tabs.map((item) => (
+                  <Tabs.Tab key={item.value} value={item.value}>
+                    <TabLabel tab={item} />
+                  </Tabs.Tab>
+                ))}
               </Tabs.List>
+              {sections.map(({ section, rules }) => (
+                <ContentTabPanel key={section.key} value={section.key}>
+                  {section.key === "actions"
+                    ? tab === "actions" &&
+                      identity.identity?.uid && (
+                        <ActionPolicyWatch subject={{ name, uid: identity.identity.uid }} sets={bound} />
+                      )
+                    : tab === section.key && (
+                        <RulesInForceList rules={rules} section={section} credentials={credentials} />
+                      )}
+                </ContentTabPanel>
+              ))}
               <ContentTabPanel value="sets">
-                <Stack gap="xs">
-                  <Text size="sm" c="dimmed">
-                    Policy sets named by current bindings. Each service decides which rules apply to a request.
-                  </Text>
-                  <EffectivePolicySets identityName={name} bindings={resources.bindings} sets={resources.sets} />
-                </Stack>
+                <EffectivePolicySets identityName={name} bindings={resources.bindings} sets={resources.sets} />
               </ContentTabPanel>
               <ContentTabPanel value="bindings">
                 <ContentSection
@@ -268,11 +310,6 @@ export function IdentityPage({
                     current={current}
                   />
                 </ContentSection>
-              </ContentTabPanel>
-              <ContentTabPanel value="actions">
-                {tab === "actions" && identity.identity?.uid && (
-                  <ActionPolicyWatch subject={{ name, uid: identity.identity.uid }} />
-                )}
               </ContentTabPanel>
             </Tabs>
             <DeleteIdentity

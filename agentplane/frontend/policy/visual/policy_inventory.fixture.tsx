@@ -7,6 +7,7 @@ import { connectionRoutes } from "../../connections/testing/connection_fixtures"
 import { environmentScreenRoutes, environmentScreens } from "../../environments/testing/environment_screens";
 import { bindEnvironmentIdentity } from "../../environments/testing/environment_states";
 import { identities, identityBindings } from "../../identities/testing/identities";
+import { identityActionPolicies } from "../../identities/testing/identity_routes";
 import { identityScreens } from "../../identities/testing/identity_screens";
 import { registerRoutes } from "../../testing/fetch_mock";
 import { LiveProviders } from "../../testing/live_page";
@@ -26,6 +27,7 @@ function addRealisticPolicyGrants(): void {
     fixture.environmentBinding,
     fixture.callerBinding
   );
+  identityActionPolicies.set(fixture.identity.identity!.uid, fixture.actionPolicy);
 }
 
 function mountRoute(route: string): void {

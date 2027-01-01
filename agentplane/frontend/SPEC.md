@@ -401,7 +401,16 @@ row takes precedence.
 When Create session is disabled, the phone form shows the reason beside the action. On desktop,
 hovering the button or focusing its wrapper shows the reason:
 Environment availability, an unconfirmed Session creation, Session materialization in progress, or model availability.
-The Identity page opens on **Policy sets**, showing known sets from unexpired bindings as
+Above its tabs, the Identity page shows only the Identity's description, origin and the Environments
+using it. It has one tab per kind of rule its unexpired bindings bring in (Egress, Git and GitHub,
+Actions, LLM routes, Sessions and Environments, Administration, Storage pools), only for kinds
+present and with each tab's row count, and opens on the first. **Policy sets** and **Bindings** come
+last. A rule row names each set holding it and its index there; the set's name opens that set's
+rules dialog, with no hover preview. Identical rules from several sets share one row that names every source; an egress row
+resolves when any source resolves it. An egress rule whose credential impersonates a Kubernetes
+ServiceAccount names it (`as namespace/name`).
+
+**Policy sets** shows known sets from unexpired bindings as
 wrapping badges. A badge shows when the last binding expires and omits the countdown if any
 binding is permanent. Hover or focus previews the rules and the active bindings that provide
 the set. Activating a badge opens a read-only rules dialog, with links to the contributing rows
@@ -688,14 +697,17 @@ generation keeps the binding "Not yet judged" until readers catch up. A current 
 missing or recreated selected PolicySet still shows "Refused". Binding views follow each ordered
 PolicySet reference by its UID, the only part PolicyService keeps, and label it with that set's name.
 A same-named replacement does not inherit a binding. A reference to a missing set shows its UID and
-contributes no effective sets or Kubernetes accounts.
+contributes no effective sets or rules.
 
 The Policies table displays the conditions delivered by the PolicyService binding watch. When a Binding name
 and its Revoke button do not fit beside each other, the name gets the full line and Revoke moves below it.
 The status stays beside the name and binding details use the full row at either width.
-The Identity page's **Action policy** tab and the Environment **Identity** tab show the Action
-Service's effective auto-approval rules in evaluation order. A caller identity rule covers all Actions
-running as the caller; it has no Action list or profile ID. Both tabs watch an exact Identity
+The Identity page's **Actions** tab and the Environment **Identity** tab show the Action
+Service's effective auto-approval rules by Action group. Rules for the same Actions and execution profile
+share a row, their conditions joined by "or"; a rule that takes any arguments covers the others. A row
+names its set and rule indices, shows a set execution profile, and folds a long Action list to its first
+names and a count. How the rules match, including that a rule without a profile matches only
+unprofiled requests, sits behind an info icon. Both tabs watch an exact Identity
 UID. A missing or replaced binding never selects a successor's policy. An Environment without
 a verified Identity opens neither policy watch. A disconnected watch labels the
 last complete result until a new frame arrives.
