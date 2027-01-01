@@ -16486,15 +16486,6 @@ spec:
   forProvider:
     description: The agent behind Connections enrolled from the Claude.ai MCP connector.
 ---
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: Identity
-metadata:
-  name: haku-agent
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    description: Agents of the 'haku' preset, which clone haku-state and work from it the way Haku itself does.
----
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -17694,15 +17685,6 @@ metadata:
   namespace: agentplane-staging
 automountServiceAccountToken: false
 ---
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  annotations:
-    description: "The principal for the 'haku' environment preset: agents that clone haku-state and work from it, the way Haku itself does."
-  name: haku-agent
-  namespace: agentplane-staging
-automountServiceAccountToken: false
----
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
@@ -18012,7 +17994,7 @@ apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
   annotations:
-    description: ESO copy of the view-only Coinbase CDP key from external-creds, read by explicitly authorized Haku, finance-agent, claude-ai, and haku-agent sandboxes.
+    description: ESO copy of the view-only Coinbase CDP key from external-creds, read by explicitly authorized Haku, finance-agent and claude-ai sandboxes.
   name: coinbase-api-credentials
   namespace: agentplane-staging
 spec:
@@ -18569,129 +18551,6 @@ spec:
       resolve: Always
     policySets:
       haku-gitlab-ci-build-fetch:
-        resolve: Always
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicyBinding
-metadata:
-  annotations:
-    description: What the haku-agent ServiceAccount, and sandboxes running as it, may reach and have auto-approved.
-  name: haku-agent
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    policySetRefs:
-      - name: baseline
-      - name: basic
-      - name: inference-experiments
-      - name: alertmanager-reads
-      - name: finance-agent-haku
-      - name: haku-gitlab
-      - name: packages
-      - name: google-readonly
-      - name: activitywatch-read
-      - name: aiquota-read
-      - name: haku-mailbox
-      - name: plaid-postgres-read
-      - name: coinbase
-      - name: github-downloads
-      - name: github-clone
-      - name: github-agentydragon-agent
-      - name: github-actions-logs
-      - name: github-reads
-      - name: github-identity-reads
-      - name: sandbox-self
-      - name: home-assistant-reads
-      - name: gmail-reads
-      - name: google-calendar-reads
-      - name: tana-reads
-      - name: grocy-sf-reads
-      - name: ssh-reads
-      - name: kubernetes-inspection-reads
-      - name: postscanmail-read
-      - name: cluster-diagnostics
-      - name: ovh-billing
-      - name: llm-routes-local
-      - name: llm-routes-anthropic
-      - name: llm-routes-openai
-      - name: llm-routes-google
-      - name: k8s-account-haku
-    subject:
-      identity:
-        name: haku-agent
-  referencePolicies:
-    identity:
-      resolve: Always
-    policySets:
-      activitywatch-read:
-        resolve: Always
-      aiquota-read:
-        resolve: Always
-      alertmanager-reads:
-        resolve: Always
-      baseline:
-        resolve: Always
-      basic:
-        resolve: Always
-      cluster-diagnostics:
-        resolve: Always
-      coinbase:
-        resolve: Always
-      finance-agent-haku:
-        resolve: Always
-      github-actions-logs:
-        resolve: Always
-      github-agentydragon-agent:
-        resolve: Always
-      github-clone:
-        resolve: Always
-      github-downloads:
-        resolve: Always
-      github-identity-reads:
-        resolve: Always
-      github-reads:
-        resolve: Always
-      gmail-reads:
-        resolve: Always
-      google-calendar-reads:
-        resolve: Always
-      google-readonly:
-        resolve: Always
-      grocy-sf-reads:
-        resolve: Always
-      haku-gitlab:
-        resolve: Always
-      haku-mailbox:
-        resolve: Always
-      home-assistant-reads:
-        resolve: Always
-      inference-experiments:
-        resolve: Always
-      k8s-account-haku:
-        resolve: Always
-      kubernetes-inspection-reads:
-        resolve: Always
-      llm-routes-anthropic:
-        resolve: Always
-      llm-routes-google:
-        resolve: Always
-      llm-routes-local:
-        resolve: Always
-      llm-routes-openai:
-        resolve: Always
-      ovh-billing:
-        resolve: Always
-      packages:
-        resolve: Always
-      plaid-postgres-read:
-        resolve: Always
-      postscanmail-read:
-        resolve: Always
-      sandbox-self:
-        resolve: Always
-      ssh-reads:
-        resolve: Always
-      tana-reads:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
