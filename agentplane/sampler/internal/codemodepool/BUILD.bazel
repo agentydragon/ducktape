@@ -31,7 +31,15 @@ go_test(
     name = "recovery_integration_test",
     size = "medium",
     srcs = ["recovery_integration_test.go"],
+    data = [
+        "//agentplane/code_mode/rust_worker:code_mode_worker",
+        "//agentplane/sampler/supervisor:code_mode_supervisor",
+    ],
     embed = [":codemodepool"],
+    env = {
+        "CODE_MODE_LOSS_SUPERVISOR": "$(rlocationpath //agentplane/sampler/supervisor:code_mode_supervisor)",
+        "CODE_MODE_LOSS_WORKER": "$(rlocationpath //agentplane/code_mode/rust_worker:code_mode_worker)",
+    },
     tags = ["requires_docker"],
     deps = [
         "//agentplane/code_mode:code_mode_go_proto",
@@ -43,6 +51,7 @@ go_test(
         "//agentplane/sampler/migrations",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
+        "@io_bazel_rules_go//go/runfiles",
         "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )
