@@ -527,6 +527,7 @@ flowchart TD
     SESSION_READ_SCOPES[Unscheduled: read grants on one Session, one Thread or all Sessions]
     THREAD_READ_POLICY_DESIGN -. shared grant scope .-> SESSION_READ_SCOPES
     SESSION_OPEN_LIMITS[Unscheduled: open-Session limit per Identity]
+    AGENT_SUBMIT_INPUT_RETIREMENT[Unscheduled direction: agents message other Sessions through mailboxes, not SubmitInput]
     SESSION_ACCESS_GROUPING_DESIGN --> HISTORY_ENVIRONMENT_RECORD
     SESSION_ACCESS_GROUPING_DESIGN --> THREAD_READ_POLICY
     ENVIRONMENT_SHARED_IDENTITY --> ENVIRONMENT_MANAGEMENT
@@ -588,6 +589,17 @@ Dispatcher counts; `CreateSession` and reopen past the cap fail `RESOURCE_EXHAUS
 record. Raising it patches only the cap. Sessions record only their execution Identity, so this
 counts per Identity, not per creating grant.
 **Exit:** create and reopen past the cap fail; closing a Session frees a slot.
+
+### `AGENT_SUBMIT_INPUT_RETIREMENT` — agents stop driving other Sessions through `SubmitInput`
+
+**Unscheduled direction, not a build go.** Operator, 2027-01-01 21:44 UTC: "Anyway yes, I think SubmitInput as
+a direct thing would probably go away, since it is a bit too direct a control for agent to agent communication".
+Agents would reach another Session through its
+[mailbox](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)
+(`agentplane notifications send`). Settle first: which callers keep `SubmitInput`, how
+[session delegation](../action_service/session_delegation/README.md) gives a worker its first task, and what a
+send does for an idle or suspended target
+([`WAKE_ON_DELIVERY_DESIGN`](#wake_on_delivery_design--whether-delivering-session-work-wakes-its-environment)).
 
 ### `HISTORY_ENVIRONMENT_RECORD` — History's Environment record and history tags
 
@@ -3028,7 +3040,7 @@ old paths.
 tool carries only the Environment UID and a process ID; no execution session holds the process. 2026-12-31 23:19
 UTC: "About process calls, I am not sure, I'd like to delay the decision. I think it might be easiest if we just
 said that processes belong to the environment and we don't try to even separate anything like different sessions
-running on the same executor." The drawback he names: "higher risk of different sessions interfering with each
+running on the same executor." The drawback the operator names: "higher risk of different sessions interfering with each
 other when in the same sandbox and that would be to be either thought about or prompted against and tested". The
 alternative is ownership by the Session or Identity that started the process. Handlers keep ownership behind one
 seam so either rule is a small change.
