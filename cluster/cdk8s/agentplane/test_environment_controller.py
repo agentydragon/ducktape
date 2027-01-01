@@ -41,7 +41,7 @@ from cluster.cdk8s.agentplane import (
     staging,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.environment import ActionsProps, ExposedServiceKey
+from cluster.cdk8s.agentplane.environment import ExposedServiceKey
 from cluster.cdk8s.testing.manifests import find_resource, mounted_config_yaml
 
 
@@ -292,40 +292,19 @@ def test_actions_environment_peer_shares_dispatcher_listener(
         assert dispatcher.tls.server_uri == SESSION_DISPATCHER_URI
 
 
-def _offering(key: ExposedServiceKey) -> ActionsProps:
-    return replace(
-        staging.ENV.actions,
-        exposed_services=frozenset({key}),
-        exposed_service_profile_id="test-service",
-        history_wait=None,
-    )
-
-
-def test_environments_group_grants_no_storage_or_lifecycle_authority() -> None:
-    """The group offers every Action under the service profile; the Environment Service refuses the Action Service's
-    pool reads, and its Volume, create and delete calls."""
-    env = replace(
-        staging.ENV,
-        actions=_offering(ExposedServiceKey.ENVIRONMENTS),
-        volume_managers=frozenset(),
-        direct_creators=frozenset(),
-        service_deleters=frozenset(),
-    )
+@pytest.mark.parametrize("group", [ExposedServiceKey.ENVIRONMENTS, ExposedServiceKey.SESSIONS])
+def test_reflected_group_does_not_grant_bare_actions_access(group: ExposedServiceKey) -> None:
+    env = replace(staging.ENV, actions=replace(staging.ENV.actions, exposed_services=frozenset({group})))
     authority = environment_controller.environment_service_authority(
-        env, operator_service_callers=frozenset(), wake_service_callers=frozenset(), delegate_to_actions=True
+        env,
+        operator_service_callers=frozenset(),
+        wake_service_callers=environment_controller.WAKE_SERVICE_CALLERS,
+        delegate_to_actions=True,
     )
-    assert ACTIONS_URI not in authority.volume_managers | authority.direct_creators | authority.service_deleters
-    assert ACTIONS_URI not in authority.service_managers
-    assert ACTIONS_URI in authority.service_readers & authority.service_operators
-
-
-def test_sessions_group_reads_environments_as_the_action_service() -> None:
-    env = replace(staging.ENV, actions=_offering(ExposedServiceKey.SESSIONS))
-    authority = environment_controller.environment_service_authority(
-        env, operator_service_callers=frozenset(), wake_service_callers=frozenset(), delegate_to_actions=False
-    )
-    assert ACTIONS_URI in authority.service_readers
-    assert ACTIONS_URI not in authority.service_managers | authority.service_operators
+    assert ACTIONS_URI not in authority.service_readers | authority.service_operators | authority.service_managers
+    assert ACTIONS_URI in authority.wake_service_callers
+    assert authority.service_delegation is not None
+    assert {actor.spiffe_id for actor in authority.service_delegation.actors} == {ACTIONS_URI}
 
 
 def test_app_environment_peer_matches_receiver_and_mounted_service_identity(

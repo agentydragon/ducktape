@@ -380,8 +380,7 @@ def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
     )
 
 
-_SERVICE_PROFILE = "fixture-service"
-_HISTORY_WAIT = ServiceActionGroupProps(caller_profile_id=CALLER_PROFILE, service_profile_id=_SERVICE_PROFILE)
+_HISTORY_WAIT = ServiceActionGroupProps(caller_profile_id=CALLER_PROFILE)
 
 
 def actions_props(
@@ -417,11 +416,8 @@ def actions_props(
             CALLER_PROFILE: action_config.ExecutionProfile(
                 execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
                 description="Fixture caller profile: the submitting Identity.",
-            ),
-            _SERVICE_PROFILE: action_config.ExecutionProfile(
-                execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
-                description="Fixture service profile: the Action Service workload.",
-            ),
+                allow_named_identity=True,
+            )
         },
         oauth_secret_items=oauth_secret_items,
         exposed_services=frozenset(
@@ -437,7 +433,7 @@ def actions_props(
                 ExposedServiceKey.EGRESS_ADMIN,
             }
         ),
-        exposed_service_profile_id=_SERVICE_PROFILE,
+        exposed_caller_profile_id=CALLER_PROFILE,
         history_wait=_HISTORY_WAIT,
     )
 

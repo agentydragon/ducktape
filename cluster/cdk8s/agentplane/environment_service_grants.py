@@ -3,7 +3,7 @@
 from collections import defaultdict
 from collections.abc import Iterable
 
-from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, RUNTIME_PROXY_URI
+from agentplane.net.peertls.config import APP_URI, RUNTIME_PROXY_URI
 
 _SERVICE = "/agentplane.environments.v1.EnvironmentService/"
 
@@ -34,7 +34,6 @@ def direct_method_grants(
     wake_executors: Iterable[str],
     storage_pool_writers: Iterable[str],
     identity_binders: Iterable[str],
-    service_actions: bool,
 ) -> dict[str, list[str]]:
     """Return the sorted, fully qualified EnvironmentService RPCs granted to each caller."""
     grants: dict[str, set[str]] = defaultdict(set)
@@ -66,6 +65,4 @@ def direct_method_grants(
     grant(identity_binders, "SetEnvironmentIdentity")
     grant((APP_URI,), "WatchEnvironmentResources", "WatchEnvironmentResourceSummaries", "WatchRuntimeDiagnostics")
     grant((APP_URI, RUNTIME_PROXY_URI), "WatchRuntimeAssignments")
-    if service_actions:
-        grant((ACTIONS_URI,), *SETTINGS_ACCESS, "ListStoragePools")
     return {caller: sorted(methods) for caller, methods in sorted(grants.items())}
