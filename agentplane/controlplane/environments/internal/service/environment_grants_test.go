@@ -20,13 +20,16 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -372,5 +375,110 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	second, err := rpc.CreateEnvironment(delegatedServiceContext(t, peertls.ActionsURI, owner), request)
 	if err != nil || second.GetUid() == "" || second.GetUid() == first.GetUid() {
 		t.Fatalf("recreate with the same Volumes = %v, %v, first was %s", second, err, first.GetUid())
+	}
+}
+
+func TestDelegatedEnvironmentInventoryWithoutDirectActionsGrant(t *testing.T) {
+	policy := newPolicy(t)
+	worker := policy.CreateIdentityAndWait(t, "test-inventory-worker")
+	operator := policy.CreateIdentityAndWait(t, "test-inventory-admin")
+	foreign := policy.CreateIdentityAndWait(t, "test-inventory-other")
+	own := environmentObject(environmentUID)
+	own.Spec.Identity = &environmentapi.IdentityRef{UID: worker.UID}
+	other := environmentObject(otherEnvironmentUID)
+	other.Name = "test-inventory-foreign"
+	other.Spec.Identity = &environmentapi.IdentityRef{UID: foreign.UID}
+	objects := readerWithEnvironments(t, own, other)
+
+	rules := access.NewIndex()
+	rules.PutIdentity(operator.UID)
+	const adminSetUID = "00000000-0000-4000-8000-0000000000ad"
+	rules.PutPolicySet(&policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-inventory-admin", Uid: adminSetUID},
+		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{
+			Permission: &resourcepb.Grant_Admin{Admin: &resourcepb.AdminAccess{Services: []resourcepb.AdminAccess_Service{
+				resourcepb.AdminAccess_SERVICE_ENVIRONMENTS,
+			}}},
+		}}},
+	})
+	rules.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-inventory-admin"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: operator.UID}}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: adminSetUID}},
+		},
+	})
+	identities := policy.View()
+	manager, err := resume.NewManager(lifecycle.Options{
+		Namespace: discoveryNamespace, Objects: objects.objects, Records: objects.records(), Identities: identities,
+		EnvironmentRules: rules, PolicyReady: func() error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, manager,
+		objects.options(Options{Claims: environmentclaims.Disabled()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err := (DirectServiceMethods{}).Methods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err = methods.WithConfiguredDelegation(&delegationconfig.ServiceDelegation{
+		ToolHosts: proto.Bool(true),
+		Actors:    []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
+	}, identities, &environmentpb.EnvironmentService_ServiceDesc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := grpcmethods.ServeTLS(t, peertls.EnvironmentControllerURI, methods, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, svc)
+	}, peertls.ActionsURI, peertls.MCPEdgeURI, peertls.CentralSamplerURI)
+	rpc := environmentpb.NewEnvironmentServiceClient(conn)
+
+	req := &environmentpb.ListEnvironmentsRequest{Limit: 10}
+	if _, err := rpc.ListEnvironments(serviceContext(t, peertls.ActionsURI), req); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("Action Service without delegation: %v, want PermissionDenied", err)
+	}
+	page, err := rpc.ListEnvironments(delegatedServiceContext(t, peertls.ActionsURI, operator), req)
+	if err != nil || len(page.GetItems()) != 2 {
+		t.Fatalf("named admin Action inventory = %v, %v; want both Environments", page, err)
+	}
+
+	for _, uri := range []string{peertls.MCPEdgeURI, peertls.CentralSamplerURI} {
+		t.Run(uri, func(t *testing.T) {
+			ctx := func(id auth.Identity) context.Context {
+				t.Helper()
+				envelope := &delegationpb.Delegation{
+					EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: id.Name, Uid: id.UID}},
+				}
+				if uri == peertls.MCPEdgeURI {
+					envelope.Provenance = &delegationpb.Delegation_Connection{Connection: &delegationpb.ConnectionProvenance{
+						ConnectionId: "00000000-0000-4000-8000-000000000041", GrantId: "00000000-0000-4000-8000-000000000042",
+					}}
+				} else {
+					envelope.Provenance = &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{
+						SessionId: "00000000-0000-4000-8000-000000000043",
+					}}
+				}
+				encoded, err := auth.MarshalDelegation(envelope)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return metadata.AppendToOutgoingContext(serviceContext(t, uri), auth.DelegationMetadataKey, string(encoded))
+			}
+			page, err := rpc.ListEnvironments(ctx(worker), req)
+			if err != nil || len(page.GetItems()) != 1 || page.GetItems()[0].GetUid() != environmentUID {
+				t.Fatalf("direct tool inventory = %v, %v; want only the bound Environment", page, err)
+			}
+			page, err = rpc.ListEnvironments(ctx(operator), req)
+			if err != nil || len(page.GetItems()) != 0 {
+				t.Fatalf("direct tool with the admin Identity = %v, %v; want no Action-only visibility", page, err)
+			}
+			if _, err := rpc.GetEnvironment(ctx(worker), &environmentpb.GetEnvironmentRequest{EnvironmentUid: otherEnvironmentUID}); status.Code(err) != codes.NotFound {
+				t.Fatalf("direct tool foreign Environment = %v, want NotFound", err)
+			}
+		})
 	}
 }

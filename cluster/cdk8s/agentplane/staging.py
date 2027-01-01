@@ -848,13 +848,10 @@ def environment() -> Environment:
         ),
         runtime_catalog=_RUNTIME_CATALOG,
         resource_metrics_enabled=True,
-        # The Crossplane provider reverts Action Service writes to the pools it declares below.
-        storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI, ACTIONS_URI}),
-        identity_binders=frozenset({ACTIONS_URI}),
-        volume_managers=frozenset({ACTIONS_URI}),
+        # The Crossplane provider reverts writes to the pools it declares,
+        # including writes from Actions run as an operator with Environments admin grants.
+        storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         volume_provisioners=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
-        direct_creators=frozenset({ACTIONS_URI}),
-        service_deleters=frozenset({ACTIONS_URI}),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {

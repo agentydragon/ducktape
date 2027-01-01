@@ -189,32 +189,6 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     prefix = "/agentplane.environments.v1.EnvironmentService/"
     # Pin the full staging authority matrix so any direct RPC grant change is explicit.
     expected = {
-        ACTIONS_URI: {
-            "CreateEnvironment",
-            "CreateStoragePool",
-            "CreateVolume",
-            "DeleteEnvironment",
-            "DeleteStoragePool",
-            "DeleteVolume",
-            "GetEnvironment",
-            "GetEnvironmentByName",
-            "GetEnvironmentIdentityRecord",
-            "GetRuntimeDiagnostics",
-            "GetStoragePool",
-            "GetVolume",
-            "ListEnvironments",
-            "ListStoragePools",
-            "ListVolumes",
-            "ResumeEnvironment",
-            "SetEnvironmentIdentity",
-            "SetEnvironmentIdleSuspend",
-            "SetEnvironmentWakeOnSend",
-            "SuspendEnvironment",
-            "UpdateStoragePool",
-            "WatchEnvironment",
-            "WatchEnvironmentIdentityRecord",
-            "WatchEnvironments",
-        },
         APP_URI: {
             "CreateEnvironment",
             "CreateStoragePool",
@@ -280,10 +254,11 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert {caller: set(grant.methods) for caller, grant in receiver.service_caller_methods.callers.items()} == {
         caller: {prefix + method for method in methods} for caller, methods in expected.items()
     }
-    assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
+    assert set(receiver.service_operators) == {APP_URI}
     assert set(receiver.wake_service_callers) == {APP_URI, ACTIONS_URI, SESSIONS_URI}
     assert receiver.HasField("service_delegation")
     assert [actor.spiffe_id for actor in receiver.service_delegation.actors] == [ACTIONS_URI]
+    assert receiver.service_delegation.tool_hosts
     assert list(receiver.service_delegation.methods) == [
         "/agentplane.environments.v1.EnvironmentService/WatchEnvironment"
     ]
