@@ -271,6 +271,10 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    The reviewer decides only Action requests that would otherwise wait for Rai. Egress decisions, direct RPCs under
    an agent's own Identity and native harness approvals (off in hosted Environments) have no human step to replace.
    Grant Actions widen access, so no reviewer rule should cover them.
+   Later candidate (Rai, 2027-01-01 21:52 UTC: "I guess we could also have the auto review system guard things like
+   agent communication if it comes to it"): `AppendMailboxMessage` applies sender access policy and refuses
+   otherwise ([Dispatcher spec](../controlplane/session_dispatcher/dispatcher/SPEC.md)). A send outside that policy
+   could be submitted as an Action request, so this path decides it with its own reviewer rules.
    The grant adds authority only where Rai wrote it, the W5 distinction below. Actions that no grant covers are
    the always-human list: configured, not built in. This is a new grant kind, so Rai's hold on new kinds
    (2026-12-31 05:02 UTC) applies, and it widens access, so it waits for his review.
