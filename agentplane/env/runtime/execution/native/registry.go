@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -47,6 +48,9 @@ func (p *process) expireIdle() {
 		return
 	}
 	p.idleTimer = nil
+	if !p.exited && p.killReason == 0 {
+		p.killReason = ExitIdleTimeout
+	}
 	p.requestReapLocked()
 }
 
@@ -205,7 +209,19 @@ func (r *Processes) Terminate(id string) (bool, error) {
 	return r.table.Terminate(id)
 }
 
+type ExitReason int
+
+const (
+	ExitNormal ExitReason = iota + 1
+	ExitSignal
+	ExitIdleTimeout
+	ExitTerminated
+)
+
 type ProcessSummary struct {
+	Argv           []string
+	StartedAt      time.Time
+	ExitReason     ExitReason
 	ID             string
 	Exited, Closed bool
 	ExitCode       *int
@@ -219,9 +235,13 @@ func (r *Processes) List() []ProcessSummary {
 			continue
 		}
 		p.mu.Lock()
-		result = append(result, ProcessSummary{ID: id, Exited: p.exited, Closed: p.closed, ExitCode: p.exitCode})
+		result = append(result, ProcessSummary{ID: id, Argv: slices.Clone(p.cmd.Args), StartedAt: p.startedAt, ExitReason: p.exitReason, Exited: p.exited, Closed: p.closed, ExitCode: p.exitCode})
 		p.mu.Unlock()
 	}
+	// ProcessIDs is sorted by ID, which breaks ties for equal start times.
+	slices.SortStableFunc(result, func(a, b ProcessSummary) int {
+		return a.StartedAt.Compare(b.StartedAt)
+	})
 	return result
 }
 

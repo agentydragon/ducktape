@@ -20,12 +20,12 @@ type testManaged struct {
 	signals chan syscall.Signal
 }
 
-func (p *testManaged) Wait(ctx context.Context) (int, error) {
+func (p *testManaged) Wait(ctx context.Context) (int, syscall.Signal, error) {
 	select {
 	case n := <-p.exit:
-		return n, nil
+		return n, 0, nil
 	case <-ctx.Done():
-		return 0, ctx.Err()
+		return 0, 0, ctx.Err()
 	}
 }
 

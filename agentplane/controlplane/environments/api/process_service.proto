@@ -6,6 +6,7 @@ import "agentplane/proto/action.proto";
 import "agentplane/proto/routing.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
 
 service ProcessService {
   rpc GetExecutor(GetExecutorRequest) returns (GetExecutorResponse) {
@@ -132,6 +133,14 @@ message ReadProcessResponse {
   ProcessOutput output = 1;
 }
 
+enum ProcessExitReason {
+  PROCESS_EXIT_REASON_UNSPECIFIED = 0;
+  PROCESS_EXIT_REASON_EXITED = 1;
+  PROCESS_EXIT_REASON_SIGNAL = 2;
+  PROCESS_EXIT_REASON_IDLE_TIMEOUT = 3;
+  PROCESS_EXIT_REASON_TERMINATED = 4;
+}
+
 message ProcessOutput {
   oneof stdout_data {
     string stdout = 1;
@@ -148,6 +157,7 @@ message ProcessOutput {
   optional int32 exit_code = 9;
   bool closed = 10;
   optional string failure = 11;
+  ProcessExitReason exit_reason = 12;
 }
 
 message ExecutorRestarted {}
@@ -201,6 +211,9 @@ message ProcessSummary {
   bool exited = 2;
   optional int32 exit_code = 3;
   bool closed = 4;
+  ProcessExitReason exit_reason = 5;
+  repeated string argv = 6;
+  google.protobuf.Timestamp started_at = 7;
 }
 
 message ReleaseProcessRequest {

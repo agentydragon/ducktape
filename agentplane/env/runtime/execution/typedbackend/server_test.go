@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -232,5 +233,52 @@ func TestOutputCursorBeforePartialRune(t *testing.T) {
 	out := processOutput(page)
 	if out.GetStdout() != "abc" || out.GetStderr() != "" || out.NextOffset != 13 || !out.More {
 		t.Fatalf("interleaved output = %v", out)
+	}
+}
+
+func TestProcessExitReasonsAndList(t *testing.T) {
+	core, err := native.NewWithLimits(limitstest.Native())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	server := &ProcessServer{Native: core}
+	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-caller"}}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for i, tc := range []struct {
+		cmd    string
+		reason process.ProcessExitReason
+	}{
+		{"exit 137", process.ProcessExitReason_PROCESS_EXIT_REASON_EXITED},
+		{"kill -KILL $$", process.ProcessExitReason_PROCESS_EXIT_REASON_SIGNAL},
+		{"exec /bin/cat", process.ProcessExitReason_PROCESS_EXIT_REASON_TERMINATED},
+	} {
+		argv := []string{"/bin/sh", "-c", tc.cmd}
+		before := time.Now()
+		start, err := server.StartProcess(ctx, &backend.StartProcessRequest{Scope: scope, Request: &process.StartProcessRequest{
+			Cwd: "file:///tmp", Argv: argv, IdleTimeout: durationpb.New(time.Minute), PipeStdin: true, Wait: durationpb.New(0),
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := start.Response.ProcessId
+		if tc.reason == process.ProcessExitReason_PROCESS_EXIT_REASON_TERMINATED {
+			if _, err := server.TerminateProcess(ctx, &backend.TerminateProcessRequest{Scope: scope, Request: &process.TerminateProcessRequest{ProcessId: id}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read, err := server.ReadProcess(ctx, &backend.ReadProcessRequest{Scope: scope, Request: &process.ReadProcessRequest{ProcessId: id, Wait: durationpb.New(5 * time.Second)}})
+		if err != nil || read.Response.Output.ExitReason != tc.reason || read.Response.Output.GetExitCode() != 137 {
+			t.Fatalf("%s: %v, %v", tc.cmd, read, err)
+		}
+		list, err := server.ListProcesses(ctx, &backend.ListProcessesRequest{Scope: scope})
+		if err != nil || len(list.Response.Processes) != i+1 {
+			t.Fatalf("list: %v, %v", list, err)
+		}
+		row := list.Response.Processes[i]
+		if row.ProcessId != id || row.ExitReason != tc.reason || !slices.Equal(row.Argv, argv) || row.StartedAt.AsTime().Before(before) || row.StartedAt.AsTime().After(time.Now()) {
+			t.Fatalf("newest row: %v", row)
+		}
 	}
 }

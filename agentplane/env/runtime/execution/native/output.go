@@ -20,6 +20,7 @@ type PageRequest struct {
 // OutputPage keeps chunks in byte cursor order, even across streams. Closed means
 // no more output can arrive; More means retained bytes remain after NextOffset.
 type OutputPage struct {
+	ExitReason               ExitReason
 	Chunks                   []Chunk
 	Full                     bool // The page exhausted its byte budget.
 	NextOffset, SkippedBytes uint64
@@ -80,7 +81,7 @@ func (p *process) outputPageLocked(req PageRequest, end uint64) OutputPage {
 	count := min(end-start, uint64(req.MaxBytes))
 	page := OutputPage{
 		NextOffset: start + count, SkippedBytes: start - req.Offset, More: start+count < end,
-		Exited: p.exited, Closed: p.closed, ExitCode: p.exitCode, Failure: p.failure,
+		ExitReason: p.exitReason, Exited: p.exited, Closed: p.closed, ExitCode: p.exitCode, Failure: p.failure,
 	}
 	skip := int(start - p.outputOffset)
 	remaining := int(count)
