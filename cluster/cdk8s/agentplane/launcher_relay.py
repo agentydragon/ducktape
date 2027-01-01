@@ -69,8 +69,8 @@ from kyverno_validatingpolicy_crds.io.kyverno.policies import (
     ValidatingPolicySpecVariables,
 )
 
+from agentplane.controlplane.environments.client.reference.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.egress import sidecar_config
-from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from cluster.cdk8s.agentplane import workload_pod
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.cert_manager import cluster_ca

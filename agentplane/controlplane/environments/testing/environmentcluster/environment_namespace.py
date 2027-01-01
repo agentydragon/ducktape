@@ -8,8 +8,8 @@ from kubernetes_asyncio import client as k8s_client
 
 from agentplane.controlplane.environments.testing.controller_site import ControllerSite, controller_site
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
-from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 
 
 @dataclass(frozen=True)

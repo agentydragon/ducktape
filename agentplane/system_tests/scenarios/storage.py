@@ -18,8 +18,8 @@ from kubernetes_asyncio import client as k8s
 from opentelemetry.trace import Span
 
 from agentplane.controlplane.environments.api import environment_service_pb2
+from agentplane.controlplane.environments.client.reference.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.env import config_pb2
-from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.grpc.calls import RefusedError, ServiceError
 from agentplane.proto import identity_pb2, session_pb2, volume_pb2
 from agentplane.system_tests.driver.cluster import Cluster

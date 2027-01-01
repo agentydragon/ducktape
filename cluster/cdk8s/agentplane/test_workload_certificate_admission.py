@@ -21,7 +21,6 @@ from kubernetes_asyncio.client.exceptions import ApiException
 from more_itertools import one
 from python.runfiles import Runfiles
 
-from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import (
     KubernetesApiServer,
     dry_run_admitted,
@@ -29,6 +28,7 @@ from agentplane.testing.kubernetes_apiserver import (
     wait_until_refused,
 )
 from cluster.cdk8s.agentplane import environment_controller, policy_controller, staging, workload_certificate_admission
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s.cert_manager.cluster_ca import WORKLOAD_ISSUER
 
 Body = dict[str, Any]

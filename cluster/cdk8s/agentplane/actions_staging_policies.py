@@ -37,7 +37,6 @@ from external_secrets_crds.io.external_secrets import (
 )
 
 from agentplane.action_service.sandbox.contract.actions import Action
-from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import agent_access_profiles as access
 from cluster.cdk8s.agentplane import kubernetes_account_ref, llm_route_sets
 from cluster.cdk8s.agentplane.actions import SANDBOX_GROUP
@@ -63,6 +62,7 @@ from cluster.cdk8s.agentplane.egress_staging_credentials import (
     home_assistant_read_egress_rules,
 )
 from cluster.cdk8s.agentplane.standing_caller import StandingCaller
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.authentik.sso_providers import STAGING_IDENTITY_NAME
 from cluster.cdk8s.external_creds import app as external_creds

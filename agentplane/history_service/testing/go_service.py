@@ -44,11 +44,11 @@ from agentplane.policy.testing.policy_controller_process import PolicyController
 from agentplane.postgres.background import runner_pb2
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.proto.database_pool_pb2 import DatabasePool
-from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.go_process import GoProcess, RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, workload_uri, write_ca
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 from testing.postgres import PostgresDatabaseTemplate
 from util.net import listen_tcp
 

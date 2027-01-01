@@ -23,7 +23,7 @@ vm_test(
     name = "test_retained_failure_cleanup",
     extra_deps = [
         ":conftest",
-        "//agentplane:environment_labels",
+        "//agentplane/controlplane/environments/client/reference:environment_labels",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/system_tests/deployment:rendered_fixture",
         "//agentplane/system_tests/driver:identity",

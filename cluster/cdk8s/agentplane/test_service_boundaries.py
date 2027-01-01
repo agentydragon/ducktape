@@ -11,7 +11,6 @@ import pytest_bazel
 from cdk8s import App, Chart
 from more_itertools import one
 
-from agentplane.crd_group import GROUP
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
 from cluster.cdk8s.agentplane import (
     app,
@@ -60,7 +59,7 @@ def test_deployments_have_no_sandbox_cr_grants(staging_manifests: list[dict[str,
             grant
             for grant in grants
             for resource in ("sandboxes", "sandboxes/status", "sandboxes/finalizers")
-            if grant.covers(Permission(grant.namespace, GROUP, resource, grant.verb, grant.name))
+            if grant.covers(Permission(grant.namespace, "agentplane.allegedly.works", resource, grant.verb, grant.name))
         }
         assert not forbidden, (deployment["metadata"]["name"], account, forbidden)
 

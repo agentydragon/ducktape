@@ -23,9 +23,9 @@ from agentplane.history_service.testing.history import History, scripted_history
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.policy.testing.fixtures import run_policy_controllers
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
-from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.certificate_crd import install_certificate_crd
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 from testing.postgres import DatabaseClones, DatabaseNames, PostgresDatabaseTemplate
 
 

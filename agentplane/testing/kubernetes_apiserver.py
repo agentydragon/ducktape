@@ -17,8 +17,8 @@ from more_itertools import one
 from python.runfiles import Runfiles
 from tenacity import Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.retry import exception_attempts
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 

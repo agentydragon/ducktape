@@ -19,7 +19,7 @@ import pytest
 import pytest_bazel
 
 from agentplane.controlplane.environments.api import environment_service_pb2
-from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
+from agentplane.controlplane.environments.client.reference.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.system_tests.deployment import rendered_fixture, stack as stack_module
 from agentplane.system_tests.deployment.stack import StackInputs, running_stack
 from agentplane.system_tests.driver.cluster import Cluster

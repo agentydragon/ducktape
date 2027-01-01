@@ -9,8 +9,8 @@ import grpc
 import pytest
 from kubernetes_asyncio import client
 
-from agentplane import environment_labels
 from agentplane.controlplane.environments.api import environment_service_pb2 as pb, environment_service_pb2_grpc as rpc
+from agentplane.controlplane.environments.client.reference import environment_labels
 from agentplane.net.peertls.config import ENVIRONMENT_CONTROLLER_URI
 from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers

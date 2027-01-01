@@ -23,7 +23,6 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
 )
 from agentplane.proto import database_pool_pb2
-from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
     central_sampler,
@@ -35,6 +34,7 @@ from cluster.cdk8s.agentplane import (
 )
 from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.probes import TlsGrpcHealth

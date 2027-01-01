@@ -17,8 +17,8 @@ import yaml
 from cdk8s import App, Chart
 from more_itertools import one
 
+from agentplane.controlplane.environments.client.reference.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.egress import sidecar_config
-from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane.launcher_relay import (
     CONTROLLER_USERNAME,

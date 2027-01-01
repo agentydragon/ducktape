@@ -163,8 +163,8 @@ py_library(
     name = "storage",
     srcs = ["storage.py"],
     deps = [
-        "//agentplane:environment_labels",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "//agentplane/controlplane/environments/client/reference:environment_labels",
         "//agentplane/env:config_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/proto:identity_pb2",

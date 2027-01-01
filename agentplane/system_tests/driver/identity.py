@@ -15,7 +15,6 @@ from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_f
 
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
-from agentplane.crd_group import GROUP
 from agentplane.grpc.calls import RefusedError
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cluster import Cluster
@@ -25,7 +24,8 @@ from agentplane.system_tests.driver.policy_service import policy_client, policy_
 
 # gazelle:include_dep @pypi//protobuf
 
-IDENTITY_UID_LABEL = f"{GROUP}/identity-uid"
+# Keep in sync with IdentityUIDLabel in agentplane/policy/client/resolution/records.go.
+IDENTITY_UID_LABEL = "agentplane.allegedly.works/identity-uid"
 # Environment claim synchronization runs every 60 s, including after the Kubernetes object is gone.
 CLAIM_RELEASE_SECONDS = 75
 

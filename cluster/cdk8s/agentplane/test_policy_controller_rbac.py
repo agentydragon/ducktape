@@ -7,7 +7,6 @@ import pytest
 import pytest_bazel
 from google.protobuf import json_format
 
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
@@ -24,6 +23,9 @@ from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import mounted_settings, policy_controller
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.testing.manifests import find_resource
+
+# API group of the retired Agentplane CRDs.
+GROUP = "agentplane.allegedly.works"
 
 
 @pytest.fixture(scope="module")
@@ -80,7 +82,7 @@ def test_staging_uses_only_crossplane_policy_declarations(staging_manifests: lis
     policies = [obj for obj in staging_manifests if obj["kind"] in kinds]
     assert {obj["kind"] for obj in policies} == kinds
     for obj in policies:
-        assert obj["apiVersion"] == f"{managed_group}/{VERSION}"
+        assert obj["apiVersion"] == f"{managed_group}/v1alpha1"
         assert obj["metadata"]["namespace"] == STAGING_NAMESPACE
         assert "forProvider" in obj["spec"]
 

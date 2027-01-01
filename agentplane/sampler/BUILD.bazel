@@ -276,7 +276,6 @@ py_library(
     srcs = ["gateway_stack.py"],
     deps = [
         ":testing",
-        "//agentplane:subjects",
         "//agentplane/controlplane/environments/testing:environment_service_process",
         "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
         "//agentplane/controlplane/session_dispatcher:client",
@@ -307,6 +306,7 @@ py_library(
         "//agentplane/testing:environment_fixtures",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//cluster/cdk8s/agentplane:subjects",
         "//devinfra/testing:undeclared_outputs",
         "//testing:postgres",
         "//testing:postgres_fixtures",

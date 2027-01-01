@@ -14,7 +14,6 @@ from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ConfigMap
 from constructs import Construct
 
-from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import crossplane_provider_agentplane, namespaces, node_scheduling
 from cluster.cdk8s.agentplane import (
     actions,
@@ -44,6 +43,7 @@ from cluster.cdk8s.agentplane import (
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database
+from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.monitoring import alloy_endpoints
