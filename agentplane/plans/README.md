@@ -28,6 +28,7 @@ The [task DAG](task_dag.md) owns status, prerequisites and release decisions. St
 - [Cross-agent authorization](multiagent_communication.md), [scoped Session reads](scoped_session_reads.md) and [History tags](environment_tags.md) — reconsider Environment-based proposals for independent Sessions. Broader transcript access remains on hold.
 - [Delegation workflows](session_delegation_workflows.md) — instruction composition, budgets and provisioning beyond [current tools](../action_service/session_delegation/README.md).
 - [Persistent agents and scheduled wake](persistent_agents.md) — deferred Flux declarations, Identity, placement and subscriptions.
+- [Reliable wake, watch lifetime and filtering](notification_wake_and_filtering.md) — operator inputs, the January 1 inbox flood and prior art; no direction chosen.
 - [Input metadata](notification_presentation.md), [subscription authorization](task_dag.md#subscription-authorization-before-broader-sources) and [missed GitHub updates](task_dag.md#github_mergeability_freshness--obtain-a-current-result-after-base-only-changes). [Observer behavior](../github_observer/README.md).
 
 ## Sampler and History
