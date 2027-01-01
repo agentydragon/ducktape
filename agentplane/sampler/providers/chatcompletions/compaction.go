@@ -43,7 +43,7 @@ func replacementMessage(config *samplerconfig.ChatCompaction, summary string) (m
 	if !strings.Contains(text, summary) {
 		return message{}, errors.New("compaction replacement template must include the summary verbatim")
 	}
-	return message{Role: replacementRole(config.GetReplacement()), Content: text, CompactionGenerated: true}, nil
+	return message{Role: replacementRole(config.GetReplacement()), Content: text}, nil
 }
 
 // ReplacementRole is the compaction replacement message's role, or "" when message_role is unset.
