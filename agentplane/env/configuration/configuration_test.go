@@ -51,6 +51,7 @@ func configurationFixture(t *testing.T) (map[string]any, string, string) {
 		"ingress":                         map[string]string{"target": "history.test:8081", "bearer": "ingress-placeholder"},
 		"platform_instructions":           "Test guidance.",
 		"environment_runtime_environment": map[string]any{"values": map[string]string{"TOOL_ROUTE": "http://tools.test"}},
+		"process_environment":             map[string]any{},
 		"harness_environment":             map[string]any{"inherit": []string{"PATH", "TOOL_ROUTE"}, "values": map[string]string{"HOME": directory}},
 		"codex":                           map[string]any{"binary": "/opt/tools/codex", "base_url": "http://models.test/v1", "token_env": "RUNNER_TEST_PROVIDER_TOKEN"},
 		"deadlines":                       map[string]any{"session_startup": "90s", "command_startup": "30s", "command_message": "5s", "command_fence": "90s", "session_watch_write_timeout": "10s"},
@@ -398,7 +399,7 @@ func TestProcessEnvironment(t *testing.T) {
 	writeJSONFixture(t, path, value)
 	config, _, _, err := load(path, launchPath)
 	if err != nil || len(config.ProcessEnvironment) != 0 {
-		t.Fatalf("absent process_environment: %v, %v", config.ProcessEnvironment, err)
+		t.Fatalf("empty process_environment: %v, %v", config.ProcessEnvironment, err)
 	}
 	value["process_environment"] = map[string]any{
 		"inherit": []string{"TEST_INHERITED", "TOOL_ROUTE"},
@@ -487,6 +488,7 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 	}{
 		{"zero session reconcile concurrency", func(v map[string]any) { v["session_reconcile_concurrency"] = 0 }},
 		{"negative session reconcile concurrency", func(v map[string]any) { v["session_reconcile_concurrency"] = -1 }},
+		{"missing process environment", func(v map[string]any) { delete(v, "process_environment") }},
 		{"old version", func(v map[string]any) { v["version"] = 2 }},
 		{"relative state", func(v map[string]any) { v["state_dir"] = "relative" }},
 		{"empty workspace root", func(v map[string]any) { v["workspace_root"] = "" }},
@@ -1029,6 +1031,9 @@ func TestVMExecutionLimits(t *testing.T) {
 		}, "native_execution_limits.process_retention_whole_seconds"},
 		{"zero retention", func(p *envconfig.ExecutionLimits) { p.Native.SessionRetention = durationpb.New(0) }, "duration.gt_lte"},
 		{"zero max sessions", func(p *envconfig.ExecutionLimits) { p.Native.MaxSessions = new(int32(0)) }, "int32.gt"},
+		{"missing environment policy", func(p *envconfig.ExecutionLimits) { p.Native.EnvironmentPolicy = nil }, "required"},
+		{"missing core", func(p *envconfig.ExecutionLimits) { p.Native.EnvironmentPolicy.Core = nil }, "required"},
+		{"missing restricted", func(p *envconfig.ExecutionLimits) { p.Native.EnvironmentPolicy.Restricted = nil }, "required"},
 		{"missing retention", func(p *envconfig.ExecutionLimits) { p.Native.SessionRetention = nil }, "required"},
 		{"missing codex limit", func(p *envconfig.ExecutionLimits) { p.Codex.MaxOpenFiles = nil }, "required"},
 		{"missing codex block", func(p *envconfig.ExecutionLimits) { p.Codex = nil }, "required"},

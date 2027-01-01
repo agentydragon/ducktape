@@ -50,18 +50,6 @@ func contains(names []string, key string) bool {
 
 // Build applies the Codex shell policy. A nil policy inherits nothing.
 func (p *Policy) Build(explicit map[string]string, rules *envconfig.NativeEnvironmentPolicy) ([]string, error) {
-	// CLEANUP(added 2027-01-01): delete once all Runtime writers supply environment_policy.
-	if rules == nil {
-		rules = &envconfig.NativeEnvironmentPolicy{
-			Core: &envconfig.NativeEnvironmentPolicy_Names{Names: []string{
-				"PATH", "SHELL", "TMPDIR", "TEMP", "TMP", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "USER",
-			}},
-			Restricted: &envconfig.NativeEnvironmentPolicy_Names{Names: []string{
-				"CODEX_EXEC_SERVER_NOISE_AUTH_TOKEN", "NODE_REPL_AUTH_TOKEN", "CODEX_GUARDIAN_DECISIONS_API_KEY",
-				"OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
-			}},
-		}
-	}
 	env := map[string]string{}
 	if p != nil {
 		// Codex disables its *KEY*, *SECRET* and *TOKEN* filters by default.

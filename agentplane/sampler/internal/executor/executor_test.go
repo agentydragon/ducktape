@@ -1460,6 +1460,7 @@ func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore
 	processChanges := &processChangeBroadcaster{}
 	executor := &Executor{
 		budgets: storetest.Settings().Tools(),
+		inherit: "none",
 		store:   store, owner: owner, cwd: "/tmp", processLocks: map[string]*sync.Mutex{}, processChanges: processChanges,
 	}
 	executor.workspacePrepared.Store(true)

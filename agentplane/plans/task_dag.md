@@ -914,7 +914,6 @@ flowchart LR
     SERVICE_OPERATORS_REMOVAL_DESIGN[Unscheduled: design removal of service operators]
     WAKE_ON_MESSAGE_REVIEW[Decision, unscheduled: reconsider automatic wake on send]
     DATABASE_READER_DESIGN[Design: whether to restore read-only database access]
-    EXECUTOR_ENV_POLICY_SETTINGS[Unscheduled: configure which variables Executor processes receive]
     ACTION_PRESENTATION_ANNOTATIONS[Unscheduled: proto annotations for common Action presentations]
     NAMED_IDENTITY_ACTIONS[In flight: Actions run as the named Identity, then retire the Action Service profile]
     AGENT_THREAD_LIFECYCLE[Unscheduled: agents create, close and leave Threads]
@@ -1132,24 +1131,6 @@ databases still hold its grants.
 
 **Exit:** the reader is restored under the chosen ownership, or its grants are revoked in every
 database and the role is dropped.
-
-### `EXECUTOR_ENV_POLICY_SETTINGS` — configure which variables Executor processes receive
-
-**Unscheduled; operator, 2027-01-01.** Rai, 18:19 UTC: "If there is anything we do around what is or is
-not passed, that is supposed to be configurable, and I definitely do not want any kind of magical
-hardcoded skips of certain env var name tokens without it being configured." Two built-in choices remain
-on the Session Executor path:
-
-- [`envpolicy`](../env/runtime/execution/envpolicy/policy.go) drops six Codex-internal variable names
-  (`restricted`) from every native process start, whatever the policy says.
-- The Sampler asks every process to inherit the whole executor environment
-  ([`envPolicy`](../sampler/internal/executor/processes.go), Codex's default shell policy).
-
-The ProcessService rework of [#30028](https://github.com/agentydragon/ducktape/pull/30028) may configure
-these too; delete this node once they are.
-
-**Exit:** the settings alone decide which variables a native process receives, on the Session and
-ProcessService paths.
 
 ### Agent-facing RPCs
 

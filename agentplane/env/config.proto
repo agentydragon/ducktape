@@ -72,9 +72,8 @@ message Configuration {
   Environment environment = 16 [(buf.validate.field).required = true];
   DebugCheckpoint debug_checkpoint = 17;
   RuntimeDeadlines deadlines = 20 [(buf.validate.field).required = true];
-  // Explicit variables for ProcessService commands. Omission passes nothing.
-  // CLEANUP(added 2027-01-01): require once both Pod and VM templates render process_environment.
-  EnvironmentVariables process_environment = 21;
+  // Explicit variables for ProcessService commands. An empty block passes nothing.
+  EnvironmentVariables process_environment = 21 [(buf.validate.field).required = true];
 }
 
 // Bound conversions to Go time.Duration.
@@ -527,8 +526,7 @@ message NativeExecutionLimits {
     expression: "(!has(this.process_service) || this.process_service.max_output_bytes <= this.max_read_bytes) && (!has(this.unary_processes) || this.unary_processes.max_output_bytes <= this.max_read_bytes)"
   };
 
-  // CLEANUP(added 2027-01-01): require once every Runtime writer supplies the native environment policy.
-  NativeEnvironmentPolicy environment_policy = 19;
+  NativeEnvironmentPolicy environment_policy = 19 [(buf.validate.field).required = true];
 
   int32 max_sessions = 1 [
     (buf.validate.field).required = true,

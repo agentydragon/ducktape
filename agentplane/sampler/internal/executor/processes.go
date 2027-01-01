@@ -125,12 +125,7 @@ func (e *Executor) startProcess(ctx context.Context, argv []string, cwd string, 
 
 // The deployment selects inheritance; the Sampler adds this Session's variables.
 func (e *Executor) envPolicy() *executorpb.ExecutionEnvironmentPolicy {
-	inherit := e.inherit
-	// CLEANUP(added 2027-01-01): remove once every Sampler deployment sets executor_inherit.
-	if inherit == "" {
-		inherit = "all"
-	}
-	return &executorpb.ExecutionEnvironmentPolicy{Inherit: inherit, IgnoreDefaultExcludes: true, Set: e.environment}
+	return &executorpb.ExecutionEnvironmentPolicy{Inherit: e.inherit, IgnoreDefaultExcludes: true, Set: e.environment}
 }
 
 // newChunkID is six random hex digits.
