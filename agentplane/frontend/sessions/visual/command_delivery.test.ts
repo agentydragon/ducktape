@@ -58,6 +58,13 @@ async function openHistory(page: Page) {
   return page.getByRole("dialog", { name: "Delivery history" });
 }
 
+// Chromium usually leaves the target of a tap hovered, but not always.
+async function tapAndHover(button: Locator): Promise<void> {
+  await button.tap();
+  await button.hover();
+  await expect(button).toHaveCSS("text-decoration-style", "solid");
+}
+
 visual("test_command_progress_semantics", "touch", async (page, capture, viewport) => {
   await mountDelivery(page, (h) => h.commandProgress());
   await waitForStable(page);
@@ -124,9 +131,7 @@ visual("test_command_progress_semantics", "touch", async (page, capture, viewpor
   await expect(effortFailure).toBeInViewport({ ratio: 1 });
   const effortDetails = effortRow.getByRole("button", { name: "Execution failed · delivery details" });
   if (viewport.hasTouch) {
-    await effortDetails.tap();
-    // Chromium briefly paints a tap highlight before applying the hover underline.
-    await expect(effortDetails).toHaveCSS("text-decoration-style", "solid");
+    await tapAndHover(effortDetails);
   } else {
     await effortDetails.press("Enter");
   }
@@ -267,8 +272,7 @@ visual("test_outstanding_command_conversation", "touch", async (page, capture, v
   const details = page.getByRole("dialog", { name: "Delivery details" });
   await expect(details).toHaveCount(0);
   if (viewport.hasTouch) {
-    await detailsButton.tap();
-    await expect(detailsButton).toHaveCSS("text-decoration-style", "solid");
+    await tapAndHover(detailsButton);
   } else {
     await detailsButton.focus();
     await detailsButton.press("Enter");
@@ -302,9 +306,7 @@ visual("test_outstanding_command_conversation", "touch", async (page, capture, v
   const modelCollapsed = await bounds(model);
   const modelDetails = model.getByRole("button", { name: "Outcome unknown · delivery details" });
   if (viewport.hasTouch) {
-    await modelDetails.tap();
-    // Chromium briefly paints a tap highlight before applying the hover underline.
-    await expect(modelDetails).toHaveCSS("text-decoration-style", "solid");
+    await tapAndHover(modelDetails);
   } else {
     const composer = page.getByRole("textbox", { name: "Message" });
     await composer.focus();

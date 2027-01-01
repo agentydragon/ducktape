@@ -78,7 +78,7 @@ visual("test_environment_row_context_menu", "touch", async (page, capture) => {
     await link.scrollIntoViewIfNeeded();
     const box = (await link.boundingBox())!;
     const touch = { pointerType: "touch", pointerId: 1, isPrimary: true, clientX: box.x + 10, clientY: box.y + 10 };
-    await page.clock.install();
+    await page.clock.install({ time: await page.evaluate(() => Date.now()) });
     await link.dispatchEvent("pointerdown", touch);
     await page.clock.fastForward(600);
     await link.dispatchEvent("pointerup", touch);
