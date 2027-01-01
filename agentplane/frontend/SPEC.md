@@ -402,6 +402,9 @@ binding is permanent. Hover or focus previews the rules and the active bindings 
 the set. Activating a badge opens a read-only rules dialog, with links to the contributing rows
 in **Bindings**. Binding rows show the same badge and dialog with their own rule diagnostics;
 the binding row shows the expiry. The Identities list shows each Identity's policy set summary in a column. The Environment Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
+The Identities list filter can show only Identities without referring bindings. Help beside the
+filter explains that it counts bindings the Identity does not own, rather than Environments,
+Sessions or Connections using it.
 The Identity view revokes only the Identity's own grants, those labeled with its UID; Flux-applied
 bindings stay read-only.
 

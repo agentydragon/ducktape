@@ -3,6 +3,7 @@ import { ContentRow } from "../ui/content_row/row";
 import { type JSX, useState } from "react";
 import { useSearchParams } from "react-router";
 
+import { HelpTooltip } from "../../../util/frontend/help_tooltip";
 import type { Credential } from "../../egress/api/egress_rules_pb";
 import type { Identity, PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
 import { useCredentialMetadata } from "../egress/credential_watch";
@@ -226,20 +227,22 @@ export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JS
       <Text c="dimmed" size="sm">
         An identity carries grants independently of the Environments that use it.
       </Text>
-      <Switch
-        label="Only identities without referring bindings"
-        checked={onlyUnreferenced}
-        onChange={(event) => {
-          const next = new URLSearchParams(params);
-          if (event.currentTarget.checked) next.set("unreferenced", "1");
-          else next.delete("unreferenced");
-          setParams(next, { replace: true });
-        }}
-      />
-      <Text size="xs" c="dimmed">
-        References counted here are bindings the identity does not own. Environments, Sessions and Connections naming an
-        identity are not shown yet.
-      </Text>
+      <Group gap="xs" wrap="nowrap">
+        <Switch
+          label="Only identities without referring bindings"
+          checked={onlyUnreferenced}
+          onChange={(event) => {
+            const next = new URLSearchParams(params);
+            if (event.currentTarget.checked) next.set("unreferenced", "1");
+            else next.delete("unreferenced");
+            setParams(next, { replace: true });
+          }}
+        />
+        <HelpTooltip
+          topic="referring bindings"
+          description="Counts bindings the identity does not own. This filter does not count Environments, Sessions or Connections that use the identity."
+        />
+      </Group>
       {rows === null && (
         <Table aria-label="Identities">
           <IdentityTableHead />

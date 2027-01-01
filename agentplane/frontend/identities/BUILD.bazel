@@ -167,6 +167,7 @@ ts_library(
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui/content_row",
         "//agentplane/policy/api:policy_service_pb",
+        "//util/frontend:help_tooltip",
     ],
 )
 
