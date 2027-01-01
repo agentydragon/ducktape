@@ -18,7 +18,7 @@ import { TopbarActions } from "../shell/topbar";
 import { useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { HeaderMenuTrigger } from "../ui/header_menu/trigger";
-import { IconArchive, IconArchiveOff, IconHistory } from "../ui/icons";
+import { IconArchive, IconArchiveOff, IconCircleX, IconHistory } from "../ui/icons";
 import { archiveSession, setSessionAdmission } from "./dispatcher_client";
 import type { SessionListItem } from "./inventory";
 import { useRequiredSessionsLive, useSessionListing } from "./live";
@@ -65,6 +65,7 @@ export function SessionArchiveMenuItem({ sessionItem }: { sessionItem: SessionLi
     <>
       <Menu.Item
         ref={progress.shownBy}
+        color={archived ? undefined : "red"}
         disabled={progress.pending || block !== null}
         leftSection={progress.pending ? <Loader size="xs" /> : archived ? <IconArchiveOff /> : <IconArchive />}
         closeMenuOnClick={false}
@@ -143,6 +144,7 @@ export function SessionMenuItems({
       {!sessionItem.historical && (
         <Menu.Item
           color={sessionClosed ? undefined : "red"}
+          leftSection={sessionClosed ? undefined : <IconCircleX />}
           closeMenuOnClick={false}
           onClick={() => {
             setAdmissionError(null);
