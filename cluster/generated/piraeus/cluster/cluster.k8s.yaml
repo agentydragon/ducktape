@@ -37,6 +37,26 @@ data:
     }
 immutable: false
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  annotations:
+    description: "LVM overrides for every LINSTOR satellite: thin_check repairs leaked blocks."
+  name: linstor-satellite-lvmlocal
+  namespace: piraeus-datastore
+data:
+  lvmlocal.conf: |
+    # LVM in each LINSTOR satellite container reads this after the lvm.conf that the
+    # operator's setup-lvm-configuration init container generates; these settings win.
+    global {
+    	# Upstream LVM's default. The satellites otherwise run thin_check with only "-q",
+    	# which counts leaked data blocks as fatal: a pool with even a few (cause unknown,
+    	# #23196) then refuses to activate after boot.
+    	# With this flag thin_check repairs leaks and clears needs_check during activation.
+    	thin_check_options = [ "-q", "--clear-needs-check-flag" ]
+    }
+immutable: false
+---
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -4143,6 +4163,11 @@ spec:
                   requests:
                     cpu: 400m
                     memory: 576Mi
+                volumeMounts:
+                  - mountPath: /etc/lvm/lvmlocal.conf
+                    name: lvmlocal
+                    readOnly: true
+                    subPath: lvmlocal.conf
               - livenessProbe:
                   httpGet:
                     host: 127.0.0.1
@@ -4177,6 +4202,9 @@ spec:
                   path: /var/etc/lvm/archive
                   type: DirectoryOrCreate
                 name: etc-lvm-archive
+              - configMap:
+                  name: linstor-satellite-lvmlocal
+                name: lvmlocal
         storagePools:
           - lvmThinPool:
               logicalVolumeCreateArguments:
@@ -4218,6 +4246,11 @@ spec:
                   requests:
                     cpu: 150m
                     memory: 576Mi
+                volumeMounts:
+                  - mountPath: /etc/lvm/lvmlocal.conf
+                    name: lvmlocal
+                    readOnly: true
+                    subPath: lvmlocal.conf
               - livenessProbe:
                   httpGet:
                     host: 127.0.0.1
@@ -4252,6 +4285,9 @@ spec:
                   path: /var/etc/lvm/archive
                   type: DirectoryOrCreate
                 name: etc-lvm-archive
+              - configMap:
+                  name: linstor-satellite-lvmlocal
+                name: lvmlocal
         storagePools:
           - lvmThinPool:
               logicalVolumeCreateArguments:
@@ -4293,6 +4329,11 @@ spec:
                   requests:
                     cpu: 100m
                     memory: 576Mi
+                volumeMounts:
+                  - mountPath: /etc/lvm/lvmlocal.conf
+                    name: lvmlocal
+                    readOnly: true
+                    subPath: lvmlocal.conf
               - livenessProbe:
                   httpGet:
                     host: 127.0.0.1
@@ -4327,6 +4368,9 @@ spec:
                   path: /var/etc/lvm/archive
                   type: DirectoryOrCreate
                 name: etc-lvm-archive
+              - configMap:
+                  name: linstor-satellite-lvmlocal
+                name: lvmlocal
         storagePools:
           - lvmThinPool:
               logicalVolumeCreateArguments:
@@ -4368,6 +4412,11 @@ spec:
                   requests:
                     cpu: 75m
                     memory: 512Mi
+                volumeMounts:
+                  - mountPath: /etc/lvm/lvmlocal.conf
+                    name: lvmlocal
+                    readOnly: true
+                    subPath: lvmlocal.conf
               - livenessProbe:
                   httpGet:
                     host: 127.0.0.1
@@ -4402,6 +4451,9 @@ spec:
                   path: /var/etc/lvm/archive
                   type: DirectoryOrCreate
                 name: etc-lvm-archive
+              - configMap:
+                  name: linstor-satellite-lvmlocal
+                name: lvmlocal
         storagePools:
           - lvmThinPool:
               logicalVolumeCreateArguments:
@@ -4443,6 +4495,11 @@ spec:
                   requests:
                     cpu: 125m
                     memory: 640Mi
+                volumeMounts:
+                  - mountPath: /etc/lvm/lvmlocal.conf
+                    name: lvmlocal
+                    readOnly: true
+                    subPath: lvmlocal.conf
               - livenessProbe:
                   httpGet:
                     host: 127.0.0.1
@@ -4477,6 +4534,9 @@ spec:
                   path: /var/etc/lvm/archive
                   type: DirectoryOrCreate
                 name: etc-lvm-archive
+              - configMap:
+                  name: linstor-satellite-lvmlocal
+                name: lvmlocal
         properties:
           - name: ExtCmd/WaitTimeout
             value: "180000"
@@ -4521,6 +4581,11 @@ spec:
                   requests:
                     cpu: 100m
                     memory: 512Mi
+                volumeMounts:
+                  - mountPath: /etc/lvm/lvmlocal.conf
+                    name: lvmlocal
+                    readOnly: true
+                    subPath: lvmlocal.conf
               - livenessProbe:
                   httpGet:
                     host: 127.0.0.1
@@ -4555,6 +4620,9 @@ spec:
                   path: /var/etc/lvm/archive
                   type: DirectoryOrCreate
                 name: etc-lvm-archive
+              - configMap:
+                  name: linstor-satellite-lvmlocal
+                name: lvmlocal
         properties:
           - name: ExtCmd/WaitTimeout
             value: "180000"
@@ -4599,6 +4667,11 @@ spec:
                   requests:
                     cpu: 100m
                     memory: 576Mi
+                volumeMounts:
+                  - mountPath: /etc/lvm/lvmlocal.conf
+                    name: lvmlocal
+                    readOnly: true
+                    subPath: lvmlocal.conf
               - livenessProbe:
                   httpGet:
                     host: 127.0.0.1
@@ -4633,6 +4706,9 @@ spec:
                   path: /var/etc/lvm/archive
                   type: DirectoryOrCreate
                 name: etc-lvm-archive
+              - configMap:
+                  name: linstor-satellite-lvmlocal
+                name: lvmlocal
         properties:
           - name: ExtCmd/WaitTimeout
             value: "180000"
@@ -4677,6 +4753,11 @@ spec:
                   requests:
                     cpu: 75m
                     memory: 640Mi
+                volumeMounts:
+                  - mountPath: /etc/lvm/lvmlocal.conf
+                    name: lvmlocal
+                    readOnly: true
+                    subPath: lvmlocal.conf
               - livenessProbe:
                   httpGet:
                     host: 127.0.0.1
@@ -4695,6 +4776,9 @@ spec:
                 name: lib-modules
               - $patch: delete
                 name: usr-src
+              - configMap:
+                  name: linstor-satellite-lvmlocal
+                name: lvmlocal
         properties:
           - name: ExtCmd/WaitTimeout
             value: "180000"
@@ -4751,6 +4835,11 @@ spec:
                   requests:
                     cpu: 125m
                     memory: 384Mi
+                volumeMounts:
+                  - mountPath: /etc/lvm/lvmlocal.conf
+                    name: lvmlocal
+                    readOnly: true
+                    subPath: lvmlocal.conf
               - livenessProbe:
                   httpGet:
                     host: 127.0.0.1
@@ -4769,6 +4858,9 @@ spec:
                 name: lib-modules
               - $patch: delete
                 name: usr-src
+              - configMap:
+                  name: linstor-satellite-lvmlocal
+                name: lvmlocal
         storagePools:
           - lvmThinPool:
               logicalVolumeCreateArguments:
