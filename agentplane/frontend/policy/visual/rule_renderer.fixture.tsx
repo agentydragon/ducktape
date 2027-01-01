@@ -203,19 +203,19 @@ const groups: { name: string; rules: RuleExample[] }[] = [
             case: "session",
             value: {
               operations: [SessionAccess_Operation.READ],
-              targetIdentity: { name: "test-session-owner", uid: "00000000-0000-4000-8000-000000000001" },
+              targetIdentity: { uid: "11111111-0000-4000-8000-000000000001" },
             },
           },
         }),
       },
       {
-        title: "Session send to a named Identity",
+        title: "Session send to a pinned Identity",
         rule: create(GrantSchema, {
           permission: {
             case: "session",
             value: {
               operations: [SessionAccess_Operation.SEND_INBOX_MESSAGE],
-              targetIdentity: { name: "test-message-recipient", uid: "00000000-0000-4000-8000-000000000002" },
+              targetIdentity: { uid: "22222222-0000-4000-8000-000000000002" },
             },
           },
         }),

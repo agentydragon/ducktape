@@ -338,18 +338,6 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 	switch stored := desired.(type) {
 	case *recordspb.PolicySet:
 		old, editing := previous.(*recordspb.PolicySet)
-		for _, rule := range stored.GetSpec().GetGrants() {
-			if target := rule.GetSession().GetTargetIdentity(); target.GetName() != "" {
-				uid, err := uuid.Parse(target.GetUid())
-				if err != nil || uid == uuid.Nil {
-					return status.Error(codes.InvalidArgument, "invalid session target Identity UID")
-				}
-				if _, err := tx.Identity(target.GetName(), uid); err != nil {
-					return err
-				}
-				target.Name = ""
-			}
-		}
 		if err := pinEnvironmentIdentities(tx, stored.GetSpec(), editing); err != nil {
 			return err
 		}

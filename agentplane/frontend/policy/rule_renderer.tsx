@@ -239,10 +239,10 @@ function sessionScope(session: SessionAccess): ReactNode {
     "the binding subject's own Identity"
   ) : target?.uid ? (
     <>
-      <IdentityLink uid={target.uid} recordedName={target.name} /> (pinned)
+      <IdentityLink uid={target.uid} /> (pinned)
     </>
   ) : (
-    `${target?.name || "unnamed"} (no UID pin)`
+    "unnamed (no UID pin)"
   );
   return (
     <>

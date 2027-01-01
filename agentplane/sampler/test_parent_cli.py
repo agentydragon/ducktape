@@ -226,7 +226,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                     {
                         "session": {
                             "operations": ["OPERATION_CREATE"],
-                            "targetIdentity": MessageToDict(environment.execution_identity),
+                            "targetIdentity": {"uid": environment.execution_identity.uid},
                         }
                     },
                     {

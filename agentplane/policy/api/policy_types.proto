@@ -195,7 +195,8 @@ message PostgresRule {
 }
 
 message SessionIdentity {
-  string name = 1;
+  reserved 1;
+  reserved "name";
   string uid = 2;
   bool self = 3 [(agentplane.proto.agent_field_description) = "The binding's subject, resolved for each lookup. It takes only OPERATION_CREATE, since an Identity already reads, controls and messages its own Sessions."];
 }
