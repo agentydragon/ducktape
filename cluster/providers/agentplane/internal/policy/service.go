@@ -351,8 +351,7 @@ func resolveBindingSets(ctx context.Context, service PolicyService, refs []*reso
 }
 
 func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicyBinding, previous *resourcepb.PolicyBindingSpec) (*resourcepb.PolicyBindingSpec, error) {
-	// Keep the lookup key out of the policy wire format, including when reconciling
-	// an older declaration with a name on the pin itself.
+	// Keep the lookup key out of the policy wire format.
 	params := cr.Spec.ForProvider
 	name := params.Subject.IdentityName
 	if name != "" {
@@ -361,9 +360,6 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 		}
 		params.Subject.IdentityName = ""
 		params.Subject.Identity = &v1alpha1.IdentityRef{}
-	} else if ref := params.Subject.Identity; ref != nil {
-		name = ref.Name
-		params.Subject.Identity = &v1alpha1.IdentityRef{UID: ref.UID}
 	}
 	spec, err := resourceproto.Encode(params, &resourcepb.PolicyBindingSpec{})
 	if err != nil {

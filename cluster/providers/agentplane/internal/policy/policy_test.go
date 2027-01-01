@@ -145,7 +145,7 @@ func TestPolicyBindingLifecycle(t *testing.T) {
 	recordstest.CheckLifecycle(t, func() *v1alpha1.PolicyBinding {
 		return &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{
 			ForProvider: v1alpha1.PolicyBindingParameters{
-				Subject: v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{Name: "test-identity"}}, PolicySetRefs: []v1alpha1.SetReference{{Name: "test-set-one"}},
+				Subject: v1alpha1.Subject{IdentityName: "test-identity"}, PolicySetRefs: []v1alpha1.SetReference{{Name: "test-set-one"}},
 			},
 		}}
 	}, func(store *recordstest.Store[*resourcepb.PolicyBindingSpec]) records.Operations[*v1alpha1.PolicyBinding, *resourcepb.PolicyBindingSpec] {
