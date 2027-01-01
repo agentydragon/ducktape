@@ -23,7 +23,8 @@ func (r *Driver) servePoolCalls(ctx context.Context, tools *CodeMode, sessionID 
 	}
 	defer unsubscribe()
 
-	const maxInFlight = 8
+	limits := r.settings.GetCodeModePoolCalls()
+	maxInFlight := int(limits.GetMaxInFlight())
 	type key struct {
 		cellID string
 		seq    int64
@@ -42,11 +43,11 @@ func (r *Driver) servePoolCalls(ctx context.Context, tools *CodeMode, sessionID 
 		}
 	}()
 	// A reconnect can lose a notification. Reread the bounded inbox on a rescan.
-	rescan := time.NewTicker(time.Second)
+	rescan := time.NewTicker(limits.GetRescanInterval().AsDuration())
 	defer rescan.Stop()
 	for {
 		if len(inFlight) < maxInFlight && workerCtx.Err() == nil {
-			calls, err := r.store.UnansweredCodeModeCalls(workerCtx, tools.owner, maxInFlight)
+			calls, err := r.store.UnansweredCodeModeCalls(workerCtx, tools.owner, limits.GetMaxInFlight())
 			if err != nil {
 				return err
 			}
@@ -85,8 +86,13 @@ func (r *Driver) settlePoolCall(ctx context.Context, tools *CodeMode, call sessi
 		return err
 	}
 	dispatch, err := r.store.PrepareCodeModeToolCall(ctx, tools.owner, call.CellID, call.Seq)
-	if errors.Is(err, protocol.ErrPrecondition) || errors.As(err, new(sessionstore.InterruptPendingError)) {
-		// A worker can finish between the inbox read and claim. There is no new effect to dispatch.
+	switch {
+	case errors.As(err, new(sessionstore.InterruptPendingError)):
+		return r.store.AnswerCodeModeCall(ctx, tools.owner, call.CellID, call.Seq, poolToolError("Code Mode cell interrupted."), maxReply)
+	case errors.Is(err, protocol.ErrInvalid):
+		return r.store.AnswerCodeModeCall(ctx, tools.owner, call.CellID, call.Seq, poolToolError("Invalid Code Mode tool invocation."), maxReply)
+	case errors.Is(err, protocol.ErrPrecondition):
+		// A worker can finish between the inbox read and claim.
 		return r.store.AnswerCodeModeCall(ctx, tools.owner, call.CellID, call.Seq, poolToolError("Code Mode cell is no longer live."), maxReply)
 	}
 	if err != nil {
@@ -101,7 +107,7 @@ func (r *Driver) settlePoolCall(ctx context.Context, tools *CodeMode, call sessi
 		}, maxReply)
 	}
 	unknown := func() error {
-		message := fmt.Sprintf("Tool outcome unknown after handoff. Do not replay. Intent: %s.", dispatch.IntentID)
+		message := fmt.Sprintf("Tool outcome unknown. Do not replay. Intent: %s.", dispatch.IntentID)
 		return finish(ctx, &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Abandoned{Abandoned: &intentrecord.Abandoned{}}},
 			&codemodepb.CallResult{Result: &codemodepb.CallResult_OutcomeUnknown{OutcomeUnknown: message}})
 	}

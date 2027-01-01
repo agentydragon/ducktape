@@ -348,12 +348,27 @@ message Settings {
   CodeModeBackend code_mode_backend = 97 [(buf.validate.field).enum.defined_only = true];
   // Keep these limits and the pool reader during rollback while pool handles remain live.
   agentplane.code_mode.CellLimits code_mode_cell_limits = 98;
+  // Settle callbacks for live pool cells even when stdio is selected for new cells.
+  CodeModePoolCallLimits code_mode_pool_calls = 99;
 }
 
 enum CodeModeBackend {
   CODE_MODE_BACKEND_UNSPECIFIED = 0;
   CODE_MODE_BACKEND_CODEX_STDIO = 1;
   CODE_MODE_BACKEND_POSTGRES_POOL = 2;
+}
+
+message CodeModePoolCallLimits {
+  // Maximum callbacks the owning Sampler can handle concurrently across a Session's cells.
+  int32 max_in_flight = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Recover callbacks whose wake notification was missed.
+  google.protobuf.Duration rescan_interval = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
 }
 
 message CodeModePoolReaderLimits {
