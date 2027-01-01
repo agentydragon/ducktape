@@ -10,7 +10,9 @@ import {
   AdminAccess_Service,
   EnvironmentAccess_Operation,
   SessionAccess_Operation,
+  VolumeAccess_Operation,
   type SessionAccess,
+  type VolumeAccess,
   type EnvironmentAccess,
   type EnvironmentSelector,
   type ActionPolicy,
@@ -265,6 +267,16 @@ function stackAccess(stacks: GitHubStackRule | undefined): string {
     : operations;
 }
 
+function volumeOperations(rule: VolumeAccess): string {
+  return spokenWords(
+    rule.operations.flatMap((operation) => {
+      if (operation === VolumeAccess_Operation.CREATE) return ["create"];
+      if (operation === VolumeAccess_Operation.DELETE) return ["delete"];
+      return [];
+    })
+  );
+}
+
 function summarizeRule(rule: Grant): { type: string; scope: ReactNode; truncated: boolean } {
   const p = rule.permission;
   switch (p.case) {
@@ -384,6 +396,14 @@ function summarizeRule(rule: Grant): { type: string; scope: ReactNode; truncated
     }
     case "session":
       return { type: "Session access", scope: sessionScope(p.value), truncated: false };
+    case "volume": {
+      const pools = limitList(p.value.poolUids);
+      return {
+        type: "Volume access",
+        scope: `${volumeOperations(p.value)} own volumes in ${pools.value}`,
+        truncated: pools.truncated,
+      };
+    }
     case "readStoragePoolInventory":
       return { type: "Storage pool inventory", scope: "Read inventory", truncated: false };
     case "admin": {
@@ -919,6 +939,17 @@ function renderRuleDetails({
       return <Sentence>{environmentSentence(p.value)}</Sentence>;
     case "session":
       return <Sentence>{sessionSentence(p.value)}</Sentence>;
+    case "volume":
+      return (
+        <Stack gap={4}>
+          <Sentence>Can {volumeOperations(p.value)} its own volumes in these pools:</Sentence>
+          <div className="policy-rule-hosts">
+            {p.value.poolUids.map((uid) => (
+              <Code key={uid}>{uid}</Code>
+            ))}
+          </div>
+        </Stack>
+      );
     case "readStoragePoolInventory":
       return <Sentence>Read the storage pool inventory</Sentence>;
     case "admin":

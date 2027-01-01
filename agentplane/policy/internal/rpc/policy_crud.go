@@ -609,6 +609,11 @@ func validateRules(rules []*resourcepb.Grant) error {
 				return status.Errorf(codes.InvalidArgument, "grants[%d].session: %v", i, err)
 			}
 			valid = true
+		case *resourcepb.Grant_Volume:
+			if err := validateVolumeAccess(p.Volume); err != nil {
+				return status.Errorf(codes.InvalidArgument, "grants[%d].volume: %v", i, err)
+			}
+			valid = true
 		case *resourcepb.Grant_ReadStoragePoolInventory:
 			valid = p.ReadStoragePoolInventory != nil
 		case *resourcepb.Grant_LlmRoute:
@@ -633,6 +638,34 @@ func validateRules(rules []*resourcepb.Grant) error {
 		}
 		if !valid {
 			return status.Errorf(codes.InvalidArgument, "grants[%d]: invalid %T", i, rule.GetPermission())
+		}
+	}
+	return nil
+}
+
+func validateVolumeAccess(rule *resourcepb.VolumeAccess) error {
+	operations := rule.GetOperations()
+	if len(operations) == 0 {
+		return errors.New("at least one Volume operation is required")
+	}
+	for i, operation := range operations {
+		if operation != resourcepb.VolumeAccess_OPERATION_CREATE && operation != resourcepb.VolumeAccess_OPERATION_DELETE {
+			return errors.New("Volume operations must be create or delete")
+		}
+		if slices.Contains(operations[:i], operation) {
+			return errors.New("duplicate Volume operation")
+		}
+	}
+	pools := rule.GetPoolUids()
+	if len(pools) == 0 {
+		return errors.New("at least one storage pool UID is required")
+	}
+	for i, uid := range pools {
+		if !canonicaluuid.Valid(uid) {
+			return errors.New("storage pool UIDs must be canonical nonzero UUIDs")
+		}
+		if slices.Contains(pools[:i], uid) {
+			return errors.New("duplicate storage pool UID")
 		}
 	}
 	return nil
