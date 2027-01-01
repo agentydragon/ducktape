@@ -240,6 +240,54 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 	}
 }
 
+func TestDispatcherDirectCallerMap(t *testing.T) {
+	const observer = peertls.GitHubObserverURI
+	const app = peertls.AppURI
+	const prefix = "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/"
+	const grant = "service_caller_methods:\n  callers:\n" +
+		"    " + observer + ": {methods: [" + prefix + "ListSubscriptions]}\n" +
+		"    " + app + ": {methods: [" + prefix + "ArchiveSession]}\n"
+	c, err := loadTestConfig(t, requiredFile+grant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err := c.sessionMethods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		method, caller string
+		want           bool
+	}{
+		{"ListSubscriptions", observer, true},
+		{"ListSubscriptions", app, false},
+		{"SubmitInput", observer, false},
+		{"ArchiveSession", app, true},
+		{"ArchiveSession", observer, false},
+		{"UnarchiveSession", app, false},
+	} {
+		if got := methods.AllowsService(prefix+tc.method, tc.caller); got != tc.want {
+			t.Errorf("%s on %s = %t; want %t", tc.caller, tc.method, got, tc.want)
+		}
+	}
+	if !slices.Equal(c.dispatcherServices(), []string{app, observer}) {
+		t.Fatalf("handler component grants = %v", c.dispatcherServices())
+	}
+	for name, invalid := range map[string]string{
+		"unknown":         strings.Replace(grant, "ListSubscriptions", "Unknown", 1),
+		"other service":   strings.Replace(grant, prefix+"ListSubscriptions", "/agentplane.environments.v1.EnvironmentService/GetEnvironment", 1),
+		"App-only method": strings.Replace(grant, "ListSubscriptions", "ArchiveSession", 1),
+		"invalid caller":  strings.Replace(grant, observer, "spiffe://agentplane/test/identity", 1),
+		"both formats":    grant + "dispatcher_service_callers: [" + app + "]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := loadTestConfig(t, requiredFile+invalid); err == nil {
+				t.Fatal("invalid Dispatcher direct caller grant was accepted")
+			}
+		})
+	}
+}
+
 func TestHostProcessTargetsAreAccepted(t *testing.T) {
 	settings := strings.Replace(requiredFile, "listen_address: ':8080'", "listen_address: 127.0.0.1:41001", 1)
 	settings = strings.Replace(settings, "gateway_target: 'runtime-gateway.agentplane.svc:8082'",

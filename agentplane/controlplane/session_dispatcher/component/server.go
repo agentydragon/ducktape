@@ -198,7 +198,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	}
 	service := &dispatcher.Service{
 		Host:  host,
-		Store: queueStore, DispatcherServices: sets.New(s.GetDispatcherServiceCallers()...),
+		Store: queueStore, DispatcherServices: sets.New(c.dispatcherServices()...),
 		Environments:     catalog,
 		IdentityNames:    identities.LookupUID,
 		EnvironmentNames: catalog.LookupEnvironmentName,
@@ -219,7 +219,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	if err != nil {
 		return err
 	}
-	sessionRPCs, err := sessionMethods(dispatcherSVIDs, s.GetDispatcherServiceCallers(), appOnly)
+	sessionRPCs, err := c.sessionMethods(dispatcherSVIDs)
 	if err != nil {
 		return err
 	}
@@ -354,6 +354,48 @@ func registerReflection(server *grpc.Server) error {
 		}
 	}
 	return discovery.Register(server, apis...)
+}
+
+func (c Config) sessionMethods(subjects auth.SubjectResolver) (auth.Methods, error) {
+	appOnly, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		return nil, err
+	}
+	grants := c.settings.GetServiceCallerMethods()
+	legacy := c.settings.GetDispatcherServiceCallers()
+	if grants == nil {
+		return sessionMethods(subjects, legacy, appOnly)
+	}
+	if len(legacy) != 0 {
+		return nil, errors.New("service_caller_methods and dispatcher_service_callers cannot be combined")
+	}
+
+	subject := auth.AnySubject(subjects)
+	admission := dispatcher.AdmissionMethods(appOnly, subject)
+	methods := dispatcher.Methods(subject)
+	maps.Copy(methods, admission)
+	byMethod := make(map[string][]string)
+	for _, caller := range slices.Sorted(maps.Keys(grants.GetCallers())) {
+		if err := auth.ValidateServiceCallers([]string{caller}); err != nil {
+			return nil, fmt.Errorf("service_caller_methods: %w", err)
+		}
+		for _, name := range grants.GetCallers()[caller].GetMethods() {
+			if _, ok := methods[name]; !ok {
+				return nil, fmt.Errorf("service_caller_methods: unknown SessionDispatcherService RPC %q", name)
+			}
+			if admission.AllowsService(name, peertls.AppURI) && caller != peertls.AppURI {
+				return nil, fmt.Errorf("service_caller_methods: %q is App-only", name)
+			}
+			byMethod[name] = append(byMethod[name], caller)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(methods)) {
+		methods, err = methods.WithServiceCallers([]string{name}, byMethod[name])
+		if err != nil {
+			return nil, fmt.Errorf("service_caller_methods: %w", err)
+		}
+	}
+	return methods, nil
 }
 
 func sessionMethods(subjects auth.SubjectResolver, serviceCallers []string, appOnly auth.Rule) (auth.Methods, error) {
