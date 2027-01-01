@@ -60,6 +60,7 @@ py_library(
     deps = [
         "//agentplane/net/peertls:config",
         "//agentplane/sampler:config_pb2",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 
