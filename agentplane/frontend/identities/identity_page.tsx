@@ -23,6 +23,7 @@ import { AccountsReached, OriginBadge } from "./summary";
 import { grantIdentityPolicyBinding, revokeIdentityPolicyBinding } from "./client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
+import { ContentTabPanel } from "../ui/content_tabs/panel";
 import { ResourceLinkList } from "../ui/resource_links/list";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
@@ -236,15 +237,15 @@ export function IdentityPage({
                 <Tabs.Tab value="bindings">Bindings</Tabs.Tab>
                 <Tabs.Tab value="actions">Action policy</Tabs.Tab>
               </Tabs.List>
-              <Tabs.Panel value="sets" pt="sm">
+              <ContentTabPanel value="sets">
                 <Stack gap="xs">
                   <Text size="sm" c="dimmed">
                     Policy sets named by current bindings. Each service decides which rules apply to a request.
                   </Text>
                   <EffectivePolicySets identityName={name} bindings={resources.bindings} sets={resources.sets} />
                 </Stack>
-              </Tabs.Panel>
-              <Tabs.Panel value="bindings" pt="sm">
+              </ContentTabPanel>
+              <ContentTabPanel value="bindings">
                 <Stack component="section" aria-label={`Bindings for ${name}`} gap="xs">
                   <Group gap={4}>
                     <Title order={5}>Bindings</Title>
@@ -258,12 +259,12 @@ export function IdentityPage({
                     current={current}
                   />
                 </Stack>
-              </Tabs.Panel>
-              <Tabs.Panel value="actions" pt="sm">
+              </ContentTabPanel>
+              <ContentTabPanel value="actions">
                 {tab === "actions" && identity.identity?.uid && (
                   <ActionPolicyWatch subject={{ name, uid: identity.identity.uid }} />
                 )}
-              </Tabs.Panel>
+              </ContentTabPanel>
             </Tabs>
             <DeleteIdentity
               key={identity.identity?.uid}

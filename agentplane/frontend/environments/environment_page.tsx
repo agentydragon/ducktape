@@ -9,6 +9,7 @@ import { IconPlus, IconTrash } from "../ui/icons";
 import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
 import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
 import { BackButton } from "../ui/back_button";
+import { ContentTabPanel } from "../ui/content_tabs/panel";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -533,15 +534,15 @@ export function EnvironmentPage({
           <Tabs.Tab value="status">Status</Tabs.Tab>
           {vmConsoleAvailable && <Tabs.Tab value="console">Console</Tabs.Tab>}
         </Tabs.List>
-        <Tabs.Panel value="egress_log" pt="sm">
+        <ContentTabPanel value="egress_log">
           {target && identityUid && <EgressLog key={`${target.uid}/${identityUid}`} identityUid={identityUid} />}
           {environment && !environment.identityUid && (
             <Text role="status" size="sm" c="dimmed">
               This Environment has no Identity, so there is no egress log to show.
             </Text>
           )}
-        </Tabs.Panel>
-        <Tabs.Panel value="identity" pt="sm">
+        </ContentTabPanel>
+        <ContentTabPanel value="identity">
           <Stack gap="md">
             {identity && (
               <Text size="sm">
@@ -575,8 +576,8 @@ export function EnvironmentPage({
             {target && !policy.resources && policy.status && <BindingsPlaceholder status={policy.status} />}
             {tab === "identity" && target && identity && <ActionPolicyWatch subject={identity} fence={target.uid} />}
           </Stack>
-        </Tabs.Panel>
-        <Tabs.Panel value="status" pt="sm">
+        </ContentTabPanel>
+        <ContentTabPanel value="status">
           {tab === "status" &&
             (observation.environment ? (
               <LastSeen status={statusStream}>
@@ -600,13 +601,13 @@ export function EnvironmentPage({
                 />
               )
             ))}
-        </Tabs.Panel>
+        </ContentTabPanel>
         {vmConsoleAvailable && (
-          <Tabs.Panel value="console" pt="sm">
+          <ContentTabPanel value="console">
             {tab === "console" && target && <EnvironmentConsole target={target} />}
-          </Tabs.Panel>
+          </ContentTabPanel>
         )}
-        <Tabs.Panel value="sessions" pt="sm">
+        <ContentTabPanel value="sessions">
           <Stack>
             {sessionsUnavailable && (
               <Alert color="red" role="alert">
@@ -669,7 +670,7 @@ export function EnvironmentPage({
               </Button>
             )}
           </Stack>
-        </Tabs.Panel>
+        </ContentTabPanel>
       </Tabs>
     </Stack>
   );
