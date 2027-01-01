@@ -14,10 +14,11 @@ import pytest_bazel
 from finance.augur.model.series import SecurityKey, SecuritySymbol
 from finance.augur.sim.actions import Action, DecisionActions, LotSale, PayClaim, Sell
 from finance.augur.sim.books import AccountRef, TaxAccrual
-from finance.augur.sim.fixed_point import currency_amount_to_quanta, quantity_scale_for_asset, quantity_to_quanta
+from finance.augur.sim.fixed_point import quantity_scale_for_asset, quantity_to_quanta
 from finance.augur.sim.ids import AccountId, AgentId, AssetId, JurisdictionId, LotId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.market_path import MarketPath, Series
+from finance.augur.sim.money import USD
 from finance.augur.sim.observations import Decision
 from finance.augur.sim.results import Finished, Rollout
 from finance.augur.sim.schedule import Once
@@ -40,7 +41,6 @@ QUIET, TAXED = 0, 1
 
 VTI = SecurityKey(symbol=SecuritySymbol("vti"))
 VTI_SCALE = quantity_scale_for_asset(VTI)
-QUANTUM = Decimal("0.01")
 FEDERAL = JurisdictionId("federal_us")
 
 
@@ -65,7 +65,7 @@ def _situation(prices: np.ndarray, *, quantity: Decimal | int, cost_basis: Decim
         rollout_count=rollout_count,
         horizon_months=horizon,
         lot_units=quantity_to_quanta(quantity, scale=VTI_SCALE),
-        lot_basis=int(currency_amount_to_quanta(cost_basis, quantum=QUANTUM)),
+        lot_basis=USD.quanta(cost_basis),
         wages=wages,
     )
 
@@ -82,8 +82,7 @@ def _compose(case: Situation, rollout_id: int) -> World:
         openings.append((AgentId("employer"), case.wages))
     for agent_id, opening in openings:
         world.declare_account(
-            account=AccountRef(agent_id=agent_id, account_id=AccountId("checking")),
-            opening_balance=int(currency_amount_to_quanta(opening, quantum=QUANTUM)),
+            account=AccountRef(agent_id=agent_id, account_id=AccountId("checking")), opening_balance=USD.quanta(opening)
         )
     world.track(filer(ALICE, [FEDERAL], authority=IRS))
     world.declare_pool(
@@ -107,7 +106,7 @@ def _compose(case: Situation, rollout_id: int) -> World:
             cause_id="wages",
             from_account=AccountRef(agent_id=AgentId("employer"), account_id=AccountId("checking")),
             to_account=AccountRef(agent_id=ALICE, account_id=AccountId("checking")),
-            amount=int(currency_amount_to_quanta(case.wages, quantum=QUANTUM)),
+            amount=USD.quanta(case.wages),
             income_category=ORDINARY_INCOME,
             deduction_category=None,
         )

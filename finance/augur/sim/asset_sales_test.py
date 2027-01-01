@@ -15,7 +15,7 @@ from finance.augur.policy import sleeves
 from finance.augur.sim.actions import Action, LotSale, Sell
 from finance.augur.sim.books import AccountRef, SecurityLotState
 from finance.augur.sim.external_series import compile_series, materialize_sampled_exogenous
-from finance.augur.sim.fixed_point import currency_amount_to_quanta, quantity_scale_for_asset, quantity_to_quanta
+from finance.augur.sim.fixed_point import quantity_scale_for_asset, quantity_to_quanta
 from finance.augur.sim.ids import CHECKING, AccountId, AgentId, AssetId, JurisdictionId, LotId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.jurisdictions import load_jurisdiction
@@ -34,7 +34,6 @@ from finance.augur.sim.world import World
 VTI = SecurityKey(symbol=SecuritySymbol("vti"))
 QQQ = SecurityKey(symbol=SecuritySymbol("qqq"))
 BTC = SecurityKey(symbol=SecuritySymbol("btc"))
-QUANTUM = Decimal("0.01")
 ALICE = AgentId("alice")
 VTI_ASSET = AssetId(VTI.symbol)
 
@@ -80,7 +79,7 @@ def _lot(
         purchase_month=purchase_month,
         quantity_scale=scale,
         units=quantity_to_quanta(quantity, scale=scale),
-        basis=int(currency_amount_to_quanta(basis, quantum=QUANTUM)),
+        basis=USD.quanta(basis),
     )
 
 

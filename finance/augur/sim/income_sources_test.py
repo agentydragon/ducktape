@@ -19,7 +19,6 @@ import pytest_bazel
 
 from finance.augur.policy.funding import ClaimPayer
 from finance.augur.sim.books import AccountRef
-from finance.augur.sim.fixed_point import currency_amount_to_quanta
 from finance.augur.sim.ids import CHECKING, AgentId, JurisdictionId
 from finance.augur.sim.income import (
     ORDINARY_INCOME,
@@ -30,6 +29,7 @@ from finance.augur.sim.income import (
     income_source_sort_key,
 )
 from finance.augur.sim.market_path import MarketPath
+from finance.augur.sim.money import USD
 from finance.augur.sim.results import Rollout
 from finance.augur.sim.schedule import Once
 from finance.augur.sim.session import ActionSession
@@ -38,7 +38,6 @@ from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.testing.tax_authority import filer
 from finance.augur.sim.world import World
 
-QUANTUM = Decimal("0.01")
 PAYER = AgentId("payer")
 IRS = AgentId("irs")
 # Every recipient is a California resident filing federally too.
@@ -81,8 +80,7 @@ class Payment:
 
 def _account(world: World, agent_id: AgentId, balance: Decimal) -> None:
     world.declare_account(
-        account=AccountRef(agent_id=agent_id, account_id=CHECKING),
-        opening_balance=int(currency_amount_to_quanta(balance, quantum=QUANTUM)),
+        account=AccountRef(agent_id=agent_id, account_id=CHECKING), opening_balance=USD.quanta(balance)
     )
 
 
@@ -111,7 +109,7 @@ def compose(payments: tuple[Payment, ...]) -> World:
             cause_id=f"payment-{index}",
             from_account=AccountRef(agent_id=PAYER, account_id=CHECKING),
             to_account=AccountRef(agent_id=payment.to_agent_id, account_id=CHECKING),
-            amount=int(currency_amount_to_quanta(payment.amount, quantum=QUANTUM)),
+            amount=USD.quanta(payment.amount),
             income_category=payment.source,
             deduction_category=None,
         )

@@ -41,7 +41,6 @@ from finance.augur.sim.testing.situs import flat_parcel, property_tax
 from finance.augur.sim.testing.tax_authority import filer
 from finance.augur.sim.world import World
 
-QUANTUM = Decimal("0.01")
 ALICE, PAYROLL, IRS, SELLER, BANK, COLLECTOR = (
     AgentId("alice"),
     AgentId("payroll"),
@@ -212,7 +211,7 @@ def compose(case: Situation) -> World:
         cause_id="alice_paycheck",
         from_account=AccountRef(agent_id=PAYROLL, account_id=CHECKING),
         to_account=AccountRef(agent_id=ALICE, account_id=CHECKING),
-        amount=USD.quanta(round_currency_amount(Decimal(case.annual_w2_income) / 12, quantum=QUANTUM)),
+        amount=USD.quanta(round_currency_amount(Decimal(case.annual_w2_income) / 12, quantum=USD.quantum)),
         income_category=ORDINARY_INCOME,
         deduction_category=None,
     )

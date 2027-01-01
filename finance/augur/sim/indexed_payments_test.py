@@ -12,7 +12,6 @@ from finance.augur.policy.funding import ClaimPayer
 from finance.augur.sim.books import AccountRef, Book
 from finance.augur.sim.claims import ObligationType
 from finance.augur.sim.external_series import ExternalSeriesContext, compile_series
-from finance.augur.sim.fixed_point import currency_amount_to_quanta
 from finance.augur.sim.ids import CHECKING, AgentId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.market_path import IndexedAmount, MarketPath, Series
@@ -25,7 +24,6 @@ from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.world import World
 
 RENT = RentKey(location_id=LocationId("san_francisco_ca"))
-QUANTUM = Decimal("0.01")
 
 
 def _series(levels: list[list[float]], *, horizon_months: int) -> tuple[Series, ...]:
@@ -39,7 +37,7 @@ def _series(levels: list[list[float]], *, horizon_months: int) -> tuple[Series, 
 
 def _indexed(base_amount: Decimal, *, base_month_index: int, adjustment_period_months: int) -> IndexedAmount:
     return IndexedAmount(
-        base_amount=int(currency_amount_to_quanta(base_amount, quantum=QUANTUM)),
+        base_amount=USD.quanta(base_amount),
         series_id=RENT.wire_id,
         base_month_index=base_month_index,
         adjustment_period_months=adjustment_period_months,
@@ -48,7 +46,7 @@ def _indexed(base_amount: Decimal, *, base_month_index: int, adjustment_period_m
 
 def _account(agent_id: AgentId, balance: Decimal) -> tuple[AccountRef, int]:
     """An account and its opening balance."""
-    return AccountRef(agent_id=agent_id, account_id=CHECKING), int(currency_amount_to_quanta(balance, quantum=QUANTUM))
+    return AccountRef(agent_id=agent_id, account_id=CHECKING), USD.quanta(balance)
 
 
 def _compose(

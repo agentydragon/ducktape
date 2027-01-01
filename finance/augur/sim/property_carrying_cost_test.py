@@ -16,6 +16,7 @@ from finance.augur.sim.fixed_point import round_currency_amount
 from finance.augur.sim.ids import AgentId, LiabilityId, PropertyId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.market_path import MarketPath
+from finance.augur.sim.money import USD
 from finance.augur.sim.property import Housing, ScheduledPurchase
 from finance.augur.sim.property_tax import PropertyTaxPolicy
 from finance.augur.sim.results import Rollout
@@ -27,7 +28,6 @@ from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.testing.situs import flat_parcel, property_tax
 from finance.augur.sim.world import World
 
-QUANTUM = Decimal("0.01")
 ALICE, SELLER, BANK = AgentId("alice"), AgentId("seller"), AgentId("bank")
 
 
@@ -38,7 +38,7 @@ def usd(quanta: Any) -> float:
 
 def cents(value: float) -> float:
     """A derived amount as the engine holds it: exact cents, half away from zero."""
-    return float(round_currency_amount(Decimal(str(value)), quantum=QUANTUM))
+    return float(round_currency_amount(Decimal(str(value)), quantum=USD.quantum))
 
 
 @dataclass(frozen=True)

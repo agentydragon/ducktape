@@ -12,11 +12,11 @@ from finance.augur.model.series import SP500_SYMBOL, SecurityKey, SecuritySymbol
 from finance.augur.policy.funding import full_payments
 from finance.augur.sim.actions import Action, Liquidate, LotSale, Sell, Withdraw
 from finance.augur.sim.books import AccountRef
-from finance.augur.sim.fixed_point import currency_amount_to_quanta, quantity_scale_for_asset, quantity_to_quanta
+from finance.augur.sim.fixed_point import quantity_scale_for_asset, quantity_to_quanta
 from finance.augur.sim.ids import CHECKING, AccountId, AgentId, AssetId, JurisdictionId, LotId, PortfolioId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.market_path import MarketPath, Series
-from finance.augur.sim.money import position_value
+from finance.augur.sim.money import USD, position_value
 from finance.augur.sim.observations import Observation
 from finance.augur.sim.results import Rollout
 from finance.augur.sim.session import ActionSession
@@ -26,7 +26,6 @@ from finance.augur.sim.testing.tax_authority import filer
 from finance.augur.sim.tlh import TlhAssumptions, TlhOpeningCohort
 from finance.augur.sim.world import World
 
-QUANTUM = Decimal("0.01")
 ALICE = AgentId("alice")
 IRS = AgentId("irs")
 SP500 = SecurityKey(symbol=SP500_SYMBOL)
@@ -80,7 +79,7 @@ def _lot(
         purchase_month=purchase_month,
         quantity_scale=scale,
         units=quantity_to_quanta(quantity, scale=scale),
-        basis=int(currency_amount_to_quanta(cost_basis, quantum=QUANTUM)),
+        basis=USD.quanta(cost_basis),
     )
 
 

@@ -40,7 +40,6 @@ from finance.augur.sim.testing.series import level_series
 from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.world import World
 
-QUANTUM = Decimal("0.01")
 ALICE, PAYROLL, IRS, LANDLORD = AgentId("alice"), AgentId("payroll"), AgentId("irs"), AgentId("landlord")
 FEDERAL, CALIFORNIA = JurisdictionId("federal_us"), JurisdictionId("california")
 VTI = SecurityKey(symbol=SecuritySymbol("vti"))
@@ -54,7 +53,7 @@ def usd(quanta: Any) -> float:
 
 def wage(annual: int) -> Decimal:
     """A monthly paycheck, rounded to cents before it enters the engine."""
-    return round_currency_amount(Decimal(annual) / 12, quantum=QUANTUM)
+    return round_currency_amount(Decimal(annual) / 12, quantum=USD.quantum)
 
 
 @dataclass(frozen=True)
