@@ -13,6 +13,7 @@ go_library(
         "runtime_assignments.go",
         "storage_pools.go",
         "store.go",
+        "volume_page.go",
         "volumes.go",
         "writes.go",
     ],

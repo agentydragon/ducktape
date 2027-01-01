@@ -152,12 +152,25 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Internal, "reading volume failed", err)
 	}
+	environmentUID, deleting, err := s.records.VolumeReservation(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "volume not found")
+	}
+	if err != nil {
+		return nil, rpcerror.Fail(ctx, codes.Internal, "reading volume reservation failed", err)
+	}
+	return s.projectVolume(ctx, v, pin, environmentUID, deleting)
+}
+
+func (s *Service) projectVolume(ctx context.Context, v recordstore.Volume, pin *recordstore.ClaimPin, environmentUID string, deleting bool) (*pb.Volume, error) {
+	id := v.UID.String()
 	backing := &pb.KubernetesVolumeBacking{
-		StorageClass: v.PoolStorageClass, Namespace: s.namespace, ClaimName: "volume-" + id.String(),
+		StorageClass: v.PoolStorageClass, Namespace: s.namespace, ClaimName: "volume-" + id,
 		State: pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_PROVISIONING,
 	}
 	out := &pb.Volume{
-		Uid: id.String(), PoolUid: v.PoolUID.String(), IdentityUid: v.IdentityUID.String(), Purpose: v.Purpose,
+		Uid: id, PoolUid: v.PoolUID.String(), IdentityUid: v.IdentityUID.String(), Purpose: v.Purpose,
+		EnvironmentUid: environmentUID, Deleting: deleting,
 		CapacityBytes: v.CapacityBytes, Backing: &pb.Volume_Kubernetes{Kubernetes: backing},
 	}
 	switch v.Layout.Type {
@@ -169,13 +182,6 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 		out.Layout = volumepb.VolumeLayout_VOLUME_LAYOUT_BLOCK_FILESYSTEM
 	default:
 		return nil, status.Error(codes.Internal, "unknown stored volume layout")
-	}
-	out.EnvironmentUid, out.Deleting, err = s.records.VolumeReservation(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, status.Error(codes.NotFound, "volume not found")
-	}
-	if err != nil {
-		return nil, rpcerror.Fail(ctx, codes.Internal, "reading volume reservation failed", err)
 	}
 	if pin != nil {
 		if pin.Namespace != s.namespace {
@@ -201,20 +207,13 @@ func (s *Service) ListVolumes(ctx context.Context, r *pb.ListVolumesRequest) (*p
 		after = id
 	}
 	const page = 32
-	ids, err := s.records.VolumeIDs(ctx, after, page+1)
+	rows, next, err := s.records.VolumePage(ctx, after, page)
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Internal, "listing volumes failed", err)
 	}
-	out := new(pb.ListVolumesResponse)
-	if len(ids) > page {
-		ids = ids[:page]
-		out.NextAfterUid = ids[page-1].String()
-	}
-	for _, id := range ids {
-		v, err := s.readVolume(ctx, id)
-		if status.Code(err) == codes.NotFound {
-			continue
-		}
+	out := &pb.ListVolumesResponse{NextAfterUid: next}
+	for _, row := range rows {
+		v, err := s.projectVolume(ctx, row.Volume, row.Claim, row.EnvironmentUID, row.Deleting)
 		if err != nil {
 			return nil, err
 		}
