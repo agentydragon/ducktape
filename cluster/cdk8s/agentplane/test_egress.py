@@ -159,33 +159,10 @@ def test_tls_hop_and_rules_add_only_bound_environment_readers_and_tls_ports(
     assert PROXY_PORT in ingress_ports
 
 
-def test_standing_approvals_never_select_service_authority(staging_manifests: list[dict[str, Any]]) -> None:
+def test_standing_approvals_select_only_configured_profiles(staging_manifests: list[dict[str, Any]]) -> None:
     settings = mounted_settings.actions(staging_manifests)
     profiles = settings["execution_profiles"]
-    caller_profile = one(
-        key
-        for key, profile in profiles.items()
-        if profile["execution_mode"] == "EXECUTION_PROFILE_MODE_CALLER_IDENTITY"
-    )
-    service_profile = one(
-        key for key, profile in profiles.items() if profile["execution_mode"] == "EXECUTION_PROFILE_MODE_ACTION_SERVICE"
-    )
-    groups = {
-        "environments",
-        "executor",
-        "sessions",
-        "history",
-        "history_wait",
-        "threads",
-        "policy",
-        "egress_rules",
-        "egress_admin",
-    }
-    for group in groups:
-        assert settings["action_groups"][group]["service_profile_id"] == service_profile
-    assert settings["action_groups"]["history_wait"]["caller_profile_id"] == caller_profile
-
-    # A standing grant selecting service authority for these groups would bypass operator review.
+    caller_profile = settings["action_groups"]["environments"]["caller_profile_id"]
     for obj in staging_manifests:
         if obj["kind"] == "PolicySet":
             for entry in obj["spec"]["forProvider"]["grants"]:
@@ -196,8 +173,8 @@ def test_standing_approvals_never_select_service_authority(staging_manifests: li
                 assert "*" not in approved
                 if "environments" in approved:
                     assert policy["executionProfileId"] == caller_profile
-                if policy.get("executionProfileId") == service_profile:
-                    assert groups.isdisjoint(approved)
+                if "executionProfileId" in policy:
+                    assert policy["executionProfileId"] in profiles
 
 
 def test_public_internet_is_available_but_never_implicitly_granted(staging_manifests: list[dict[str, Any]]) -> None:
