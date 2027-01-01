@@ -410,7 +410,7 @@ it("preserves credential metadata and safe target labels for egress rules", asyn
   );
   try {
     expect(container.textContent).toContain("test-api-token: Test-only API credential metadata.");
-    expect(container.textContent).toContain("scheme token · Authorization · Bearer");
+    expect(container.textContent).toContain("SCHEME_TOKEN · Authorization · Bearer");
   } finally {
     await unmount(container, root);
   }
@@ -504,7 +504,7 @@ it("renders PostgreSQL fields without duplicating backend validation", async () 
     expect(postgresRule?.textContent).toContain("app, metrics");
     expect(postgresRule?.textContent).toContain("Private-address refusal is lifted for this host");
     expect(postgresRule?.textContent).toContain("test-postgres-login: Login for the test application database.");
-    expect(postgresRule?.textContent).toContain("postgres password");
+    expect(postgresRule?.textContent).toContain("POSTGRES_PASSWORD");
     expect(container.textContent).not.toContain(privatePlaceholder);
 
     expect(postgresRules[1]?.querySelector(".ui-code-block")).toBeNull();

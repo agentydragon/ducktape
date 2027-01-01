@@ -60,7 +60,7 @@ function noticeError(status: MailboxStatus): string | undefined {
     case DeliveryState.FAILED:
     case DeliveryState.CANCELLED_IN_DISPATCHER:
     case DeliveryState.UNKNOWN:
-      return `${DeliveryState[notice.state].toLowerCase().replaceAll("_", " ")}${notice.reason ? `: ${notice.reason}` : ""}`;
+      return `${DeliveryState[notice.state]}${notice.reason ? `: ${notice.reason}` : ""}`;
     default:
       return undefined;
   }

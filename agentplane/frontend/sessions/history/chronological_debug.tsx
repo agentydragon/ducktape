@@ -103,8 +103,7 @@ function Observation({
       onOpenChange={setExpanded}
       summary={
         <>
-          Observation {observation.cursor.toString()} ·{" "}
-          {EventKind[observation.kind]?.toLowerCase() ?? `kind ${observation.kind}`}
+          Observation {observation.cursor.toString()} · {EventKind[observation.kind] ?? `kind ${observation.kind}`}
         </>
       }
     >
