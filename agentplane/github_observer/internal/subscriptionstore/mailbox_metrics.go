@@ -24,7 +24,7 @@ func (s *Store) recordMailboxRetry(ctx context.Context, provider, message string
 		return
 	}
 	switch provider {
-	case "actions", "github":
+	case "github":
 	default:
 		provider = "other"
 	}

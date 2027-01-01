@@ -63,7 +63,7 @@ func (s *Store) watchCounts(ctx context.Context) (map[watchKey]int64, error) {
 		key.prState = watchCountsRow.PrState
 		key.live = watchCountsRow.Live
 		// Labels stay bounded even when a newer release stores a value this one does not know.
-		key.provider = bounded(key.provider, "actions", "github")
+		key.provider = bounded(key.provider, "github")
 		key.subjectKind = bounded(key.subjectKind, "", "pull_request", "commit", "branch")
 		key.prState = bounded(key.prState, "", "open", "closed", "merged", "unknown")
 		if !key.live {
