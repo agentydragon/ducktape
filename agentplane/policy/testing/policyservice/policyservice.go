@@ -124,6 +124,13 @@ func fixtureGrants(writers []string) policyrpc.DirectServiceMethods {
 			policypb.PolicyService_GrantIdentityPolicyBinding_FullMethodName,
 			policypb.PolicyService_RevokeIdentityPolicyBinding_FullMethodName,
 		)
+		// Mirror the production condition owners when they are a fixture reader.
+		switch writer {
+		case peertls.EnvironmentControllerURI, peertls.ControlPlaneObserverURI, peertls.SessionsURI:
+			grants[writer] = append(grants[writer], policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName)
+		case peertls.EgressProxyURI:
+			grants[writer] = append(grants[writer], policypb.PolicyService_WatchEgressCredentials_FullMethodName)
+		}
 	}
 	crossplane := peertls.CrossplaneProviderAgentplaneURI
 	if _, exists := grants[crossplane]; !exists {
