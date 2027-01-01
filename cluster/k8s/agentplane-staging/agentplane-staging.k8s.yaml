@@ -5139,7 +5139,14 @@ data:
       "code_mode_supervisor_database_role": "code_mode_supervisor",
       "code_mode_pool_reader": {
         "recovery_batch": 16,
-        "max_event_window": 32
+        "max_event_window": 32,
+        "result_retention": {
+          "max_uncollected_age": "3600s",
+          "uncollected_bytes_per_session": 8388608,
+          "sweep_interval": "60s",
+          "sessions_per_sweep": 32,
+          "cells_per_session": 32
+        }
       },
       "service_caller_methods": {
         "callers": {
