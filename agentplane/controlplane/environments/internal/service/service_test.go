@@ -1257,7 +1257,7 @@ func TestGetReturnsTheCanonicalEnvironmentAndCurrentPodProjection(t *testing.T) 
 		view environmentpb.EnvironmentView
 		full bool
 	}{
-		{view: environmentpb.EnvironmentView_ENVIRONMENT_VIEW_UNSPECIFIED, full: true},
+		{view: environmentpb.EnvironmentView_ENVIRONMENT_VIEW_UNSPECIFIED},
 		{view: environmentpb.EnvironmentView_ENVIRONMENT_VIEW_BASIC},
 		{view: environmentpb.EnvironmentView_ENVIRONMENT_VIEW_FULL, full: true},
 	} {
@@ -1569,7 +1569,9 @@ func TestRecordAndKubernetesReadFailuresReturnUnavailable(t *testing.T) {
 							EnvironmentUid: environmentUID,
 						})
 					case "ListEnvironments":
-						_, err = rpc.ListEnvironments(serviceContext(t, peertls.ActionsURI), &environmentpb.ListEnvironmentsRequest{Limit: 10})
+						_, err = rpc.ListEnvironments(serviceContext(t, peertls.ActionsURI), &environmentpb.ListEnvironmentsRequest{
+							Limit: 10, View: environmentpb.EnvironmentView_ENVIRONMENT_VIEW_FULL,
+						})
 					}
 					if status.Code(err) != codes.Unavailable {
 						t.Fatalf("%s error = %v, want Unavailable", operation, err)

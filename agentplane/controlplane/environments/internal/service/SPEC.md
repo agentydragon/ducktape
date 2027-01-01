@@ -379,7 +379,7 @@ Environment. Broad readers can continue namespace pages; their grant permits see
 
 `view: ENVIRONMENT_VIEW_BASIC` keeps Identity, lifecycle, capability, and workspace facts, and omits
 runtime model choices and raw Kubernetes diagnostics. `ENVIRONMENT_VIEW_FULL` includes the same
-detail as GetEnvironment. While the view reader rolls out, omitting `view` still selects FULL.
+detail as GetEnvironment. Omitting `view` selects BASIC.
 Neither view changes visibility, pagination, or the detail in Get and Watch.
 
 Malformed requests and nonempty cursors from ordinary callers fail `INVALID_ARGUMENT`. Object authorization failures fail

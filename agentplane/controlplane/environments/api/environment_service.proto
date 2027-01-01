@@ -29,7 +29,7 @@ service EnvironmentService {
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "List one page of Environments to choose a Session target. Called as yourself, you see the Environments bound to your Identity and those your read grants cover. An approved Environments admin Action can see the full inventory. Pass next_page_token as page_token, as the same caller, to continue. Empty pages are valid."
+      description: "List one page of Environments to choose a Session target. Called as yourself, you see the Environments bound to your Identity and those your read grants cover. An approved Environments admin Action can see the full inventory. The default shows inventory facts; call GetEnvironment for model choices and diagnostics. Pass next_page_token as page_token, as the same caller, to continue. Empty pages are valid."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -311,7 +311,7 @@ message ListEnvironmentsRequest {
   uint32 limit = 1 [(buf.validate.field).uint32 = { gte: 1 lte: 100 }];
   // Opaque. An Environment-owned account resolves one candidate.
   string page_token = 2 [(agentplane.proto.agent_field_description) = "Copy next_page_token from the previous page."];
-  // Omit for FULL until all replicas understand explicit views.
+  // Omit for BASIC. Use FULL to include model choices and Kubernetes diagnostics.
   EnvironmentView view = 3 [(buf.validate.field).enum.defined_only = true];
 }
 

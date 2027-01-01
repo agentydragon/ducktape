@@ -273,8 +273,7 @@ func (s *Service) ListEnvironments(ctx context.Context, request *environmentpb.L
 }
 
 func listIncludesDetails(selected environmentpb.EnvironmentView) bool {
-	// CLEANUP(added 2026-12-31): After both staging controlplane replicas support explicit views, default to BASIC.
-	return selected != environmentpb.EnvironmentView_ENVIRONMENT_VIEW_BASIC
+	return selected == environmentpb.EnvironmentView_ENVIRONMENT_VIEW_FULL
 }
 
 // listIdentityEnvironments filters by self or explicit read access and then fences
