@@ -14,8 +14,8 @@ Both `limits.native` and `limits.codex` are required. See the [preset](../../exe
 and [schema](../../config.proto). Durations use protobuf notation (`"30s"`); changes take effect
 on backend restart.
 
-Without `limits.native.unary_processes`, Runtime disables caller-owned processes. If the block
-omits `retention`, it inherits `limits.native.process_retention`. Limits do not grant access.
+`limits.native.unary_processes` and its `retention` are required. Closed Session processes use
+`limits.native.process_retention`. Limits do not grant access.
 
 See the [owner and placement rules](../docs/config.md#file-fields) and the
 [operator guide](docs/codex_executor.md) for the Pod companion command, VM placement and recovery.

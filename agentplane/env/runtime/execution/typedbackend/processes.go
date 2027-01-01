@@ -65,7 +65,7 @@ func processError(err error) error {
 		return st.Err()
 	case errors.Is(err, native.ErrInvalidRequest):
 		return status.Error(codes.InvalidArgument, err.Error())
-	case errors.Is(err, native.ErrStartRefused), errors.Is(err, native.ErrStdinClosed), errors.Is(err, native.ErrProcessesDisabled), errors.Is(err, native.ErrProcessRunning):
+	case errors.Is(err, native.ErrStartRefused), errors.Is(err, native.ErrStdinClosed), errors.Is(err, native.ErrProcessRunning):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return status.FromContextError(err).Err()

@@ -565,7 +565,7 @@ message NativeExecutionLimits {
       expression: "this == duration(string(this.getSeconds()) + 's')"
     }
   ];
-  // Whole seconds within int32.
+  // Retention for closed Session processes, in whole seconds within int32.
   google.protobuf.Duration process_retention = 16 [
     (buf.validate.field).required = true,
     (buf.validate.field).duration = {
@@ -579,10 +579,7 @@ message NativeExecutionLimits {
     }
   ];
 
-  // Omission disables caller-owned unary processes, independently of OpenSession.
-  // CLEANUP(added 2026-12-31): Require this block once the rendered Pod and VM
-  // Runtime ConfigMaps both supply it and staging mounts those revisions.
-  UnaryProcessLimits unary_processes = 17;
+  UnaryProcessLimits unary_processes = 17 [(buf.validate.field).required = true];
 }
 
 message UnaryProcessLimits {
@@ -621,12 +618,13 @@ message UnaryProcessLimits {
     (buf.validate.field).int32.gt = 0
   ];
   // Keep closed processes and their output for this long unless released earlier.
-  // CLEANUP(added 2026-12-31): Require retention once both staging Runtime
-  // ConfigMaps supply it and Pod and VM launches mount those revisions.
-  google.protobuf.Duration retention = 5 [(buf.validate.field).duration = {
-    gt: {}
-    lte: {seconds: 2147483647}
-  }];
+  google.protobuf.Duration retention = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
 }
 
 message CodexProtocolLimits {
