@@ -456,6 +456,9 @@ func TestSecondCompactionReplacesPriorHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if bytes.Contains(records[len(records)-1], []byte("sampler_compaction_summary")) {
+		t.Fatalf("new stored handoff carries the retired marker: %s", records[len(records)-1])
+	}
 	restored := &Context{}
 	items := protocol.ContextRecords(records, protocol.RecordOrigin{})
 	items[len(items)-1].Origin = result.OriginAt(len(items) - 1)
@@ -486,6 +489,18 @@ func TestSecondCompactionReplacesPriorHandoff(t *testing.T) {
 	if len(projected) != 2 || string(projected[0]) != `{"role":"user","content":"newest request"}` ||
 		string(projected[1]) != `{"role":"user","content":"Handoff: updated summary"}` {
 		t.Fatalf("unexpected second replacement: %s", projected)
+	}
+}
+
+func TestRestoreMarkerOnlyHandoff(t *testing.T) {
+	restored := &Context{}
+	if err := restored.AppendRecords([]json.RawMessage{
+		json.RawMessage(`{"role":"user","content":"Retained handoff","sampler_compaction_summary":true}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if restored.CanCompact(0) {
+		t.Fatal("a restored marker-only handoff must not trigger another compaction")
 	}
 }
 
