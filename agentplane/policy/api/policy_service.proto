@@ -128,6 +128,8 @@ service PolicyService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Reads the store, not a watch view, so it sees an Identity as soon as CreateIdentity returns.
+  // Read through the Action Service's watch cache by name or UID, returning only the live incarnation.
+  rpc ResolveIdentityReference(GetIdentityRequest) returns (agentplane.proto.Identity);
   rpc GetIdentity(GetIdentityRequest) returns (GetIdentityResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ

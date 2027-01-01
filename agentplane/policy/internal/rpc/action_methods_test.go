@@ -68,6 +68,28 @@ func TestActionDelegatedIdentityReadsRecordsAndWritesNone(t *testing.T) {
 	}
 }
 
+func TestActionsResolveOnlyTheIdentityReference(t *testing.T) {
+	agent := testIdentity("reference-only")
+	service, methods, _ := newTestService(t, []string{peertls.ActionsURI, peertls.AppURI}, nil, agent)
+	conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
+		policypb.RegisterPolicyServiceServer(server, service)
+	}, peertls.ActionsURI, peertls.AppURI)
+	actions := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, peertls.ActionsURI))
+	app := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, peertls.AppURI))
+	for _, request := range []*policypb.GetIdentityRequest{{Name: agent.Name}, {Uid: agent.UID}} {
+		got, err := actions.ResolveIdentityReference(testContext(t), request)
+		if err != nil || got.GetName() != agent.Name || got.GetUid() != agent.UID {
+			t.Fatalf("resolve %v: got %v, %v", request, got, err)
+		}
+	}
+	if _, err := actions.ResolveIdentityReference(testContext(t), &policypb.GetIdentityRequest{Name: "missing-reference"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("unknown Identity: %v, want NotFound", err)
+	}
+	if _, err := app.ResolveIdentityReference(testContext(t), &policypb.GetIdentityRequest{Name: agent.Name}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("App lookup: %v, want PermissionDenied", err)
+	}
+}
+
 // effectOf is the Action effect of the method with full name method, or unspecified for a method that is not an
 // Action.
 func effectOf(service protoreflect.ServiceDescriptor, method string) actionpb.Action_Effect {

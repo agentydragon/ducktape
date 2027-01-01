@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -67,18 +68,30 @@ func unavailableIdentity(ctx context.Context, operation string, err error) error
 }
 
 // GetIdentity reads the store itself, not a watch view, so it sees an Identity as soon as CreateIdentity returns.
+func (s *Service) ResolveIdentityReference(ctx context.Context, request *policypb.GetIdentityRequest) (*identitypb.Identity, error) {
+	identity, err := s.lookupIdentity(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return &identitypb.Identity{Name: identity.Name, Uid: identity.UID.String()}, nil
+}
+
 func (s *Service) GetIdentity(ctx context.Context, request *policypb.GetIdentityRequest) (*policypb.GetIdentityResponse, error) {
 	if err := s.requireRecordReader(ctx, policypb.PolicyService_GetIdentity_FullMethodName); err != nil {
 		return nil, err
 	}
-	if (request.GetName() == "") == (request.GetUid() == "") {
-		return nil, status.Error(codes.InvalidArgument, "exactly one Identity name or UID is required")
-	}
-	identity, err := s.selectedIdentity(ctx, request.GetName(), request.GetUid())
+	identity, err := s.lookupIdentity(ctx, request)
 	if err != nil {
 		return nil, err
 	}
 	return &policypb.GetIdentityResponse{Identity: identityMessage(identity, s.namespace)}, nil
+}
+
+func (s *Service) lookupIdentity(ctx context.Context, request *policypb.GetIdentityRequest) (identitystore.Record, error) {
+	if (request.GetName() == "") == (request.GetUid() == "") {
+		return identitystore.Record{}, status.Error(codes.InvalidArgument, "exactly one Identity name or UID is required")
+	}
+	return s.selectedIdentity(ctx, request.GetName(), request.GetUid())
 }
 
 func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteIdentityRequest) (*policypb.DeleteIdentityResponse, error) {

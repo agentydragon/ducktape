@@ -38,7 +38,10 @@ func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 	allowed := map[string][]string{
 		environment: claims, session: claims, conn: claims,
 		reader: slices.Concat(readerServiceMethods, recordReadMethods), writer: writerServiceMethods,
-		actions: slices.Concat(readerServiceMethods, []string{policypb.PolicyService_GetIdentity_FullMethodName}),
+		actions: slices.Concat(readerServiceMethods, []string{
+			policypb.PolicyService_GetIdentity_FullMethodName,
+			policypb.PolicyService_ResolveIdentityReference_FullMethodName,
+		}),
 	}
 	for caller, methodsAllowed := range allowed {
 		for _, method := range grpcmethods.Of(policypb.PolicyService_ServiceDesc) {
