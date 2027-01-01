@@ -33,7 +33,6 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.postgres import create_temporary_database
 from util.net import listen_tcp
 
-_SERVICE_PROFILE = "fixture-service"
 # The Deployment each group's endpoint stands in for.
 _ENDPOINT_BY_GROUP = {
     "environments": "environments",
@@ -120,19 +119,14 @@ async def workload_actions(
                 CALLER_PROFILE: config_pb2.ExecutionProfile(
                     execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
                     description="Fixture caller profile: the submitting Identity.",
-                ),
-                _SERVICE_PROFILE: config_pb2.ExecutionProfile(
-                    execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
-                    description="Fixture service profile: the Action Service workload.",
-                ),
+                    allow_named_identity=True,
+                )
             },
             action_groups={
                 group: config_pb2.ActionGroup(
                     title=group.title(),
                     description=f"Test {group} Actions.",
-                    # Only History waits run as the caller; agents call reflected groups' RPCs themselves.
-                    caller_profile_id=CALLER_PROFILE if group == "history_wait" else None,
-                    service_profile_id=_SERVICE_PROFILE,
+                    caller_profile_id=CALLER_PROFILE,
                     executor=(
                         config_pb2.Executor(
                             executor_kind=executor_kind_pb2.EXECUTOR_KIND_HISTORY_WAIT,
