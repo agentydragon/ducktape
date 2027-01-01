@@ -262,6 +262,8 @@ flowchart LR
     SESSION_CLOSE_SUBSCRIPTIONS[Unscheduled: concurrency tests for cancel-on-close]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN -. shared schedule design .-> SCHEDULED_AGENT_WAKE_DESIGN
+    NOTIFICATION_WAKE_FILTER_DESIGN[Unscheduled inputs: reliable wake, watch lifetime, notice filtering]
+    NOTIFICATION_WAKE_FILTER_DESIGN -. agent-run filters .-> COMMAND_WATCH_SUBSCRIPTION_DESIGN
     SESSION_GOAL_LOOP[Unscheduled nice-to-have: keep a Session working toward a goal]
     ACTION_WAKE_AS_IDENTITY[Unscheduled: authorize Action-originated wake as caller Identity]
     WAKE_ON_DELIVERY_DESIGN -. wake rule .-> ACTION_WAKE_AS_IDENTITY
@@ -371,6 +373,17 @@ can be selected, decide execution location and Identity/authority, output-change
 nonzero/run-failure triggers, hung-command limits, minimum interval/quotas, stop condition and
 payload shape. `SUBSCRIPTION_AUTHORIZATION_DESIGN` remains deferred; the scheduled-wake proposal
 does not authorize command execution or release this source's implementation.
+
+### `NOTIFICATION_WAKE_FILTER_DESIGN` — reliable wake, watch lifetime and notice filtering
+
+**Unscheduled; inputs only (operator, 2027-01-01).** Three tensions: waking Sessions reliably for things like CI
+failing on their PR; agents ending a pass without leaving watches armed; and over-delivery such as a snapshot for
+every Session status change. The [plan](notification_wake_and_filtering.md) records the operator's words, the
+January 1 inbox flood and prior art. It also lists the operator's candidate directions: filter options in the notification
+machinery, agent-written filters, a Code Mode handler run per notification, a callback run every N seconds, and a
+long Persistent-style turn with a "get PRs green" instruction and no notification mechanism, for the operator to trial.
+Notice timing stays with `SAMPLER_NOTICE_DELIVERY_DESIGN`, and running an agent's command with
+`COMMAND_WATCH_SUBSCRIPTION_DESIGN`. Add no implementation nodes until the operator picks a direction.
 
 ### `SESSION_GOAL_LOOP` — keep a Session working toward a goal
 
