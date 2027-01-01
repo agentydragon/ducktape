@@ -85,6 +85,7 @@ flowchart TD
     MCP_POD_MANUAL --> MCP_POD_AUTO[Grant self-service launch and execution in staging]
     MCP_POD_ADMISSION[Enforce ownership, budgets and expiry] --> MCP_POD_AUTO
     COMPUTE_POOLS[Unscheduled: pool CPU and memory capacity]
+    MCP_POD_MANUAL -. agent experience .-> PROCESS_OUTPUT_BYTES[Unscheduled: return process output as bytes]
     MCP_POD_AUTO --> MCP_POD_MIGRATION[Move claude-ai]
     ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
     ACTION_BUILD_BOX_STORAGE[Build storage limits] --> MCP_POD_MIGRATION
@@ -130,6 +131,12 @@ flowchart TD
   pool with finite capacity. A grant would name the pools an Identity may launch into.
   Decide what happens when a suspended Environment tries to resume into a full pool.
   Disk remains governed by storage pools.
+- **`PROCESS_OUTPUT_BYTES` · unscheduled.** Operator, 2027-01-01 00:24 UTC: "leave a to-do to maybe pass
+  it up one more layer pending making sure it's nice for mcp agents". The native backend pages raw bytes,
+  and the ProcessService adapter picks `stdout` text or `stdout_non_utf8` bytes for each page. Passing bytes
+  up would make `ProcessOutput` plain bytes, which tool hosts show as ProtoJSON base64. The operator held
+  that off (00:23 UTC: "that is a little bit not user friendly"). Decide once MCP agents have used process
+  output (`MCP_POD_MANUAL`), including whether tool hosts could show valid UTF-8 bytes as text.
 - **`MCP_POD_AUTO` · blocked on manual proof and admission, including budgets and expiry.**
   The MCP Edge calls Environments directly as the Connection Identity, with no Action
   ([service tools](../mcp_edge/README.md#service-tools)), so the caller's own create and delete grants

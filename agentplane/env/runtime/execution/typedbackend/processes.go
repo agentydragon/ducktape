@@ -3,6 +3,7 @@ package typedbackend
 import (
 	"context"
 	"errors"
+	"time"
 	"unicode/utf8"
 
 	api "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/processpb"
@@ -76,17 +77,58 @@ func exitCode(code *int) *int32 {
 	return new(int32(*code))
 }
 
-func processOutput(p native.OutputPage) *api.ProcessOutput {
-	o := &api.ProcessOutput{NextOffset: int64(p.NextOffset), SkippedBytes: int64(p.SkippedBytes), More: p.More, Exited: p.Exited, ExitCode: exitCode(p.ExitCode), Closed: p.Closed, Failure: p.Failure}
-	if utf8.Valid(p.Stdout) {
-		o.StdoutData = &api.ProcessOutput_Stdout{Stdout: string(p.Stdout)}
-	} else {
-		o.StdoutData = &api.ProcessOutput_StdoutNonUtf8{StdoutNonUtf8: p.Stdout}
+func partialRune(b []byte) int {
+	for n := 1; n <= min(len(b), utf8.UTFMax); n++ {
+		suffix := b[len(b)-n:]
+		if utf8.RuneStart(suffix[0]) {
+			if !utf8.FullRune(suffix) {
+				return n
+			}
+			break
+		}
 	}
-	if utf8.Valid(p.Stderr) {
-		o.StderrData = &api.ProcessOutput_Stderr{Stderr: string(p.Stderr)}
+	return 0
+}
+
+// Split streams only here. The cursor spans both, so if a partial rune
+// straddles chunks, later bytes on the other stream must wait with it.
+func processOutput(p native.OutputPage) *api.ProcessOutput {
+	var stdout, stderr []byte
+	var safeOut, safeErr int
+	for _, chunk := range p.Chunks {
+		switch chunk.Stream {
+		case "stdout":
+			stdout = append(stdout, chunk.Data...)
+		case "stderr":
+			stderr = append(stderr, chunk.Data...)
+		}
+		outTail, errTail := partialRune(stdout), partialRune(stderr)
+		switch {
+		case outTail == 0 && errTail == 0:
+			safeOut, safeErr = len(stdout), len(stderr)
+		case chunk.Stream == "stdout" && errTail == 0 && outTail <= len(chunk.Data):
+			safeOut, safeErr = len(stdout)-outTail, len(stderr)
+		case chunk.Stream == "stderr" && outTail == 0 && errTail <= len(chunk.Data):
+			safeOut, safeErr = len(stdout), len(stderr)-errTail
+		}
+	}
+	held := len(stdout) + len(stderr) - safeOut - safeErr
+	// A closed stream or a budget smaller than one rune must still make progress.
+	if held > 0 && (p.More || !p.Closed) && (!p.Full || safeOut+safeErr > 0) {
+		stdout, stderr = stdout[:safeOut], stderr[:safeErr]
+		p.NextOffset -= uint64(held)
+		p.More = true
+	}
+	o := &api.ProcessOutput{NextOffset: int64(p.NextOffset), SkippedBytes: int64(p.SkippedBytes), More: p.More, Exited: p.Exited, ExitCode: exitCode(p.ExitCode), Closed: p.Closed, Failure: p.Failure}
+	if utf8.Valid(stdout) {
+		o.StdoutData = &api.ProcessOutput_Stdout{Stdout: string(stdout)}
 	} else {
-		o.StderrData = &api.ProcessOutput_StderrNonUtf8{StderrNonUtf8: p.Stderr}
+		o.StdoutData = &api.ProcessOutput_StdoutNonUtf8{StdoutNonUtf8: stdout}
+	}
+	if utf8.Valid(stderr) {
+		o.StderrData = &api.ProcessOutput_Stderr{Stderr: string(stderr)}
+	} else {
+		o.StderrData = &api.ProcessOutput_StderrNonUtf8{StderrNonUtf8: stderr}
 	}
 	return o
 }
@@ -110,11 +152,33 @@ func (s *ProcessServer) ReadProcess(ctx context.Context, in *pb.ReadProcessReque
 		return nil, err
 	}
 	req := in.GetRequest()
-	page, err := r.Read(ctx, req.ProcessId, pageRequest(req.Offset, req.MaxBytes, req.Wait))
+	output, err := readOutput(ctx, r.Read, req.ProcessId, pageRequest(req.Offset, req.MaxBytes, req.Wait))
 	if err != nil {
 		return nil, processError(err)
 	}
-	return &pb.ReadProcessResponse{Response: &api.ReadProcessResponse{Output: processOutput(page)}}, nil
+	return &pb.ReadProcessResponse{Response: &api.ReadProcessResponse{Output: output}}, nil
+}
+
+func readOutput(ctx context.Context, read func(context.Context, string, native.OutputRequest) (native.OutputPage, error), id string, req native.OutputRequest) (*api.ProcessOutput, error) {
+	deadline := time.Now()
+	if req.Wait != nil {
+		deadline = deadline.Add(*req.Wait)
+	}
+	for {
+		page, err := read(ctx, id, req)
+		if err != nil {
+			return nil, err
+		}
+		output := processOutput(page)
+		remaining := time.Until(deadline)
+		if uint64(output.NextOffset) != req.Offset || !output.More || page.Closed || page.Failure != nil || remaining <= 0 {
+			return output, nil
+		}
+		// Wait for another byte, not the partial rune we just saw. The
+		// next byte could complete it, invalidate it, or be on another stream.
+		req.MinBytes = int(page.NextOffset-req.Offset) + 1
+		req.Wait = &remaining
+	}
 }
 
 func (s *ProcessServer) ListProcesses(ctx context.Context, in *pb.ListProcessesRequest) (*pb.ListProcessesResponse, error) {

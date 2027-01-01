@@ -110,6 +110,7 @@ func (r *Processes) lookup(id string) (*process, error) {
 }
 
 type OutputRequest struct {
+	MinBytes int
 	Offset   uint64
 	MaxBytes *int32
 	Wait     *time.Duration
@@ -117,7 +118,7 @@ type OutputRequest struct {
 
 func (r *Processes) page(req OutputRequest, start bool) (PageRequest, error) {
 	limits := r.table.server.limits.GetUnaryProcesses()
-	page := PageRequest{Offset: req.Offset, MaxBytes: int(limits.GetMaxOutputBytes()), WaitForClose: start}
+	page := PageRequest{MinBytes: req.MinBytes, Offset: req.Offset, MaxBytes: int(limits.GetMaxOutputBytes()), WaitForClose: start}
 	if start {
 		if req.Offset != 0 {
 			return PageRequest{}, fmt.Errorf("%w: start offset must be zero", ErrInvalidRequest)
