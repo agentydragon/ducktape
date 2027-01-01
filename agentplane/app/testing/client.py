@@ -17,7 +17,7 @@ from uuid import UUID
 import grpc
 import httpx
 from google.protobuf import field_mask_pb2
-from google.protobuf.json_format import MessageToDict
+from google.protobuf.json_format import MessageToDict, ParseDict
 from google.protobuf.message import Message
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, stop_after_delay, wait_fixed
@@ -272,11 +272,12 @@ class Client:
         """Create once and return its first durable materialization state."""
         if not environment_uid or not identity_uid:
             raise ValueError("Environment and Identity UIDs are required")
-        body = app_service_pb2.CreateSessionRequest(
-            session_id=str(session_id), environment_uid=environment_uid, identity_uid=identity_uid, spec=overrides or {}
-        )
+        typed = ParseDict(overrides or {}, app_service_pb2.SessionOverrides())
         if setup_script is not None:
-            body.setup_script.string_value = setup_script
+            typed.setup_script = setup_script
+        body = app_service_pb2.CreateSessionRequest(
+            session_id=str(session_id), environment_uid=environment_uid, identity_uid=identity_uid, overrides=typed
+        )
         answered = await self._rpc("app", "CreateSession", body)
         response = app_service_pb2.CreateSessionResponse.FromString(answered)
         session = response.session
