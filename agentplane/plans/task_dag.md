@@ -37,8 +37,9 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs) for Policy, History,
   Sampler and Dispatcher.
 - [UIDs as canonical references](#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup).
-- [Connect facades](#app_api_grpc_facade--uniform-app-grpc-apis-with-connect-facades) and the
-  [watch RPC shape](../docs/grpc_services.md#watch-and-follow-rpcs) where older RPCs differ.
+- [Typed Session overrides](#app_typed_session_overrides--typed-session-overrides-in-the-apps-createsession),
+  the last Connect facade item, and the [watch RPC shape](../docs/grpc_services.md#watch-and-follow-rpcs)
+  where older RPCs differ.
 - [Stored data cutovers](#stored-data-cutovers), checked against the [migration census](migration_census.md).
   The candidate [release gate](#release_sequencing_gate--hold-a-rollout-step-until-live-predicates-hold)
   would hold each step until its live predicates pass; it has no go.
@@ -2986,19 +2987,21 @@ per service. [Open migrations](grpc_http_facade.md) follow their Go ports.
 
 ```mermaid
 flowchart LR
-    APP_TYPED_SESSION_OVERRIDES[Unscheduled: typed Session overrides in the App's CreateSession]
+    APP_TYPED_SESSION_OVERRIDES[Ready: typed Session overrides in the App's CreateSession]
     SESSION_ENVIRONMENT_SETUP_DESIGN -. may drop setup_script .-> APP_TYPED_SESSION_OVERRIDES
     WEB_PUSH_SERVICE[Decision, unscheduled: Web Push as its own sender]
 ```
 
 ### `APP_TYPED_SESSION_OVERRIDES` — typed Session overrides in the App's CreateSession
 
-**Unscheduled.** The App's Connect routes are migrated. What's left is the [typed overrides](grpc_http_facade.md#open)
-item: `AppService.CreateSession` still takes a `Struct` spec and a `Value` setup script. Preserve preset
-inheritance, explicit zero, empty and null, strict validation and the caller-minted ID.
-If `SESSION_ENVIRONMENT_SETUP_DESIGN` drops Session setup scripts, `setup_script` goes instead of being typed.
+**Ready; the reader landed in [#29893](https://github.com/agentydragon/ducktape/pull/29893) (2027-01-01).**
+The App's Connect routes are migrated, and `AppService.CreateSession` accepts `SessionOverrides` beside the
+`Struct` spec and `Value` setup script, refusing a request that mixes them. Next, the browser writer sends
+`overrides`. Then reserve `spec` and `setup_script` once legacy and rollback bundles and the cached-client
+grace are gone (the `CLEANUP` in [`app_service.proto`](../app/api/app_service.proto)).
+If `SESSION_ENVIRONMENT_SETUP_DESIGN` drops Session setup scripts, the setup override goes with them.
 
-**Exit.** A typed override contract, with the HTTP, cached-client and rollback migration.
+**Exit.** The browser sends only `overrides`, and the old fields are reserved.
 
 ### `WEB_PUSH_SERVICE` — Web Push as its own sender
 
