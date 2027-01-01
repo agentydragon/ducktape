@@ -21,7 +21,8 @@ architecture as it was built**, before parking — historical until resumed.
 
 This doc is the **architecture + forward direction** beyond v0. Before parking,
 the agent only ran a connectivity test (lists `haku-sandbox` pods); the
-ephemeral-compute run loop below was never built.
+ephemeral-compute run loop below, its cloud run procedure and a scheduled wake
+were never built.
 
 ## What the deleted root provisioned
 
@@ -29,8 +30,8 @@ Last tree with the root and its CR: `77cd80fa40`. Read them with
 `git show 77cd80fa40:haku/runtime/x/managed_agent/anthropic_hosted/terraform/main.tf` and
 `git show 77cd80fa40:cluster/parked/cloud-agent-tf/terraform.yaml`.
 
-- **Environment** `haku-cloud`: `config.type = cloud`, `networking.type = unrestricted` (v0;
-  narrowing to `limited` + `allowed_hosts` is in <TODO.md>).
+- **Environment** `haku-cloud`: `config.type = cloud`, `networking.type = unrestricted` (v0).
+  Before resuming, set networking to `limited` with explicit `allowed_hosts`.
 - **Agent** `haku-cloud`: model, toolset and MCP URLs matched <../self_hosted/haku.agent.yaml>
   (a test enforced it): the `kubectl-machine` (`https://kubectl-machine-mcp.allegedly.works/mcp`)
   and `haku-console` (`https://haku.allegedly.works/mcp`) MCP servers, every toolset
@@ -78,7 +79,8 @@ Checked 2026-11-21:
 
 Recreate with `ant`, as <../self_hosted/provision.sh> does for the self-hosted agent: a fresh
 environment, agent, vault, credentials and deployment, with model, toolset and MCP URLs copied
-from <../self_hosted/haku.agent.yaml>. Never reuse IDs from `haku-cloud-agent-ids`. Also needed:
+from <../self_hosted/haku.agent.yaml>. The `claude-sonnet-5` pin was for bring-up tests; review
+the model before production use. Never reuse IDs from `haku-cloud-agent-ids`. Also needed:
 the parked `kubectl-machine-mcp`
 (<../../../../../cluster/parked/kubectl-machine-mcp/README.md>), a `haku-k8s` JWT input (the
 Authentik rotation no longer publishes a copy for this agent), and a new credential path for
