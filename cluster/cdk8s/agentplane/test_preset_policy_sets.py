@@ -108,6 +108,21 @@ def test_public_coder_presets_can_read_gaffer_archives(staging_manifests: list[d
     }
 
 
+def test_scoped_contributions_and_failed_job_reruns(staging_manifests: list[dict[str, Any]]) -> None:
+    combined = "ducktape-gaffer-contribute"
+    standalone = "ducktape-pr-failed-jobs"
+    assert _holders(staging_manifests, combined) == {
+        "public-coder",
+        "public-coder-ducktape",
+        "public-coder-ducktape-ssd",
+        "public-coder-threads",
+    }
+    assert _holders(staging_manifests, standalone) == {"haku", "finance-agent"}
+    [rerun] = find_resource(staging_manifests, "PolicySet", standalone)["spec"]["forProvider"]["grants"]
+    grants = find_resource(staging_manifests, "PolicySet", combined)["spec"]["forProvider"]["grants"]
+    assert [grant for grant in grants if "autoApprove" in grant] == [rerun]
+
+
 def test_gaffer_write_policies_are_finance_agent_only(staging_manifests: list[dict[str, Any]]) -> None:
     assert _holders(staging_manifests, GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET) == {"finance-agent"}
 

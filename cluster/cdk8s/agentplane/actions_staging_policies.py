@@ -59,6 +59,7 @@ from cluster.cdk8s.agentplane.egress_staging_credentials import (
     HOME_ASSISTANT_READONLY_CREDENTIAL,
     PLAID_POSTGRES_READ_POLICY,
     POSTSCANMAIL_READ_POLICY,
+    ducktape_failed_jobs_rule,
     grocy_sf_read_egress_rules,
     home_assistant_read_egress_rules,
 )
@@ -594,10 +595,6 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         ],
     )
 
-    # GitHub MCP combines workflow dispatch, whole-run reruns, failed-job reruns, cancellation,
-    # and log deletion in one Action. Restrict this grant to the failed-job method and the
-    # ducktape repository; the other operations remain on the human path. This also covers PR CI
-    # runs, though the MCP arguments do not expose a run's originating event for PR-only filtering.
     _policy_set(
         scope,
         DUCKTAPE_PR_FAILED_JOBS_SET,
@@ -605,21 +602,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             "Auto-approves only GitHub MCP rerun_failed_jobs calls for agentydragon/ducktape; "
             "dispatch, whole-run rerun, cancellation and log deletion remain on the human path."
         ),
-        rules=[
-            AutoApproveIf.argument_schema(
-                actions={"github": ["actions_run_trigger"]},
-                schema={
-                    "type": "object",
-                    "properties": {
-                        "method": {"const": "rerun_failed_jobs"},
-                        "owner": {"const": "agentydragon"},
-                        "repo": {"const": "ducktape"},
-                        "run_id": {"type": "integer", "minimum": 1},
-                    },
-                    "required": ["method", "owner", "repo", "run_id"],
-                },
-            )
-        ],
+        rules=[ducktape_failed_jobs_rule()],
     )
 
     # Two additive GitHub writes in the private Gaffer repository, and nothing else; pushing

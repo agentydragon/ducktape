@@ -64,7 +64,7 @@ from cluster.cdk8s.home_assistant.app import AGENTPLANE_READER_TOKEN
 from cluster.cdk8s.monitoring import alertmanager_endpoint, mimir
 from cluster.cdk8s.plaid_mcp import db as plaid_db
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
-from cluster.cdk8s.providers.agentplane.policy_set import Rule, follow_git_credentials
+from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
 from cluster.cdk8s.seaweedfs import endpoints as seaweedfs
 from cluster.cdk8s.service_ref import ServiceRef
@@ -80,7 +80,7 @@ _HAKU_MAIL_TOKEN = "haku-mail-token"
 # The staging-only egress PolicySets created below, each carrying a credential that exists
 # only here. Exported because a launch preset or a PolicyBinding refers to them by name; as in
 # egress.py, a name lives with the policy that answers to it.
-GAFFER_CONTRIBUTE_POLICY = gaffer_archive.CONTRIBUTOR_TOKEN
+DUCKTAPE_GAFFER_CONTRIBUTE_POLICY = "ducktape-gaffer-contribute"
 FINANCE_AGENT_POLICY = "finance-agent-agentplane"
 HEALTH_INSURANCE_READ_POLICY = "health-insurance-finance-agent"
 HAKU_FINANCE_POLICY = "finance-agent-haku"
@@ -133,7 +133,7 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
             ),
         ],
     )
-    _gaffer_contributor(construct, namespace=namespace)
+    _ducktape_gaffer_contributor(construct, namespace=namespace)
     _haku_gitlab(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _gitlab_git(
         construct,
@@ -337,9 +337,28 @@ def _present(
     )
 
 
-def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
-    # Keep the current PolicySet name so existing bindings select the two repositories.
-    rules = []
+def ducktape_failed_jobs_rule() -> PolicySetSpecForProviderGrants:
+    # GitHub MCP combines workflow dispatch, whole-run reruns, failed-job reruns, cancellation,
+    # and log deletion in one Action. Restrict this grant to the failed-job method and the
+    # ducktape repository; the other operations remain on the human path. This also covers PR CI
+    # runs, though the MCP arguments do not expose a run's originating event for PR-only filtering.
+    return AutoApproveIf.argument_schema(
+        actions={"github": ["actions_run_trigger"]},
+        schema={
+            "type": "object",
+            "properties": {
+                "method": {"const": "rerun_failed_jobs"},
+                "owner": {"const": "agentydragon"},
+                "repo": {"const": "ducktape"},
+                "run_id": {"type": "integer", "minimum": 1},
+            },
+            "required": ["method", "owner", "repo", "run_id"],
+        },
+    )
+
+
+def _ducktape_gaffer_contributor(scope: Construct, *, namespace: str) -> None:
+    rules = [ducktape_failed_jobs_rule()]
     repositories = {
         gaffer_archive.CONTRIBUTOR_TOKEN: "gaffer-private",
         gaffer_archive.DUCKTAPE_CONTRIBUTOR_TOKEN: "ducktape",
@@ -357,8 +376,8 @@ def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
         rules.extend(_github_contributor_rules(name, f"agentydragon/{repo}"))
     PolicySet(
         scope,
-        f"egresspolicy-{GAFFER_CONTRIBUTE_POLICY}",
-        metadata=ApiObjectMetadata(name=GAFFER_CONTRIBUTE_POLICY, namespace=namespace),
+        f"egresspolicy-{DUCKTAPE_GAFFER_CONTRIBUTE_POLICY}",
+        metadata=ApiObjectMetadata(name=DUCKTAPE_GAFFER_CONTRIBUTE_POLICY, namespace=namespace),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(grants=rules),
             reference_policies=follow_git_credentials(*repositories),

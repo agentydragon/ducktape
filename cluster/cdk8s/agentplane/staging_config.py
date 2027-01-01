@@ -40,8 +40,8 @@ from cluster.cdk8s.agentplane.app_settings import (
 from cluster.cdk8s.agentplane.egress import BUILDBUDDY_POLICY, DEFAULT_POLICIES, GITHUB_AGENTYDRAGON_AGENT_POLICY
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
     AIQUOTA_READ_POLICY,
+    DUCKTAPE_GAFFER_CONTRIBUTE_POLICY,
     FINANCE_AGENT_POLICY,
-    GAFFER_CONTRIBUTE_POLICY,
     HEALTH_INSURANCE_READ_POLICY,
     PLAID_POSTGRES_READ_POLICY,
     POSTSCANMAIL_READ_POLICY,
@@ -109,7 +109,7 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
             [
                 GITHUB_AGENTYDRAGON_AGENT_POLICY,
                 BUILDBUDDY_POLICY,
-                GAFFER_CONTRIBUTE_POLICY,
+                DUCKTAPE_GAFFER_CONTRIBUTE_POLICY,
                 COMMON_GITHUB_READ_SET,
                 gaffer_archive.NAME,
                 # The reviewed egress and Action sets, including the write-capable agentydragon-agent GitHub token
@@ -117,7 +117,6 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 SANDBOX_SELF_SET,
                 # Every LLM route set (operator, 2026-12-29: "my public coder preset can have all of those allowed").
                 *llm_route_sets.account_route_sets(),
-                DUCKTAPE_PR_FAILED_JOBS_SET,
             ],
         ),
         # The haku and finance-agent Identities name staging's own credentials (haku: haku-gitlab, haku-mailbox;

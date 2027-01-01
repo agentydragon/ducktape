@@ -13,7 +13,7 @@ from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAME
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
     AIQUOTA_READ_POLICY,
     DASHBOARD_SPEND_READ_POLICY,
-    GAFFER_CONTRIBUTE_POLICY,
+    DUCKTAPE_GAFFER_CONTRIBUTE_POLICY,
     add_staging_egress_credentials,
 )
 from cluster.cdk8s.clickhouse import client as clickhouse
@@ -129,7 +129,7 @@ def test_ducktape_contributor_is_fenced_to_the_repository_and_agent_branches(
     assert secret["dataFrom"][0]["sourceRef"]["generatorRef"]["name"] == name
     assert secret["target"]["name"] == name
 
-    policy = find_resource(credentials, "PolicySet", GAFFER_CONTRIBUTE_POLICY)
+    policy = find_resource(credentials, "PolicySet", DUCKTAPE_GAFFER_CONTRIBUTE_POLICY)
     git, api = [
         grant
         for grant in policy["spec"]["forProvider"]["grants"]

@@ -190,8 +190,9 @@ Review all rules referencing the same credential when adding a destination.
 
 ### Staging contributors
 
-[`gaffer-private-contribute`](../../cluster/cdk8s/agentplane/egress_staging_credentials.py)
+[`ducktape-gaffer-contribute`](../../cluster/cdk8s/agentplane/egress_staging_credentials.py)
 covers **both** `agentydragon/gaffer-private` and `agentydragon/ducktape`.
+It also auto-approves GitHub MCP failed-job reruns for Ducktape only.
 [Separate installation tokens](../../cluster/cdk8s/agentplane/gaffer_archive.py)
 share the [automation App](../../secrets/ducktape_automation.README.md).
 The archive grant is read-only. Check [preset defaults](../../cluster/cdk8s/agentplane/staging_config.py)
