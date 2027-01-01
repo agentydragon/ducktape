@@ -13088,18 +13088,6 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
-  name: llm-routes-haiku-canary
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    grants:
-      - llmRoute:
-          names:
-            - anthropic-api/ant-messages/claude-haiku-5-5
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
   name: storage-pool-read
   namespace: agentplane-staging
 spec:
