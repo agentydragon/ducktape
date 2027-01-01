@@ -165,6 +165,7 @@ go_test(
         "//agentplane/sampler/api:sampler_go_proto",
         "//agentplane/sampler/historyexport",
         "//agentplane/sampler/internal/codemode",
+        "//agentplane/sampler/internal/codestore",
         "//agentplane/sampler/internal/content",
         "//agentplane/sampler/internal/conversationstate",
         "//agentplane/sampler/internal/eventcodec",

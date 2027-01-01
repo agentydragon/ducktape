@@ -23,4 +23,5 @@ SELECT (pending_intent_id IS NOT NULL)::bool FROM sampler_conversation
 WHERE id = (SELECT s.conversation_id FROM sampler_session s WHERE s.id = sqlc.arg(session_id)) FOR UPDATE;
 
 -- name: LockSessionCursor :one
-SELECT cursor FROM sampler_session WHERE id = sqlc.arg(session_id) FOR UPDATE;
+-- NO KEY UPDATE, as in LockSession.
+SELECT cursor FROM sampler_session WHERE id = sqlc.arg(session_id) FOR NO KEY UPDATE;

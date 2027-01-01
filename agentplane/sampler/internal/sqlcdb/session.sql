@@ -6,22 +6,27 @@ SELECT id, conversation_id, service_spiffe_id AS owner_key, configuration, model
 FROM sampler_session WHERE id = $1;
 
 -- name: LockSession :one
+-- Session row locks are NO KEY UPDATE: the Sampler never changes a Session's id, and FOR UPDATE would also block
+-- the KEY SHARE that Code Mode supervisor foreign-key checks take while holding a cell, which Sampler
+-- transactions lock after the Session.
 SELECT id, conversation_id, service_spiffe_id AS owner_key, configuration, model, effort,
     source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason,
     awaiting_native_recovery_turn
-FROM sampler_session WHERE id = $1 FOR UPDATE;
+FROM sampler_session WHERE id = $1 FOR NO KEY UPDATE;
 
 -- name: LockConversationSession :one
+-- NO KEY UPDATE, as in LockSession.
 SELECT id, conversation_id, service_spiffe_id AS owner_key, configuration, model, effort,
     source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason,
     awaiting_native_recovery_turn
-FROM sampler_session WHERE id = sqlc.arg(session_id) AND conversation_id = sqlc.arg(conversation_id) FOR UPDATE;
+FROM sampler_session WHERE id = sqlc.arg(session_id) AND conversation_id = sqlc.arg(conversation_id) FOR NO KEY UPDATE;
 
 -- name: LockSessionOfConversation :one
+-- NO KEY UPDATE, as in LockSession.
 SELECT id, conversation_id, service_spiffe_id AS owner_key, configuration, model, effort,
     source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason,
     awaiting_native_recovery_turn
-FROM sampler_session WHERE conversation_id = $1 FOR UPDATE;
+FROM sampler_session WHERE conversation_id = $1 FOR NO KEY UPDATE;
 
 -- name: LockSessionCreation :exec
 SELECT pg_advisory_xact_lock(hashtext(sqlc.arg(session_id)::text));
