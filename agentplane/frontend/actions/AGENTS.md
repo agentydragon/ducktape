@@ -30,7 +30,8 @@
   sizes in full details. Use an ellipsis to keep long values such as queries, paths, and titles
   short when needed. Reuse shared truncation helpers where they exist, such as the three-line
   `ShellCommandSummary`. The operator can always open full details for the exact arguments and
-  complete values.
+  complete values. Notification text that offers Approve and Deny follows the same guarantee, with the
+  same omissions and shortened values.
 - Keep inline Approve and Deny on reads that already support inline decisions when details are
   omitted or shortened. Require fuller review if the target or a material effect is unclear for
   another reason, or if the arguments are unknown or unsupported.
