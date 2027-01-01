@@ -56,7 +56,7 @@ service ProcessService {
     option (agentplane.proto.environment_route) = {field: "environment_uid"};
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "List your retained processes in this Environment. Continue with next_page_token when present."
+      description: "List your retained processes in this Environment."
     };
   }
   rpc ReleaseProcess(ReleaseProcessRequest) returns (ReleaseProcessResponse) {
@@ -188,12 +188,14 @@ message TerminateProcessResponse {
 
 message ListProcessesRequest {
   string environment_uid = 1 [(buf.validate.field).string.uuid = true];
-  string page_token = 2;
+  reserved 2;
+  reserved "page_token";
 }
 
 message ListProcessesResponse {
   repeated ProcessSummary processes = 1;
-  string next_page_token = 2;
+  reserved 2;
+  reserved "next_page_token";
 }
 
 message ProcessSummary {

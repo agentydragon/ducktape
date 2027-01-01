@@ -122,9 +122,6 @@ func (s *ProcessServer) ListProcesses(ctx context.Context, in *pb.ListProcessesR
 	if err != nil {
 		return nil, err
 	}
-	if in.GetRequest().GetPageToken() != "" {
-		return nil, status.Error(codes.InvalidArgument, "unexpected process page token")
-	}
 	out := &api.ListProcessesResponse{}
 	for _, p := range r.List() {
 		out.Processes = append(out.Processes, &api.ProcessSummary{ProcessId: p.ID, Exited: p.Exited, ExitCode: exitCode(p.ExitCode), Closed: p.Closed})
