@@ -165,11 +165,12 @@ func (s *Store) Finish(ctx context.Context, owner Owner, intentID string, result
 // ToolResult retains the cell boundary's optional flags. An absent success
 // means success, while dispatched is only recorded when the caller knows it.
 type ToolResult struct {
-	CodeModeCursor *CodeModeCursor
-	HostError      *intentrecord.CodeModeHostError
-	Dispatched     *bool
-	Output         []protocol.ContentPart
-	Success        *bool
+	CodeModeCursor    *CodeModeCursor
+	HostError         *intentrecord.CodeModeHostError
+	Dispatched        *bool
+	Output            []protocol.ContentPart
+	Success           *bool
+	recoveredPoolCell string
 }
 
 // cellCompletion is the model tool call a cell answered and the answer.
@@ -179,6 +180,18 @@ type cellCompletion struct {
 }
 
 func (s *Store) FinishTool(ctx context.Context, owner Owner, intentID string, call protocol.ToolInvocation, result ToolResult) error {
+	return s.finishTool(ctx, owner, intentID, call, result, nil)
+}
+
+// FinishRecoveredPoolExec settles a pending, already-scheduled pool exec
+// under its new owner. The original dispatch and its generation stay immutable.
+func (s *Store) FinishRecoveredPoolExec(ctx context.Context, owner Owner, intentID, cellID string,
+	call protocol.ToolInvocation, result ToolResult,
+) error {
+	if cellID == "" {
+		return protocol.ErrInvalid
+	}
+	result.recoveredPoolCell = cellID
 	return s.finishTool(ctx, owner, intentID, call, result, nil)
 }
 
@@ -219,7 +232,21 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		if err != nil {
 			return err
 		}
-		if intent.ConversationID != owner.ConversationID || intent.Generation != owner.Generation {
+		if intent.ConversationID != owner.ConversationID {
+			return &LostOwnershipError{Reason: "intent belongs to another conversation"}
+		}
+		if completion != nil && completion.result.recoveredPoolCell != "" {
+			cell, err := sqlcdb.New(tx).PendingCodeModeCell(ctx, owner.ConversationID)
+			if err != nil {
+				return err
+			}
+			cursor := completion.result.CodeModeCursor
+			if cell != completion.result.recoveredPoolCell || intent.Kind != IntentCell ||
+				intent.CallID != completion.call.CallID || intent.Generation > owner.Generation ||
+				(cursor != nil && cursor.CellID != cell) {
+				return protocol.ErrPrecondition
+			}
+		} else if intent.Generation != owner.Generation {
 			return &LostOwnershipError{Reason: "intent belongs to another owner generation"}
 		}
 		if sampling != nil && intent.Kind != IntentSampling || completion != nil && intent.Kind != IntentCell ||

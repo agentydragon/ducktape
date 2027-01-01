@@ -15,13 +15,18 @@ func (r *Driver) applyInterrupt(owner sessionstore.Owner, live *liveHost, interr
 	var cells map[string]*intentrecord.CellStop
 	var processes map[string]*intentrecord.ProcessStop
 	var cleanupErr error
+	if r.poolRead != nil && r.settings.GetCodeModeCellLimits() != nil {
+		cleanupErr = r.store.CancelSessionCodeModeCells(cleanupCtx, owner)
+	}
 	delegatesPending := false
 	if live != nil {
 		delegatesPending = live.code.HasDelegates()
 		if live.executor != nil {
 			live.executor.StopDispatch()
 		}
-		cells, cleanupErr = live.code.Interrupt(cleanupCtx, r.settings.ExecutorCleanupTimeout())
+		var codeErr error
+		cells, codeErr = live.code.Interrupt(cleanupCtx, r.settings.ExecutorCleanupTimeout())
+		cleanupErr = errors.Join(cleanupErr, codeErr)
 		if live.executor != nil {
 			var processErr error
 			processes, processErr = live.executor.InterruptAll(cleanupCtx, r.settings.ExecutorCleanupTimeout())

@@ -23,6 +23,11 @@ func NewObserver(store *sessionstore.Store, wakes *wakeups.Hub, recoveryBatch in
 	return &Observer{store: store, wakes: wakes, recoveryBatch: recoveryBatch}
 }
 
+// Subscribe returns the wakeups for a Session's durable cells.
+func (o *Observer) Subscribe(sessionID string) (<-chan struct{}, func(), error) {
+	return o.wakes.SubscribeKey(ActivityChannel, sessionID)
+}
+
 type WaitRequest struct {
 	CellID    string
 	MaxEvents int32
@@ -61,7 +66,7 @@ func (o *Observer) Wait(ctx context.Context, owner sessionstore.Owner, req WaitR
 		return Window{}, err
 	}
 	// Subscribe before reading so a commit between the read and select wakes us.
-	wake, unsubscribe, err := o.wakes.SubscribeKey(ActivityChannel, session.ID)
+	wake, unsubscribe, err := o.Subscribe(session.ID)
 	if err != nil {
 		return Window{}, err
 	}

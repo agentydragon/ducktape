@@ -118,6 +118,7 @@ SELECT EXISTS (
     SELECT 1 FROM sampler_intent i
     WHERE i.conversation_id = sqlc.arg(conversation_id) AND i.generation <> sqlc.arg(generation) AND i.result_proto IS NULL
         AND i.effect_kind NOT IN ('sampling', 'compaction')
+        AND NOT EXISTS (SELECT 1 FROM code_mode_cell cell WHERE cell.origin_intent_id = i.id)
         AND NOT EXISTS (SELECT 1 FROM code_mode_call_intent link WHERE link.intent_id = i.id)
 );
 
@@ -139,6 +140,12 @@ WHERE (c.owner IS NULL OR c.lease_until IS NULL OR c.lease_until <= clock_timest
             OR EXISTS (SELECT 1 FROM sampler_cell cell WHERE cell.conversation_id = c.id AND cell.status = 'live')
             OR EXISTS (SELECT 1 FROM sampler_process proc
                 WHERE proc.conversation_id = c.id AND proc.status NOT IN ('exited', 'exited_unread', 'abandoned'))
+            OR EXISTS (SELECT 1 FROM code_mode_cell cell WHERE cell.session_id = ss.id AND (
+                cell.finished_at IS NULL OR EXISTS (
+                    SELECT 1 FROM code_mode_cell_event e
+                    WHERE e.session_id = cell.session_id AND e.cell_id = cell.cell_id AND e.kind = 'call'
+                        AND NOT EXISTS (SELECT 1 FROM code_mode_call_result a
+                            WHERE a.session_id = e.session_id AND a.cell_id = e.cell_id AND a.seq = e.seq))))
             OR EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_proto IS NULL))
         OR (ss.blocked AND ss.setup_state = ANY(sqlc.arg(settled_setup_states)::integer[])
             AND NOT EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_proto IS NULL
@@ -157,5 +164,11 @@ WHERE ss.blocked = FALSE AND c.owner = ANY(sqlc.arg(tokens)::uuid[]) AND c.lease
         OR EXISTS (SELECT 1 FROM sampler_cell cell WHERE cell.conversation_id = c.id AND cell.status = 'live')
         OR EXISTS (SELECT 1 FROM sampler_process proc
             WHERE proc.conversation_id = c.id AND proc.status NOT IN ('exited', 'exited_unread', 'abandoned'))
-        OR EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_proto IS NULL))
+        OR EXISTS (SELECT 1 FROM code_mode_cell cell WHERE cell.session_id = ss.id AND (
+                cell.finished_at IS NULL OR EXISTS (
+                    SELECT 1 FROM code_mode_cell_event e
+                    WHERE e.session_id = cell.session_id AND e.cell_id = cell.cell_id AND e.kind = 'call'
+                        AND NOT EXISTS (SELECT 1 FROM code_mode_call_result a
+                            WHERE a.session_id = e.session_id AND a.cell_id = e.cell_id AND a.seq = e.seq))))
+            OR EXISTS (SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id = c.id AND intent.result_proto IS NULL))
 ORDER BY ss.id;

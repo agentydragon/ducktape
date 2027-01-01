@@ -17,10 +17,20 @@ type liveHost struct {
 	closeTransport func() error
 	closeOnce      sync.Once
 	closeErr       error
+	stopPool       context.CancelFunc
+	poolDone       chan struct{}
+	poolErr        error
 }
 
 func (h *liveHost) Close(ctx context.Context) error {
 	var errs []error
+	if h.stopPool != nil {
+		h.stopPool()
+		<-h.poolDone
+		if !errors.Is(h.poolErr, context.Canceled) {
+			errs = append(errs, h.poolErr)
+		}
+	}
 	if h.code != nil {
 		errs = append(errs, h.code.Detach(ctx))
 	}
@@ -59,7 +69,17 @@ func (r *Driver) connectHost(ctx context.Context, sessionID string, owner sessio
 		_ = closeTransport()
 		return nil, err
 	}
-	return &liveHost{code: code, executor: executor, closeTransport: closeTransport}, nil
+	live := &liveHost{code: code, executor: executor, closeTransport: closeTransport}
+	if r.poolRead != nil && r.settings.GetCodeModeCellLimits() != nil {
+		poolCtx, stop := context.WithCancel(ctx)
+		live.stopPool = stop
+		live.poolDone = make(chan struct{})
+		go func() {
+			defer close(live.poolDone)
+			live.poolErr = r.servePoolCalls(poolCtx, code, sessionID)
+		}()
+	}
+	return live, nil
 }
 
 func liveDone(live *liveHost) <-chan struct{} {
@@ -67,4 +87,11 @@ func liveDone(live *liveHost) <-chan struct{} {
 		return nil
 	}
 	return live.code.Done()
+}
+
+func poolDone(live *liveHost) <-chan struct{} {
+	if live == nil {
+		return nil
+	}
+	return live.poolDone
 }

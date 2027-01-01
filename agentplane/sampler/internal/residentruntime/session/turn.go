@@ -70,6 +70,8 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 				return "", err
 			}
 			return "", errors.New("code-mode session detached during advance")
+		case <-poolDone(live):
+			return "", &deferredError{cause: live.poolErr}
 		case <-changed:
 		case <-foreground:
 		}
@@ -124,6 +126,12 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	}
 
 	if state.Pending != nil {
+		if state.Pending.Kind == sessionstore.PendingIntentCell && r.poolRead != nil {
+			resumed, err := r.resumePoolExec(ctx, owner, state.Pending.ID)
+			if err != nil || resumed {
+				return sessionstore.TurnCell, err
+			}
+		}
 		return "", &protocol.UnknownEffectError{Reason: "unresolved provider or executor intent blocks continuation; automatic replay is unsafe"}
 	}
 	if state.Stopped {
@@ -363,7 +371,7 @@ func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, live 
 }
 
 func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session, intentID string, call protocol.ToolInvocation) (samplingStep, error) {
-	result, err := r.invokeCodeMode(samplermetrics.WithRequest(ctx, intentID), owner, live.code, call)
+	result, err := r.invokeCodeMode(samplermetrics.WithRequest(ctx, intentID), owner, live.code, intentID, call)
 	if err != nil {
 		var preparation *execPreparationError
 		var hostError *codemode.ResponseError

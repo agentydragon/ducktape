@@ -7,6 +7,7 @@ edition = "2023";
 
 package agentplane.sampler.config;
 
+import "agentplane/code_mode/cell.proto";
 import "agentplane/history_service/config.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
@@ -328,6 +329,16 @@ message Settings {
   ];
   // Read durable handles independently of the default backend for new cells.
   CodeModePoolReaderLimits code_mode_pool_reader = 95;
+  // Selects where new exec calls run. Omission retains the legacy stdio backend.
+  CodeModeBackend code_mode_backend = 96 [(buf.validate.field).enum.defined_only = true];
+  // Keep these limits and the pool reader during rollback while pool handles remain live.
+  agentplane.code_mode.CellLimits code_mode_cell_limits = 97;
+}
+
+enum CodeModeBackend {
+  CODE_MODE_BACKEND_UNSPECIFIED = 0;
+  CODE_MODE_BACKEND_CODEX_STDIO = 1;
+  CODE_MODE_BACKEND_POSTGRES_POOL = 2;
 }
 
 message CodeModePoolReaderLimits {
