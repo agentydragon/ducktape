@@ -47,6 +47,7 @@ type actionsService struct {
 	profileStreams chan chan *action_servicepb.WatchExecutionProfilesResponse
 	queryKeys      []string
 	watchCalls     int
+	watch          func(int, grpc.ServerStreamingServer[action_servicepb.WatchActionRequestResponse]) error
 	watchRetry     bool
 	watchDeadline  chan bool
 	releaseWatch   chan struct{}
@@ -169,6 +170,9 @@ func (s *actionsService) WatchActionRequest(request *action_servicepb.WatchActio
 	s.watchCalls++
 	call := s.watchCalls
 	s.mu.Unlock()
+	if s.watch != nil {
+		return s.watch(call, stream)
+	}
 	pending := &action_servicepb.ActionRequest{Id: request.GetRequestId(), State: action_servicepb.ActionState_ACTION_STATE_RUNNING}
 	if err := stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: pending}); err != nil {
 		return err
@@ -327,6 +331,89 @@ func TestAwaitRetriesWatchAndDoesNotApplyUnaryTimeout(t *testing.T) {
 	service.mu.Unlock()
 	if watchCalls != 2 {
 		t.Fatalf("WatchActionRequest calls = %d, want transient attempt plus reconnect", watchCalls)
+	}
+}
+
+func TestAwaitKeepsReceiptsAcrossDisconnects(t *testing.T) {
+	const id = "018f4e32-6632-7e7f-83dd-7f90ccf84f69"
+	running := &action_servicepb.ActionRequest{Id: id, State: action_servicepb.ActionState_ACTION_STATE_RUNNING}
+	denied := &action_servicepb.ActionRequest{Id: id, State: action_servicepb.ActionState_ACTION_STATE_DENIED}
+	for _, tc := range []struct {
+		name string
+		drop codes.Code
+		end  codes.Code
+		want *action_servicepb.ActionRequest
+	}{
+		{"EOF then denied receipt", codes.OK, codes.OK, denied},
+		{"server deadline then denied receipt", codes.DeadlineExceeded, codes.OK, denied},
+		{"disconnect then permission revoked", codes.Unavailable, codes.PermissionDenied, running},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := &actionsService{watch: func(call int, stream grpc.ServerStreamingServer[action_servicepb.WatchActionRequestResponse]) error {
+				switch call {
+				case 1:
+					if err := stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: running}); err != nil {
+						return err
+					}
+					return status.Error(tc.drop, "first watch ended")
+				case 2:
+					if tc.end != codes.OK {
+						return status.Error(tc.end, "access revoked")
+					}
+					return stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: denied})
+				default:
+					return status.Error(codes.Internal, "unexpected third watch")
+				}
+			}}
+			client := newTestClient(t, service, time.Second)
+			client.awaitRetryDelay = time.Millisecond
+			defer client.Close()
+			session, err := client.Bind(testSessionID, &identitypb.Identity{Uid: "test-identity"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			got, err := session.Await(ctx, id)
+			if status.Code(err) != tc.end || !proto.Equal(got, tc.want) {
+				t.Fatalf("Await = %v, %v; want %v, %v", got, err, tc.want, tc.end)
+			}
+		})
+	}
+}
+
+func TestAwaitRejectsMalformedWatchFrames(t *testing.T) {
+	const id = "018f4e32-6632-7e7f-83dd-7f90ccf84f69"
+	running := &action_servicepb.ActionRequest{Id: id, State: action_servicepb.ActionState_ACTION_STATE_RUNNING}
+	other := &action_servicepb.ActionRequest{Id: "018f4e32-6632-7e7f-83dd-7f90ccf84f70", State: action_servicepb.ActionState_ACTION_STATE_SUCCEEDED}
+	for _, tc := range []struct {
+		name        string
+		frame, want *action_servicepb.ActionRequest
+	}{
+		{"empty", nil, running},
+		{"different request", other, other},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := &actionsService{watch: func(call int, stream grpc.ServerStreamingServer[action_servicepb.WatchActionRequestResponse]) error {
+				if call != 1 {
+					return status.Error(codes.Internal, "unexpected retry")
+				}
+				if err := stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: running}); err != nil {
+					return err
+				}
+				return stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: tc.frame})
+			}}
+			client := newTestClient(t, service, time.Second)
+			defer client.Close()
+			session, err := client.Bind(testSessionID, &identitypb.Identity{Uid: "test-identity"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := session.Await(t.Context(), id)
+			if err == nil || status.Code(err) != codes.Unknown || !proto.Equal(got, tc.want) {
+				t.Fatalf("Await = %v, %v; want %v and a receipt error", got, err, tc.want)
+			}
+		})
 	}
 }
 

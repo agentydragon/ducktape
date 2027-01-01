@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionstate"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionwatch"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
@@ -267,16 +268,16 @@ func (s *Session) Await(ctx context.Context, requestID string) (*action_servicep
 			return retryableStreamError(ctx, err)
 		}
 		for {
-			frame, recvErr := stream.Recv()
+			frame, recvErr := actionwatch.Recv(stream, requestID)
 			if recvErr != nil {
 				return retryableStreamError(ctx, recvErr)
 			}
-			if frame == nil || frame.GetActionRequest() == nil {
-				return errors.New("Action Service watch returned an empty receipt")
+			// Await returns the last nonempty frame alongside any error.
+			if frame.Receipt != nil {
+				last = frame.Receipt
 			}
-			last = frame.GetActionRequest()
-			if last.GetId() != requestID {
-				return errors.New("Action Service watch returned a different request")
+			if frame.ValidationErr != nil {
+				return frame.ValidationErr
 			}
 			if actionstate.Terminal(last.GetState()) {
 				return nil
