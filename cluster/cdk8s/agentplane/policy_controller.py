@@ -80,7 +80,6 @@ class PolicyController(Construct):
         workload_namespaces: Set[str],
         database_url: EnvValue,
         policy_manager_services: Set[str],
-        action_service_profile_enabled: bool,
         crossplane_provider_agentplane: Pods | None,
         workload_reader_namespaces: Mapping[str, Set[str]],
         workload_writer_namespaces: config_pb2.WorkloadWriterNamespaces | None = None,
@@ -96,7 +95,6 @@ class PolicyController(Construct):
         grpc_tls_service = tls_service(namespace)
         provider = () if crossplane_provider_agentplane is None else (CROSSPLANE_PROVIDER_AGENTPLANE_URI,)
         offered = ExposedServiceKey.POLICY in env.actions.exposed_services
-        action_writer = (ACTIONS_URI,) if offered and action_service_profile_enabled else ()
         settings = config_pb2.Settings(
             policy_namespace=namespace,
             kubernetes=config_pb2.Kubernetes(
@@ -139,8 +137,8 @@ class PolicyController(Construct):
             ),
             # The app uses the ordinary grant and Identity RPCs. PolicyService
             # authorizes policy declarations separately for the Crossplane provider's SVID.
-            writer_services=sorted({APP_URI, *provider, *action_writer}),
-            policy_manager_services=sorted({*policy_manager_services, *action_writer}),
+            writer_services=sorted({APP_URI, *provider}),
+            policy_manager_services=sorted(policy_manager_services),
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
             claim_owner_kinds={
                 ENVIRONMENT_CONTROLLER_URI: config_pb2.CLAIM_OWNER_KIND_ENVIRONMENT,

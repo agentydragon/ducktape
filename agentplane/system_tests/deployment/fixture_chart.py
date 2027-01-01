@@ -1028,7 +1028,6 @@ def add_policy_controller(chart: Chart, env: Environment, *, include_observer: b
         workload_reader_namespaces=workload_reader_namespaces,
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
-        action_service_profile_enabled=actions.offers_reflected_service_profile(env),
         crossplane_provider_agentplane=None,
         placement=None,
         registry_secret_name=None,

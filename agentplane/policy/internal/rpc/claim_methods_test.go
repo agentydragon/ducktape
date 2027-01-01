@@ -17,17 +17,18 @@ import (
 // reaches validation of the empty request.
 func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 	const (
-		reader      = peertls.ActionsURI
+		reader      = peertls.AppURI
+		actions     = peertls.ActionsURI
 		writer      = peertls.EgressProxyURI
 		environment = peertls.EnvironmentsURI
 		session     = peertls.SessionsURI
 		conn        = peertls.MCPEdgeURI
 	)
 	owners := map[string]ClaimOwnerKind{environment: ClaimOwnerEnvironment, session: ClaimOwnerSession, conn: ClaimOwnerConnection}
-	service, methods, _ := newTestServiceWithRoles(t, []string{reader}, []string{writer}, owners)
+	service, methods, _ := newTestServiceWithRoles(t, []string{reader, actions}, []string{writer}, owners)
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
-	}, reader, writer, environment, session, conn)
+	}, reader, actions, writer, environment, session, conn)
 
 	claims := []string{
 		policypb.PolicyService_RegisterIdentityClaim_FullMethodName,
@@ -37,6 +38,7 @@ func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 	allowed := map[string][]string{
 		environment: claims, session: claims, conn: claims,
 		reader: slices.Concat(readerServiceMethods, recordReadMethods), writer: writerServiceMethods,
+		actions: slices.Concat(readerServiceMethods, []string{policypb.PolicyService_GetIdentity_FullMethodName}),
 	}
 	for caller, methodsAllowed := range allowed {
 		for _, method := range grpcmethods.Of(policypb.PolicyService_ServiceDesc) {
