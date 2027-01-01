@@ -190,6 +190,21 @@ func commitCodeModeCursor(ctx context.Context, tx *sql.Tx, session string, curso
 	})
 }
 
+// CodeModeCellExists checks the current Session for the durable handle,
+// including collected and expired handles.
+func (s *Store) CodeModeCellExists(ctx context.Context, owner Owner, id string) (bool, error) {
+	if id == "" {
+		return false, protocol.ErrInvalid
+	}
+	var exists bool
+	err := s.withCodeModeSession(ctx, "sampler.code_mode_cell_exists", owner, func(ctx context.Context, q *sqlcdb.Queries, session string) error {
+		var err error
+		exists, err = q.CodeModeCellExists(ctx, session, id)
+		return err
+	})
+	return exists, err
+}
+
 // ReadCodeModeCell reads the committed cursor and subsequent events. Reading
 // does not move the cursor: only committing the observation to History does.
 func (s *Store) ReadCodeModeCell(ctx context.Context, owner Owner, id string, maxEvents int32) (CodeModeObservation, error) {

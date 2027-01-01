@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -74,5 +76,27 @@ func TestModelWaitUsesPoolHandleWithLegacyHostPresent(t *testing.T) {
 	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_cell
 		WHERE session_id=$1 AND cell_id=$2 AND unread_output_bytes=0 AND read_event_seq=2`, session.ID, handle); count != 1 {
 		t.Fatal("committing the tool reply did not advance the pool cursor and free its output credit")
+	}
+}
+
+func TestPoolWaitDoesNotFallBackWhenSessionIsMissing(t *testing.T) {
+	ctx := t.Context()
+	store := storetest.New(t, integrationDatabase)
+	conversationID := uuid.NewString()
+	postgres.Exec(t, store.DB(), `INSERT INTO sampler_conversation(id,api) VALUES ($1,'responses')`, conversationID)
+	owner, err := store.Claim(ctx, conversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := Driver{store: store, poolRead: &CodeModePoolReader{
+		Observer: codemodepool.NewObserver(store, nil, 1), MaxEventWindow: 1,
+	}}
+	call := protocol.ToolInvocation{
+		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "fixture-missing-session",
+		Input: `{"cell_id":"fixture-unknown-handle","yield_time_ms":0}`,
+	}
+	// No legacy host should be consulted when the Session lookup itself failed.
+	if _, err := runtime.invokeCodeMode(ctx, owner, nil, call); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("wait for missing Session = %v, want missing", err)
 	}
 }

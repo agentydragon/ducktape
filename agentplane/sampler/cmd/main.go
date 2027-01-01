@@ -36,6 +36,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/coderetention"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/exportmetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
@@ -160,7 +161,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	}
 	channels := []string{sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel, sessionstore.ActivityChannel}
 	if settings.GetCodeModePoolReader() != nil {
-		channels = append(channels, residentruntime.CodeModeActivityChannel)
+		channels = append(channels, codemodepool.ActivityChannel)
 	}
 	hub, err := wakeups.Listen(ctx, databaseURL, channels...)
 	if err != nil {

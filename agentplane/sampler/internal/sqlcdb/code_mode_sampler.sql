@@ -13,6 +13,9 @@ VALUES (sqlc.arg(session_id), sqlc.arg(cell_id), sqlc.arg(origin_intent_id)::uui
     sqlc.arg(catalog_digest)::text, sqlc.arg(start_proto)::bytea)
 ON CONFLICT (session_id, cell_id) DO NOTHING;
 
+-- name: CodeModeCellExists :one
+SELECT EXISTS(SELECT 1 FROM code_mode_cell WHERE session_id = $1 AND cell_id = $2);
+
 -- name: ReadCodeModeCell :one
 SELECT start_proto, origin_intent_id, read_event_seq, last_event_seq, (finished_at IS NOT NULL)::bool AS finished,
     (result_collected_at IS NOT NULL)::bool AS collected, (result_expired_at IS NOT NULL)::bool AS expired

@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
@@ -30,9 +29,12 @@ func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, l
 		return rejectCodeModeInput(err.Error()), nil
 	}
 	if parsed.Wait != nil {
-		result, err := r.observePoolCell(ctx, owner, *parsed.Wait)
-		if !errors.Is(err, protocol.ErrMissing) {
-			return result, err
+		durable, err := r.store.CodeModeCellExists(ctx, owner, parsed.Wait.CellID)
+		if err != nil {
+			return sessionstore.ToolResult{}, err
+		}
+		if durable {
+			return r.observePoolCell(ctx, owner, *parsed.Wait)
 		}
 	}
 	prepared, err := legacy.prepareParsedCall(ctx, call.CallID, parsed)
