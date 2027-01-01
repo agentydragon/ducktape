@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cosi-project/runtime/pkg/controller/runtime"
+	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
 	"go.uber.org/zap"
@@ -139,6 +140,63 @@ func TestManagedLaunchCancellationProvesOnlyCompletedFence(t *testing.T) {
 					}
 				}
 			})
+		})
+	}
+}
+
+type heldStopWatch struct {
+	state.State
+	started chan struct{}
+}
+
+func (s heldStopWatch) WatchFor(ctx context.Context, _ resource.Pointer, _ ...state.WatchForConditionFunc) (resource.Resource, error) {
+	close(s.started)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestWaitStoppedWhenHostShutsDownBeforeWatchDelivers(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		status       Status
+		cancelCaller bool
+		want         string
+	}{
+		{name: "fenced", status: Status{Phase: Exited}},
+		{name: "not fenced", status: Status{Phase: Stopping}, want: "context canceled"},
+		{name: "fence failed", status: Status{Phase: Stopping, StopError: "cleanup failed"}, want: "native process cleanup failed: cleanup failed"},
+		{name: "caller canceled", status: Status{Phase: Exited}, cancelCaller: true, want: "context canceled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hostCtx, cancelHost := context.WithCancel(t.Context())
+			defer cancelHost()
+			ctx, cancelCaller := context.WithCancel(t.Context())
+			defer cancelCaller()
+
+			store := heldStopWatch{State: state.WrapCore(inmem.NewState()), started: make(chan struct{})}
+			host := NewHost(hostCtx, store, processTestNamespace, RuntimeDomain, &sync.WaitGroup{}, nil)
+			process := ManagedProcess{host: host, id: "shutdown-fence"}
+			done := make(chan error, 1)
+			go func() { done <- process.WaitStopped(ctx) }()
+			<-store.started
+
+			// Let shutdown observe the final state while the process waiter is
+			// still blocked in the watch.
+			if err := publishResource(ctx, store, processTestNamespace, process.ID(), tc.status); err != nil {
+				t.Fatal(err)
+			}
+			if tc.cancelCaller {
+				cancelCaller()
+			}
+			cancelHost()
+			err := <-done
+			var got string
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tc.want {
+				t.Errorf("WaitStopped() = %q, want %q", got, tc.want)
+			}
 		})
 	}
 }
