@@ -341,6 +341,18 @@ a `WatchIdentities`-fed view that reads a missed Identity through `GetIdentity`)
 resolves workload registrations and supplies PolicySets, PolicyBindings, and credential definitions.
 The proxy uses the Kubernetes API server for Secrets.
 
+If a policy watch fails, new requests fail closed immediately. The positive
+`stale_policy_cutoff` duration bounds how long open requests and tunnels may keep using the
+last observed policy. The proxy uses five minutes during rollout for settings files that
+predate the key. Known grant expiries still apply. A fresh snapshot clears that feed's
+failure; all watches must recover before the deadline to keep active traffic open.
+Otherwise the proxy closes the affected connections and streams. Clients can reconnect
+once the policy view is healthy.
+
+Each replica exports `agentplane_egress_policy_age_seconds` (time since the continuous
+outage began, zero when healthy) and `agentplane_egress_stale_policy_disconnects_total`
+(requests and tunnels aborted at the cutoff). A tunnel and its streams can each count.
+
 The top-level `database_operation_timeout` bounds decision-history operations, including waits
 for a pooled connection, and each socket read and write on the pool. It also supplies PostgreSQL's
 `connect_timeout` for the pool and both listeners, rounded up to whole seconds unless set in the

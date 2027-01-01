@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
@@ -46,6 +47,8 @@ type Options struct {
 	GitHubStackPRLookupParallelism int
 	// IdleTimeout closes client connections and intercepted tunnels idle between requests.
 	IdleTimeout time.Duration
+	// StalePolicyCutoff bounds an active flow's use of the last known policy.
+	StalePolicyCutoff time.Duration
 	// ReadHeaderTimeout bounds header reads and the wait for the first byte inside CONNECT.
 	ReadHeaderTimeout time.Duration
 	// CA signs the leaf certificates Environment clients are shown inside a tunnel.
@@ -68,6 +71,8 @@ type Options struct {
 
 // Proxy serves egress requests until Drain.
 type Proxy struct {
+	staleDisconnects atomic.Int64
+
 	options         Options
 	leaves          *leafIssuer
 	producer        uuid.UUID
@@ -86,6 +91,9 @@ func New(options Options) (*Proxy, error) {
 		options.Authentication == nil || options.Policy == nil || options.Upstream == nil ||
 		options.RecordDenial == nil || options.CommitAdmission == nil {
 		return nil, errors.New("interception CA, upstream roots, identity, policy, upstream resolver and decision history are required")
+	}
+	if options.StalePolicyCutoff <= 0 {
+		return nil, errors.New("stale policy cutoff must be positive")
 	}
 	if options.IdleTimeout <= 0 || options.ReadHeaderTimeout <= 0 {
 		return nil, errors.New("idle and read header timeouts must be positive")
@@ -125,7 +133,14 @@ func New(options Options) (*Proxy, error) {
 }
 
 // Serve accepts proxy connections on listener until Drain, when it returns http.ErrServerClosed.
-func (p *Proxy) Serve(listener net.Listener) error { return p.server.Serve(listener) }
+func (p *Proxy) Serve(listener net.Listener) error {
+	registration, err := p.registerPolicyMetrics()
+	if err != nil {
+		return err
+	}
+	defer registration.Unregister()
+	return p.server.Serve(listener)
+}
 
 // Drain stops the proxy admitting anything new and lets the requests in flight finish and their
 // responses reach the client. It returns once they have, or ctx ends, and either way closes every

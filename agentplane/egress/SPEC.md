@@ -374,8 +374,12 @@ repeat the SVID checks.
 
 Rechecks run on watch notification and on local binding timers, including during a watch outage.
 An unavailable policy view still fails closed for admission under the existing watch-health rules.
-Active traffic uses the last observed policy during an outage, including any locally known
-expiries. The stale-policy cutoff for active traffic remains an operator decision.
+Active traffic can use the last observed policy for at most `stale_policy_cutoff` after the
+first watch failure. A known grant expiry or a revocation can end access sooner. Repeated failures
+and overlapping outages share one deadline until all watches recover. A fresh snapshot clears
+its feed's failure; once healthy, the proxy cancels the cutoff and resumes normal admission.
+At the deadline, the proxy aborts still-active streams and connections through the same path as
+revocation. Recovery does not reopen aborted connections. A quiet, healthy watch does not age out.
 
 PolicyService currently rechecks open watches every five seconds to recover from missed database
 notifications. A delivered notification triggers an immediate re-read. The proxy re-evaluates

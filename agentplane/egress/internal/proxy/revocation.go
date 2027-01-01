@@ -4,7 +4,33 @@ import (
 	"context"
 	"net/http"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/metric"
 )
+
+func (p *Proxy) registerPolicyMetrics() (metric.Registration, error) {
+	meter := otel.Meter("agentplane/egress")
+	age, err := meter.Float64ObservableGauge("agentplane_egress_policy_age_seconds",
+		metric.WithDescription("Seconds since policy watches became unhealthy, zero while healthy"))
+	if err != nil {
+		return nil, err
+	}
+	disconnects, err := meter.Int64ObservableCounter("agentplane_egress_stale_policy_disconnects_total",
+		metric.WithDescription("Active requests and tunnels aborted at the stale policy cutoff"))
+	if err != nil {
+		return nil, err
+	}
+	return meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
+		var seconds float64
+		if since := p.options.Policy.Health.StaleSince(); !since.IsZero() {
+			seconds = time.Since(since).Seconds()
+		}
+		o.ObserveFloat64(age, seconds)
+		o.ObserveInt64(disconnects, p.staleDisconnects.Load())
+		return nil
+	}, age, disconnects)
+}
 
 type policyChanges struct {
 	rules, credentials, secrets <-chan struct{}
@@ -63,20 +89,44 @@ func (p *Proxy) trackWithReason(ctx context.Context, authorized func(known bool)
 	done := make(chan struct{})
 	go func(changes policyChanges) {
 		defer close(done)
+		health := p.options.Policy.Health
+		revoke := func(stale bool) {
+			if active.Err() == nil {
+				if stale {
+					p.staleDisconnects.Add(1)
+				}
+				cancel()
+				abort()
+			}
+		}
 		for {
+			// Subscribe before reading. A recovery racing the timer must recheck
+			// the current outage before aborting a flow.
+			changed := health.Changed()
+			since := health.StaleSince()
+			var cutoff <-chan time.Time
+			if !since.IsZero() {
+				remaining := p.options.StalePolicyCutoff - time.Since(since)
+				if remaining <= 0 {
+					revoke(true)
+					return
+				}
+				cutoff = time.After(remaining)
+			}
 			select {
 			case <-active.Done():
 				return
+			case <-changed:
+				continue
+			case <-cutoff:
+				continue
 			case <-changes.rules:
 			case <-changes.credentials:
 			case <-changes.secrets:
 			}
 			next, allowed := check(active, true)
 			if !allowed {
-				if active.Err() == nil {
-					cancel()
-					abort()
-				}
+				revoke(false)
 				return
 			}
 			changes = next

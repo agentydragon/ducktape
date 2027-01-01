@@ -35,11 +35,13 @@ type Failure struct {
 type Health struct {
 	now func() time.Time
 
-	mu       sync.RWMutex
-	failing  map[Kind]Failure
-	synced   bool
-	draining bool
-	changed  chan struct{}
+	mu      sync.RWMutex
+	failing map[Kind]Failure
+	// staleSince spans overlapping failures until all watches have recovered.
+	staleSince time.Time
+	synced     bool
+	draining   bool
+	changed    chan struct{}
 }
 
 // New returns a Health that is unavailable until MarkSynced.
@@ -52,6 +54,14 @@ func (h *Health) Changed() <-chan struct{} {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.changed
+}
+
+// StaleSince is the start of the continuous watch outage, or zero if no watch
+// is failing. Initial sync and draining alone are not watch failures.
+func (h *Health) StaleSince() time.Time {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.staleSince
 }
 
 // notifyChanged is called with mu held.
@@ -118,6 +128,9 @@ func (h *Health) RecordSuccess(kind Kind) {
 		defer h.notifyChanged()
 	}
 	delete(h.failing, kind)
+	if len(h.failing) == 0 {
+		h.staleSince = time.Time{}
+	}
 }
 
 // RecordFailure marks kind failing until its next success, keeping when its failures began.
@@ -130,6 +143,9 @@ func (h *Health) RecordFailure(kind Kind, err error) {
 	}
 	if !ok {
 		failure.Since = h.now()
+		if len(h.failing) == 0 {
+			h.staleSince = failure.Since
+		}
 	}
 	failure.Error = err.Error()
 	h.failing[kind] = failure
