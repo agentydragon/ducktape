@@ -3,10 +3,7 @@ load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "migrations",
-    srcs = [
-        "migrations.go",
-        "payload_chunk_content.go",
-    ],
+    srcs = ["migrations.go"],
     embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/migrations",
     visibility = [
@@ -14,15 +11,9 @@ go_library(
         "//agentplane/history_service/testing:__pkg__",
     ],
     deps = [
-        "//agentplane/history_service/api:history_service_go_proto",
         "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
-        "//agentplane/proto:session_go_proto",
-        "@com_github_google_uuid//:uuid",
-        "@com_github_lib_pq//:pq",
         "@com_github_pressly_goose_v3//:goose",
-        "@org_golang_google_protobuf//encoding/protojson",
-        "@org_golang_google_protobuf//proto",
     ],
 )
 
