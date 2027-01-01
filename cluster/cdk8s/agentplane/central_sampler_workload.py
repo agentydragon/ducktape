@@ -23,9 +23,10 @@ from constructs import Construct
 from google.protobuf import duration_pb2
 
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2
-from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, HISTORY_SERVICE_URI, RUNTIME_PROXY_URI, SESSIONS_URI
+from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, HISTORY_SERVICE_URI, RUNTIME_PROXY_URI
 from agentplane.proto import database_pool_pb2
 from agentplane.sampler import config_pb2
+from agentplane.sampler.service_callers import service_caller_methods
 from agentplane.session_instructions.platform_instructions import SessionRuntime
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import (
@@ -87,8 +88,7 @@ class CentralSampler(Construct):
             actions=props.actions,
             models=dict(props.models),
             platform_instructions=platform_instructions(env, session_runtime=SessionRuntime.CENTRAL_SAMPLER).strip(),
-            service_callers=[SESSIONS_URI],
-            admin_service_callers=props.admin_service_callers,
+            service_caller_methods=service_caller_methods(props.admin_service_callers),
             code_mode_host="/usr/local/bin/codex-code-mode-host",
             # The Environment exec-server resolves this binary through its normal PATH.
             executor_codex="codex",

@@ -26,6 +26,7 @@ from agentplane.proto import backoff_pb2, identity_pb2, session_pb2
 from agentplane.proto.database_pool_pb2 import DatabasePool
 from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2_grpc
+from agentplane.sampler.service_callers import service_caller_methods
 from agentplane.testing.go_process import GoProcess, GrpcHealth, WhileStopped, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
@@ -104,8 +105,7 @@ def settings(
         },
         models={"test-model": responses_model("test-model"), "second-model": responses_model("second-model")},
         platform_instructions="Fixture Agentplane guidance.",
-        service_callers=[SESSIONS_URI],
-        admin_service_callers=[SESSIONS_URI],
+        service_caller_methods=service_caller_methods([SESSIONS_URI]),
         code_mode_host=host,
         executor_codex=codex_binary,
         logs=str(logs),
@@ -236,7 +236,6 @@ async def go_sampler(
             "tls": {"cert_file": str(server_cert), "key_file": str(server_key)},
             "spiffe": {"ca_file": str(ca_file)},
         }
-        values["service_callers"] = [SESSIONS_URI]
         for index, (connection, connection_config) in enumerate(config.connections.items()):
             auth = connection_config.auth
             for method, source in (("bearer", auth.bearer), ("anthropic_api_key", auth.anthropic_api_key)):

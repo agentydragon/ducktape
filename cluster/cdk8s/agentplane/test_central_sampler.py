@@ -124,7 +124,18 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert "environment_namespace" not in config
     assert config["history_export_page_entries"] == 512
     assert config["history_export_pages_per_turn"] == 4
-    assert config["service_callers"] == [SESSIONS_URI]
+    assert "service_callers" not in config
+    callers = config["service_caller_methods"]["callers"]
+    assert set(callers) == {SESSIONS_URI}
+    assert set(callers[SESSIONS_URI]["methods"]) == {
+        "/agentplane.harness_host.HarnessHost/ChangeModel",
+        "/agentplane.harness_host.HarnessHost/ChangeReasoningEffort",
+        "/agentplane.harness_host.HarnessHost/CreateSession",
+        "/agentplane.harness_host.HarnessHost/InterruptTurn",
+        "/agentplane.harness_host.HarnessHost/ListSessions",
+        "/agentplane.harness_host.HarnessHost/SubmitInput",
+        "/agentplane.harness_host.HarnessHost/WatchSessions",
+    }
     assert "admin_service_callers" not in config
     peers = config["actions"]["tool_peers"]
     assert peers == mounted_settings.mcp_edge(staging_manifests)["tool_peers"]

@@ -237,6 +237,7 @@ py_library(
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/proto:database_pool_pb2",
         "//agentplane/sampler:config_pb2",
+        "//agentplane/sampler:service_callers",
         "//agentplane/session_instructions:platform_instructions",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:config_format",
