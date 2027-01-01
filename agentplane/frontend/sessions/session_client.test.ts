@@ -1,5 +1,4 @@
-import { create, fromBinary, toBinary, toJson, type MessageInitShape } from "@bufbuild/protobuf";
-import { ValueSchema } from "@bufbuild/protobuf/wkt";
+import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, expect, it, vi } from "vitest";
 import { AppService, CreateSessionRequestSchema, CreateSessionResponseSchema } from "../../app/api/app_service_pb";
@@ -30,54 +29,55 @@ function created(session?: MessageInitShape<typeof SessionSchema>): Response {
   return connectProtoResponse(toBinary(CreateSessionResponseSchema, create(CreateSessionResponseSchema, { session })));
 }
 
-it.each([undefined, null, "", "setup"])(
-  "preserves spec overrides and the setup-script state over binary Connect for setup %s",
-  async (setup) => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      created({
-        sessionId: id,
-        placementGeneration: 9007199254740993n,
-        status: { materialization: SessionStatus_Materialization.WAITING },
-        placement,
-      })
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    const session = await createSession(
-      target,
-      "test-identity-uid",
-      id,
-      create(SessionSpecSchema, { placement, model: "test-model" }),
-      setup
-    );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe(createPath);
-    expect(init.method).toBe("POST");
-    expect(new Headers(init.headers).get("Content-Type")).toBe("application/proto");
-    const request = fromBinary(CreateSessionRequestSchema, init.body);
-    expect(request).toMatchObject({
+it.each([
+  [undefined, undefined],
+  [null, "clearSetupScript"],
+  ["", "setupScript"],
+  ["setup", "setupScript"],
+] as const)("sends only typed Session overrides over binary Connect for setup %s", async (setup, setupCase) => {
+  const fetchMock = vi.fn().mockResolvedValue(
+    created({
       sessionId: id,
-      environmentUid: target.uid,
-      identityUid: "test-identity-uid",
-      spec: {
-        placement: {
-          environmentHosted: {
-            environmentUid: "uid",
-            harness: "HARNESS_CODEX",
-          },
-        },
-        model: "test-model",
-        cwd: "",
-        reasoningEffort: "",
-        instructions: "",
-      },
-    });
-    expect(request.setupScript === undefined ? undefined : toJson(ValueSchema, request.setupScript)).toBe(setup);
-    expect(session.sessionId).toBe(id);
-    expect(session.placementGeneration).toBe(9007199254740993n);
-    expect(session.status?.materialization).toBe(SessionStatus_Materialization.WAITING);
-  }
-);
+      placementGeneration: 9007199254740993n,
+      status: { materialization: SessionStatus_Materialization.WAITING },
+      placement,
+    })
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const session = await createSession(
+    target,
+    "test-identity-uid",
+    id,
+    create(SessionSpecSchema, { placement, model: "test-model" }),
+    setup
+  );
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const [url, init] = fetchMock.mock.calls[0]!;
+  expect(url).toBe(createPath);
+  expect(init.method).toBe("POST");
+  expect(new Headers(init.headers).get("Content-Type")).toBe("application/proto");
+  const request = fromBinary(CreateSessionRequestSchema, init.body);
+  expect(request).toMatchObject({
+    sessionId: id,
+    environmentUid: target.uid,
+    identityUid: "test-identity-uid",
+    overrides: {
+      placementOverride: { case: "placement", value: placement },
+      model: "test-model",
+      cwd: "",
+      reasoningEffort: "",
+      instructions: "",
+    },
+  });
+  expect(request.spec).toBeUndefined();
+  expect(request.setupScript).toBeUndefined();
+  const override = request.overrides?.setupScriptOverride;
+  expect(override?.case).toBe(setupCase);
+  expect(override?.case === "setupScript" ? override.value : undefined).toBe(setup ?? undefined);
+  expect(session.sessionId).toBe(id);
+  expect(session.placementGeneration).toBe(9007199254740993n);
+  expect(session.status?.materialization).toBe(SessionStatus_Materialization.WAITING);
+});
 
 it("looks up the same Session identity without repeating an uncertain Create", async () => {
   const requests: string[] = [];

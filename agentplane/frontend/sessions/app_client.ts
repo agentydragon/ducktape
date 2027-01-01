@@ -1,12 +1,11 @@
-import { fromJson, toJson, type JsonObject } from "@bufbuild/protobuf";
+import type { MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { appServiceClient } from "../transport/app_service_client";
 import { required } from "../transport/response_fields";
-import { type SessionMetadata } from "../../app/api/app_service_pb";
+import { type SessionMetadata, type SessionOverridesSchema } from "../../app/api/app_service_pb";
 import { type Session } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { ValueSchema } from "@bufbuild/protobuf/wkt";
 import { type EnvironmentRef } from "../environments/client";
-import { SessionSpecSchema, type SessionSpec } from "../../proto/session_pb";
+import type { SessionSpec } from "../../proto/session_pb";
 import { sessionEnvironmentUid } from "./placement";
 
 /** Submit once; an uncertain response is reconciled by the caller-minted Session ID. */
@@ -17,13 +16,25 @@ export async function createSession(
   spec: SessionSpec,
   setupScript?: string | null
 ): Promise<Session> {
+  const setupScriptOverride: MessageInitShape<typeof SessionOverridesSchema>["setupScriptOverride"] =
+    setupScript === undefined
+      ? { case: undefined }
+      : setupScript === null
+        ? { case: "clearSetupScript", value: {} }
+        : { case: "setupScript", value: setupScript };
   const { session } = await appServiceClient.createSession({
     sessionId,
     environmentUid: target.uid,
     identityUid,
-    // The app overlays omitted fields from the Environment preset; the form owns every field.
-    spec: toJson(SessionSpecSchema, spec, { alwaysEmitImplicit: true }) as JsonObject,
-    setupScript: setupScript === undefined ? undefined : fromJson(ValueSchema, setupScript),
+    overrides: {
+      // The form owns all the scalar fields. Send an empty value explicitly to clear a preset value.
+      cwd: spec.cwd,
+      model: spec.model,
+      reasoningEffort: spec.reasoningEffort,
+      instructions: spec.instructions,
+      placementOverride: spec.placement ? { case: "placement", value: spec.placement } : { case: undefined },
+      setupScriptOverride,
+    },
   });
   if (!session) throw new Error("App returned no Session");
   if (session.sessionId !== sessionId) {

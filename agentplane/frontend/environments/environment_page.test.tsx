@@ -949,8 +949,8 @@ it("reads the identity record once per incarnation, not on every status update",
 
 function createdSession(sessions: Mock<CreateSession>) {
   const request = sessions.mock.calls[0]?.[0];
-  if (!request?.spec) throw new Error("No CreateSession request with a spec");
-  return { ...request, spec: request.spec };
+  if (!request?.overrides) throw new Error("No CreateSession request with overrides");
+  return { ...request, overrides: request.overrides };
 }
 
 it("keeps a model selected when the Environment loses its preset after the catalog loads", async () => {
@@ -972,7 +972,7 @@ it("preserves an Environment reasoning default through model loading and submits
   await render({ createSession: sessions });
   expect(labeledInput("Reasoning effort").value).toBe("high");
   await submitNewSession();
-  expect(createdSession(sessions).spec.reasoningEffort).toBe("high");
+  expect(createdSession(sessions).overrides.reasoningEffort).toBe("high");
 });
 
 it("submits empty form values instead of restoring the Environment preset", async () => {
@@ -992,8 +992,8 @@ it("submits empty form values instead of restoring the Environment preset", asyn
   });
   await submitNewSession();
   const body = createdSession(sessions);
-  expect(body.spec.reasoningEffort).toBe("");
-  expect(body.spec.instructions).toBe("");
+  expect(body.overrides.reasoningEffort).toBe("");
+  expect(body.overrides.instructions).toBe("");
 });
 
 it("uses the configured preset working directory template and setup script for later Sessions", async () => {
@@ -1007,11 +1007,11 @@ it("uses the configured preset working directory template and setup script for l
   await render({ createSession: sessions });
   await submitNewSession();
   const body = createdSession(sessions);
-  expect(body.spec.cwd).toBe("/state/custom/{session_id}/work");
+  expect(body.overrides.cwd).toBe("/state/custom/{session_id}/work");
   expect(body.sessionId).toMatch(/^[0-9a-f-]{36}$/);
   expect(body.environmentUid).toBe(readyEnvironment.uid);
   expect(body.identityUid).toBe("test-identity-uid");
-  expect(body.setupScript?.kind.value).toBe("printf 'ready\\n'");
+  expect(body.overrides.setupScriptOverride.value).toBe("printf 'ready\\n'");
 });
 
 it("uses observed Dispatcher setup activity in the Session status", async () => {
@@ -1065,7 +1065,7 @@ it("lets a later Session override the preset reasoning default locally", async (
   await render({ createSession: sessions });
   await choose("Reasoning effort", "medium");
   await submitNewSession();
-  expect(createdSession(sessions).spec.reasoningEffort).toBe("medium");
+  expect(createdSession(sessions).overrides.reasoningEffort).toBe("medium");
 });
 
 /** The status a Session row's indicator states. */
@@ -1355,7 +1355,7 @@ it("reload retains only the Session ID, never the Create spec or setup", async (
   await render({ createSession: sessions });
   await submitNewSession();
   const original = createdSession(sessions);
-  expect(original.spec).toBeDefined();
+  expect(original.overrides).toBeDefined();
   expect(sessionStorage.length).toBe(1);
   expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBe(original.sessionId);
   await cleanupMounted();
@@ -1491,10 +1491,13 @@ it("defaults new sessions to an offered harness while retaining existing Claude 
   await act(async () => harness.click());
   await submitNewSession();
   const body = createdSession(sessions);
-  expect(body.spec.placement).toEqual({
-    environmentHosted: {
-      environmentUid: readyEnvironment.uid,
-      harness: "HARNESS_CODEX",
+  expect(body.overrides.placementOverride).toMatchObject({
+    case: "placement",
+    value: {
+      kind: {
+        case: "environmentHosted",
+        value: { environmentUid: readyEnvironment.uid, harness: Harness.CODEX },
+      },
     },
   });
 });
@@ -1712,10 +1715,14 @@ it("launches a configured central sampler while preserving the native offerings"
   );
   await submitNewSession();
   const body = createdSession(sessions);
-  expect(body.spec.placement).toEqual({
-    centralSamplerV1: {
-      executorEnvironmentUid: readyEnvironment.uid,
+  expect(body.overrides.placementOverride).toMatchObject({
+    case: "placement",
+    value: {
+      kind: {
+        case: "centralSamplerV1",
+        value: { executorEnvironmentUid: readyEnvironment.uid },
+      },
     },
   });
-  expect(body.setupScript?.kind.value).toBe("echo executor-setup");
+  expect(body.overrides.setupScriptOverride.value).toBe("echo executor-setup");
 });
