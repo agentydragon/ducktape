@@ -37,9 +37,10 @@ type identityRecord struct {
 }
 
 type Cache struct {
-	policy policypb.PolicyServiceClient
-	grace  time.Duration
-	now    func() time.Time
+	policy       policypb.PolicyServiceClient
+	useReference bool
+	grace        time.Duration
+	now          func() time.Time
 
 	mu sync.Mutex
 	// byUID is replaced, never edited, once published, so a Snapshot can share it.
@@ -188,11 +189,22 @@ func Gone(uid string) Observation { return gone{uid: uid} }
 
 // New returns a view that is stale until Run completes its first snapshot. grace is how long the view keeps
 // answering after its stream breaks, covering a PolicyService replica restart and the reconnect.
-func New(policy policypb.PolicyServiceClient, grace time.Duration) (*Cache, error) {
+type Option func(*Cache)
+
+// WithReferenceLookup selects the Actions-only identity lookup on cache misses.
+func WithReferenceLookup() Option {
+	return func(c *Cache) { c.useReference = true }
+}
+
+func New(policy policypb.PolicyServiceClient, grace time.Duration, opts ...Option) (*Cache, error) {
 	if policy == nil || grace < 0 {
 		return nil, errors.New("identitycache: PolicyService client and a non-negative grace are required")
 	}
-	return &Cache{policy: policy, grace: grace, now: time.Now, byUID: map[string]identityRecord{}, version: 1, changed: make(chan struct{})}, nil
+	cache := &Cache{policy: policy, grace: grace, now: time.Now, byUID: map[string]identityRecord{}, version: 1, changed: make(chan struct{})}
+	for _, opt := range opts {
+		opt(cache)
+	}
+	return cache, nil
 }
 
 // Snapshot returns the view's current state in O(1).
@@ -292,22 +304,21 @@ func (c *Cache) GetIdentityName(ctx context.Context, uid string) (string, bool, 
 	if err != nil || ok {
 		return identity.Name, ok, err
 	}
-	response, err := c.policy.GetIdentity(ctx, &policypb.GetIdentityRequest{Uid: uid})
+	meta, err := c.readThrough(ctx, &policypb.GetIdentityRequest{Uid: uid})
 	if status.Code(err) == codes.NotFound || status.Code(err) == codes.InvalidArgument {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, fmt.Errorf("identitycache: read Identity UID %q through PolicyService: %w", uid, err)
 	}
-	meta := response.GetIdentity().GetIdentity()
-	if meta.GetUid() == uid && meta.GetName() != "" {
-		return meta.GetName(), true, nil
+	if meta.UID == uid && meta.Name != "" {
+		return meta.Name, true, nil
 	}
 	return "", false, nil
 }
 
 // GetIdentityUID implements auth.IdentityUIDReader; a stale view returns ErrStale. A name the view lacks is read
-// through PolicyService.GetIdentity, so an Identity created moments ago resolves before its watch event arrives.
+// through PolicyService, so an Identity created moments ago resolves before its watch event arrives.
 // Hits never leave the process, and the view still decides revocation: a deleted Identity the view holds stays
 // resolvable until its removal arrives, as before.
 //
@@ -320,16 +331,15 @@ func (c *Cache) GetIdentityUID(ctx context.Context, name string) (string, bool, 
 	if err != nil || ok {
 		return identity.UID, ok, err
 	}
-	response, err := c.policy.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: name})
+	meta, err := c.readThrough(ctx, &policypb.GetIdentityRequest{Name: name})
 	if status.Code(err) == codes.NotFound {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, fmt.Errorf("identitycache: read Identity %q through PolicyService: %w", name, err)
 	}
-	meta := response.GetIdentity().GetIdentity()
-	if meta.GetUid() != "" {
-		return meta.GetUid(), true, nil
+	if meta.UID != "" {
+		return meta.UID, true, nil
 	}
 	return "", false, nil
 }
@@ -337,6 +347,16 @@ func (c *Cache) GetIdentityUID(ctx context.Context, name string) (string, bool, 
 // List returns every live Identity, sorted by name.
 func (c *Cache) List() ([]auth.Identity, error) {
 	return c.Snapshot().List()
+}
+
+func (c *Cache) readThrough(ctx context.Context, request *policypb.GetIdentityRequest) (auth.Identity, error) {
+	if c.useReference {
+		meta, err := c.policy.ResolveIdentityReference(ctx, request)
+		return auth.Identity{Name: meta.GetName(), UID: meta.GetUid()}, err
+	}
+	record, err := c.policy.GetIdentity(ctx, request)
+	meta := record.GetIdentity().GetIdentity()
+	return auth.Identity{Name: meta.GetName(), UID: meta.GetUid()}, err
 }
 
 func (c *Cache) currentLocked() bool {
