@@ -22,11 +22,12 @@ import (
 )
 
 type acknowledgementOutbox struct {
-	cursor uint64
+	cursor   uint64
+	attached *sessionpb.Attached
 }
 
 func (o acknowledgementOutbox) ExportSnapshot(context.Context, string) (Snapshot, error) {
-	return Snapshot{Description: &sampleradminpb.SessionDescription{Attached: &sessionpb.Attached{}}, Cursor: o.cursor - 1}, nil
+	return Snapshot{Description: &sampleradminpb.SessionDescription{Attached: o.attached}, Cursor: o.cursor - 1}, nil
 }
 
 func (o acknowledgementOutbox) CurrentCursor(context.Context, string) (uint64, error) {
@@ -64,13 +65,17 @@ func (rejectedAnnouncementStream) RecvMsg(any) error {
 }
 
 func TestAnnouncementReadsRejectionAfterSendEOF(t *testing.T) {
-	snapshot := Snapshot{Description: &sampleradminpb.SessionDescription{Attached: &sessionpb.Attached{
+	session := &sessionpb.Attached{
 		SessionId:         "8757a27d-7c27-4375-9d16-6cfbf5459c8b",
 		ExecutionIdentity: &identitypb.Identity{Name: "test-identity", Uid: "test-uid"},
-	}}}
-	_, _, err := announceSampler(t.Context(), rejectedAnnouncementConn{}, snapshot)
+	}
+	outbox := acknowledgementOutbox{cursor: 1, attached: session}
+	turn, err := exportSession(t.Context(), outbox, session.SessionId, "test-history", rejectedAnnouncementConn{}, nil, Paging{PagesPerTurn: 1})
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("announcement error = %v, want PermissionDenied", err)
+	}
+	if turn.identityUID != "test-uid" {
+		t.Fatalf("rejected export reported Identity UID %q, want test-uid", turn.identityUID)
 	}
 }
 

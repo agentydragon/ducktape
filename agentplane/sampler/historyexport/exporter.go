@@ -146,27 +146,30 @@ func ExportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 }
 
 type exportTurn struct {
+	identityUID     string
 	caughtUp        bool
 	allowCollection bool
 }
 
 // exportSession sends at most one scheduling quantum.
-func exportSession(ctx context.Context, outbox Outbox, sessionID, target string, history *grpc.ClientConn, tls *peertls.ClientTLS, paging Paging) (exportTurn, error) {
+func exportSession(ctx context.Context, outbox Outbox, sessionID, target string, history grpc.ClientConnInterface, tls *peertls.ClientTLS, paging Paging) (exportTurn, error) {
 	pages := 0
 	for refresh := 0; refresh < paging.PagesPerTurn; refresh++ {
 		session, err := outbox.ExportSnapshot(ctx, sessionID)
 		if err != nil {
 			return exportTurn{}, err
 		}
+		turn := exportTurn{identityUID: session.Description.GetAttached().GetExecutionIdentity().GetUid()}
 		if session.ReclaimedThrough > 0 {
 			snapshotCovered, err := session.checkProtection(ctx, target, tls, paging.timeout())
 			if err != nil {
-				return exportTurn{}, err
+				return turn, err
 			}
 			// A restore can retain protection but lose the local suffix or its
 			// metadata. Replay if the snapshot does not cover the journal.
 			if session.ProtectionOnly && snapshotCovered {
-				return exportTurn{caughtUp: true}, nil
+				turn.caughtUp = true
+				return turn, nil
 			}
 		}
 		callCtx, cancel := context.WithTimeout(ctx, paging.timeout())
@@ -251,22 +254,22 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 			continue
 		}
 		if err != nil {
-			return exportTurn{}, err
+			return turn, err
 		}
 		current, err := outbox.CurrentCursor(ctx, sessionID)
 		if err != nil {
-			return exportTurn{}, err
+			return turn, err
 		}
 		checkpoint, err := outbox.Checkpoint(ctx, sessionID, target)
 		if err != nil {
-			return exportTurn{}, err
+			return turn, err
 		}
-		caughtUp := checkpoint != nil && *checkpoint == current && session.Cursor == current
+		turn.caughtUp = checkpoint != nil && *checkpoint == current && session.Cursor == current
 		// After completing the snapshot, let the scheduler classify later commits
 		// against the advanced checkpoint. An unfinished snapshot stays ready.
-		allowCollection := completedSnapshot && paging.CoalesceWindow > 0
-		if caughtUp || pages == paging.PagesPerTurn || allowCollection {
-			return exportTurn{caughtUp: caughtUp, allowCollection: allowCollection}, nil
+		turn.allowCollection = completedSnapshot && paging.CoalesceWindow > 0
+		if turn.caughtUp || pages == paging.PagesPerTurn || turn.allowCollection {
+			return turn, nil
 		}
 	}
 	return exportTurn{}, nil

@@ -187,7 +187,7 @@ func (q *exportQueue) processNext(ctx context.Context) bool {
 	case ctx.Err() != nil:
 		delete(q.pending, id)
 	case err != nil:
-		slog.Warn("History export failed; retaining outbox for replay", "session_id", id, "error", err, "failures", q.queue.NumRequeues(id)+1)
+		slog.Warn("History export failed; retaining outbox for replay", "session_id", id, "identity_uid", result.identityUID, "error", err, "failures", q.queue.NumRequeues(id)+1)
 		q.queue.AddRateLimited(id)
 	case result.allowCollection:
 		q.queue.Forget(id)
