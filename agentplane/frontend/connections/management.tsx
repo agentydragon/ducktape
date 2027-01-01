@@ -422,7 +422,7 @@ export function Connections(): JSX.Element {
                 </Table.Td>
                 <Table.Td>
                   <Stack gap={2}>
-                    <SkeletonOf width="100%">
+                    <SkeletonOf width="var(--agentplane-connection-picker-width)">
                       <Select size="xs" data={[]} />
                     </SkeletonOf>
                     <SkeletonOf text="xs" width="6rem">

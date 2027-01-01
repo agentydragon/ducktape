@@ -257,6 +257,8 @@ subscription (a skeleton dot in the title, where the Session's status goes), and
 subscription's state under "Last seen" while their watches reconnect. In Settings, the OAuth clients, the MCP
 servers and the registered browsers work this way too, and the notification settings, the storage usage and an OAuth
 consent request wait the same way for their reads.
+In the Connections table, the Identity picker and its placeholder use the same width, sized to
+the input text on desktop and to the row on a phone.
 Refreshing the storage usage keeps its numbers on screen while it reads them again.
 A Session's notification panel, its delivery history and debug view, an Identity's egress decisions and the
 identity in the new Session form wait the same way, and the notification panel keeps its last state under "Last

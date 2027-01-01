@@ -1,5 +1,10 @@
+.agentplane-connections {
+  /* Give the small input room for an Identity name at the active text scale. */
+  --agentplane-connection-picker-width: calc(20 * var(--mantine-font-size-xs));
+}
+
 .agentplane-connection-identity-select {
-  width: 240px;
+  width: var(--agentplane-connection-picker-width);
   max-width: 100%;
 }
 
@@ -53,7 +58,7 @@
     display: block;
   }
 
-  .agentplane-connection-identity-select {
-    width: 100%;
+  .agentplane-connections {
+    --agentplane-connection-picker-width: 100%;
   }
 }
