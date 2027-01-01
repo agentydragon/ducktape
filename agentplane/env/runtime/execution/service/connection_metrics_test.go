@@ -38,7 +38,7 @@ func (s connectionStream) Send(r *pb.OpenSessionResponse) error {
 func TestConnectionMetrics(t *testing.T) {
 	reader := metrics.Global(t)
 	admit := func(ctx context.Context, scope *pb.ExecutionScope) error {
-		if scope.GetSessionId() == "denied" {
+		if scope.GetIdentityUid() == "denied" {
 			return status.Error(codes.ResourceExhausted, "unrelated quota")
 		}
 		return nil
@@ -77,7 +77,7 @@ func TestConnectionMetrics(t *testing.T) {
 	}
 	check(0)
 	request := func(id string) *pb.OpenSessionRequest {
-		return &pb.OpenSessionRequest{RequestId: id, Scope: &pb.ExecutionScope{ExpectedIncarnationUid: "incarnation", Attribution: &pb.ExecutionScope_SessionId{SessionId: id}}}
+		return &pb.OpenSessionRequest{RequestId: id, Scope: &pb.ExecutionScope{ExpectedIncarnationUid: "incarnation", IdentityUid: new(id)}}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

@@ -169,17 +169,17 @@ type Shell struct {
 }
 
 type Config struct {
-	Client         executorpb.ExecutorClient
-	Connection     Connection
-	Journal        Journal
-	Bindings       Bindings
-	ProcessChanges ProcessChangeBroadcaster
+	SamplerSessionID string
+	Client           executorpb.ExecutorClient
+	Connection       Connection
+	Journal          Journal
+	Bindings         Bindings
+	ProcessChanges   ProcessChangeBroadcaster
 	// EnvironmentUID names the Executor's Environment in every request's environment_uid.
 	EnvironmentUID       string
 	Scope                *executorpb.ExecutionScope
 	Lifetime             context.Context
 	InitialSessionID     string
-	InitialOwnerChanged  bool
 	RPCTimeout           time.Duration
 	EffectJournalTimeout time.Duration
 	CleanupTimeout       time.Duration
@@ -188,11 +188,12 @@ type Config struct {
 }
 
 type Transport struct {
-	client         executorpb.ExecutorClient
-	connection     Connection
-	journal        Journal
-	bindings       Bindings
-	processChanges ProcessChangeBroadcaster
+	samplerSessionID string
+	client           executorpb.ExecutorClient
+	connection       Connection
+	journal          Journal
+	bindings         Bindings
+	processChanges   ProcessChangeBroadcaster
 
 	environmentUID string
 	scopeMu        sync.RWMutex
@@ -207,25 +208,20 @@ type Transport struct {
 	sessionError         error
 	closing              bool
 
-	rpcTimeout            time.Duration
-	effectJournalTimeout  time.Duration
-	cleanupTimeout        time.Duration
-	initializeTimeout     time.Duration
-	reconnectTimeout      time.Duration
-	lifetime              context.Context
-	sessionStream         grpc.ServerStreamingClient[executorpb.OpenSessionResponse]
-	sessionCancel         context.CancelFunc
-	sessionDone           chan struct{}
-	sessionID             string
-	incompatibleSessionID string
+	rpcTimeout           time.Duration
+	effectJournalTimeout time.Duration
+	cleanupTimeout       time.Duration
+	initializeTimeout    time.Duration
+	reconnectTimeout     time.Duration
+	lifetime             context.Context
+	sessionStream        grpc.ServerStreamingClient[executorpb.OpenSessionResponse]
+	sessionCancel        context.CancelFunc
+	sessionDone          chan struct{}
+	sessionID            string
 }
 
 func New(config Config) *Transport {
 	initialSessionID := config.InitialSessionID
-	var incompatible string
-	if config.InitialOwnerChanged {
-		incompatible = initialSessionID
-	}
 	if config.EffectJournalTimeout <= 0 {
 		config.EffectJournalTimeout = 5 * time.Second
 	}
@@ -235,9 +231,9 @@ func New(config Config) *Transport {
 	return &Transport{
 		client: config.Client, connection: config.Connection, journal: config.Journal,
 		bindings: config.Bindings, processChanges: config.ProcessChanges,
-		environmentUID: config.EnvironmentUID, scope: config.Scope, lifetime: config.Lifetime, sessionID: initialSessionID,
-		reconnectRequired: initialSessionID != "", incompatibleSessionID: incompatible,
-		rpcTimeout: config.RPCTimeout, initializeTimeout: config.InitializeTimeout,
+		samplerSessionID: config.SamplerSessionID, environmentUID: config.EnvironmentUID, scope: config.Scope, lifetime: config.Lifetime, sessionID: initialSessionID,
+		reconnectRequired: initialSessionID != "",
+		rpcTimeout:        config.RPCTimeout, initializeTimeout: config.InitializeTimeout,
 		effectJournalTimeout: config.EffectJournalTimeout,
 		cleanupTimeout:       config.CleanupTimeout,
 		reconnectTimeout:     config.ReconnectTimeout,
@@ -288,3 +284,5 @@ func processDescription(id string) string {
 	}
 	return " for process " + id
 }
+
+func (e *Transport) SamplerSessionID() string { return e.samplerSessionID }

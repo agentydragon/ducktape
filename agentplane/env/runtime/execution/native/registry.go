@@ -19,8 +19,8 @@ type Processes struct {
 }
 
 func (s *Server) Processes(caller Attribution) (*Processes, error) {
-	if (caller.SessionID == "") == (caller.IdentityUID == "") {
-		return nil, fmt.Errorf("%w: exactly one attribution required", ErrInvalidRequest)
+	if caller.IdentityUID == "" {
+		return nil, fmt.Errorf("%w: execution Identity required", ErrInvalidRequest)
 	}
 	return &Processes{table: s.owned, caller: caller}, nil
 }

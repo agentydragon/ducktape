@@ -59,9 +59,8 @@ type Server struct {
 }
 
 // Attribution identifies the caller within this backend lifetime. The local
-// Codex transport has neither a sampler Session nor a delegated Identity.
+// Codex transport uses the zero value; typed execution requires an Identity.
 type Attribution struct {
-	SessionID   string
 	IdentityUID string
 }
 
@@ -140,8 +139,8 @@ func (s *Server) OpenSession(resume string) (*Session, error) {
 }
 
 func (s *Server) OpenAttributedSession(owner Attribution, resume string) (*Session, error) {
-	if (owner.SessionID == "") == (owner.IdentityUID == "") {
-		return nil, fmt.Errorf("%w: exactly one attribution required", ErrInvalidRequest)
+	if owner.IdentityUID == "" {
+		return nil, fmt.Errorf("%w: execution Identity required", ErrInvalidRequest)
 	}
 	return s.openSession(owner, resume)
 }

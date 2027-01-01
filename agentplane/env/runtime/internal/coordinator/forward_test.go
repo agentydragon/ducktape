@@ -124,7 +124,7 @@ func testRuntimeHealthAndFencing(t *testing.T, mode environmentruntimetransport.
 		callContext("pod-uid-1", first.GetEnvironmentRuntimeBootId()),
 		&executorpb.OpenSessionRequest{
 			Scope: &executorpb.ExecutionScope{
-				ExpectedIncarnationUid: "pod-uid-2", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
+				ExpectedIncarnationUid: "pod-uid-2", IdentityUid: new("test-identity"),
 			},
 			RequestId: "stale-open-session",
 		},
@@ -312,7 +312,7 @@ func TestForwardRuntimeRejectsUnconfiguredExecutionSession(t *testing.T) {
 	executorClient := executorpb.NewExecutorClient(conn)
 	refused, err := executorClient.OpenSession(callContext, &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{
-			ExpectedIncarnationUid: "pod-uid", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "session-1"},
+			ExpectedIncarnationUid: "pod-uid", IdentityUid: new("test-identity"),
 		},
 		RequestId: "open-unconfigured-session",
 	})
@@ -359,7 +359,7 @@ func TestForwardRuntimeBackpressuresExecutorOutputBurst(t *testing.T) {
 	address := startExecutorTestGRPC(t, backend)
 	r := newExecutionRuntime(t, address, nil)
 	client := startDirectExecutionTestClient(t, r, "pod-uid")
-	stream, err := client.executor.OpenSession(client.callCtx, &executorpb.OpenSessionRequest{Scope: client.scope("session-1"), RequestId: "open-notification-session"})
+	stream, err := client.executor.OpenSession(client.callCtx, &executorpb.OpenSessionRequest{Scope: client.scope("test-identity"), RequestId: "open-notification-session"})
 	if err != nil {
 		t.Fatal(err)
 	}

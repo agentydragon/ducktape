@@ -53,7 +53,7 @@ func uncertain(err error) *pb.ExecutionStatus {
 }
 
 func attribution(scope *pb.ExecutionScope) native.Attribution {
-	return native.Attribution{SessionID: scope.GetSessionId(), IdentityUID: scope.GetIdentityUid()}
+	return native.Attribution{IdentityUID: scope.GetIdentityUid()}
 }
 
 func (s *Server) session(scope *pb.ExecutionScope, id string) (*native.Session, error) {

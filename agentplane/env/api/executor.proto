@@ -6,17 +6,14 @@ import "agentplane/proto/routing.proto";
 
 // Environments authorizes and resolves this scope; the execution owner checks its current incarnation.
 message ExecutionScope {
-  reserved 1;
-  reserved "destination";
+  reserved 1, 3;
+  reserved "destination", "session_id";
   // Omission is allowed only for a fresh OpenSession through Environments, which binds the
   // request to its verified Runtime connection and returns that incarnation in the first response.
   string expected_incarnation_uid = 2;
-  // Runtime requires one attribution, distinct from the local execution session.
-  // Identity clients omit it; Environments derives identity_uid from admission.
-  oneof attribution {
-    string session_id = 3; // Legacy Session-owned handles.
-    string identity_uid = 4; // Direct or delegated Identity via Environments.
-  }
+  // Callers omit this field. Environments sets the authenticated Identity;
+  // Runtime requires it for every typed execution handle.
+  optional string identity_uid = 4;
 }
 
 // A stale expected incarnation can be rebound only when the owner verified that the

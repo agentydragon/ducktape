@@ -75,33 +75,15 @@ on every Executor call, including stream opens and reconnects. The journal keeps
 the wire scope carries the incarnation fence without attribution. Environments checks the live
 Identity against the fixed Environment binding and supplies Identity attribution. A denial is final.
 
-The Sampler records whether the native execution session belongs to the Session or its Identity.
-Drain live handles before switching routes in either direction. If any remain, the next operation
-retires those handles and opens a fresh execution session under the new owner. The interrupted
-operation reports session replacement without replay. An earlier process may still have run.
-A permission denial alone never establishes that a retained session was lost.
+When the journal has live process handles, the Sampler resumes the retained native execution
+session under the same Identity. It never replaces a session in response to an ownership
+denial or replays a start to recover from it.
 
-**Executor rollback.** First restore Sampler network access to the Runtime Gateway and roll
-out a Gateway image with the Sampler Executor grant and handler. Verify admission on every
-Gateway replica. Then roll out a Sampler image supporting both routes on every replica.
-Only then restore `gateway` settings. Wait for every replica to switch. Idle Sessions keep their Identity-owned handles until their next
-Executor operation. Before deploying an image that ignores `executor_identity_owned`, run
-this query on the Sampler database. It uses the [`HasLiveProcess`](internal/sqlcdb/process.sql)
-predicate to count Identity-owned bindings with live handles, even without an active lease.
-
-```sql
-SELECT count(*) FROM sampler_conversation c
-WHERE c.executor_identity_owned
-  AND EXISTS (
-    SELECT 1 FROM sampler_process p
-    WHERE p.conversation_id = c.id
-      AND p.status NOT IN ('exited', 'exited_unread', 'abandoned')
-  );
-```
-
-Proceed only if the count is zero. Otherwise keep the current image while the handles drain
-or the Sampler replaces them, then check again. Leave the column in place. An older image
-would retry those handles as the Session and repeatedly receive `PERMISSION_DENIED`.
+During rollout the Sampler still writes `executor_identity_owned` for older replicas. They
+would treat a missing marker as a change of owner and abandon the handles. Roll back only to
+an Identity-route image while it can still read those markers. Stop writing the column once
+every replica can resume without reading it. Remove the column in a separate migration after
+all writers are gone.
 
 Reusing an identifier with a different payload conflicts. The integration app owns neither this
 admission nor the continuation database.

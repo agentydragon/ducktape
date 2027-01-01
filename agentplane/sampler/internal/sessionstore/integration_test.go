@@ -1509,39 +1509,19 @@ func TestRecoveryStatsReportOldestKnownWaitAndLegacyCount(t *testing.T) {
 	assertRecoveryStats(t, store, samplermetrics.RecoveryStats{WaitingSessions: 1, WaitingUnknownAgeSessions: 1})
 }
 
-func TestExecutorOwnerChangeRequiresReplacement(t *testing.T) {
-	for _, identityOwned := range []bool{false, true} {
-		store, _, owner := claimedSession(t)
-		store.identityExecutor = identityOwned
-		if err := store.SetExecutorSession(t.Context(), owner, "test-handle", nil); err != nil {
-			t.Fatal(err)
-		}
-		if err := store.RegisterProcess(t.Context(), owner, "test-process", false); err != nil {
-			t.Fatal(err)
-		}
-		for _, route := range []bool{false, true} {
-			store.identityExecutor = route
-			id, changed, err := store.ExecutorSessionToResume(t.Context(), owner)
-			if err != nil || id != "test-handle" || changed != (route != identityOwned) {
-				t.Fatalf("owner identity=%v, route identity=%v: session=%q changed=%v error=%v", identityOwned, route, id, changed, err)
-			}
-		}
-	}
-}
-
 func TestExecutorSessionToResumeRequiresLiveProcess(t *testing.T) {
 	store, _, owner := claimedSession(t)
 	ctx := t.Context()
 	if err := store.RegisterProcess(ctx, owner, "process", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.ExecutorSessionToResume(ctx, owner); !errors.As(err, new(*protocol.UnknownEffectError)) {
+	if _, err := store.ExecutorSessionToResume(ctx, owner); !errors.As(err, new(*protocol.UnknownEffectError)) {
 		t.Fatalf("live process without a binding: got %v, want unknown effect", err)
 	}
 	if err := store.SetExecutorSession(ctx, owner, "retained", nil); err != nil {
 		t.Fatal(err)
 	}
-	if id, _, err := store.ExecutorSessionToResume(ctx, owner); err != nil || id != "retained" {
+	if id, err := store.ExecutorSessionToResume(ctx, owner); err != nil || id != "retained" {
 		t.Fatalf("starting process: session=%q err=%v", id, err)
 	}
 	if err := store.SetExecutorSession(ctx, owner, "replacement", nil); !errors.As(err, new(*protocol.UnknownEffectError)) {
@@ -1550,7 +1530,7 @@ func TestExecutorSessionToResumeRequiresLiveProcess(t *testing.T) {
 	if err := store.RetainProcessOutput(ctx, owner, "process", 1, []byte("output"), true, new(0)); err != nil {
 		t.Fatal(err)
 	}
-	if id, _, err := store.ExecutorSessionToResume(ctx, owner); err != nil || id != "" {
+	if id, err := store.ExecutorSessionToResume(ctx, owner); err != nil || id != "" {
 		t.Fatalf("exited process with unread output: session=%q err=%v", id, err)
 	}
 }
@@ -1571,7 +1551,7 @@ func TestHostSetupRejectsExpiredLease(t *testing.T) {
 	if err := store.BindInitialExecutorSession(ctx, owner, "fixture-environment", "fixture-incarnation", "fixture-retained", nil); !errors.As(err, new(*LostOwnershipError)) {
 		t.Errorf("bind executor session: got %v, want lost ownership", err)
 	}
-	if _, _, err := store.ExecutorSessionToResume(ctx, owner); !errors.As(err, new(*LostOwnershipError)) {
+	if _, err := store.ExecutorSessionToResume(ctx, owner); !errors.As(err, new(*LostOwnershipError)) {
 		t.Errorf("executor session: got %v, want lost ownership", err)
 	}
 	if _, err := store.CodeSessionEpoch(ctx, owner); !errors.As(err, new(*LostOwnershipError)) {

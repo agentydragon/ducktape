@@ -7,11 +7,10 @@ environment. The public contract is [`executor.proto`](../../api/executor.proto)
 
 One Execution API lifetime owns one immutable Environment UID and incarnation and one native backend
 lifetime inside Environment Runtime. Runtime publishes the typed API once gRPC health reports the backend ready. Host asks Runtime
-for in-process readiness. Every
-call carries the incarnation and either a legacy Session ID or the Identity UID that
-Environments authenticated. The request's `environment_uid` names the Environment and must
-match the Runtime that receives it. The attribution kind and value both belong to the
-handle's scope. Equal strings of different kinds cannot share a handle. A foreign Environment or
+for in-process readiness. Every typed call to Runtime carries the incarnation and the
+Identity UID that Environments authenticated. A delegated Session identifies the source of
+a call but does not own handles. The request's `environment_uid` names the Environment and must
+match the Runtime that receives it. A foreign Environment or
 stale incarnation is rejected before native dispatch. The service cannot adopt another environment or
 advance a Runner watch epoch. Callers supply the same scope with each request;
 Environment Runtime owns service health and lifecycle fencing. Environments
@@ -84,8 +83,7 @@ no execution session. It neither returns a lifetime token nor reserves the backe
 for a later call.
 
 Process ownership is provisional until the operator decides whether processes should belong to the
-Environment. For now, `native.Processes.owns` matches the admitted attribution kind and
-UID (Identity or Session) for both lookup and listing. Only the in-memory process record
+Environment. For now, `native.Processes.owns` matches the admitted Identity UID for both lookup and listing. Only the in-memory process record
 carries that attribution. The Environment's bound-Identity check applies independently
 on every call.
 
@@ -137,7 +135,7 @@ clients; cursor reads remain authoritative for output and exit state.
 
 Closing the stream releases its connection-scoped file handles and workers; it does not terminate
 processes. A detached session is retained for one hour, after which its processes are terminated.
-The native registry retains its caller's attribution until expiry. A typed resume by another
+The native registry retains its caller's Identity UID until expiry. A typed resume by another
 caller returns `PERMISSION_DENIED` before changing the attachment or expiry. Local Codex sessions
 are separate: a WebSocket cannot resume a typed session and a typed call cannot adopt a WebSocket session.
 Resuming a retained session preserves process IDs and output sequence cursors. Restarting the
