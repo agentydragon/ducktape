@@ -110,7 +110,7 @@ func runTogether(ctx context.Context, sessions, environments func(context.Contex
 
 func Main(ctx context.Context, args []string) int {
 	return servicecmd.Command[config]{
-		Name: "Control Plane", TelemetryName: "runner-gateway",
+		Name: "Control Plane", TelemetryName: "controlplane",
 		DatabaseURLEnv: component.DatabaseURLEnv, Up: migrations.Up,
 		Load: loadConfig, Run: run,
 	}.Execute(ctx, args)
