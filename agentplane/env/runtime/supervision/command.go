@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	systemdops "github.com/agentydragon/ducktape/agentplane/env/runtime/supervision/internal/systemd"
@@ -70,6 +71,7 @@ func (f CommandFiles) validate(tty bool) error {
 
 type CommandExit struct {
 	Code      int
+	Signal    syscall.Signal
 	OOMKilled bool
 }
 
@@ -200,7 +202,7 @@ func (c *Command) Done() <-chan struct{} { return c.handle.Done() }
 
 func (c *Command) Wait(ctx context.Context) (CommandExit, error) {
 	code, err := c.handle.Wait(ctx)
-	return CommandExit{Code: code, OOMKilled: c.handle.OOMKilled()}, err
+	return CommandExit{Code: code, Signal: c.handle.ExitSignal(), OOMKilled: c.handle.OOMKilled()}, err
 }
 
 func (c *Command) Stop(ctx context.Context) error {

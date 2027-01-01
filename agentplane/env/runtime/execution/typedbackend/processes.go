@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type ProcessServer struct {
@@ -77,6 +78,21 @@ func exitCode(code *int) *int32 {
 	return new(int32(*code))
 }
 
+func exitReason(reason native.ExitReason) api.ProcessExitReason {
+	switch reason {
+	case native.ExitNormal:
+		return api.ProcessExitReason_PROCESS_EXIT_REASON_EXITED
+	case native.ExitSignal:
+		return api.ProcessExitReason_PROCESS_EXIT_REASON_SIGNAL
+	case native.ExitIdleTimeout:
+		return api.ProcessExitReason_PROCESS_EXIT_REASON_IDLE_TIMEOUT
+	case native.ExitTerminated:
+		return api.ProcessExitReason_PROCESS_EXIT_REASON_TERMINATED
+	default:
+		return api.ProcessExitReason_PROCESS_EXIT_REASON_UNSPECIFIED
+	}
+}
+
 func partialRune(b []byte) int {
 	for n := 1; n <= min(len(b), utf8.UTFMax); n++ {
 		suffix := b[len(b)-n:]
@@ -119,7 +135,7 @@ func processOutput(p native.OutputPage) *api.ProcessOutput {
 		p.NextOffset -= uint64(held)
 		p.More = true
 	}
-	o := &api.ProcessOutput{NextOffset: int64(p.NextOffset), SkippedBytes: int64(p.SkippedBytes), More: p.More, Exited: p.Exited, ExitCode: exitCode(p.ExitCode), Closed: p.Closed, Failure: p.Failure}
+	o := &api.ProcessOutput{NextOffset: int64(p.NextOffset), SkippedBytes: int64(p.SkippedBytes), More: p.More, Exited: p.Exited, ExitCode: exitCode(p.ExitCode), ExitReason: exitReason(p.ExitReason), Closed: p.Closed, Failure: p.Failure}
 	if utf8.Valid(stdout) {
 		o.StdoutData = &api.ProcessOutput_Stdout{Stdout: string(stdout)}
 	} else {
@@ -188,7 +204,7 @@ func (s *ProcessServer) ListProcesses(ctx context.Context, in *pb.ListProcessesR
 	}
 	out := &api.ListProcessesResponse{}
 	for _, p := range r.List() {
-		out.Processes = append(out.Processes, &api.ProcessSummary{ProcessId: p.ID, Exited: p.Exited, ExitCode: exitCode(p.ExitCode), Closed: p.Closed})
+		out.Processes = append(out.Processes, &api.ProcessSummary{ProcessId: p.ID, Argv: p.Argv, StartedAt: timestamppb.New(p.StartedAt), Exited: p.Exited, ExitCode: exitCode(p.ExitCode), ExitReason: exitReason(p.ExitReason), Closed: p.Closed})
 	}
 	return &pb.ListProcessesResponse{Response: out}, nil
 }

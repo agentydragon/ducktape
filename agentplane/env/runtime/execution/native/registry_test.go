@@ -160,6 +160,12 @@ func TestProcessIdleRefresh(t *testing.T) {
 		})
 		start := time.Now()
 		<-managed.released
+		p.mu.Lock()
+		reason := p.killReason
+		p.mu.Unlock()
+		if reason != ExitIdleTimeout {
+			t.Fatalf("idle kill reason: %v", reason)
+		}
 		if elapsed := time.Since(start); elapsed != 1500*time.Millisecond {
 			t.Fatalf("released after %v", elapsed)
 		}

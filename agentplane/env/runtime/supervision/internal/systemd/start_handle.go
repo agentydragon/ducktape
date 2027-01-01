@@ -54,6 +54,7 @@ type StartHandle struct {
 	exitMu        sync.Mutex
 	exitCode      int
 	exitOOMKilled bool
+	exitSignal    syscall.Signal
 	exitErr       error
 	exitOnce      sync.Once
 
@@ -322,6 +323,13 @@ func (h *StartHandle) OOMKilled() bool {
 	return h.exitOOMKilled
 }
 
+// ExitSignal distinguishes a signal from a normal exit with code 128+signal.
+func (h *StartHandle) ExitSignal() syscall.Signal {
+	h.exitMu.Lock()
+	defer h.exitMu.Unlock()
+	return h.exitSignal
+}
+
 // Wait returns exit evidence as soon as it is observed. The cgroup fence and
 // stream/connection teardown continue independently; Stop waits for that cleanup.
 func (h *StartHandle) Wait(ctx context.Context) (int, error) {
@@ -344,11 +352,12 @@ func (h *StartHandle) exitResult() (int, error) {
 	return h.exitCode, h.exitErr
 }
 
-func (h *StartHandle) recordExit(code int, err error, oomKilled bool) {
+func (h *StartHandle) recordExit(code int, err error, oomKilled bool, signal syscall.Signal) {
 	h.exitOnce.Do(func() {
 		h.exitMu.Lock()
 		h.exitCode = code
 		h.exitOOMKilled = oomKilled
+		h.exitSignal = signal
 		h.exitErr = err
 		close(h.exitDone)
 		h.exitMu.Unlock()
@@ -375,7 +384,7 @@ func (h *StartHandle) waitFenced(ctx context.Context) error {
 
 func (h *StartHandle) completeWith(code int, err error) {
 	h.cleanupOnce.Do(func() {
-		h.recordExit(code, err, false)
+		h.recordExit(code, err, false, 0)
 		h.cleanupMu.Lock()
 		h.cleanupErr = err
 		close(h.cleanupDone)
@@ -626,6 +635,7 @@ func (h *StartHandle) reap() {
 	code := -1
 	statusObserved := false
 	oomKilled := false
+	var signal syscall.Signal
 	var observationErr error
 	readConn := h.conn
 	var readConnCancel context.CancelFunc
@@ -680,6 +690,10 @@ func (h *StartHandle) reap() {
 		}
 		if statusObserved || observationErr != nil {
 			oomKilled = props.Result == "oom-kill"
+			if statusObserved && props.ExecMainCode != 1 {
+				// Includes the OOM fallback when PID 1 has no SIGCHLD yet.
+				signal = syscall.Signal(code - 128)
+			}
 			break
 		}
 		if props.ExecMainPID == 0 && !commandOOM {
@@ -694,7 +708,7 @@ func (h *StartHandle) reap() {
 		// Publish the manager observation before releasing waiters; cleanup and
 		// stream/connection teardown remain tracked by cleanupDone.
 		h.observeExit(code, true, observationErr)
-		h.recordExit(code, observationErr, oomKilled)
+		h.recordExit(code, observationErr, oomKilled, signal)
 		if h.backend.config.RetainUntilStop {
 			h.waitForCommandCleanup()
 		}

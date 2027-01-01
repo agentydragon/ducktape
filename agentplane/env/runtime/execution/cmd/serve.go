@@ -35,9 +35,9 @@ import (
 
 type remoteCommand struct{ *supervision.RemoteCommand }
 
-func (p remoteCommand) Wait(ctx context.Context) (int, error) {
+func (p remoteCommand) Wait(ctx context.Context) (int, syscall.Signal, error) {
 	result, err := p.RemoteCommand.Wait(ctx)
-	return result.Code, err
+	return result.Code, result.Signal, err
 }
 
 func remoteLauncher(socket string, d supervision.CommandTimeouts) native.CommandLauncher {

@@ -73,7 +73,7 @@ type FileMetadata struct {
 
 // ManagedCommand is an externally supervised process owned until Release completes.
 type ManagedCommand interface {
-	Wait(context.Context) (int, error)
+	Wait(context.Context) (int, syscall.Signal, error)
 	Signal(context.Context, syscall.Signal) error
 	Release(context.Context) error
 }
@@ -146,6 +146,9 @@ type process struct {
 	changed            chan struct{}
 	exited, closed     bool
 	exitCode           *int
+	startedAt          time.Time
+	exitReason         ExitReason
+	killReason         ExitReason
 	exitSeq, closedSeq *uint64
 	streamsClosed      bool
 	outputDisabled     bool
@@ -615,7 +618,7 @@ func (s *Session) start(r StartRequest, owner Attribution, idle time.Duration) e
 	if stderrWrite != nil {
 		stderrWrite.Close()
 	}
-	p := &process{cmd: cmd, managed: managed, stdin: stdin, changed: make(chan struct{}), next: 1, server: s.server, session: s, id: r.ProcessID}
+	p := &process{startedAt: time.Now(), cmd: cmd, managed: managed, stdin: stdin, changed: make(chan struct{}), next: 1, server: s.server, session: s, id: r.ProcessID}
 	if stdin != nil {
 		p.writes = make(map[string]struct{})
 		p.stdinChanged = make(chan struct{})
@@ -752,16 +755,11 @@ func (p *process) observeExit() {
 				return
 			}
 			p.mu.Lock()
-			p.exited = true
-			seq := p.next
-			p.next++
-			p.exitSeq = &seq
-			p.exitCode = &code
-			p.maybeClose()
-			p.notify()
-			if p.reapRequested {
-				p.reapLocked()
+			var signal syscall.Signal
+			if info.Code != 1 {
+				signal = syscall.Signal(info.Status)
 			}
+			p.recordExitLocked(code, signal)
 			p.mu.Unlock()
 			return
 		}
@@ -771,13 +769,25 @@ func (p *process) observeExit() {
 
 // observeManagedExit waits for the external owner instead of attempting waitid on a non-child.
 func (p *process) observeManagedExit() {
-	code, err := p.managed.Wait(context.Background())
+	code, signal, err := p.managed.Wait(context.Background())
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err != nil {
 		p.ownershipLost = true
 		p.server.fail(fmt.Errorf("lost managed process ownership: %w", err))
 		return
+	}
+	p.recordExitLocked(code, signal)
+}
+
+func (p *process) recordExitLocked(code int, signal syscall.Signal) {
+	switch {
+	case signal == 0:
+		p.exitReason = ExitNormal
+	case signal == syscall.SIGKILL && p.killReason != 0:
+		p.exitReason = p.killReason
+	default:
+		p.exitReason = ExitSignal
 	}
 	p.exited = true
 	seq := p.next
@@ -1204,9 +1214,14 @@ func (s *Session) Terminate(id string) (bool, error) {
 	if p.managed != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return true, p.managed.Signal(ctx, syscall.SIGKILL)
+		err = p.managed.Signal(ctx, syscall.SIGKILL)
+	} else {
+		err = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
 	}
-	return true, syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	if err == nil {
+		p.killReason = ExitTerminated
+	}
+	return true, err
 }
 
 func (s *Session) Metadata(path string) (FileMetadata, error) {

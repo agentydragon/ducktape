@@ -31,12 +31,12 @@ type echoCommand struct {
 	done  chan error
 }
 
-func (c *echoCommand) Wait(ctx context.Context) (int, error) {
+func (c *echoCommand) Wait(ctx context.Context) (int, syscall.Signal, error) {
 	select {
 	case err := <-c.done:
-		return 0, err
+		return 0, 0, err
 	case <-ctx.Done():
-		return 0, ctx.Err()
+		return 0, 0, ctx.Err()
 	}
 }
 

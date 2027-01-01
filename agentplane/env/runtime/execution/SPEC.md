@@ -98,6 +98,12 @@ process. An over-limit error names `wait`, `idle_timeout` or `max_bytes` and rep
 configured maximum in seconds or bytes. Omit wait for the configured start wait or a nonblocking read. Closing stdin
 drains previously admitted text before EOF. Neither start nor write is replayed on loss.
 
+`ListProcesses` returns the caller's processes oldest first, with argv and start time.
+Both output pages and list rows report `exit_reason` once the leader exits: normal exit,
+signal, idle timeout or caller termination. The last two identify a SIGKILL requested by
+the executor. A normal exit with code 137 is still a normal exit. Older backends omit
+this evidence.
+
 Using a running process refreshes its idle deadline. Listing does not. Idle expiry terminates
 the process. Once the process exits and both streams close, `unary_processes.retention` sets
 the deadline for reclaiming its slot and output. Reads cannot extend that deadline.
