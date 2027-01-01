@@ -1257,7 +1257,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     )
     _allow_http_body_job_mimir_queries(chart, env)
     # Bound through launch presets, not to every Identity.
-    for name, routes in llm_route_sets.route_sets().items():
+    for name, routes in llm_route_sets.account_route_sets().items():
         PolicySet(
             chart,
             f"policy-set-{name}",
