@@ -1,7 +1,7 @@
 # Auto-approval judges for Agentplane
 
-**Candidate plan, 2026-12-31, extended 2027-01-01. Only where consent comes from is decided
-([open questions 1 and 2](#open-questions)); nothing has a build go.** Rai,
+**Candidate plan, 2026-12-31, extended 2027-01-01. Consent and the reviewer grant are decided
+([open questions 1 to 3](#open-questions)); nothing has a build go.** Rai,
 2027-01-01 21:08 UTC: "if we do it I'd want it to be built as opt in like perhaps per session flags or such", and
 "I think I like guardian approach".
 
@@ -263,8 +263,10 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    requests go to Rai as now. Provenance becomes consent-relevant rather than audit-only
    ([`SessionProvenance`](../proto/delegation.proto)), so admission must check that the named Session runs as
    `caller_identity`.
-3. **What it may approve.** A typed grant on the caller's Identity lists the Actions, arguments and profiles the
-   reviewer may allow, with plain-text rules (Rai, 2026-12-31 20:18 UTC: a written classifier policy per team).
+3. **What it may approve.** A new policy kind in PolicySets, bound to the caller's Identity like any set, lists
+   the Actions, arguments and profiles the reviewer may allow with the same selectors as `auto_approve` rules, plus
+   required plain-text rules (Rai, 2026-12-31 20:18 UTC: a written classifier policy per team; kind chosen on his
+   card, 2027-01-01 21:48 UTC, "New policy kind in PolicySets").
    The grant adds authority only where Rai wrote it, the W5 distinction below. Actions that no grant covers are
    the always-human list: configured, not built in. This is a new grant kind, so Rai's hold on new kinds
    (2026-12-31 05:02 UTC) applies, and it widens access, so it waits for his review.
@@ -370,7 +372,9 @@ Ranked; Rai answers one at a time.
    the same Identity; consent never crosses an Identity. The Session record stores the creator Identity, or the
    service actor with its delegated Identity and Action request, but not the creating Session (`session_record`,
    [baseline](../controlplane/session_dispatcher/migrations/00077_baseline.sql)), so the Dispatcher must record it.
-3. **The reviewer grant:** its shape (Actions, selectors, rule text) and whether it is a new grant kind.
+3. **The reviewer grant.** **Decided** (Rai's card, 2027-01-01 21:48 UTC, "New policy kind in PolicySets"): a
+   typed kind with the `auto_approve` selectors and required rule text, bound to an Identity through PolicyBindings
+   ([step 3](#agentplane-an-opt-in-reviewer)). Building it still waits on his hold on new kinds.
 4. **Where the opt-in lives:** the Session record (proposed), the SessionPreset only, or an Identity binding; and
    whether it can change mid-Session.
 5. **Reviewer lifetime:** one per reviewed Session (proposed) or per Identity; serialize, or fork when busy as
