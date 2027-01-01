@@ -82,7 +82,7 @@ message Settings {
       lte: 100
     }
   ];
-  // How often to sweep policies for expiry and, in Kubernetes mode, check their owners.
+  // How often the workload credential issuer checks for missed notifications.
   google.protobuf.Duration binding_sweep_interval = 19 [
     (buf.validate.field).required = true,
     (buf.validate.field).duration = {
@@ -113,6 +113,11 @@ message Settings {
   agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 25;
   // Direct access to policy and Identity records. Claims and workload credential scopes are configured separately.
   ServiceCallerMethods service_caller_methods = 26;
+  // How often to withdraw expired PolicyBindings.
+  google.protobuf.Duration policy_expiry_interval = 27 [(buf.validate.field).duration = {
+    gte: {seconds: 1}
+    lte: {seconds: 3600}
+  }];
 }
 
 message ServiceCallerMethods {

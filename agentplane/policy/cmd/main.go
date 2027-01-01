@@ -197,7 +197,7 @@ func run(c config) error {
 		group.Go(func() error { return runnable.Start(ctx) })
 	}
 	group.Go(func() error {
-		return policycontroller.RunCatalogExpiry(ctx, store, s.GetBindingSweepInterval().AsDuration())
+		return policycontroller.RunCatalogExpiry(ctx, store, policyExpiryInterval(s))
 	})
 	return group.Wait()
 }
@@ -244,7 +244,7 @@ func setupKubernetes(
 	}
 	sweepInterval := s.GetBindingSweepInterval().AsDuration()
 	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
-		return policycontroller.RunCatalogExpiry(ctx, store, sweepInterval)
+		return policycontroller.RunCatalogExpiry(ctx, store, policyExpiryInterval(s))
 	})); err != nil {
 		return nil, err
 	}

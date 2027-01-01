@@ -40,6 +40,51 @@ func TestDurationSettingsRead(t *testing.T) {
 	}
 }
 
+func TestPolicyExpiryIntervalSettings(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		expiry   string
+		want     time.Duration
+		wantRule string
+	}{
+		{name: "existing settings", want: 30 * time.Second},
+		{name: "independent expiry cadence", expiry: "45s", want: 45 * time.Second},
+		{name: "zero expiry", expiry: "0s", wantRule: "duration.gte_lte"},
+		{name: "expiry over an hour", expiry: "3601s", wantRule: "duration.gte_lte"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			settings := requiredSettings()
+			settings["binding_sweep_interval"] = "30s"
+			if test.expiry != "" {
+				settings["policy_expiry_interval"] = test.expiry
+			}
+			writeSettings(t, settings)
+			c, err := loadConfig()
+			if test.wantRule != "" {
+				var invalid *protovalidate.ValidationError
+				if !errors.As(err, &invalid) {
+					t.Fatalf("loadConfig() error = %v; want a validation error", err)
+				}
+				if !slices.ContainsFunc(invalid.Violations, func(v *protovalidate.Violation) bool {
+					return v.Proto.GetRuleId() == test.wantRule
+				}) {
+					t.Fatalf("violations %v; want %s", invalid.Violations, test.wantRule)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := policyExpiryInterval(c.settings); got != test.want {
+				t.Errorf("Policy expiry interval = %v, want %v", got, test.want)
+			}
+			if got := c.settings.GetBindingSweepInterval().AsDuration(); got != 30*time.Second {
+				t.Errorf("binding sweep interval = %v, want 30s", got)
+			}
+		})
+	}
+}
+
 func TestDurationSettingsRefuseMissingAndOutOfRangeValues(t *testing.T) {
 	timeout := map[string]any{"request_timeout": "5s"}
 	sweep := map[string]any{"binding_sweep_interval": "60s"}
