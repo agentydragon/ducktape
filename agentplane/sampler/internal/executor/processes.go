@@ -489,6 +489,13 @@ func (e *Executor) StopDispatch() {
 	e.dispatchMu.Unlock()
 }
 
+// ResumeDispatch reopens the owner's binding after the interrupted work is settled.
+func (e *Executor) ResumeDispatch() {
+	e.dispatchMu.Lock()
+	e.stopping = false
+	e.dispatchMu.Unlock()
+}
+
 // InterruptAll terminates every running process and reports each by process ID.
 func (e *Executor) InterruptAll(ctx context.Context, timeout time.Duration) (map[string]*intentrecord.ProcessStop, error) {
 	e.dispatchMu.Lock()

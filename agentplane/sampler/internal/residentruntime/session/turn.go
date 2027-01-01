@@ -64,14 +64,18 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 			return "", ctx.Err()
 		case <-liveDone(live):
 			cancel()
-			<-completed
+			result := <-completed
 			joined = true
+			if r.pool != nil {
+				if result.err == nil {
+					return result.result, nil
+				}
+				return "", errLegacyHostDetached
+			}
 			if err := live.code.Err(); err != nil {
 				return "", err
 			}
 			return "", errors.New("code-mode session detached during advance")
-		case <-poolDone(live):
-			return "", &deferredError{cause: live.poolErr}
 		case <-changed:
 		case <-foreground:
 		}
@@ -142,6 +146,9 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	}
 	if live != nil {
 		if err := live.code.Err(); err != nil {
+			if r.pool != nil {
+				return "", errLegacyHostDetached
+			}
 			return "", err
 		}
 	}
@@ -190,7 +197,13 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 			return sessionstore.TurnCell, nil
 		}
 		if live == nil {
-			return "", &protocol.KnownFailureError{Message: "The pending code cell has no live host.", Evidence: &intentrecord.Failure{Reason: "pending code cell has no live host", Call: call.Proto()}}
+			usesPool, err := r.modelCallUsesPool(ctx, owner, *call)
+			if err != nil {
+				return "", err
+			}
+			if !usesPool {
+				return "", &protocol.KnownFailureError{Message: "The pending code cell has no live host.", Evidence: &intentrecord.Failure{Reason: "pending code cell has no live host", Call: call.Proto()}}
+			}
 		}
 		intentID, _, err := r.store.Begin(ctx, owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: call}, nil, nil)
 		if err != nil {
@@ -371,7 +384,11 @@ func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, live 
 }
 
 func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session, intentID string, call protocol.ToolInvocation) (samplingStep, error) {
-	result, err := r.invokeCodeMode(samplermetrics.WithRequest(ctx, intentID), owner, live.code, intentID, call)
+	var legacy *CodeMode
+	if live != nil {
+		legacy = live.code
+	}
+	result, err := r.invokeCodeMode(samplermetrics.WithRequest(ctx, intentID), owner, legacy, intentID, call)
 	if err != nil {
 		var preparation *execPreparationError
 		var hostError *codemode.ResponseError
@@ -393,7 +410,7 @@ func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live
 		result.Success = new(false)
 	}
 	connection, connErr := r.settings.Connection(session.Model)
-	if connErr != nil || session.ActiveCommand == nil || live.code.Err() != nil || ctx.Err() != nil || r.isDraining() {
+	if connErr != nil || session.ActiveCommand == nil || legacy != nil && legacy.Err() != nil || ctx.Err() != nil || r.isDraining() {
 		return samplingStep{}, r.store.FinishTool(ctx, owner, intentID, call, result)
 	}
 	config := r.settings.GetModels()[session.Model]

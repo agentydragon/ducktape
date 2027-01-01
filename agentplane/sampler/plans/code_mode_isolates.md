@@ -423,10 +423,9 @@ The activation PR should link the evidence for each check.
 
 ### Remaining work before removing the legacy host
 
-The Sampler starts pool callbacks inside `connectHost`, after establishing the stdio host and its
-executor connection. Losing that host also stops pool callbacks. Move callback serving to the
-Session owner lifecycle, with its own executor binding, and verify that pool callbacks keep working
-through stdio host loss before removing the host.
+The Sampler serves pool callbacks for the lifetime of the Session owner. The pool and legacy stdio
+host share the owner's Executor binding, so the pool can settle callbacks while the legacy host
+is down or reconnecting. The legacy host is still required for legacy cells.
 
 Keep the pinned Codex host and its image layer through the rollback window. Remove both in the last
 PR, after staging has run the pool successfully and no rollback config or running image still needs

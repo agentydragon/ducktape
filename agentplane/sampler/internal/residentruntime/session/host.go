@@ -11,26 +11,73 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+var errLegacyHostDetached = errors.New("legacy Code Mode host detached")
+
 type liveHost struct {
 	code           *CodeMode
 	executor       *executor.Executor
 	closeTransport func() error
 	closeOnce      sync.Once
 	closeErr       error
-	stopPool       context.CancelFunc
-	poolDone       chan struct{}
-	poolErr        error
+}
+
+// ownerPool keeps the callback tools and one durable Executor binding for the
+// Session owner, even when a legacy host attachment is replaced.
+type ownerPool struct {
+	tools    *CodeMode
+	executor *executor.Executor
+	start    func()
+	stop     func()
+}
+
+func (r *Driver) startOwnerPool(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session) (context.Context, func() error, error) {
+	exec, closeTransport, err := r.bindExecutor(ctx, owner, session)
+	if err != nil {
+		return nil, nil, err
+	}
+	tools, err := r.codeHost.bindTools(ctx, owner, exec)
+	if err != nil {
+		_ = closeTransport()
+		return nil, nil, err
+	}
+	poolCtx, cancel := context.WithCancelCause(ctx)
+	pool := &ownerPool{tools: tools, executor: exec}
+	pool.start = func() {
+		callsCtx, stopCalls := context.WithCancel(poolCtx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if err := r.servePoolCalls(callsCtx, tools, session.ID); err != nil && callsCtx.Err() == nil {
+				cancel(&deferredError{cause: err})
+			}
+		}()
+		pool.stop = func() {
+			stopCalls()
+			<-done
+		}
+	}
+	r.pool = pool
+	pool.start()
+	return poolCtx, func() error {
+		cancel(nil)
+		pool.stop()
+		r.pool = nil
+		return closeTransport()
+	}, nil
+}
+
+func (r *Driver) sessionExecutor(live *liveHost) *executor.Executor {
+	if r.pool != nil {
+		return r.pool.executor
+	}
+	if live != nil {
+		return live.executor
+	}
+	return nil
 }
 
 func (h *liveHost) Close(ctx context.Context) error {
 	var errs []error
-	if h.stopPool != nil {
-		h.stopPool()
-		<-h.poolDone
-		if !errors.Is(h.poolErr, context.Canceled) {
-			errs = append(errs, h.poolErr)
-		}
-	}
 	if h.code != nil {
 		errs = append(errs, h.code.Detach(ctx))
 	}
@@ -48,38 +95,38 @@ func (h *liveHost) CloseTransport() error {
 }
 
 func (r *Driver) connectHost(ctx context.Context, sessionID string, owner sessionstore.Owner) (*liveHost, error) {
+	if r.pool != nil {
+		code, err := r.openCodeSession(ctx, owner.ConversationID, owner, r.pool.executor)
+		if err != nil {
+			return nil, err
+		}
+		return &liveHost{code: code, executor: r.pool.executor}, nil
+	}
 	session, err := r.store.GetSession(ctx, sessionID, "")
 	if err != nil {
 		return nil, err
 	}
-	configuration := new(sessionconfig.Configuration)
-	if err := proto.Unmarshal(session.Configuration, configuration); err != nil {
+	exec, closeTransport, err := r.bindExecutor(ctx, owner, session)
+	if err != nil {
 		return nil, err
 	}
-	var executor *executor.Executor
-	closeTransport := func() error { return nil }
-	if configuration.GetExecutor() != nil {
-		executor, closeTransport, err = r.newExecutor(ctx, r.store, owner, session, r.settings)
-		if err != nil {
-			return nil, err
-		}
-	}
-	code, err := r.openCodeSession(ctx, owner.ConversationID, owner, executor)
+	code, err := r.openCodeSession(ctx, owner.ConversationID, owner, exec)
 	if err != nil {
 		_ = closeTransport()
 		return nil, err
 	}
-	live := &liveHost{code: code, executor: executor, closeTransport: closeTransport}
-	if r.poolRead != nil && r.settings.GetCodeModeCellLimits() != nil {
-		poolCtx, stop := context.WithCancel(ctx)
-		live.stopPool = stop
-		live.poolDone = make(chan struct{})
-		go func() {
-			defer close(live.poolDone)
-			live.poolErr = r.servePoolCalls(poolCtx, code, sessionID)
-		}()
+	return &liveHost{code: code, executor: exec, closeTransport: closeTransport}, nil
+}
+
+func (r *Driver) bindExecutor(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session) (*executor.Executor, func() error, error) {
+	configuration := new(sessionconfig.Configuration)
+	if err := proto.Unmarshal(session.Configuration, configuration); err != nil {
+		return nil, nil, err
 	}
-	return live, nil
+	if configuration.GetExecutor() == nil {
+		return nil, func() error { return nil }, nil
+	}
+	return r.newExecutor(ctx, r.store, owner, session, r.settings)
 }
 
 func liveDone(live *liveHost) <-chan struct{} {
@@ -87,11 +134,4 @@ func liveDone(live *liveHost) <-chan struct{} {
 		return nil
 	}
 	return live.code.Done()
-}
-
-func poolDone(live *liveHost) <-chan struct{} {
-	if live == nil {
-		return nil
-	}
-	return live.poolDone
 }

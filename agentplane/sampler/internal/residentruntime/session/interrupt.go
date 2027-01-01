@@ -19,22 +19,26 @@ func (r *Driver) applyInterrupt(owner sessionstore.Owner, live *liveHost, interr
 		cleanupErr = r.store.CancelSessionCodeModeCells(cleanupCtx, owner)
 	}
 	delegatesPending := false
+	exec := r.sessionExecutor(live)
+	if exec != nil {
+		exec.StopDispatch()
+	}
+	if r.pool != nil {
+		r.pool.stop()
+	}
 	if live != nil {
 		delegatesPending = live.code.HasDelegates()
-		if live.executor != nil {
-			live.executor.StopDispatch()
-		}
 		var codeErr error
 		cells, codeErr = live.code.Interrupt(cleanupCtx, r.settings.ExecutorCleanupTimeout())
 		cleanupErr = errors.Join(cleanupErr, codeErr)
-		if live.executor != nil {
-			var processErr error
-			processes, processErr = live.executor.InterruptAll(cleanupCtx, r.settings.ExecutorCleanupTimeout())
-			cleanupErr = errors.Join(cleanupErr, processErr)
-		}
-		if detachErr := live.code.Detach(cleanupCtx); detachErr != nil {
-			cleanupErr = errors.Join(cleanupErr, detachErr)
-		}
+	}
+	if exec != nil {
+		var processErr error
+		processes, processErr = exec.InterruptAll(cleanupCtx, r.settings.ExecutorCleanupTimeout())
+		cleanupErr = errors.Join(cleanupErr, processErr)
+	}
+	if live != nil {
+		cleanupErr = errors.Join(cleanupErr, live.code.Detach(cleanupCtx))
 	}
 	state, stateErr := r.store.ExecutionState(cleanupCtx, owner)
 	cleanupErr = errors.Join(cleanupErr, stateErr)
@@ -69,6 +73,12 @@ func (r *Driver) applyInterrupt(owner sessionstore.Owner, live *liveHost, interr
 	}
 	if err := r.store.AcknowledgeInterrupt(cleanupCtx, owner, interruptIDs, result); err != nil {
 		return "", err
+	}
+	if complete && r.pool != nil {
+		if exec != nil {
+			exec.ResumeDispatch()
+		}
+		r.pool.start()
 	}
 	return status, nil
 }
