@@ -47,6 +47,10 @@ func invalidSettingWithCause(field, cause string, err error) error {
 
 // validate checks what config.proto cannot state; New has applied the schema's rules.
 func (s Settings) validate() error {
+	if s.GetCodeModeBackend() == samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL &&
+		(s.GetCodeModePoolReader() == nil || s.GetCodeModeCellLimits() == nil) {
+		return invalidSetting("code_mode_backend", "postgres pool requires code_mode_pool_reader and code_mode_cell_limits")
+	}
 	if err := s.PackingProfile().Validate(); err != nil {
 		return err
 	}

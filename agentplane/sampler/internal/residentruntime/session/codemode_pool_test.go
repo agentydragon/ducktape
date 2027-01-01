@@ -1,6 +1,8 @@
 package session
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,9 +12,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -96,7 +100,135 @@ func TestPoolWaitDoesNotFallBackWhenSessionIsMissing(t *testing.T) {
 		Input: `{"cell_id":"fixture-unknown-handle","yield_time_ms":0}`,
 	}
 	// No legacy host should be consulted when the Session lookup itself failed.
-	if _, err := runtime.invokeCodeMode(ctx, owner, nil, call); !errors.Is(err, protocol.ErrMissing) {
+	if _, err := runtime.invokeCodeMode(ctx, owner, nil, "fixture-model-intent", call); !errors.Is(err, protocol.ErrMissing) {
 		t.Fatalf("wait for missing Session = %v, want missing", err)
+	}
+}
+
+func TestPoolExecContinuesThroughOwnerChangeAndDefaultRollback(t *testing.T) {
+	ctx := t.Context()
+	original := protocol.ToolInvocation{
+		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "fixture-pool-origin",
+		Input: `{"code":"text('fixture durable exec')","yield_time_ms":0}`,
+	}
+	store, owner, runtime, _, tools, _ := newCodeModeAdvanceFixture(t, original)
+	runtime.poolRead = &CodeModePoolReader{Observer: codemodepool.NewObserver(store, nil, 4), MaxEventWindow: 8}
+	runtime.settings.CodeModeBackend = samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL.Enum()
+	runtime.settings.CodeModeCellLimits = fixturePoolLimits()
+	conversation, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, err := conversation.Transcript.PendingCalls()
+	if err != nil || len(calls) != 1 {
+		t.Fatalf("pending model calls = %+v, %v", calls, err)
+	}
+	intent, _, err := store.Begin(ctx, owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: &calls[0]}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := runtime.invokeCodeMode(ctx, owner, tools, intent, calls[0])
+	if err != nil || len(first.Output) == 0 || !strings.Contains(first.Output[0].Text, poolCellHandle(intent)) {
+		t.Fatalf("exec reply = %+v, %v", first, err)
+	}
+	worker := codestore.New(store.DB())
+	claim, err := worker.Claim(ctx, uuid.New(), 1, 1, time.Minute)
+	if err != nil || claim == nil {
+		t.Fatalf("worker claim = %+v, %v", claim, err)
+	}
+
+	if err := store.Release(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	successor, err := store.Claim(ctx, owner.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.settings.CodeModeBackend = samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_CODEX_STDIO.Enum()
+	if err := store.CheckRecovery(ctx, successor); err != nil {
+		t.Fatalf("the durable pending origin should be recoverable: %v", err)
+	}
+	const partial = "fixture output from existing pool worker"
+	_, err = worker.Append(ctx, claim, []*codemodepb.CellEvent{
+		{Payload: &codemodepb.CellEvent_Output{Output: &codemodepb.Output{Content: &codemodepb.Output_Text{Text: partial}}}},
+	}, 512)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Finish(ctx, claim, &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}, 512); err != nil {
+		t.Fatal(err)
+	}
+	if resumed, err := runtime.resumePoolExec(ctx, successor, intent); err != nil || !resumed {
+		t.Fatalf("resume exec = %v, %v", resumed, err)
+	}
+	conversation, err = store.Read(ctx, successor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := testsupport.ResponsesItems(t, conversation.Transcript)
+	reply := items[len(items)-1]
+	if reply.CallID != original.CallID || len(reply.Output) < 2 || !strings.Contains(reply.Output[1].Text, partial) {
+		t.Fatalf("recovered reply = %+v", reply)
+	}
+	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_cell WHERE origin_intent_id=$1`, intent); count != 1 {
+		t.Fatalf("recovery scheduled another worker: %d rows", count)
+	}
+}
+
+func TestPoolWorkerToolReplyCommitsWithoutLegacyProtocol(t *testing.T) {
+	ctx := t.Context()
+	store, _, owner := storetest.ClaimedSession(t, integrationDatabase)
+	const handle = "fixture-pool-tool-cell"
+	origin := uuid.NewString()
+	postgres.Exec(t, store.DB(), `INSERT INTO sampler_intent
+		(id, conversation_id, generation, effect_kind, request_proto, result_proto)
+		VALUES ($1,$2,$3,'cell','','')`, origin, owner.ConversationID, owner.Generation)
+	if err := store.ScheduleCodeModeCell(ctx, owner, handle, origin, &codemodepb.CellStart{
+		Source: "fixture", Limits: fixturePoolLimits(),
+	}, []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+	worker := codestore.New(store.DB())
+	claim, err := worker.Claim(ctx, uuid.New(), 1, 1, time.Minute)
+	if err != nil || claim == nil {
+		t.Fatalf("worker claim = %+v, %v", claim, err)
+	}
+	invocation := &codemodepb.Call{Request: &codemodepb.Call_InvokeTool{InvokeTool: &codemodepb.InvokeTool{
+		Name: "fixture_tool", ArgumentsJson: []byte(`{"fixture":true}`),
+	}}}
+	if _, err := worker.Append(ctx, claim, []*codemodepb.CellEvent{
+		{Payload: &codemodepb.CellEvent_Call{Call: invocation}},
+	}, 512); err != nil {
+		t.Fatal(err)
+	}
+	runtime := &Driver{store: store}
+	runtime.settings.Settings = &samplerconfig.Settings{CodeModeCellLimits: fixturePoolLimits()}
+	invocations := 0
+	tools := &CodeMode{store: store, owner: owner, invokeTool: func(_ context.Context, name string, input json.RawMessage) (any, error) {
+		invocations++
+		if name != "fixture_tool" || string(input) != `{"fixture":true}` {
+			t.Fatalf("nested invocation = %s %s", name, input)
+		}
+		return "fixture nested result", nil
+	}}
+	pending, err := store.UnansweredCodeModeCalls(ctx, owner, 1)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("pending calls = %+v, %v", pending, err)
+	}
+	if err := runtime.settlePoolCall(ctx, tools, pending[0]); err != nil {
+		t.Fatal(err)
+	}
+	if invocations != 1 || postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_call_result a
+		JOIN code_mode_call_intent link USING (session_id, cell_id, seq)
+		JOIN sampler_intent i ON i.id=link.intent_id
+		WHERE a.cell_id=$1 AND i.result_proto IS NOT NULL`, handle) != 1 {
+		t.Fatal("expected one tool invocation and its paired durable answer and intent evidence")
+	}
+}
+
+func fixturePoolLimits() *codemodepb.CellLimits {
+	return &codemodepb.CellLimits{
+		HeapBytes: 16 << 20, ExternalBytes: 1 << 20, RunTime: durationpb.New(time.Minute),
+		UnreadOutputBytes: 512, StoreValueBytes: 64, StoreSessionKeys: 4, StoreSessionBytes: 128, CallResultBytes: 512,
 	}
 }

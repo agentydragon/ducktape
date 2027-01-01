@@ -129,12 +129,26 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 	if err != nil {
 		return empty, empty, err
 	}
+	return r.runToolIntent(ctx, intent, invocation)
+}
+
+// finishToolIntent commits the effect's evidence. A pool binding also writes
+// the worker's reply in that same transaction.
+func (r *CodeMode) finishToolIntent(ctx context.Context, intent string, evidence *intentrecord.ToolResult, reply json.RawMessage) error {
+	if r.settleWorkerTool != nil {
+		return r.settleWorkerTool(ctx, intent, evidence, reply)
+	}
+	return r.store.FinishToolIntent(ctx, r.owner, intent, evidence)
+}
+
+func (r *CodeMode) runToolIntent(ctx context.Context, intent string, invocation codemode.ToolInvocation) (codemode.DelegateResult, codemode.DelegateResult, error) {
+	var empty codemode.DelegateResult
 	if invocation.ToolName.Namespace != nil || invocation.ToolName.Name == receiptTool {
 		return r.invokeAction(ctx, intent, invocation)
 	}
 	if r.invokeTool == nil {
 		reply := codemode.DelegateResult{Status: "error", Message: "this tool requires an attached environment"}
-		if err := r.store.FinishToolIntent(ctx, r.owner, intent, toolError(reply.Message)); err != nil {
+		if err := r.finishToolIntent(ctx, intent, toolError(reply.Message), nil); err != nil {
 			return empty, empty, err
 		}
 		return reply, reply, nil
@@ -148,7 +162,7 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 		if errors.As(err, &outcome) {
 			evidence = &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_ExecutionFailure{ExecutionFailure: outcome.Evidence()}}
 		}
-		if err := r.store.FinishToolIntent(ctx, r.owner, intent, evidence); err != nil {
+		if err := r.finishToolIntent(ctx, intent, evidence, nil); err != nil {
 			return empty, empty, err
 		}
 		reply := codemode.DelegateResult{Status: "error", Message: rejected.Message}
@@ -170,7 +184,7 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 		}
 		stored = &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_ViewedImage{ViewedImage: digest}}
 	}
-	if err := r.store.FinishToolIntent(ctx, r.owner, intent, stored); err != nil {
+	if err := r.finishToolIntent(ctx, intent, stored, encoded); err != nil {
 		return empty, empty, err
 	}
 	return codemode.DelegateResult{Status: "ok", Value: &codemode.ToolResult{Type: "tool/result", Result: encoded}}, codemode.DelegateResult{Status: "ok", Value: &codemode.ToolResult{Type: "tool/result", Result: evidence}}, nil

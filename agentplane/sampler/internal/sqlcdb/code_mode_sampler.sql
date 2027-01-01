@@ -107,3 +107,26 @@ VALUES (sqlc.arg(session_id), sqlc.arg(cell_id), sqlc.arg(seq), 'finished', sqlc
 -- name: FinishLostCodeModeCell :exec
 UPDATE code_mode_cell SET lease_holder = NULL, finished_at = clock_timestamp(), last_event_seq = $3
 WHERE session_id = $1 AND cell_id = $2;
+
+-- name: HasCodeModeWork :one
+SELECT EXISTS (
+    SELECT 1 FROM code_mode_cell c WHERE c.session_id = $1 AND (
+        c.finished_at IS NULL OR EXISTS (
+            SELECT 1 FROM code_mode_cell_event e
+            WHERE e.session_id = c.session_id AND e.cell_id = c.cell_id AND e.kind = 'call'
+                AND NOT EXISTS (SELECT 1 FROM code_mode_call_result a
+                    WHERE a.session_id = e.session_id AND a.cell_id = e.cell_id AND a.seq = e.seq)
+        )
+    )
+);
+
+-- name: PendingCodeModeCell :one
+SELECT cell.cell_id FROM sampler_conversation c
+JOIN sampler_session s ON s.conversation_id = c.id
+JOIN code_mode_cell cell ON cell.session_id = s.id AND cell.origin_intent_id = c.pending_intent_id
+WHERE c.id = $1 AND c.pending_intent_kind = 'cell'
+ORDER BY cell.cell_id LIMIT 1;
+
+-- name: RequestSessionCodeModeCancellation :exec
+UPDATE code_mode_cell SET cancel_requested = true
+WHERE session_id = $1 AND finished_at IS NULL AND NOT cancel_requested;
