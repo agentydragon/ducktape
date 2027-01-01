@@ -2,8 +2,10 @@ package typedbackend
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -77,6 +79,53 @@ func TestStartRejectsDefaultExcludes(t *testing.T) {
 	})
 	if err != nil || response.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_REJECTED || !strings.Contains(response.GetStatus().GetMessage(), "ignore_default_excludes") {
 		t.Fatalf("start = %v, %v", response, err)
+	}
+}
+
+func TestProcessStartRefusals(t *testing.T) {
+	launches := 0
+	launch := func(context.Context, *exec.Cmd, bool) (native.ManagedCommand, error) {
+		launches++
+		return nil, errors.New("lost launch reply")
+	}
+	core, err := native.NewWithLauncher(limitstest.Native(), launch, time.Second, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	server := &ProcessServer{Native: core}
+	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_IdentityUid{IdentityUid: "test-caller"}}
+	dir := t.TempDir()
+	cwd := (&url.URL{Scheme: "file", Path: dir}).String()
+	start := func(uri string, argv ...string) error {
+		_, err := server.StartProcess(t.Context(), &backend.StartProcessRequest{Scope: scope, Request: &process.StartProcessRequest{
+			Cwd: uri, Argv: argv, IdleTimeout: durationpb.New(time.Minute),
+		}})
+		return err
+	}
+	for _, tc := range []struct {
+		cwd    string
+		argv   []string
+		code   codes.Code
+		detail string
+	}{
+		{cwd + "/missing", []string{"/bin/sh"}, codes.FailedPrecondition, cwd + "/missing"},
+		{"file:///bin/sh", []string{"/bin/sh"}, codes.FailedPrecondition, "file:///bin/sh"},
+		{cwd, []string{dir + "/no-shell"}, codes.FailedPrecondition, "no-shell"},
+		{cwd, []string{"missing-test-command"}, codes.FailedPrecondition, "missing-test-command"},
+		{cwd, []string{""}, codes.InvalidArgument, "argv"},
+		{cwd, []string{"/bin/sh", "a\x00b"}, codes.InvalidArgument, "argv"},
+	} {
+		err := start(tc.cwd, tc.argv...)
+		if status.Code(err) != tc.code || !strings.Contains(err.Error(), tc.detail) || !strings.Contains(err.Error(), "no process started") {
+			t.Errorf("start in %q with %q: %v", tc.cwd, tc.argv, err)
+		}
+	}
+	if launches != 0 {
+		t.Errorf("launcher called %d times for invalid starts", launches)
+	}
+	if err := start(cwd, "/bin/sh"); status.Code(err) != codes.Unknown || strings.Contains(err.Error(), "no process started") {
+		t.Fatalf("uncertain launch: %v", err)
 	}
 }
 
