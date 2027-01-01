@@ -7,7 +7,7 @@ import { LiveProviders } from "../../testing/live_page";
 import { ageOutage } from "../../testing/outage";
 import { mountPage } from "../../testing/page_frame";
 import { environmentScreenRoutes, environmentScreens } from "../testing/environment_screens";
-import { volumeFlags } from "../testing/volume_routes";
+import { delayNextPoolRead, failNextPoolRead, finishDelayedPoolRead, volumeFlags } from "../testing/volume_routes";
 import { VolumesPage } from "../volumes";
 
 registerRoutes(...environmentScreenRoutes);
@@ -30,7 +30,10 @@ declare global {
       mountRoute: typeof mountRoute;
       volumeFlags: typeof volumeFlags;
       ageOutage: typeof ageOutage;
+      delayNextPoolRead: typeof delayNextPoolRead;
+      finishDelayedPoolRead: typeof finishDelayedPoolRead;
+      failNextPoolRead: typeof failNextPoolRead;
     };
   }
 }
-window.volumes = { mountRoute, volumeFlags, ageOutage };
+window.volumes = { mountRoute, volumeFlags, ageOutage, delayNextPoolRead, finishDelayedPoolRead, failNextPoolRead };

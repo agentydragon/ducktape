@@ -56,6 +56,44 @@ visual("test_volumes_inventory_last_seen", mobile, async (page, capture) => {
   await capture({ target: page.locator("#app") });
 });
 
+async function expandBuildsPool(page: Page) {
+  await mount(page, "/volumes");
+  const pools = page.getByRole("table", { name: "Storage pools" });
+  const builds = pools.getByRole("button", { name: "builds", exact: true });
+  await builds.click();
+  await expect(pools.getByText("test-pool-uid", { exact: true })).toBeVisible();
+  return { pools, builds, refresh: page.getByRole("button", { name: "Refresh pools", exact: true }) };
+}
+
+visual("test_storage_pool_refresh_keeps_rows", "both", async (page, capture) => {
+  const { pools, builds, refresh } = await expandBuildsPool(page);
+  const retained = await builds.elementHandle();
+  await page.evaluate(() => window.volumes.delayNextPoolRead());
+  await refresh.click();
+  await expect(refresh).toBeDisabled();
+  await expect(pools).toContainText("100.0 GiB");
+  await expect(builds).toHaveAttribute("aria-expanded", "true");
+  await page.evaluate(() => window.volumes.finishDelayedPoolRead(123n << 30n));
+  await expect(pools).toContainText("123.0 GiB");
+  await expect(builds).toHaveAttribute("aria-expanded", "true");
+  expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+  await capture({ target: pools, checkpoint: "new-totals" });
+
+  await page.evaluate(() => window.volumes.failNextPoolRead());
+  await refresh.click();
+  await expect(page.getByRole("alert")).toContainText("Could not list storage pools");
+  await expect(pools).toHaveCount(0);
+});
+
+visual("test_storage_pool_refresh_waiting", "both", async (page, capture) => {
+  const { pools, refresh } = await expandBuildsPool(page);
+  await page.evaluate(() => window.volumes.delayNextPoolRead({ forScreenshot: true }));
+  await refresh.click();
+  await expect(refresh).toBeDisabled();
+  await expect(pools).toContainText("100.0 GiB");
+  await capture({ target: page.locator("#app"), checkpoint: "refresh-pending" });
+});
+
 visual("test_volumes_inventory", "both", async (page, capture) => {
   await mount(page, "/volumes");
   const pools = page.getByRole("table", { name: "Storage pools" });
