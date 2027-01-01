@@ -54,17 +54,7 @@ func TestCallerOwnedProcesses(t *testing.T) {
 }
 
 func TestProcessLimitsBeforeLaunch(t *testing.T) {
-	limits := limitstest.Native()
-	limits.UnaryProcesses = nil
-	disabled, err := NewWithLimits(limits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer disabled.Close()
 	owner := Attribution{IdentityUID: "test-owner"}
-	if _, err := disabled.Processes(owner); !errors.Is(err, ErrProcessesDisabled) {
-		t.Fatalf("no policy: %v", err)
-	}
 	server := newTestServer(t)
 	defer server.Close()
 	r, err := server.Processes(owner)
@@ -113,7 +103,7 @@ func TestClosedProcessRetention(t *testing.T) {
 			p.mu.Unlock()
 			return id
 		}
-		legacy := closed(session)
+		sessionProcess := closed(session)
 		kept := closed(r.table)
 		released := closed(r.table)
 		if err := r.Release(released); err != nil {
@@ -125,7 +115,7 @@ func TestClosedProcessRetention(t *testing.T) {
 		short := limits.ProcessRetention.AsDuration()
 		time.Sleep(short)
 		synctest.Wait()
-		if _, err := session.get(legacy); !errors.Is(err, ErrUnknownProcess) {
+		if _, err := session.get(sessionProcess); !errors.Is(err, ErrUnknownProcess) {
 			t.Fatalf("session process after retention: %v", err)
 		}
 		page, err := r.Read(t.Context(), kept, OutputRequest{})

@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-var ErrProcessesDisabled = errors.New("caller-owned processes are not configured")
-
 // Processes is a caller's view of the native table. It has no attachment or
 // transport lifetime. Only the backend can choose a new process ID.
 type Processes struct {
@@ -21,9 +19,6 @@ type Processes struct {
 }
 
 func (s *Server) Processes(caller Attribution) (*Processes, error) {
-	if s.owned == nil {
-		return nil, ErrProcessesDisabled
-	}
 	if (caller.SessionID == "") == (caller.IdentityUID == "") {
 		return nil, fmt.Errorf("%w: exactly one attribution required", ErrInvalidRequest)
 	}

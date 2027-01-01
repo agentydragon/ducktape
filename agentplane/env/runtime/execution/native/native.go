@@ -197,9 +197,7 @@ func NewWithLauncher(limits *envconfig.NativeExecutionLimits, launcher CommandLa
 
 func newServer(limits *envconfig.NativeExecutionLimits) *Server {
 	s := &Server{lifetime: uuid.New(), limits: limits, sessions: make(map[string]*Session), fatal: make(chan error, 1), waitChild: waitChild}
-	if limits.GetUnaryProcesses() != nil {
-		s.owned = &Session{server: s, processes: make(map[string]*process), starting: make(map[string]struct{}), changed: make(chan struct{})}
-	}
+	s.owned = &Session{server: s, processes: make(map[string]*process), starting: make(map[string]struct{}), changed: make(chan struct{})}
 	return s
 }
 
@@ -337,9 +335,7 @@ func (s *Server) Close() error {
 	}
 	s.closed = true
 	sessions := make([]*Session, 0, len(s.sessions))
-	if s.owned != nil {
-		sessions = append(sessions, s.owned)
-	}
+	sessions = append(sessions, s.owned)
 	for _, session := range s.sessions {
 		if session.expiry != nil {
 			session.expiry.Stop()
@@ -863,9 +859,8 @@ func (p *process) maybeClose() {
 		p.next++
 		p.closedSeq = &seq
 		retention := p.server.limits.GetProcessRetention()
-		// CLEANUP(added 2026-12-31): Drop the fallback when UnaryProcessLimits.retention is required.
-		if unary := p.server.limits.GetUnaryProcesses(); p.session == p.server.owned && unary.GetRetention() != nil {
-			retention = unary.GetRetention()
+		if p.session == p.server.owned {
+			retention = p.server.limits.GetUnaryProcesses().GetRetention()
 		}
 		p.retentionTimer = time.AfterFunc(retention.AsDuration(), func() { p.session.reclaim(p.id, p) })
 	}
