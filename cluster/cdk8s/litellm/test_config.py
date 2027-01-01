@@ -54,16 +54,15 @@ def test_agentplane_opt_in_key_covers_the_served_catalog(scratch_app_factory: Ca
     cheap = find_resource(resources, "Key", "key-cheap-experiments", namespace="litellm")
     models = set(key["spec"]["forProvider"]["models"])
     assert models == {entry["model_name"] for entry in main_proxy_config()["model_list"]}
+    assert HAIKU_5_5_API.id in cheap["spec"]["forProvider"]["models"]
     assert models - set(cheap["spec"]["forProvider"]["models"])
 
 
-def test_staging_key_admits_only_the_haiku_canary_from_the_organization_api(
-    scratch_app_factory: Callable[[], App],
-) -> None:
+def test_staging_key_does_not_admit_the_organization_api(scratch_app_factory: Callable[[], App]) -> None:
     resources = crossplane_keys_chart(scratch_app_factory()).to_json()
     key = find_resource(resources, "Key", "key-agentplane-staging", namespace="litellm")
     provider = key["spec"]["forProvider"]
-    assert set(provider["models"]) & {route.id for route in ANTHROPIC_API_ROUTES} == {HAIKU_5_5_API.id}
+    assert set(provider["models"]).isdisjoint(route.id for route in ANTHROPIC_API_ROUTES)
     assert "teamIdRef" not in provider
 
 

@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 import pytest_bazel
 
-from cluster.cdk8s.agentplane.model_selections import CENTRAL_SAMPLER_HAIKU_CANARY, STAGING_APP_MODELS
+from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS
 from cluster.cdk8s.litellm.config import model_entry
 from model_catalog.catalog import (
     ANTHROPIC_API_ROUTES,
@@ -32,14 +32,8 @@ def test_catalog_has_unique_ids_and_aliases_reference_served_routes() -> None:
 
 def test_staging_picker_does_not_widen_its_key() -> None:
     admitted = {route for lane in AGENTPLANE_STAGING_MODEL_LANES for route in KEY_MODEL_LANES[lane].allowed}
-    ingress_routes = (*STAGING_APP_MODELS.claude, *STAGING_APP_MODELS.codex, *STAGING_APP_MODELS.central_sampler_chat)
+    ingress_routes = (*STAGING_APP_MODELS.all, *STAGING_APP_MODELS.central_sampler_chat)
     assert set(ingress_routes).issubset(admitted)
-
-    central_only = (
-        set(STAGING_APP_MODELS.central_sampler) - set(STAGING_APP_MODELS.claude) - set(STAGING_APP_MODELS.codex)
-    )
-    assert central_only == {CENTRAL_SAMPLER_HAIKU_CANARY}
-    assert not central_only.intersection(admitted), "the canary is admitted separately from the shared lanes"
 
 
 def test_generation_limits_are_projected_from_the_route() -> None:

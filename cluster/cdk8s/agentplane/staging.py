@@ -136,7 +136,6 @@ from cluster.cdk8s.agentplane.kubernetes_account_ref import KubernetesAccountRef
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
 from cluster.cdk8s.agentplane.model_selections import (
     CENTRAL_SAMPLER_DIRECT_ANTHROPIC,
-    CENTRAL_SAMPLER_HAIKU_CANARY,
     CHATGPT_SUB_ROUTES,
     DIRECT_ANTHROPIC_ROUTES,
     STAGING_APP_MODELS,
@@ -751,19 +750,16 @@ def _anthropic_auto_compact_tokens(route: Route) -> int:
     return limits.max_input_tokens * 9 // 10
 
 
-def _anthropic_api_model(route: Route, *, via_ingress: bool) -> sampler_config.Model:
-    model = sampler_config.Model(
-        connection="llm-ingress" if via_ingress else "anthropic-api",
-        provider_model=route.id if via_ingress else route.model.id,
+def _anthropic_api_model(route: Route) -> sampler_config.Model:
+    return sampler_config.Model(
+        connection="anthropic-api",
+        provider_model=route.model.id,
         api="anthropic_messages",
         anthropic_messages=_ANTHROPIC_MESSAGES,
         auto_compact_tokens=_anthropic_auto_compact_tokens(route),
         exec_tool_encoding=sampler_config.EXEC_ENCODING_JSON,
         reasoning_efforts=sorted(route.reasoning_efforts),
     )
-    if via_ingress:
-        model.anthropic_messages.per_turn_control_beta = True
-    return model
 
 
 def _chat_model(route: Route) -> sampler_config.Model:
@@ -902,7 +898,7 @@ def environment(*, code_mode_pool: bool = False) -> Environment:
             ),
             models={
                 route.id: (
-                    _anthropic_api_model(route, via_ingress=route == CENTRAL_SAMPLER_HAIKU_CANARY)
+                    _anthropic_api_model(route)
                     if route.upstream.provider == Provider.ANTHROPIC_API
                     else sampler_config.Model(
                         connection="llm-ingress",

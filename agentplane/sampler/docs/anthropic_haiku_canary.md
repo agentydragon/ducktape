@@ -1,7 +1,8 @@
 # Haiku canary acceptance
 
-Staging offers the central Sampler route `anthropic-api/ant-messages/claude-haiku-5-5`
-through LLM ingress. A separate route grant limits access to `public-coder`.
+Staging offered the central Sampler route `anthropic-api/ant-messages/claude-haiku-5-5`
+through LLM ingress. A separate route grant limited access to `public-coder`. The staging route and grant were retired after
+the experiment; the checks below are historical.
 Direct Sampler access remains disabled.
 
 ## Beta bundle gate
