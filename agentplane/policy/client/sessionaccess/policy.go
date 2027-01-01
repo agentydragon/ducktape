@@ -40,9 +40,6 @@ func Resolve(index *reader.Index[Rule], caller reader.Identity) Scope {
 					target := entry.Rule.Target
 					owner := caller
 					if !target.GetSelf() {
-						if target.GetName() != "" {
-							continue
-						}
 						var live bool
 						if owner, live = index.IdentityByUID(target.GetUid()); !live {
 							continue

@@ -53,8 +53,8 @@ names for creation and discovery and sends the observed record UID for mutations
   error. A deleted declaration releases its finalizer without touching a foreign record.
 - The provider resolves `subject.identityName` and each `policySetRefs[].name` to service record UIDs before writing the
   binding. PolicySet grants with `credentialRef.name` are resolved to EgressCredential UIDs in the same way.
-- Session and environment targets require explicit UIDs unless selecting self. Identity names, when given,
-  must match the pin. Sandbox names are descriptive only. The provider compares UID-only selectors.
+- Session targets require an Identity UID or `self`. Environment targets require an Environment UID.
+  A bound Identity selector accepts `self` or a UID; an optional Identity name must match that pin.
 - `llmRoute: {names: [...]}` lists exact LLM route IDs (LiteLLM's model names) the subject may call through LLM ingress. Two providers serving one language model are two routes.
 - `readStoragePoolInventory: {}` grant takes no selectors. It covers lookup and listing
   across all pools. To grant a set to every live Identity, including future ones, use

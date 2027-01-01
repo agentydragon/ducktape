@@ -24,12 +24,17 @@ func TestIdentityGrants(t *testing.T) {
 			t.Fatalf("scope = %v, want worker permissions %d and only implicit self access", scope, want)
 		}
 	}
-	bind := func(op, name string) {
+	bind := func(op string, retiredName bool) {
+		target := &resourcepb.SessionIdentity{Uid: worker.UID}
+		if retiredName {
+			// An old writer supplied field 1 (name = "worker") alongside the UID.
+			target.ProtoReflect().SetUnknown([]byte("\x0a\x06worker"))
+		}
 		identity := &policypb.PolicyResourceIdentity{Name: op, Namespace: "test", Uid: "uid-" + op}
 		index.PutPolicySet(&policypb.PolicySet{
 			Identity: identity,
 			Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
-				{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{map[string]resourcepb.SessionAccess_Operation{"read": resourcepb.SessionAccess_OPERATION_READ, "control": resourcepb.SessionAccess_OPERATION_CONTROL, "create": resourcepb.SessionAccess_OPERATION_CREATE, "send_inbox_message": resourcepb.SessionAccess_OPERATION_SEND_INBOX_MESSAGE}[op]}, TargetIdentity: &resourcepb.SessionIdentity{Name: name, Uid: worker.UID}}}},
+				{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{map[string]resourcepb.SessionAccess_Operation{"read": resourcepb.SessionAccess_OPERATION_READ, "control": resourcepb.SessionAccess_OPERATION_CONTROL, "create": resourcepb.SessionAccess_OPERATION_CREATE, "send_inbox_message": resourcepb.SessionAccess_OPERATION_SEND_INBOX_MESSAGE}[op]}, TargetIdentity: target}}},
 			}},
 		})
 		index.PutBinding(&policypb.PolicyBinding{
@@ -40,17 +45,17 @@ func TestIdentityGrants(t *testing.T) {
 		})
 	}
 	check(0)
-	bind("create", "worker")
+	bind("create", true)
 	check(0)
-	bind("control", "")
+	bind("control", false)
 	check(0)
 	index.PutIdentity(worker.UID)
 	check(Control | Read)
-	bind("create", "")
+	bind("create", false)
 	check(Create | Control | Read)
-	bind("send_inbox_message", "")
+	bind("send_inbox_message", false)
 	check(Create | Control | Read | SendInboxMessage)
-	bind("read", "")
+	bind("read", false)
 	index.DeleteBinding("control")
 	check(Create | Read | SendInboxMessage)
 	index.DeleteIdentity(worker.UID)
@@ -88,12 +93,12 @@ func TestSelfTargetGrantsCreateOnEachSubjectOnly(t *testing.T) {
 
 func TestRejectsIncompleteOrAmbiguousRules(t *testing.T) {
 	for _, ops := range [][]resourcepb.SessionAccess_Operation{nil, {resourcepb.SessionAccess_OPERATION_READ, 999}, {resourcepb.SessionAccess_OPERATION_CREATE, resourcepb.SessionAccess_OPERATION_CREATE}} {
-		if _, err := sessionrule.ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: ops, TargetIdentity: &resourcepb.SessionIdentity{Name: "worker", Uid: "00000000-0000-4000-8000-000000000001"}}}}); err == nil {
+		if _, err := sessionrule.ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: ops, TargetIdentity: &resourcepb.SessionIdentity{Uid: "00000000-0000-4000-8000-000000000001"}}}}); err == nil {
 			t.Errorf("accepted %v", ops)
 		}
 	}
-	if _, err := sessionrule.ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_CONTROL}, TargetIdentity: &resourcepb.SessionIdentity{Name: "worker"}}}}); err == nil {
-		t.Error("accepted a name-only target")
+	if _, err := sessionrule.ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_CONTROL}, TargetIdentity: &resourcepb.SessionIdentity{}}}}); err == nil {
+		t.Error("accepted an empty target")
 	}
 	create := []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_CREATE}
 	for name, tc := range map[string]struct {
@@ -101,7 +106,6 @@ func TestRejectsIncompleteOrAmbiguousRules(t *testing.T) {
 		target     *resourcepb.SessionIdentity
 	}{
 		"self with UID":       {create, &resourcepb.SessionIdentity{Self: true, Uid: "00000000-0000-4000-8000-000000000001"}},
-		"self with name":      {create, &resourcepb.SessionIdentity{Self: true, Name: "worker"}},
 		"self read":           {[]resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_READ}, &resourcepb.SessionIdentity{Self: true}},
 		"self create+control": {[]resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_CREATE, resourcepb.SessionAccess_OPERATION_CONTROL}, &resourcepb.SessionIdentity{Self: true}},
 		"self send":           {[]resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_SEND_INBOX_MESSAGE}, &resourcepb.SessionIdentity{Self: true}},

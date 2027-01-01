@@ -11,10 +11,8 @@ type PolicySetParameters struct {
 }
 
 // SessionIdentity selects a specific Identity or the rule's subject.
-// +kubebuilder:validation:XValidation:rule="has(self.self) && self.self ? !has(self.name) && !has(self.uid) : has(self.uid)",message="Specify a pinned Identity UID or self, exclusively."
+// +kubebuilder:validation:XValidation:rule="has(self.self) && self.self ? !has(self.uid) : has(self.uid)",message="Specify a pinned Identity UID or self, exclusively."
 type SessionIdentity struct {
-	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name,omitempty"`
 	// Self names the Identity of the binding's subject, resolved for each lookup.
 	Self bool `json:"self,omitempty"`
 	// +kubebuilder:validation:Format=uuid

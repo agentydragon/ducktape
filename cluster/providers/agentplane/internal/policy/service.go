@@ -102,10 +102,9 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 			}
 		}
 		if target := grant.GetSession().GetTargetIdentity(); target != nil && !target.Self {
-			if err := checkIdentityPin(ctx, service, target.Name, target.Uid); err != nil {
-				return nil, err
+			if target.Uid == "" || target.Uid == unresolvedUID {
+				return nil, fmt.Errorf("session target requires a pinned Identity UID")
 			}
-			target.Name = ""
 		}
 		for _, selector := range grant.GetEnvironment().GetEnvironments() {
 			if b := selector.GetBoundIdentity(); b != nil && !b.Self {

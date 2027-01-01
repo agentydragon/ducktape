@@ -33,8 +33,8 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 		return Rule{}, errors.New("session_access requires a target Identity and operations")
 	}
 	if target.GetSelf() {
-		if target.GetName() != "" || target.GetUid() != "" {
-			return Rule{}, errors.New("a self target Identity takes no name or UID")
+		if target.GetUid() != "" {
+			return Rule{}, errors.New("a self target Identity takes no UID")
 		}
 	} else if err := uuid.Validate(target.GetUid()); err != nil {
 		return Rule{}, errors.New("target Identity UID must be a valid UUID")
