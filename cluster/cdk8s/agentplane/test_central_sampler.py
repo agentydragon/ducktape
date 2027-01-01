@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import PurePosixPath
 from typing import Any
 
 import pytest
 import pytest_bazel
-from cdk8s import Chart
+from cdk8s import App, Chart
 from cdk8s_plus_34 import ConfigMap, EnvValue
 from google.protobuf import duration_pb2, json_format
 from more_itertools import one
@@ -65,9 +66,8 @@ def _admits(policy: dict[str, Any], *, source: str, port: int) -> bool:
     )
 
 
-def test_code_mode_supervisor_uses_its_own_database_and_health_settings(
-    staging_manifests: list[dict[str, Any]],
-) -> None:
+def test_code_mode_supervisor_uses_its_own_database_and_health_settings(scratch_app_factory: Callable[[], App]) -> None:
+    staging_manifests = staging.chart(scratch_app_factory(), staging.environment(code_mode_pool=True)).to_json()
     deployment = find_resource(staging_manifests, "Deployment", central_sampler.NAME)
     pod = deployment["spec"]["template"]["spec"]
     containers = {container["name"]: container for container in pod["containers"]}
@@ -90,11 +90,22 @@ def test_code_mode_supervisor_uses_its_own_database_and_health_settings(
     config = json.loads(config_map["data"][config_path.name])
     assert config["worker_path"] == "/usr/local/bin/code_mode_worker"
     limits = config["limits"]
-    cell = json.loads(mounted_settings.central_sampler_json(staging_manifests))["code_mode_cell_limits"]
+    sampler_config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
+    assert sampler_config["code_mode_supervisor_database_role"] == "code_mode_supervisor"
+    assert sampler_config["code_mode_pool_reader"] == {"recovery_batch": 16, "max_event_window": 32}
+    # The writer must decode the actual mounted settings on the switch image.
+    parsed = json_format.ParseDict(sampler_config, config_pb2.Settings())
+    assert parsed.code_mode_backend == config_pb2.CODE_MODE_BACKEND_POSTGRES_POOL
+    assert parsed.code_mode_cell_limits.heap_bytes == 16 << 20
+    assert parsed.code_mode_cell_limits.external_bytes == 1 << 20
+    assert parsed.code_mode_cell_limits.run_time.seconds == 120
+    assert parsed.code_mode_pool_calls.max_in_flight == 8
+    assert parsed.code_mode_pool_calls.rescan_interval.seconds == 1
+    cell = parsed.code_mode_cell_limits
     assert limits["max_live_cells"] == limits["max_live_cells_per_session"] == 12
     assert limits["max_event_bytes"] == limits["max_output_batch_bytes"] == 8 << 20
     assert limits["max_worker_message_bytes"] == 9 << 20
-    assert limits["cell_max_unread_output_bytes"] == cell["unread_output_bytes"] == 16 << 20
+    assert limits["cell_max_unread_output_bytes"] == cell.unread_output_bytes == 16 << 20
     assert config["health_listen"] == f"0.0.0.0:{supervisor['readinessProbe']['grpc']['port']}"
     assert "service" not in supervisor["readinessProbe"]["grpc"]
     assert "livenessProbe" not in supervisor
@@ -163,16 +174,14 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
 
     config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert "environment_namespace" not in config
-    assert config["code_mode_supervisor_database_role"] == "code_mode_supervisor"
-    assert config["code_mode_pool_reader"] == {"recovery_batch": 16, "max_event_window": 32}
-    # The writer must decode the actual mounted settings on the switch image.
-    parsed = json_format.ParseDict(config, config_pb2.Settings())
-    assert parsed.code_mode_backend == config_pb2.CODE_MODE_BACKEND_POSTGRES_POOL
-    assert parsed.code_mode_cell_limits.heap_bytes == 16 << 20
-    assert parsed.code_mode_cell_limits.external_bytes == 1 << 20
-    assert parsed.code_mode_cell_limits.run_time.seconds == 120
-    assert parsed.code_mode_pool_calls.max_in_flight == 8
-    assert parsed.code_mode_pool_calls.rescan_interval.seconds == 1
+    assert not {
+        "code_mode_backend",
+        "code_mode_cell_limits",
+        "code_mode_pool_calls",
+        "code_mode_pool_reader",
+        "code_mode_supervisor_database_role",
+    }.intersection(config)
+    assert {container["name"] for container in pod["containers"]} == {central_sampler.NAME}
     assert config["code_mode_host"] == "/usr/local/bin/codex-code-mode-host"
     assert config["history_export_page_entries"] == 512
     assert config["history_export_pages_per_turn"] == 4
