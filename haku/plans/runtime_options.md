@@ -25,8 +25,8 @@ shows enough benefit to cover operation and recovery.
   reuse only after a fresh run can reconcile uncertain effects.
 - For Agentplane, check the [new-Thread model](../../cluster/cdk8s/agentplane/test_central_sampler.py)
   and [launch grants](../../cluster/cdk8s/agentplane/test_preset_policy_sets.py).
-  Existing Threads retain their harness. Check the launched Sandbox and
-  `haku-agent` [separately](../TODO.md#permissions).
+  Existing Threads retain their harness. Check the launched Sandbox's
+  [Haku Identity grants](../TODO.md#permissions).
 - For the SDK, check direct and proxy routing (`ANTHROPIC_BASE_URL`,
   `ANTHROPIC_AUTH_TOKEN`). Test the Claude CLI’s Anthropic-specific request
   fields and tool calls through the selected endpoint.

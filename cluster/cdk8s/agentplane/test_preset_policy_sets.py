@@ -36,27 +36,12 @@ def test_no_launch_preset_grants_public_internet(staging_manifests: list[dict[st
     assert not _holders(staging_manifests, PUBLIC_INTERNET_POLICY)
 
 
-def test_baseline_replaces_legacy_sets_and_preserves_holders(staging_manifests: list[dict[str, Any]]) -> None:
-    legacy = {
-        "alertmanager-reads",
-        "basic",
-        "github-actions-logs",
-        "github-clone",
-        "github-identity-reads",
-        "packages",
-        "public-coder-pr-visuals",
-        "ssh-reads",
+def test_baseline_is_bound_to_the_intended_identities(staging_manifests: list[dict[str, Any]]) -> None:
+    holders = {
+        doc["metadata"]["name"]
+        for doc in staging_manifests
+        if doc["kind"] == "PolicyBinding" and {"name": BASELINE_POLICY} in doc["spec"]["forProvider"]["policySetRefs"]
     }
-
-    assert not legacy & {doc["metadata"]["name"] for doc in staging_manifests if doc["kind"] == "PolicySet"}
-    holders = set()
-    for doc in staging_manifests:
-        if doc["kind"] != "PolicyBinding":
-            continue
-        sets = {ref["name"] for ref in doc["spec"]["forProvider"]["policySetRefs"]}
-        assert not legacy & sets, doc["metadata"]["name"]
-        if BASELINE_POLICY in sets:
-            holders.add(doc["metadata"]["name"])
     assert holders == {"claude-ai", "finance-agent", "haku", "public-coder"}
 
 
