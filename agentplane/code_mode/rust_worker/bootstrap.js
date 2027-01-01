@@ -19,6 +19,9 @@
     if (ctor === undefined) continue;
     const fixed = new Proxy(ctor, {
       construct(target, args, newTarget) {
+        if (name === "ArrayBuffer" && args[1]?.maxByteLength !== undefined) {
+          throw new TypeError("Resizable ArrayBuffers are unsupported in Code Mode");
+        }
         return construct(target, args.length === 0 ? [] : [args[0]], newTarget);
       },
     });

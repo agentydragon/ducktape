@@ -39,7 +39,17 @@ mod tests {
         let mut worker = Some(std::thread::spawn(move || {
             let input = super::Input {
             source: r#"
-                if (new ArrayBuffer(1, { maxByteLength: 4 }).resizable) throw Error("unexpected resizable buffer");
+                if (new ArrayBuffer(1).byteLength !== 1) throw Error("expected a fixed buffer");
+                let resizableError;
+                try {
+                    new ArrayBuffer(1, { maxByteLength: 4 });
+                } catch (error) {
+                    resizableError = error;
+                }
+                if (!(resizableError instanceof TypeError) ||
+                    resizableError.message !== "Resizable ArrayBuffers are unsupported in Code Mode") {
+                    throw Error("expected a diagnostic for unsupported resizable ArrayBuffers");
+                }
                 await store("fixture-key", {label:"fixture"});
                 const saved = await load("fixture-key");
                 const value = await tools.fixture_echo(saved);
