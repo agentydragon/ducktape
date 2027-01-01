@@ -966,6 +966,7 @@ flowchart LR
     AGENT_JSON_PERSISTENCE[Unscheduled: preserve remaining opaque JSON inputs]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_POOL_ACTIVATION[In flight: run Code Mode cells in the owned pool]
+    CODE_MODE_ASYNC_HELPER_NAMES[Unscheduled: rename storage helpers if models keep omitting await]
     AGENT_GENERIC_RPC_TOOLS[Unscheduled: consider generic gRPC tools for agents]
     AGENTPLANE_RPC_TO_GRPCURL[Unscheduled: consider switching agentplane rpc to grpcurl]
     CLAUDE_REMOTE_EXECUTION_SPIKE[Stale PR: gated native Claude remote tools]
@@ -1523,6 +1524,16 @@ state when a Session closes, with a note to the Session if it reopens.
 
 **Exit:** staging runs new cells in the pool, survives a Sampler rollout without losing a cell or saved value,
 and no longer ships the upstream host.
+
+### `CODE_MODE_ASYNC_HELPER_NAMES` — rename storage helpers if models keep omitting await
+
+**Unscheduled; Rai, 2027-01-01 18:24 UTC.**
+
+> Or we could make it also name something like "loadAsync" if that alone doesn't work
+
+If models keep calling `load()` or `store()` without `await` despite the exec description, rename the
+helpers to make their async behavior explicit (for example, `loadAsync` and `storeAsync`). Update the
+tool description and callers together, and check whether models then await both calls.
 
 ### `AGENT_GENERIC_RPC_TOOLS` — consider generic gRPC tools instead of one tool per RPC
 
