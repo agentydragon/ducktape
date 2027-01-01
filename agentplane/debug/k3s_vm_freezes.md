@@ -29,7 +29,23 @@ Five of those failures were compared with the 500 ms CPU timeline that BuildBudd
 - CPU steal was 2 to 3 % and there was no I/O wait, so the host did not starve the VM and the disk did not block it.
 - All five ran on VMs resumed from a snapshot, on different hosts. The guest kernel did not change that week.
 
-So the virtual CPUs were spinning on something. What they ran is not recorded.
+Nothing recorded in those runs says what the CPUs were doing.
+
+## Two shorter stalls with kernel messages
+
+`kernel.log` was added to the Pod suites and `test_pod` was run 16 times in
+[258e29b0](https://app.buildbuddy.io/invocation/258e29b0-486c-45d7-af61-b46e55e75cfe). All runs passed, but two had the
+same busy stretch outside the VM, and both logged a stall inside it:
+
+- Run 6, 13:02:27 to 13:02:40 UTC: one timer interrupt took 454 ms, and two clock reads in the same kernel function were
+  1.35 s apart.
+- Run 16, 13:05:25 to 13:05:35 UTC: two such clock reads were 1.82 s apart. 1.5 s later the RCU detector reported that
+  its thread had been runnable for 3 s without running. The CPU it was on was at the first instruction of the timer
+  interrupt.
+
+Code inside the VM cannot take that long between those points. So the virtual CPUs were not running guest code, while
+the host charged the VM for nearly all of its CPU time. The VM's memory use did not grow during either stretch. This
+points to the hypervisor or host kernel, not to K3s or the tests. It is not proven for the longer freezes.
 
 An earlier failure on 17 November 2026
 ([a84602b7](https://app.buildbuddy.io/invocation/a84602b7-5c38-58f5-840c-ddacc57ee234)) looks the same: a resumed VM,
@@ -37,8 +53,9 @@ SQLite statements of 1.2 to 1.9 s, kubelet housekeeping of 11.6 s, and two contr
 
 ## Next evidence
 
-`kernel.log` in the test outputs holds the kernel messages of each Pod suite. The kernel prints the stack of a CPU that
-makes no progress for 3 to 4 s. Its first line pairs the wall clock with the kernel's clock, so the stacks can be
-matched to the exit in `k3s-restarts.txt`. Read it in the next failure of this kind before choosing a repair.
+- `kernel.log` of the next failure of this kind. The kernel prints the stack of a CPU that makes no progress for 3 to
+  4 s. The first line of the file pairs the wall clock with the kernel's clock, so the messages can be matched to the
+  exit in `k3s-restarts.txt`.
+- A profile of the host during such a stretch. Only BuildBuddy can take one on its executors.
 
 A longer lease or test limit would hide the freeze and is not supported by this evidence.
