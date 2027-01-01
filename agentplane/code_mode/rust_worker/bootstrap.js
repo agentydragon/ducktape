@@ -10,6 +10,7 @@
   delete globalThis.__ap_exit;
   delete globalThis.__ap_tools;
   delete globalThis.__ap_image_details;
+  delete globalThis.console;
 
   // Fixed buffers use the capped embedder allocator; resizable and growable
   // backing stores use V8's page allocator. Remove these wrappers, including
@@ -41,7 +42,7 @@
     // Drop the catch if the helpers return the acknowledgement for callers to await.
     acknowledged.catch(() => {});
   };
-  const media = (op, family, value) => {
+  const media = (op, family, value, detailOverride) => {
     const item = value !== null && typeof value === "object" ? value : {};
     let url = typeof value === "string" ? value : item[family + "_url"];
     if (!url && typeof item.mimeType === "string" && typeof item.data === "string") {
@@ -61,9 +62,9 @@
     ) {
       throw new TypeError(family + " output requires an inline base64 data URL");
     }
-    const detail = family === "image" ? (item.detail ?? item._meta?.["codex/imageDetail"] ?? "") : "";
+    const detail = family === "image" ? (detailOverride ?? item.detail ?? "") : "";
     if (typeof detail !== "string" || !Object.hasOwn(imageDetails, detail)) {
-      throw new TypeError("invalid image detail");
+      throw new TypeError('Invalid image detail: expected "auto", "low", "high", "original", or "" (unspecified)');
     }
     const output_hint = op === "generated_image" ? item.output_hint : undefined;
     if (output_hint !== undefined && typeof output_hint !== "string") {
@@ -91,7 +92,7 @@
     tools,
     exit,
     text: (value) => output("text", { data: describe(value) }),
-    image: (value) => media("image", "image", value),
+    image: (value, detail) => media("image", "image", value, detail),
     audio: (value) => media("audio", "audio", value),
     generatedImage: (value) => media("generated_image", "image", value),
     notify: async (value) => callback("notify", { text: describe(value) }),

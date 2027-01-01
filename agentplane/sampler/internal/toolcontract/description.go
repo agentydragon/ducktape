@@ -13,15 +13,14 @@ import (
 	"github.com/invopop/jsonschema"
 )
 
-// The embedded wait and image helper templates come from Codex rust-v0.162.1
-// code-mode-protocol/src/description.rs. The wait template substitutes the configured budget.
+// The templates describe the Sampler's exec surface and Code Mode worker.
 var (
 	//go:embed exec_description.txt
 	execDescriptionTemplate string
-	//go:embed codex/wait_description.txt
+	//go:embed wait_description.txt
 	waitDescriptionTemplate string
-	//go:embed codex/legacy_image_helper.txt
-	legacyImageHelperDescription string
+	//go:embed image_helper.txt
+	imageHelperDescription string
 )
 
 // Codex rust-v0.162.1 core/src/tools/code_mode/execute_spec.rs CODE_MODE_FREEFORM_GRAMMAR.
@@ -50,30 +49,21 @@ const (
 
 func templateText(text string) string { return strings.TrimSuffix(text, "\n") }
 
-// ExecToolDescription renders Codex rust-v0.162.1 code-mode-protocol/src/description.rs
-// build_exec_tool_description as core/src/tools/spec_plan.rs calls it for this sampler: Code
-// Mode Only with freeform exec, the default
-// `unified_image_budget = false` (legacy image helper) and no model message overrides.
-// The sampler-owned exec template adapts the upstream description to the selected contract.
+// ExecToolDescription describes the selected exec input and the nested tools.
 func ExecToolDescription(definitions []protocol.CodeToolDefinition, encoding protocol.ExecEncoding, defaultOutputTokens int) (string, error) {
 	inputContract := "- Accepts raw JavaScript source text, not JSON, quoted strings, or markdown code fences.\n" +
 		"- You may optionally start the tool input with a first-line pragma like `// @exec: {\"yield_time_ms\": 10000, \"max_output_tokens\": 1000}`."
 	if encoding == protocol.ExecEncodingJSON {
-		inputContract = "- Pass JavaScript source in the JSON code field.\n" +
-			"- To resume a yielded cell, pass cell_id instead of code, with optional yield_time_ms (default 10000), max_output_tokens (default {{ default_output_tokens }}), and terminate: true.\n" +
-			"- Resume only after exec reports Script running with cell ID. Each resume returns new output or completion.\n" +
-			"- Pass exactly one of code or cell_id; terminate is only valid with cell_id."
+		inputContract = "- Start a new cell by passing nonempty JavaScript in `code`.\n" +
+			"- After `Script running with cell ID ...`, pass that ID as `cell_id` to fetch unread output and the cell status. On resume, set `yield_time_ms` (default " + strconv.Itoa(defaultWaitYieldTimeMS) + " ms) or `max_output_tokens` (default {{ default_output_tokens }}) as needed.\n" +
+			"- Pass exactly one of `code` or `cell_id`. Use `terminate: true` with `cell_id` to request a stop."
 	}
 	description := strings.NewReplacer(
 		"{{ default_exec_yield_time_ms }}", strconv.Itoa(defaultExecYieldTimeMS),
-		"{{ image_helper }}", templateText(legacyImageHelperDescription),
+		"{{ image_helper }}", templateText(imageHelperDescription),
 		"{{ input_contract }}", inputContract,
 	).Replace(templateText(execDescriptionTemplate))
 	description = strings.ReplaceAll(description, "{{ default_output_tokens }}", strconv.Itoa(defaultOutputTokens))
-	// TODO: Codex also renders DEFERRED_NESTED_TOOLS_GUIDANCE (plus TOOL_SEARCH_GUIDANCE with
-	// ranked search) and the "Shared MCP Types" MCP_TYPESCRIPT_PREAMBLE section here, even with no
-	// such tools. Add them back as upstream renders them once MCP/Action tools and tool
-	// search/deferred tools exist in the sampler.
 	sections := []string{description}
 	// Codex rust-v0.162.1 core/src/tools/spec_plan.rs compare_code_mode_tools without namespaces.
 	sorted := slices.Clone(definitions)
@@ -105,18 +95,20 @@ func JSONExecToolParameters() (json.RawMessage, error) {
 	return json.Marshal(reflector.Reflect(jsonExecInput{}))
 }
 
-// Codex rust-v0.162.1 core/src/tools/code_mode/wait_spec.rs create_wait_tool.
 func WaitToolDescription(defaultOutputTokens int) string {
-	return "Waits on a yielded `exec` cell and returns new output or completion.\n" + strings.ReplaceAll(strings.TrimSpace(waitDescriptionTemplate), "{{ default_output_tokens }}", strconv.Itoa(defaultOutputTokens))
+	description := strings.NewReplacer(
+		"{{ default_output_tokens }}", strconv.Itoa(defaultOutputTokens),
+		"{{ default_wait_yield_time_ms }}", strconv.Itoa(defaultWaitYieldTimeMS),
+	).Replace(templateText(waitDescriptionTemplate))
+	return "Collect output from a running `exec` cell.\n" + description
 }
 
-// Codex rust-v0.162.1 core/src/tools/code_mode/wait_spec.rs create_wait_tool parameters.
 func WaitToolParameters(defaultOutputTokens int) json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{` +
 		`"cell_id":{"type":"string","description":"Identifier of the running exec cell."},` +
-		`"max_tokens":{"type":"number","description":"Output token budget for this wait call. Defaults to ` + strconv.Itoa(defaultOutputTokens) + ` tokens."},` +
-		`"terminate":{"type":"boolean","description":"True stops the running exec cell; false or omitted waits for output."},` +
-		`"yield_time_ms":{"type":"number","description":"Wait before yielding more output. Defaults to 10000 ms."}` +
+		`"max_tokens":{"type":"number","description":"Approximate output token budget. Defaults to ` + strconv.Itoa(defaultOutputTokens) + ` tokens."},` +
+		`"terminate":{"type":"boolean","description":"True requests that the cell stop; false or omitted observes it."},` +
+		`"yield_time_ms":{"type":"number","description":"How long to wait for output. Defaults to ` + strconv.Itoa(defaultWaitYieldTimeMS) + ` ms; the server may cap this."}` +
 		`},"required":["cell_id"],"additionalProperties":false}`)
 }
 

@@ -317,7 +317,7 @@ func TestCodeModeModelSurfaceDescribesConfiguredOutputBudget(t *testing.T) {
 				t.Fatalf("%s protocol omitted the configured token budget: %s", encoding, value)
 			}
 		}
-		if encoding == protocol.ExecEncodingJSON && !strings.Contains(surface.Description, "max_output_tokens (default 1234)") {
+		if encoding == protocol.ExecEncodingJSON && !strings.Contains(surface.Description, "`max_output_tokens` (default 1234)") {
 			t.Fatal("JSON exec resume does not advertise the configured budget")
 		}
 	}

@@ -1,27 +1,24 @@
-Run JavaScript code to orchestrate/compose tool calls
-- Evaluates the provided JavaScript code in a fresh V8 isolate as an async module.
-- All nested tools are available on the global `tools` object, for example `await tools.exec_command(...)`. Tool names are exposed as normalized JavaScript identifiers, for example `await tools.mcp__ologs__get_profile(...)`.
-- Nested tool methods take either a string or an object as their input argument.
-- Nested tools return either an object or a string, based on the description.
-- Runs raw JavaScript -- no Node, no file system, no network access, no console.
-- Use `new ArrayBuffer(n)` for a fixed-size buffer. Code Mode's PostgreSQL worker rejects resizable ArrayBuffers (`maxByteLength`).
+Run JavaScript to call tools and return results to the model.
+- Each new cell runs an async module in a fresh V8 isolate. Use top-level `await` and use `store` and `load` to carry values between cells.
+- Call nested tools on the global `tools` object, for example `await tools.exec_command({cmd: "pwd"})`. Use each tool's declared name and argument type. Calls return Promises.
+- JavaScript has no Node APIs, module imports, direct filesystem access, or direct network access. Use nested tools for external work and `text()` for output; `console` is unavailable.
+- On the PostgreSQL worker, use `new ArrayBuffer(n)` or `new SharedArrayBuffer(n)` for fixed-size buffers. Passing `maxByteLength` to either constructor throws. WebAssembly is unavailable.
 {{ input_contract }}
-- `yield_time_ms` asks `exec` to yield early if the script is still running. Defaults to {{ default_exec_yield_time_ms }} ms.
-- `max_output_tokens` sets the token budget for direct `exec` results. Defaults to {{ default_output_tokens }} tokens.
-- Await async operations you need to finish before the isolate ends. On the PostgreSQL pool, normal cell completion waits for pending `store()` and `notify()` calls, but it does not order them against other operations inside the cell.
+- `yield_time_ms` limits how long the tool waits for output, not how long the cell runs. A new cell defaults to {{ default_exec_yield_time_ms }} ms; the server may cap the wait.
+- `max_output_tokens` sets an approximate output budget for this tool result. Defaults to {{ default_output_tokens }} tokens.
+- Await tool calls and timers you need before the cell ends. On the PostgreSQL worker, completion waits for output, yield, and pending `store()` and `notify()` calls, but does not order those calls against other operations inside the cell.
 
-- Global helpers:
-- `exit()`: Immediately ends the current script successfully (like an early return from the top level).
-- `text(value: string | number | boolean | undefined | null)`: Appends a text item. Non-string values are stringified with `JSON.stringify(...)` when possible.
+Global helpers:
+- `exit()`: Stops running JavaScript. Required callbacks still finish, and a failure in one can fail the cell.
+- `text(value)`: Appends a text item. Strings pass through; other values use `JSON.stringify`, or `String` if JSON produces no value. Serialization errors propagate.
 - {{ image_helper }}
-- `audio(audioUrlOrItem: string | { audio_url: string } | AudioContent)`: Appends an audio item. `audio_url` should be a base64-encoded `data:` URL. To forward an MCP tool audio block, pass an individual `AudioContent` block from `result.content`, for example `audio(result.content[0])`.
-- `generatedImage(result: { image_url: string; output_hint?: string })`: Appends an image-generation result and its optional output hint. HTTP(S) URLs are not supported.
-- `await store(key: string, value: any)`: saves a serializable value under a string key for later `exec` calls in the same session.
-- `await load(key: string)`: reads the stored value for a string key, or `undefined` if it is missing.
-- Always await both `store(key, value)` and `load(key)`. Both are async on the PostgreSQL pool, where a bare `load(key)` returns a Promise, not the stored value.
-- `notify(value: string | number | boolean | undefined | null)`: Queues a message for the current active turn, delivered after the current step. Does not interrupt work or start a turn. Nonblank messages fail when no turn is active; blank messages are a no-op. Messages arriving as the turn ends may only be saved to history; interrupted or failed turns discard queued messages. Values are stringified like `text(...)`.
-- `setTimeout(callback: () => void, delayMs?: number)`: schedules a callback to run later and returns a timeout id. Pending timeouts do not keep `exec` alive by themselves; await an explicit promise if you need to wait for one.
-- `clearTimeout(timeoutId?: number)`: cancels a timeout created by `setTimeout`.
-- `ALL_TOOLS`: metadata for the enabled nested tools as `{ name, description }` entries.
-- When Actions are configured, discover their names and full input JSON Schemas in `ALL_TOOLS`. Action calls return MCP `CallToolResult` objects: inspect `content`, `structuredContent` and `isError`. Execution failures include the typed `ExecutionError` ProtoJSON in `structuredContent.error`.
-- `yield_control()`: yields the accumulated output to the model immediately while the script keeps running.
+- `audio(value)`: Appends audio from an inline base64 `data:audio/...` URL, an object with `audio_url`, or a block with `mimeType` and base64 `data`. Pass one audio block from an MCP result at a time.
+- `generatedImage(value)`: Appends a generated image from the same inline image inputs as `image()`. An object may include a string `output_hint`. It does not generate an image.
+- `await store(key, value)`: Saves a JSON-serializable value under a string key for later cells in the same Session.
+- `await load(key)`: Reads the stored value, or `undefined` if it is missing. Always await both storage helpers. On the PostgreSQL worker, bare `load(key)` returns a Promise, not the stored value.
+- `await notify(value)`: Queues a message for the active turn without interrupting it or starting another turn. Acknowledgement means queued, not displayed. Blank text is a no-op; nonblank text requires an active turn. Values are converted as in `text()`.
+- `setTimeout(callback, millis = 0)`: Schedules a callback and returns a timer ID. A pending timer alone does not keep the cell alive; await a Promise resolved by the callback if you need it to run.
+- `clearTimeout(id)`: Cancels a pending timer.
+- `ALL_TOOLS`: The cell's tool catalog. Each entry includes the callable `name`, the underlying `tool_name`, and a `description` with argument and result types when available.
+- Discover configured Actions in `ALL_TOOLS`; their descriptions include the full input JSON Schema. Action results use MCP `CallToolResult`: inspect `content`, `structuredContent`, and `isError`. Execution failures can include typed `ExecutionError` ProtoJSON in `structuredContent.error`.
+- `yield_control()`: Asks the Sampler to return available output from this cell. The cell can keep running; use the returned cell ID to collect later output.

@@ -1,0 +1,5 @@
+- Use `wait` after a cell returns `Script running with cell ID ...`. Pass that ID as `cell_id`.
+- `yield_time_ms` defaults to {{ default_wait_yield_time_ms }} ms. The server may cap the wait.
+- `max_tokens` sets an approximate output budget for this result. Defaults to {{ default_output_tokens }} tokens.
+- Set `terminate: true` to request that the cell stop. Otherwise the call observes the cell without stopping it.
+- The response contains the next unread output and the cell status. If it still says the script is running, wait again with the same ID.

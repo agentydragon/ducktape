@@ -28,6 +28,35 @@ mod tests {
     }
 
     #[test]
+    fn console_is_not_exposed_to_cells() {
+        let (_results, inbound) = std::sync::mpsc::channel();
+        let (outbound, _requests) = tokio::sync::mpsc::unbounded_channel();
+        let (started, _handle) = tokio::sync::oneshot::channel();
+        super::run(
+            super::Input {
+                source: r#"
+                    if (typeof console !== "undefined") throw Error("console is exposed");
+                    try {
+                        console.log("fixture");
+                        throw Error("expected a ReferenceError");
+                    } catch (error) {
+                        if (!(error instanceof ReferenceError)) throw error;
+                    }
+                "#
+                .to_owned(),
+                tools_json: b"[]".to_vec(),
+                heap_bytes: 16 * 1024 * 1024,
+                external_bytes: 4096,
+                max_pending: 4,
+            },
+            started,
+            outbound,
+            inbound,
+        )
+        .unwrap();
+    }
+
+    #[test]
     fn async_module_uses_the_worker_callbacks() {
         use std::sync::mpsc;
         use tokio::sync::{mpsc as async_mpsc, oneshot};
@@ -145,7 +174,17 @@ mod tests {
                             try { bad(); } catch (error) { rejected = error instanceof TypeError; }
                             if (!rejected) throw Error("expected synchronous media rejection");
                         }
-                        image({mimeType:"image/png", data:"AQID", _meta:{"codex/imageDetail":"original"}});
+                        try {
+                            image("data:image/png;base64,AQID", "fixture");
+                            throw Error("expected invalid image detail rejection");
+                        } catch (error) {
+                            if (!(error instanceof TypeError) || !error.message.includes("Invalid image detail")) {
+                                throw error;
+                            }
+                        }
+                        image({mimeType:"image/png", data:"AQID", detail:"original"});
+                        image({image_url:"data:image/png;base64,AQID", detail:"high"}, "low");
+                        image("data:image/png;base64,AQID", "auto");
                         audio("data:audio/wav;base64,BAUG");
                         generatedImage({image_url:"data:image/png;base64,AQID", output_hint:"fixture hint"});
                     "#
@@ -153,7 +192,8 @@ mod tests {
                     tools_json: b"[]".to_vec(),
                     heap_bytes: 16 * 1024 * 1024,
                     external_bytes: 4096,
-                    max_pending: 4,
+                    // All five media calls enqueue before the isolate processes acknowledgements.
+                    max_pending: 5,
                 },
                 started,
                 outbound,
@@ -165,6 +205,14 @@ mod tests {
             OutputContent::Image(Image {
                 data_url: "data:image/png;base64,AQID".to_owned(),
                 detail: ImageDetail::Original as i32,
+            }),
+            OutputContent::Image(Image {
+                data_url: "data:image/png;base64,AQID".to_owned(),
+                detail: ImageDetail::Low as i32,
+            }),
+            OutputContent::Image(Image {
+                data_url: "data:image/png;base64,AQID".to_owned(),
+                detail: ImageDetail::Auto as i32,
             }),
             OutputContent::Audio(Audio {
                 data_url: "data:audio/wav;base64,BAUG".to_owned(),
