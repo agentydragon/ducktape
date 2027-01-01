@@ -111,7 +111,7 @@ func run(c config) error {
 	defer unsubscribe()
 	var environments policyrpc.EnvironmentReader
 	if peer := c.environmentService(); peer != nil {
-		connection, err := svidclient.Dial(peer.GetTarget(), environmentRequestTimeout(peer), peertls.ClientTLSFromConfig(peer.GetTls()))
+		connection, err := svidclient.Dial(peer.GetTarget(), peer.GetRequestTimeout().AsDuration(), peertls.ClientTLSFromConfig(peer.GetTls()))
 		if err != nil {
 			return fmt.Errorf("dial EnvironmentService: %w", err)
 		}
@@ -197,7 +197,7 @@ func run(c config) error {
 		group.Go(func() error { return runnable.Start(ctx) })
 	}
 	group.Go(func() error {
-		return policycontroller.RunCatalogExpiry(ctx, store, bindingSweepInterval(s))
+		return policycontroller.RunCatalogExpiry(ctx, store, s.GetBindingSweepInterval().AsDuration())
 	})
 	return group.Wait()
 }
@@ -242,7 +242,7 @@ func setupKubernetes(
 	if err != nil {
 		return nil, err
 	}
-	sweepInterval := bindingSweepInterval(s)
+	sweepInterval := s.GetBindingSweepInterval().AsDuration()
 	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
 		return policycontroller.RunCatalogExpiry(ctx, store, sweepInterval)
 	})); err != nil {

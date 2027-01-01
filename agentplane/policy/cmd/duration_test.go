@@ -32,10 +32,10 @@ func TestDurationSettingsRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := bindingSweepInterval(c.settings); got != 30*time.Second {
+	if got := c.settings.GetBindingSweepInterval().AsDuration(); got != 30*time.Second {
 		t.Errorf("sweep interval = %v, want 30s", got)
 	}
-	if got := environmentRequestTimeout(c.environmentService()); got != 1500*time.Millisecond {
+	if got := c.environmentService().GetRequestTimeout().AsDuration(); got != 1500*time.Millisecond {
 		t.Errorf("EnvironmentService timeout = %v, want 1.5s", got)
 	}
 }

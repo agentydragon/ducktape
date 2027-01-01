@@ -43,15 +43,13 @@ const maxLimit = 100
 type Service struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 
-	namespace  string
-	objects    client.WithWatch
-	identities auth.IdentityUIDReader
-	claims     *environmentclaims.Owner
-	// records holds the Environment records.
-	records            *recordstore.Store
-	watchWriteTimeout  time.Duration
-	assignmentInterval time.Duration
-	// writes reads and writes the Environments management changes.
+	namespace              string
+	objects                client.WithWatch
+	identities             auth.IdentityUIDReader
+	claims                 *environmentclaims.Owner
+	records                *recordstore.Store
+	watchWriteTimeout      time.Duration
+	assignmentInterval     time.Duration
 	writes                 recordstore.Records
 	environments           *environmentreader.Reader
 	runtime                runtimeconfig.Catalog
@@ -175,8 +173,6 @@ type environmentCaller struct {
 	identity      *auth.Identity
 }
 
-// environmentSubject is the admitted effective caller, refused unless it names a complete service
-// or Identity.
 func environmentSubject(ctx context.Context) (environmentCaller, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {

@@ -7,7 +7,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
@@ -16,13 +15,11 @@ import (
 )
 
 const (
-	configFileEnv = "AGENTPLANE_POLICY_CONTROLLER_CONFIG_FILE"
-	// databaseURLEnv is the runtime Secret input holding the Policy Controller database's URL.
+	configFileEnv  = "AGENTPLANE_POLICY_CONTROLLER_CONFIG_FILE"
 	databaseURLEnv = "AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL"
 )
 
-// config is the settings file (config.proto) plus the database URL, which a Secret supplies. Service settings have no
-// environment overrides.
+// Only the database URL comes from the Secret; settings have no environment overrides.
 type config struct {
 	settings    *policycontrollerconfig.Settings
 	databaseURL string
@@ -45,8 +42,6 @@ func loadConfig() (config, error) {
 	return c, c.validate()
 }
 
-// validate holds the rules config.proto can't state: service SPIFFE identities, workload reader scopes and the
-// Secret-backed database URL.
 func (c config) validate() error {
 	if c.databaseURL == "" {
 		return fmt.Errorf("%s is required", databaseURLEnv)
@@ -87,14 +82,6 @@ func (c config) environmentService() *policycontrollerconfig.EnvironmentServiceP
 // workloadNamespaces are the namespaces whose workload registrations this controller issues; empty issues none.
 func (c config) workloadNamespaces() []string {
 	return c.settings.GetKubernetes().GetWorkloadIssuance().GetNamespaces()
-}
-
-func bindingSweepInterval(s *policycontrollerconfig.Settings) time.Duration {
-	return s.GetBindingSweepInterval().AsDuration()
-}
-
-func environmentRequestTimeout(p *policycontrollerconfig.EnvironmentServicePeer) time.Duration {
-	return p.GetRequestTimeout().AsDuration()
 }
 
 var claimOwnerKinds = map[policycontrollerconfig.ClaimOwnerKind]policyrpc.ClaimOwnerKind{
