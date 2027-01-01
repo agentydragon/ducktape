@@ -170,7 +170,7 @@ func fixtureWithWriters(t *testing.T, writers []string, objects ...any) (policyC
 }
 
 func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
-	service, methods, _ := newTestService(t, []string{peertls.ActionsURI}, []string{peertls.EgressProxyURI}, policySet("base"))
+	service, methods, _ := newTestService(t, []string{peertls.AppURI}, []string{peertls.EgressProxyURI}, policySet("base"))
 
 	for _, method := range grpcmethods.Of(policypb.PolicyService_ServiceDesc) {
 		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("authorization", "Bearer test-token"))
@@ -205,7 +205,7 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 		}
 		return config
 	}
-	readerClient := dial(t, clientTLS(peertls.ActionsURI))
+	readerClient := dial(t, clientTLS(peertls.AppURI))
 	names, err := readerClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{})
 	if err != nil || !slices.Equal(names.GetNames(), []string{"base"}) {
 		t.Fatalf("allowlisted service reader: names=%v, error=%v", names.GetNames(), err)
