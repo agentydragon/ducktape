@@ -134,3 +134,19 @@ visual("test_route_groups[new]", desktop, async (page, capture) => {
   await page.keyboard.press("Escape");
   await expect(picker).toHaveValue("Subscription · Harness Claude Model");
 });
+
+visual("session_launch_before", "both", async (page, capture) => {
+  await mount(page, "/environments/ready-environment");
+  await page.getByRole("button", { name: "New session", exact: true }).click();
+  const current = page.getByRole("group", { name: "New session", exact: true });
+  await expect(current.getByRole("button", { name: "Create session" })).toBeEnabled();
+  await current.getByRole("textbox", { name: "Working directory" }).fill("/state/workspaces/example-repo");
+  await capture({ target: current, label: "Before · current launch form" });
+});
+
+visual("session_launch_after", "both", async (page, capture) => {
+  await page.evaluate(() => window.launch.mountLaunchProposal());
+  const proposal = page.getByRole("group", { name: "Proposed new session", exact: true });
+  await expect(proposal.getByRole("textbox", { name: "Existing path" })).toHaveValue("/state/workspaces/example-repo");
+  await capture({ target: proposal, label: "After · directory-first proposal" });
+});
