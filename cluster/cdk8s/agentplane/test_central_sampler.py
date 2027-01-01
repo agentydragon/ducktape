@@ -89,6 +89,12 @@ def test_code_mode_supervisor_uses_its_own_database_and_health_settings(
     config_map = find_resource(staging_manifests, "ConfigMap", volume["configMap"]["name"])
     config = json.loads(config_map["data"][config_path.name])
     assert config["worker_path"] == "/usr/local/bin/code_mode_worker"
+    limits = config["limits"]
+    cell = json.loads(mounted_settings.central_sampler_json(staging_manifests))["code_mode_cell_limits"]
+    assert limits["max_live_cells"] == limits["max_live_cells_per_session"] == 12
+    assert limits["max_event_bytes"] == limits["max_output_batch_bytes"] == 8 << 20
+    assert limits["max_worker_message_bytes"] == 9 << 20
+    assert limits["cell_max_unread_output_bytes"] == cell["unread_output_bytes"] == 16 << 20
     assert config["health_listen"] == f"0.0.0.0:{supervisor['readinessProbe']['grpc']['port']}"
     assert "service" not in supervisor["readinessProbe"]["grpc"]
     assert "livenessProbe" not in supervisor
@@ -164,7 +170,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert parsed.code_mode_backend == config_pb2.CODE_MODE_BACKEND_POSTGRES_POOL
     assert parsed.code_mode_cell_limits.heap_bytes == 16 << 20
     assert parsed.code_mode_cell_limits.external_bytes == 1 << 20
-    assert parsed.code_mode_cell_limits.unread_output_bytes == 64 << 10
     assert parsed.code_mode_cell_limits.run_time.seconds == 120
     assert parsed.code_mode_pool_calls.max_in_flight == 8
     assert parsed.code_mode_pool_calls.rescan_interval.seconds == 1

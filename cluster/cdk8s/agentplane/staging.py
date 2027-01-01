@@ -179,6 +179,14 @@ from model_catalog.catalog import (
     TokenLimits,
 )
 
+# An 8 MiB encoded event fits one screenshot. Leave protobuf framing room on the worker RPC.
+_CODE_MODE_MAX_EVENT_BYTES = 8 << 20
+_CODE_MODE_UNREAD_BYTES = 16 << 20
+_CODE_MODE_MAX_WORKER_MESSAGE_BYTES = 9 << 20
+# 12 × (16 MiB heap + 1 MiB external + 16 MiB unread) = 396 MiB, leaving room in
+# the 1 GiB container for the supervisor, worker overhead, and transient output copies.
+_CODE_MODE_MAX_LIVE_CELLS = 12
+
 _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
@@ -981,7 +989,7 @@ def environment() -> Environment:
             code_mode_cell_limits=cell_pb2.CellLimits(
                 heap_bytes=16 << 20,
                 external_bytes=1 << 20,
-                unread_output_bytes=64 << 10,
+                unread_output_bytes=_CODE_MODE_UNREAD_BYTES,
                 run_time=duration_pb2.Duration(seconds=120),
                 store_value_bytes=64 << 10,
                 store_session_keys=64,
@@ -1009,14 +1017,14 @@ def environment() -> Environment:
                 startup_timeout=duration_pb2.Duration(seconds=20),
                 health_listen=f"0.0.0.0:{central_sampler.SUPERVISOR_HEALTH_PORT}",
                 limits=supervisor_limits_pb2.SupervisorLimits(
-                    max_live_cells=20,
-                    max_live_cells_per_session=20,
+                    max_live_cells=_CODE_MODE_MAX_LIVE_CELLS,
+                    max_live_cells_per_session=_CODE_MODE_MAX_LIVE_CELLS,
                     claim_scan_sessions=20,
                     cell_max_heap_bytes=16 << 20,
                     cell_max_external_bytes=1 << 20,
-                    cell_max_unread_output_bytes=64 << 10,
-                    max_event_bytes=64 << 10,
-                    max_output_batch_bytes=64 << 10,
+                    cell_max_unread_output_bytes=_CODE_MODE_UNREAD_BYTES,
+                    max_event_bytes=_CODE_MODE_MAX_EVENT_BYTES,
+                    max_output_batch_bytes=_CODE_MODE_MAX_EVENT_BYTES,
                     cell_max_run_time=duration_pb2.Duration(seconds=120),
                     cell_lease_duration=duration_pb2.Duration(seconds=24),
                     cell_renew_interval=duration_pb2.Duration(seconds=4),
@@ -1027,7 +1035,7 @@ def environment() -> Environment:
                     drain_grace=duration_pb2.Duration(seconds=20),
                     cancel_budget=duration_pb2.Duration(seconds=3),
                     worker_reap_timeout=duration_pb2.Duration(seconds=2),
-                    max_worker_message_bytes=1 << 20,
+                    max_worker_message_bytes=_CODE_MODE_MAX_WORKER_MESSAGE_BYTES,
                     max_worker_pending_requests=8,
                     max_worker_log_bytes=4 << 10,
                 ),
