@@ -192,15 +192,15 @@ class PodSetup(Construct):
     def _environment_runtime_container(self) -> k8s.Container:
         # Images own PATH and inherited defaults; templates explicitly choose HOME.
         # Both Pod and VM configurations use the same explicit inheritance/override contract.
-        command_env = list(
-            dict.fromkeys(
-                [
-                    "PATH",
-                    *self.env.workload_env,
-                    *(var.name for var in workload_pod.proxy_environment()),
-                    *self.agent_cli_env,
-                ]
-            )
+        inherited = [
+            *self.env.harness_inherited_env,
+            "PATH",
+            *self.env.workload_env,
+            *(var.name for var in workload_pod.proxy_environment()),
+            *self.agent_cli_env,
+        ]
+        command_environment = config_pb2.EnvironmentVariables(
+            inherit=tuple(dict.fromkeys(inherited)), values={"HOME": _HOME_DIR}
         )
         config = runtime_settings(
             self.env,
@@ -225,13 +225,8 @@ class PodSetup(Construct):
             history_proxy_address=f"127.0.0.1:{workload_pod.SIDECAR_LISTEN_PORT}",
             model_config_target=PLATFORM_ROUTES_LISTEN_ADDRESS,
             egress_host="127.0.0.1",
-            harness_environment=config_pb2.EnvironmentVariables(
-                inherit=tuple(dict.fromkeys((*self.env.harness_inherited_env, *command_env))),
-                values={"HOME": _HOME_DIR},
-            ),
-            process_environment=config_pb2.EnvironmentVariables(
-                inherit=tuple(dict.fromkeys(("TZDIR", *command_env))), values={"HOME": _HOME_DIR}
-            ),
+            harness_environment=command_environment,
+            process_environment=command_environment,
             claude_binary="/bin/claude",
             codex_binary="/bin/codex",
             environment=config_pb2.Environment(

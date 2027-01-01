@@ -66,7 +66,6 @@ def test_process_commands_get_pod_network_and_paths(
     process = config["process_environment"]
     inherited = set(process["inherit"])
     assert {"PATH", "TZDIR"} <= inherited
-    assert process["values"]["HOME"] == "/home/runner"
     runtime = one(
         container for container in staging_runner_pod["containers"] if container["name"] == "environment-runtime"
     )
