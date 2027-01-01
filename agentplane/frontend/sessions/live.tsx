@@ -48,10 +48,11 @@ const DISABLED_CONNECTION: StreamConnection = { phase: "live", since: 0 };
 const EMPTY_HISTORICAL_OVERRIDES: ReadonlyMap<string, boolean> = new Map();
 const NOOP_SET_HISTORICAL_OVERRIDES: Dispatch<SetStateAction<Map<string, boolean>>> = () => undefined;
 
-export const SESSION_PAGE = 50;
+const DEFAULT_PAGE_SIZE = 50;
 const SEARCH_PAUSE_MS = 300;
 
 interface SessionListingState {
+  pageSize: number;
   listing: SessionListing;
   setListing: (listing: SessionListing) => void;
   /** The search box's text, which every Session list shows and edits; `listing.search` follows it
@@ -468,13 +469,15 @@ export function useSessionsLive(
 
 /** Generated watches shared by navigation and the open composer. */
 export function SessionsLiveProvider({
+  pageSize = DEFAULT_PAGE_SIZE,
   openSessionId,
   children,
 }: {
+  pageSize?: number;
   openSessionId: string | null;
   children: ReactNode;
 }): JSX.Element {
-  const [listing, setListing] = useState<SessionListing>({ limit: SESSION_PAGE, search: null, includeArchived: false });
+  const [listing, setListing] = useState<SessionListing>({ limit: pageSize, search: null, includeArchived: false });
   const [searchInput, setSearchInput] = useState("");
   const [detailedListing, setDetailedListing] = useState(false);
   const [historicalOverrides, setHistoricalOverrides] = useState<Map<string, boolean>>(() => new Map());
@@ -484,19 +487,18 @@ export function SessionsLiveProvider({
   useEffect(() => {
     const wanted = searchInput.trim() || null;
     if (wanted === listing.search) return;
-    const timer = window.setTimeout(
-      () => setListing({ ...listing, search: wanted, limit: SESSION_PAGE }),
-      SEARCH_PAUSE_MS
-    );
+    const timer = window.setTimeout(() => setListing({ ...listing, search: wanted, limit: pageSize }), SEARCH_PAUSE_MS);
     return () => window.clearTimeout(timer);
-  }, [searchInput, listing]);
+  }, [searchInput, listing, pageSize]);
   const live = useSessionsLive(listing, openSessionId, detailedListing, historicalOverrides, setHistoricalOverrides);
   const inventory = useMemo(
     () => ({ sessions: live.inventory, metadata: live.metadata, stream: live.stream }),
     [live.inventory, live.metadata, live.stream]
   );
   return (
-    <SessionListingContext.Provider value={{ listing, setListing, searchInput, setSearchInput, setHistoricalArchived }}>
+    <SessionListingContext.Provider
+      value={{ pageSize, listing, setListing, searchInput, setSearchInput, setHistoricalArchived }}
+    >
       <DetailedSessionListingContext.Provider value={setDetailedListing}>
         <SessionInventoryContext.Provider value={inventory}>
           <SessionsLiveContext.Provider value={live}>{children}</SessionsLiveContext.Provider>
@@ -517,12 +519,20 @@ export function useDetailedSessionListing(): void {
 }
 
 /** `SessionsLiveProvider` for the Session a `/sessions/:sessionId` route has open. */
-export function RoutedSessionsLiveProvider({ children }: { children: ReactNode }): JSX.Element {
+export function RoutedSessionsLiveProvider({
+  children,
+  pageSize,
+}: {
+  children: ReactNode;
+  pageSize?: number;
+}): JSX.Element {
   const sessionRoute = useMatch("/sessions/:sessionId");
   const [attached, setAttached] = useState<string | null>(null);
   return (
     <AttachedSessionContext.Provider value={setAttached}>
-      <SessionsLiveProvider openSessionId={sessionRoute?.params.sessionId ?? attached}>{children}</SessionsLiveProvider>
+      <SessionsLiveProvider pageSize={pageSize} openSessionId={sessionRoute?.params.sessionId ?? attached}>
+        {children}
+      </SessionsLiveProvider>
     </AttachedSessionContext.Provider>
   );
 }
