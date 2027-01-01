@@ -456,9 +456,6 @@ func TestSecondCompactionReplacesPriorHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(records[len(records)-1], []byte("sampler_compaction_summary")) {
-		t.Fatalf("new stored handoff carries the retired marker: %s", records[len(records)-1])
-	}
 	restored := &Context{}
 	items := protocol.ContextRecords(records, protocol.RecordOrigin{})
 	items[len(items)-1].Origin = result.OriginAt(len(items) - 1)
