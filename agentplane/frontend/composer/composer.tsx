@@ -208,7 +208,7 @@ export function DraftPicker({ drafts }: { drafts: ComposerDraftState }): JSX.Ele
                 inline
                 disabled={!syncStatus}
                 position="top-end"
-                size={7}
+                size="0.65em"
                 offset={1}
                 withBorder
                 styles={{
@@ -225,18 +225,16 @@ export function DraftPicker({ drafts }: { drafts: ComposerDraftState }): JSX.Ele
                   disabled={otherDraftCount === 0}
                   label={otherDraftCount || undefined}
                   position="bottom-end"
-                  size={14}
+                  size="1.6em"
                   offset={1}
                   withBorder
                   styles={{
                     indicator: {
-                      minWidth: "14px",
-                      height: "14px",
-                      paddingInline: "3px",
+                      paddingInline: "0.33em",
                       borderColor: "var(--mantine-color-body)",
                       backgroundColor: "var(--mantine-primary-color-filled)",
                       color: "var(--mantine-color-white)",
-                      fontSize: "9px",
+                      fontSize: "0.8em",
                       fontWeight: 700,
                       lineHeight: 1,
                       pointerEvents: "none",
