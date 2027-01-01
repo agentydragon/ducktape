@@ -11,6 +11,7 @@ from constructs import Construct
 from google.protobuf.duration_pb2 import Duration
 
 from agentplane.history_service import config_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
@@ -141,12 +142,16 @@ class HistoryService(Construct):
             target=policy_controller.tls_service(env.namespace).authority,
             tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=HISTORY_SERVICE_URI),
         )
+        history_api = history_service_pb2.DESCRIPTOR.services_by_name["HistoryService"]
+        read_methods = sorted(f"/{history_api.full_name}/{method.name}" for method in history_api.methods)
         # Settings with schema defaults are written out too, so the ConfigMap states every value the service runs with.
         settings = config_pb2.Settings(
             read_database_pool=database_pool_pb2.DatabasePool(max_open=6, max_idle=3),
             fold_database_pool=database_pool_pb2.DatabasePool(max_open=4, max_idle=2),
             ingress_database_pool=database_pool_pb2.DatabasePool(max_open=12, max_idle=6),
-            reader_service_callers=[APP_URI],
+            service_caller_methods=config_pb2.ServiceCallerMethods(
+                callers={APP_URI: config_pb2.ServiceCallerMethods.Grant(methods=read_methods)}
+            ),
             service_delegation=service_delegation,
             request_timeout=Duration(seconds=15),
             migration_timeout=Duration(seconds=600),

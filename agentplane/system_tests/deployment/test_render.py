@@ -877,7 +877,13 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     )
     assert "github_observer" not in mounted_settings.actions(docs)
     history = mounted_settings.history(docs)
-    assert set(certificate["uris"]) <= set(history["reader_service_callers"])
+    history_readers = history["service_caller_methods"]["callers"]
+    assert "reader_service_callers" not in history
+    assert set(certificate["uris"]) == set(history_readers)
+    assert (
+        "/agentplane.history_service.HistoryService/GetSessionSummary"
+        in history_readers[one(certificate["uris"])]["methods"]
+    )
     assert "resolve_workloads_via_policy_service" not in history
     history_pod = find_resource(docs, "Deployment", "history-service")["spec"]["template"]["spec"]
     assert history_pod["automountServiceAccountToken"] is False
