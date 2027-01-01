@@ -52,7 +52,7 @@ func TestStandingBindingRefusesIdentityDeletion(t *testing.T) {
 	identity := f.create(t, "referenced")
 	seedPolicy(t, f.store, &identitystore.PolicyRecord{
 		Kind: identitystore.Binding, Name: "unowned-grant", UID: uuid.New(), Proto: &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.GetIdentity().GetUid()}}}, PolicySetRefs: requestedSets([]string{"base"}),
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.GetIdentity().GetUid()}}}, PolicySetRefs: fixtureSets(t, f.store, "base"),
 		}},
 	})
 	for _, validateOnly := range []bool{true, false} {

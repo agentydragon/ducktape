@@ -126,7 +126,8 @@ message Subject {
 }
 
 message SetReference {
-  string name = 1;
+  reserved 1;
+  reserved "name";
   string uid = 2;
 }
 

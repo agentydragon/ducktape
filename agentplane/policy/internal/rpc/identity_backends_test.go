@@ -101,8 +101,7 @@ func newBackendFixture(t *testing.T, url string) *backendFixture {
 	return f
 }
 
-// seedPolicy inserts a policy row when the test needs metadata unavailable through manager RPCs. It pins the names a
-// binding names, as the writers would.
+// seedPolicy inserts a policy row when the test needs metadata unavailable through manager RPCs.
 func seedPolicy(t *testing.T, store *identitystore.Store, record *identitystore.PolicyRecord) {
 	t.Helper()
 	if binding, ok := record.Proto.(*recordspb.PolicyBinding); ok {
@@ -110,21 +109,6 @@ func seedPolicy(t *testing.T, store *identitystore.Store, record *identitystore.
 			uid := uuid.MustParse(ref.GetUid())
 			record.IdentityUID = uuid.NullUUID{UUID: uid, Valid: true}
 			record.IdentityOwned = ownedByIdentity(binding, uid)
-		}
-		for _, ref := range binding.GetSpec().GetPolicySetRefs() {
-			if ref.GetName() != "" {
-				target, err := store.Policy(t.Context(), identitystore.Set, ref.GetName())
-				if errors.Is(err, identitystore.ErrPolicyNotFound) {
-					// Every reference has its set, so seed one the test leaves unseeded.
-					set := policySet(ref.GetName())
-					seedPolicy(t, store, set)
-					target, err = *set, nil
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				ref.Name, ref.Uid = "", target.UID.String()
-			}
 		}
 	}
 	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error { return tx.Insert(record) }); err != nil {

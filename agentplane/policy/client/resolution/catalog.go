@@ -137,12 +137,8 @@ func (c *Catalog[R]) ResolvePinned(refs []*resourcepb.SetReference) Resolution[R
 	var result Resolution[R]
 	for _, ref := range refs {
 		parsed := c.byUID[ref.GetUid()]
-		if parsed == nil || ref.GetName() != "" {
-			label := ref.GetUid()
-			if ref.GetName() != "" {
-				label = ref.GetName()
-			}
-			result.Missing = append(result.Missing, label)
+		if parsed == nil {
+			result.Missing = append(result.Missing, ref.GetUid())
 			continue
 		}
 		result.add(parsed)

@@ -90,7 +90,7 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 			}
 			seedRegistration(t, store, object)
 		case bindingSeed:
-			seedPolicy(t, store, object.record())
+			seedPolicy(t, store, object.record(t, store))
 		case *identitystore.PolicyRecord:
 			seedPolicy(t, store, object)
 		default:
@@ -406,12 +406,17 @@ func binding(name string, identity *identitySeed, sets ...string) bindingSeed {
 	return bindingSeed{name: name, identity: identity, sets: sets}
 }
 
-func (b bindingSeed) record() *identitystore.PolicyRecord {
+func (b bindingSeed) record(t *testing.T, store *identitystore.Store) *identitystore.PolicyRecord {
+	t.Helper()
+	subject := &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}
+	if b.identity != nil {
+		subject.Selector = &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: b.identity.UID}}
+	}
 	return &identitystore.PolicyRecord{Kind: identitystore.Binding, Name: b.name, UID: uuid.New(), Proto: &recordspb.PolicyBinding{
 		Generation: 1,
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: b.identity.UID}}},
-			PolicySetRefs: requestedSets(b.sets),
+			Subject:       subject,
+			PolicySetRefs: fixtureSets(t, store, b.sets...),
 		},
 	}}
 }
@@ -522,7 +527,7 @@ func TestGrantDiagnosticsIdentifyInvalidPermissionWithoutValues(t *testing.T) {
 func TestBindingRejectsUnknownConstraints(t *testing.T) {
 	spec := &resourcepb.PolicyBindingSpec{
 		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: uuid.NewString()}}},
-		PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
+		PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}},
 	}
 	if err := validateBindingSpec(spec); err != nil {
 		t.Fatal(err)
@@ -623,7 +628,7 @@ func TestBindingChangesReachEveryOpenStream(t *testing.T) {
 		streams = append(streams, stream)
 	}
 	for _, name := range []string{"second", "third"} {
-		seedPolicy(t, state.policies, binding(name, alice, "base").record())
+		seedPolicy(t, state.policies, binding(name, alice, "base").record(t, state.policies))
 		for _, stream := range streams {
 			if frame, err := stream.Recv(); err != nil || frame.GetUpsert().GetIdentity().GetName() != name {
 				t.Fatalf("upsert of %s = %v, %v", name, frame, err)
@@ -689,16 +694,6 @@ func testIdentity(name string) *identitySeed {
 	return &identitySeed{Identity: auth.Identity{Name: name, UID: "uid-" + name}, Description: "Fake agent " + name}
 }
 
-func allIdentitiesBinding(name string) *identitystore.PolicyRecord {
-	return &identitystore.PolicyRecord{
-		Kind: identitystore.Binding, Name: name, UID: uuid.New(),
-		Proto: &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
-			PolicySetRefs: requestedSets([]string{"base"}),
-		}},
-	}
-}
-
 func identityCredential(namespace, name string, identity *identitySeed) *registration.Registration {
 	return &registration.Registration{
 		Namespace: namespace, Name: name, Holder: testStandingHolder,
@@ -729,7 +724,7 @@ func TestBindingWatchesSelectByIdentity(t *testing.T) {
 	secondBinding := binding("second-other", otherIdentity, "base")
 	api, _ := fixture(t, identity, otherIdentity,
 		binding("names-agent", identity, "base"), binding("names-other", otherIdentity, "base"),
-		secondBinding, allIdentitiesBinding("everyone"))
+		secondBinding, binding("everyone", nil, "base"))
 	byUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: identity.UID}}
 	otherUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: otherIdentity.UID}}
 	absentUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: uuid.NewString()}}
@@ -1551,10 +1546,18 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 	check(stream, subject.UID, false)
 }
 
-func requestedSets(names []string) []*resourcepb.SetReference {
+func fixtureSets(t *testing.T, store *identitystore.Store, names ...string) []*resourcepb.SetReference {
+	t.Helper()
 	refs := make([]*resourcepb.SetReference, len(names))
 	for i, name := range names {
-		refs[i] = &resourcepb.SetReference{Name: name}
+		set, err := store.Policy(t.Context(), identitystore.Set, name)
+		if errors.Is(err, identitystore.ErrPolicyNotFound) {
+			set = *policySet(name)
+			seedPolicy(t, store, &set)
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		refs[i] = &resourcepb.SetReference{Uid: set.UID.String()}
 	}
 	return refs
 }

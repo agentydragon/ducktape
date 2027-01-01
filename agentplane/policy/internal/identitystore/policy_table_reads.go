@@ -24,8 +24,8 @@ type tableReads struct {
 	q   *sqlcdb.Queries
 }
 
-// LiveIdentityBindings returns a page in binding-name order, with the current names of its pinned sets.
-// Liveness, the binding rows and the set names are read in one snapshot.
+// LiveIdentityBindings returns a page in binding-name order.
+// Liveness and the binding rows are read in one snapshot.
 func (s *Store) LiveIdentityBindings(ctx context.Context, uid uuid.UUID, afterName string, limit int32) (records []PolicyRecord, err error) {
 	err = s.read(ctx, func(r tableReads) error {
 		row, err := r.q.IdentityByUID(ctx, uid)
@@ -37,27 +37,7 @@ func (s *Store) LiveIdentityBindings(ctx context.Context, uid uuid.UUID, afterNa
 			return err
 		}
 		records, err = r.bindings(rows)
-		if err != nil {
-			return err
-		}
-		bindingUIDs := make([]uuid.UUID, len(rows))
-		for i, row := range rows {
-			bindingUIDs[i] = row.UID
-		}
-		names, err := r.q.BindingSetNames(ctx, bindingUIDs)
-		if err != nil {
-			return err
-		}
-		byUID := make(map[string]string, len(names))
-		for _, name := range names {
-			byUID[name.UID.String()] = name.Name
-		}
-		for _, record := range records {
-			for _, ref := range record.Proto.(*recordspb.PolicyBinding).GetSpec().GetPolicySetRefs() {
-				ref.Name = byUID[ref.GetUid()]
-			}
-		}
-		return nil
+		return err
 	})
 	return
 }

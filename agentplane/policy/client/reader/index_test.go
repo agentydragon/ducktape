@@ -56,6 +56,9 @@ func TestUnknownConstraintWithdrawsPreviousBinding(t *testing.T) {
 		"unknown set constraint": func(spec *resourcepb.PolicyBindingSpec) {
 			spec.PolicySetRefs[0].ProtoReflect().SetUnknown([]byte{0x78, 1})
 		},
+		"retired set name": func(spec *resourcepb.PolicyBindingSpec) {
+			spec.PolicySetRefs[0].ProtoReflect().SetUnknown([]byte{0x0a, 1, 'x'})
+		},
 		"retired subject name": func(spec *resourcepb.PolicyBindingSpec) {
 			spec.Subject.GetIdentity().ProtoReflect().SetUnknown([]byte{0x0a, 1, 'x'})
 		},
@@ -413,7 +416,7 @@ func TestBindingPinsSubjectAndEachSetIndependently(t *testing.T) {
 		Identity: &policypb.PolicyResourceIdentity{Name: "grant"},
 		Spec: &resourcepb.PolicyBindingSpec{
 			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: caller.UID}}},
-			PolicySetRefs: []*resourcepb.SetReference{{Uid: "old"}, {Uid: "kept"}, {Name: "late"}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: "old"}, {Uid: "kept"}, {Uid: "late"}},
 		},
 	})
 	if grants := index.Grants(caller); len(grants) != 1 || len(grants[0].Sets) != 2 {
@@ -454,10 +457,9 @@ func TestMissingPinsNeverGrant(t *testing.T) {
 		refs    []*resourcepb.SetReference
 	}{
 		{"", testRefs("web")},
-		{caller.UID, []*resourcepb.SetReference{{Name: "web", Uid: "uid-web"}}},
 		{caller.UID, nil},
 		{caller.UID, []*resourcepb.SetReference{}},
-		{caller.UID, []*resourcepb.SetReference{{Name: "web"}}},
+		{caller.UID, []*resourcepb.SetReference{{}}},
 		{caller.UID, []*resourcepb.SetReference{{Uid: resolution.UnresolvedCredentialUID}}},
 		{caller.UID, []*resourcepb.SetReference{{Uid: "stale"}}},
 	} {
