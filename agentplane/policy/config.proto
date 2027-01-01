@@ -114,10 +114,13 @@ message Settings {
   // Direct access to policy and Identity records. Claims and workload credential scopes are configured separately.
   ServiceCallerMethods service_caller_methods = 26;
   // How often to withdraw expired PolicyBindings.
-  google.protobuf.Duration policy_expiry_interval = 27 [(buf.validate.field).duration = {
-    gte: {seconds: 1}
-    lte: {seconds: 3600}
-  }];
+  google.protobuf.Duration policy_expiry_interval = 27 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {seconds: 1}
+      lte: {seconds: 3600}
+    }
+  ];
 }
 
 message ServiceCallerMethods {

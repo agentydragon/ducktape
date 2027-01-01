@@ -47,7 +47,7 @@ func TestPolicyExpiryIntervalSettings(t *testing.T) {
 		want     time.Duration
 		wantRule string
 	}{
-		{name: "existing settings", want: 30 * time.Second},
+		{name: "missing expiry interval", wantRule: "required"},
 		{name: "independent expiry cadence", expiry: "45s", want: 45 * time.Second},
 		{name: "zero expiry", expiry: "0s", wantRule: "duration.gte_lte"},
 		{name: "expiry over an hour", expiry: "3601s", wantRule: "duration.gte_lte"},
@@ -55,7 +55,9 @@ func TestPolicyExpiryIntervalSettings(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			settings := requiredSettings()
 			settings["binding_sweep_interval"] = "30s"
-			if test.expiry != "" {
+			if test.expiry == "" {
+				delete(settings, "policy_expiry_interval")
+			} else {
 				settings["policy_expiry_interval"] = test.expiry
 			}
 			writeSettings(t, settings)
@@ -75,7 +77,7 @@ func TestPolicyExpiryIntervalSettings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := policyExpiryInterval(c.settings); got != test.want {
+			if got := c.settings.GetPolicyExpiryInterval().AsDuration(); got != test.want {
 				t.Errorf("Policy expiry interval = %v, want %v", got, test.want)
 			}
 			if got := c.settings.GetBindingSweepInterval().AsDuration(); got != 30*time.Second {
