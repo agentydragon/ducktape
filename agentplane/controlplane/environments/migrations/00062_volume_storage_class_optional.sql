@@ -1,6 +1,4 @@
 -- +goose Up
--- CLEANUP(added 2026-12-31): Drop this trigger, function and environment_volume.storage_class
--- once staging runs only controlplane images whose Volume queries read the class from the pool.
 -- Old replicas still scan the column as non-null, so fill it when the new writer omits it.
 ALTER TABLE environment_volume ALTER COLUMN storage_class DROP NOT NULL;
 

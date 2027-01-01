@@ -13,12 +13,7 @@ import (
 )
 
 // Background tracks resumable migrations for this database.
-var Background = background.Set{
-	Table: "action_service_background_migration",
-	Migrations: []background.Migration{
-		background.New("caller_identity_votes", callerIdentityVotes(1000)),
-	},
-}
+var Background = background.Set{Table: "action_service_background_migration"}
 
 //go:embed *.sql
 var scripts embed.FS
@@ -26,10 +21,19 @@ var scripts embed.FS
 var schema = migrate.Schema{
 	Files: scripts, Table: "action_service_goose_version",
 	GoMigrations: []*goose.Migration{
-		goose.NewGoMigration(44, &goose.GoFunc{RunTx: Background.Enqueue("caller_identity_votes")}, nil),
+		// Goose 44 only enqueued the retired job. Existing databases keep its ledger row.
+		goose.NewGoMigration(48, &goose.GoFunc{RunTx: retireCallerIdentityVotes}, nil),
 	},
 	// Retain the advisory lock key shared with the retired Alembic migration path.
 	LockID: 0x4143_544E,
+}
+
+// No Decision means no approval by the retired policy kind, even if requests exist.
+func retireCallerIdentityVotes(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "SET LOCAL lock_timeout = '1s'"); err != nil {
+		return err
+	}
+	return Background.Retire([]string{"action_decision"}, "caller_identity_votes")(ctx, tx)
 }
 
 // Provider reads the Goose versions the database has applied and this binary knows.
