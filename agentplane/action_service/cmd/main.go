@@ -561,7 +561,7 @@ func actionOwnDelegation(delegation *delegationconfig.ServiceDelegation, identit
 // the MCP groups, the refreshes and Web Push delivery drain from then on, beside the listener's shutdown, and serve
 // returns once they have and the policy watches have stopped.
 func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
-	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.policyService(), identitycache.StandardGrace, identitycache.WithReferenceLookup())
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.policyService(), identitycache.StandardGrace)
 	if err != nil {
 		return fmt.Errorf("connect to PolicyService: %w", err)
 	}
