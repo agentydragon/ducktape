@@ -174,13 +174,9 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
 
     config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert "environment_namespace" not in config
-    assert not {
-        "code_mode_backend",
-        "code_mode_cell_limits",
-        "code_mode_pool_calls",
-        "code_mode_pool_reader",
-        "code_mode_supervisor_database_role",
-    }.intersection(config)
+    assert not {"code_mode_backend", "code_mode_cell_limits", "code_mode_pool_calls"}.intersection(config)
+    assert config["code_mode_pool_reader"] == {"recovery_batch": 16, "max_event_window": 32}
+    assert config["code_mode_supervisor_database_role"] == "code_mode_supervisor"
     assert {container["name"] for container in pod["containers"]} == {central_sampler.NAME}
     assert config["code_mode_host"] == "/usr/local/bin/codex-code-mode-host"
     assert config["history_export_page_entries"] == 512
@@ -396,6 +392,8 @@ def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) ->
         if isinstance(construct, ConfigMap) and construct.name == "central-sampler-settings"
     )
     config = json.loads(settings_map.data["settings.json"])
+    assert "code_mode_pool_reader" in config
+    assert "code_mode_supervisor_database_role" not in config
     assert config["turn_timeout"] == "123s"
     assert config["tool_budgets"] == {
         "foreground_yield_ms": 625,
@@ -406,6 +404,22 @@ def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) ->
     }
     assert config["provider_batch_events"] == 17
     assert config["provider_read_buffer_bytes"] == 8192
+
+
+def test_code_mode_supervisor_login_sets_the_role_without_a_pool_reader(scratch_chart: Chart) -> None:
+    sampler = staging.ENV.central_sampler
+    assert sampler is not None
+    env = replace(staging.ENV, central_sampler=replace(sampler, code_mode_pool_reader=None))
+    central_sampler_workload.CentralSampler(
+        scratch_chart,
+        "sampler",
+        env,
+        database_url=EnvValue.from_value("postgresql://test.invalid/sampler"),
+        code_mode_supervisor_login=True,
+    )
+    config = json.loads(mounted_settings.central_sampler_json(scratch_chart.to_json()))
+    assert "code_mode_pool_reader" not in config
+    assert config["code_mode_supervisor_database_role"] == "code_mode_supervisor"
 
 
 def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
