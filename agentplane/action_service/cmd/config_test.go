@@ -50,7 +50,7 @@ const requiredMigrations = `background_migrations:
   status_interval: 1s
 `
 
-const requiredFile = requiredRPC + requiredPolicyService + requiredMigrations + databasePool + customWorkerTiming + `policy_namespace: test-agentplane
+const requiredFile = requiredRPC + requiredPolicyService + requiredMigrations + databasePool + customWorkerTiming + customMCPExecutorTiming + customPushTiming + `policy_namespace: test-agentplane
 caller_service_account_namespaces: [test-agentplane]
 `
 
@@ -221,7 +221,7 @@ func TestOperatorIssuerIsRead(t *testing.T) {
 }
 
 func TestThePolicySettingsAreRead(t *testing.T) {
-	c, err := loadTestConfig(t, requiredRPC+requiredPolicyService+requiredMigrations+databasePool+customWorkerTiming+`policy_namespace: test-policies
+	c, err := loadTestConfig(t, requiredRPC+requiredPolicyService+requiredMigrations+databasePool+customWorkerTiming+customMCPExecutorTiming+customPushTiming+`policy_namespace: test-policies
 caller_service_account_namespaces: [test-callers, test-more-callers]
 `)
 	if err != nil {

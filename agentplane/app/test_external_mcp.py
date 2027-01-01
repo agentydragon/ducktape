@@ -221,6 +221,15 @@ async def external_mcp(
                 drain=Duration(seconds=20),
                 stop=Duration(seconds=5),
             ),
+            mcp_executor_timing=action_config_pb2.McpExecutorTiming(
+                refresh=Duration(seconds=19),
+                lifecycle=Duration(seconds=3),
+                execution=Duration(seconds=23),
+                stable=Duration(seconds=4),
+            ),
+            push_timing=action_config_pb2.PushTiming(
+                sweep=Duration(seconds=11), retry=Duration(seconds=2), send=Duration(seconds=7)
+            ),
             rpc=listener_pb2.Listener(
                 listen_address=f"fd:{action_fd}",
                 tls=listener_pb2.TLS(cert_file=str(actions_cert), key_file=str(actions_key)),

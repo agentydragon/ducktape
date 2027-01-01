@@ -30,7 +30,7 @@ func previewExecutor(t *testing.T, group string, server *mcp.Server) *Executor {
 	t.Cleanup(func() { connected.Close() })
 	return &Executor{
 		key: group, available: true, current: &session{client: connected},
-		timing: DefaultTiming(), discovered: time.Now(), patternBudget: time.Second,
+		timing: Timing{Refresh: time.Minute, Lifecycle: time.Second, Execution: time.Second}, discovered: time.Now(), patternBudget: time.Second,
 	}
 }
 

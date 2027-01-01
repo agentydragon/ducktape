@@ -45,10 +45,6 @@ type Timing struct {
 	Send time.Duration
 }
 
-func DefaultTiming() Timing {
-	return Timing{Sweep: 30 * time.Second, Retry: 5 * time.Second, Send: 10 * time.Second}
-}
-
 // Notifier sends at most one invalidation per subscription per pass. The browser rebuilds its
 // one notification from current requests instead of replaying one push per request.
 //

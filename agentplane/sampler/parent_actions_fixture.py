@@ -106,6 +106,17 @@ async def workload_actions(
                 drain=duration_pb2.Duration(seconds=20),
                 stop=duration_pb2.Duration(seconds=5),
             ),
+            mcp_executor_timing=config_pb2.McpExecutorTiming(
+                refresh=duration_pb2.Duration(seconds=19),
+                lifecycle=duration_pb2.Duration(seconds=3),
+                execution=duration_pb2.Duration(seconds=23),
+                stable=duration_pb2.Duration(seconds=4),
+            ),
+            push_timing=config_pb2.PushTiming(
+                sweep=duration_pb2.Duration(seconds=11),
+                retry=duration_pb2.Duration(seconds=2),
+                send=duration_pb2.Duration(seconds=7),
+            ),
             rpc=listener_pb2.Listener(
                 listen_address=f"fd:{fd}",
                 tls=listener_pb2.TLS(cert_file=str(server_cert), key_file=str(server_key)),

@@ -414,6 +414,10 @@ func startActionsBinary(
 			"lease": "30s", "sweep": "5s", "executor_heartbeat": "10s",
 			"executor_health_timeout": "45s", "drain": "20s", "stop": "5s",
 		},
+		"mcp_executor_timing": map[string]any{
+			"refresh": "19s", "lifecycle": "3s", "execution": "23s", "stable": "4s",
+		},
+		"push_timing": map[string]any{"sweep": "11s", "retry": "2s", "send": "7s"},
 		"background_migrations": map[string]any{
 			"lease": "60s", "lock_timeout": "1s", "batch_delay": "0s", "pass_delay": "0s",
 			"poll": "1s", "max_retained_wal_bytes": 1 << 30, "status_interval": "1s",
