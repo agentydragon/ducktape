@@ -174,7 +174,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.history_service.HistoryService/ReadSessionViewEntities",
         "/agentplane.history_service.HistoryService/WatchSessionSummaries",
     ]
-    assert history["reader_service_callers"] == [APP_URI]
+    assert set(history["service_caller_methods"]["callers"]) == {APP_URI}
 
 
 def test_dispatcher_subscription_limits(scratch_app: App) -> None:
