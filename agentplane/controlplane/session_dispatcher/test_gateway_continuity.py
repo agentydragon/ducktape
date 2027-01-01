@@ -31,7 +31,7 @@ from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion
 from agentplane.env.runtime.execution.testing.process_output import ProcessOutput
 from agentplane.grpc.calls import ServiceError
-from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, SESSIONS_URI
+from agentplane.net.peertls.config import APP_URI, SESSIONS_URI
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -70,7 +70,7 @@ class TestGatewayContinuity:
         async with run_dispatcher_with_environment(
             api_server.kubeconfig,
             policy_controller=await policy_controllers.serving(environment.namespace),
-            runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
+            sampler_executor=True,
         ) as gateway:
             yield gateway
 
@@ -91,7 +91,7 @@ class TestGatewayContinuity:
             caller_uri=APP_URI,
             environment_runtime_ca=gateway_service.environment_service.ca,
             runtime_proxy_readers=(SESSIONS_URI,),
-            runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
+            sampler_executor=True,
         ) as replica:
             replica_client = EnvironmentControlClient(
                 control_target=replica.target,
@@ -132,7 +132,7 @@ class TestGatewayContinuity:
         await check_runtime(gateway_b_runner)
 
         scope = executor_pb2.ExecutionScope(expected_incarnation_uid=environment.pod_uid)
-        scope.session_id = f"gateway-replica-{uuid4().hex}"
+        session_id = str(uuid4())
         workspace = tmp_path
         ready = workspace / "replica-process-ready"
         release = workspace / "replica-process-release"
@@ -150,12 +150,16 @@ class TestGatewayContinuity:
 
         async with (
             grpc.aio.secure_channel(
-                gateway_service.environment_service.runtime_target,
-                gateway_service.environment_service.channel_credentials(CENTRAL_SAMPLER_URI),
+                gateway_service.environment_service.target,
+                gateway_service.environment_service.sampler_executor_credentials(
+                    environment.execution_identity_uid, session_id
+                ),
             ) as original_channel,
             grpc.aio.secure_channel(
-                sibling_environment_service.runtime_target,
-                sibling_environment_service.channel_credentials(CENTRAL_SAMPLER_URI),
+                sibling_environment_service.target,
+                sibling_environment_service.sampler_executor_credentials(
+                    environment.execution_identity_uid, session_id
+                ),
             ) as sibling_channel,
             grpc.aio.secure_channel(
                 gateway_service.target, gateway_service.service_credentials(APP_URI)
@@ -243,8 +247,21 @@ class TestGatewayContinuity:
             async def check_environment_a_gap() -> None:
                 assert gateway_service.environment_service.process.returncode is not None
                 await gateway_a_runner.list_sessions(expected_incarnation_uid=environment.pod_uid)
-                held = await resume(executor_a)
-                held.cancel()
+                # The Gateway still serves HarnessHost, but only peer B can attach to the Executor.
+                opened.cancel()
+                with pytest.raises(grpc.aio.AioRpcError) as peer_unavailable:
+                    await executor_a.ReadProcess(
+                        executor_pb2.ReadProcessRequest(
+                            environment_uid=environment.uid,
+                            scope=scope,
+                            execution_session_id=execution_session_id,
+                            request_id=uuid4().hex,
+                            process_id=process_id,
+                            max_bytes=1024,
+                        ),
+                        timeout=0.25,
+                    )
+                assert peer_unavailable.value.code() in {grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED}
                 await check_runtime(gateway_b_runner)
                 resumed = await resume(executor_b)
                 await output.expect_idle(executor_b)
@@ -269,7 +286,6 @@ class TestGatewayContinuity:
 
             await sibling_environment_service.restart(while_stopped=check_expired_peer)
             await sibling_environment_service.wait_for_runner(gateway_b_client, environment)
-            opened.cancel()
             await gateway_service.environment_service.wait_for_runner(gateway_a_client, environment)
             await check_runtime(gateway_a_runner)
             await check_runtime(gateway_b_runner)

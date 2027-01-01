@@ -22,12 +22,12 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	identity := c.Identity
 	gateway := assignedGateway(c)
 	routeCalls := 0
-	server := &executorServer{route: func(ctx context.Context, uid string, scope *executorpb.ExecutionScope, newSession bool) (*Connection, error) {
+	server := &executorServer{route: func(_ context.Context, uid string, _ *executorpb.ExecutionScope) (*Connection, error) {
 		routeCalls++
-		return gateway.executionRoute(ctx, uid, scope, newSession)
+		return gateway.observer.admit(uid, "", false)
 	}, timeout: gateway.timeout}
 	scope := &executorpb.ExecutionScope{
-		ExpectedIncarnationUid: "previous-incarnation", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
+		ExpectedIncarnationUid: "previous-incarnation",
 	}
 	c.BootID = "previous-boot"
 
@@ -53,9 +53,9 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	}
 	foreign := proto.CloneOf(scope)
 	foreign.ExpectedIncarnationUid = c.PodUID
-	foreign.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: scope.GetSessionId()}
+	foreign.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: "test-foreign"}
 	if _, _, _, err := server.executionConnection(t.Context(), identity.Uid, foreign, false); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("gateway admitted Identity attribution: %v", err)
+		t.Fatalf("executor admitted caller-supplied Identity attribution: %v", err)
 	}
 	_, connection, stop, err := server.executionConnection(t.Context(), identity.Uid, unbound, true)
 	if err != nil {
@@ -87,7 +87,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 		noRoute  bool
 		code     codes.Code
 	}{
-		{name: "invalid scope", scope: &executorpb.ExecutionScope{Attribution: scope.Attribution}, noRoute: true, code: codes.InvalidArgument},
+		{name: "invalid scope", scope: &executorpb.ExecutionScope{}, noRoute: true, code: codes.InvalidArgument},
 		{name: "foreign Environment", scope: scope, uid: "another-environment", code: codes.Unavailable},
 		{name: "withdrawn assignment", scope: scope, withdraw: true, code: codes.Unavailable},
 	} {

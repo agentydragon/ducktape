@@ -81,9 +81,10 @@ retires those handles and opens a fresh execution session under the new owner. T
 operation reports session replacement without replay. An earlier process may still have run.
 A permission denial alone never establishes that a retained session was lost.
 
-**Executor rollback.** First verify Gateway still admits Sampler Executor calls. Restore
-a Sampler image supporting both routes on every replica before restoring `gateway`
-settings. Wait for every replica to switch. Idle Sessions keep their Identity-owned handles until their next
+**Executor rollback.** First restore Sampler network access to the Runtime Gateway and roll
+out a Gateway image with the Sampler Executor grant and handler. Verify admission on every
+Gateway replica. Then roll out a Sampler image supporting both routes on every replica.
+Only then restore `gateway` settings. Wait for every replica to switch. Idle Sessions keep their Identity-owned handles until their next
 Executor operation. Before deploying an image that ignores `executor_identity_owned`, run
 this query on the Sampler database. It uses the [`HasLiveProcess`](internal/sqlcdb/process.sql)
 predicate to count Identity-owned bindings with live handles, even without an active lease.

@@ -132,7 +132,7 @@ async def run_dispatcher_with_environment(
     *,
     policy_controller: PolicyController,
     runtime_proxy_controller_callers: Sequence[str] = (),
-    runtime_proxy_executor_callers: Sequence[str] = (),
+    sampler_executor: bool = False,
     environment_runtime_ca: CertificateAuthority | None = None,
 ) -> AsyncIterator[DispatcherProcess]:
     """Run the control plane alongside an independent Runtime Gateway and its inventory peer.
@@ -146,7 +146,7 @@ async def run_dispatcher_with_environment(
             caller_uri=runtime_transport.APP_URI,
             environment_runtime_ca=environment_runtime_ca,
             runtime_proxy_controller_callers=runtime_proxy_controller_callers,
-            runtime_proxy_executor_callers=runtime_proxy_executor_callers,
+            sampler_executor=sampler_executor,
         ) as environment_service,
         run_dispatcher(environment_service, policy_controller) as gateway,
     ):
@@ -222,7 +222,6 @@ async def run_dispatcher(
             settings_path.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
             environment = {
                 **environment_service.fixture_env,
-                "ENVIRONMENTS_TEST_SAMPLER_EXECUTOR": "1" if central_sampler is not None else "0",
                 "AGENTPLANE_SESSIONS_CONFIG_FILE": str(settings_path),
                 "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": go_postgres_url(database_url),
             }

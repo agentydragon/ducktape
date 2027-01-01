@@ -6,9 +6,10 @@ Session Dispatcher server SVID; each Environment has one owner for reconciliatio
 
 `environment_service.runtime_proxy` enables lifecycle and diagnostic forwarding on the
 EnvironmentService listener ([receiver contract](SPEC.md#optional-runtime-lifecycle-and-diagnostics-receiver)).
+The optional [Identity Executor](runtimeproxy/SPEC.md#executor-routing) checks the effective Identity against the live Environment binding on that listener.
 The App uses `EnvironmentService.GetRuntimeDiagnostics`. Sessions starts no direct Runtime watches.
 
-The standalone [Runtime Gateway](../../runtime_gateway/SPEC.md) serves HarnessHost and Executor. It watches Runtime assignments through EnvironmentService and authenticates Runtime connections locally. Its image is `agentplane-runtime-gateway`.
+The standalone [Runtime Gateway](../../runtime_gateway/SPEC.md) serves HarnessHost and lifecycle calls. It watches Runtime assignments through EnvironmentService and authenticates Runtime connections locally. Its image is `agentplane-runtime-gateway`.
 
 [`client/`](client/) holds the packages other components import: `reference` (the names and metadata that refer to an
 Environment), `access` (environment lifecycle rules) and `observedstate` (the descriptor's suspension values).

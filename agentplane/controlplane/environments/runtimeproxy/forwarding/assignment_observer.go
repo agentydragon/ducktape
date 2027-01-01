@@ -193,7 +193,7 @@ func (o *AssignmentObserver) replaceSnapshot(ctx context.Context, assignments ma
 	}
 	var stopping []assignmentWorker
 	for uid, worker := range o.workers {
-		// An admission-only transition must not cancel a held session.
+		// An admission-only transition must not interrupt lifecycle calls.
 		next := assignments[uid]
 		// Accepting the observed boot must not tear down the controller's
 		// evidence stream or readiness will flap on every assignment refresh.
@@ -322,10 +322,10 @@ func sameRuntime(a, b *environmentpb.RuntimeAssignment) bool {
 }
 
 // Admission and snapshot replacement share one lock. A disconnect never extends freshness.
-func (o *AssignmentObserver) admit(uid, expected string, held bool) (*Connection, error) {
+func (o *AssignmentObserver) admit(uid, expected string, allowDraining bool) (*Connection, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.admitLocked(uid, expected, held)
+	return o.admitLocked(uid, expected, allowDraining)
 }
 
 func (o *AssignmentObserver) admitLifecycle(req *environmentruntimepb.LifecycleFence) (*Connection, error) {
@@ -343,7 +343,7 @@ func (o *AssignmentObserver) admitLifecycle(req *environmentruntimepb.LifecycleF
 	return c, nil
 }
 
-func (o *AssignmentObserver) admitLocked(uid, expected string, held bool) (*Connection, error) {
+func (o *AssignmentObserver) admitLocked(uid, expected string, allowDraining bool) (*Connection, error) {
 	a := o.assignments[uid]
 	c := o.live[uid]
 	reason := ""
@@ -352,7 +352,7 @@ func (o *AssignmentObserver) admitLocked(uid, expected string, held bool) (*Conn
 		reason = "expired"
 	case a == nil || a.EnvironmentUid != uid:
 		reason = "unassigned"
-	case a.Admission != environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING && !(held && a.Admission == environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING):
+	case a.Admission != environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING && !(allowDraining && a.Admission == environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING):
 		reason = "admission"
 	case c == nil:
 		reason = "disconnected"

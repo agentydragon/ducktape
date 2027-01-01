@@ -16,6 +16,7 @@
 # gazelle:resolve py agentplane.proto.backoff_pb2 //agentplane/proto:backoff_pb2
 # gazelle:resolve py agentplane.proto.command_pb2 //agentplane/proto:command_pb2
 # gazelle:resolve py agentplane.proto.database_pool_pb2 //agentplane/proto:database_pool_pb2
+# gazelle:resolve py agentplane.proto.delegation_pb2 //agentplane/proto:delegation_pb2
 # gazelle:resolve py agentplane.proto.event_log_pb2 //agentplane/proto:event_log_pb2
 # gazelle:resolve py agentplane.proto.event_pb2 //agentplane/proto:event_pb2
 # gazelle:resolve py agentplane.proto.environment_runtime_state_pb2 //agentplane/proto:environment_runtime_state_pb2

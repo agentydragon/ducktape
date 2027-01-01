@@ -15,7 +15,7 @@ import (
 
 // The interceptor resolves the live Identity in PolicyService. Use one fresh row for
 // binding and routing so a queued command can't inherit permission from an earlier call.
-func (g *Server) identityExecutionRoute(ctx context.Context, uid string, scope *executorpb.ExecutionScope, _ bool) (*forwarding.Connection, error) {
+func (g *Server) identityExecutionRoute(ctx context.Context, uid string, scope *executorpb.ExecutionScope) (*forwarding.Connection, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return nil, err

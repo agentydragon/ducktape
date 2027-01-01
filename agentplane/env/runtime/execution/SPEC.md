@@ -8,14 +8,14 @@ environment. The public contract is [`executor.proto`](../../api/executor.proto)
 One Execution API lifetime owns one immutable Environment UID and incarnation and one native backend
 lifetime inside Environment Runtime. Runtime publishes the typed API once gRPC health reports the backend ready. Host asks Runtime
 for in-process readiness. Every
-call carries the incarnation and either a sampler Session ID or the Identity UID that
+call carries the incarnation and either a legacy Session ID or the Identity UID that
 Environments authenticated. The request's `environment_uid` names the Environment and must
 match the Runtime that receives it. The attribution kind and value both belong to the
 handle's scope. Equal strings of different kinds cannot share a handle. A foreign Environment or
 stale incarnation is rejected before native dispatch. The service cannot adopt another environment or
 advance a Runner watch epoch. Callers supply the same scope with each request;
-Environment Runtime owns service health and lifecycle fencing. Gateway
-retains remote authorization and routing. When the expected incarnation is stale, Gateway or
+Environment Runtime owns service health and lifecycle fencing. Environments
+retains remote authorization and routing. When the expected incarnation is stale, Environments or
 Environment Runtime may attach the typed `EnvironmentIncarnationChanged` status detail only after
 verifying the same destination Environment UID and observing a nonempty current incarnation. Invalid or
 foreign destinations and unavailable incarnations carry no rebind detail.
@@ -26,13 +26,13 @@ incarnation to Runtime, and returns `incarnation_uid` in the first response. The
 persist that fence before using or resuming the execution session. Runtime itself still receives
 and validates an explicit incarnation; resumes and unary operations cannot omit it.
 
-After caller authorization and exact Environment UID resolution, Gateway may attach
+After caller authorization and exact Environment UID resolution, Environments may attach
 `ExecutionEnvironmentFailure` when it refuses a request before forwarding it to Runner. A scoped
 Runtime may attach a local readiness state only when it refuses before native dispatch. The state
 distinguishes suspended, starting, not-ready, quiescing and unavailable control routing; the
 outcome is `NOT_DISPATCHED`. The detail contains no replacement identity and grants no wake, resume
 or provisioning authority. Invalid, foreign or stale Environment identities, an unsynchronized
-inventory and uncertain Kubernetes reads receive no Gateway environment detail. Legacy Runner
+inventory and uncertain Kubernetes reads receive no Environment detail. Legacy Runner
 proxy calls keep their existing status behavior and do not receive this execution detail.
 
 Runtime holds the COSI database lock before constructing the embedded Execution service. Its

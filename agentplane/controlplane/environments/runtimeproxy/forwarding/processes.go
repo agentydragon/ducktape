@@ -36,7 +36,7 @@ func (s *processServer) route(ctx context.Context, req proto.Message) (pb.Proces
 		return nil, nil, err
 	}
 	scope := &executorpb.ExecutionScope{}
-	conn, err := s.executor.resolve(ctx, uid, scope, false)
+	conn, err := s.executor.resolve(ctx, uid, scope)
 	if err != nil {
 		return nil, nil, executionEnvironmentStatus(err)
 	}

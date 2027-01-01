@@ -27,13 +27,15 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import (
     APP_URI,
+    CENTRAL_SAMPLER_URI,
     ENVIRONMENT_CONTROLLER_URI,
     POLICY_CONTROLLER_URI,
     RUNTIME_PROXY_URI,
     SESSIONS_URI,
 )
 from agentplane.policy.testing.policy_controller_process import PolicyController
-from agentplane.proto.identity_pb2 import EnvironmentDestination
+from agentplane.proto import delegation_pb2
+from agentplane.proto.identity_pb2 import EnvironmentDestination, Identity
 from agentplane.testing.go_process import GoProcess, RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf
@@ -109,6 +111,20 @@ class EnvironmentServiceProcess:
             certificate_chain=cert_file.read_bytes(),
         )
 
+    def sampler_executor_credentials(self, identity_uid: str, session_id: str) -> grpc.ChannelCredentials:
+        """Act for a Session on the Environments listener using the Sampler SVID."""
+        data = delegation_pb2.Delegation(
+            identity=Identity(uid=identity_uid), session=delegation_pb2.SessionProvenance(session_id=session_id)
+        ).SerializeToString()
+
+        class SessionDelegation(grpc.AuthMetadataPlugin):
+            def __call__(self, context: grpc.AuthMetadataContext, callback: grpc.AuthMetadataPluginCallback) -> None:
+                callback((("agentplane-delegation-bin", data),), None)
+
+        return grpc.composite_channel_credentials(
+            self.channel_credentials(CENTRAL_SAMPLER_URI), grpc.metadata_call_credentials(SessionDelegation())
+        )
+
     def issue_workload_tls(self, uri: str, directory: Path) -> config_pb2.TLS:
         """Issue an Environment workload certificate trusted by this Environments peer."""
         directory.mkdir(parents=True, exist_ok=True)
@@ -167,7 +183,7 @@ async def run_environment_service(
     actions_delegation: bool = False,
     runtime_proxy_readers: Sequence[str] = (APP_URI, SESSIONS_URI),
     runtime_proxy_controller_callers: Sequence[str] = (),
-    runtime_proxy_executor_callers: Sequence[str] = (),
+    sampler_executor: bool = False,
 ) -> AsyncIterator[EnvironmentServiceProcess]:
     """Serve production methods and auth over a supplied Kubernetes API server.
 
@@ -177,7 +193,7 @@ async def run_environment_service(
     own with `environment_runtime_ca` or a fresh CA.
 
     With `runtime_proxy`, the Runtime proxy uses its dedicated service SVID to connect to each Environment Runtime.
-    Its method grants are configurable so tests can opt into Controller or Executor operations.
+    Tests can enable Controller operations on the Gateway or Sampler Executor delegation on Environments.
     """
     if endpoint is not None and environment_runtime_ca is not None:
         raise ValueError("an endpoint brings its own CA")
@@ -215,7 +231,7 @@ async def run_environment_service(
                     *service_callers,
                     *runtime_proxy_readers,
                     *runtime_proxy_controller_callers,
-                    *runtime_proxy_executor_callers,
+                    *((CENTRAL_SAMPLER_URI,) if sampler_executor else ()),
                     RUNTIME_PROXY_URI,
                     ENVIRONMENT_CONTROLLER_URI,
                 )
@@ -243,6 +259,7 @@ async def run_environment_service(
             "ENVIRONMENTS_TEST_CALLERS": ",".join(service_callers),
             "ENVIRONMENTS_TEST_READERS": ",".join(service_readers),
             "ENVIRONMENTS_TEST_ACTIONS_DELEGATION": "1" if actions_delegation else "",
+            "ENVIRONMENTS_TEST_SAMPLER_EXECUTOR": "1" if sampler_executor else "0",
             "ENVIRONMENTS_TEST_WAKE_EXECUTORS": SESSIONS_URI,
             "ENVIRONMENTS_TEST_LISTEN_ADDRESS": f"fd:{listener.socket.fileno()}",
             "ENVIRONMENTS_TEST_CERT": str(cert),

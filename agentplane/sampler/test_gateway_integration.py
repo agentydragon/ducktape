@@ -22,7 +22,7 @@ from agentplane.env.runtime.execution.testing.executor_companion import Executor
 from agentplane.grpc.calls import dial
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
-from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, HISTORY_SERVICE_URI
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.proto import event_pb2
 from agentplane.sampler.api import sampler_admin_pb2
 from agentplane.sampler.gateway_stack import (
@@ -37,12 +37,6 @@ from agentplane.sampler.testing import create_request, host_idle, host_session
 pytest_plugins = ("agentplane.sampler.gateway_stack",)
 
 policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI)
-
-
-def _stale_scope(expected_incarnation_uid: str, session_id: str) -> executor_pb2.ExecutionScope:
-    scope = executor_pb2.ExecutionScope(expected_incarnation_uid=expected_incarnation_uid)
-    scope.session_id = session_id
-    return scope
 
 
 async def test_gateway_shell_patch_and_history_survive_executor_loss(
@@ -114,12 +108,15 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             await turn_completed(history, session_id, shell_command_id)
         ).event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
         async with dial(
-            environments.runtime_target, channel_credentials=environments.channel_credentials(CENTRAL_SAMPLER_URI)
-        ) as gateway_channel:
-            stale_stream = executor_pb2_grpc.ExecutorStub(gateway_channel).OpenSession(
+            environments.target,
+            channel_credentials=environments.sampler_executor_credentials(
+                environment.execution_identity_uid, session_id
+            ),
+        ) as executor_channel:
+            stale_stream = executor_pb2_grpc.ExecutorStub(executor_channel).OpenSession(
                 executor_pb2.OpenSessionRequest(
                     environment_uid=environment.uid,
-                    scope=_stale_scope("stale-" + environment.pod_uid, session_id),
+                    scope=executor_pb2.ExecutionScope(expected_incarnation_uid="stale-" + environment.pod_uid),
                     request_id=str(uuid4()),
                 )
             )

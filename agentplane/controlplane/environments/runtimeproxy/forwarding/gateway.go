@@ -3,11 +3,9 @@
 package forwarding
 
 import (
-	"maps"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
-	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -34,11 +32,7 @@ func (g *Gateway) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	executors, err := auth.Services([]string{peertls.CentralSamplerURI})
-	if err != nil {
-		return nil, err
-	}
-	methods := auth.Methods{
+	return auth.Methods{
 		environmentruntimepb.GatewayLifecycleService_Quiesce_FullMethodName: controller,
 		environmentruntimepb.GatewayLifecycleService_Observe_FullMethodName: controller,
 		harnesshostpb.HarnessHost_ListSessions_FullMethodName:               dispatcher,
@@ -51,29 +45,11 @@ func (g *Gateway) Methods() (auth.Methods, error) {
 		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName:      dispatcher,
 		harnesshostpb.HarnessHost_InterruptTurn_FullMethodName:              dispatcher,
 		harnesshostpb.HarnessHost_WatchSessions_FullMethodName:              dispatcher,
-	}
-	maps.Copy(methods, ExecutorRules(executors))
-	return methods, nil
-}
-
-func ExecutorRules(executors auth.Rule) auth.Methods {
-	return auth.Methods{
-		executorpb.Executor_OpenSession_FullMethodName:      executors,
-		executorpb.Executor_StartProcess_FullMethodName:     executors,
-		executorpb.Executor_ReadProcess_FullMethodName:      executors,
-		executorpb.Executor_WriteProcess_FullMethodName:     executors,
-		executorpb.Executor_SignalProcess_FullMethodName:    executors,
-		executorpb.Executor_TerminateProcess_FullMethodName: executors,
-		executorpb.Executor_GetFileMetadata_FullMethodName:  executors,
-		executorpb.Executor_OpenFile_FullMethodName:         executors,
-		executorpb.Executor_ReadFile_FullMethodName:         executors,
-		executorpb.Executor_CloseFile_FullMethodName:        executors,
-	}
+	}, nil
 }
 
 // RegisterGateway installs assignment-backed forwarding. Environments owns binding.
 func (g *Gateway) RegisterGateway(server *grpc.Server) {
 	environmentruntimepb.RegisterGatewayLifecycleServiceServer(server, &gatewayLifecycle{gateway: g})
 	harnesshostpb.RegisterHarnessHostServer(server, &harnessHostProxy{server: g})
-	executorpb.RegisterExecutorServer(server, &executorServer{route: g.executionRoute, timeout: g.timeout})
 }

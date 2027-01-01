@@ -319,7 +319,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     environments = find_resource(staging_manifests, "CiliumNetworkPolicy", "embedded-api")["spec"]
     assert not _admits(environments, source=central_sampler.NAME, port=8082)
     runtime = find_resource(staging_manifests, "CiliumNetworkPolicy", "runtime-gateway")["spec"]
-    assert _admits(runtime, source=central_sampler.NAME, port=8082)
+    assert not _admits(runtime, source=central_sampler.NAME, port=8082)
 
     sampler_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", central_sampler.NAME)["spec"]
     assert not _admits(sampler_policy, source=session_dispatcher.NAME, port=8080)

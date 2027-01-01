@@ -31,7 +31,6 @@ from cluster.cdk8s import crossplane_provider_agentplane
 from cluster.cdk8s.agentplane import (
     actions,
     app,
-    central_sampler,
     control_plane_workload,
     egress,
     environment_controller,
@@ -455,10 +454,7 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
 
     gateway = runtime_gateway.service(staging.ENV.namespace)
     assert controller_settings.lifecycle_gateway_target == gateway.authority
-    callers = [
-        session_dispatcher.sessions_service(staging.ENV.namespace).pods,
-        central_sampler.pods(staging.ENV.namespace),
-    ]
+    caller = session_dispatcher.sessions_service(staging.ENV.namespace).pods
     service = find_resource(staging_manifests, "Service", name)
     metrics = one(port for port in service["spec"]["ports"] if port["name"] == "metrics")
     policy = find_resource(staging_manifests, "CiliumNetworkPolicy", name)["spec"]
@@ -471,12 +467,11 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
         rule
         for rule in policy["ingress"]
         if any(port["port"] == str(gateway.pod_port) for group in rule["toPorts"] for port in group["ports"])
-    ] == [{"fromEndpoints": [{"matchLabels": caller.cilium}], "toPorts": rpc_ports} for caller in callers]
-    for caller in callers:
-        client_name = f"{name}-client-{caller.selector['app.kubernetes.io/name']}"
-        client = find_resource(staging_manifests, "CiliumNetworkPolicy", client_name)["spec"]
-        assert client["endpointSelector"]["matchLabels"] == caller.selector
-        assert client["egress"] == [{"toEndpoints": [{"matchLabels": gateway.pods.cilium}], "toPorts": rpc_ports}]
+    ] == [{"fromEndpoints": [{"matchLabels": caller.cilium}], "toPorts": rpc_ports}]
+    client_name = f"{name}-client-{caller.selector['app.kubernetes.io/name']}"
+    client = find_resource(staging_manifests, "CiliumNetworkPolicy", client_name)["spec"]
+    assert client["endpointSelector"]["matchLabels"] == caller.selector
+    assert client["egress"] == [{"toEndpoints": [{"matchLabels": gateway.pods.cilium}], "toPorts": rpc_ports}]
 
 
 if __name__ == "__main__":
