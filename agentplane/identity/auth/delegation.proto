@@ -10,12 +10,17 @@ import "buf/validate/validate.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig";
 
 message ServiceDelegation {
+  option (buf.validate.message).cel = {
+    id: "service_delegation.actors"
+    message: "delegation requires actors unless only tool hosts call annotated methods"
+    expression: "this.actors.size() > 0 || (this.tool_hosts && this.methods.size() == 0)"
+  };
   reserved 3, 4;
   reserved direct_reads, direct_tools;
   // Let the tool hosts, MCP Edge and the Central Sampler, call every annotated unary method as a Session's or
   // Connection's Identity.
   bool tool_hosts = 5;
-  repeated ServiceDelegator actors = 1 [(buf.validate.field).repeated.min_items = 1];
+  repeated ServiceDelegator actors = 1;
   // Full gRPC method names the actors may call as an Identity, besides the receiving service's Action methods, which
   // it delegates without a listing.
   repeated string methods = 2 [(buf.validate.field).repeated = {

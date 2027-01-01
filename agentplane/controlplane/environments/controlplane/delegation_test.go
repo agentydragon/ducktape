@@ -75,3 +75,18 @@ func TestProcessDelegationOnlyGrantsAnnotatedMethods(t *testing.T) {
 		t.Fatal("process delegation admitted an additional method")
 	}
 }
+
+func TestToolHostOnlyGrant(t *testing.T) {
+	grant := &delegationconfig.ServiceDelegation{ToolHosts: proto.Bool(true)}
+	cfg := &environmentsconfig.RuntimeProxy_IdentityExecutor{ProcessDelegation: grant}
+	if err := protovalidate.Validate(cfg); err != nil {
+		t.Fatal(err)
+	}
+	grant.Methods = []string{"/test.Executor/TestMethod"}
+	if err := protovalidate.Validate(grant); err == nil {
+		t.Fatal("tool hosts admitted on explicitly named methods")
+	}
+	if err := protovalidate.Validate(&delegationconfig.ServiceDelegation{}); err == nil {
+		t.Fatal("accepted an empty grant")
+	}
+}
