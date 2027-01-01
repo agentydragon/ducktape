@@ -177,7 +177,6 @@ def runner_command(
         ingress=ingress,
         model_config_target=model_config_target,
         platform_instructions=PLATFORM_INSTRUCTIONS,
-        process_environment=config_pb2.EnvironmentVariables(),
         harness_environment=config_pb2.EnvironmentVariables(inherit=inherited, values=values),
         claude=config_pb2.Harness(binary=str(claude.binary), base_url=claude.base_url, token_env="ANTHROPIC_AUTH_TOKEN")
         if claude
@@ -226,7 +225,6 @@ def command(
         ingress=ingress,
         model_config_target=model_config_target,
         platform_instructions=config.launch.platform_instructions,
-        process_environment=config_pb2.EnvironmentVariables(),
         harness_environment=config_pb2.EnvironmentVariables(
             values={**config.harness_environment, "PATH": "/usr/bin:/bin"}
         ),

@@ -256,7 +256,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         group: {"routes": routes} for group, routes in expected_context_groups.items()
     }
     assert "gateway" not in config
-    assert config["executor_inherit"] == "all"
     assert config["identity_executor"]["target"] == session_dispatcher.sessions_service(namespace).authority
     llm_connection = config["connections"]["llm-ingress"]
     llm_service = llm_ingress.service(namespace)

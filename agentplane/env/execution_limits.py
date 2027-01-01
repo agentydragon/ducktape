@@ -11,33 +11,6 @@ STANDARD_MAX_OUTSTANDING_CALLS_PER_CONNECTION = 64
 def standard_execution_limits() -> config_pb2.ExecutionLimits:
     return config_pb2.ExecutionLimits(
         native=config_pb2.NativeExecutionLimits(
-            environment_policy=config_pb2.NativeEnvironmentPolicy(
-                core=config_pb2.NativeEnvironmentPolicy.Names(
-                    names=[
-                        "PATH",
-                        "SHELL",
-                        "TMPDIR",
-                        "TEMP",
-                        "TMP",
-                        "HOME",
-                        "LANG",
-                        "LC_ALL",
-                        "LC_CTYPE",
-                        "LOGNAME",
-                        "USER",
-                    ]
-                ),
-                restricted=config_pb2.NativeEnvironmentPolicy.Names(
-                    names=[
-                        "CODEX_EXEC_SERVER_NOISE_AUTH_TOKEN",
-                        "NODE_REPL_AUTH_TOKEN",
-                        "CODEX_GUARDIAN_DECISIONS_API_KEY",
-                        "OPENAI_FEDERATION_RULE_ID",
-                        "OPENAI_IDENTITY_TOKEN_FILE",
-                        "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
-                    ]
-                ),
-            ),
             max_sessions=256,
             max_processes_per_session=512,
             max_files_per_session=128,

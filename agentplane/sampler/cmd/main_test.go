@@ -78,7 +78,6 @@ func validStartupDiagnosticConfig(t *testing.T) *samplerconfig.Settings {
 		"connections": {"provider": {"base_url": "https://provider.invalid", "auth": {"bearer": {"credential": "fixture-secret"}}}},
 		"rpc": {"listen_address": "127.0.0.1:8083", "tls": {"cert_file": "/fixture/tls.crt", "key_file": "/fixture/tls.key"}, "spiffe": {"ca_file": "/fixture/ca.pem"}},
 		"code_mode_host": "/usr/local/bin/codex-code-mode-host",
-		"executor_inherit": "all",
 		"executor_codex": "/usr/local/bin/codex",
 		"logs": "/tmp/sampler-logs",
 		"identity_executor": {"target": "controlplane.fixture.svc:8080", "tls": {"ca_file": "/fixture/ca.pem", "server_uri": "spiffe://agentplane/session-dispatcher", "cert_file": "/fixture/svid/tls.crt", "key_file": "/fixture/svid/tls.key", "client_uri": "spiffe://agentplane/central-sampler"}},

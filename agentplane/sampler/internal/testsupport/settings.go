@@ -22,7 +22,6 @@ func Settings() *samplerconfig.Settings {
 		},
 		Rpc:                  rpcListener(),
 		PlatformInstructions: proto.String("Fixture Agentplane guidance."),
-		ExecutorInherit:      proto.String("all"),
 		CodeModeHost:         proto.String("/fixture/host"), ExecutorCodex: proto.String("/fixture/codex"), Logs: proto.String("/fixture/logs"),
 		Executor: &samplerconfig.Settings_InsecureLocaltestDirectExecutor{
 			InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String("127.0.0.1:4501")},

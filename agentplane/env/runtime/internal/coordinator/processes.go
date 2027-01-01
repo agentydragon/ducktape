@@ -9,7 +9,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 )
 
 type processProxy struct {
@@ -44,8 +43,7 @@ func (p *processProxy) GetExecutor(ctx context.Context, req *pb.GetExecutorReque
 
 func (p *processProxy) StartProcess(ctx context.Context, req *pb.StartProcessRequest) (*pb.StartProcessResponse, error) {
 	// Only the Runtime supplies the environment, even if the upstream peer filled this field.
-	start := proto.CloneOf(req)
-	start.Environment = p.runtime.config.ProcessEnvironment
+	start := &pb.StartProcessRequest{Scope: req.Scope, Request: req.Request, Environment: p.runtime.config.ProcessEnvironment}
 	return forwardProcess(ctx, p, start, pb.ProcessBackendServiceClient.StartProcess)
 }
 

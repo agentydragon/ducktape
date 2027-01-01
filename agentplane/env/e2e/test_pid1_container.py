@@ -202,7 +202,6 @@ async def test_production_runner_selects_pid1(
         control=host_control,
         ingress=config_pb2.Endpoint(target=acknowledging_history, bearer="unused-ingress-token"),
         platform_instructions="PID1 proof",
-        process_environment=config_pb2.EnvironmentVariables(),
         harness_environment=config_pb2.EnvironmentVariables(
             values={"PATH": "/bin:/usr/bin", "HOME": "/proof/state", "OPENAI_API_KEY": "test-key"}
         ),
@@ -273,7 +272,6 @@ async def test_production_pid1_embedded_host_reaps_setup(
         control=control,
         ingress=config_pb2.Endpoint(target=acknowledging_history, bearer="unused-ingress-token"),
         platform_instructions="PID1 Host proof",
-        process_environment=config_pb2.EnvironmentVariables(),
         harness_environment=config_pb2.EnvironmentVariables(
             values={"PATH": "/bin:/usr/bin", "HOME": "/proof/state", "OPENAI_API_KEY": "test-key"}
         ),

@@ -59,21 +59,6 @@ def test_harnesses_inherit_runtime_timezone(
     assert "TZDIR" in inherited_environment
 
 
-def test_process_commands_get_pod_network_and_paths(
-    staging_manifests: list[dict[str, Any]], staging_runner_pod: dict[str, Any]
-) -> None:
-    config = _runner_configuration(staging_manifests, staging_runner_pod)
-    process = config["process_environment"]
-    inherited = set(process["inherit"])
-    assert {"PATH", "TZDIR"} <= inherited
-    assert process["values"]["HOME"] == "/home/runner"
-    runtime = one(
-        container for container in staging_runner_pod["containers"] if container["name"] == "environment-runtime"
-    )
-    supplied = {item["name"] for item in runtime["env"] if item.get("value")}
-    assert {"TZ", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE"} <= inherited & supplied
-
-
 def test_pod_setup_leaves_storage_and_secrets_to_the_launch(staging_manifests: list[dict[str, Any]]) -> None:
     data = find_resource(staging_manifests, "ConfigMap", POD_SETUP_NAME)["data"]
     pod = json.loads(data["pod.json"])["spec"]
