@@ -99,7 +99,16 @@ func (s *Store) Policy(ctx context.Context, kind PolicyKind, name string) (recor
 
 // PolicySetReferences resolves names with one metadata-only query.
 func (s *Store) PolicySetReferences(ctx context.Context, names []string) ([]PolicySetReference, error) {
-	rows, err := sqlcdb.New(s.db).PolicySetIdentitiesByNames(ctx, names)
+	return policySetReferences(ctx, sqlcdb.New(s.db), names)
+}
+
+// PolicySetReferences resolves grant targets under the policy writer lock.
+func (p *PolicyTx) PolicySetReferences(names []string) ([]PolicySetReference, error) {
+	return policySetReferences(p.ctx, p.q, names)
+}
+
+func policySetReferences(ctx context.Context, q *sqlcdb.Queries, names []string) ([]PolicySetReference, error) {
+	rows, err := q.PolicySetIdentitiesByNames(ctx, names)
 	if err != nil {
 		return nil, err
 	}

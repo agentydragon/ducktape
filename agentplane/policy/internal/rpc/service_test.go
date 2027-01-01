@@ -882,6 +882,39 @@ func TestDeleteIdentityValidateOnlyChecksWithoutDeleting(t *testing.T) {
 	}
 }
 
+func TestGrantIdentityPolicyBindingPinsCompleteSetListInRequestOrder(t *testing.T) {
+	identity := testIdentity("test-grantee")
+	api, state := fixture(t, identity, policySet("test-a"), policySet("test-b"))
+	request := &policypb.GrantIdentityPolicyBindingRequest{IdentityUid: string(identity.UID)}
+	for _, names := range [][]string{{"test-a", "test-missing"}, {"test-b", "test-b"}, {"test-a", ""}} {
+		request.PolicySets = names
+		if _, err := api["app"].GrantIdentityPolicyBinding(testContext(t), request); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("grant %q: %v, want InvalidArgument", names, err)
+		}
+	}
+	if grants := identityGrants(t, state, identity); len(grants) != 0 {
+		t.Fatalf("rejected requests left grants %v", grants)
+	}
+	request.PolicySets = []string{"test-b", "test-a"}
+	response, err := api["app"].GrantIdentityPolicyBinding(testContext(t), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := response.GetBinding().GetSpec().GetPolicySetRefs()
+	if len(refs) != len(request.PolicySets) {
+		t.Fatalf("got %v, want one pin per requested set", refs)
+	}
+	for i, name := range request.PolicySets {
+		set, err := state.policies.Policy(t.Context(), identitystore.Set, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !proto.Equal(refs[i], &resourcepb.SetReference{Uid: set.UID.String()}) {
+			t.Errorf("pin %d: got %v, want UID of %s", i, refs[i], name)
+		}
+	}
+}
+
 func TestGrantIdentityPolicyBindingRefusesAnotherIncarnationAndUnknownSets(t *testing.T) {
 	identity := testIdentity("launch-a")
 	api, _ := fixture(t, identity, policySet("base"))
@@ -1516,4 +1549,12 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(stream, subject.UID, false)
+}
+
+func requestedSets(names []string) []*resourcepb.SetReference {
+	refs := make([]*resourcepb.SetReference, len(names))
+	for i, name := range names {
+		refs[i] = &resourcepb.SetReference{Name: name}
+	}
+	return refs
 }

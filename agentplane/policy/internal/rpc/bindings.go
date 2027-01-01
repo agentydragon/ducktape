@@ -3,7 +3,6 @@ package rpc
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -22,7 +21,7 @@ import (
 var errBindingNameTaken = status.Error(codes.Aborted, "PolicyBinding creation conflicted; try again")
 
 // createPolicyBinding inserts binding as name, pinning its subject to the Identity identityUID.
-func (s *Service) createPolicyBinding(ctx context.Context, name string, binding *recordspb.PolicyBinding, expiresAt *timestamppb.Timestamp, identityUID uuid.UUID) (record identitystore.PolicyRecord, err error) {
+func (s *Service) createPolicyBinding(ctx context.Context, name string, binding *recordspb.PolicyBinding, setNames []string, expiresAt *timestamppb.Timestamp, identityUID uuid.UUID) (record identitystore.PolicyRecord, err error) {
 	if expiresAt != nil {
 		if err := expiresAt.CheckValid(); err != nil {
 			return record, status.Error(codes.InvalidArgument, "expires_at must be a valid timestamp")
@@ -30,6 +29,11 @@ func (s *Service) createPolicyBinding(ctx context.Context, name string, binding 
 		binding.Spec.ExpiresAt = expiresAt
 	}
 	err = s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+		refs, err := resolveGrantSets(tx, setNames)
+		if err != nil {
+			return err
+		}
+		binding.Spec.PolicySetRefs = refs
 		record, err = insertBinding(tx, name, binding, identityUID)
 		return err
 	})
@@ -77,8 +81,7 @@ func ownedByIdentity(binding *recordspb.PolicyBinding, uid uuid.UUID) bool {
 	return uid != uuid.Nil && binding.GetLabels()[resolution.IdentityUIDLabel] == uid.String()
 }
 
-// identityRefMatches requires the exact live UID. A name on the ref is
-// authoring residue; only the UID matches.
+// identityRefMatches requires the exact live UID.
 func identityRefMatches(ref *resourcepb.IdentityRef, uid string) bool {
 	return ref != nil && uid != "" && ref.GetUid() == uid
 }
@@ -107,17 +110,8 @@ func (s *Service) removeBinding(ctx context.Context, read identitystore.PolicyRe
 	return policyError(ctx, err)
 }
 
-func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) error {
-	records, err := s.policies.Policies(ctx, identitystore.Set)
-	if err != nil {
-		slog.ErrorContext(ctx, "PolicyService PolicySet read failed", "error", err)
-		return status.Error(codes.Unavailable, "PolicySet inventory is unavailable")
-	}
-	known := sets.New[string]()
-	for _, record := range records {
-		known.Insert(record.Name)
-	}
-	missing, seen := sets.New[string](), sets.New[string]()
+func checkGrantSetNames(names []string) error {
+	seen := sets.New[string]()
 	for _, name := range names {
 		if name == "" {
 			return status.Error(codes.InvalidArgument, "PolicySet names must not be empty")
@@ -126,14 +120,35 @@ func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) er
 			return status.Error(codes.InvalidArgument, "PolicySet names must be unique")
 		}
 		seen.Insert(name)
-		if !known.Has(name) {
+	}
+	return nil
+}
+
+// Resolve names under the writer lock. The lookup returns an unordered subset;
+// the binding must contain all sets in the caller's order.
+func resolveGrantSets(tx *identitystore.PolicyTx, names []string) ([]*resourcepb.SetReference, error) {
+	targets, err := tx.PolicySetReferences(names)
+	if err != nil {
+		return nil, err
+	}
+	uids := make(map[string]uuid.UUID, len(targets))
+	for _, target := range targets {
+		uids[target.Name] = target.UID
+	}
+	refs := make([]*resourcepb.SetReference, len(names))
+	missing := sets.New[string]()
+	for i, name := range names {
+		uid, ok := uids[name]
+		if !ok {
 			missing.Insert(name)
+			continue
 		}
+		refs[i] = &resourcepb.SetReference{Uid: uid.String()}
 	}
-	if len(missing) == 0 {
-		return nil
+	if len(missing) != 0 {
+		return nil, status.Error(codes.InvalidArgument, "unknown PolicySets: "+strings.Join(sets.List(missing), ", "))
 	}
-	return status.Error(codes.InvalidArgument, "unknown PolicySets: "+strings.Join(sets.List(missing), ", "))
+	return refs, nil
 }
 
 // Bindings can omit names only after admission has verified the pins.
