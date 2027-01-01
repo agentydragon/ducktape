@@ -166,6 +166,8 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert parsed.code_mode_cell_limits.external_bytes == 1 << 20
     assert parsed.code_mode_cell_limits.unread_output_bytes == 64 << 10
     assert parsed.code_mode_cell_limits.run_time.seconds == 120
+    assert parsed.code_mode_pool_calls.max_in_flight == 8
+    assert parsed.code_mode_pool_calls.rescan_interval.seconds == 1
     assert config["code_mode_host"] == "/usr/local/bin/codex-code-mode-host"
     assert config["history_export_page_entries"] == 512
     assert config["history_export_pages_per_turn"] == 4

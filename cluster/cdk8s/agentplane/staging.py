@@ -974,6 +974,10 @@ def environment() -> Environment:
             max_live_sessions=32,
             # Keep the reader, limits and supervisor during rollback while any pool handles remain.
             code_mode_backend=sampler_config.CODE_MODE_BACKEND_POSTGRES_POOL,
+            # Sampler concurrency is per Session, independent of the supervisor's per-cell pending queue.
+            code_mode_pool_calls=sampler_config.CodeModePoolCallLimits(
+                max_in_flight=8, rescan_interval=duration_pb2.Duration(seconds=1)
+            ),
             code_mode_cell_limits=cell_pb2.CellLimits(
                 heap_bytes=16 << 20,
                 external_bytes=1 << 20,

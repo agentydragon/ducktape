@@ -98,6 +98,7 @@ class CentralSamplerProps:
     code_mode_max_yield_time: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=300))
     code_mode_backend: sampler_config.CodeModeBackend | None = None
     code_mode_cell_limits: cell_pb2.CellLimits | None = None
+    code_mode_pool_calls: sampler_config.CodeModePoolCallLimits | None = None
     code_mode_pool_reader: sampler_config.CodeModePoolReaderLimits | None = None
     code_mode_supervisor: supervisor_config.Settings | None = None
     executor_initialize_timeout: duration_pb2.Duration = field(

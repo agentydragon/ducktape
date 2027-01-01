@@ -126,6 +126,7 @@ class CentralSampler(Construct):
             code_mode_max_yield_time=props.code_mode_max_yield_time,
             code_mode_backend=props.code_mode_backend,
             code_mode_cell_limits=props.code_mode_cell_limits,
+            code_mode_pool_calls=props.code_mode_pool_calls,
             code_mode_pool_reader=props.code_mode_pool_reader,
             executor_cleanup_timeout=props.executor_cleanup_timeout,
             interrupt_cleanup_timeout=props.interrupt_cleanup_timeout,

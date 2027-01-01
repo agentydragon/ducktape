@@ -323,18 +323,18 @@ message Settings {
   agentplane.proto.DatabasePool database_pool = 91 [(buf.validate.field).required = true];
   BufferLimits buffer_limits = 92 [(buf.validate.field).required = true];
   ToolBudgets tool_budgets = 93 [(buf.validate.field).required = true];
+  // Selects where new exec calls run. Omission retains the legacy stdio backend.
+  CodeModeBackend code_mode_backend = 97 [(buf.validate.field).enum.defined_only = true];
+  // Keep these limits and the pool reader during rollback while pool handles remain live.
+  agentplane.code_mode.CellLimits code_mode_cell_limits = 98;
+  // Settle callbacks for live pool cells even when stdio is selected for new cells.
+  CodeModePoolCallLimits code_mode_pool_calls = 99;
   // CNPG login that receives the supervisor's table grants at startup. Absent on legacy-only deployments.
   string code_mode_supervisor_database_role = 94 [
     (buf.validate.field).string = {pattern: "^[a-z_][a-z0-9_]*$", max_len: 63}
   ];
   // Read durable handles independently of the default backend for new cells.
   CodeModePoolReaderLimits code_mode_pool_reader = 95;
-  // Selects where new exec calls run. Omission retains the legacy stdio backend.
-  CodeModeBackend code_mode_backend = 96 [(buf.validate.field).enum.defined_only = true];
-  // Keep these limits and the pool reader during rollback while pool handles remain live.
-  agentplane.code_mode.CellLimits code_mode_cell_limits = 97;
-  // Settle callbacks for live pool cells even when stdio is selected for new cells.
-  CodeModePoolCallLimits code_mode_pool_calls = 98;
 }
 
 enum CodeModeBackend {
