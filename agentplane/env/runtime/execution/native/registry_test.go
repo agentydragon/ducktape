@@ -75,6 +75,23 @@ func TestProcessLimitsBeforeLaunch(t *testing.T) {
 	}
 }
 
+func TestProcessServiceUsesPreviousLimitName(t *testing.T) {
+	limits := limitstest.Native()
+	limits.UnaryProcesses, limits.ProcessService = limits.ProcessService, nil
+	server, err := NewWithLimits(limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = server.Close() })
+	processes, err := server.Processes(Attribution{IdentityUID: "test-owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := processes.Limits().GetRetention().AsDuration(), limits.UnaryProcesses.GetRetention().AsDuration(); got != want {
+		t.Fatalf("ProcessService retention = %s, want configured %s", got, want)
+	}
+}
+
 func TestClosedProcessRetention(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		limits := limitstest.Native()
@@ -120,12 +137,12 @@ func TestClosedProcessRetention(t *testing.T) {
 		}
 		page, err := r.Read(t.Context(), kept, OutputRequest{})
 		if err != nil || !page.Closed || streamText(page, "stdout") != "out" {
-			t.Fatalf("unary output after session retention: %+v, %v", page, err)
+			t.Fatalf("ProcessService output after session retention: %+v, %v", page, err)
 		}
-		time.Sleep(limits.UnaryProcesses.Retention.AsDuration() - short)
+		time.Sleep(limits.ProcessService.Retention.AsDuration() - short)
 		synctest.Wait()
 		if _, err := r.Read(t.Context(), kept, OutputRequest{}); !errors.Is(err, ErrUnknownProcess) {
-			t.Fatalf("unary process after retention: %v", err)
+			t.Fatalf("ProcessService process after retention: %v", err)
 		}
 		if got := server.outputBytes.Load(); got != 0 {
 			t.Fatalf("bytes after expiry = %d, want 0", got)

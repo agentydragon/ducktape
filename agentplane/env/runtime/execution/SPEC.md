@@ -110,7 +110,7 @@ the executor. A normal exit with code 137 is still a normal exit. Older backends
 this evidence.
 
 Using a running process refreshes its idle deadline. Listing does not. Idle expiry terminates
-the process. Once the process exits and both streams close, `unary_processes.retention` sets
+the process. Once the process exits and both streams close, `process_service.retention` sets
 the deadline for reclaiming its slot and output. Reads cannot extend that deadline.
 `ReleaseProcess` frees both immediately. Session processes use `process_retention` separately.
 

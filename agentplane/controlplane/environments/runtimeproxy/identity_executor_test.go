@@ -515,7 +515,7 @@ func TestProcessServiceAcrossReplicas(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := b.GetExecutor(direct, describe)
-	limits := limitstest.Native().GetUnaryProcesses()
+	limits := limitstest.Native().GetProcessService()
 	if err != nil || info.GetShellName() != shell.Name || info.GetShellPath() != shell.Path ||
 		info.GetMaxOutputBytes() != limits.GetMaxOutputBytes() || !proto.Equal(info.GetMaxWait(), limits.GetMaxWait()) ||
 		!proto.Equal(info.GetStartWait(), limits.GetStartWait()) || !proto.Equal(info.GetMaxIdleTimeout(), limits.GetMaxIdleTimeout()) {

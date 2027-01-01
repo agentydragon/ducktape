@@ -1012,6 +1012,13 @@ func TestVMExecutionLimits(t *testing.T) {
 	if got := config.ExecutionBackend.Limits; !proto.Equal(got, limits) {
 		t.Fatalf("execution limits = %v, want %v", got, limits)
 	}
+	old := proto.CloneOf(limits)
+	old.Native.UnaryProcesses, old.Native.ProcessService = old.Native.ProcessService, nil
+	save(old)
+	config, _, _, err = load(path, launch)
+	if err != nil || !proto.Equal(config.ExecutionBackend.Limits, old) {
+		t.Fatalf("previous setting: execution limits = %v, error = %v", config.ExecutionBackend, err)
+	}
 	for _, invalid := range []struct {
 		name   string
 		change func(*envconfig.ExecutionLimits)
@@ -1025,21 +1032,26 @@ func TestVMExecutionLimits(t *testing.T) {
 		{"missing retention", func(p *envconfig.ExecutionLimits) { p.Native.SessionRetention = nil }, "required"},
 		{"missing codex limit", func(p *envconfig.ExecutionLimits) { p.Codex.MaxOpenFiles = nil }, "required"},
 		{"missing codex block", func(p *envconfig.ExecutionLimits) { p.Codex = nil }, "required"},
-		{"missing unary limits", func(p *envconfig.ExecutionLimits) { p.Native.UnaryProcesses = nil }, "required"},
-		{"missing unary retention", func(p *envconfig.ExecutionLimits) { p.Native.UnaryProcesses.Retention = nil }, "required"},
-		{"missing unary wait", func(p *envconfig.ExecutionLimits) { p.Native.UnaryProcesses.MaxWait = nil }, "required"},
-		{"zero unary retention", func(p *envconfig.ExecutionLimits) {
-			p.Native.UnaryProcesses.Retention = durationpb.New(0)
+		{"missing ProcessService limits", func(p *envconfig.ExecutionLimits) { p.Native.ProcessService = nil }, "native_execution_limits.process_service_required"},
+		{"both ProcessService limit names", func(p *envconfig.ExecutionLimits) { p.Native.UnaryProcesses = proto.CloneOf(p.Native.ProcessService) }, "native_execution_limits.process_service_required"},
+		{"missing ProcessService retention", func(p *envconfig.ExecutionLimits) { p.Native.ProcessService.Retention = nil }, "required"},
+		{"missing retention under previous name", func(p *envconfig.ExecutionLimits) {
+			p.Native.UnaryProcesses, p.Native.ProcessService = p.Native.ProcessService, nil
+			p.Native.UnaryProcesses.Retention = nil
+		}, "required"},
+		{"missing ProcessService wait", func(p *envconfig.ExecutionLimits) { p.Native.ProcessService.MaxWait = nil }, "required"},
+		{"zero ProcessService retention", func(p *envconfig.ExecutionLimits) {
+			p.Native.ProcessService.Retention = durationpb.New(0)
 		}, "duration.gt_lte"},
-		{"zero unary idle timeout", func(p *envconfig.ExecutionLimits) {
-			p.Native.UnaryProcesses.MaxIdleTimeout = durationpb.New(0)
+		{"zero ProcessService idle timeout", func(p *envconfig.ExecutionLimits) {
+			p.Native.ProcessService.MaxIdleTimeout = durationpb.New(0)
 		}, "duration.gt_lte"},
-		{"unary start wait above maximum", func(p *envconfig.ExecutionLimits) {
-			p.Native.UnaryProcesses.StartWait = durationpb.New(p.Native.UnaryProcesses.MaxWait.AsDuration() + time.Nanosecond)
-		}, "unary_process_limits.start_wait"},
-		{"unary page exceeds native read", func(p *envconfig.ExecutionLimits) {
-			p.Native.UnaryProcesses.MaxOutputBytes = new(p.Native.GetMaxReadBytes() + 1)
-		}, "native_execution_limits.unary_read_budget"},
+		{"ProcessService start wait above maximum", func(p *envconfig.ExecutionLimits) {
+			p.Native.ProcessService.StartWait = durationpb.New(p.Native.ProcessService.MaxWait.AsDuration() + time.Nanosecond)
+		}, "process_service_limits.start_wait"},
+		{"ProcessService page exceeds native read", func(p *envconfig.ExecutionLimits) {
+			p.Native.ProcessService.MaxOutputBytes = new(p.Native.GetMaxReadBytes() + 1)
+		}, "native_execution_limits.process_service_read_budget"},
 	} {
 		t.Run(invalid.name, func(t *testing.T) {
 			bad := proto.CloneOf(limits)

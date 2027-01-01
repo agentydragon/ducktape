@@ -86,7 +86,7 @@ func TestStartRejectsDefaultExcludes(t *testing.T) {
 
 func TestProcessLimitErrors(t *testing.T) {
 	limits := limitstest.Native()
-	limits.UnaryProcesses.MaxIdleTimeout = durationpb.New(900 * time.Second)
+	limits.ProcessService.MaxIdleTimeout = durationpb.New(900 * time.Second)
 	core, err := native.NewWithLimits(limits)
 	if err != nil {
 		t.Fatal(err)
