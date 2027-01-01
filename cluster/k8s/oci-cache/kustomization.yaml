@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: oci-cache
+resources:
+  - oci-cache.k8s.yaml
+  - puller-credential.sops.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: oci-cache-zot-config
+    files:
+      - config.json
+  - name: oci-cache-public-auth-proxy
+    files:
+      - public-auth-proxy.conf

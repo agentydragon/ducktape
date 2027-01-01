@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+images:
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/study-casino
+    newTag: unpinned # {"$imagepolicy": "flux-system:study-casino:tag"}
+replacements:
+  - source:
+      kind: Deployment
+      name: study-casino
+      fieldPath: spec.template.spec.containers.[name=app].image
+      options:
+        delimiter: ":"
+        index: 1
+    targets:
+      - select:
+          kind: Deployment
+          name: study-casino
+        fieldPaths:
+          - spec.template.spec.containers.[name=app].env.[name=STUDY_CASINO_IMAGE_TAG].value

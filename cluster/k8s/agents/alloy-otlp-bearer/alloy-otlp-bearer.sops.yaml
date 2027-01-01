@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: alloy-otlp-bearer
+  namespace: flux-system
+  annotations:
+    description: Authentik JWT minted by authentik-jwt-rotation (rotated ~biweekly).
+type: Opaque
+stringData:
+  token: ENC[AES256_GCM,data:f0kmNe1KjINwKpQEeUC7zM6UR1vcYriF0RqWtiYZyceqNx3rxDTHfBRkFNajzCmuZlATqqrZC5tJIE2das4cjpIcWYVw+QUyismC5cTACWDmK2HKxs0C5VO5Zo6wp4k3pjVrgDQwWNDY9Zx+/AxQJRzGz17QkAnCWNF0eN9h8Cs9aPjzshyrlO0eLCkpfzoFWmiXMdoOFFAVPnbdxfL7vABt/TC46DdBWkiMu+Y+5Q8M+JTj6tbU47SqD9I+qrz22btR1SDb/fd7+EpxgMlEd2Yd/O3iRhb2rJBVJXYLzxmA12OQXL9xlERv3Ln23ZPHX+uG6fGA2qv8pkpl96/abjAAcIa6tJO8GOKdYZ/A4Xusg7DW07QXMXGzz2ywfF32mhNkc+ENKKuk+uNm8zkN4cdUFIL5hKa0S3NdwDRBoLKUJ+MkyAuHxDjsPSfm4uWUf7sg9zOF2iRi3Ams2fCzz/a18PSXJckRPvmh4TeIYALAVd2WGuXZ57dxSI0RNmMXzE7nu76hWqMj5Aei70HUQnC6jOMwJzOrZsxvzkvwTezoZ+SxS3Mj2ya5TjGRzK2u8BzHNK96Pg4tI6muxWYgJmnvjceFbykiieTm1CwSvm/up9jFHoUafsnLnuaXqtR66Pmd243wYWZ6wVTIjoKyWpx6fQ6o390v72Af1dJ8M9MJiPRaHn/PVTtKRLgRGCk9owJB30MYh/6iOWgAlAlGb+ojZXN5H37Sw+u1OjlnjmrpO7/ifK+1kbFWxjUDQaB2nLP6FQ38PbRHP4lp7/pNHgN1FO+C7MPqHVHJ2TIDGmrncnbR8XbtKMq+2zryEBcY5thcI9pchD4ycRjLt/58SdeflBLvic6o+w/2YvsRHm0d9TPVrL0BgbIJO2tQo6xO9GydP03/Pe5nsz0HTYIJmPJ1sFtrLqDathqoIf37l1s8+BWmLHnFyx43+eaz1R1pQItHmPMSZnK+87q9J1bsO9cZNXnGwLR/0dHwtTsZ9mVdBRSkb1FHQIwd0fK4CCwswnZisLULYq/LVuu6LnggjtWwk6Ugc1CiZu0c/ScJm14O0XPZ2XGV2JqidNLZj+Kvi8EuKq/ta6BiONPSUzxjk61InFPYNHuiYi328Bkf1lPrbiGtPltxUEiZHL3bhJvi4IDbR2TdhWqRfSbvK+K3bNndzOni08s91+HapmlB+A8EsOBqDyH06XwKFbJTS6xczBxy8oA5OO8PHXLoxXo5IgN2AMA4fCFwNtgOoPutVCpsRmxnpXyi18dC5DRr3n+TJ3B/yRRYa+ijKHxCjASnMm6lyHRJyxNnBrjPG5kPZzpfyPPn3Na/geHSJJzUJU+5iC5At4OkbPaor/KoUI+Ym8Ndap+v6ukRvAeDQyNkMotpFLeuVwMzj10CfeC0QKldsKVeweig7H419Fqjyo/ocMKCf4p3HxFCD34Sb7iynXOjU+pRQGVt1mLELtToCILXyDT8Fs/JTsNkBNrXkJJNj9gRauczvEBYyhhAkiY5JmRy4Sm6o1P0ZMmUt82BEnpcJSgLWVm8phBJ8XPY270ILIuBUCE+VJdG34Xhcga59XY58Mqd+Z2QD3orbTn+0l45jJ/rohLSLCcnzIL+irzoVe+cT4PSv0Tp9M6BdJNEyQl0sF6+tAR8sDEA1mi6mfPTlWNGhdkEriMDQpm9ThFLb+QW6uzubPIOdqSKWsk7jouY7Vj7tUgn2+UKauO6siExyx/Q0VATuNwynL6AiH/rABPU2rQiEKANJrQvjqV3eIhuBiGLQOM2DzpVnx2W41g6WalN9bI/kRk=,iv:o3lu5WiwNFhq1LuKafheGQfRUXHIMtZ084MWODJGz28=,tag:RJ5ZVfJkmia/yAXJMWW9cA==,type:str]
+  token-exp: ENC[AES256_GCM,data:ImBLfkJbnf68PQ==,iv:xY5B9H34prZa/Iy/dnXiD+KYHqVcueh3kAIPESzMd58=,tag:Xyg8hkkBG0kTehD8O59s4A==,type:str]
+sops:
+  age:
+    - enc: |
+        -----BEGIN AGE ENCRYPTED FILE-----
+        YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBlWFAxN1hJbzNEc1ZXTFo1
+        WGtXak00MUNJcVpMREk5UUQ3cTdaM3RsUjNZCmwwZkw3b0ptM2ZmbjNXaU1RemJn
+        SCtkRGNrelEzdVdjRkErTWgzT1lHeGMKLS0tIGhVSTdRQzBsdlBVayt1RkZ1YUxw
+        NGtFaFJ6M1ViaG5ad0RROXppcGhab2MKRrKHKYMd96R+k5VhNo5xqLhxEQ8GpxB3
+        udYfmv1o9fuG4ep0ArxyE5namnmcLsgmTS4eRHm9iUuw1pgGw1K/5g==
+        -----END AGE ENCRYPTED FILE-----
+      recipient: age1u858fg7wyakvv5tj7dh3e04jc4hvj7l8880m4nhh9djtx8g04gxs8xyjh0
+    - enc: |
+        -----BEGIN AGE ENCRYPTED FILE-----
+        YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBmYmQwaTVZUEM5NlVmUG04
+        dVl6RFhjTVI1T1h2eHE5Wkl6RCtLWWprQ3hRCnlrWmN1UlVpUUx4Qi9PN2RZT05z
+        aEpZSjRZekhmV05ZNTdkbDRtU0pxTFEKLS0tIC9tb0NJelVsaWpiWm1WU1JGZVJi
+        KzU3TW9NYmV5OFZNYjY5OTJ2RkxGS1EKmnA5n7LqKubeoWc7AwqXSqcDYKc5ehmF
+        eQRd8B0XJkFBN7b4v1Cs8r4UY05MTv3fkf9w5oXIjCUOKe5Lxz+nkw==
+        -----END AGE ENCRYPTED FILE-----
+      recipient: age1nywlwepsyfxvyhqwkjquzz02nmus65gf6qewfjju4alym8f7se5qnua8na
+  encrypted_regex: ^(data|stringData)$
+  lastmodified: "2026-12-29T07:15:30Z"
+  mac: ENC[AES256_GCM,data:VLZxNUNQONHv2278xl0Ux4oNcTp7hsCgyTlLhocpguaJz0sE6/+sQu6SRkkOYl8H8/Y+2PUpyDP5NPZd6IB6ktZ/yPcFs/+Vov+fYJmPxHjDXuIMrZMZAuPCIBPuUqE+Z1k3YiQJOGjXgiCbUVZTggueWO3Ywv3L9bpG+0FCWIo=,iv:cR1cYD/ne6t2ZxAXGekDfz7aIoArQ4pBAg7Dr2JeKM0=,tag:NQhOqYXNBMYIhyV68xMAKA==,type:str]
+  version: 3.13.3

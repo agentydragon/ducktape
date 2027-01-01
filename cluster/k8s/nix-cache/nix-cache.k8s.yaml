@@ -1,0 +1,574 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "*", "controlledValues": "RequestsOnly"}]}'
+  labels:
+    goldilocks.fairwinds.com/vpa-update-mode: auto
+    rbac.ducktape.io/agent-readable-logs: "true"
+  name: nix-cache
+spec: {}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
+  name: attic-db
+  namespace: nix-cache
+spec:
+  affinity:
+    nodeSelector:
+      topology.kubernetes.io/zone: hil-ovh
+    podAntiAffinityType: required
+    tolerations:
+      - effect: NoSchedule
+        key: node-role.kubernetes.io/control-plane
+        operator: Exists
+    topologyKey: kubernetes.io/hostname
+  bootstrap:
+    initdb:
+      database: attic_s3
+      owner: attic
+  instances: 2
+  monitoring:
+    enablePodMonitor: true
+  postgresql:
+    parameters:
+      synchronous_commit: "off"
+  probes:
+    liveness:
+      isolationCheck:
+        enabled: false
+  storage:
+    resizeInUseVolumes: true
+    size: 24Gi
+    storageClass: piraeus-ssd-local
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: goldilocks-cnpg
+  namespace: nix-cache
+rules:
+  - apiGroups:
+      - postgresql.cnpg.io
+    resources:
+      - clusters
+    verbs:
+      - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: goldilocks-cnpg
+  namespace: nix-cache
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: goldilocks-cnpg
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: goldilocks-controller
+    namespace: goldilocks
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: attic
+  namespace: nix-cache
+spec:
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: attic-next
+  type: ClusterIP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: nix-cache
+  namespace: nix-cache
+spec:
+  hostnames:
+    - cache.allegedly.works
+  parentRefs:
+    - name: cluster-gateway
+      namespace: gateway-system
+  rules:
+    - backendRefs:
+        - name: attic
+          port: 8080
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+  name: attic-ducktape-ci-writer
+  namespace: nix-cache
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+  name: attic-ducktape-ci-reader
+  namespace: nix-cache
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+  name: attic-gaffer-ci-writer
+  namespace: nix-cache
+type: Opaque
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: attic-github-secrets-notification
+rules:
+  - apiGroups:
+      - opentofu.upbound.io
+    resourceNames:
+      - github-secrets-sync
+    resources:
+      - workspaces
+    verbs:
+      - get
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: attic-ci-token-notification-clusterrolebinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: attic-github-secrets-notification
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: attic-jwt-rotator
+    namespace: nix-cache
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: external-creds-reader
+  namespace: nix-cache
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: github-secrets-sync-pat
+  namespace: nix-cache
+spec:
+  data:
+    - remoteRef:
+        key: github-agentydragon-2
+        property: token
+      secretKey: token
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-external-creds-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    name: github-secrets-sync-pat
+    template:
+      type: Opaque
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  annotations:
+    description: Runs the Attic JWT rotation CronJobs. RBAC is `pods/exec` scoped to the nix-cache namespace so the rotator can `kubectl exec deploy/attic-next -- atticadm make-token …` without ever holding the HS256 signing secret.
+  name: attic-jwt-rotator
+  namespace: nix-cache
+imagePullSecrets:
+  - name: ducktape-images-gitlab
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: attic-jwt-rotator
+  namespace: nix-cache
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+      - list
+  - apiGroups:
+      - ""
+    resources:
+      - pods/exec
+    verbs:
+      - create
+  - apiGroups:
+      - ""
+    resourceNames:
+      - attic-gaffer-ci-writer
+      - attic-ducktape-ci-reader
+      - attic-ducktape-ci-writer
+    resources:
+      - secrets
+    verbs:
+      - get
+      - patch
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: attic-jwt-rotator
+  namespace: nix-cache
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: attic-jwt-rotator
+subjects:
+  - kind: ServiceAccount
+    name: attic-jwt-rotator
+    namespace: nix-cache
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  annotations:
+    description: Rotates all Attic JWTs (per-host readers, claude-web reader, ducktape CI reader and writer, and gaffer CI writer tokens) defined in rotators.yaml. Hourly cron; per-token freshness check skips entries with >24h remaining, so a real mint runs ~once per token per year. See rotate.py.
+  name: attic-jwt-rotation
+  namespace: nix-cache
+spec:
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 1800
+      backoffLimit: 2
+      template:
+        spec:
+          automountServiceAccountToken: true
+          containers:
+            - args:
+                - rotate
+                - --config
+                - /config/rotators.yaml
+              env:
+                - name: GIT_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      key: token
+                      name: github-secrets-sync-pat
+                - name: SSL_CERT_FILE
+                  value: /var/run/public-web-pki/ca-certificates.crt
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/attic-jwt-rotation:unset
+              name: rotate
+              resources:
+                limits:
+                  memory: 512Mi
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - mountPath: /config
+                  name: rotators-config
+                  readOnly: true
+                - mountPath: /var/run/public-web-pki
+                  name: public-web-pki
+                  readOnly: true
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          serviceAccountName: attic-jwt-rotator
+          volumes:
+            - configMap:
+                name: public-web-pki
+              name: public-web-pki
+            - configMap:
+                name: attic-rotators-config
+              name: rotators-config
+      ttlSecondsAfterFinished: 86400
+  schedule: 30 * * * *
+  successfulJobsHistoryLimit: 3
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: Bucket
+metadata:
+  annotations:
+    description: Attic NAR chunks on the SeaweedFS SSD tier.
+  name: attic
+  namespace: nix-cache
+spec:
+  access:
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: attic
+  clusterRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  name: attic
+  placement:
+    diskType: ssd
+    replication: "001"
+  quota:
+    size: 100Gi
+  reclaimPolicy: Retain
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  annotations:
+    description: Attic NAR chunks on the SeaweedFS SSD tier.
+  name: attic
+  namespace: nix-cache
+spec:
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: attic
+  namespace: nix-cache
+spec:
+  identityRef:
+    name: attic
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: attic-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "attic", "controlledValues": "RequestsOnly", "minAllowed": {"memory": "1280Mi"}, "maxAllowed": {"memory": "1280Mi"}, "controlledResources": ["cpu", "memory"]}]}'
+  name: attic-next
+  namespace: nix-cache
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: attic-next
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: attic-next
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - -f
+            - /config/server.toml
+            - --mode
+            - monolithic
+          env:
+            - name: RUST_LOG
+              value: error,attic_server::gc=info
+            - name: ATTIC_SERVER_DATABASE_URL
+              value: postgresql://attic-db-rw.nix-cache.svc.cluster.local:5432/attic_s3
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  key: username
+                  name: attic-db-app
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: attic-db-app
+            - name: ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64
+              valueFrom:
+                secretKeyRef:
+                  key: jwt-token
+                  name: attic-jwt-token
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  key: AWS_ACCESS_KEY_ID
+                  name: attic-s3-credentials
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: AWS_SECRET_ACCESS_KEY
+                  name: attic-s3-credentials
+          image: ghcr.io/zhaofengli/attic@sha256:18574aba70fc89d2b695273fbe2e7b2f8ad7e8e786b4cc535124fbe14bada1d0
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+          name: attic
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            limits:
+              memory: 8Gi
+            requests:
+              cpu: 50m
+              memory: 1280Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsGroup: 1000
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - mountPath: /config
+              name: config
+              readOnly: true
+            - mountPath: /tmp
+              name: tmp
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      volumes:
+        - configMap:
+            name: attic-config
+          name: config
+        - emptyDir: {}
+          name: tmp
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: attic-next
+  namespace: nix-cache
+spec:
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: attic-next
+  type: ClusterIP
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    kustomize.toolkit.fluxcd.io/force: enabled
+  name: attic-next-bootstrap
+  namespace: nix-cache
+spec:
+  backoffLimit: 20
+  template:
+    metadata:
+      annotations:
+        nix-cache.allegedly.works/bootstrap-database: attic_s3
+    spec:
+      automountServiceAccountToken: true
+      containers:
+        - args:
+            - bootstrap-caches
+            - --server=http://attic-next.nix-cache.svc.cluster.local:8080
+            - --attic-deployment=deploy/attic-next
+            - --cache=main
+            - --cache=gaffer
+            - --public-cache=public
+            - --keypair-dir=/secrets/cache-keys
+            - --upstream-cache-key-name=cache.nixos.org-1
+          env:
+            - name: SSL_CERT_FILE
+              value: /var/run/public-web-pki/ca-certificates.crt
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/attic-jwt-rotation:unset
+          name: bootstrap
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /secrets/cache-keys
+              name: cache-keys
+              readOnly: true
+            - mountPath: /var/run/public-web-pki
+              name: public-web-pki
+              readOnly: true
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: attic-jwt-rotator
+      volumes:
+        - configMap:
+            name: public-web-pki
+          name: public-web-pki
+        - name: cache-keys
+          secret:
+            items:
+              - key: main
+                path: main
+              - key: gaffer
+                path: gaffer
+              - key: public
+                path: public
+            secretName: attic-cache-keys

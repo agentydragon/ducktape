@@ -1,0 +1,1080 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: crossplane-provider-credentials-reader
+  namespace: litellm
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: litellm-crossplane-provider-credentials-reader
+  namespace: litellm
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - litellm-master-key
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: litellm-crossplane-provider-credentials-reader
+  namespace: litellm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: litellm-crossplane-provider-credentials-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: crossplane-provider-credentials-reader
+    namespace: litellm
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-litellm-crossplane-provider-credentials-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - litellm
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: crossplane-provider-credentials-reader
+      remoteNamespace: litellm
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: litellm-crossplane-provider-credentials
+  namespace: litellm
+spec:
+  data:
+    - remoteRef:
+        key: litellm-master-key
+        property: api-key
+      secretKey: api_key
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-litellm-crossplane-provider-credentials-secret-store
+  target:
+    creationPolicy: Owner
+    name: litellm-crossplane-provider-credentials
+    template:
+      data:
+        credentials: '{"api_base":"http://litellm.litellm.svc.cluster.local:4000","api_key":"{{ .api_key }}"}'
+      type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1beta1
+kind: ProviderConfig
+metadata:
+  name: default
+  namespace: litellm
+spec:
+  credentials:
+    secretRef:
+      key: credentials
+      name: litellm-crossplane-provider-credentials
+      namespace: litellm
+    source: Secret
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Team
+metadata:
+  name: team-codex-clients
+  namespace: litellm
+spec:
+  forProvider:
+    routerSettings:
+      fallbacks:
+        - fallbackModels:
+            - chatgpt-sub/ant-messages/gpt-6-luna
+          model: "*"
+    teamAlias: codex-clients
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Team
+metadata:
+  name: team-gemini-clients
+  namespace: litellm
+spec:
+  forProvider:
+    routerSettings:
+      fallbacks:
+        - fallbackModels:
+            - google/goog-generate/gemini-3.5-flash-lite
+          model: "*"
+    teamAlias: gemini-clients
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Team
+metadata:
+  name: team-antigravity-clients
+  namespace: litellm
+spec:
+  forProvider:
+    teamAlias: antigravity-clients
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-agentplane-agents-all-models
+  namespace: litellm
+stringData:
+  consumer: agentplane-inference-all-models
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-agentplane-agents-all-models
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: agentplane-agents-all-models
+    metadataSecretRef:
+      name: litellm-key-metadata-agentplane-agents-all-models
+    models:
+      - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+      - basalt/oai-chat/mistral-5-nano-mxfp4-1m
+      - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
+      - chatgpt-sub/ant-messages/gpt-6.2-astra
+      - chatgpt-sub/ant-messages/gpt-6.2-sol
+      - chatgpt-sub/ant-messages/gpt-6-luna
+      - chatgpt-sub/ant-messages/gpt-6.1-terra
+      - chatgpt-sub/oai-responses/gpt-6.2-astra
+      - chatgpt-sub/oai-responses/gpt-6.2-sol
+      - chatgpt-sub/oai-responses/gpt-6-luna
+      - chatgpt-sub/oai-responses/gpt-6.1-terra
+      - chatgpt-sub/oai-responses/gpt-6.3-astra
+      - openai/oai-responses/gpt-6.2-astra
+      - openai/oai-responses/gpt-6.2-sol
+      - openai/oai-responses/gpt-6.1-terra
+      - openai/oai-responses/gpt-6-luna
+      - anthropic-max20/ant-messages/claude-opus-5-5
+      - anthropic-max20/ant-messages/claude-sonnet-5-5
+      - anthropic-max20/ant-messages/claude-fable-5-2
+      - anthropic-max20/ant-messages/claude-haiku-5-5
+      - anthropic-api/ant-messages/claude-opus-5-5
+      - anthropic-api/ant-messages/claude-sonnet-5-5
+      - anthropic-api/ant-messages/claude-haiku-5-5
+      - anthropic-api/ant-messages/claude-fable-5-2
+      - antigravity/ant-messages/claude-opus-4-6-thinking
+      - antigravity/ant-messages/claude-sonnet-4-6
+      - antigravity/ant-messages/gemini-3-flash
+      - antigravity/ant-messages/gemini-3.5-flash-lite
+      - antigravity/ant-messages/gemini-3.8-flash-high
+      - antigravity/ant-messages/gemini-3.1-flash-image
+      - antigravity/ant-messages/gpt-oss-120b-medium
+      - groq/oai-chat/llama-3.3-70b-versatile
+      - groq/oai-chat/llama-3.1-8b-instant
+      - whisper-large-v3
+      - whisper-large-v3-turbo
+      - google/goog-generate/gemini-3.7-flash
+      - google/goog-generate/gemini-3.5-flash-lite
+      - google/goog-embed/gemini-embedding-2
+      - google/goog-embed/gemini-embedding-001
+      - mistral/oai-chat/codestral-2508
+      - mistral/oai-chat/codestral-latest
+      - mistral/oai-chat/magistral-medium-latest
+      - mistral/oai-chat/magistral-small-latest
+      - mistral/oai-chat/ministral-14b-latest
+      - mistral/oai-chat/ministral-14b-2512
+      - mistral/oai-chat/ministral-8b-latest
+      - mistral/oai-chat/ministral-8b-2512
+      - mistral/oai-chat/ministral-3b-latest
+      - mistral/oai-chat/ministral-3b-2512
+      - mistral/oai-chat/mistral-code-fim-latest
+      - mistral/oai-chat/mistral-code-latest
+      - mistral/oai-chat/mistral-medium
+      - mistral/oai-chat/mistral-medium-2604
+      - mistral/oai-chat/mistral-medium-3
+      - mistral/oai-chat/mistral-medium-3-5
+      - mistral/oai-chat/mistral-medium-3.5
+      - mistral/oai-chat/mistral-medium-latest
+      - mistral/oai-chat/mistral-small-2603
+      - mistral/oai-chat/mistral-small-latest
+      - mistral/oai-chat/mistral-vibe-cli-fast
+      - mistral/oai-chat/mistral-vibe-cli-latest
+      - mistral/oai-chat/mistral-vibe-cli-with-tools
+      - mistral/oai-chat/voxtral-small-2507
+      - mistral/oai-chat/voxtral-small-latest
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+  writeConnectionSecretToRef:
+    name: litellm-crossplane-key-agentplane-agents-all-models
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: crossplane-key-agentplane-agents-all-models-reader
+  namespace: litellm
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - litellm-crossplane-key-agentplane-agents-all-models
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: crossplane-key-agentplane-agents-all-models-reader
+  namespace: litellm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: crossplane-key-agentplane-agents-all-models-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: crossplane-provider-credentials-reader
+    namespace: litellm
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-crossplane-key-agentplane-agents-all-models-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - litellm
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: crossplane-provider-credentials-reader
+      remoteNamespace: litellm
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: litellm-key-agentplane-agents-all-models
+  namespace: litellm
+spec:
+  data:
+    - remoteRef:
+        key: litellm-crossplane-key-agentplane-agents-all-models
+        property: attribute.key
+      secretKey: api-key
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-crossplane-key-agentplane-agents-all-models-secret-store
+  target:
+    creationPolicy: Owner
+    name: litellm-key-agentplane-agents-all-models
+    template:
+      metadata:
+        annotations: {}
+      type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-cheap-experiments
+  namespace: litellm
+stringData:
+  consumer: haku-console-temporary-agent-experiments
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-cheap-experiments
+  namespace: litellm
+spec:
+  forProvider:
+    budgetDuration: 30d
+    keyAlias: cheap-experiments
+    maxBudget: 50
+    metadataSecretRef:
+      name: litellm-key-metadata-cheap-experiments
+    models:
+      - google/goog-generate/gemini-3.7-flash
+      - google/goog-generate/gemini-3.5-flash-lite
+      - google/goog-embed/gemini-embedding-2
+      - google/goog-embed/gemini-embedding-001
+      - mistral/oai-chat/codestral-2508
+      - mistral/oai-chat/codestral-latest
+      - mistral/oai-chat/magistral-medium-latest
+      - mistral/oai-chat/magistral-small-latest
+      - mistral/oai-chat/ministral-14b-latest
+      - mistral/oai-chat/ministral-14b-2512
+      - mistral/oai-chat/ministral-8b-latest
+      - mistral/oai-chat/ministral-8b-2512
+      - mistral/oai-chat/ministral-3b-latest
+      - mistral/oai-chat/ministral-3b-2512
+      - mistral/oai-chat/mistral-code-fim-latest
+      - mistral/oai-chat/mistral-code-latest
+      - mistral/oai-chat/mistral-medium
+      - mistral/oai-chat/mistral-medium-2604
+      - mistral/oai-chat/mistral-medium-3
+      - mistral/oai-chat/mistral-medium-3-5
+      - mistral/oai-chat/mistral-medium-3.5
+      - mistral/oai-chat/mistral-medium-latest
+      - mistral/oai-chat/mistral-small-2603
+      - mistral/oai-chat/mistral-small-latest
+      - mistral/oai-chat/mistral-vibe-cli-fast
+      - mistral/oai-chat/mistral-vibe-cli-latest
+      - mistral/oai-chat/mistral-vibe-cli-with-tools
+      - mistral/oai-chat/voxtral-small-2507
+      - mistral/oai-chat/voxtral-small-latest
+      - anthropic-api/ant-messages/claude-haiku-5-5
+      - chatgpt-sub/ant-messages/gpt-6-luna
+      - chatgpt-sub/oai-responses/gpt-6-luna
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+  writeConnectionSecretToRef:
+    name: litellm-crossplane-key-cheap-experiments
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: crossplane-key-cheap-experiments-reader
+  namespace: litellm
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - litellm-crossplane-key-cheap-experiments
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: crossplane-key-cheap-experiments-reader
+  namespace: litellm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: crossplane-key-cheap-experiments-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: crossplane-provider-credentials-reader
+    namespace: litellm
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-crossplane-key-cheap-experiments-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - litellm
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: crossplane-provider-credentials-reader
+      remoteNamespace: litellm
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: litellm-key-cheap-experiments
+  namespace: litellm
+spec:
+  data:
+    - remoteRef:
+        key: litellm-crossplane-key-cheap-experiments
+        property: attribute.key
+      secretKey: api-key
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-crossplane-key-cheap-experiments-secret-store
+  target:
+    creationPolicy: Owner
+    name: litellm-key-cheap-experiments
+    template:
+      metadata:
+        annotations:
+          description: LiteLLM virtual key for temporary agent experiments; Mistral, Google, Anthropic Haiku, and OpenAI Luna only
+      type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-buildbuddy-live-tests
+  namespace: litellm
+stringData:
+  consumer: buildbuddy-live-openai-tests
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-buildbuddy-live-tests
+  namespace: litellm
+spec:
+  forProvider:
+    budgetDuration: 30d
+    keyAlias: buildbuddy-live-tests
+    maxBudget: 50
+    metadataSecretRef:
+      name: litellm-key-metadata-buildbuddy-live-tests
+    models:
+      - google/goog-generate/gemini-3.7-flash
+      - google/goog-generate/gemini-3.5-flash-lite
+      - google/goog-embed/gemini-embedding-2
+      - google/goog-embed/gemini-embedding-001
+      - mistral/oai-chat/codestral-2508
+      - mistral/oai-chat/codestral-latest
+      - mistral/oai-chat/magistral-medium-latest
+      - mistral/oai-chat/magistral-small-latest
+      - mistral/oai-chat/ministral-14b-latest
+      - mistral/oai-chat/ministral-14b-2512
+      - mistral/oai-chat/ministral-8b-latest
+      - mistral/oai-chat/ministral-8b-2512
+      - mistral/oai-chat/ministral-3b-latest
+      - mistral/oai-chat/ministral-3b-2512
+      - mistral/oai-chat/mistral-code-fim-latest
+      - mistral/oai-chat/mistral-code-latest
+      - mistral/oai-chat/mistral-medium
+      - mistral/oai-chat/mistral-medium-2604
+      - mistral/oai-chat/mistral-medium-3
+      - mistral/oai-chat/mistral-medium-3-5
+      - mistral/oai-chat/mistral-medium-3.5
+      - mistral/oai-chat/mistral-medium-latest
+      - mistral/oai-chat/mistral-small-2603
+      - mistral/oai-chat/mistral-small-latest
+      - mistral/oai-chat/mistral-vibe-cli-fast
+      - mistral/oai-chat/mistral-vibe-cli-latest
+      - mistral/oai-chat/mistral-vibe-cli-with-tools
+      - mistral/oai-chat/voxtral-small-2507
+      - mistral/oai-chat/voxtral-small-latest
+      - anthropic-api/ant-messages/claude-haiku-5-5
+      - chatgpt-sub/ant-messages/gpt-6-luna
+      - chatgpt-sub/oai-responses/gpt-6-luna
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+  writeConnectionSecretToRef:
+    name: litellm-crossplane-key-buildbuddy-live-tests
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: crossplane-key-buildbuddy-live-tests-reader
+  namespace: litellm
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - litellm-crossplane-key-buildbuddy-live-tests
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: crossplane-key-buildbuddy-live-tests-reader
+  namespace: litellm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: crossplane-key-buildbuddy-live-tests-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: crossplane-provider-credentials-reader
+    namespace: litellm
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-crossplane-key-buildbuddy-live-tests-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - litellm
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: crossplane-provider-credentials-reader
+      remoteNamespace: litellm
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: litellm-key-buildbuddy-live-tests
+  namespace: litellm
+spec:
+  data:
+    - remoteRef:
+        key: litellm-crossplane-key-buildbuddy-live-tests
+        property: attribute.key
+      secretKey: api-key
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-crossplane-key-buildbuddy-live-tests-secret-store
+  target:
+    creationPolicy: Owner
+    name: litellm-key-buildbuddy-live-tests
+    template:
+      metadata:
+        annotations: {}
+      type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-agentplane-staging
+  namespace: litellm
+stringData:
+  consumer: agentplane-staging
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-agentplane-staging
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: agentplane-staging
+    metadataSecretRef:
+      name: litellm-key-metadata-agentplane-staging
+    models:
+      - chatgpt-sub/oai-responses/gpt-6.2-astra
+      - chatgpt-sub/oai-responses/gpt-6-luna
+      - chatgpt-sub/oai-responses/gpt-6.2-sol
+      - chatgpt-sub/oai-responses/gpt-6.1-terra
+      - chatgpt-sub/oai-responses/gpt-6.3-astra
+      - openai/oai-responses/gpt-6.2-astra
+      - openai/oai-responses/gpt-6.2-sol
+      - openai/oai-responses/gpt-6.1-terra
+      - openai/oai-responses/gpt-6-luna
+      - anthropic-max20/ant-messages/claude-opus-5-5
+      - anthropic-max20/ant-messages/claude-sonnet-5-5
+      - anthropic-max20/ant-messages/claude-fable-5-2
+      - anthropic-max20/ant-messages/claude-haiku-5-5
+      - antigravity/ant-messages/claude-opus-4-6-thinking
+      - antigravity/ant-messages/claude-sonnet-4-6
+      - antigravity/ant-messages/gemini-3-flash
+      - antigravity/ant-messages/gemini-3.5-flash-lite
+      - antigravity/ant-messages/gemini-3.8-flash-high
+      - antigravity/ant-messages/gemini-3.1-flash-image
+      - antigravity/ant-messages/gpt-oss-120b-medium
+      - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+      - basalt/oai-chat/mistral-5-nano-mxfp4-1m
+      - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
+      - anthropic-api/ant-messages/claude-haiku-5-5
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+  writeConnectionSecretToRef:
+    name: litellm-crossplane-key-agentplane-staging
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: crossplane-key-agentplane-staging-reader
+  namespace: litellm
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - litellm-crossplane-key-agentplane-staging
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: crossplane-key-agentplane-staging-reader
+  namespace: litellm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: crossplane-key-agentplane-staging-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: crossplane-provider-credentials-reader
+    namespace: litellm
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-crossplane-key-agentplane-staging-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - litellm
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: crossplane-provider-credentials-reader
+      remoteNamespace: litellm
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: litellm-key-agentplane-staging
+  namespace: litellm
+spec:
+  data:
+    - remoteRef:
+        key: litellm-crossplane-key-agentplane-staging
+        property: attribute.key
+      secretKey: api-key
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-crossplane-key-agentplane-staging-secret-store
+  target:
+    creationPolicy: Owner
+    name: litellm-key-agentplane-staging
+    template:
+      metadata:
+        annotations: {}
+      type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-public-coder-agent
+  namespace: litellm
+stringData:
+  consumer: public-coder-agent
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-public-coder-agent
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: public-coder-agent
+    metadataSecretRef:
+      name: litellm-key-metadata-public-coder-agent
+    models:
+      - chatgpt-sub/ant-messages/gpt-6.2-astra
+      - chatgpt-sub/ant-messages/gpt-6-luna
+      - chatgpt-sub/ant-messages/gpt-6.2-sol
+      - chatgpt-sub/ant-messages/gpt-6.1-terra
+      - chatgpt-sub/oai-responses/gpt-6.2-astra
+      - chatgpt-sub/oai-responses/gpt-6-luna
+      - chatgpt-sub/oai-responses/gpt-6.2-sol
+      - chatgpt-sub/oai-responses/gpt-6.1-terra
+      - chatgpt-sub/oai-responses/gpt-6.3-astra
+      - google/goog-generate/gemini-3.7-flash
+      - google/goog-generate/gemini-3.5-flash-lite
+      - antigravity/ant-messages/claude-opus-4-6-thinking
+      - antigravity/ant-messages/claude-sonnet-4-6
+      - antigravity/ant-messages/gemini-3-flash
+      - antigravity/ant-messages/gemini-3.5-flash-lite
+      - antigravity/ant-messages/gemini-3.8-flash-high
+      - antigravity/ant-messages/gemini-3.1-flash-image
+      - antigravity/ant-messages/gpt-oss-120b-medium
+      - google/goog-embed/gemini-embedding-2
+      - google/goog-embed/gemini-embedding-001
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+  writeConnectionSecretToRef:
+    name: litellm-crossplane-key-public-coder-agent
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: crossplane-key-public-coder-agent-reader
+  namespace: litellm
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - litellm-crossplane-key-public-coder-agent
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: crossplane-key-public-coder-agent-reader
+  namespace: litellm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: crossplane-key-public-coder-agent-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: crossplane-provider-credentials-reader
+    namespace: litellm
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-crossplane-key-public-coder-agent-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - litellm
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: crossplane-provider-credentials-reader
+      remoteNamespace: litellm
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: litellm-key-public-coder-agent
+  namespace: litellm
+spec:
+  data:
+    - remoteRef:
+        key: litellm-crossplane-key-public-coder-agent
+        property: attribute.key
+      secretKey: api-key
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-crossplane-key-public-coder-agent-secret-store
+  target:
+    creationPolicy: Owner
+    name: litellm-key-public-coder-agent
+    template:
+      metadata:
+        annotations:
+          description: LiteLLM virtual key for least-credential runner-proxy-mediated Haku Console Codex shells; GPT-6, Gemini and Antigravity chat models, plus embeddings
+          reflector.v1.k8s.emberstack.com/reflection-allowed: "true"
+          reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces: haku-console
+          reflector.v1.k8s.emberstack.com/reflection-auto-enabled: "true"
+          reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: haku-console
+      type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-claude-subscription-clients
+  namespace: litellm
+stringData:
+  consumer: laptop-litellm-claude
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-claude-subscription-clients
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: claude-subscription-clients
+    keyWoSecretRef:
+      key: api-key
+      name: litellm-client-key-claude-subscription-clients
+    keyWoVersion: "1"
+    metadataSecretRef:
+      name: litellm-key-metadata-claude-subscription-clients
+    models:
+      - anthropic-max20/ant-messages/claude-opus-5-5
+      - anthropic-max20/ant-messages/claude-sonnet-5-5
+      - anthropic-max20/ant-messages/claude-fable-5-2
+      - anthropic-max20/ant-messages/claude-haiku-5-5
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-codex-clients
+  namespace: litellm
+stringData:
+  consumer: laptop-codex-claude, agent-box-codex
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-codex-clients
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: codex-clients
+    keyWoSecretRef:
+      key: api-key
+      name: litellm-client-key-codex-clients
+    keyWoVersion: "1"
+    metadataSecretRef:
+      name: litellm-key-metadata-codex-clients
+    models:
+      - chatgpt-sub/ant-messages/gpt-6.2-astra
+      - chatgpt-sub/ant-messages/gpt-6.2-sol
+      - chatgpt-sub/ant-messages/gpt-6-luna
+      - chatgpt-sub/ant-messages/gpt-6.1-terra
+    teamIdRef:
+      name: team-codex-clients
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-gemini-clients
+  namespace: litellm
+stringData:
+  consumer: laptop-gemini-claude
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-gemini-clients
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: gemini-clients
+    keyWoSecretRef:
+      key: api-key
+      name: litellm-client-key-gemini-clients
+    keyWoVersion: "1"
+    metadataSecretRef:
+      name: litellm-key-metadata-gemini-clients
+    models:
+      - google/goog-generate/gemini-3.7-flash
+      - google/goog-generate/gemini-3.5-flash-lite
+    teamIdRef:
+      name: team-gemini-clients
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-antigravity-clients
+  namespace: litellm
+stringData:
+  consumer: laptop-antigravity-claude
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-antigravity-clients
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: antigravity-clients
+    keyWoSecretRef:
+      key: api-key
+      name: litellm-client-key-antigravity-clients
+    keyWoVersion: "1"
+    metadataSecretRef:
+      name: litellm-key-metadata-antigravity-clients
+    models:
+      - antigravity/ant-messages/claude-opus-4-6-thinking
+      - antigravity/ant-messages/claude-sonnet-4-6
+      - antigravity/ant-messages/gemini-3-flash
+      - antigravity/ant-messages/gemini-3.5-flash-lite
+      - antigravity/ant-messages/gemini-3.8-flash-high
+      - antigravity/ant-messages/gemini-3.1-flash-image
+      - antigravity/ant-messages/gpt-oss-120b-medium
+    teamIdRef:
+      name: team-antigravity-clients
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-atlas-inference-wyrm2
+  namespace: litellm
+stringData:
+  consumer: wyrm2-atlas-inference
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-atlas-inference-wyrm2
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: atlas-inference-wyrm2
+    keyWoSecretRef:
+      key: api-key
+      name: litellm-client-key-atlas-inference-wyrm2
+    keyWoVersion: "1"
+    metadataSecretRef:
+      name: litellm-key-metadata-atlas-inference-wyrm2
+    models:
+      - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+      - basalt/oai-chat/mistral-5-nano-mxfp4-1m
+      - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-atlas-inference-rugged
+  namespace: litellm
+stringData:
+  consumer: rugged-atlas-inference
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-atlas-inference-rugged
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: atlas-inference-rugged
+    keyWoSecretRef:
+      key: api-key
+      name: litellm-client-key-atlas-inference-rugged
+    keyWoVersion: "1"
+    metadataSecretRef:
+      name: litellm-key-metadata-atlas-inference-rugged
+    models:
+      - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+      - basalt/oai-chat/mistral-5-nano-mxfp4-1m
+      - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-atlas-inference-iguana
+  namespace: litellm
+stringData:
+  consumer: iguana-atlas-inference
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-atlas-inference-iguana
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: atlas-inference-iguana
+    keyWoSecretRef:
+      key: api-key
+      name: litellm-client-key-atlas-inference-iguana
+    keyWoVersion: "1"
+    metadataSecretRef:
+      name: litellm-key-metadata-atlas-inference-iguana
+    models:
+      - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+      - basalt/oai-chat/mistral-5-nano-mxfp4-1m
+      - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-key-metadata-atlas-inference-atlas
+  namespace: litellm
+stringData:
+  consumer: atlas-atlas-inference
+type: Opaque
+---
+apiVersion: litellm.m.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: key-atlas-inference-atlas
+  namespace: litellm
+spec:
+  forProvider:
+    keyAlias: atlas-inference-atlas
+    keyWoSecretRef:
+      key: api-key
+      name: litellm-client-key-atlas-inference-atlas
+    keyWoVersion: "1"
+    metadataSecretRef:
+      name: litellm-key-metadata-atlas-inference-atlas
+    models:
+      - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+      - basalt/oai-chat/mistral-5-nano-mxfp4-1m
+      - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
+  providerConfigRef:
+    kind: ProviderConfig
+    name: default
