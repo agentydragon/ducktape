@@ -413,6 +413,7 @@ py_test(
         "//:conftest",
         "//cluster/cdk8s/providers/prometheus_operator:servicemonitor",
         "@pypi//more_itertools",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )

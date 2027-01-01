@@ -5,6 +5,7 @@ Generated output is not committed: CI renders it to the `rendered` branch
 """
 
 import os
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -15,7 +16,7 @@ import pytest_bazel
 import yaml
 from python.runfiles import Runfiles
 
-from cluster.cdk8s.manifest_roots import FLUX_ROOT, GENERATED_ROOT, MANIFEST_ROOTS, PARKED_ROOT
+from cluster.cdk8s.manifest_roots import FLUX_ROOT, GENERATED_ROOT, IMAGE_PINS_ROOT, MANIFEST_ROOTS, PARKED_ROOT
 from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS
 from cluster.cdk8s.testing.manifests import find_resource
 
@@ -53,6 +54,24 @@ def active_manifests_by_path(manifests_by_path: ManifestsByPath) -> ManifestsByP
 @pytest.fixture(scope="module")
 def documents(active_manifests_by_path: ManifestsByPath) -> list[dict[str, Any]]:
     return [doc for docs in active_manifests_by_path.values() for doc in docs]
+
+
+def test_placeholder_images_have_pins(generated: Path, active_manifests_by_path: ManifestsByPath) -> None:
+    pinned = {
+        image["name"]
+        for path in (generated / IMAGE_PINS_ROOT).glob("**/*image-pins/kustomization.yaml")
+        for image in yaml.safe_load(path.read_text())["images"]
+        if image.get("newTag") and image["newTag"] != "unset"
+    }
+    # Scan the rendered text to include image references inside serialized ConfigMap settings too.
+    placeholder = re.compile(r"([a-z0-9][a-z0-9._:/-]*):unset(?![\w.-])")
+    missing = {
+        (str(path), image)
+        for path in active_manifests_by_path
+        for image in placeholder.findall((generated / path).read_text())
+        if image not in pinned
+    }
+    assert not missing, f"rendered images without an image-pins entry: {sorted(missing)}"
 
 
 def test_home_switch_runner_can_use_both_home_zones(documents: list[dict[str, Any]]) -> None:

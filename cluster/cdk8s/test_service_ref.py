@@ -1,5 +1,6 @@
 """Service references distinguish client-facing ports from Pod ports and preserve endpoint overrides."""
 
+import pytest
 import pytest_bazel
 from more_itertools import one
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitorSpecEndpoints
@@ -49,6 +50,12 @@ def test_service_port_targets_the_pods_port() -> None:
     assert port.target_port == 8080
     assert _SERVICE.container_port().number == 8080
     assert _SERVICE.k8s_container_port().container_port == 8080
+
+
+def test_port_names_fit_in_a_container_port() -> None:
+    assert Port(name="test-abcdefghij", number=1234).container_port().name == "test-abcdefghij"
+    with pytest.raises(ValueError, match="15 characters"):
+        Port(name="test-abcdefghijk", number=1234)
 
 
 def test_monitor_derives_service_selector_and_port_without_changing_custom_endpoints() -> None:
