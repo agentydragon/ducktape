@@ -725,9 +725,8 @@ it("holds and reports only the Environment being suspended while another one is 
       target.uid === "test-uid-a" ? new Promise<void>((_, reject) => (refuse = reject)) : Promise.resolve()
     );
   const row = (name: string) => {
-    const found = [...container.querySelectorAll("tr")].find((tr) =>
-      tr.querySelector("td:nth-child(2)")?.textContent?.startsWith(name)
-    );
+    const action = container.querySelector(`button[aria-label="More actions for ${name}"]`);
+    const found = action?.closest("tr");
     if (!found) throw new Error(`Missing row for ${name}`);
     return found;
   };

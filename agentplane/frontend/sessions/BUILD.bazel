@@ -1044,6 +1044,7 @@ ts_library(
         "//agentplane/frontend/ui:icons",
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:time_ago",
+        "//agentplane/frontend/ui/content_row",
     ],
 )
 

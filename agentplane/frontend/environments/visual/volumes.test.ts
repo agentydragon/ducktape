@@ -158,10 +158,9 @@ visual("test_environment_form_test_coder_preset_layout", "both", async (page, ca
   await expect(page.locator(".mantine-Pill-root")).toHaveCount(14);
   const environments = page
     .getByRole("table")
-    .filter({ has: page.getByRole("columnheader", { name: "Status", exact: true }) });
-  const headers = environments.locator("thead tr th");
-  await expect(headers.nth(0)).toHaveText("Status");
-  await expect(headers.nth(1)).toHaveText("Name");
+    .filter({ has: page.getByRole("columnheader", { name: "Name", exact: true }) });
+  await expect(environments.getByRole("columnheader").first()).toHaveText("Name");
+  await expect(environments.getByRole("columnheader", { name: "Status", exact: true })).toHaveCount(0);
   const rows = environments.locator("tbody tr");
   await expect(rows).toHaveCount(3);
   for (const row of await rows.all()) {

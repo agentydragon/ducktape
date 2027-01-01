@@ -165,6 +165,7 @@ ts_library(
         "//agentplane/frontend/ui:icons",
         "//agentplane/frontend/ui:last_seen",
         "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui/content_row",
         "//agentplane/policy/api:policy_service_pb",
     ],
 )

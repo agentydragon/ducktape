@@ -145,6 +145,7 @@ ts_library(
         "//agentplane/frontend/ui:last_seen",
         "//agentplane/frontend/ui:pending_mark",
         "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui/content_row",
         "//agentplane/mcp_edge/api:connection_service_pb",
         "//agentplane/proto:identity_pb",
     ],

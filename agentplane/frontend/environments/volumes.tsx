@@ -15,6 +15,7 @@ import {
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
+import { ContentRow } from "../ui/content_row/row";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, type JSX, type ReactNode, useMemo, useState } from "react";
 import {
@@ -459,7 +460,6 @@ function VolumeTableHead({ picking }: { picking: boolean }): JSX.Element {
   return (
     <Table.Thead>
       <Table.Tr>
-        {picking && <Table.Th>Choose</Table.Th>}
         <Table.Th>Volume</Table.Th>
         {!picking && <Table.Th visibleFrom="sm">Purpose</Table.Th>}
         <Table.Th visibleFrom="sm" ta="right">
@@ -471,7 +471,6 @@ function VolumeTableHead({ picking }: { picking: boolean }): JSX.Element {
         {!picking && <Table.Th visibleFrom="sm">Pool</Table.Th>}
         <Table.Th visibleFrom="sm">Layout</Table.Th>
         <Table.Th visibleFrom="sm">Kubernetes</Table.Th>
-        {!picking && <Table.Th aria-label="Delete" />}
       </Table.Tr>
     </Table.Thead>
   );
@@ -513,8 +512,8 @@ function DeleteButton({
   );
 }
 
-const PICKER_COLUMNS = 5;
-const INVENTORY_COLUMNS = 10;
+const PICKER_COLUMNS = 4;
+const INVENTORY_COLUMNS = 9;
 
 function poolLabel(v: Volume, poolNames: ReadonlyMap<string, string> | undefined): string {
   return poolNames?.get(v.poolUid) ?? (poolNames ? "Unknown pool · " : "Pool UID · ") + v.poolUid;
@@ -614,53 +613,65 @@ function VolumeTable({
                 return (
                   <Fragment key={v.uid}>
                     <ExpandingRow open={open} onToggle={() => toggle(v.uid)}>
-                      {onPick && (
-                        <Table.Td>
-                          <Button
-                            size="compact-xs"
-                            variant="light"
-                            aria-label={"Select " + v.uid}
-                            disabled={stale}
-                            onClick={() => onPick(v.uid)}
-                          >
-                            Select
-                          </Button>
-                        </Table.Td>
-                      )}
                       <Table.Td>
-                        <RowToggle open={open} onToggle={() => toggle(v.uid)}>
-                          <Text span inherit ff="monospace">
-                            {v.uid.slice(0, 8)}
-                          </Text>
-                        </RowToggle>
-                        <Stack gap={2} hiddenFrom="sm" mt={2}>
-                          <Text size="sm">
-                            {[
-                              ...(onPick ? [] : [purposeName(v.purpose)]),
-                              formatBytes(v.capacityBytes),
-                              ...(onPick ? [] : [poolLabel(v, poolNames)]),
-                              layoutName(v.layout),
-                            ].join(" · ")}
-                          </Text>
-                          {!onPick && (
-                            <Text size="sm" component="div">
-                              {v.environmentUid && !v.deleting && "Attached to "}
-                              <Attachment volume={v} />
+                        <ContentRow
+                          title={
+                            <RowToggle open={open} onToggle={() => toggle(v.uid)}>
+                              <Text span inherit ff="monospace">
+                                {v.uid.slice(0, 8)}
+                              </Text>
+                            </RowToggle>
+                          }
+                          actions={
+                            onPick ? (
+                              <Button
+                                size="compact-xs"
+                                variant="light"
+                                aria-label={"Select " + v.uid}
+                                disabled={stale}
+                                onClick={() => onPick(v.uid)}
+                              >
+                                Select
+                              </Button>
+                            ) : onDelete ? (
+                              <DeleteButton
+                                volume={v}
+                                refusal={refusal ?? (stale ? "Deletion waits for a current volume list." : null)}
+                                onDelete={() => onDelete({ volume: v })}
+                              />
+                            ) : null
+                          }
+                        >
+                          <Stack gap={2} hiddenFrom="sm" mt={2}>
+                            <Text size="sm">
+                              {[
+                                ...(onPick ? [] : [purposeName(v.purpose)]),
+                                formatBytes(v.capacityBytes),
+                                ...(onPick ? [] : [poolLabel(v, poolNames)]),
+                                layoutName(v.layout),
+                              ].join(" · ")}
                             </Text>
-                          )}
-                          {!onPick && (
-                            <Text size="sm" component="div">
-                              Identity <VolumeIdentity volume={v} />
+                            {!onPick && (
+                              <Text size="sm" component="div">
+                                {v.environmentUid && !v.deleting && "Attached to "}
+                                <Attachment volume={v} />
+                              </Text>
+                            )}
+                            {!onPick && (
+                              <Text size="sm" component="div">
+                                Identity <VolumeIdentity volume={v} />
+                              </Text>
+                            )}
+                            {sessions && (!Array.isArray(sessions) || sessions.length > 0) && (
+                              <Group gap="xs">{sessions}</Group>
+                            )}
+                            <Text size="xs" c="dimmed">
+                              Kubernetes · <KubernetesSummary volume={v} />
                             </Text>
-                          )}
-                          {sessions && (!Array.isArray(sessions) || sessions.length > 0) && (
-                            <Group gap="xs">{sessions}</Group>
-                          )}
-                          <Text size="xs" c="dimmed">
-                            Kubernetes · <KubernetesSummary volume={v} />
-                          </Text>
-                        </Stack>
+                          </Stack>
+                        </ContentRow>
                       </Table.Td>
+
                       {!onPick && (
                         <Table.Td visibleFrom="sm" style={nowrap}>
                           {purposeName(v.purpose)}
@@ -697,15 +708,6 @@ function VolumeTable({
                       <Table.Td visibleFrom="sm" style={nowrap}>
                         <KubernetesSummary volume={v} />
                       </Table.Td>
-                      {onDelete && (
-                        <Table.Td w={1}>
-                          <DeleteButton
-                            volume={v}
-                            refusal={refusal ?? (stale ? "Deletion waits for a current volume list." : null)}
-                            onDelete={() => onDelete({ volume: v })}
-                          />
-                        </Table.Td>
-                      )}
                     </ExpandingRow>
                     {open && (
                       <DetailsRow columns={onPick ? PICKER_COLUMNS : INVENTORY_COLUMNS}>
@@ -923,23 +925,26 @@ export function VolumesPage(): JSX.Element {
                 row={(width) => (
                   <>
                     <Table.Td>
-                      <SkeletonText width="5rem" />
-                      <Stack gap={2} hiddenFrom="sm" mt={2}>
-                        <SkeletonText width={width} />
-                        <SkeletonText width="40%" />
-                        <SkeletonText size="xs" width="60%" />
-                      </Stack>
+                      <ContentRow
+                        title={<SkeletonText width="5rem" />}
+                        actions={
+                          <SkeletonOf>
+                            <ActionIcon variant="subtle" />
+                          </SkeletonOf>
+                        }
+                      >
+                        <Stack gap={2} hiddenFrom="sm" mt={2}>
+                          <SkeletonText width={width} />
+                          <SkeletonText width="40%" />
+                          <SkeletonText size="xs" width="60%" />
+                        </Stack>
+                      </ContentRow>
                     </Table.Td>
-                    {Array.from({ length: INVENTORY_COLUMNS - 2 }, (_, index) => (
+                    {Array.from({ length: INVENTORY_COLUMNS - 1 }, (_, index) => (
                       <Table.Td key={index} visibleFrom="sm">
                         <SkeletonText width={width} />
                       </Table.Td>
                     ))}
-                    <Table.Td w={1}>
-                      <SkeletonOf>
-                        <ActionIcon variant="subtle" />
-                      </SkeletonOf>
-                    </Table.Td>
                   </>
                 )}
               />

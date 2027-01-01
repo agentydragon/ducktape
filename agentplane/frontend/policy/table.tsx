@@ -9,6 +9,7 @@ import { IdentityLink } from "../references/links";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import type { StreamStatus } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
+import { ContentRow } from "../ui/content_row/row";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { BINDING_STATE_MARKS } from "../ui/status_mark";
@@ -47,16 +48,11 @@ const NOT_REVOCABLE = {
   identity: "Owned by its identity, and deleted with it.",
 } as const;
 
-function BindingsTableHead({ revocable }: { revocable: boolean }): JSX.Element {
+function BindingsTableHead(): JSX.Element {
   return (
     <Table.Thead>
       <Table.Tr>
-        <Table.Th />
         <Table.Th>Binding</Table.Th>
-        <Table.Th visibleFrom="sm">Provenance</Table.Th>
-        <Table.Th visibleFrom="sm">Expires</Table.Th>
-        <Table.Th visibleFrom="sm">Policy sets</Table.Th>
-        {revocable && <Table.Th />}
       </Table.Tr>
     </Table.Thead>
   );
@@ -66,12 +62,12 @@ function BindingsTableHead({ revocable }: { revocable: boolean }): JSX.Element {
 export function BindingsPlaceholder({ status }: { status: StreamStatus }): JSX.Element {
   return (
     <Table>
-      <BindingsTableHead revocable={false} />
+      <BindingsTableHead />
       <Placeholder
         waitingFor={status.name}
         since={status.connection.since}
         shape="table"
-        columns={5}
+        columns={1}
         count={2}
         row={(width) => {
           const policySet = (
@@ -80,25 +76,15 @@ export function BindingsPlaceholder({ status }: { status: StreamStatus }): JSX.E
             </SkeletonOf>
           );
           return (
-            <>
-              <Table.Td>
-                <Skeleton circle height="var(--agentplane-icon-size)" />
-              </Table.Td>
-              <Table.Td>
-                <SkeletonText width={width} />
-                <Stack gap="xs" hiddenFrom="sm" mt="xs">
-                  <SkeletonText size="xs" width="70%" />
-                  {policySet}
-                </Stack>
-              </Table.Td>
-              <Table.Td visibleFrom="sm">
-                <SkeletonText width="6rem" />
-              </Table.Td>
-              <Table.Td visibleFrom="sm">
-                <SkeletonText width="4rem" />
-              </Table.Td>
-              <Table.Td visibleFrom="sm">{policySet}</Table.Td>
-            </>
+            <Table.Td>
+              <ContentRow
+                leading={<Skeleton circle height="var(--agentplane-icon-size)" />}
+                title={<SkeletonText width={width} />}
+              >
+                <SkeletonText size="xs" width="70%" />
+                {policySet}
+              </ContentRow>
+            </Table.Td>
           );
         }}
       />
@@ -129,14 +115,13 @@ export function BindingsTable({
     if (selected && hasSelection) selectedRow.current?.focus();
   }, [selected, hasSelection]);
   const setsByUid = policySetsByUid(policySets);
-  const columns = onRevoke === null ? 5 : 6;
   return (
     <Table>
-      <BindingsTableHead revocable={onRevoke !== null} />
+      <BindingsTableHead />
       <Table.Tbody>
         {bindings.length === 0 && (
           <Table.Tr>
-            <Table.Td colSpan={columns}>
+            <Table.Td>
               <Text size="sm" c="dimmed">
                 No binding names this identity.
               </Text>
@@ -205,75 +190,72 @@ export function BindingsTable({
               bg={name === selected ? "var(--mantine-color-blue-light)" : undefined}
             >
               <Table.Td>
-                <Tooltip
-                  label={
-                    <Stack gap={2}>
-                      <Text size="sm" fw={600}>
-                        {state.title}
-                      </Text>
-                      {state.reasons.map((reason) => (
-                        <Text key={reason} size="xs">
-                          {reason}
-                        </Text>
-                      ))}
-                    </Stack>
+                <ContentRow
+                  leading={
+                    <Tooltip
+                      label={
+                        <Stack gap={2}>
+                          <Text size="sm" fw={600}>
+                            {state.title}
+                          </Text>
+                          {state.reasons.map((reason) => (
+                            <Text key={reason} size="xs">
+                              {reason}
+                            </Text>
+                          ))}
+                        </Stack>
+                      }
+                      withArrow
+                      multiline
+                      w={320}
+                    >
+                      <Box component="span" role="img" aria-label={state.title} tabIndex={0}>
+                        <MarkGlyph mark={BINDING_STATE_MARKS[state.kind]} size="small" />
+                      </Box>
+                    </Tooltip>
                   }
-                  withArrow
-                  multiline
-                  w={320}
+                  title={
+                    <Tooltip label={subjectLabel(binding)} withArrow>
+                      <Text size="sm" fw={600}>
+                        {name}
+                      </Text>
+                    </Tooltip>
+                  }
+                  actions={
+                    onRevoke && (
+                      <>
+                        {" "}
+                        {(canRevoke ? canRevoke(binding) : source === "operator") ? (
+                          <RevokeButton binding={binding} revoke={onRevoke} held={revokeHeld} />
+                        ) : (
+                          <Tooltip
+                            label={
+                              source in NOT_REVOCABLE
+                                ? NOT_REVOCABLE[source as keyof typeof NOT_REVOCABLE]
+                                : "This binding cannot be revoked here."
+                            }
+                          >
+                            <Button size="compact-xs" data-disabled onClick={(event) => event.preventDefault()}>
+                              Revoke
+                            </Button>
+                          </Tooltip>
+                        )}{" "}
+                      </>
+                    )
+                  }
                 >
-                  <Box component="span" role="img" aria-label={state.title} tabIndex={0}>
-                    <MarkGlyph mark={BINDING_STATE_MARKS[state.kind]} size="small" />
-                  </Box>
-                </Tooltip>
-              </Table.Td>
-              <Table.Td>
-                <Tooltip label={subjectLabel(binding)} withArrow>
-                  <Text size="sm" fw={600}>
-                    {name}
-                  </Text>
-                </Tooltip>
-                {binding.spec?.subject?.selector.case === "identity" && binding.spec.subject.selector.value.uid && (
-                  <Text size="xs">
-                    For <IdentityLink uid={binding.spec.subject.selector.value.uid} />
-                  </Text>
-                )}
-                {onRevoke && <RevokeFailure binding={binding} />}
-                <Stack gap="xs" hiddenFrom="sm" mt="xs">
-                  <Text size="xs" c="dimmed">
+                  {binding.spec?.subject?.selector.case === "identity" && binding.spec.subject.selector.value.uid && (
+                    <Text size="xs">
+                      For <IdentityLink uid={binding.spec.subject.selector.value.uid} />
+                    </Text>
+                  )}
+                  {onRevoke && <RevokeFailure binding={binding} />}
+                  <Text size="xs" c={expiresAt && expiresAt.getTime() < Date.now() ? "red" : "dimmed"}>
                     {sourceLabel} · expires {expiresAt ? <TimeAgo value={expiresAt} /> : "never"}
                   </Text>
                   {labels}
-                </Stack>
+                </ContentRow>
               </Table.Td>
-              <Table.Td visibleFrom="sm">
-                <Text size="sm">{sourceLabel}</Text>
-              </Table.Td>
-              <Table.Td visibleFrom="sm">
-                <Text size="sm" c={expiresAt && expiresAt.getTime() < Date.now() ? "red" : undefined}>
-                  {expiresAt ? <TimeAgo value={expiresAt} /> : "never"}
-                </Text>
-              </Table.Td>
-              <Table.Td visibleFrom="sm">{labels}</Table.Td>
-              {onRevoke && (
-                <Table.Td>
-                  {(canRevoke ? canRevoke(binding) : source === "operator") ? (
-                    <RevokeButton binding={binding} revoke={onRevoke} held={revokeHeld} />
-                  ) : (
-                    <Tooltip
-                      label={
-                        source in NOT_REVOCABLE
-                          ? NOT_REVOCABLE[source as keyof typeof NOT_REVOCABLE]
-                          : "This binding cannot be revoked here."
-                      }
-                    >
-                      <Button size="compact-xs" data-disabled onClick={(event) => event.preventDefault()}>
-                        Revoke
-                      </Button>
-                    </Tooltip>
-                  )}
-                </Table.Td>
-              )}
             </Table.Tr>
           );
         })}

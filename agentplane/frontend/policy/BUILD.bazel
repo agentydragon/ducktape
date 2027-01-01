@@ -155,6 +155,7 @@ ts_library(
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:status_mark",
         "//agentplane/frontend/ui:time_ago",
+        "//agentplane/frontend/ui/content_row",
         "//agentplane/frontend/ui/pill_group",
         "//agentplane/policy/api:policy_service_pb",
     ],
