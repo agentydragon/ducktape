@@ -99,27 +99,31 @@ it("renders generic families, symbols and emoji in the pinned fonts", async () =
   });
 });
 
+function readRecords(): { role: string; checkpoint: string | null; path: string }[] {
+  const root = join(output, "test-outputs");
+  return readdirSync(join(root, "records")).map((name) => {
+    const record = JSON.parse(readFileSync(join(root, "records", name), "utf8")) as {
+      role: string;
+      checkpoint: string | null;
+      path: string;
+    };
+    return { ...record, path: join(root, record.path) };
+  });
+}
+
 it("pairs viewport and element screenshots with pre-capture diagnostics", async () => {
   await runVisualCase("pair", desktop, async (page, capture) => {
     await capture();
     await capture({ target: page.getByRole("button"), checkpoint: "button" });
   });
-  const root = join(output, "test-outputs");
-  const records = readdirSync(join(root, "records")).map(
-    (name) =>
-      JSON.parse(readFileSync(join(root, "records", name), "utf8")) as {
-        role: string;
-        checkpoint: string | null;
-        path: string;
-      }
-  );
+  const records = readRecords();
   expect(records).toHaveLength(4);
   for (const checkpoint of [null, "button"]) {
     const pair = records.filter((record) => record.checkpoint === checkpoint);
     expect(pair.map((record) => record.role).sort()).toEqual(["diagnostics", "screenshot"]);
     const record = pair.find((record) => record.role === "diagnostics");
     if (!record) throw new Error("Missing capture diagnostics");
-    expect(JSON.parse(readFileSync(join(root, record.path), "utf8"))).toMatchObject({
+    expect(JSON.parse(readFileSync(record.path, "utf8"))).toMatchObject({
       case_id: "pair",
       checkpoint,
       sample: "before_screenshot",
@@ -127,6 +131,29 @@ it("pairs viewport and element screenshots with pre-capture diagnostics", async 
       target: checkpoint ? { tag: "button" } : null,
     });
   }
+}, 30000);
+
+it("reports how long the page stalled when a case fails", async () => {
+  await expect(
+    runVisualCase("stalled", desktop, async (page) => {
+      // Hold the main thread well past the page's 100 ms lag timer.
+      await page.evaluate(() => {
+        const end = performance.now() + 600;
+        while (performance.now() < end);
+      });
+      await page.waitForFunction(() => (window.__visualMainThreadLag__?.longestMs ?? 0) > 400);
+      throw new Error("stalled case failed");
+    })
+  ).rejects.toThrow("stalled case failed");
+  const record = readRecords().find((record) => record.role === "diagnostics" && record.checkpoint === "failure");
+  if (!record) throw new Error("Missing failure diagnostics");
+  const report = JSON.parse(readFileSync(record.path, "utf8")) as {
+    page_main_thread: { longestMs: number };
+    busiest_processes: { type: string | null }[];
+  };
+  expect(report.page_main_thread.longestMs).toBeGreaterThan(400);
+  // The renderer that ran the loop is the busiest process.
+  expect(report.busiest_processes[0]?.type).toBe("renderer");
 }, 30000);
 
 it("moves the whole clock when a fixture replaces Date.now", async () => {

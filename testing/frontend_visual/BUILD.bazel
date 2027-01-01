@@ -58,6 +58,7 @@ filegroup(
         ":capture_diagnostics_js",
         ":fonts",
         ":frozen_clock_js",
+        ":main_thread_lag_js",
         "//testing/browser:chromium-flags.json",
     ],
     visibility = ["//visibility:public"],
@@ -105,6 +106,11 @@ py_library(
 js_library(
     name = "frozen_clock_js",
     srcs = ["assets/frozen_clock.js"],
+)
+
+js_library(
+    name = "main_thread_lag_js",
+    srcs = ["assets/main_thread_lag.js"],
 )
 
 py_test(

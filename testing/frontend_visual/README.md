@@ -77,6 +77,13 @@ bbr test //package:visual_test \
   failing test cannot publish an existing trace, check the exception note
   for its recovery path.
 
+### Failure diagnostics
+
+A failed TypeScript case also publishes role `diagnostics`, checkpoint `failure`: since case start, the page's
+longest main-thread stall (how late a 100 ms timer fired, and when), the runner's event-loop delay, and the
+machine's CPU time (`iowait`, `steal`), PSI and busiest processes (Chromium's `--type`). Read it before blaming
+the app for a timeout. Python `VisualPage` has no equivalent.
+
 ## Health and determinism
 
 - Assert app readiness first. [Capture checks](page_capture.py) cover fonts,

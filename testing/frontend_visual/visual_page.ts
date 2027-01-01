@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import * as fs from "node:fs";
 import { dirname, join } from "node:path";
+import { monitorEventLoopDelay, type ELDHistogram } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { chromium, type Locator, type Page } from "playwright";
 import { publishFile } from "../../devinfra/testing/output_writer";
@@ -18,6 +19,7 @@ interface Rect {
 declare global {
   interface Window {
     __visualNetworkLedger__?: { pending: string[]; violations: string[] };
+    __visualMainThreadLag__?: { longestMs: number; endedAt: string | null };
     captureDiagnostics(
       targets?: [Element],
       extra?: Rect | null
@@ -167,6 +169,96 @@ function harnessFile(harness: string, pageUrl: string, url: string): string | nu
   return fs.existsSync(file) ? file : null;
 }
 
+const PRESSURE = ["cpu", "io", "memory"] as const;
+const CPU_FIELDS = ["user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal"] as const;
+// /proc counts CPU time in USER_HZ, which Linux fixes at 100 for user space.
+const seconds = (ticks: number) => ticks / 100;
+
+interface MachineSample {
+  at: number;
+  cpu: number[];
+  pressure: Record<(typeof PRESSURE)[number], number | null>;
+  processes: Map<string, Process>;
+}
+
+// `type` is Chromium's --type argument, which names a browser child such as a renderer. The children rewrite
+// their command line with spaces between arguments.
+interface Process {
+  comm: string;
+  type: string | null;
+  ticks: number;
+}
+
+/** CPU time and pressure on the test's machine, to tell a stalled machine from a stalled page or runner. */
+function sampleMachine(): MachineSample {
+  const pressure = (kind: string): number | null => {
+    const path = `/proc/pressure/${kind}`;
+    // Kernels built without PSI have no /proc/pressure.
+    if (!fs.existsSync(path)) return null;
+    return Number(/^some .* total=(\d+)$/m.exec(fs.readFileSync(path, "utf8"))![1]);
+  };
+  const processes = new Map<string, Process>();
+  for (const pid of fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
+    let stat: string;
+    let cmdline: string;
+    try {
+      stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+      cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8");
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      // The process exited after the listing.
+      if (code === "ENOENT" || code === "ESRCH") continue;
+      throw error;
+    }
+    const close = stat.lastIndexOf(")");
+    // Fields from the third (state) on; utime and stime are the 14th and 15th.
+    const fields = stat.slice(close + 2).split(" ");
+    processes.set(pid, {
+      comm: stat.slice(stat.indexOf("(") + 1, close),
+      type: /[\0 ]--type=([^\0 ]+)/.exec(cmdline)?.[1] ?? null,
+      ticks: Number(fields[11]) + Number(fields[12]),
+    });
+  }
+  return {
+    at: performance.now(),
+    cpu: fs.readFileSync("/proc/stat", "utf8").split("\n")[0]!.trim().split(/\s+/).slice(1).map(Number),
+    pressure: { cpu: pressure("cpu"), io: pressure("io"), memory: pressure("memory") },
+    processes,
+  };
+}
+
+/** What a failed case's machine, runner and page did since the case started. */
+async function failureReport(page: Page, loop: ELDHistogram, start: MachineSample) {
+  const end = sampleMachine();
+  // A stalled page may not answer; the report must not wait on it.
+  const pageLag = await Promise.race([
+    page.evaluate(() => window.__visualMainThreadLag__ ?? null).catch((error: unknown) => String(error)),
+    new Promise<string>((resolve) => setTimeout(() => resolve("no answer within 5 s"), 5000).unref()),
+  ]);
+  return {
+    elapsed_s: (end.at - start.at) / 1000,
+    page_main_thread: pageLag,
+    runner_event_loop: { max_ms: loop.max / 1e6, p99_ms: loop.percentile(99) / 1e6 },
+    machine_cpu_s: Object.fromEntries(CPU_FIELDS.map((field, i) => [field, seconds(end.cpu[i]! - start.cpu[i]!)])),
+    machine_pressure_some_ms: Object.fromEntries(
+      PRESSURE.map((kind) => {
+        const [before, after] = [start.pressure[kind], end.pressure[kind]];
+        return [kind, before === null || after === null ? null : (after - before) / 1000];
+      })
+    ),
+    busiest_processes: [...end.processes]
+      .map(([pid, { comm, type, ticks }]) => ({
+        pid,
+        comm,
+        type,
+        cpu_s: seconds(ticks - (start.processes.get(pid)?.ticks ?? 0)),
+      }))
+      .filter((process) => process.cpu_s > 0)
+      .sort((a, b) => b.cpu_s - a.cpu_s)
+      .slice(0, 8),
+  };
+}
+
 /** Where to capture `clip`, in document coordinates: inside the viewport if it fits, so Playwright doesn't resize it.
  *
  * `fullPage` on a page taller than the viewport has Chromium grow the viewport for the capture. That rasters sticky
@@ -214,9 +306,13 @@ export async function runVisualCase(caseId: string, viewport: Viewport, body: Vi
     timezoneId: "UTC",
     reducedMotion: "reduce",
   });
+  const start = sampleMachine();
+  const loop = monitorEventLoopDelay({ resolution: 20 });
+  loop.enable();
   try {
     const asset = (name: string) => fs.readFileSync(join(assets, name), "utf8");
     await context.addInitScript(`(() => { ${asset("frozen_clock.js")} frozenClock(1738411200000);
+${asset("main_thread_lag.js")} mainThreadLag();
 window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
     // Pages show some UUIDs they mint. Count in session storage, so a reloaded page mints new ones.
     await context.addInitScript(() => {
@@ -287,6 +383,14 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
       // Tests may skip capture or trigger a handled fetch failure after their last screenshot.
       await waitForStable(page);
       expect(errors).toEqual([]);
+    } catch (error) {
+      diagnostics("failure", {
+        case_id: caseId,
+        checkpoint: "failure",
+        sample: "failure",
+        ...(await failureReport(page, loop, start)),
+      });
+      throw error;
     } finally {
       if (trace) {
         const path = join(output, "trace.zip");
@@ -295,6 +399,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
       }
     }
   } finally {
+    loop.disable();
     await context.close();
   }
 }

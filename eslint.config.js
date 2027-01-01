@@ -124,6 +124,7 @@ export default [
       "testing/frontend_visual/assets/capture_diagnostics.js",
       "testing/frontend_visual/assets/capture_diagnostics_fixture.js",
       "testing/frontend_visual/assets/frozen_clock.js",
+      "testing/frontend_visual/assets/main_thread_lag.js",
     ],
     languageOptions: {
       sourceType: "script",
