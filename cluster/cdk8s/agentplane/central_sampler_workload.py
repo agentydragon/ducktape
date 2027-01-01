@@ -8,7 +8,10 @@ from urllib.parse import urlsplit
 
 from cdk8s import ApiObjectMetadata, Duration, Size
 from cdk8s_plus_34 import (
+    Capability,
     ContainerResources,
+    ContainerSecurityContextProps,
+    ContainerSecutiryContextCapabilities,
     Cpu,
     CpuResources,
     DeploymentStrategy,
@@ -39,17 +42,23 @@ from cluster.cdk8s.agentplane import (
 )
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.platform_instructions import platform_instructions
+from cluster.cdk8s.agentplane.service_database import role_secret_name
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import json_config
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.probes import grpc_probe
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
+from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Port
 from cluster.cdk8s.settings_file import SettingsFile
 
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-central-sampler:unset"
+_SUPERVISOR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-code-mode-supervisor:unset"
+_SUPERVISOR_CONFIG_ENV = "AGENTPLANE_CODE_MODE_SUPERVISOR_CONFIG"
+_SUPERVISOR_DATABASE_URL_ENV = "AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL"
 _LOGS_PATH = "/var/log/central-sampler"
 # The shutdown budget must fit inside the Pod's 60-second termination grace.
+_TERMINATION_GRACE = Duration.seconds(60)
 _SHUTDOWN_DRAIN_TIMEOUT = duration_pb2.Duration(seconds=40)
 _SHUTDOWN_BUDGET = duration_pb2.Duration(seconds=55)
 
@@ -181,12 +190,58 @@ class CentralSampler(Construct):
                     max_surge=PercentOrAbsolute.absolute(0), max_unavailable=PercentOrAbsolute.absolute(1)
                 ),
             ),
-            termination_grace=Duration.seconds(60),
+            termination_grace=_TERMINATION_GRACE,
             placement=placement,
             registry_secret_name=registry_secret_name,
             telemetry_enabled=True,
             go_memory_limit=True,
         )
+        if props.code_mode_supervisor is not None:
+            if props.code_mode_pool_reader is None:
+                raise ValueError("Code Mode supervisor requires the Sampler pool reader and database grants")
+            supervisor_settings = props.code_mode_supervisor
+            limits = supervisor_settings.limits
+            shutdown = (
+                limits.drain_grace.ToTimedelta()
+                + limits.cancel_budget.ToTimedelta()
+                + limits.worker_reap_timeout.ToTimedelta()
+            )
+            if shutdown.total_seconds() >= _TERMINATION_GRACE.to_seconds():
+                raise ValueError("Code Mode supervisor shutdown must fit inside the Sampler Pod's termination grace")
+            supervisor_settings_file = SettingsFile(
+                self,
+                "supervisor-settings",
+                metadata=ApiObjectMetadata(name=f"{central_sampler.SUPERVISOR_NAME}-settings", namespace=namespace),
+                content=json_config(supervisor_settings),
+                path="/etc/agentplane-code-mode-supervisor/settings.json",
+            )
+            supervisor_database = SecretRef(
+                namespace=namespace, name=role_secret_name(database.CODE_MODE_SUPERVISOR_ROLE)
+            ).key("uri")
+            supervisor = workload.deployment.add_container(
+                name=central_sampler.SUPERVISOR_NAME,
+                image=_SUPERVISOR_IMAGE,
+                env_variables={
+                    _SUPERVISOR_DATABASE_URL_ENV: supervisor_database.env_value(self, "supervisor-database-url")
+                },
+                ports=[Port(name="code-mode-health", number=central_sampler.SUPERVISOR_HEALTH_PORT).container_port()],
+                # NOT_SERVING during drain removes readiness without restarting the supervisor.
+                readiness=grpc_probe(
+                    port=central_sampler.SUPERVISOR_HEALTH_PORT, initial_delay_seconds=0, period_seconds=5
+                ),
+                resources=ContainerResources(
+                    cpu=CpuResources(request=Cpu.millis(250), limit=Cpu.millis(2000)),
+                    memory=MemoryResources(request=Size.mebibytes(512), limit=Size.gibibytes(1)),
+                ),
+                security_context=ContainerSecurityContextProps(
+                    ensure_non_root=True,
+                    user=1000,
+                    group=1000,
+                    allow_privilege_escalation=False,
+                    capabilities=ContainerSecutiryContextCapabilities(drop=[Capability.ALL]),
+                ),
+            )
+            supervisor_settings_file.mount_into(supervisor, env=_SUPERVISOR_CONFIG_ENV)
         settings_file.mount_into(workload.container, env=central_sampler.CONFIG_FILE_ENV)
         workload.container.mount(_LOGS_PATH, Volume.from_empty_dir(self, "logs-volume", "logs"))
         workload_tls.service_certificate(
