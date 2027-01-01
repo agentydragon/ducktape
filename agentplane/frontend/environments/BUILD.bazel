@@ -371,6 +371,7 @@ ts_library(
         "//agentplane/frontend/ui:mark_glyph",
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:status_mark",
+        "//agentplane/frontend/ui/content_tabs",
         "//agentplane/frontend/ui/header_menu",
         "//agentplane/proto:session_pb",
     ],

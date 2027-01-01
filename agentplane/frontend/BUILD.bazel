@@ -144,6 +144,7 @@ ts_library(
         "//agentplane/frontend/transport:stream_status",
         "//agentplane/frontend/ui:format_bytes",
         "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui/content_tabs",
     ],
 )
 

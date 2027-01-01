@@ -8,6 +8,7 @@ import { PushSettings } from "../actions/push/settings";
 
 import { readHistoryCacheUsage, type HistoryCacheUsage } from "../storage/history_cache";
 import { streamRegistry } from "../transport/stream_status";
+import { ContentTabPanel } from "../ui/content_tabs/panel";
 import { formatBytes } from "../ui/format_bytes";
 import { Placeholder } from "../ui/placeholder";
 
@@ -103,18 +104,16 @@ export function Settings({
             <Tabs.Tab value="notifications">Notifications</Tabs.Tab>
             <Tabs.Tab value="storage">Storage</Tabs.Tab>
           </Tabs.List>
-          <Tabs.Panel value="oauth-clients" pt="sm">
+          <ContentTabPanel value="oauth-clients">
             <Connections />
-          </Tabs.Panel>
-          <Tabs.Panel value="mcp-servers" pt="sm">
+          </ContentTabPanel>
+          <ContentTabPanel value="mcp-servers">
             <McpServers />
-          </Tabs.Panel>
-          <Tabs.Panel value="notifications" pt="sm">
+          </ContentTabPanel>
+          <ContentTabPanel value="notifications">
             <PushSettings />
-          </Tabs.Panel>
-          <Tabs.Panel value="storage" pt="sm">
-            {opened && tab === "storage" && <StorageSettings />}
-          </Tabs.Panel>
+          </ContentTabPanel>
+          <ContentTabPanel value="storage">{opened && tab === "storage" && <StorageSettings />}</ContentTabPanel>
         </Tabs>
       </Modal>
     </Modal.Stack>
