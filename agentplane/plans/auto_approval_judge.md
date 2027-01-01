@@ -292,6 +292,17 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    tool output are evidence. The `Dispatch` proto doesn't expose the submitter yet, and how the App's proxied
    input is attributed needs checking on a live receipt. Model roles can't carry this: an agent with Session control
    sends user-role text.
+
+   **Direction, not a build go** (Rai, 2027-01-01 21:44 UTC): "I think SubmitInput as a direct thing would probably
+   go away, since it is a bit too direct a control for agent to agent communication". Agents would then reach other
+   Sessions only through mailbox entries, which carry a verified sender. Three things follow:
+   - Only Rai would send `SubmitInput`, so the submitter record stays a simple consent test.
+   - A worker's task arrives as agent-written `SessionSpec.instructions` and mail. That is evidence, not consent;
+     the worker's consent is inherited (open question 2).
+   - Inbox notices stay `SubmitInput` from the Dispatcher's own service identity
+     ([Dispatcher](../controlplane/session_dispatcher/dispatcher/README.md)), so they are evidence by the same test.
+     The hosted-harness concern narrows to notices, which a native reviewer still reads as user turns.
+
 7. **Model route.** A required setting of the reviewer preset, such as the existing GPT-6 Luna route
    ([cost](#cost-of-a-separate-judge)).
 8. **Verdict and record.** Guardian's strict JSON shape. Outcome rules come from the configured rule text;
@@ -324,7 +335,8 @@ with two more constraints:
 
 - **Consent.** Agentplane delivers input as user turns, so either reviewer would treat an agent's `SubmitInput` as
   the user's consent. This confirms Rai's 2026-12-31 20:23 UTC suspicion. Agentplane doesn't use Codex's typed
-  agent-message channel.
+  agent-message channel. Without agent `SubmitInput` (Rai's direction in step 6), inbox notices would still reach it
+  as user turns.
 - **Claude behind our route.** The adapter sets `ANTHROPIC_BASE_URL`, so from 2027-02-16 auto mode needs our route
   to pass the server-check fields through. **Unverified:** whether LiteLLM does.
 
