@@ -275,7 +275,7 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 	if uid != request.GetIdentityUid() {
 		return nil, status.Error(codes.NotFound, "Identity not found")
 	}
-	if err := s.requireKnownPolicySets(ctx, request.GetPolicySets()); err != nil {
+	if err := checkGrantSetNames(request.GetPolicySets()); err != nil {
 		return nil, err
 	}
 	unkeyed := proto.CloneOf(request)
@@ -290,8 +290,7 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 		// DeleteIdentity removes this grant in the transaction that tombstones the Identity.
 		Labels: map[string]string{resolution.IdentityUIDLabel: uid},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: uid}}},
-			PolicySetRefs: requestedSets(request.GetPolicySets()),
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: uid}}},
 		},
 		Grant: keyed,
 	}
@@ -299,7 +298,7 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 	if keyed != nil {
 		name = keyedBindingName(identity, request.GetIdempotencyKey())
 	}
-	created, err := s.createPolicyBinding(ctx, name, binding, request.GetExpiresAt(), identity.UID)
+	created, err := s.createPolicyBinding(ctx, name, binding, request.GetPolicySets(), request.GetExpiresAt(), identity.UID)
 	if err != nil {
 		if keyed == nil || !errors.Is(err, errBindingNameTaken) {
 			return nil, err
@@ -314,15 +313,6 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 		return nil, status.Error(codes.Internal, "PolicyBinding response is invalid")
 	}
 	return &policypb.GrantIdentityPolicyBindingResponse{Binding: message}, nil
-}
-
-// requestedSets leaves resolution to the writer transaction.
-func requestedSets(names []string) []*resourcepb.SetReference {
-	refs := make([]*resourcepb.SetReference, len(names))
-	for i, name := range names {
-		refs[i] = &resourcepb.SetReference{Name: name}
-	}
-	return refs
 }
 
 func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *policypb.RevokeIdentityPolicyBindingRequest) (*policypb.RevokeIdentityPolicyBindingResponse, error) {
