@@ -58,17 +58,16 @@ func (t *tools) read(ctx context.Context, requestID string, wait waitOptions) (*
 	stream, err := t.core.WatchActionRequest(watchCtx, &pb.WatchActionRequestRequest{RequestId: requestID, Until: until})
 	var last *pb.ActionRequest
 	for err == nil {
-		var frame actionwatch.Frame
-		frame, err = actionwatch.Recv(stream, requestID)
-		if err != nil {
+		receipt, recvErr := actionwatch.Recv(stream, requestID)
+		if errors.Is(recvErr, actionwatch.ErrEmptyReceipt) || errors.Is(recvErr, actionwatch.ErrWrongRequest) {
+			t.logger.ErrorContext(ctx, "invalid Action watch receipt", "error", recvErr)
+			return nil, updatesLost
+		}
+		if recvErr != nil {
+			err = recvErr
 			break
 		}
-		// Edge answers from the last frame at EOF or deadline, even for a
-		// malformed stream. Report the violation without logging the payload.
-		if frame.ValidationErr != nil {
-			t.logger.ErrorContext(ctx, "invalid Action watch receipt", "error", frame.ValidationErr)
-		}
-		last = frame.Receipt
+		last = receipt
 	}
 	// The deadline travels to the core as grpc-timeout, so the core can end the stream DEADLINE_EXCEEDED before this
 	// side's clock reaches it.

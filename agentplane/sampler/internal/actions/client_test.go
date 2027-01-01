@@ -387,19 +387,22 @@ func TestAwaitRejectsMalformedWatchFrames(t *testing.T) {
 	running := &action_servicepb.ActionRequest{Id: id, State: action_servicepb.ActionState_ACTION_STATE_RUNNING}
 	other := &action_servicepb.ActionRequest{Id: "018f4e32-6632-7e7f-83dd-7f90ccf84f70", State: action_servicepb.ActionState_ACTION_STATE_SUCCEEDED}
 	for _, tc := range []struct {
-		name        string
-		frame, want *action_servicepb.ActionRequest
+		name            string
+		verified, frame *action_servicepb.ActionRequest
 	}{
-		{"empty", nil, running},
-		{"different request", other, other},
+		{"empty", running, nil},
+		{"different request", running, other},
+		{"different request first", nil, other},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			service := &actionsService{watch: func(call int, stream grpc.ServerStreamingServer[action_servicepb.WatchActionRequestResponse]) error {
 				if call != 1 {
 					return status.Error(codes.Internal, "unexpected retry")
 				}
-				if err := stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: running}); err != nil {
-					return err
+				if tc.verified != nil {
+					if err := stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: tc.verified}); err != nil {
+						return err
+					}
 				}
 				return stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: tc.frame})
 			}}
@@ -410,8 +413,8 @@ func TestAwaitRejectsMalformedWatchFrames(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err := session.Await(t.Context(), id)
-			if err == nil || status.Code(err) != codes.Unknown || !proto.Equal(got, tc.want) {
-				t.Fatalf("Await = %v, %v; want %v and a receipt error", got, err, tc.want)
+			if err == nil || status.Code(err) != codes.Unknown || !proto.Equal(got, tc.verified) {
+				t.Fatalf("Await = %v, %v; want %v and a receipt error", got, err, tc.verified)
 			}
 		})
 	}
