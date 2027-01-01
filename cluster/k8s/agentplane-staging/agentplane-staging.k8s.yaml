@@ -5085,16 +5085,6 @@ data:
           ]
         }
       },
-      "gateway": {
-        "target": "runtime-gateway.agentplane-staging.svc.cluster.local:8082",
-        "tls": {
-          "ca_file": "/run/agentplane/workload-trust/ca-certificates.crt",
-          "server_uri": "spiffe://agentplane/runtime-proxy",
-          "cert_file": "/run/agentplane/workload-tls/tls.crt",
-          "key_file": "/run/agentplane/workload-tls/tls.key",
-          "client_uri": "spiffe://agentplane/central-sampler"
-        }
-      },
       "rpc": {
         "listen_address": "0.0.0.0:8083",
         "tls": {
@@ -5176,6 +5166,16 @@ data:
       "code_mode_pool_calls": {
         "max_in_flight": 8,
         "rescan_interval": "1s"
+      },
+      "identity_executor": {
+        "target": "controlplane.agentplane-staging.svc.cluster.local:8080",
+        "tls": {
+          "ca_file": "/run/agentplane/workload-trust/ca-certificates.crt",
+          "server_uri": "spiffe://agentplane/session-dispatcher",
+          "cert_file": "/run/agentplane/workload-tls/tls.crt",
+          "key_file": "/run/agentplane/workload-tls/tls.key",
+          "client_uri": "spiffe://agentplane/central-sampler"
+        }
       }
     }
 immutable: false
