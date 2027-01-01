@@ -45,8 +45,8 @@
       "sha256": "8ep23YXW2Oa2MgXI3Z3AmV1h5H9mdsf6mKl3P47ZYas="
     },
     "skill-cluster_health": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cluster_health%2Fsha256-d4f48fd7f731/cluster_health.skill",
-      "sha256": "1PSP1/cxmv+8lNa3fAG32mKWjye4EX6iVccbuaK4rPk="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cluster_health%2Fsha256-32f3a021cc0d/cluster_health.skill",
+      "sha256": "MvOgIcwNhrbGRHyLL2JflZA1aTGgGbGD6Z/i2lgndpA="
     },
     "skill-cnpg_region_switch": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cnpg_region_switch%2Fsha256-973e8e79e8da/cnpg_region_switch.skill",
