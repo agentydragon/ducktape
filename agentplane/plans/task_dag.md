@@ -1908,9 +1908,9 @@ not ad hoc grants. Test an allowed and denied operation; do not add privileges a
 ### `LLM_ROUTE_GRANT_REVIEW` — revisit the accounts' LLM route sets
 
 **Unscheduled; operator, 2026-12-30:** "Let's give them all routes with Todo to consider revisiting".
-The `claude-ai` and `haku-agent` bindings hold all four `llm-routes-*` sets
-([`llm_route_sets.py`](../../cluster/cdk8s/agentplane/llm_route_sets.py)). Consider narrowing them to
-the routes each actually calls.
+The `claude-ai` binding holds all four `llm-routes-*` sets
+([`llm_route_sets.py`](../../cluster/cdk8s/agentplane/llm_route_sets.py)). Consider narrowing it to
+the routes it actually calls. The `haku` binding keeps only the local and Anthropic routes (operator, 2026-12-31).
 
 ### `ANTHROPIC_ROUTES_VIA_LLM_INGRESS` — central sampler's Anthropic API routes through LLM ingress
 

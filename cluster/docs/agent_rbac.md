@@ -173,13 +173,11 @@ The retained ServiceAccount's direct Kubernetes access includes:
 The standing Claude and Haku Identities select the `coinbase` PolicySet for GET egress to
 `api.coinbase.com`. Separate account-use policies let them act as the `claude-ai` and `haku`
 Kubernetes accounts. Native RoleBindings authorize those accounts to read the named Secret.
-These grants do not make
-`claude-ai` an alias for Haku: it has no Haku sandbox write authority or staging operator access,
-and `haku-agent` has no direct static Haku profile grants.
+These grants do not make `claude-ai` an alias for Haku: it has no Haku sandbox write authority
+or staging operator access.
 
 The `kubernetes-inspection-reads` PolicySet auto-approves `kubernetes_admin`'s resource-usage reads
-(`nodes_stats_summary`, `nodes_top`, `pods_top`) for the `claude-ai` and `haku-agent` Identity
-bindings and the Haku preset. They run as the operator's cluster-admin passthrough identity but
+(`nodes_stats_summary`, `nodes_top`, `pods_top`) for the `claude-ai` and `haku` Identity bindings. They run as the operator's cluster-admin passthrough identity but
 return only metrics; every other `kubernetes_admin` Action stays manual.
 
 Agentplane-managed Haku launches use an Identity with their own preset selections, which an
@@ -221,7 +219,6 @@ The chart renders a ServiceAccount, static RBAC, credential and one-rule use set
 - Each preset (`public-coder`, `finance-agent`, `haku`) has its own account with cluster diagnostics.
 - `claude-ai` keeps its legacy diagnostic scope and the Coinbase and Plaid readers.
   It has the cluster reader without the additional named CPAP and BuildBuddy reads.
-  `haku-agent` shares the `haku` account.
 
 Sandbox Pods and Action command boxes project no Kubernetes-audience token: an agent reaches the
 API server only through the proxy as an account its use set names, and learns the
@@ -245,17 +242,15 @@ Roles and bindings for static subjects.
 For example, the `cluster-diagnostics` PolicySet allows specific SeaweedFS HTTP reads.
 The Kubernetes `cluster-diagnostics-reader` ClusterRole has its own explicit bindings.
 
-| Access path                                    | Logical profile or contract                                                                           |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `oidc-ksbx-groups:haku` group                  | Static Haku OIDC                                                                                      |
-| `haku:access-profile:haku` group               | Static Haku Console                                                                                   |
-| `haku-sandbox/haku` ServiceAccount             | Static Haku compute                                                                                   |
-| `agentplane-staging/claude-ai` Identity        | Standing Claude.ai caller with an Action PolicyBinding and a Kubernetes account                       |
-| `agentplane-staging/haku-agent` Identity       | Standing Haku caller with an Action PolicyBinding; acts as the `haku` preset's Kubernetes account     |
-| Managed `haku` preset                          | Covers public-coder's Kubernetes reads. Tests compare its permissions with each static Haku identity. |
-| Managed `finance-agent` preset                 | Public-coder diagnostics plus finance-specific reads. The preset has its own Kubernetes account.      |
-| `agentplane-staging/claude-ai` ServiceAccount  | Retained account with independent RoleBindings. Standing Actions use the Identity.                    |
-| `agentplane-staging/haku-agent` ServiceAccount | Retained account. Standing Actions use the Identity.                                                  |
+| Access path                                   | Logical profile or contract                                                                           |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `oidc-ksbx-groups:haku` group                 | Static Haku OIDC                                                                                      |
+| `haku:access-profile:haku` group              | Static Haku Console                                                                                   |
+| `haku-sandbox/haku` ServiceAccount            | Static Haku compute                                                                                   |
+| `agentplane-staging/claude-ai` Identity       | Standing Claude.ai caller with an Action PolicyBinding and a Kubernetes account                       |
+| Managed `haku` preset                         | Covers public-coder's Kubernetes reads. Tests compare its permissions with each static Haku identity. |
+| Managed `finance-agent` preset                | Public-coder diagnostics plus finance-specific reads. The preset has its own Kubernetes account.      |
+| `agentplane-staging/claude-ai` ServiceAccount | Retained account with independent RoleBindings. Standing Actions use the Identity.                    |
 
 The `finance-agent`, `haku` and `claude-ai` accounts share a
 `plaid-mcp` RoleBinding for read-only control-plane metadata (Pods, Services,

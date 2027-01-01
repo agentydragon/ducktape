@@ -103,12 +103,7 @@ from cluster.cdk8s.agentplane import (
     workload_certificate_admission,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.actions_staging_policies import (
-    CLAUDE_AI,
-    EGRESS_POLICIES,
-    HAKU_AGENT,
-    add_staging_action_policies,
-)
+from cluster.cdk8s.agentplane.actions_staging_policies import CLAUDE_AI, EGRESS_POLICIES, add_staging_action_policies
 from cluster.cdk8s.agentplane.app_settings import runtime_catalog
 from cluster.cdk8s.agentplane.chart import environment_chart
 from cluster.cdk8s.agentplane.codex_models import OPENAI_API_AUTO_COMPACT_TOKENS, codex_auto_compact_tokens
@@ -1484,8 +1479,7 @@ def _add_accounts_and_identities(chart: Chart, env: Environment) -> list[Service
 
     # Preserve manifest order: the standing account follows the Identity resources.
     _add_preset_identities(chart, env)
-    _add_standing_identities(chart, env)
-    # haku-agent uses the haku account above.
+    _add_standing_identity(chart, env)
     add_account(
         kubernetes_account_ref.account(env.namespace, "claude-ai"), "The claude-ai agent's own Kubernetes identity."
     )
@@ -1522,17 +1516,13 @@ def _add_preset_identities(chart: Chart, env: Environment) -> None:
         )
 
 
-def _add_standing_identities(chart: Chart, env: Environment) -> None:
-    for caller, description in (
-        (CLAUDE_AI, "The agent behind Connections enrolled from the Claude.ai MCP connector."),
-        (HAKU_AGENT, "Agents of the 'haku' preset, which clone haku-state and work from it the way Haku itself does."),
-    ):
-        Identity(
-            chart,
-            f"identity-{caller.identity}",
-            metadata=ApiObjectMetadata(name=caller.identity, namespace=env.namespace),
-            description=description,
-        )
+def _add_standing_identity(chart: Chart, env: Environment) -> None:
+    Identity(
+        chart,
+        f"identity-{CLAUDE_AI.identity}",
+        metadata=ApiObjectMetadata(name=CLAUDE_AI.identity, namespace=env.namespace),
+        description="The agent behind Connections enrolled from the Claude.ai MCP connector.",
+    )
 
 
 def delivery_chart(app: App, env: Environment = ENV) -> Chart:

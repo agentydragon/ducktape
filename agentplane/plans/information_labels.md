@@ -76,7 +76,7 @@ Friction to test in the walkthrough:
 - Each Volume has an Identity and attaches only to that Identity’s Environments ([#29543](https://github.com/agentydragon/ducktape/pull/29543)), so files stay under one mark.
 - Every launch from one preset group runs as the group’s Identity, `public-coder`, `haku` or `finance-agent` ([#29105](https://github.com/agentydragon/ducktape/pull/29105)). A group’s launches would share one mark.
 - `inference-experiments` is in `DEFAULT_POLICIES` ([`egress.py`](../../cluster/cdk8s/agentplane/egress.py)), so every preset Identity, `haku` included, reaches the cheap-experiments routes (Gemini, Mistral, Haiku 5.5, GPT-6 Luna; [`policies.py`](../../model_catalog/policies.py)) through LiteLLM egress, outside route grants. Rai, 2026-12-29: “Inference-\* should be separate from 1 actually, if I want to change the LLM inference things I can do that manually differently”.
-- Would-be conflicts: `finance-agent`, `claude-ai` and `haku-agent` hold finance reads and every route set; `claude-ai` and `haku-agent` also hold GitHub writes, so each of their GitHub writes is the bug-report case.
+- Would-be conflicts: `finance-agent` and `claude-ai` hold finance reads and every route set; `haku` holds finance reads and the local and Anthropic routes. The `claude-ai` and `haku` GitHub writes are the bug-report case.
 - PolicyService keeps no history: a revoke deletes the `policy_binding` row and `policy_set` keeps only the current spec ([baseline](../policy/migrations/00054_baseline.sql)). A mark that revoking never lowers cannot be derived yet.
 
 ## Before implementing

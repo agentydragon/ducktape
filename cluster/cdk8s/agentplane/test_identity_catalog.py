@@ -62,15 +62,13 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
         for doc in _of(staging_manifests, "EgressCredential")
     }
 
-    # haku-agent acts as the `haku` preset's account and has none of its own.
-    assert "k8s-account-haku-agent" not in credentials
-    for name, account_name in (("claude-ai", "claude-ai"), ("haku-agent", "haku")):
+    for name in ("claude-ai", "haku"):
         assert (staging.ENV.namespace, name) in identities
         binding = one(doc for doc in _of(staging_manifests, "PolicyBinding") if doc["metadata"]["name"] == name)
         assert binding["spec"]["forProvider"]["subject"] == {"identity": {"name": name}}
         selected = [ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]]
         assert "coinbase" in selected
-        account = kubernetes_account_ref.account(staging.ENV.namespace, account_name)
+        account = kubernetes_account_ref.account(staging.ENV.namespace, name)
         assert account.credential_name in selected
         assert credentials[account.credential_name] == {
             "kubernetesServiceAccount": {"name": account.name, "namespace": account.namespace}
