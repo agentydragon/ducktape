@@ -46,6 +46,7 @@ from cluster.cdk8s.agentplane.egress import (
     BUILDBUDDY_POLICY,
     GITHUB_AGENTYDRAGON_AGENT_POLICY,
     INFERENCE_EXPERIMENTS_POLICY,
+    kubernetes_account_rule,
 )
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
     ACTIVITYWATCH_READ_POLICY,
@@ -527,22 +528,27 @@ def _add_operator_admin(scope: Construct) -> None:
 
 def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_gitlab_ci: Identity) -> None:
     """Render staging Identities and the policies bound to them."""
+    shared_diagnostics = kubernetes_account_ref.shared_diagnostics(_NAMESPACE)
     _policy_set(
         scope,
         BASELINE_POLICY,
         description=(
             "Create Sessions as yourself and bind them to your own Environments; read Alertmanager alerts, "
             "public package and toolchain downloads, public GitHub repositories via Git, GitHub Actions logs and "
-            "artifacts, and public PR visual reports. Auto-approve GitHub get_me and SSH list_targets."
+            "artifacts, and public PR visual reports. Read SeaweedFS status and use the shared Kubernetes "
+            "diagnostics account. Auto-approve GitHub get_me and SSH list_targets."
         ),
         rules=[
             *BASELINE_PLATFORM_GRANTS,
+            *seaweedfs_status_egress_rules(),
+            kubernetes_account_rule(shared_diagnostics),
             Rule.egress(
                 hosts=[alertmanager_endpoint.WEB.fqdn], methods=["GET"], paths=["/api/v2/alerts"], cluster_internal=True
             ),
             AutoApproveIf.exact_actions(actions=_GITHUB_IDENTITY_READS),
             AutoApproveIf.exact_actions(actions=_SSH_READS),
         ],
+        git_owned_credentials=[shared_diagnostics.credential_name],
     )
     _add_operator_admin(scope)
     # The principal a Connection enrolled from the Claude.ai MCP connector acts as, picked by

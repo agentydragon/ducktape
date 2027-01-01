@@ -162,20 +162,23 @@ def test_policy_sets_follow_only_rendered_credentials(staging_manifests: list[di
 
 
 def test_api_server_is_reached_only_as_rendered_accounts(staging_manifests: list[dict[str, Any]]) -> None:
-    """`baseline` holds no API server rule; every rule that does acts as an account the platform renders
-    and is its account's one-rule use set. Every launch holds the shared account's use set.
-    test_agent_rbac checks the proxy's effective impersonation permissions."""
+    """Every API server rule acts as a rendered account; baseline uses only the shared account."""
     docs = staging_manifests
     policy_sets = {
         doc["metadata"]["name"]: [value for grant in doc["spec"]["forProvider"]["grants"] for value in grant.values()]
         for doc in _of(docs, "PolicySet")
     }
-    assert not [rule for rule in policy_sets[BASELINE_POLICY] if KUBERNETES_HOST in rule.get("hosts", [])]
     credentials = {
         doc["metadata"]["name"]: doc["spec"]["forProvider"]["source"] for doc in _of(docs, "EgressCredential")
     }
     accounts = _names(docs, "ServiceAccount")
-    account_sets = set()
+    shared = kubernetes_account_ref.shared_diagnostics(staging.ENV.namespace)
+    shared_rule = {
+        "hosts": [KUBERNETES_HOST],
+        "clusterInternal": True,
+        "credentialRef": {"name": shared.credential_name},
+    }
+    assert [rule for rule in policy_sets[BASELINE_POLICY] if KUBERNETES_HOST in rule.get("hosts", [])] == [shared_rule]
     for name, rules in policy_sets.items():
         for rule in rules:
             if KUBERNETES_HOST not in rule.get("hosts", []):
@@ -184,11 +187,10 @@ def test_api_server_is_reached_only_as_rendered_accounts(staging_manifests: list
             assert set(source) == {"kubernetesServiceAccount"}, name
             account = source["kubernetesServiceAccount"]
             assert (account["namespace"], account["name"]) in accounts, name
-            assert (name, rules) == (rule["credentialRef"]["name"], [rule])
-            account_sets.add(name)
+            if name != BASELINE_POLICY:
+                assert (name, rules) == (rule["credentialRef"]["name"], [rule])
     launches = mounted_settings.preset_launch_sets(docs)
-    # Every preset's Identity holds the shared diagnostics account's use set.
-    assert all(account_sets & set(sets) for sets in launches.values()), launches
+    assert all(BASELINE_POLICY in sets for sets in launches.values()), launches
 
 
 if __name__ == "__main__":
