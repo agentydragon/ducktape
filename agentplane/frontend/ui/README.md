@@ -54,6 +54,8 @@ index with its meaning in the same change.
 | IconSearch                         | Search sessions                              |
 | IconPencil                         | Draft / edit a message                       |
 | IconAlertTriangle                  | Warning (resource pressure)                  |
+| IconInfoCircle                     | Help text on hover (`info_hint.tsx`)         |
+| IconKey                            | Egress credential a rule substitutes         |
 | IconMemory                         | Low memory (resource pressure)               |
 | IconHardDrive **ours**             | Low disk space or inodes (resource pressure) |
 | IconFileText                       | Exported, currently unused                   |

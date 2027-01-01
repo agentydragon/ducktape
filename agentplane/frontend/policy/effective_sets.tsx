@@ -6,7 +6,7 @@ import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_p
 import { identityPath } from "../references/paths";
 import { PillGroup } from "../ui/pill_group/group";
 import { useNow } from "../ui/time_ago";
-import { hasVisibleEgressResolution, policySetsByUid } from "./metadata";
+import { type EgressRuleResolution, hasVisibleEgressResolution, policySetsByUid } from "./metadata";
 import { PolicySetBadge, type SetBinding } from "./set_badge";
 import { matchesPolicySetVersion } from "./state";
 
@@ -46,12 +46,6 @@ function aggregateEgressResolution(bindings: PolicyBinding[], policySet: PolicyS
   return first && first.kind !== "unavailable" && reports.every((report) => sameResolution(first, report))
     ? first
     : { kind: "unavailable" };
-}
-
-function resolutionSummary(resolution: EgressResolution): string {
-  if (resolution.kind === "invalid") return "Egress rules are invalid for the active bindings that reference this set.";
-  if (resolution.kind === "unavailable") return "Egress resolution unavailable for this PolicySet version or binding.";
-  return `${resolution.ruleIndices.length} egress ${resolution.ruleIndices.length === 1 ? "rule" : "rules"} resolve`;
 }
 
 /** Shows known sets referenced by current bindings. Actual access is decided by each policy reader. */
@@ -99,17 +93,16 @@ export function EffectivePolicySets({
             contributors.map(({ binding }) => binding),
             policySet
           );
-          const egressLabel = (index: number) =>
+          const egressResolution = (index: number): EgressRuleResolution =>
             resolution.kind === "unavailable"
-              ? "resolution unavailable for this PolicySet version or binding"
+              ? "unavailable"
               : resolution.kind === "resolved" && resolution.ruleIndices.includes(index)
-                ? "resolves for egress"
-                : "does not grant egress";
-          const diagnostic = (policySet.spec?.grants ?? []).some(hasVisibleEgressResolution)
-            ? resolution.kind === "invalid"
-              ? `${resolutionSummary(resolution)} ${resolution.reason}`
-              : resolutionSummary(resolution)
-            : undefined;
+                ? "resolves"
+                : "refused";
+          const diagnostic =
+            resolution.kind === "invalid" && (policySet.spec?.grants ?? []).some(hasVisibleEgressResolution)
+              ? `Egress rules are invalid for the active bindings that reference this set. ${resolution.reason}`
+              : undefined;
           // The set stays bound until its last binding expires.
           const expires = Math.max(...contributors.map(({ expiry }) => expiry ?? Infinity));
           return (
@@ -117,7 +110,7 @@ export function EffectivePolicySets({
               <PolicySetBadge
                 name={name}
                 policySet={policySet}
-                egressLabel={egressLabel}
+                egressResolution={egressResolution}
                 diagnostic={diagnostic}
                 expiry={expires === Infinity ? null : expires}
                 bindings={contributors.sort((a, b) => a.name.localeCompare(b.name))}

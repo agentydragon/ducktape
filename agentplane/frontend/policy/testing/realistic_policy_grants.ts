@@ -255,6 +255,47 @@ const definitions: [string, JsonValue[]][] = [
     ],
   ],
   ["ssh-reads", [{ autoApprove: { exactActions: {}, actions: { ssh: { names: ["list_targets"] } } } }]],
+  [
+    "coder-baseline",
+    [
+      { session: { operations: ["OPERATION_CREATE"], targetIdentity: { self: true } } },
+      { environment: { operations: ["OPERATION_BIND_SESSION"], environments: [{ boundIdentity: { self: true } }] } },
+      {
+        http: {
+          hosts: [
+            "packages.example.test",
+            "registry.example.test",
+            "cache.example.test",
+            "releases.example.test",
+            "mirror.example.test",
+            "python.example.test",
+            "node.example.test",
+            "rust.example.test",
+          ],
+          methods: ["GET", "HEAD"],
+        },
+      },
+      { http: { hosts: ["objects.example.test"], methods: ["GET", "HEAD"], paths: ["/proxy-public/**"] } },
+      { http: { hosts: ["artifacts.example.test"], methods: ["GET"], paths: ["/pr-visuals/**"] } },
+      {
+        http: {
+          hosts: ["git.example.test"],
+          methods: ["GET", "POST"],
+          paths: ["/*/*.git/info/refs", "/*/*.git/git-upload-pack", "/*/*/info/refs", "/*/*/git-upload-pack"],
+        },
+      },
+      {
+        http: {
+          hosts: ["alerts.monitoring.svc.cluster.local"],
+          methods: ["GET"],
+          paths: ["/api/v2/alerts"],
+          clusterInternal: true,
+        },
+      },
+      { autoApprove: { exactActions: {}, actions: { github: { names: ["get_me"] } } } },
+      { autoApprove: { exactActions: {}, actions: { ssh: { names: ["list_targets"] } } } },
+    ],
+  ],
 ];
 
 export function realisticPolicyGrants(): {

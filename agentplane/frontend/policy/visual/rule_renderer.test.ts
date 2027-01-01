@@ -13,25 +13,13 @@ for (const [name, screen] of [
     await page.evaluate(() => window.mountPolicyRuleGallery());
     await expect(page.getByRole("heading", { name: "PolicySet rule renderer gallery" })).toBeVisible();
     const groups = page.locator("[data-policy-rule-group]");
-    await expect(groups).toHaveCount(6);
-    const groupCases = [
-      ["Compact rule previews", 19, "policy_rule_compact_previews"],
-      ["Egress and Action rules", 8, "policy_rule_egress_actions"],
-      ["Environment rules", 2, "policy_rule_environments"],
-      ["Session, storage and LLM route access", 5, "policy_rule_session_storage"],
-      ["Git rules", 3, "policy_rule_git"],
-      ["PostgreSQL rules", 1, "policy_rule_postgres"],
-    ] as const;
-    for (const [index, [heading, count, screenshot]] of groupCases.entries()) {
-      const group = groups.nth(index);
-      await expect(group.getByRole("heading", { name: heading })).toBeVisible();
-      await expect(group.locator("[data-rule-card]")).toHaveCount(count);
-      await capture({ target: group, checkpoint: `${screenshot}_${viewport.width}` });
-    }
-    const exactActions = groups.nth(1).locator('[data-rule-card="Exact Actions"]');
-    await exactActions.getByRole("button", { name: "Show JSON" }).click();
-    await expect(exactActions.getByRole("button", { name: "Hide JSON" })).toBeVisible();
-    await expect(exactActions.locator(".ui-code-block")).toBeVisible();
-    await capture({ target: exactActions, checkpoint: `policy_rule_exact_actions_json_${viewport.width}` });
+    await expect(groups).toHaveCount(2);
+    const previews = groups.nth(0);
+    await expect(previews.locator("[data-rule-card]")).toHaveCount(19);
+    await capture({ target: previews, checkpoint: `policy_rule_compact_previews_${viewport.width}` });
+    const list = groups.nth(1);
+    await expect(list.locator("[data-rule-index]")).toHaveCount(19);
+    await expect(list.getByRole("img", { name: "Does not grant egress" })).toBeVisible();
+    await capture({ target: list, checkpoint: `policy_rule_list_${viewport.width}` });
   });
 }

@@ -1,6 +1,5 @@
 import { toJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
-import { Box, Button, Group, Stack, Text } from "@mantine/core";
-import { EnvironmentLink, IdentityLink } from "../references/links";
+import { Anchor, Badge, Code, Stack, Text, Tooltip } from "@mantine/core";
 import { Fragment, type JSX, type ReactNode, useState } from "react";
 
 import { Target_Method, type Credential, type Target } from "../../egress/api/egress_rules_pb";
@@ -12,12 +11,16 @@ import {
   EnvironmentAccess_Operation,
   SessionAccess_Operation,
   type SessionAccess,
+  type EnvironmentAccess,
   type EnvironmentSelector,
   type ActionPolicy,
   type Grant,
 } from "../../policy/api/policy_types_pb";
 import { CodeBlock } from "../../../util/frontend/code_block";
+import { EnvironmentLink, IdentityLink } from "../references/links";
+import { IconKey } from "../ui/icons";
 import { hasVisibleEgressResolution } from "./metadata";
+import "./rule_renderer.css";
 
 export function adminServiceLabel(service: AdminAccess_Service): string {
   switch (service) {
@@ -42,19 +45,45 @@ export function adminServiceLabel(service: AdminAccess_Service): string {
 
 const DEFAULT_GITHUB_API_BASE_URL = "https://api.github.com";
 
-function Detail({ label, children }: { label: string; children: ReactNode }): JSX.Element {
-  return (
-    <Stack gap={0}>
-      <Text size="xs" c="dimmed">
-        {label}
-      </Text>
-      <Box style={{ minWidth: 0, overflowWrap: "anywhere" }}>{children}</Box>
-    </Stack>
+function valueList(values: readonly string[], empty: string): string {
+  return values.length ? values.join(", ") : empty;
+}
+
+/** "a", "a and b", "a, b and c". */
+function spokenList(values: readonly ReactNode[]): ReactNode {
+  return values.map((value, index) => (
+    <Fragment key={index}>
+      {index > 0 && (index === values.length - 1 ? " and " : ", ")}
+      {value}
+    </Fragment>
+  ));
+}
+
+/** "a", "a and b", "a, b and c", as text. */
+function spokenWords(values: readonly string[]): string {
+  return values.length < 2 ? (values[0] ?? "") : `${values.slice(0, -1).join(", ")} and ${values.at(-1)}`;
+}
+
+/** A sentence about the binding's subject: clauses that each start with a lowercase verb, the first raised. */
+type Clause = { verb: string; rest: ReactNode };
+
+function sentence(clauses: readonly Clause[]): ReactNode {
+  return spokenList(
+    clauses.map(({ verb, rest }, index) => (
+      <>
+        {index === 0 ? verb.charAt(0).toUpperCase() + verb.slice(1) : verb}
+        {rest}
+      </>
+    ))
   );
 }
 
-function valueList(values: readonly string[], empty: string): string {
-  return values.length ? values.join(", ") : empty;
+function Mono({ children }: { children: ReactNode }): JSX.Element {
+  return (
+    <Text span inherit ff="monospace" className="policy-rule-mono">
+      {children}
+    </Text>
+  );
 }
 
 function isJsonObject(value: JsonValue | undefined): value is JsonObject {
@@ -79,85 +108,55 @@ const COMMON_SCHEMA_KEYWORDS = [
   "required",
 ] as const;
 
+function isCommonSchemaKeyword(key: string): boolean {
+  return COMMON_SCHEMA_KEYWORDS.includes(key as (typeof COMMON_SCHEMA_KEYWORDS)[number]);
+}
+
 function schemaConstraints(schema: JsonObject): string[] {
   return COMMON_SCHEMA_KEYWORDS.flatMap((keyword) =>
     schema[keyword] === undefined ? [] : [`${keyword}: ${JSON.stringify(schema[keyword])}`]
   );
 }
 
-function actionExecutionProfileScope(policy: ActionPolicy): string {
-  const id = policy.executionProfileId;
-  if (id) return `Execution profile · ${id}`;
-  return "Unprofiled requests only";
+function OtherKeywords({ keywords }: { keywords: string[] }): ReactNode {
+  return keywords.length > 0 && <Text span c="dimmed" inherit>{` · also ${keywords.sort().join(", ")}`}</Text>;
 }
 
-function JsonSchemaSummary({ schema }: { schema: JsonObject | null }): JSX.Element {
-  if (!schema) {
-    return <Text size="sm">Schema shape is unavailable in this view; inspect the full rule JSON.</Text>;
-  }
-  const recognizedTopLevel = schemaConstraints(schema);
+/** One line per property and one for the schema itself; Raw holds what the summary leaves out. */
+function JsonSchemaSummary({ schema }: { schema: JsonObject }): JSX.Element {
   const properties = isJsonObject(schema.properties)
     ? Object.entries(schema.properties).sort(([a], [b]) => a.localeCompare(b))
-    : null;
-  const additionalTopLevel = Object.keys(schema).filter(
-    (key) => key !== "properties" && !COMMON_SCHEMA_KEYWORDS.includes(key as (typeof COMMON_SCHEMA_KEYWORDS)[number])
-  );
-  const propertyRows = properties?.map(([name, value]) => {
-    if (!isJsonObject(value)) {
-      return { name, constraints: ["schema value is not an object"], additional: [] };
-    }
-    return {
-      name,
-      constraints: schemaConstraints(value),
-      additional: Object.keys(value).filter(
-        (key) => !COMMON_SCHEMA_KEYWORDS.includes(key as (typeof COMMON_SCHEMA_KEYWORDS)[number])
-      ),
-    };
-  });
+    : [];
+  const topLevel = schemaConstraints(schema);
+  const otherTopLevel = Object.keys(schema).filter((key) => key !== "properties" && !isCommonSchemaKeyword(key));
   return (
-    <Stack gap="xs">
-      {recognizedTopLevel.map((constraint) => (
-        <Text key={constraint} size="sm" style={{ overflowWrap: "anywhere" }}>
-          {constraint}
+    <Stack gap={0} className="policy-rule-schema">
+      {(topLevel.length > 0 || otherTopLevel.length > 0) && (
+        <Text size="xs">
+          <Mono>{topLevel.join(" · ")}</Mono>
+          <OtherKeywords keywords={otherTopLevel} />
+        </Text>
+      )}
+      {schema.properties !== undefined && !isJsonObject(schema.properties) && (
+        <Text size="xs" c="dimmed">
+          properties is not an object
+        </Text>
+      )}
+      {properties.map(([name, value]) => (
+        <Text key={name} size="xs">
+          <Mono>{name}</Mono>{" "}
+          {isJsonObject(value) ? (
+            <>
+              <Mono>{schemaConstraints(value).join(" · ")}</Mono>
+              <OtherKeywords keywords={Object.keys(value).filter((key) => !isCommonSchemaKeyword(key))} />
+            </>
+          ) : (
+            <Text span c="dimmed" inherit>
+              is not an object
+            </Text>
+          )}
         </Text>
       ))}
-      {properties && (
-        <Stack gap="xs">
-          {propertyRows?.map(({ name, constraints, additional }) => (
-            <Detail key={name} label={`Property ${name}`}>
-              <Stack gap={2}>
-                {constraints.length ? (
-                  constraints.map((constraint) => (
-                    <Text key={constraint} size="sm">
-                      {constraint}
-                    </Text>
-                  ))
-                ) : (
-                  <Text size="sm">No common constraints summarized.</Text>
-                )}
-                {additional.length > 0 && (
-                  <Text size="xs" c="dimmed">
-                    Configured keywords not summarized here: {additional.sort().join(", ")}. Full rule JSON retains
-                    their values; this summary does not interpret them.
-                  </Text>
-                )}
-              </Stack>
-            </Detail>
-          ))}
-        </Stack>
-      )}
-      {!properties && schema.properties !== undefined && (
-        <Text size="sm">The properties value is not an object; inspect the full rule JSON.</Text>
-      )}
-      {additionalTopLevel.length > 0 && (
-        <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-          Configured schema keywords not summarized here: {additionalTopLevel.sort().join(", ")}. Full rule JSON retains
-          their values; this summary does not interpret them.
-        </Text>
-      )}
-      {recognizedTopLevel.length === 0 && !properties?.length && additionalTopLevel.length === 0 && (
-        <Text size="sm">No common constraints summarized.</Text>
-      )}
     </Stack>
   );
 }
@@ -274,7 +273,15 @@ function summarizeRule(rule: Grant): { type: string; scope: ReactNode; truncated
       const methods = limitList(p.value.methods);
       const paths = limitList(p.value.paths);
       const scope = limitSummary(
-        `Hosts ${hosts.value}; methods ${methods.value === "none" ? "any method" : methods.value}; paths ${paths.value === "none" ? "any path" : paths.value}; private-address checks ${p.value.clusterInternal ? "lifted for these hosts" : "remain in force"}; credential ${p.value.credentialRef?.uid ?? "none"}`,
+        [
+          `Hosts ${hosts.value}`,
+          p.value.methods.length > 0 && `methods ${methods.value}`,
+          p.value.paths.length > 0 && `paths ${paths.value}`,
+          p.value.clusterInternal && "private addresses allowed",
+          p.value.credentialRef?.uid && `credential ${p.value.credentialRef.uid}`,
+        ]
+          .filter(Boolean)
+          .join("; "),
         hosts.truncated || methods.truncated || paths.truncated
       );
       return { type: "Egress", scope: scope.value, truncated: scope.truncated };
@@ -290,7 +297,16 @@ function summarizeRule(rule: Grant): { type: string; scope: ReactNode; truncated
       }
       const databases = limitList(postgres.databases.map(postgresIdentifierLabel));
       const scope = limitSummary(
-        `Host ${postgres.host}; port ${postgres.port}; role ${postgresIdentifierLabel(postgres.username)}; databases ${databases.value}; private-address checks ${postgres.clusterInternal ? "lifted for this host" : "remain in force"}; credential ${p.value.credentialRef?.uid ?? "not configured"}`,
+        [
+          `Host ${postgres.host}`,
+          `port ${postgres.port}`,
+          `role ${postgresIdentifierLabel(postgres.username)}`,
+          `databases ${databases.value}`,
+          postgres.clusterInternal && "private addresses allowed",
+          `credential ${p.value.credentialRef?.uid ?? "not configured"}`,
+        ]
+          .filter(Boolean)
+          .join("; "),
         databases.truncated
       );
       return { type: "PostgreSQL", scope: scope.value, truncated: scope.truncated };
@@ -298,36 +314,30 @@ function summarizeRule(rule: Grant): { type: string; scope: ReactNode; truncated
     case "autoApprove": {
       const policy = p.value;
       const actions = actionScope(policy.actions);
-      const executionProfile = actionExecutionProfileScope(p.value);
-      const profileType = policy.executionProfileId ? ` · ${executionProfile}` : "";
-      const withProfile = (scope: string) => `${executionProfile}; ${scope}`;
+      const profileType = policy.executionProfileId ? ` · Execution profile · ${policy.executionProfileId}` : "";
       switch (policy.evaluator.case) {
         case "exactActions":
           return {
             type: `Action auto-approval · exact Actions${profileType}`,
-            scope: withProfile(`Actions ${actions.value}; exact names only, arguments do not narrow this policy`),
+            scope: `Actions ${actions.value}; exact names only, arguments do not narrow this policy`,
             truncated: actions.truncated,
           };
         case "argumentSchema":
           return {
             type: `Action auto-approval · argument schema${profileType}`,
-            scope: withProfile(`Actions ${actions.value}; argument JSON Schema is shown in expanded details`),
+            scope: `Actions ${actions.value}; argument JSON Schema is shown in expanded details`,
             truncated: actions.truncated,
           };
         case "githubRepository":
           return {
             type: `Action auto-approval · GitHub repository${profileType}`,
-            scope: withProfile(
-              `Actions ${actions.value}; repository ${policy.evaluator.value.owner || "owner not configured"}/${policy.evaluator.value.repository || "repository not configured"}; GitHub repository matching rules apply`
-            ),
+            scope: `Actions ${actions.value}; repository ${policy.evaluator.value.owner || "owner not configured"}/${policy.evaluator.value.repository || "repository not configured"}; GitHub repository matching rules apply`,
             truncated: actions.truncated,
           };
         case "githubPublicRepository":
           return {
             type: `Action auto-approval · GitHub public repository${profileType}`,
-            scope: withProfile(
-              `Actions ${actions.value}; target must pass the unauthenticated public-repository lookup`
-            ),
+            scope: `Actions ${actions.value}; target must pass the unauthenticated public-repository lookup`,
             truncated: actions.truncated,
           };
         case "homeAssistantEntityControl": {
@@ -337,16 +347,14 @@ function summarizeRule(rule: Grant): { type: string; scope: ReactNode; truncated
           const limitedEntities = limitList(entities);
           return {
             type: `Action auto-approval · Home Assistant entities${profileType}`,
-            scope: withProfile(
-              `Actions ${actions.value}; entities ${limitedEntities.value}; requires one configured entity and service, without retargeting data`
-            ),
+            scope: `Actions ${actions.value}; entities ${limitedEntities.value}; requires one configured entity and service, without retargeting data`,
             truncated: actions.truncated || limitedEntities.truncated,
           };
         }
         default:
           return {
             type: `Action auto-approval · unsupported policy type${profileType}`,
-            scope: withProfile(`Unknown evaluator; JSON fallback in expanded details.`),
+            scope: `Unknown evaluator; JSON fallback in expanded details.`,
             truncated: true,
           };
       }
@@ -439,144 +447,456 @@ function summarizeRule(rule: Grant): { type: string; scope: ReactNode; truncated
   }
 }
 
-export function policyRuleTitle(rule: Grant): string {
-  return summarizeRule(rule).type;
+/** Where the proxy puts a credential, as a request would carry it. */
+function targetText(target: Target): string {
+  const header = target.header ?? "";
+  switch (target.method) {
+    case Target_Method.WHOLE_VALUE:
+      return `${header}: ‹credential›`;
+    case Target_Method.SCHEME_TOKEN:
+      return `${header}: ${target.scheme ?? ""} ‹credential›`;
+    case Target_Method.BASIC_USERNAME:
+      return `${header}: Basic, as the username`;
+    case Target_Method.BASIC_PASSWORD:
+      return `${header}: Basic, as the password`;
+    case Target_Method.BASIC_WHOLE:
+      return `${header}: Basic ‹credential›`;
+    case Target_Method.JSON_FIELD:
+      return `JSON field ${target.field ?? ""}`;
+    case Target_Method.POSTGRES_PASSWORD:
+      return "PostgreSQL password";
+    default:
+      return Target_Method[target.method] ?? String(target.method);
+  }
 }
 
-function targetLabel(target: Target): string {
-  const method = Target_Method[target.method] ?? `unknown method (${target.method})`;
-  return [method, target.header, target.field, target.scheme].filter(Boolean).join(" · ");
-}
-
-function CredentialDetails({
+/** The credential a rule substitutes: its name, the rest on hover. */
+function CredentialMark({
   uid,
   credentials,
 }: {
-  uid: string | undefined;
+  uid: string;
   credentials: ReadonlyMap<string, Credential> | null;
 }): JSX.Element {
-  if (!uid) {
-    return <Detail label="Credential reference">none</Detail>;
-  }
   const credential = credentials?.get(uid);
+  const account = credential?.kubernetesServiceAccount;
+  const detail = credential ? (
+    <Stack gap={4}>
+      {credential.description && <Text size="xs">{credential.description}</Text>}
+      {credential.targets.map((target, index) => (
+        <Text key={index} size="xs" ff="monospace">
+          {targetText(target)}
+        </Text>
+      ))}
+    </Stack>
+  ) : credentials ? (
+    `No egress credential has UID ${uid}.`
+  ) : (
+    `Credential ${uid}; its details are unavailable.`
+  );
   return (
-    <Stack gap="xs">
-      <Detail label="Credential reference">{uid}</Detail>
-      <Detail label="Credential details">
-        {credential
-          ? `${credential.name}: ${credential.description}`
-          : credentials
-            ? "not found"
-            : "details unavailable"}
-      </Detail>
-      {credential && (
-        <Detail label="Credential targets">{valueList(credential.targets.map(targetLabel), "none configured")}</Detail>
+    <Tooltip
+      label={detail}
+      multiline
+      maw="min(22rem, calc(100vw - 2rem))"
+      withArrow
+      events={{ hover: true, focus: true, touch: true }}
+    >
+      <Text span size="xs" className="policy-rule-credential" tabIndex={0}>
+        <IconKey role="img" aria-label="Credential" />
+        {credential ? credential.name : <Mono>{uid.slice(0, 8)}</Mono>}
+        {account && (
+          <Text span inherit c="dimmed">
+            as {account.namespace}/{account.name}
+          </Text>
+        )}
+      </Text>
+    </Tooltip>
+  );
+}
+
+function PrivateAddressNote(): JSX.Element {
+  return (
+    <Text size="xs" c="dimmed" className="policy-rule-note">
+      Private addresses allowed; loopback and link-local stay refused
+    </Text>
+  );
+}
+
+function HttpRule({
+  rule,
+  credentials,
+}: {
+  rule: Extract<Grant["permission"], { case: "http" }>["value"];
+  credentials: ReadonlyMap<string, Credential> | null;
+}): JSX.Element {
+  return (
+    <>
+      <div className="policy-rule-hosts">
+        {rule.hosts.map((host) => (
+          <Code key={host}>{host}</Code>
+        ))}
+      </div>
+      <div className="policy-rule-methods">
+        {(rule.methods.length ? rule.methods : ["ANY"]).map((method) => (
+          <Badge key={method} size="xs" variant="light" radius="sm">
+            {method}
+          </Badge>
+        ))}
+      </div>
+      <div className="policy-rule-paths">
+        {rule.paths.map((path) => (
+          <Text key={path} size="xs" ff="monospace" className="policy-rule-mono">
+            {path}
+          </Text>
+        ))}
+        {rule.credentialRef?.uid && <CredentialMark uid={rule.credentialRef.uid} credentials={credentials} />}
+      </div>
+      {rule.clusterInternal && <PrivateAddressNote />}
+    </>
+  );
+}
+
+function PostgresRule({
+  access,
+  credentials,
+}: {
+  access: Extract<Grant["permission"], { case: "postgres" }>["value"];
+  credentials: ReadonlyMap<string, Credential> | null;
+}): JSX.Element | null {
+  const endpoint = access.endpoint;
+  if (!endpoint) return null;
+  return (
+    <>
+      <div className="policy-rule-hosts">
+        <Code>
+          {endpoint.host}:{endpoint.port}
+        </Code>
+      </div>
+      <div className="policy-rule-methods">
+        <Badge size="xs" variant="light" radius="sm" color="gray">
+          PostgreSQL
+        </Badge>
+      </div>
+      <div className="policy-rule-paths">
+        <Text size="xs">
+          <Text span inherit c="dimmed">
+            role{" "}
+          </Text>
+          <Mono>{postgresIdentifierLabel(endpoint.username)}</Mono>
+        </Text>
+        <Text size="xs">
+          <Text span inherit c="dimmed">
+            databases{" "}
+          </Text>
+          <Mono>{valueList(endpoint.databases.map(postgresIdentifierLabel), "none")}</Mono>
+        </Text>
+        {access.credentialRef?.uid && <CredentialMark uid={access.credentialRef.uid} credentials={credentials} />}
+      </div>
+      {endpoint.clusterInternal && <PrivateAddressNote />}
+    </>
+  );
+}
+
+/** What an Identity named by a Session or Environment rule is, in a sentence about the binding's subject. */
+function TargetIdentity({ self, uid }: { self: boolean; uid: string }): ReactNode {
+  if (self) return "its own Identity";
+  return uid ? <IdentityLink uid={uid} /> : "an Identity with no UID pin";
+}
+
+const SESSION_VERBS: Partial<Record<SessionAccess_Operation, string>> = {
+  [SessionAccess_Operation.READ]: "read",
+  [SessionAccess_Operation.CONTROL]: "control",
+  [SessionAccess_Operation.SEND_INBOX_MESSAGE]: "message",
+};
+
+function sessionSentence(session: SessionAccess): ReactNode {
+  const target = (
+    <TargetIdentity self={session.targetIdentity?.self ?? false} uid={session.targetIdentity?.uid ?? ""} />
+  );
+  const verbs = session.operations
+    .filter((op) => op !== SessionAccess_Operation.CREATE)
+    .map((op) => SESSION_VERBS[op] ?? SessionAccess_Operation[op] ?? String(op));
+  const clauses: Clause[] = [];
+  if (session.operations.includes(SessionAccess_Operation.CREATE))
+    clauses.push({ verb: "create", rest: <> Sessions for {target}</> });
+  if (verbs.length) clauses.push({ verb: spokenWords(verbs), rest: <> Sessions of {target}</> });
+  if (clauses.length === 0) clauses.push({ verb: "no", rest: <> Session operations on {target}</> });
+  return sentence(clauses);
+}
+
+const ENVIRONMENT_VERBS: Partial<Record<EnvironmentAccess_Operation, string>> = {
+  [EnvironmentAccess_Operation.READ]: "read",
+  [EnvironmentAccess_Operation.RESUME]: "resume",
+  [EnvironmentAccess_Operation.SUSPEND]: "suspend",
+  [EnvironmentAccess_Operation.CONFIGURE]: "configure",
+  [EnvironmentAccess_Operation.CREATE]: "create",
+  [EnvironmentAccess_Operation.DELETE]: "delete",
+};
+
+function SelectedEnvironments({ selector }: { selector: EnvironmentSelector }): ReactNode {
+  const bound = selector.boundIdentity && (
+    <TargetIdentity self={selector.boundIdentity.self} uid={selector.boundIdentity.uid} />
+  );
+  if (selector.environment) {
+    const environment = selector.environment.uid ? (
+      <EnvironmentLink uid={selector.environment.uid} />
+    ) : (
+      "an Environment with no UID pin"
+    );
+    return bound ? (
+      <>
+        {environment} while bound to {bound}
+      </>
+    ) : (
+      environment
+    );
+  }
+  return bound ? <>Environments bound to {bound}</> : "a selector with no fields";
+}
+
+function environmentSentence(environment: EnvironmentAccess): ReactNode {
+  const targets = environment.environments.length
+    ? environment.environments.map((selector, index) => (
+        <Fragment key={index}>
+          {index > 0 && " or "}
+          <SelectedEnvironments selector={selector} />
+        </Fragment>
+      ))
+    : "no Environments";
+  const verbs = environment.operations
+    .filter((op) => op !== EnvironmentAccess_Operation.BIND_SESSION)
+    .map((op) => ENVIRONMENT_VERBS[op] ?? EnvironmentAccess_Operation[op] ?? String(op));
+  const clauses: Clause[] = [];
+  if (verbs.length) clauses.push({ verb: spokenWords(verbs), rest: <> {targets}</> });
+  if (environment.operations.includes(EnvironmentAccess_Operation.BIND_SESSION))
+    clauses.push({ verb: "bind", rest: <> its Sessions to {targets}</> });
+  if (clauses.length === 0) clauses.push({ verb: "no", rest: <> Environment operations on {targets}</> });
+  return sentence(clauses);
+}
+
+function Sentence({ children }: { children: ReactNode }): JSX.Element {
+  return (
+    <Text size="sm" className="policy-rule-sentence">
+      {children}
+    </Text>
+  );
+}
+
+/** Lists this long show their first names and a count; the rest open on request. */
+const SHOWN_ACTION_NAMES = 6;
+
+function ActionNames({ group, names }: { group: string; names: readonly string[] }): JSX.Element {
+  const [expanded, setExpanded] = useState(false);
+  const long = names.length > SHOWN_ACTION_NAMES + 2;
+  const shown = long && !expanded ? names.slice(0, SHOWN_ACTION_NAMES) : names;
+  return (
+    <Text size="sm" className="policy-rule-sentence">
+      <Text span size="xs" c="dimmed">
+        {group}
+      </Text>{" "}
+      <Mono>{valueList(shown, "no Actions")}</Mono>
+      {long && (
+        <>
+          {" "}
+          <Anchor component="button" type="button" size="xs" onClick={() => setExpanded((open) => !open)}>
+            {expanded ? "fewer" : `+${names.length - shown.length} more`}
+          </Anchor>
+        </>
+      )}
+    </Text>
+  );
+}
+
+function ActionRule({ policy }: { policy: ActionPolicy }): JSX.Element {
+  const evaluator = policy.evaluator;
+  let extra: ReactNode;
+  switch (evaluator.case) {
+    case "exactActions":
+      extra = null;
+      break;
+    case "argumentSchema":
+      extra = <JsonSchemaSummary schema={evaluator.value} />;
+      break;
+    case "githubRepository":
+      extra = (
+        <Text size="xs">
+          <Text span inherit c="dimmed">
+            in{" "}
+          </Text>
+          <Mono>
+            {evaluator.value.owner || "‹no owner›"}/{evaluator.value.repository || "‹no repository›"}
+          </Mono>
+        </Text>
+      );
+      break;
+    case "githubPublicRepository":
+      extra = (
+        <Text size="xs" c="dimmed">
+          in public repositories
+        </Text>
+      );
+      break;
+    case "homeAssistantEntityControl":
+      extra = Object.entries(evaluator.value.entities)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([entity, { services }]) => (
+          <Text key={entity} size="xs">
+            <Mono>{entity}</Mono>
+            <Text span inherit c="dimmed">
+              : {valueList(services, "no services")}
+            </Text>
+          </Text>
+        ));
+      break;
+    case undefined:
+      extra = null;
+  }
+  const groups = Object.entries(policy.actions).sort(([left], [right]) => left.localeCompare(right));
+  return (
+    <Stack gap={0}>
+      {groups.length === 0 && (
+        <Text size="xs" c="dimmed">
+          no Actions
+        </Text>
+      )}
+      {groups.map(([group, { names }]) => (
+        <ActionNames key={group} group={group} names={names} />
+      ))}
+      {extra}
+      {policy.executionProfileId !== undefined && (
+        <Text size="xs">
+          <Text span inherit c="dimmed">
+            execution profile{" "}
+          </Text>
+          <Mono>{policy.executionProfileId}</Mono>
+        </Text>
       )}
     </Stack>
   );
 }
 
-function ActionNames({ actions }: { actions: ActionPolicy["actions"] }): JSX.Element {
-  const groups = Object.entries(actions);
-  return groups.length ? (
-    <Stack gap={2}>
-      {groups.map(([group, { names }]) => (
-        <Text key={group} size="sm" style={{ overflowWrap: "anywhere" }}>
-          {group}: {valueList(names, "no actions configured")}
-        </Text>
-      ))}
-    </Stack>
-  ) : (
-    <Text size="sm">no actions configured</Text>
-  );
-}
-
-function renderActionPolicyDetails(policy: ActionPolicy): JSX.Element | null {
-  const actionNames = <ActionNames actions={policy.actions} />;
+/** How an auto-approval rule matches a request, for the help beside its section. */
+export function actionMatchingHelp(policy: ActionPolicy): string | null {
   switch (policy.evaluator.case) {
     case "exactActions":
-      return (
-        <Stack gap="xs">
-          <Detail label="Configured action scope">{actionNames}</Detail>
-          <Detail label="Matching behavior">Exact group and Action names; arguments do not narrow this rule.</Detail>
-        </Stack>
-      );
+      return "Exact group and Action names; arguments do not narrow these rules.";
     case "argumentSchema":
-      return (
-        <Stack gap="xs">
-          <Detail label="Configured action scope">{actionNames}</Detail>
-          <Detail label="Matching behavior">
-            Arguments must satisfy this JSON Schema. Properties alone do not require a property; use required.
-          </Detail>
-          <Detail label="Argument JSON Schema">
-            <JsonSchemaSummary schema={policy.evaluator.value} />
-          </Detail>
-        </Stack>
-      );
+      return "Arguments must satisfy the JSON Schema shown. Properties alone do not require a property; required does.";
     case "githubRepository":
-      return (
-        <Stack gap="xs">
-          <Detail label="Configured action scope">{actionNames}</Detail>
-          <Detail label="Repository">{`${policy.evaluator.value.owner || "owner not configured"}/${policy.evaluator.value.repository || "repository not configured"}`}</Detail>
-          <Detail label="Matching behavior">
-            GitHub calls must target this repository. Pull request searches cannot add a repository qualifier; code
-            searches require exactly one unquoted repository qualifier.
-          </Detail>
-        </Stack>
-      );
+      return "GitHub calls must target the repository shown. Pull request searches cannot add a repository qualifier; code searches need exactly one unquoted repository qualifier.";
     case "githubPublicRepository":
-      return (
-        <Stack gap="xs">
-          <Detail label="Configured action scope">{actionNames}</Detail>
-          <Detail label="Matching behavior">
-            The target repository must be confirmed public by an unauthenticated GitHub lookup. A failed or unavailable
-            lookup does not match this rule.
-          </Detail>
-        </Stack>
-      );
-    case "homeAssistantEntityControl": {
-      const entities = Object.entries(policy.evaluator.value.entities);
-      return (
-        <Stack gap="xs">
-          <Detail label="Configured action scope">{actionNames}</Detail>
-          <Detail label="Entity services">
-            {entities.length ? (
-              <Stack gap={2}>
-                {entities.map(([entity, { services }]) => (
-                  <Text key={entity} size="sm" style={{ overflowWrap: "anywhere" }}>
-                    {entity}: {valueList(services, "no services configured")}
-                  </Text>
-                ))}
-              </Stack>
-            ) : (
-              <Text size="sm">no entities configured</Text>
-            )}
-          </Detail>
-          <Detail label="Matching behavior">
-            A call must target one configured entity and one of its services, with no unreviewed argument or data that
-            retargets the call.
-          </Detail>
-        </Stack>
-      );
-    }
+      return "An unauthenticated GitHub lookup must confirm the target repository is public. A failed or unavailable lookup does not match.";
+    case "homeAssistantEntityControl":
+      return "A call must target one entity shown and one of its services, with no unreviewed argument or data that retargets it.";
     default:
       return null;
   }
 }
 
-function PrivateAddressDetail({
-  clusterInternal,
-  hostScope,
+export const UNPROFILED_ACTION_HELP = "A rule without an execution profile matches only requests without one.";
+
+function GitRule({
+  access,
+  credentials,
 }: {
-  clusterInternal: boolean;
-  hostScope: "this host" | "these hosts";
-}): JSX.Element {
+  access: Extract<Grant["permission"], { case: "git" }>["value"];
+  credentials: ReadonlyMap<string, Credential> | null;
+}): JSX.Element | null {
+  const repository = access.repository;
+  if (!repository) return null;
   return (
-    <Detail label="Private-address handling">
-      {clusterInternal
-        ? `Private-address refusal is lifted for ${hostScope}; loopback and link-local remain refused.`
-        : "Private-address refusal remains in force."}
-    </Detail>
+    <Stack gap={0}>
+      <Text size="sm">
+        <Code>{repository.repositoryUrl || "‹no repository URL›"}</Code>
+      </Text>
+      {repository.fetch && <Text size="xs">fetch</Text>}
+      {repository.push.map((push) => (
+        <Text key={push.refs} size="xs">
+          push <Mono>{push.refs}</Mono>
+          {push.operations.length > 0 && (
+            <Text span inherit c="dimmed">
+              {" "}
+              {push.operations.map((op) => GitPushRule_Operation[op] ?? String(op)).join(", ")}
+            </Text>
+          )}
+        </Text>
+      ))}
+      {access.credentialRef?.uid && <CredentialMark uid={access.credentialRef.uid} credentials={credentials} />}
+    </Stack>
+  );
+}
+
+function GitHubRule({
+  access,
+  credentials,
+}: {
+  access: Extract<Grant["permission"], { case: "github" }>["value"];
+  credentials: ReadonlyMap<string, Credential> | null;
+}): JSX.Element | null {
+  const api = access.repository;
+  if (!api) return null;
+  const pullRequests = api.pullRequests;
+  const pullRequestOperations: ReactNode[] = [
+    pullRequests?.read && "read",
+    pullRequests?.create && (
+      <>
+        create on <Mono>{valueList(pullRequests.create.headRefs, "no head refs")}</Mono>
+      </>
+    ),
+    pullRequests?.editOwn && "edit own",
+    pullRequests?.closeOwn && "close own",
+  ].filter(Boolean);
+  const stacks = api.stacks;
+  const stackOperations: ReactNode[] = stacks
+    ? [stacks.read && "read", stacks.create && "create", stacks.append && "append", stacks.unstack && "unstack"].filter(
+        Boolean
+      )
+    : [];
+  const stackWrites = stacks && (stacks.create || stacks.append || stacks.unstack);
+  return (
+    <Stack gap={0}>
+      <Text size="sm">
+        <Code>{api.repository || "‹no repository›"}</Code>
+        {api.apiBaseUrl && api.apiBaseUrl !== DEFAULT_GITHUB_API_BASE_URL && (
+          <Text span size="xs" c="dimmed">
+            {" "}
+            on {api.apiBaseUrl}
+          </Text>
+        )}
+      </Text>
+      {pullRequestOperations.length > 0 && (
+        <Text size="xs">
+          <Text span inherit c="dimmed">
+            pull requests{" "}
+          </Text>
+          {spokenList(pullRequestOperations)}
+        </Text>
+      )}
+      {stackOperations.length > 0 && (
+        <Text size="xs">
+          <Text span inherit c="dimmed">
+            stacks{" "}
+          </Text>
+          {spokenList(stackOperations)}
+          {stackWrites && (
+            <>
+              {" "}
+              on <Mono>{valueList(stacks.memberHeadRefs, "no head refs")}</Mono>
+            </>
+          )}
+        </Text>
+      )}
+      {api.credentialPrincipalId && (
+        <Text size="xs">
+          <Text span inherit c="dimmed">
+            own means authored by{" "}
+          </Text>
+          <Mono>{api.credentialPrincipalId}</Mono>
+        </Text>
+      )}
+      {access.credentialRef?.uid && <CredentialMark uid={access.credentialRef.uid} credentials={credentials} />}
+    </Stack>
   );
 }
 
@@ -590,141 +910,42 @@ function renderRuleDetails({
   const p = rule.permission;
   switch (p.case) {
     case "http":
-      return (
-        <Stack gap="xs">
-          <Detail label="Hosts">{valueList(p.value.hosts, "none configured")}</Detail>
-          <Detail label="HTTP methods">{valueList(p.value.methods, "any method")}</Detail>
-          <Detail label="Paths">{valueList(p.value.paths, "any path")}</Detail>
-          <PrivateAddressDetail clusterInternal={p.value.clusterInternal} hostScope="these hosts" />
-          <CredentialDetails uid={p.value.credentialRef?.uid} credentials={credentials} />
-        </Stack>
-      );
-    case "postgres": {
-      const postgres = p.value.endpoint;
-      if (!postgres) return null;
-      return (
-        <Stack gap="xs">
-          <Detail label="PostgreSQL host">{postgres.host}</Detail>
-          <Detail label="Port">{postgres.port}</Detail>
-          <Detail label="Login role">{postgresIdentifierLabel(postgres.username)}</Detail>
-          <Detail label="Databases">
-            {valueList(postgres.databases.map(postgresIdentifierLabel), "none configured")}
-          </Detail>
-          <PrivateAddressDetail clusterInternal={postgres.clusterInternal} hostScope="this host" />
-          <CredentialDetails uid={p.value.credentialRef?.uid} credentials={credentials} />
-        </Stack>
-      );
-    }
-    case "autoApprove": {
-      const details = renderActionPolicyDetails(p.value);
-      return details === null ? null : (
-        <Stack gap="xs">
-          <Detail label="Execution profile match">{actionExecutionProfileScope(p.value)}</Detail>
-          {details}
-        </Stack>
-      );
-    }
+      return <HttpRule rule={p.value} credentials={credentials} />;
+    case "postgres":
+      return p.value.endpoint ? <PostgresRule access={p.value} credentials={credentials} /> : null;
+    case "autoApprove":
+      return p.value.evaluator.case === undefined ? null : <ActionRule policy={p.value} />;
     case "environment":
-      return (
-        <Stack gap="xs">
-          <Detail label="Configured operations">
-            {valueList(p.value.operations.map(environmentOperation), "none configured")}
-          </Detail>
-          <Detail label="Environment selectors">
-            {p.value.environments.length ? (
-              <Stack gap="sm">
-                <Text size="sm">Any selector can match; all populated fields in a selector must match.</Text>
-                {p.value.environments.map((selector, index) => (
-                  <Stack key={index} gap={2}>
-                    <Text size="xs" c="dimmed">
-                      Selector {index + 1}
-                    </Text>
-                    {selector.environment && (
-                      <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                        <SelectedEnvironment environment={selector.environment} />
-                      </Text>
-                    )}
-                    {selector.boundIdentity && (
-                      <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                        <BoundIdentity identity={selector.boundIdentity} />
-                      </Text>
-                    )}
-                    {!selector.environment && !selector.boundIdentity && (
-                      <Text size="sm">no selector fields configured</Text>
-                    )}
-                  </Stack>
-                ))}
-              </Stack>
-            ) : (
-              <Text size="sm">no selectors configured</Text>
-            )}
-          </Detail>
-        </Stack>
-      );
+      return <Sentence>{environmentSentence(p.value)}</Sentence>;
     case "session":
-      return <Detail label="Session access">{sessionScope(p.value)}</Detail>;
+      return <Sentence>{sessionSentence(p.value)}</Sentence>;
     case "readStoragePoolInventory":
-      return <Detail label="Storage pool inventory">Read inventory</Detail>;
+      return <Sentence>Read the storage pool inventory</Sentence>;
     case "admin":
-      return <Detail label="Services">{valueList(p.value.services.map(adminServiceLabel), "none configured")}</Detail>;
+      return <Sentence>Administer {spokenWords(p.value.services.map(adminServiceLabel)) || "no services"}</Sentence>;
     case "llmRoute":
-      return <Detail label="LLM routes">{valueList(p.value.names, "none configured")}</Detail>;
+      return (
+        <div className="policy-rule-hosts">
+          {p.value.names.map((name) => (
+            <Code key={name}>{name}</Code>
+          ))}
+          {p.value.names.length === 0 && (
+            <Text size="xs" c="dimmed">
+              no routes
+            </Text>
+          )}
+        </div>
+      );
     case "git":
-      return p.value.repository ? (
-        <Stack gap="xs">
-          <Detail label="Repository URL">{p.value.repository.repositoryUrl || "not configured"}</Detail>
-          <Detail label="Fetch">{p.value.repository.fetch ? "included" : "not included"}</Detail>
-          <Detail label="Push rules">
-            {p.value.repository.push.length ? (
-              <Stack gap={2}>
-                {p.value.repository.push.map((push) => (
-                  <Text key={push.refs} size="sm" style={{ overflowWrap: "anywhere" }}>
-                    {push.refs}:{" "}
-                    {valueList(
-                      push.operations.map((op) => GitPushRule_Operation[op] ?? String(op)),
-                      "no operations configured"
-                    )}
-                  </Text>
-                ))}
-              </Stack>
-            ) : (
-              <Text size="sm">none configured</Text>
-            )}
-          </Detail>
-          <CredentialDetails uid={p.value.credentialRef?.uid} credentials={credentials} />
-        </Stack>
-      ) : null;
+      return p.value.repository ? <GitRule access={p.value} credentials={credentials} /> : null;
     case "github":
-      return p.value.repository ? (
-        <Stack gap="xs">
-          <Detail label="API base URL">{p.value.repository.apiBaseUrl || DEFAULT_GITHUB_API_BASE_URL}</Detail>
-          <Detail label="Repository">{p.value.repository.repository || "not configured"}</Detail>
-          <Detail label="Pull request reads">
-            {p.value.repository.pullRequests?.read ? "included" : "not included"}
-          </Detail>
-          <Detail label="Pull request creation">
-            {p.value.repository.pullRequests?.create
-              ? valueList(p.value.repository.pullRequests.create.headRefs, "no head refs configured")
-              : "not configured"}
-          </Detail>
-          <Detail label="Pull request edits">
-            {p.value.repository.pullRequests?.editOwn ? "PRs authored by the credential principal" : "not configured"}
-          </Detail>
-          <Detail label="Pull request closing">
-            {p.value.repository.pullRequests?.closeOwn ? "PRs authored by the credential principal" : "not configured"}
-          </Detail>
-          <Detail label="Stacks">{stackAccess(p.value.repository.stacks)}</Detail>
-          <Detail label="Credential principal ID">
-            {p.value.repository.credentialPrincipalId || "not configured"}
-          </Detail>
-          <CredentialDetails uid={p.value.credentialRef?.uid} credentials={credentials} />
-        </Stack>
-      ) : null;
+      return p.value.repository ? <GitHubRule access={p.value} credentials={credentials} /> : null;
     default:
       return null;
   }
 }
 
+/** One rule, compact: what it lets the binding's subject do. Shared defaults stay unsaid; Raw shows every field. */
 export function PolicyRuleRenderer({
   rule,
   credentials,
@@ -732,29 +953,22 @@ export function PolicyRuleRenderer({
   rule: Grant;
   credentials: ReadonlyMap<string, Credential> | null;
 }): JSX.Element {
-  const [showJson, setShowJson] = useState(false);
-  const ruleJson = JSON.stringify(toJson(GrantSchema, rule), null, 2);
   const details = renderRuleDetails({ rule, credentials });
-  const unsupported = details === null;
+  const kind = rule.permission.case;
   return (
-    <Stack gap="xs" data-policy-rule={rule.permission.case}>
-      {unsupported ? (
-        <Stack gap="xs">
-          <Text size="sm">Unsupported rule type or schema. JSON configuration fallback:</Text>
-          <CodeBlock text={ruleJson} language="json" />
+    <div
+      className={`policy-rule${details && (kind === "http" || kind === "postgres") ? " policy-rule-egress" : ""}`}
+      data-policy-rule={kind}
+    >
+      {details ?? (
+        <Stack gap={2}>
+          <Text size="xs" c="dimmed">
+            Unsupported rule type or schema:
+          </Text>
+          <CodeBlock text={JSON.stringify(toJson(GrantSchema, rule), null, 2)} language="json" />
         </Stack>
-      ) : (
-        details
       )}
-      {!unsupported && (
-        <Group>
-          <Button size="compact-xs" variant="subtle" onClick={() => setShowJson((visible) => !visible)}>
-            {showJson ? "Hide JSON" : "Show JSON"}
-          </Button>
-        </Group>
-      )}
-      {showJson && !unsupported && <CodeBlock text={ruleJson} language="json" />}
-    </Stack>
+    </div>
   );
 }
 

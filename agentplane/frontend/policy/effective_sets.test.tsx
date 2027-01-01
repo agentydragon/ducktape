@@ -15,6 +15,10 @@ import { EffectivePolicySets } from "./effective_sets";
 
 afterEach(cleanupMounted);
 
+function marks(details: Element | null): (string | null)[] {
+  return Array.from(details?.querySelectorAll('[role="img"]') ?? [], (mark) => mark.getAttribute("aria-label"));
+}
+
 vi.mock("../egress/credential_watch", () => ({ useCredentialMetadata: () => null }));
 
 const policySet = create(PolicySetSchema, {
@@ -55,8 +59,8 @@ it("opens configured rules and withholds aggregate egress claims when active bin
   await act(async () => policySetButton.click());
   const details = document.body.querySelector('[role="dialog"]');
   expect(details?.textContent).toContain("shared.example.org");
-  expect(details?.textContent).toContain("resolution unavailable for this PolicySet version or binding");
-  expect(details?.textContent).not.toContain("resolves for egress");
+  expect(marks(details)).toContain("Egress resolution unavailable for this PolicySet version or binding");
+  expect(marks(details)).not.toContain("The egress rule resolves");
 
   const links = details?.querySelectorAll("a");
   expect([...(links ?? [])].map((link) => link.getAttribute("href"))).toEqual([
@@ -65,7 +69,7 @@ it("opens configured rules and withholds aggregate egress claims when active bin
   ]);
 
   await rerender(content(resolved, resolved));
-  expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("resolves for egress");
+  expect(marks(document.body.querySelector('[role="dialog"]'))).toContain("The egress rule resolves");
 });
 
 it("does not display the PolicySet that replaced a pinned, deleted one", async () => {
@@ -117,13 +121,12 @@ it("shows resolved and refused diagnostics for a PostgreSQL-only set", async () 
   if (!(policySetButton instanceof HTMLButtonElement)) throw new Error("Missing PostgreSQL PolicySet details button");
   await act(async () => policySetButton.click());
   let details = document.body.querySelector('[role="dialog"]');
-  expect(details?.textContent).toContain("1 egress rule resolve");
-  expect(details?.textContent).toContain("rules[0] · PostgreSQL · resolves for egress");
+  expect(marks(details)).toContain("The egress rule resolves");
   expect(details?.textContent).toContain("db.example.org");
 
   await rerender(content(refused));
   details = document.body.querySelector('[role="dialog"]');
   expect(details?.textContent).toContain("Egress rules are invalid for the active bindings that reference this set.");
   expect(details?.textContent).toContain("rules[0]: invalid postgres rule");
-  expect(details?.textContent).toContain("rules[0] · PostgreSQL · does not grant egress");
+  expect(marks(details)).toContain("The egress rule does not grant egress");
 });

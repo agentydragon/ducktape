@@ -15,6 +15,10 @@ import { BindingsTable } from "./table";
 
 afterEach(cleanupMounted);
 
+function marks(details: Element | null): (string | null)[] {
+  return Array.from(details?.querySelectorAll('[role="img"]') ?? [], (mark) => mark.getAttribute("aria-label"));
+}
+
 vi.mock("../egress/credential_watch", () => ({ useCredentialMetadata: () => null }));
 
 const validSet = create(PolicySetSchema, {
@@ -59,7 +63,7 @@ it("opens one selected PolicySet and keeps diagnostics tied to its UID and gener
 
   await act(async () => policySetNameButton(container, "valid").click());
   const details = document.body.querySelector('[role="dialog"]');
-  expect(details?.textContent).toContain("rules[0] · Egress · resolves for egress");
+  expect(marks(details)).toContain("The egress rule resolves");
   expect(details?.textContent).toContain("allowed.example.org");
   expect(details?.textContent).not.toContain("refused.example.org");
   expect(details?.textContent).not.toContain("missing PolicySet");
@@ -74,7 +78,7 @@ it("opens one selected PolicySet and keeps diagnostics tied to its UID and gener
   await act(async () => policySetNameButton(container, "invalid · invalid for egress").click());
   const invalidDetails = document.body.querySelector('[role="dialog"]');
   expect(invalidDetails?.textContent).toContain("No egress rules resolve. rules[0]: invalid host");
-  expect(invalidDetails?.textContent).toContain("does not grant egress");
+  expect(marks(invalidDetails)).toContain("The egress rule does not grant egress");
 
   await closeDetails();
   expect(document.body.querySelector('[role="dialog"]')).toBeNull();
@@ -83,7 +87,7 @@ it("opens one selected PolicySet and keeps diagnostics tied to its UID and gener
   await act(async () => policySetNameButton(container, "invalid · resolution unavailable").click());
   const staleDetails = document.body.querySelector('[role="dialog"]');
   expect(staleDetails?.textContent).not.toContain("no egress rules resolve");
-  expect(staleDetails?.textContent).toContain("resolution unavailable for this version");
+  expect(marks(staleDetails)).toContain("Egress resolution unavailable for this PolicySet version or binding");
   expect(staleDetails?.textContent).toContain("refused.example.org");
 });
 

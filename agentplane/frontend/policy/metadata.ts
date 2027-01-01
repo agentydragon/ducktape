@@ -25,3 +25,17 @@ export function policySetsByUid(sets: Iterable<PolicySet>): Map<string, PolicySe
 export function hasVisibleEgressResolution(rule: Grant): boolean {
   return rule.permission.case === "http" || rule.permission.case === "postgres";
 }
+
+/** How the egress catalog treats one http or postgres rule for the bindings a view shows. */
+export type EgressRuleResolution = "resolves" | "refused" | "unavailable";
+
+export function egressResolutionText(resolution: EgressRuleResolution): string {
+  switch (resolution) {
+    case "resolves":
+      return "Resolves for egress";
+    case "refused":
+      return "Does not grant egress";
+    case "unavailable":
+      return "Egress resolution unavailable for this PolicySet version or binding";
+  }
+}

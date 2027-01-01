@@ -525,7 +525,7 @@ it("shows all Identity grants without Environment revocation controls", async ()
   if (!(policySetButton instanceof HTMLButtonElement)) throw new Error("Missing Environment grant PolicySet button");
   await act(async () => policySetButton.click());
   expect(container.textContent).toContain("packages.example.org");
-  expect(container.textContent).toContain("resolves for egress");
+  expect(document.body.querySelector('[role="img"][aria-label="The egress rule resolves"]')).not.toBeNull();
 });
 
 it("hides policy bindings when the bound Identity is missing", async () => {
