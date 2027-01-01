@@ -2249,6 +2249,7 @@ py_library(
     srcs = ["piraeus.py"],
     data = [
         "piraeus-drbd-metrics.alloy",
+        "piraeus-lvmlocal.conf",
         "piraeus-reactor-patch.yaml",
     ],
     deps = [

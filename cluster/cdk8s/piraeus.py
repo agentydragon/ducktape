@@ -68,6 +68,8 @@ _RUNFILES_ROOT = Runfiles.CreateOrRaise().root()
 _REACTOR_CONFIG_PATCH = (_RUNFILES_ROOT / "ducktape/cluster/cdk8s/piraeus-reactor-patch.yaml").read_text()
 _DRBD_ALLOY_CONFIG = (_RUNFILES_ROOT / "ducktape/cluster/cdk8s/piraeus-drbd-metrics.alloy").read_text()
 _DRBD_ALLOY_CONFIG_MAP = "piraeus-drbd-alloy"
+_LVMLOCAL_CONFIG = (_RUNFILES_ROOT / "ducktape/cluster/cdk8s/piraeus-lvmlocal.conf").read_text()
+_LVMLOCAL_CONFIG_MAP = "linstor-satellite-lvmlocal"
 _DRBD_ALLOY_IMAGE = "docker.io/grafana/alloy:v1.22.0"
 _DRBD_ALLOY_LABELS = {"app.kubernetes.io/name": "piraeus-drbd-metrics"}
 # Online discard hands blocks freed by deletes back to the overcommitted LVM-thin pools.
@@ -159,10 +161,23 @@ def _satellite_configuration(
                 **pod_template,
                 "spec": {
                     **pod_template["spec"],
+                    "volumes": [
+                        *pod_template["spec"]["volumes"],
+                        {"name": "lvmlocal", "configMap": {"name": _LVMLOCAL_CONFIG_MAP}},
+                    ],
                     "containers": [
                         {
                             "name": "linstor-satellite",
                             "resources": {"requests": {"cpu": satellite_cpu, "memory": satellite_memory}},
+                            # /etc/lvm is the operator's emptyDir holding the generated lvm.conf.
+                            "volumeMounts": [
+                                {
+                                    "name": "lvmlocal",
+                                    "mountPath": "/etc/lvm/lvmlocal.conf",
+                                    "subPath": "lvmlocal.conf",
+                                    "readOnly": True,
+                                }
+                            ],
                         },
                         {
                             "name": "drbd-reactor",
@@ -260,6 +275,16 @@ def cluster_chart(app: App) -> Chart:
             annotations={"description": "Alloy scrape of the loopback-only DRBD Reactor metrics endpoint."},
         ),
         data={"config.alloy": _DRBD_ALLOY_CONFIG},
+    )
+    ConfigMap(
+        chart,
+        "satellite-lvmlocal",
+        metadata=ApiObjectMetadata(
+            name=_LVMLOCAL_CONFIG_MAP,
+            namespace=NAMESPACE,
+            annotations={"description": "LVM overrides for every LINSTOR satellite: thin_check repairs leaked blocks."},
+        ),
+        data={"lvmlocal.conf": _LVMLOCAL_CONFIG},
     )
     k8s.KubeDaemonSet(
         chart,
