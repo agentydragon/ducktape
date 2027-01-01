@@ -42,13 +42,18 @@ func dialIdentityExecutor(target string, timeout time.Duration, tls *peertls.Cli
 
 // Keep the Session on the journaled request. On the wire Environments derives
 // attribution from delegation and rejects any caller-supplied attribution.
-func identityRequest(req any) proto.Message {
-	wire := proto.Clone(req.(proto.Message))
-	if scope := wire.(interface {
-		GetScope() *executorpb.ExecutionScope
-	}).GetScope(); scope != nil {
-		scope.Attribution = nil
+type scopedRequest interface {
+	proto.Message
+	GetScope() *executorpb.ExecutionScope
+}
+
+func identityRequest(req any) any {
+	scoped, ok := req.(scopedRequest)
+	if !ok || scoped.GetScope().GetAttribution() == nil {
+		return req
 	}
+	wire := proto.CloneOf(scoped)
+	wire.GetScope().Attribution = nil
 	return wire
 }
 

@@ -215,6 +215,10 @@ func TestNativeExecutorRoutes(t *testing.T) {
 	health.MarkSynced()
 	g, err := New(Config{
 		Namespace: f.namespace, RunnerSecurity: peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
+		ExecutorDelegation: &auth.ServiceDelegationConfig{
+			Actors:  []auth.ServiceDelegator{{SPIFFEID: peertls.CentralSamplerURI}},
+			Methods: []string{executorpb.Executor_OpenSession_FullMethodName, executorpb.Executor_StartProcess_FullMethodName, executorpb.Executor_ReadProcess_FullMethodName, executorpb.Executor_WriteProcess_FullMethodName},
+		},
 		ExecutorWorkloads: bound.SVIDResolver(t, []string{f.namespace}, identities),
 	}, f.objects, f.rows, health, identities)
 	if err != nil {
@@ -237,8 +241,26 @@ func TestNativeExecutorRoutes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		conn := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, g.RegisterProxy, bound.URI, other.URI)
-		checkProcess(t, executorpb.NewExecutorClient(conn), uid, nil, bound.URI, codes.PermissionDenied, other.URI)
+		conn := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, g.RegisterProxy, bound.URI, other.URI, peertls.CentralSamplerURI)
+		client := executorpb.NewExecutorClient(conn)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		checkProcess(t, client, uid, nil, grpcmethods.Caller(ctx, bound.URI), codes.PermissionDenied, grpcmethods.Caller(ctx, other.URI))
+		t.Run("CentralSampler", func(t *testing.T) {
+			caller := grpcmethods.Caller(ctx, peertls.CentralSamplerURI)
+			delegated := func(id auth.Identity) context.Context {
+				t.Helper()
+				data, err := auth.MarshalDelegation(&delegationpb.Delegation{
+					EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Uid: id.UID}},
+					Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: "1741f3ae-5a54-42bb-bbec-f5a33339cf1b"}},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return metadata.AppendToOutgoingContext(caller, auth.DelegationMetadataKey, string(data))
+			}
+			checkProcess(t, client, uid, nil, delegated(bound.Identity), codes.PermissionDenied, delegated(other.Identity))
+		})
 	})
 	t.Run("Gateway", func(t *testing.T) {
 		gateway, _ := assignedGateway(t, f, destination, "native-boot")
@@ -248,15 +270,14 @@ func TestNativeExecutorRoutes(t *testing.T) {
 		}
 		conn := grpcmethods.ServeTLS(t, peertls.RuntimeProxyURI, methods, gateway.RegisterGateway, peertls.CentralSamplerURI, bound.URI, other.URI)
 		session := &executorpb.ExecutionScope_SessionId{SessionId: "test-session"}
-		checkProcess(t, executorpb.NewExecutorClient(conn), uid, session, peertls.CentralSamplerURI, codes.Unauthenticated, bound.URI, other.URI)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		checkProcess(t, executorpb.NewExecutorClient(conn), uid, session, grpcmethods.Caller(ctx, peertls.CentralSamplerURI), codes.Unauthenticated, grpcmethods.Caller(ctx, bound.URI), grpcmethods.Caller(ctx, other.URI))
 	})
 }
 
-func checkProcess(t *testing.T, client executorpb.ExecutorClient, uid string, session *executorpb.ExecutionScope_SessionId, allowed string, denial codes.Code, denied ...string) {
+func checkProcess(t *testing.T, client executorpb.ExecutorClient, uid string, session *executorpb.ExecutionScope_SessionId, caller context.Context, denial codes.Code, denied ...context.Context) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	caller := grpcmethods.Caller(ctx, allowed)
 	scope := &executorpb.ExecutionScope{}
 	if session != nil {
 		scope.Attribution = session
@@ -280,17 +301,16 @@ func checkProcess(t *testing.T, client executorpb.ExecutorClient, uid string, se
 		EnvironmentUid: uid, Scope: fence, ExecutionSessionId: first.ExecutionSessionId,
 		RequestId: "read", ProcessId: start.ProcessId, MaxBytes: 1024, WaitMs: 1000,
 	}
-	for _, uri := range denied {
-		foreign := grpcmethods.Caller(ctx, uri)
+	for i, foreign := range denied {
 		s, err := client.OpenSession(foreign, open)
 		if err == nil {
 			_, err = s.Recv()
 		}
 		if status.Code(err) != denial {
-			t.Fatalf("%s open: %v, want %v", uri, err, denial)
+			t.Fatalf("caller %d open: %v, want %v", i, err, denial)
 		}
 		if _, err := client.StartProcess(foreign, start); status.Code(err) != denial {
-			t.Fatalf("%s start: %v, want %v", uri, err, denial)
+			t.Fatalf("caller %d start: %v, want %v", i, err, denial)
 		}
 	}
 	if r, err := client.StartProcess(caller, start); err != nil || r.GetProcessId() != start.ProcessId {
@@ -301,13 +321,12 @@ func checkProcess(t *testing.T, client executorpb.ExecutorClient, uid string, se
 		EnvironmentUid: uid, Scope: fence, ExecutionSessionId: first.ExecutionSessionId,
 		RequestId: "write", ProcessId: start.ProcessId, WriteId: "input", Data: data,
 	}
-	for _, uri := range denied {
-		foreign := grpcmethods.Caller(ctx, uri)
+	for i, foreign := range denied {
 		if _, err := client.WriteProcess(foreign, write); status.Code(err) != denial {
-			t.Fatalf("%s write: %v, want %v", uri, err, denial)
+			t.Fatalf("caller %d write: %v, want %v", i, err, denial)
 		}
 		if _, err := client.ReadProcess(foreign, read); status.Code(err) != denial {
-			t.Fatalf("%s read: %v, want %v", uri, err, denial)
+			t.Fatalf("caller %d read: %v, want %v", i, err, denial)
 		}
 	}
 	if r, err := client.WriteProcess(caller, write); err != nil || r.GetStatus().GetOutcome() != executorpb.ExecutionStatus_OUTCOME_COMPLETED {
