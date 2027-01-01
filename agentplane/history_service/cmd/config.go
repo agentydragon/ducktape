@@ -10,6 +10,7 @@ import (
 	"time"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/eventblockconfig"
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -133,23 +134,8 @@ func (c config) watchLease() time.Duration {
 	return c.settings.GetWatchLease().AsDuration()
 }
 
-// eventBlockCodec names the eventblock codec for compression; absent means zstd.
-func eventBlockCodec(file *historyconfig.EventBlockProfile) string {
-	switch compression := file.GetCompression(); compression {
-	case historyconfig.EventBlockCompression_EVENT_BLOCK_COMPRESSION_UNSPECIFIED, historyconfig.EventBlockCompression_EVENT_BLOCK_COMPRESSION_ZSTD:
-		return "zstd"
-	default:
-		return compression.String()
-	}
-}
-
 func blockProfile(settings *historyconfig.Ingress) eventblock.Profile {
-	file := settings.GetEventBlockProfile()
-	return eventblock.Profile{
-		ReadLimits: blockLimits(file.GetReadLimits()), WriteLimits: blockLimits(file.GetWriteLimits()),
-		TargetBytes: int(file.GetTargetBytes()), TargetEntries: int(file.GetTargetEntries()),
-		Codec: eventBlockCodec(file), Level: int(file.GetLevel()),
-	}
+	return eventblockconfig.Profile(settings.GetEventBlockProfile())
 }
 
 func eventPackers(settings *historyconfig.Ingress) (map[historypb.EventKind]*eventblock.Packer, error) {
@@ -185,11 +171,4 @@ func eventPackers(settings *historyconfig.Ingress) (map[historypb.EventKind]*eve
 		result[k] = p
 	}
 	return result, nil
-}
-
-func blockLimits(file *historyconfig.EventBlockLimits) eventblock.Limits {
-	if file == nil {
-		return eventblock.Limits{}
-	}
-	return eventblock.Limits{MaxBytes: int(file.GetMaxBytes()), MaxEntries: int(file.GetMaxEntries())}
 }

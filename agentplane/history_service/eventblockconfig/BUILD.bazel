@@ -1,0 +1,15 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "eventblockconfig",
+    srcs = ["profile.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/history_service/eventblockconfig",
+    visibility = [
+        "//agentplane/history_service:__subpackages__",
+        "//agentplane/sampler:__subpackages__",
+    ],
+    deps = [
+        "//agentplane/history_service:config_go_proto",
+        "//agentplane/journal/eventblock",
+    ],
+)

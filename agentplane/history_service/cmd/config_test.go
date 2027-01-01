@@ -348,6 +348,10 @@ func TestEventBlockProfileFromYAML(t *testing.T) {
 	}
 	boundary := packers[historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD]
 	ordinary := packers[historypb.EventKind_EVENT_KIND_HARNESS_STARTED]
+	want := eventblock.Profile{TargetBytes: 256, TargetEntries: 4, Codec: "zstd", Level: 2}
+	if ordinary != nil && ordinary.Profile() != want {
+		t.Errorf("profile = %+v, want %+v", ordinary.Profile(), want)
+	}
 	if !c.settings.GetIngress().GetEventBlockWrites() || boundary == nil || ordinary == nil || boundary.NextSizes([]int{300}, false).N != 0 || ordinary.NextSizes([]int{300}, false).N != 1 {
 		t.Fatal("incorrect configured packing profiles")
 	}
@@ -366,7 +370,11 @@ func TestEventBlockCompression(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := eventBlockCodec(c.settings.GetIngress().GetEventBlockProfile()); got != "zstd" {
+		packers, err := eventPackers(c.settings.GetIngress())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := packers[historypb.EventKind_EVENT_KIND_HARNESS_STARTED].Profile().Codec; got != "zstd" {
 			t.Errorf("%q read codec %q, want zstd", fields, got)
 		}
 	}
@@ -395,20 +403,30 @@ database_url: postgres://file.invalid/history
 }
 
 func TestEventBlockProfileDefaultsApplyPerField(t *testing.T) {
-	c, err := loadTestConfig(t, requiredFile+"  event_block_profile: {level: 2}\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	packers, err := eventPackers(c.settings.GetIngress())
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 32, Codec: "zstd", Level: 2}
-	if got := packers[historypb.EventKind_EVENT_KIND_HARNESS_STARTED].Profile(); got != want {
-		t.Errorf("profile = %+v, want %+v", got, want)
-	}
-	if got := packers[historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD].Profile().TargetBytes; got != 2<<20 {
-		t.Errorf("boundary record target = %d, want 2 MiB", got)
+	for _, tc := range []struct {
+		name, config string
+		level        int
+	}{
+		{"omitted", "", 3},
+		{"partial", "  event_block_profile: {level: 2}\n", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := loadTestConfig(t, requiredFile+tc.config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			packers, err := eventPackers(c.settings.GetIngress())
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 32, Codec: "zstd", Level: tc.level}
+			if got := packers[historypb.EventKind_EVENT_KIND_HARNESS_STARTED].Profile(); got != want {
+				t.Errorf("profile = %+v, want %+v", got, want)
+			}
+			if got := packers[historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD].Profile().TargetBytes; got != 2<<20 {
+				t.Errorf("boundary record target = %d, want 2 MiB", got)
+			}
+		})
 	}
 }
 

@@ -19,6 +19,7 @@ go_library(
         "//agentplane/history_service:config_go_proto",
         "//agentplane/history_service/api:history_service_go_proto",
         "//agentplane/history_service/api:session_ingress_go_proto",
+        "//agentplane/history_service/eventblockconfig",
         "//agentplane/history_service/internal/ingress",
         "//agentplane/history_service/internal/projection",
         "//agentplane/history_service/internal/reads",
