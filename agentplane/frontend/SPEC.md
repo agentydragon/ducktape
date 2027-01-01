@@ -159,9 +159,11 @@ callable under its usual Action policy, but its arguments are not checked agains
 ## Action previews
 
 A compact Action card shows what the Action does, what it acts on, and the few arguments most
-likely to change the decision, such as the query in a search. Refs and commitishes, label or field
-selectors, filters, pagination, limits, and page sizes stay in full details. The compact card may
-shorten a long query, path, or title with an ellipsis instead of wrapping it. An operator can
+likely to change the decision, such as the query in a search. An argument belongs on it when an
+operator who approved without seeing it could feel surprised or misled, or approve something they
+did not mean to. Refs and commitishes, label or field selectors, filters, pagination, limits, page
+sizes, and most arguments that only shape how output is presented stay in full details. The compact
+card may shorten a long query, path, or title with an ellipsis instead of wrapping it. An operator can
 always open full details to see omitted arguments and complete values. Omitting or shortening
 these details does not remove Approve and Deny from a read that already supports inline decisions.
 

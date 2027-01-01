@@ -32,6 +32,13 @@
   `ShellCommandSummary`. The operator can always open full details for the exact arguments and
   complete values. Notification text that offers Approve and Deny follows the same guarantee, with the
   same omissions and shortened values.
+- Test each argument from the operator's side: if the card left it out and they approved, would they
+  feel surprised or misled, or have approved something they didn't mean to? Would knowing it have
+  changed their decision? Only then does it go on the compact card or in the notification text.
+  Pagination and limits fail the test: whether an agent reads page 27 with limit 50 of an inbox does
+  not matter; that it reads the inbox does, and maybe its search query. Field filters usually fail it,
+  and so do most arguments that only shape how the output is presented, such as output format or
+  sort order.
 - Keep inline Approve and Deny on reads that already support inline decisions when details are
   omitted or shortened. Require fuller review if the target or a material effect is unclear for
   another reason, or if the arguments are unknown or unsupported.
