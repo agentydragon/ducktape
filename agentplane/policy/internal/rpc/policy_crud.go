@@ -337,8 +337,8 @@ func updatePolicy[M storedPolicy](ctx context.Context, s *Service, kind identity
 func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) error {
 	switch stored := desired.(type) {
 	case *recordspb.PolicySet:
-		old, editing := previous.(*recordspb.PolicySet)
-		if err := pinEnvironmentIdentities(tx, stored.GetSpec(), editing); err != nil {
+		old, _ := previous.(*recordspb.PolicySet)
+		if err := checkEnvironmentTargets(tx, stored.GetSpec()); err != nil {
 			return err
 		}
 		err := tx.CheckPolicySetCredentials(stored.GetSpec(), old.GetSpec())
@@ -356,13 +356,10 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 	return nil
 }
 
-// Names are authoring inputs. Never infer an existing rule's Identity
-// from a name after its original target has been replaced.
-func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec *resourcepb.PolicySetSpec, editing bool) error {
+func checkEnvironmentTargets(tx *identitystore.PolicyTx, spec *resourcepb.PolicySetSpec) error {
 	for _, rule := range spec.GetGrants() {
 		for _, selector := range rule.GetEnvironment().GetEnvironments() {
-			// A Environment target is pinned by UID alone; its name is authoring
-			// residue, as with bound identities below.
+			// An Environment target is pinned by UID alone.
 			if target := selector.GetEnvironment(); target != nil {
 				if target.GetUid() == "" {
 					return status.Error(codes.FailedPrecondition, "supply the Environment UID explicitly")
@@ -373,28 +370,13 @@ func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec *resourcepb.Polic
 			if b == nil || b.GetSelf() {
 				continue
 			}
-			if editing && b.GetUid() == "" {
-				return status.Error(codes.FailedPrecondition, "supply the bound Identity UID explicitly")
+			uid, err := uuid.Parse(b.GetUid())
+			if err != nil || uid == uuid.Nil {
+				return status.Error(codes.InvalidArgument, "invalid bound Identity UID")
 			}
-			expected := uuid.Nil
-			if b.GetUid() != "" {
-				var err error
-				expected, err = uuid.Parse(b.GetUid())
-				if err != nil || expected == uuid.Nil {
-					return status.Error(codes.InvalidArgument, "invalid bound Identity UID")
-				}
-			}
-			if b.GetName() == "" {
-				if err := tx.LockIdentityUID(expected); err != nil {
-					return err
-				}
-				continue
-			}
-			uid, err := tx.Identity(b.GetName(), expected)
-			if err != nil {
+			if err := tx.LockIdentityUID(uid); err != nil {
 				return err
 			}
-			b.Name, b.Uid = "", uid.String()
 		}
 	}
 	return nil
@@ -692,7 +674,7 @@ func validateRules(rules []*resourcepb.Grant) error {
 			}
 			valid = true
 		case *resourcepb.Grant_Environment:
-			if err := resolution.CheckEnvironment(p.Environment, true); err != nil {
+			if err := resolution.CheckEnvironment(p.Environment); err != nil {
 				return status.Errorf(codes.InvalidArgument, "grants[%d].environment: %v", i, err)
 			}
 			valid = true

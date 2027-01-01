@@ -54,7 +54,7 @@ names for creation and discovery and sends the observed record UID for mutations
 - The provider resolves `subject.identityName` and each `policySetRefs[].name` to service record UIDs before writing the
   binding. PolicySet grants with `credentialRef.name` are resolved to EgressCredential UIDs in the same way.
 - Session targets require an Identity UID or `self`. Environment targets require an Environment UID.
-  A bound Identity selector accepts `self` or a UID; an optional Identity name must match that pin.
+  A bound Identity selector accepts `self` or a UID.
 - `llmRoute: {names: [...]}` lists exact LLM route IDs (LiteLLM's model names) the subject may call through LLM ingress. Two providers serving one language model are two routes.
 - `readStoragePoolInventory: {}` grant takes no selectors. It covers lookup and listing
   across all pools. To grant a set to every live Identity, including future ones, use

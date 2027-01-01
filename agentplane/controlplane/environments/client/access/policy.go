@@ -47,7 +47,7 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 		return Rule{Admin: rule.Services.Has(resourcepb.AdminAccess_SERVICE_ENVIRONMENTS)}, err
 	}
 	rule := g.GetEnvironment()
-	if err := resolution.CheckEnvironment(rule, false); err != nil {
+	if err := resolution.CheckEnvironment(rule); err != nil {
 		return Rule{}, err
 	}
 	return Rule{Operations: rule.Operations, Environments: rule.Environments}, nil

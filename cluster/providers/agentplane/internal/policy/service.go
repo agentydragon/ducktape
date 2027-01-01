@@ -108,10 +108,9 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 		}
 		for _, selector := range grant.GetEnvironment().GetEnvironments() {
 			if b := selector.GetBoundIdentity(); b != nil && !b.Self {
-				if err := checkIdentityPin(ctx, service, b.Name, b.Uid); err != nil {
-					return nil, err
+				if b.Uid == "" || b.Uid == unresolvedUID {
+					return nil, fmt.Errorf("bound Identity requires a pinned UID")
 				}
-				b.Name = ""
 			}
 			if target := selector.GetEnvironment(); target != nil && target.Uid == "" {
 				return nil, fmt.Errorf("Environment requires a UID")
@@ -174,23 +173,6 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 	}
 	cr.Status.CredentialNames = hints
 	return spec, nil
-}
-
-func checkIdentityPin(ctx context.Context, service PolicyService, name, uid string) error {
-	if uid == "" || uid == unresolvedUID {
-		return fmt.Errorf("Identity target requires a pinned UID")
-	}
-	if name == "" {
-		return nil
-	}
-	live, err := identityUID(service)(ctx, name)
-	if err != nil {
-		return err
-	}
-	if uid != live {
-		return fmt.Errorf("Identity %q no longer matches its UID", name)
-	}
-	return nil
 }
 
 func grantCredential(g *v1alpha1.Grant) *v1alpha1.CredentialRef {

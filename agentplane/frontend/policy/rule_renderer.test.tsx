@@ -146,7 +146,7 @@ it("renders every supported rule family with its configured scope and restrictio
           environments: [
             { environment: { name: "test-environment" } },
             { boundIdentity: { self: true } },
-            { boundIdentity: { name: "worker", uid: "10000000-0000-4000-8000-000000000001" } },
+            { boundIdentity: { uid: "10000000-0000-4000-8000-000000000001" } },
           ],
         },
       },
@@ -216,7 +216,7 @@ it("renders every supported rule family with its configured scope and restrictio
       "test_home: call_service",
       "22222222",
       "bound Identity of the binding subject",
-      "bound Identity worker (pinned)",
+      "bound Identity 10000000 (pinned)",
       "11111111",
       "target Identity the binding subject's own Identity",
       "Storage pool inventory",

@@ -237,7 +237,7 @@ func TestIdentityNativeCreateRechecksTargetAfterEnvironmentLock(t *testing.T) {
 	rules := access.NewIndex()
 	rules.PutIdentity(owner.Identity.UID)
 	addEnvironmentGrant(rules, "lock-bind-session", owner.Identity, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION, &resourcepb.EnvironmentSelector{
-		BoundIdentity: &resourcepb.BoundIdentitySelector{Name: ownerIdentity.GetName(), Uid: ownerIdentity.GetUid()},
+		BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: ownerIdentity.GetUid()},
 	}, nil)
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules, func() error { return nil }, func(s *Service) { s.SessionRules = createRules(ownerIdentity) })
 	client := dial(owner.URI)

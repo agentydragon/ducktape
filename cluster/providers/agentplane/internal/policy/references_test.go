@@ -462,7 +462,7 @@ func TestPolicySetDesiredResolvesCredentialReferences(t *testing.T) {
 func TestPolicySetPinsSurviveObservation(t *testing.T) {
 	service := &referenceService{identities: map[string]string{"worker": "original"}}
 	cr := &v1alpha1.PolicySet{}
-	bound := &v1alpha1.BoundIdentitySelector{Name: "worker", UID: "original"}
+	bound := &v1alpha1.BoundIdentitySelector{UID: "original"}
 	cr.Spec.ForProvider.Grants = []v1alpha1.Grant{
 		{Session: &v1alpha1.SessionAccess{Operations: []string{"OPERATION_READ"}, TargetIdentity: v1alpha1.SessionIdentity{UID: "original"}}},
 		{Environment: &v1alpha1.EnvironmentAccess{Operations: []string{"OPERATION_RESUME"}, Environments: []v1alpha1.EnvironmentSelector{{Environment: &v1alpha1.EnvironmentTarget{UID: "target"}, BoundIdentity: bound}}}},
@@ -473,7 +473,7 @@ func TestPolicySetPinsSurviveObservation(t *testing.T) {
 	}
 	session := stored.Grants[0].GetSession().TargetIdentity
 	selector := stored.Grants[1].GetEnvironment().Environments[0]
-	if session.Uid != "original" || selector.Environment.Name != "" || selector.Environment.Uid != "target" || selector.BoundIdentity.Name != "" || selector.BoundIdentity.Uid != "original" {
+	if session.Uid != "original" || selector.Environment.Name != "" || selector.Environment.Uid != "target" || selector.BoundIdentity.Uid != "original" {
 		t.Fatalf("expected UID-only selectors, got %v", stored)
 	}
 	observed, err := policySetDesired(t.Context(), service, cr, stored)
@@ -481,8 +481,8 @@ func TestPolicySetPinsSurviveObservation(t *testing.T) {
 		t.Fatalf("drift: %v, %v", observed, err)
 	}
 	service.identities["worker"] = "replacement"
-	if _, err := policySetDesired(t.Context(), service, cr, stored); err == nil {
-		t.Fatal("accepted replacement")
+	if got, err := policySetDesired(t.Context(), service, cr, stored); err != nil || !proto.Equal(got, stored) {
+		t.Fatalf("same-name replacement changed pins: %v, %v", got, err)
 	}
 	cr.Spec.ForProvider.Grants = cr.Spec.ForProvider.Grants[1:]
 	bound.UID = ""

@@ -278,7 +278,7 @@ func checkGrants(t *testing.T, a admission) {
 		return object{"environment": object{"operations": operations, "environments": targets}}
 	}
 	const uid = "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"
-	pinnedIdentity := object{"name": "dev-1", "uid": uid}
+	pinnedIdentity := object{"uid": uid}
 	pinnedEnvironment := object{"uid": "43ef2d7a-43b4-45c9-ad87-9a2e9f26c606"}
 
 	hosts := []any{"api.example.com"}
@@ -337,7 +337,6 @@ func checkGrants(t *testing.T, a admission) {
 	check("empty-environment", false, environment(resume, object{"environment": object{}}))
 	check("empty-identity", false, environment(resume, object{"boundIdentity": object{}}))
 	check("self-uid", false, environment(resume, object{"boundIdentity": object{"self": true, "uid": uid}}))
-	check("self-name", false, environment(resume, object{"boundIdentity": object{"self": true, "name": "worker"}}))
 	sessionTarget := func(operations []any, target object) object {
 		return object{"session": object{"operations": operations, "targetIdentity": target}}
 	}
