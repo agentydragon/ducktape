@@ -2,6 +2,7 @@ package notificationprovider
 
 import (
 	"context"
+	"errors"
 	"io"
 	"testing"
 	"testing/synctest"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
@@ -113,6 +115,45 @@ func (d watchDispatcher) WatchProviderSubscriptions(ctx context.Context, _ *pb.W
 
 func upsert(id string) *pb.WatchProviderSubscriptionsResponse {
 	return &pb.WatchProviderSubscriptionsResponse{Change: &pb.WatchProviderSubscriptionsResponse_Upsert{Upsert: &pb.ProviderSubscription{SubscriptionId: id, Accepted: true, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}}}
+}
+
+func TestProviderWatchDistinguishesRenewalFromEOF(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		planned bool
+		want    error
+	}{
+		{"old Dispatcher clean EOF", false, io.EOF},
+		{"explicit renewal", true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				m, err := newWatchMetrics("github")
+				if err != nil {
+					t.Fatal(err)
+				}
+				d := watchDispatcher{streams: make(chan chan *pb.WatchProviderSubscriptionsResponse, 1)}
+				go func() {
+					frames := <-d.streams
+					frames <- &pb.WatchProviderSubscriptionsResponse{Change: &pb.WatchProviderSubscriptionsResponse_CaughtUp{CaughtUp: &pb.CaughtUp{}}}
+					if tc.planned {
+						frames <- &pb.WatchProviderSubscriptionsResponse{Change: &pb.WatchProviderSubscriptionsResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}}}
+					} else {
+						close(frames)
+					}
+				}()
+				caughtUp, err := (Client{Dispatcher: d}).watch(ctx, "github", time.Second, func(context.Context, string, *pb.ProviderSubscription) (Follow, error) {
+					t.Error("no assignments were sent")
+					return nil, nil
+				}, m)
+				if !caughtUp || !errors.Is(err, tc.want) {
+					t.Fatalf("watch returned caughtUp=%t, err=%v; want caughtUp=true, err=%v", caughtUp, err, tc.want)
+				}
+			})
+		})
+	}
 }
 
 func TestSlowAssignmentDoesNotBlockWatch(t *testing.T) {
