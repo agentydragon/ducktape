@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -42,8 +43,7 @@ func (s *Service) volumeManager(ctx context.Context) error {
 	case auth.DelegatedServiceIdentityAdmission:
 		method, _ := grpc.Method(ctx)
 		switch method {
-		case pb.EnvironmentService_CreateVolume_FullMethodName, pb.EnvironmentService_GetVolume_FullMethodName,
-			pb.EnvironmentService_ListVolumes_FullMethodName, pb.EnvironmentService_DeleteVolume_FullMethodName:
+		case pb.EnvironmentService_GetVolume_FullMethodName, pb.EnvironmentService_ListVolumes_FullMethodName:
 			if s.lifecycle.ActionAdmin(ctx, caller.EffectiveCaller.UID) {
 				return nil
 			}
@@ -61,8 +61,17 @@ func volumeUID(raw string) (uuid.UUID, error) {
 }
 
 func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (*pb.CreateVolumeResponse, error) {
-	if err := s.volumeManager(ctx); err != nil {
+	caller, err := s.volumeMutationCaller(ctx)
+	if err != nil {
 		return nil, err
+	}
+	if caller != nil {
+		if caller.GetUid() != r.GetIdentityUid() {
+			return nil, status.Error(codes.PermissionDenied, "Volume create requires the caller's Identity UID")
+		}
+		if err := checkGrantedVolumeCreate(r); err != nil {
+			return nil, err
+		}
 	}
 	id, err := volumeUID(r.GetUid())
 	if err != nil {
@@ -75,10 +84,18 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 	if v.CapacityBytes <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "positive capacity required")
 	}
-	if v.IdentityUID, err = s.volumeIdentity(ctx, r.GetIdentityUid()); err != nil {
+	v.PoolUID, err = poolUID(r.GetPoolUid())
+	if err != nil {
 		return nil, err
 	}
-	v.PoolUID, err = poolUID(r.GetPoolUid())
+	if caller != nil {
+		if err := s.lifecycle.CheckVolumeGrant(ctx, caller, resourcepb.VolumeAccess_OPERATION_CREATE, r.GetIdentityUid(), v.PoolUID.String()); err != nil {
+			return nil, err
+		}
+		v.IdentityUID, err = volumeUID(caller.GetUid())
+	} else {
+		v.IdentityUID, err = s.volumeIdentity(ctx, r.GetIdentityUid())
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +125,9 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 	volume, err := s.readVolume(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if caller != nil && volume.GetIdentityUid() != caller.GetUid() {
+		return nil, status.Error(codes.PermissionDenied, "Volume no longer belongs to the caller's Identity")
 	}
 	return &pb.CreateVolumeResponse{Volume: volume}, nil
 }
@@ -223,7 +243,8 @@ func (s *Service) ListVolumes(ctx context.Context, r *pb.ListVolumesRequest) (*p
 }
 
 func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (*pb.DeleteVolumeResponse, error) {
-	if err := s.volumeManager(ctx); err != nil {
+	caller, err := s.volumeMutationCaller(ctx)
+	if err != nil {
 		return nil, err
 	}
 	id, err := volumeUID(r.GetUid())
@@ -236,6 +257,11 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 	}
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Internal, "reading volume failed", err)
+	}
+	if caller != nil {
+		if err := s.lifecycle.CheckVolumeGrant(ctx, caller, resourcepb.VolumeAccess_OPERATION_DELETE, v.IdentityUID.String(), v.PoolUID.String()); err != nil {
+			return nil, err
+		}
 	}
 	if pin == nil {
 		started, err := s.records.ClaimProvisioningStarted(ctx, id)
@@ -261,7 +287,16 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "PVC state unconfirmed", err)
 	}
-	if err := s.records.BeginVolumeDeletion(ctx, id, state == pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_MISSING); err != nil {
+	claimMissing := state == pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_MISSING
+	if caller != nil {
+		err = s.records.BeginOwnedVolumeDeletion(ctx, id, v.IdentityUID, claimMissing)
+	} else {
+		err = s.records.BeginVolumeDeletion(ctx, id, claimMissing)
+	}
+	if err != nil {
+		if errors.Is(err, recordstore.ErrVolumeIdentity) {
+			return nil, status.Error(codes.PermissionDenied, "Volume no longer belongs to the caller's Identity")
+		}
 		if errors.Is(err, recordstore.ErrRetainedStore) {
 			return nil, status.Error(codes.FailedPrecondition, "an open Session requires this HarnessStore; close or archive it first")
 		}

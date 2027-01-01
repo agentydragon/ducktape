@@ -17,7 +17,6 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { ContentRow } from "../ui/content_row/row";
-import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { Fragment, type JSX, type ReactNode, useMemo, useState } from "react";
 import {
@@ -39,7 +38,8 @@ import { IconAlertTriangle, IconChevronDown, IconChevronRight, IconX } from "../
 import { ResourceLinkList } from "../ui/resource_links/list";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
-import { deleteVolume, listStoragePools } from "./client";
+import { deleteVolume } from "./client";
+import { poolLabel, useStoragePoolInventory } from "./storage_pool_inventory";
 
 export const LAYOUTS: readonly { layout: VolumeLayout; name: string }[] = [
   { layout: VolumeLayout.DIRECTORY_TREE, name: "DirectoryTree" },
@@ -542,10 +542,6 @@ function DeleteButton({
 const PICKER_COLUMNS = 4;
 const INVENTORY_COLUMNS = 9;
 
-function poolLabel(v: Volume, poolNames: ReadonlyMap<string, string> | undefined): string {
-  return poolNames?.get(v.poolUid) ?? (poolNames ? "Unknown pool · " : "Pool UID · ") + v.poolUid;
-}
-
 function VolumeTable({
   items,
   onPick,
@@ -674,7 +670,7 @@ function VolumeTable({
                               {[
                                 ...(onPick ? [] : [purposeName(v.purpose)]),
                                 formatBytes(v.capacityBytes),
-                                ...(onPick ? [] : [poolLabel(v, poolNames)]),
+                                ...(onPick ? [] : [poolLabel(v.poolUid, poolNames)]),
                                 layoutName(v.layout),
                               ].join(" · ")}
                             </Text>
@@ -724,7 +720,7 @@ function VolumeTable({
                       )}
                       {!onPick && (
                         <Table.Td visibleFrom="sm" style={nowrap}>
-                          {poolLabel(v, poolNames)}
+                          {poolLabel(v.poolUid, poolNames)}
                         </Table.Td>
                       )}
                       <Table.Td visibleFrom="sm" style={nowrap}>
@@ -826,18 +822,9 @@ export function VolumesPage(): JSX.Element {
   const selectedVolume = searchParams.get("volume");
   // Pools have a list but no watch. Re-read their totals when reservations
   // change. A response for an older set of volumes must not replace this one.
-  const reservations = useMemo(() => items?.map((v) => [v.poolUid, v.uid]) ?? [], [items]);
-  const pools = useQuery({
-    queryKey: ["storage-pool-inventory", reservations],
-    queryFn: listStoragePools,
-    gcTime: 0,
-    staleTime: 0,
-  });
+  const reservations = useMemo(() => items?.map((v) => [v.poolUid, v.uid] as const) ?? [], [items]);
+  const { pools, poolNames } = useStoragePoolInventory(reservations);
   const [since] = useState(() => streamRegistry.now());
-  const poolNames = useMemo(
-    () => (pools.isSuccess ? new Map(pools.data.map((pool) => [pool.uid, pool.name])) : undefined),
-    [pools.data, pools.isSuccess]
-  );
   const inventory = useSessionInventory();
   const sessions = inventory?.sessions;
   const references = useMemo(() => {

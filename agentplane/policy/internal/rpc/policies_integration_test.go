@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"buf.build/go/protovalidate"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
@@ -34,6 +35,11 @@ type policyFixture struct {
 // openPolicyFixture serves PolicyService, with EnvironmentService describing Environments.
 func openPolicyFixture(t *testing.T, environments ...*environmentRecord) policyFixture {
 	t.Helper()
+	return openPolicyFixtureWithOptions(t, nil, environments...)
+}
+
+func openPolicyFixtureWithOptions(t *testing.T, options []grpc.ServerOption, environments ...*environmentRecord) policyFixture {
+	t.Helper()
 	database := integrationDatabase.Clone(t)
 	store := openListeningStore(t, database)
 	readers := []string{
@@ -49,7 +55,7 @@ func openPolicyFixture(t *testing.T, environments ...*environmentRecord) policyF
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection := grpcmethods.ServeTLSWithTimeout(t, 5*time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
+	connection := grpcmethods.ServeTLSWithOptions(t, 5*time.Second, peertls.PolicyControllerURI, methods, options, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
 	}, readers...)
 	newClient := func(id string) policypb.PolicyServiceClient {
@@ -104,8 +110,8 @@ func TestStoragePoolReadPolicy(t *testing.T) {
 }
 
 func TestVolumeAccessPolicy(t *testing.T) {
-	f := openPolicyFixture(t)
-	const pool = "00000000-0000-4000-8000-000000000001"
+	f := openPolicyFixtureWithOptions(t, requestvalidation.ServerOptions())
+	const pool = "00000000-0000-4000-8000-000000000abc"
 	create := resourcepb.VolumeAccess_OPERATION_CREATE
 	remove := resourcepb.VolumeAccess_OPERATION_DELETE
 	for _, test := range []struct {
@@ -118,10 +124,12 @@ func TestVolumeAccessPolicy(t *testing.T) {
 		{"create only", []string{pool}, []resourcepb.VolumeAccess_Operation{create}, true},
 		{"no pool", nil, []resourcepb.VolumeAccess_Operation{create}, false},
 		{"pool name", []string{"test-ssd"}, []resourcepb.VolumeAccess_Operation{create}, false},
+		{"upper case pool", []string{strings.ToUpper(pool)}, []resourcepb.VolumeAccess_Operation{create}, false},
 		{"zero pool", []string{"00000000-0000-0000-0000-000000000000"}, []resourcepb.VolumeAccess_Operation{create}, false},
 		{"duplicate pool", []string{pool, pool}, []resourcepb.VolumeAccess_Operation{create}, false},
 		{"no operation", []string{pool}, nil, false},
 		{"unspecified operation", []string{pool}, []resourcepb.VolumeAccess_Operation{resourcepb.VolumeAccess_OPERATION_UNSPECIFIED}, false},
+		{"undefined operation", []string{pool}, []resourcepb.VolumeAccess_Operation{99}, false},
 		{"duplicate operation", []string{pool}, []resourcepb.VolumeAccess_Operation{create, create}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -131,6 +139,11 @@ func TestVolumeAccessPolicy(t *testing.T) {
 			got, err := f.provider.CreatePolicySet(t.Context(), &policypb.CreatePolicySetRequest{Name: id, IdempotencyKey: id, Spec: spec})
 			if !test.valid {
 				wantCode(t, "invalid Volume grant", err, codes.InvalidArgument)
+				if test.name == "upper case pool" || test.name == "zero pool" {
+					if !strings.Contains(status.Convert(err).Message(), "canonical nonzero UUID") {
+						t.Fatalf("expected the additional pool pin check, got %v", err)
+					}
+				}
 				return
 			}
 			if err != nil || !proto.Equal(got.GetPolicySet().GetSpec(), spec) {

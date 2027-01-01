@@ -74,13 +74,20 @@ func ServeTLS(t *testing.T, serverURI string, methods auth.Methods, register fun
 // ServeTLSWithTimeout serves with the given method-admission timeout, including zero.
 func ServeTLSWithTimeout(t *testing.T, admissionTimeout time.Duration, serverURI string, methods auth.Methods, register func(*grpc.Server), callers ...string) *TLSServer {
 	t.Helper()
+	return ServeTLSWithOptions(t, admissionTimeout, serverURI, methods, nil, register, callers...)
+}
+
+// ServeTLSWithOptions appends server options after method admission and TLS setup.
+func ServeTLSWithOptions(t *testing.T, admissionTimeout time.Duration, serverURI string, methods auth.Methods, options []grpc.ServerOption, register func(*grpc.Server), callers ...string) *TLSServer {
+	t.Helper()
 	ca := peertlstesting.NewCA(t)
 	serving := ca.Issue(t, serverURI)
 	serverTLS, err := serving.WorkloadServerTLSConfigWithServices(serverURI, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
+	serverOptions := append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))
+	server := grpc.NewServer(append(serverOptions, options...)...)
 	register(server)
 	address := grpcserver.Serve(t, server)
 	connections := Connections{"": Anonymous(t, address, ca.RootFile, serverURI)}

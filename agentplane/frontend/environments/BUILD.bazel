@@ -194,6 +194,7 @@ ts_library(
         ":live",
         ":resources",
         ":runtime_assignments",
+        ":storage_pool_inventory",
         ":volume_purpose",
         ":wake_on_send",
         "//:node_modules/@bufbuild/protobuf",
@@ -228,6 +229,19 @@ ts_library(
         "//agentplane/frontend/ui/resource_links",
         "//agentplane/proto:volume_pb",
         "//util/frontend:disclosure",
+    ],
+)
+
+ts_library(
+    name = "storage_pool_inventory",
+    srcs = ["storage_pool_inventory.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
     ],
 )
 

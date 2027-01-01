@@ -19,6 +19,7 @@ import {
   type Grant,
 } from "../../policy/api/policy_types_pb";
 import { CodeBlock } from "../../../util/frontend/code_block";
+import { poolLabel, useStoragePoolInventory } from "../environments/storage_pool_inventory";
 import { EnvironmentLink, IdentityLink } from "../references/links";
 import { IconKey } from "../ui/icons";
 import { hasVisibleEgressResolution } from "./metadata";
@@ -277,7 +278,10 @@ function volumeOperations(rule: VolumeAccess): string {
   );
 }
 
-function summarizeRule(rule: Grant): { type: string; scope: ReactNode; truncated: boolean } {
+function summarizeRule(
+  rule: Grant,
+  poolNames?: ReadonlyMap<string, string>
+): { type: string; scope: ReactNode; truncated: boolean } {
   const p = rule.permission;
   switch (p.case) {
     case "http": {
@@ -397,7 +401,7 @@ function summarizeRule(rule: Grant): { type: string; scope: ReactNode; truncated
     case "session":
       return { type: "Session access", scope: sessionScope(p.value), truncated: false };
     case "volume": {
-      const pools = limitList(p.value.poolUids);
+      const pools = limitList(p.value.poolUids.map((uid) => poolLabel(uid, poolNames)));
       return {
         type: "Volume access",
         scope: `${volumeOperations(p.value)} own volumes in ${pools.value}`,
@@ -939,6 +943,20 @@ function GitHubRule({
   );
 }
 
+function VolumeRuleDetails({ rule }: { rule: VolumeAccess }): JSX.Element {
+  const { poolNames } = useStoragePoolInventory();
+  return (
+    <Stack gap={4}>
+      <Sentence>Can {volumeOperations(rule)} its own volumes in these pools:</Sentence>
+      <div className="policy-rule-hosts">
+        {rule.poolUids.map((uid) => (
+          <Code key={uid}>{poolLabel(uid, poolNames)}</Code>
+        ))}
+      </div>
+    </Stack>
+  );
+}
+
 function renderRuleDetails({
   rule,
   credentials,
@@ -959,16 +977,7 @@ function renderRuleDetails({
     case "session":
       return <Sentence>{sessionSentence(p.value)}</Sentence>;
     case "volume":
-      return (
-        <Stack gap={4}>
-          <Sentence>Can {volumeOperations(p.value)} its own volumes in these pools:</Sentence>
-          <div className="policy-rule-hosts">
-            {p.value.poolUids.map((uid) => (
-              <Code key={uid}>{uid}</Code>
-            ))}
-          </div>
-        </Stack>
-      );
+      return <VolumeRuleDetails rule={p.value} />;
     case "readStoragePoolInventory":
       return <Sentence>Read the storage pool inventory</Sentence>;
     case "admin":
@@ -1022,15 +1031,27 @@ export function PolicyRuleRenderer({
   );
 }
 
-export function PolicyRulePreview({
-  rule,
-  egressResolution,
-}: {
+type RulePreviewProps = {
   rule: Grant;
   /** A diagnostic computed by the caller for this exact PolicySet generation and UID. */
   egressResolution?: string;
-}): JSX.Element {
-  const summary = summarizeRule(rule);
+};
+
+export function PolicyRulePreview(props: RulePreviewProps): JSX.Element {
+  return props.rule.permission.case === "volume" ? <VolumeRulePreview {...props} /> : <RulePreview {...props} />;
+}
+
+function VolumeRulePreview(props: RulePreviewProps): JSX.Element {
+  const { poolNames } = useStoragePoolInventory();
+  return <RulePreview {...props} poolNames={poolNames} />;
+}
+
+function RulePreview({
+  rule,
+  egressResolution,
+  poolNames,
+}: RulePreviewProps & { poolNames?: ReadonlyMap<string, string> | undefined }): JSX.Element {
+  const summary = summarizeRule(rule, poolNames);
   const scope =
     typeof summary.scope === "string"
       ? limitSummary(summary.scope, summary.truncated)

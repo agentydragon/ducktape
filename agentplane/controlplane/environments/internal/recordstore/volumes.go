@@ -171,13 +171,28 @@ func volume(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) (Volume, *Cla
 // claimMissing reports that the caller found the pinned claim gone: such a
 // HarnessStore holds nothing an open Session could resume from, so none blocks it.
 func (s *Store) BeginVolumeDeletion(ctx context.Context, uid uuid.UUID, claimMissing bool) error {
+	return s.beginVolumeDeletion(ctx, uid, claimMissing, nil)
+}
+
+// BeginOwnedVolumeDeletion also verifies ownership under the same lock that excludes attachments.
+func (s *Store) BeginOwnedVolumeDeletion(ctx context.Context, uid, ownerUID uuid.UUID, claimMissing bool) error {
+	return s.beginVolumeDeletion(ctx, uid, claimMissing, &ownerUID)
+}
+
+func (s *Store) beginVolumeDeletion(ctx context.Context, uid uuid.UUID, claimMissing bool, ownerUID *uuid.UUID) error {
 	return s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		row, err := q.LockVolume(ctx, uid)
-		if errors.Is(err, sql.ErrNoRows) || row.Retired || row.EnvironmentUID != nil {
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrVolumeConflict
 		}
 		if err != nil {
 			return err
+		}
+		if ownerUID != nil && row.IdentityUID != *ownerUID {
+			return ErrVolumeIdentity
+		}
+		if row.Retired || row.EnvironmentUID != nil {
+			return ErrVolumeConflict
 		}
 		if row.AllocationStartedAt.Valid || row.AllocationUncertain {
 			return ErrVolumeAllocationInProgress

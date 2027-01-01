@@ -84,8 +84,8 @@ def environment_service_authority(
     wake_service_callers: frozenset[str],
     delegate_to_actions: bool,
 ) -> EnvironmentServiceAuthority:
-    """Compose EnvironmentService admission. Identity create and delete grants and delegated admin
-    authority are checked by the service. Ordinary Identity grants do not authorize Volume RPCs."""
+    """Compose EnvironmentService admission. The service checks Identity grants for Environment
+    and Volume mutations, and separately checks delegated admin authority."""
     environments = ExposedServiceKey.ENVIRONMENTS in env.actions.exposed_services
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Environment inventory, bindings and inbox tags here; the Policy Controller reads

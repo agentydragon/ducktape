@@ -1,4 +1,4 @@
-// Package access parses and evaluates environment lifecycle rules.
+// Package access parses and evaluates Environment, Volume and storage pool rules.
 package access
 
 import (
@@ -25,12 +25,13 @@ type Rule struct {
 	Admin           bool
 	Operations      []resourcepb.EnvironmentAccess_Operation
 	Environments    []*resourcepb.EnvironmentSelector
+	Volume          *resourcepb.VolumeAccess
 }
 
 // NewIndex returns the shared Identity grant index for environment rules.
 func NewIndex() *reader.Index[Rule] {
 	return reader.NewIndex(func(g *resourcepb.Grant) bool {
-		return g.GetEnvironment() != nil || g.GetReadStoragePoolInventory() != nil || slices.Contains(g.GetAdmin().GetServices(), resourcepb.AdminAccess_SERVICE_ENVIRONMENTS)
+		return g.GetEnvironment() != nil || g.GetVolume() != nil || g.GetReadStoragePoolInventory() != nil || slices.Contains(g.GetAdmin().GetServices(), resourcepb.AdminAccess_SERVICE_ENVIRONMENTS)
 	}, ParseRule)
 }
 
@@ -45,6 +46,15 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 	if g.GetAdmin() != nil {
 		rule, err := adminrule.ParseRule(g)
 		return Rule{Admin: rule.Services.Has(resourcepb.AdminAccess_SERVICE_ENVIRONMENTS)}, err
+	}
+	if rule := g.GetVolume(); rule != nil {
+		if len(rule.ProtoReflect().GetUnknown()) != 0 {
+			return Rule{}, errors.New("unknown Volume grant fields")
+		}
+		if err := resolution.CheckVolumePoolUIDs(rule.GetPoolUids()); err != nil {
+			return Rule{}, err
+		}
+		return Rule{Volume: rule}, nil
 	}
 	rule := g.GetEnvironment()
 	if err := resolution.CheckEnvironment(rule); err != nil {
@@ -109,6 +119,24 @@ func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation resou
 	default:
 		return Denied
 	}
+}
+
+// AllowsVolume checks the operation on a Volume owned by the caller in the exact pool.
+func AllowsVolume(index *reader.Index[Rule], caller reader.Identity, operation resourcepb.VolumeAccess_Operation, ownerUID, poolUID string) bool {
+	if index == nil || caller.UID == "" || caller.UID != ownerUID {
+		return false
+	}
+	for _, grant := range index.Grants(caller) {
+		for _, set := range grant.Sets {
+			for _, numbered := range set.Rules {
+				rule := numbered.Rule.Volume
+				if slices.Contains(rule.GetOperations(), operation) && slices.Contains(rule.GetPoolUids(), poolUID) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // CanCreate evaluates a self grant against the proposed binding, before an Environment UID exists.
