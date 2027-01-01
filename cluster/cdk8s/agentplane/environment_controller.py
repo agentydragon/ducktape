@@ -86,22 +86,15 @@ def environment_service_authority(
     """Compose EnvironmentService admission. Identity create and delete grants and delegated admin
     authority are checked by the service. Ordinary Identity grants do not authorize Volume RPCs."""
     environments = ExposedServiceKey.ENVIRONMENTS in env.actions.exposed_services
-    service_actions = actions.offers_reflected_service_profile(env)
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Environment inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its Environment grants and registrations name.
-        service_readers=frozenset({APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI})
-        | (
-            frozenset({ACTIONS_URI})
-            if service_actions and actions.environment_service_delegation_enabled(env)
-            else frozenset()
-        ),
+        service_readers=frozenset({APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI}),
         service_managers=frozenset({APP_URI}),
         volume_managers=env.volume_managers,
         direct_creators=env.direct_creators,
         service_deleters=env.service_deleters,
-        service_operators=operator_service_callers
-        | (frozenset({ACTIONS_URI}) if environments and service_actions else frozenset()),
+        service_operators=operator_service_callers,
         wake_service_callers=wake_service_callers,
         # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
         wake_executors=frozenset({SESSIONS_URI}),
@@ -297,7 +290,6 @@ def mount_settings(
         wake_executors=authority.wake_executors,
         storage_pool_writers=env.storage_pool_writers,
         identity_binders=env.identity_binders,
-        service_actions=actions.offers_reflected_service_profile(env),
     )
     serving = config_pb2.EnvironmentService(
         policy_namespace=namespace,
