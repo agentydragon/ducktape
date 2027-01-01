@@ -107,6 +107,7 @@ def settings(
         platform_instructions="Fixture Agentplane guidance.",
         service_caller_methods=service_caller_methods([SESSIONS_URI]),
         code_mode_host=host,
+        executor_inherit="all",
         executor_codex=codex_binary,
         logs=str(logs),
         history_target=history_target,
