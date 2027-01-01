@@ -429,6 +429,25 @@ func TestProcessServiceAcrossReplicas(t *testing.T) {
 		foreignCallers = append(foreignCallers, tool(other.Identity))
 	}
 	describe := &process.GetExecutorRequest{EnvironmentUid: uid}
+	incarnation := f.environment.Status.Incarnation
+	f.environment.Status.Incarnation = nil
+	if err := f.rows.WriteStatus(ctx, f.environment); err != nil {
+		t.Fatal(err)
+	}
+	_, err = b.GetExecutor(direct, describe)
+	st := status.Convert(err)
+	if st.Code() != codes.Unavailable || len(st.Details()) != 1 {
+		t.Fatalf("starting: %v", err)
+	}
+	detail, ok := st.Details()[0].(*executorpb.ExecutionEnvironmentFailure)
+	if !ok || detail.State != executorpb.ExecutionEnvironmentFailure_STATE_STARTING ||
+		detail.Outcome != executorpb.ExecutionEnvironmentFailure_OUTCOME_NOT_DISPATCHED {
+		t.Fatalf("starting detail: %v", st.Details())
+	}
+	f.environment.Status.Incarnation = incarnation
+	if err := f.rows.WriteStatus(ctx, f.environment); err != nil {
+		t.Fatal(err)
+	}
 	info, err := b.GetExecutor(direct, describe)
 	limits := limitstest.Native().GetUnaryProcesses()
 	if err != nil || info.GetShellName() != shell.Name || info.GetShellPath() != shell.Path ||
