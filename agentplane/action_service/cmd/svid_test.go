@@ -52,7 +52,7 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 		binding := &policypb.PolicyBinding{
 			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-identity-binding-" + uuid.NewString()},
 			Spec: &resourcepb.PolicyBindingSpec{
-				Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: workload.Identity.UID}}}, PolicySetRefs: policyspec.RequestedSets(set),
+				Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: workload.Identity.UID}}}, PolicySetRefs: policy.PolicySetRefs(t, set),
 			},
 		}
 		policy.SeedPolicies(t, binding)
@@ -167,10 +167,13 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 				Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: policyspec.Actions("test-mcp", "test_echo"),
 			}}}}},
 		},
+	)
+	policyFixture.SeedPolicies(
+		t,
 		&policypb.PolicyBinding{
 			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-identity-binding-" + uuid.NewString()},
 			Spec: &resourcepb.PolicyBindingSpec{
-				Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: bound.Identity.UID}}}, PolicySetRefs: policyspec.RequestedSets(set),
+				Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: bound.Identity.UID}}}, PolicySetRefs: policyFixture.PolicySetRefs(t, set),
 			},
 		},
 	)
@@ -467,10 +470,14 @@ func newWorkloadCaller(t *testing.T) workloadauthtesting.Workload {
 	t.Helper()
 	workload := workloadauthtesting.NewWorkload(t, kube, actionsPolicyForTest(t), policyNamespace, "caller-"+uuid.NewString())
 	set := "caller-set-" + uuid.NewString()
-	actionsPolicyForTest(t).SeedPolicies(
+	policyFixture := actionsPolicyForTest(t)
+	policyFixture.SeedPolicies(
 		t,
 		&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: set}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: policyspec.Actions("fixture-unused", "none")}}}}}},
-		&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "caller-binding-" + uuid.NewString()}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: workload.Identity.UID}}}, PolicySetRefs: policyspec.RequestedSets(set)}},
+	)
+	policyFixture.SeedPolicies(
+		t,
+		&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "caller-binding-" + uuid.NewString()}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: workload.Identity.UID}}}, PolicySetRefs: policyFixture.PolicySetRefs(t, set)}},
 	)
 	return workload
 }

@@ -236,7 +236,7 @@ func (n policyNamespace) binding(t *testing.T, name string, subject auth.Identit
 		Identity: &policypb.PolicyResourceIdentity{Namespace: n.name, Name: name},
 		Spec: &resourcepb.PolicyBindingSpec{
 			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}},
-			PolicySetRefs: policyspec.RequestedSets(sets...),
+			PolicySetRefs: n.identities.PolicySetRefs(t, sets...),
 		},
 	}
 	n.identities.SeedPolicies(t, binding)

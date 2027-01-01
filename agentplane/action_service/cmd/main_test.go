@@ -628,11 +628,14 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 				Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: policyspec.Actions("test-group", "test-action"),
 			}}}}},
 		},
+	)
+	policy.SeedPolicies(
+		t,
 		&policypb.PolicyBinding{
 			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-policy-binding"},
 			Spec: &resourcepb.PolicyBindingSpec{
 				Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: caller.UID}}},
-				PolicySetRefs: policyspec.RequestedSets("test-policy-set"),
+				PolicySetRefs: policy.PolicySetRefs(t, "test-policy-set"),
 			},
 		},
 	)

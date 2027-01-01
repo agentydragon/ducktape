@@ -33,7 +33,6 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
@@ -102,7 +101,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		Identity: &policypb.PolicyResourceIdentity{Namespace: servingTestNamespace, Name: "delegated-resume"},
 		Spec: &resourcepb.PolicyBindingSpec{
 			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: created.UID}}},
-			PolicySetRefs: policyspec.RequestedSets(policySet.GetIdentity().GetName()),
+			PolicySetRefs: policyFixture.PolicySetRefs(t, policySet.GetIdentity().GetName()),
 		},
 	}
 	policyFixture.SeedPolicies(t, policyBinding)

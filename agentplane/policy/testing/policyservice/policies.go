@@ -66,6 +66,17 @@ func (f *Fixture) ReportBindingCondition(t *testing.T, name string, condition *r
 	}
 }
 
+// PolicySetRefs pins the named fixture sets in the requested order.
+func (f *Fixture) PolicySetRefs(t *testing.T, names ...string) []*resourcepb.SetReference {
+	t.Helper()
+	refs := make([]*resourcepb.SetReference, len(names))
+	for i, name := range names {
+		set := f.DatabasePolicySet(t, name)
+		refs[i] = &resourcepb.SetReference{Uid: set.GetIdentity().GetUid()}
+	}
+	return refs
+}
+
 // SeedPolicies creates the given PolicySets and PolicyBindings by their names and specs.
 func (f *Fixture) SeedPolicies(t *testing.T, objects ...proto.Message) {
 	t.Helper()
