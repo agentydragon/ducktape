@@ -23,6 +23,16 @@ const screens = [
   ["mcp", null],
 ] as const;
 
+const titleChoices = {
+  session: "Linked Sessions prefix",
+  environment: "Linked Environments prefix",
+  identity: "Linked Identities prefix",
+  thread: "Linked Threads prefix",
+  action: "Action title in the shell header",
+  system: "Shared shell title styling",
+  consent: "Consent title in the shell header",
+} as const;
+
 for (const [screen, title] of screens) {
   visual("test_page_audit_" + screen, "both", async (page, capture, viewport, diagnostics) => {
     await page.evaluate((screen) => window.titleAudit.mountScreen(screen), screen);
@@ -63,7 +73,15 @@ for (const [screen, title] of screens) {
         };
       })
     );
-    await capture();
+    if (screen in titleChoices) {
+      const label = titleChoices[screen as keyof typeof titleChoices];
+      await capture({ checkpoint: "01-before", label: "Before — current devel" });
+      await page.evaluate((screen) => window.titleAudit.previewTitle(screen), screen);
+      await expect(page.locator(".agentplane-topbar-title").getByRole("heading", { level: 1 })).toBeVisible();
+      await capture({ checkpoint: "02-after", label: "After — " + label });
+    } else {
+      await capture();
+    }
     if (screen !== "home") return;
     if (viewport.width <= 560) await page.getByRole("button", { name: "Toggle navigation" }).click();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
