@@ -144,6 +144,7 @@ py_library(
         "//agentplane/controlplane/environments/testing:controller_site",
         "//agentplane/history_service:client",
         "//agentplane/history_service:config_pb2",
+        "//agentplane/history_service:service_callers",
         "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/history_service/api:session_ingress_pb2",
         "//agentplane/history_service/api:session_ingress_pb2_grpc",
