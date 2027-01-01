@@ -39,7 +39,7 @@ from cluster.cdk8s.agentplane import (
     session_dispatcher,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey
+from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
@@ -86,7 +86,7 @@ def environment_service_authority(
 ) -> EnvironmentServiceAuthority:
     """Compose EnvironmentService admission. Identity create and delete grants and delegated admin
     authority are checked by the service. Ordinary Identity grants do not authorize Volume RPCs."""
-    environments = ExposedServiceKey.ENVIRONMENTS in env.actions.exposed_services
+    environments = "environments" in env.actions.exposed_services
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Environment inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its Environment grants and registrations name.
@@ -328,11 +328,11 @@ def mount_settings(
                     ),
                     process_delegation=(
                         delegation_pb2.ServiceDelegation(tool_hosts=True)
-                        if ExposedServiceKey.PROCESSES in env.actions.exposed_services
+                        if "processes" in env.actions.exposed_services
                         else None
                     ),
                 )
-                if ExposedServiceKey.EXECUTOR in env.actions.exposed_services
+                if "executor" in env.actions.exposed_services
                 else None
             ),
             readers=sorted(runtime_proxy_readers),

@@ -155,7 +155,6 @@ from cluster.cdk8s.agentplane.environment import (
     CentralSamplerProps,
     EgressProps,
     Environment,
-    ExposedServiceKey,
     LlmIngressProps,
     McpEdgeProps,
     ReplicaProfile,
@@ -423,14 +422,14 @@ def actions_props(
         exposed_services=frozenset(
             {
                 # One Identity drives a Session of another through these groups.
-                ExposedServiceKey.SESSIONS,
-                ExposedServiceKey.HISTORY,
-                ExposedServiceKey.ENVIRONMENTS,
+                "sessions",
+                "history",
+                "environments",
                 # It reads its grant's PolicySet, and PolicyService refuses it a grant.
-                ExposedServiceKey.POLICY,
+                "policy",
                 # An Identity reads its own egress rules and decisions through these.
-                ExposedServiceKey.EGRESS_RULES,
-                ExposedServiceKey.EGRESS_ADMIN,
+                "egress_rules",
+                "egress_admin",
             }
         ),
         exposed_caller_profile_id=CALLER_PROFILE,

@@ -45,7 +45,7 @@ from cluster.cdk8s.agentplane import (
     session_dispatcher,
     threads,
 )
-from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey
+from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, ServiceRef
 
@@ -73,7 +73,7 @@ class Endpoint:
 
 @dataclass(frozen=True)
 class ExposedService:
-    key: ExposedServiceKey
+    key: str
     title: str
     description: str
     # The full proto service name.
@@ -99,7 +99,7 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
     egress_admin = Endpoint("egress", egress.admin(namespace), EGRESS_PROXY_URI)
     return (
         ExposedService(
-            ExposedServiceKey.ENVIRONMENTS,
+            "environments",
             "Environments",
             "Find, create, configure, suspend, resume and delete Environments, and manage Volumes and storage pools.",
             environment_service_pb2.DESCRIPTOR.services_by_name["EnvironmentService"].full_name,
@@ -107,7 +107,7 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             EnvironmentReach.PLATFORM_ROUTE,
         ),
         ExposedService(
-            ExposedServiceKey.EXECUTOR,
+            "executor",
             "Executor",
             "Use native gRPC to run processes in an Environment bound to your Identity. No Executor Actions.",
             executor_pb2.DESCRIPTOR.services_by_name["Executor"].full_name,
@@ -115,7 +115,7 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             EnvironmentReach.PLATFORM_ROUTE,
         ),
         ExposedService(
-            ExposedServiceKey.PROCESSES,
+            "processes",
             "Processes",
             "Start and interact with processes in an Environment bound to your Identity.",
             process_service_pb2.DESCRIPTOR.services_by_name["ProcessService"].full_name,
@@ -125,7 +125,7 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             direct_only=True,
         ),
         ExposedService(
-            ExposedServiceKey.SESSIONS,
+            "sessions",
             "Sessions",
             "Create and control Sessions, their mailboxes and inbox subscriptions. Submit input after creation.",
             session_dispatcher_pb2.DESCRIPTOR.services_by_name["SessionDispatcherService"].full_name,
@@ -133,7 +133,7 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             EnvironmentReach.PROXY_CONNECT,
         ),
         ExposedService(
-            ExposedServiceKey.HISTORY,
+            "history",
             "History",
             "Read retained Session turns, summaries, and event pages.",
             history_service_pb2.DESCRIPTOR.services_by_name["HistoryService"].full_name,
@@ -141,7 +141,7 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             EnvironmentReach.PLATFORM_ROUTE,
         ),
         ExposedService(
-            ExposedServiceKey.THREADS,
+            "threads",
             "Threads",
             "Read, post and edit authored Thread messages. Approved Actions can act as a named Threads admin.",
             threads_pb2.DESCRIPTOR.services_by_name["ThreadService"].full_name,
@@ -149,7 +149,7 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             None,
         ),
         ExposedService(
-            ExposedServiceKey.ACTIONS,
+            "actions",
             "Actions",
             "Find past Action requests, with their arguments and results.",
             action_service_pb2.DESCRIPTOR.services_by_name["ActionService"].full_name,
@@ -157,7 +157,7 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             EnvironmentReach.PROXY_CONNECT,
         ),
         ExposedService(
-            ExposedServiceKey.POLICY,
+            "policy",
             "Policy",
             "Read Identities and policy records. Policy writes require an approved Action with PolicyService authority.",
             policy_service_pb2.DESCRIPTOR.services_by_name["PolicyService"].full_name,
@@ -165,7 +165,7 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             EnvironmentReach.PLATFORM_ROUTE,
         ),
         ExposedService(
-            ExposedServiceKey.EGRESS_RULES,
+            "egress_rules",
             "Egress rules",
             "Read the hosts, methods and paths your egress policies let you reach, and your credential placeholders. "
             "The Action Service has no egress rules: call this RPC as yourself.",
@@ -174,7 +174,7 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
             EnvironmentReach.PLATFORM_ROUTE,
         ),
         ExposedService(
-            ExposedServiceKey.EGRESS_ADMIN,
+            "egress_admin",
             "Egress decisions and health",
             "Read the egress proxy's health and the requests it allowed or refused. "
             "The receiver limits results to the selected caller's authority.",
@@ -185,8 +185,8 @@ def exposed_services(namespace: str) -> tuple[ExposedService, ...]:
     )
 
 
-def exposed_service(namespace: str, key: ExposedServiceKey) -> ExposedService:
-    return one(service for service in exposed_services(namespace) if service.key is key)
+def exposed_service(namespace: str, key: str) -> ExposedService:
+    return one(service for service in exposed_services(namespace) if service.key == key)
 
 
 def rpc_services(services: Iterable[ExposedService], *, platform_listener: str) -> cli_config_pb2.RpcServices:
@@ -212,9 +212,7 @@ def rpc_services(services: Iterable[ExposedService], *, platform_listener: str) 
 
 def egress_rules_rpc_services(namespace: str, *, platform_listener: str) -> cli_config_pb2.RpcServices:
     """The CLI's list beside a sidecar that carries only `platform_routes.egress_rules`."""
-    return rpc_services(
-        (exposed_service(namespace, ExposedServiceKey.EGRESS_RULES),), platform_listener=platform_listener
-    )
+    return rpc_services((exposed_service(namespace, "egress_rules"),), platform_listener=platform_listener)
 
 
 def offered(env: Environment) -> tuple[ExposedService, ...]:
@@ -307,11 +305,7 @@ def configure_tools(scope: Construct, env: Environment) -> tuple[peertls_config_
         for service in services
     )
     # The Action Service's own policy already admits both clients.
-    used = {
-        service.endpoint.key: service.endpoint.service
-        for service in services
-        if service.key is not ExposedServiceKey.ACTIONS
-    }
+    used = {service.endpoint.key: service.endpoint.service for service in services if service.key != "actions"}
     clients = {"mcp-edge": Pods.for_app(namespace=env.namespace, name="mcp-edge")}
     if env.central_sampler is not None and env.central_sampler.actions is not None:
         clients[central_sampler.NAME] = central_sampler.pods(env.namespace)

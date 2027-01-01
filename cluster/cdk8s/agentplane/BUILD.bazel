@@ -1059,6 +1059,7 @@ py_library(
         ":environment_controller",
         ":environment_pod",
         ":environment_vm",
+        ":exposed_services",
         ":generation",
         ":github_observer",
         ":history_service",
@@ -1885,7 +1886,6 @@ py_library(
     srcs = ["platform_routes.py"],
     visibility = ["//cluster/cdk8s/public_coder:__pkg__"],
     deps = [
-        ":environment",
         ":exposed_services",
         ":llm_ingress",
         "//agentplane/egress:platform_routes",

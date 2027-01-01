@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from enum import StrEnum
 from urllib.parse import urlsplit
 
 from cdk8s import Duration
@@ -217,21 +216,6 @@ class ServiceActionGroupProps:
     caller_profile_id: Key
 
 
-class ExposedServiceKey(StrEnum):
-    """An exposed service's Action group key and MCP tool prefix (`exposed_services.py`)."""
-
-    ENVIRONMENTS = "environments"
-    EXECUTOR = "executor"
-    PROCESSES = "processes"
-    SESSIONS = "sessions"
-    HISTORY = "history"
-    THREADS = "threads"
-    ACTIONS = "actions"
-    POLICY = "policy"
-    EGRESS_RULES = "egress_rules"
-    EGRESS_ADMIN = "egress_admin"
-
-
 @dataclass(frozen=True)
 class ActionsProps:
     """This environment's Actions settings and secret wiring."""
@@ -257,15 +241,12 @@ class ActionsProps:
     # postgres rules: this environment's OIDC provider, MCP servers, ...
     extra_egress: Sequence[CiliumNetworkPolicySpecEgress] = field(default_factory=tuple)
     # Exposed services offer direct tools. A caller profile also enables their reflected Actions.
-    exposed_services: frozenset[ExposedServiceKey] = frozenset()
+    exposed_services: frozenset[str] = frozenset()
     exposed_caller_profile_id: Key | None = None
     history_wait: ServiceActionGroupProps | None = None
 
     def __post_init__(self) -> None:
-        if (
-            ExposedServiceKey.PROCESSES in self.exposed_services
-            and ExposedServiceKey.EXECUTOR not in self.exposed_services
-        ):
+        if "processes" in self.exposed_services and "executor" not in self.exposed_services:
             raise ValueError("ProcessService requires the Identity Executor route")
         if not self.exposed_services and self.exposed_caller_profile_id is not None:
             raise ValueError("exposed_caller_profile_id requires exposed_services")

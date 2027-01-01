@@ -42,7 +42,7 @@ from agentplane.proto import database_pool_pb2
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import central_sampler, database, github_observer, policy_controller, workload_tls
-from cluster.cdk8s.agentplane.environment import Environment, ExposedServiceKey
+from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
@@ -91,22 +91,22 @@ def subscription_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
 
 def session_dispatcher_delegation_enabled(env: Environment) -> bool:
     """Whether the Dispatcher accepts forwarded caller Identity from the Action Service."""
-    return ExposedServiceKey.SESSIONS in env.actions.exposed_services
+    return "sessions" in env.actions.exposed_services
 
 
 def history_service_delegation_enabled(env: Environment) -> bool:
     """Whether History accepts forwarded caller Identity from the Action Service."""
-    return ExposedServiceKey.HISTORY in env.actions.exposed_services or env.actions.history_wait is not None
+    return "history" in env.actions.exposed_services or env.actions.history_wait is not None
 
 
 def environment_service_delegation_enabled(env: Environment) -> bool:
     """Whether the Environment Service accepts forwarded caller Identity from the Action Service."""
-    return bool({ExposedServiceKey.ENVIRONMENTS, ExposedServiceKey.SESSIONS} & env.actions.exposed_services)
+    return bool({"environments", "sessions"} & env.actions.exposed_services)
 
 
 def egress_service_delegation_enabled(env: Environment) -> bool:
     """Whether the egress proxy's admin API accepts forwarded caller Identity from the Action Service."""
-    return bool({ExposedServiceKey.EGRESS_RULES, ExposedServiceKey.EGRESS_ADMIN} & env.actions.exposed_services)
+    return bool({"egress_rules", "egress_admin"} & env.actions.exposed_services)
 
 
 def history_service_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
@@ -239,7 +239,7 @@ class Actions(Construct):
                     service_delegation=delegation_pb2.ServiceDelegation(
                         actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
                     )
-                    if ExposedServiceKey.ACTIONS in props.exposed_services
+                    if "actions" in props.exposed_services
                     else None,
                 )
             ),
@@ -421,7 +421,7 @@ class Actions(Construct):
     def _add_network_policy(self) -> None:
         namespace = self.env.namespace
         # The actions group calls this service's own API, on any replica.
-        calls_itself = ExposedServiceKey.ACTIONS in self.env.actions.exposed_services
+        calls_itself = "actions" in self.env.actions.exposed_services
         NetworkPolicy(
             self,
             "networkpolicy",

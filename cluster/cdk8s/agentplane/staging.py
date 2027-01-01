@@ -124,7 +124,6 @@ from cluster.cdk8s.agentplane.environment import (
     CentralSamplerProps,
     EgressProps,
     Environment,
-    ExposedServiceKey,
     GitHubAppProps,
     LlmIngressProps,
     McpEdgeProps,
@@ -132,6 +131,7 @@ from cluster.cdk8s.agentplane.environment import (
     ServiceActionGroupProps,
     WebPushProps,
 )
+from cluster.cdk8s.agentplane.exposed_services import exposed_services
 from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import KubernetesAccountRef, shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
@@ -1154,7 +1154,7 @@ def environment(*, code_mode_pool: bool = False) -> Environment:
                 cilium.egress_via_gateway("grocy-mcp-sf.allegedly.works"),
                 EgressRule.to_endpoints(cilium.AUTHENTIK_SERVER_LABELS, 9000, server_names=["auth.allegedly.works"]),
             ],
-            exposed_services=frozenset(ExposedServiceKey),
+            exposed_services=frozenset(service.key for service in exposed_services(STAGING_NAMESPACE)),
             exposed_caller_profile_id=_CALLER_IDENTITY_PROFILE,
             history_wait=ServiceActionGroupProps(caller_profile_id=_CALLER_IDENTITY_PROFILE),
         ),

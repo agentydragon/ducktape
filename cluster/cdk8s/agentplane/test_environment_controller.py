@@ -43,7 +43,6 @@ from cluster.cdk8s.agentplane import (
     staging,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.environment import ExposedServiceKey
 from cluster.cdk8s.testing.manifests import find_resource, mounted_config_yaml
 
 
@@ -277,7 +276,7 @@ def test_actions_environment_peer_shares_dispatcher_listener(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
     settings = ParseDict(mounted_settings.actions(staging_manifests), config_pb2.Settings())
-    peer = settings.grpc_endpoints[settings.action_groups[ExposedServiceKey.ENVIRONMENTS].executor.endpoint]
+    peer = settings.grpc_endpoints[settings.action_groups["environments"].executor.endpoint]
     assert peer.target == _environments_grpc_target(staging_manifests)
     receiver = controller_settings.environment_service
     assert peer.HasField("tls")
@@ -288,14 +287,14 @@ def test_actions_environment_peer_shares_dispatcher_listener(
     client_certificate = find_resource(staging_manifests, "Certificate", f"{actions.NAME}-workload")
     assert client_certificate["spec"]["uris"] == [peer.tls.client_uri]
     assert settings.HasField("subscription_dispatcher")
-    sessions = settings.grpc_endpoints[settings.action_groups[ExposedServiceKey.SESSIONS].executor.endpoint]
+    sessions = settings.grpc_endpoints[settings.action_groups["sessions"].executor.endpoint]
     for dispatcher in (settings.subscription_dispatcher, sessions):
         assert dispatcher.target == peer.target
         assert dispatcher.tls.server_uri == SESSION_DISPATCHER_URI
 
 
-@pytest.mark.parametrize("group", [ExposedServiceKey.ENVIRONMENTS, ExposedServiceKey.SESSIONS])
-def test_reflected_group_does_not_grant_bare_actions_access(group: ExposedServiceKey) -> None:
+@pytest.mark.parametrize("group", ["environments", "sessions"])
+def test_reflected_group_does_not_grant_bare_actions_access(group: str) -> None:
     env = replace(staging.ENV, actions=replace(staging.ENV.actions, exposed_services=frozenset({group})))
     authority = environment_controller.environment_service_authority(
         env,

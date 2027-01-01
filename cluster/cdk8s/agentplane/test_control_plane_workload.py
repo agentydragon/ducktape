@@ -31,7 +31,6 @@ from cluster.cdk8s.agentplane import (
     session_dispatcher,
     staging,
 )
-from cluster.cdk8s.agentplane.environment import ExposedServiceKey
 from cluster.cdk8s.testing.manifests import find_resource, mounted_config_yaml
 
 
@@ -190,12 +189,7 @@ def test_dispatcher_subscription_limits(scratch_app: App) -> None:
 
 
 def test_dispatcher_admits_action_events_without_a_sessions_group(scratch_app: App) -> None:
-    without_sessions = staging.ENV.actions.exposed_services - {
-        ExposedServiceKey.ENVIRONMENTS,
-        ExposedServiceKey.SESSIONS,
-        ExposedServiceKey.HISTORY,
-        ExposedServiceKey.THREADS,
-    }
+    without_sessions = staging.ENV.actions.exposed_services - {"environments", "sessions", "history", "threads"}
     env = replace(staging.ENV, actions=replace(staging.ENV.actions, exposed_services=without_sessions))
     chart = control_plane_workload.serving_chart(scratch_app, env=env)
     config = one(
