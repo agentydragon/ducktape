@@ -179,6 +179,7 @@ type Config struct {
 	Scope                *executorpb.ExecutionScope
 	Lifetime             context.Context
 	InitialSessionID     string
+	InitialOwnerChanged  bool
 	RPCTimeout           time.Duration
 	EffectJournalTimeout time.Duration
 	CleanupTimeout       time.Duration
@@ -206,20 +207,25 @@ type Transport struct {
 	sessionError         error
 	closing              bool
 
-	rpcTimeout           time.Duration
-	effectJournalTimeout time.Duration
-	cleanupTimeout       time.Duration
-	initializeTimeout    time.Duration
-	reconnectTimeout     time.Duration
-	lifetime             context.Context
-	sessionStream        grpc.ServerStreamingClient[executorpb.OpenSessionResponse]
-	sessionCancel        context.CancelFunc
-	sessionDone          chan struct{}
-	sessionID            string
+	rpcTimeout            time.Duration
+	effectJournalTimeout  time.Duration
+	cleanupTimeout        time.Duration
+	initializeTimeout     time.Duration
+	reconnectTimeout      time.Duration
+	lifetime              context.Context
+	sessionStream         grpc.ServerStreamingClient[executorpb.OpenSessionResponse]
+	sessionCancel         context.CancelFunc
+	sessionDone           chan struct{}
+	sessionID             string
+	incompatibleSessionID string
 }
 
 func New(config Config) *Transport {
 	initialSessionID := config.InitialSessionID
+	var incompatible string
+	if config.InitialOwnerChanged {
+		incompatible = initialSessionID
+	}
 	if config.EffectJournalTimeout <= 0 {
 		config.EffectJournalTimeout = 5 * time.Second
 	}
@@ -230,8 +236,8 @@ func New(config Config) *Transport {
 		client: config.Client, connection: config.Connection, journal: config.Journal,
 		bindings: config.Bindings, processChanges: config.ProcessChanges,
 		environmentUID: config.EnvironmentUID, scope: config.Scope, lifetime: config.Lifetime, sessionID: initialSessionID,
-		reconnectRequired: initialSessionID != "",
-		rpcTimeout:        config.RPCTimeout, initializeTimeout: config.InitializeTimeout,
+		reconnectRequired: initialSessionID != "", incompatibleSessionID: incompatible,
+		rpcTimeout: config.RPCTimeout, initializeTimeout: config.InitializeTimeout,
 		effectJournalTimeout: config.EffectJournalTimeout,
 		cleanupTimeout:       config.CleanupTimeout,
 		reconnectTimeout:     config.ReconnectTimeout,

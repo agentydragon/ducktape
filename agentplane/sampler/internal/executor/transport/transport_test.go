@@ -426,6 +426,32 @@ func TestOpenRejectionRequiresNativeEvidenceBeforeRecovery(t *testing.T) {
 	}
 }
 
+func TestOwnerChangeRebindsWithoutReplayingStart(t *testing.T) {
+	client := &executorfake.Client{}
+	opens := recordOpens(client)
+	starts := 0
+	client.OnStartProcess = func(context.Context, *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
+		starts++
+		return &executorpb.StartProcessResponse{Status: executorfake.CompletedStatus()}, nil
+	}
+	transport, journal := newTestTransport(client, nil, "test-old-session", transportOptions{ownerChanged: true})
+	t.Cleanup(func() { _ = transport.Close() })
+	start := func(id string) (Operation[*executorpb.StartProcessResponse], error) {
+		return transport.Start(t.Context(), &executorpb.StartProcessRequest{ProcessId: id, Argv: []string{"echo", "test"}})
+	}
+	op, err := start("test-interrupted")
+	if err != nil || op.Failure == nil || FindFailure(op.Failure, FailureSessionReplaced) == nil || starts != 0 {
+		t.Fatalf("interrupted start=%+v err=%v dispatches=%d", op, err, starts)
+	}
+	if len(opens()) != 1 || opens()[0].GetResumeSessionId() != "" || len(journal.bindings.retired) != 1 || journal.bindings.retired[0] != "test-old-session" {
+		t.Fatalf("opens=%v retired=%v", opens(), journal.bindings.retired)
+	}
+	next, err := start("test-next")
+	if err != nil || next.Failure != nil || starts != 1 || len(opens()) != 1 {
+		t.Fatalf("next start=%+v err=%v dispatches=%d", next, err, starts)
+	}
+}
+
 func TestNextOperationResumesAfterMutationFailureWithoutReplay(t *testing.T) {
 	client := &executorfake.Client{}
 	starts, reads := 0, 0
@@ -578,6 +604,7 @@ func TestStaleWatcherCannotFenceCurrentSessionGeneration(t *testing.T) {
 }
 
 type transportOptions struct {
+	ownerChanged         bool
 	rpcTimeout           time.Duration
 	effectJournalTimeout time.Duration
 	initializeTimeout    time.Duration
@@ -603,7 +630,7 @@ func newTestTransport(client *executorfake.Client, journal *memoryJournal, initi
 	return New(Config{
 		Client: client, Journal: journal, Bindings: bindings, ProcessChanges: options.processChanges,
 		Scope: &executorpb.ExecutionScope{Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "fake-sampler-session"}}, Lifetime: context.Background(),
-		InitialSessionID: initialSessionID, RPCTimeout: options.rpcTimeout,
+		InitialSessionID: initialSessionID, InitialOwnerChanged: options.ownerChanged, RPCTimeout: options.rpcTimeout,
 		EffectJournalTimeout: options.effectJournalTimeout,
 		InitializeTimeout:    options.initializeTimeout, ReconnectTimeout: options.reconnectTimeout,
 	}), journal

@@ -461,6 +461,11 @@ func (e *Transport) reconnectLocked(ctx context.Context, notDispatchedProcessID 
 		}
 		return &Failure{Kind: FailureSessionReplaced, ExecutionSessionID: previousSession}
 	}
+	// A change between Session and Identity attribution makes this handle
+	// unusable. Never infer ownership loss from an RPC permission denial.
+	if retainedSession != "" && retainedSession == e.incompatibleSessionID {
+		return e.replaceLostSession(ctx, retainedSession, notDispatchedProcessID, errors.New("execution session owner changed"))
+	}
 	// A resume has no tool effect. Keep trying the same native session across a short
 	// Gateway outage, but bound both the whole reconnect and each handshake. In
 	// particular, an unavailable Gateway is not evidence that the exec-server or
@@ -489,18 +494,7 @@ func (e *Transport) reconnectLocked(ctx context.Context, notDispatchedProcessID 
 		}
 		rejected := FindFailure(err, FailureRejected)
 		if isDefinitiveLostExecutorSession(rejected, retainedSession) {
-			if retireErr := e.bindings.RetireLostSession(ctx, retainedSession, notDispatchedProcessID); retireErr != nil {
-				return fmt.Errorf("retire lost executor session after %v: %w", err, retireErr)
-			}
-			scope := e.ScopeSnapshot()
-			slog.Warn("central sampler executor session lost", "session_id", scope.GetSessionId(), "environment_uid", e.environmentUID,
-				"incarnation_uid", scope.GetExpectedIncarnationUid(), "execution_session_id", retainedSession, "not_dispatched_process_id", notDispatchedProcessID)
-			e.lostSessionConfirmed = true
-			e.shell = nil
-			if freshErr := e.openSession(ctx, nil); freshErr != nil {
-				return fmt.Errorf("open fresh executor session after definitive session loss (%v): %w", err, freshErr)
-			}
-			return &Failure{Kind: FailureSessionReplaced, ExecutionSessionID: retainedSession}
+			return e.replaceLostSession(ctx, retainedSession, notDispatchedProcessID, err)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -594,4 +588,19 @@ func (e *Transport) retainedSessionID(ctx context.Context) string {
 		return ""
 	}
 	return sessionID
+}
+
+func (e *Transport) replaceLostSession(ctx context.Context, retainedSession, notDispatchedProcessID string, cause error) error {
+	if retireErr := e.bindings.RetireLostSession(ctx, retainedSession, notDispatchedProcessID); retireErr != nil {
+		return fmt.Errorf("retire lost executor session after %v: %w", cause, retireErr)
+	}
+	scope := e.ScopeSnapshot()
+	slog.Warn("central sampler executor session lost", "session_id", scope.GetSessionId(), "environment_uid", e.environmentUID,
+		"incarnation_uid", scope.GetExpectedIncarnationUid(), "execution_session_id", retainedSession, "not_dispatched_process_id", notDispatchedProcessID)
+	e.lostSessionConfirmed = true
+	e.shell = nil
+	if freshErr := e.openSession(ctx, nil); freshErr != nil {
+		return fmt.Errorf("open fresh executor session after definitive session loss (%v): %w", cause, freshErr)
+	}
+	return &Failure{Kind: FailureSessionReplaced, ExecutionSessionID: retainedSession}
 }

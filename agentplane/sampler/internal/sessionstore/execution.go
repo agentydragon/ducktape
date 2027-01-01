@@ -29,9 +29,8 @@ func (s *Store) ExecutorSession(ctx context.Context, owner Owner) (string, bool,
 
 // ExecutorSessionToResume returns the session pinned by live remote process handles.
 // Check both under the same owner lock. Unread output from exited processes is local.
-func (s *Store) ExecutorSessionToResume(ctx context.Context, owner Owner) (string, error) {
-	var sessionID string
-	err := s.transaction(ctx, "sampler.executor_session_to_resume", func(ctx context.Context, tx *sql.Tx) error {
+func (s *Store) ExecutorSessionToResume(ctx context.Context, owner Owner) (sessionID string, ownerChanged bool, err error) {
+	err = s.transaction(ctx, "sampler.executor_session_to_resume", func(ctx context.Context, tx *sql.Tx) error {
 		var retained sql.NullString
 		if err := lockOwnerField(ctx, tx, owner, "executor_session", &retained); err != nil {
 			return err
@@ -43,10 +42,15 @@ func (s *Store) ExecutorSessionToResume(ctx context.Context, owner Owner) (strin
 		if !retained.Valid {
 			return &protocol.UnknownEffectError{Reason: "live execution handles have no retained execution session; session substitution is unsafe"}
 		}
+		var identityOwned bool
+		if err := lockOwnerField(ctx, tx, owner, "executor_identity_owned", &identityOwned); err != nil {
+			return err
+		}
 		sessionID = retained.String
+		ownerChanged = identityOwned != s.identityExecutor
 		return nil
 	})
-	return sessionID, err
+	return sessionID, ownerChanged, err
 }
 
 // BindInitialExecutorSession atomically stores the verified first-open incarnation and native
@@ -82,7 +86,7 @@ func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, env
 			return err
 		}
 		session.Configuration = wire
-		if err := persistExecutorSession(ctx, tx, owner.ConversationID, &sessionID, shell); err != nil {
+		if err := s.persistExecutorSession(ctx, tx, owner.ConversationID, &sessionID, shell); err != nil {
 			return err
 		}
 		// Advance History's metadata snapshot together with the new incarnation fence.
@@ -111,12 +115,14 @@ func (s *Store) SetExecutorSession(ctx context.Context, owner Owner, sessionID s
 				return &protocol.UnknownEffectError{Reason: "executor returned another session; existing handles cannot be replaced"}
 			}
 		}
-		return persistExecutorSession(ctx, tx, owner.ConversationID, &sessionID, shell)
+		return s.persistExecutorSession(ctx, tx, owner.ConversationID, &sessionID, shell)
 	})
 }
 
-func persistExecutorSession(ctx context.Context, tx *sql.Tx, conversationID string, sessionID, shell *string) error {
-	return sqlcdb.New(tx).SetExecutorSession(ctx, sessionID, shell, conversationID)
+func (s *Store) persistExecutorSession(ctx context.Context, tx *sql.Tx, conversationID string, sessionID, shell *string) error {
+	return sqlcdb.New(tx).SetExecutorSession(ctx, sqlcdb.SetExecutorSessionParams{
+		ExecutorSession: sessionID, ExecutorShell: shell, IdentityOwned: sessionID != nil && s.identityExecutor, ConversationID: conversationID,
+	})
 }
 
 // recordEnvironmentContext advances the environment baseline. A replacement
