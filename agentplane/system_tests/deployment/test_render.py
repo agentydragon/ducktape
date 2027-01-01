@@ -795,7 +795,7 @@ def test_central_sampler_fixture_renders_app_ingress_executor_and_history_wiring
     assert "resolve_workloads_via_policy_service" not in llm_config
     gateway_config = mounted_settings.sessions(docs)
     assert gateway_config["gateway_target"].startswith("runtime-gateway.")
-    assert not settings.HasField("gateway")
+    assert settings.WhichOneof("executor") == "identity_executor"
     assert settings.identity_executor.target == session_dispatcher.sessions_service(NAMESPACE).authority
     assert settings.identity_executor.tls.server_uri == SESSION_DISPATCHER_URI
     assert settings.identity_executor.tls.client_uri == CENTRAL_SAMPLER_URI
