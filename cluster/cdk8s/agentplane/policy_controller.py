@@ -137,6 +137,7 @@ class PolicyController(Construct):
                 },
                 writers={APP_URI, *provider},
                 managers=policy_manager_services,
+                identity_reference_readers=(ACTIONS_URI,),
             ),
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
             claim_owner_kinds={

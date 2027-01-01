@@ -102,6 +102,13 @@ def test_only_crossplane_manages_the_catalog_as_a_service(settings: config_pb2.S
         } == {CROSSPLANE_PROVIDER_AGENTPLANE_URI}
 
 
+def test_only_actions_can_resolve_identity_references(settings: config_pb2.Settings) -> None:
+    method = "/agentplane.policy.v1.PolicyService/ResolveIdentityReference"
+    assert {uri for uri, grant in settings.service_caller_methods.callers.items() if method in grant.methods} == {
+        ACTIONS_URI
+    }
+
+
 def test_workload_resolution_grants_and_remaining_registration_reads(
     settings: config_pb2.Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
