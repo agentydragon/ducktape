@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/processpb"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/routeaccess"
@@ -346,8 +347,11 @@ func registerReflection(server *grpc.Server) error {
 		&environmentpb.EnvironmentService_ServiceDesc,
 		&journalpb.JournalAuthorizationService_ServiceDesc,
 	}
-	if _, enabled := server.GetServiceInfo()[executorpb.Executor_ServiceDesc.ServiceName]; enabled {
-		apis = append(apis, &executorpb.Executor_ServiceDesc)
+	registered := server.GetServiceInfo()
+	for _, api := range []*grpc.ServiceDesc{&executorpb.Executor_ServiceDesc, &processpb.ProcessService_ServiceDesc} {
+		if _, enabled := registered[api.ServiceName]; enabled {
+			apis = append(apis, api)
+		}
 	}
 	return discovery.Register(server, apis...)
 }

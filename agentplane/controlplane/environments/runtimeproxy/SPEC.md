@@ -57,8 +57,10 @@ Admission uses mTLS. Bearer metadata is refused even alongside an admitted certi
   inspection and restore during handoff) and Central Sampler for Executor.
 - On Environments, `environment_service.runtime_proxy.readers` grants EnvironmentRuntime
   `GetStatus`. The `controller_callers` list grants `Quiesce`. `WatchState` remains private to Runtime observation.
-- Environments serves and reflects Executor only when `environment_service.runtime_proxy.identity_executor`
-  is present. An empty block enables direct workload Identity calls. Its optional
+- Environments serves Executor and ProcessService only when `environment_service.runtime_proxy.identity_executor`
+  is present. The [Session Dispatcher](../../session_dispatcher/component/server.go) reflects each
+  registered service so the CLI and tool hosts can discover its methods. An empty block enables
+  direct workload Identity calls. Its optional
   `service_delegation` grants exact actors permission to [delegate](../../../docs/delegated_authorization.md)
   on named methods. The separate `process_delegation` grant covers the annotated unary
   ProcessService methods together and rejects extra method names. Its `tool_hosts`
