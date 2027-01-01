@@ -72,7 +72,7 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 	f.seed(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: f.policy, Name: "test-identity-grant"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: bound.Name}}}, PolicySetRefs: policyspec.RequestedSets("test-set"),
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: bound.UID}}}, PolicySetRefs: policyspec.RequestedSets("test-set"),
 		},
 	})
 	f.start()
@@ -104,7 +104,7 @@ func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 	binding := &policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: f.policy, Name: "test-identity-grant"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: bound.Name}}}, PolicySetRefs: policyspec.RequestedSets("test-other-readers"),
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: bound.UID}}}, PolicySetRefs: policyspec.RequestedSets("test-other-readers"),
 		},
 	}
 	f.seed(binding)
