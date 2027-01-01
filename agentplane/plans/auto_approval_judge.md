@@ -268,6 +268,9 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    the Actions, arguments and profiles the reviewer may allow with the same selectors as `auto_approve` rules, plus
    required plain-text rules (Rai, 2026-12-31 20:18 UTC: a written classifier policy per team; kind chosen on his
    card, 2027-01-01 21:48 UTC, "New policy kind in PolicySets").
+   The reviewer decides only Action requests that would otherwise wait for Rai. Egress decisions, direct RPCs under
+   an agent's own Identity and native harness approvals (off in hosted Environments) have no human step to replace.
+   Grant Actions widen access, so no reviewer rule should cover them.
    The grant adds authority only where Rai wrote it, the W5 distinction below. Actions that no grant covers are
    the always-human list: configured, not built in. This is a new grant kind, so Rai's hold on new kinds
    (2026-12-31 05:02 UTC) applies, and it widens access, so it waits for his review.
