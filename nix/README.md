@@ -48,12 +48,11 @@ single `nixos-rebuild` applies both system and user config.
 sudo nixos-rebuild switch --flake ~/code/ducktape#<hostname>
 ```
 
-### Standalone Home-Manager Configs (atlas, nixos-vm, claude-web)
+### Standalone Home-Manager Configs (atlas, claude-web)
 
 These are the current standalone `homeConfigurations` exposed by the flake:
 
 ```bash
-home-manager switch --flake ~/code/ducktape#nixos-vm
 home-manager switch --impure --flake ~/code/ducktape#atlas
 home-manager switch --impure --flake ~/code/ducktape#claude-web
 ```
@@ -85,7 +84,6 @@ Different runtime (Android via nix-on-droid, not NixOS/home-manager) — see
 | Host         | OS        | Description                                                                                                                          |
 | ------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `atlas`      | Proxmox   | Proxmox VE host home config                                                                                                          |
-| `nixos-vm`   | NixOS VM  | Simplified standalone HM config                                                                                                      |
 | `claude-web` | Web (any) | Headless Claude Code web-session profile; installed by `web_setup.sh` (home-manager mode). Reads `$USER`/`$HOME` → needs `--impure`. |
 
 ### Phone Configs (`nixOnDroidConfigurations`)
@@ -110,14 +108,12 @@ Covers these configs, `ansible/`, and everything installed from `artifact-pins.j
 sudo nixos-rebuild build --flake ~/code/ducktape#<hostname>
 
 # Test standalone home-manager config without applying
-home-manager build --flake ~/code/ducktape#nixos-vm
 home-manager build --impure --flake ~/code/ducktape#atlas
 
 # Apply a NixOS host directly from GitHub (system + inline HM)
 sudo nixos-rebuild switch --flake github:agentydragon/ducktape?ref=devel#<hostname>
 
 # Apply a standalone home-manager config directly from GitHub
-home-manager switch --flake github:agentydragon/ducktape?ref=devel#nixos-vm
 home-manager switch --impure --flake github:agentydragon/ducktape?ref=devel#atlas
 
 # Apply the phone config directly from GitHub (nix-on-droid)
