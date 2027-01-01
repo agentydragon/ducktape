@@ -180,13 +180,13 @@ const groups: { name: string; rules: RuleExample[] }[] = [
         }),
       },
       {
-        title: "Environment access for a named bound Identity",
+        title: "Environment access for a pinned bound Identity",
         rule: create(GrantSchema, {
           permission: {
             case: "environment",
             value: {
               operations: [EnvironmentAccess_Operation.RESUME],
-              environments: [{ boundIdentity: { name: "test-identity" } }],
+              environments: [{ boundIdentity: { uid: "10000000-0000-4000-8000-000000000001" } }],
             },
           },
         }),

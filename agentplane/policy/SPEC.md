@@ -48,13 +48,13 @@ wire types still carry names so admission can validate them and readers can reje
 unexpected named pins. A well-formed UID can become stale after a deletion.
 Readers skip that reference; a replacement needs a new pin.
 
-| Reference                                              | Effect of reusing a name                                                                                                                                     |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| PolicySet, Identity subject or session target          | No access transfers. A stored name invalidates the pin.                                                                                                      |
-| Environment in an access rule                          | Only the Environment UID participates in matching. A name alone grants no access.                                                                            |
-| Environment bound Identity                             | An explicit UID follows that Identity across Environments. A legacy name must also match. `self` compares the current binding to the caller on each request. |
-| EgressCredential                                       | Grants require a UID. Crossplane resolves names. A replacement credential does not match. The referenced Secret is read by name so its contents can rotate.  |
-| Native ServiceAccount, Role, ClusterRole and namespace | Kubernetes RBAC uses names. Recreating an account or role can restore access through an existing binding.                                                    |
+| Reference                                              | Effect of reusing a name                                                                                                                                    |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PolicySet, Identity subject or session target          | No access transfers. A stored name invalidates the pin.                                                                                                     |
+| Environment in an access rule                          | Only the Environment UID participates in matching. A name alone grants no access.                                                                           |
+| Environment bound Identity                             | An explicit UID follows that Identity across Environments. `self` compares the current binding to the caller on each request.                               |
+| EgressCredential                                       | Grants require a UID. Crossplane resolves names. A replacement credential does not match. The referenced Secret is read by name so its contents can rotate. |
+| Native ServiceAccount, Role, ClusterRole and namespace | Kubernetes RBAC uses names. Recreating an account or role can restore access through an existing binding.                                                   |
 
 For the matching rules see [Environment access](../controlplane/environments/client/access/policy.go),
 [session access](client/sessionaccess/policy.go),

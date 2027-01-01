@@ -275,7 +275,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	rules.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Name: "delegated-bind-session", Uid: bindSessionPolicySetUID},
 		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION}, Environments: []*resourcepb.EnvironmentSelector{{
-			BoundIdentity: &resourcepb.BoundIdentitySelector{Name: ownerIdentity.GetName(), Uid: ownerIdentity.GetUid()},
+			BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: ownerIdentity.GetUid()},
 		}}}}}}},
 	})
 	rules.PutBinding(&policypb.PolicyBinding{

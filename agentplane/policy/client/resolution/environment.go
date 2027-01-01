@@ -8,8 +8,7 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 )
 
-// CheckEnvironment accepts names for bound identities only before the writer pins them.
-func CheckEnvironment(rule *resourcepb.EnvironmentAccess, allowNames bool) error {
+func CheckEnvironment(rule *resourcepb.EnvironmentAccess) error {
 	if len(rule.GetOperations()) == 0 {
 		return errors.New("at least one Environment operation is required")
 	}
@@ -47,11 +46,8 @@ func CheckEnvironment(rule *resourcepb.EnvironmentAccess, allowNames bool) error
 		}
 		if selector.BoundIdentity != nil {
 			identity := selector.BoundIdentity
-			if (identity.Uid != "" || (allowNames && identity.Name != "")) == identity.Self {
+			if (identity.Uid != "") == identity.Self {
 				return fmt.Errorf("environments[%d].boundIdentity requires exactly one of UID or self", i)
-			}
-			if identity.Self && identity.Name != "" {
-				return fmt.Errorf("environments[%d].boundIdentity cannot name an Identity with self", i)
 			}
 		}
 	}

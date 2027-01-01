@@ -23,10 +23,10 @@ const (
 func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
 	index := indexFor(t, &resourcepb.EnvironmentSelector{
 		Environment:   &resourcepb.EnvironmentTarget{Name: "test-first", Uid: otherUID},
-		BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker", Uid: otherUID},
+		BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: otherUID},
 	}, &resourcepb.EnvironmentSelector{
 		Environment:   &resourcepb.EnvironmentTarget{Name: "test-target", Uid: testTarget},
-		BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker", Uid: otherUID},
+		BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: otherUID},
 	})
 	target := environment("test-target", testTarget, "test-worker")
 	if Denied == Evaluate(index, caller(), resourcepb.EnvironmentAccess_OPERATION_RESUME, target) {
@@ -79,7 +79,7 @@ func TestUIDOnlySelectorRequiresBothPins(t *testing.T) {
 }
 
 func TestBoundIdentityDoesNotFollowSameNameReplacement(t *testing.T) {
-	for _, bound := range []*resourcepb.BoundIdentitySelector{{Self: true}, {Name: testCaller, Uid: testUID}} {
+	for _, bound := range []*resourcepb.BoundIdentitySelector{{Self: true}, {Uid: testUID}} {
 		index := indexFor(t, &resourcepb.EnvironmentSelector{BoundIdentity: bound})
 		target := environment("test-target", testTarget, testCaller)
 		if Evaluate(index, caller(), resourcepb.EnvironmentAccess_OPERATION_RESUME, target) == Denied {
@@ -142,10 +142,8 @@ func TestParseRuleRefusesOperationsFieldsAndMalformedSelectors(t *testing.T) {
 		"missing selectors":      {Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME}}}},
 		"empty selector":         rule(&resourcepb.EnvironmentSelector{}),
 		"empty Environment name": rule(&resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{}}),
-		"unresolved name":        rule(&resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker"}}),
 		"pin on self":            rule(&resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true, Uid: testUID}}),
 		"empty bound Identity":   rule(&resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{}}),
-		"name and self":          rule(&resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker", Self: true}}),
 		"irrelevant field": func() *resourcepb.Grant {
 			r := proto.CloneOf(valid)
 			r.ProtoReflect().SetUnknown([]byte{8, 1})
@@ -161,6 +159,24 @@ func TestParseRuleRefusesOperationsFieldsAndMalformedSelectors(t *testing.T) {
 				t.Error("ParseRule accepted malformed or unsupported rule")
 			}
 		})
+	}
+}
+
+func TestRetiredBoundIdentityNameGrantsNothing(t *testing.T) {
+	bound := &resourcepb.BoundIdentitySelector{Uid: otherUID}
+	index := indexFor(t, &resourcepb.EnvironmentSelector{BoundIdentity: bound})
+	target := environment("test-target", testTarget, "test-worker")
+	if Evaluate(index, caller(), resourcepb.EnvironmentAccess_OPERATION_RESUME, target) == Denied {
+		t.Fatal("matching UID did not grant access")
+	}
+	legacy := proto.CloneOf(bound)
+	legacy.ProtoReflect().SetUnknown([]byte{0x0a, 1, 'x'}) // retired field 1
+	index.PutPolicySet(&policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-set", Uid: testSetUID},
+		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{rule(&resourcepb.EnvironmentSelector{BoundIdentity: legacy})}},
+	})
+	if Evaluate(index, caller(), resourcepb.EnvironmentAccess_OPERATION_RESUME, target) != Denied {
+		t.Fatal("grant with a retired name still authorized access")
 	}
 }
 
@@ -277,7 +293,6 @@ func TestCreateAndDeleteGrantsFollowSelfWithoutGrantingPlacement(t *testing.T) {
 func TestCreateRuleRejectsSelectorsOtherThanSelf(t *testing.T) {
 	for name, target := range map[string]*resourcepb.EnvironmentSelector{
 		"pinned Identity":    {BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: otherUID}},
-		"named Identity":     {BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-peer"}},
 		"pinned Environment": {BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}, Environment: &resourcepb.EnvironmentTarget{Uid: testTarget}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -295,7 +310,7 @@ func TestBindSessionNamedEnvironmentAlsoPinsBoundIdentity(t *testing.T) {
 		if _, err := ParseRule(ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION}, named)); err == nil {
 			t.Fatalf("bind_session accepted an Environment without boundIdentity (UID %s)", uid)
 		}
-		named.BoundIdentity = &resourcepb.BoundIdentitySelector{Name: "test-worker", Uid: otherUID}
+		named.BoundIdentity = &resourcepb.BoundIdentitySelector{Uid: otherUID}
 		if _, err := ParseRule(ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION}, named)); (err == nil) != (uid != "") {
 			t.Fatalf("Environment UID %q with bound Identity: %v", uid, err)
 		}
@@ -305,10 +320,10 @@ func TestBindSessionNamedEnvironmentAlsoPinsBoundIdentity(t *testing.T) {
 func TestEvaluateReportsWhetherOnlyBoundIdentitySelectorsGrant(t *testing.T) {
 	byUID := &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: testTarget}}
 	otherPin := &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: "other-uid"}}
-	bound := &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker", Uid: otherUID}}
+	bound := &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: otherUID}}
 	self := &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}
 	namedAndBound := &resourcepb.EnvironmentSelector{
-		Environment: &resourcepb.EnvironmentTarget{Uid: testTarget}, BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker", Uid: otherUID},
+		Environment: &resourcepb.EnvironmentTarget{Uid: testTarget}, BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: otherUID},
 	}
 	for name, tc := range map[string]struct {
 		selectors   []*resourcepb.EnvironmentSelector

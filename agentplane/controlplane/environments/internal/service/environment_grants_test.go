@@ -161,10 +161,10 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	selector.Environment = &resourcepb.EnvironmentTarget{Name: environment.Name, Uid: "another-uid"}
 	grant(resourcepb.EnvironmentAccess_OPERATION_READ)
 	check(false)
-	selector = &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: worker.Name, Uid: identity.UID}}
+	selector = &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: identity.UID}}
 	grant(resourcepb.EnvironmentAccess_OPERATION_READ)
 	check(false)
-	selector.BoundIdentity = &resourcepb.BoundIdentitySelector{Name: worker.Name, Uid: worker.UID}
+	selector.BoundIdentity = &resourcepb.BoundIdentitySelector{Uid: worker.UID}
 	grant(resourcepb.EnvironmentAccess_OPERATION_READ)
 	check(true)
 	rules.DeleteBinding("test-binding")

@@ -147,7 +147,6 @@ func TestEnvironmentCreatePolicyRefusesAnyNonSelfSelector(t *testing.T) {
 	const pin = "00000000-0000-4000-8000-000000000008"
 	for name, selector := range map[string]*resourcepb.EnvironmentSelector{
 		"pinned-identity":  {BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: pin}},
-		"named-identity":   {BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-other"}},
 		"environment-only": {Environment: &resourcepb.EnvironmentTarget{Uid: pin}},
 		"environment-and-self": {
 			Environment:   &resourcepb.EnvironmentTarget{Uid: pin},
@@ -255,7 +254,7 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 		return created.GetIdentity().GetIdentity().GetUid()
 	}
 	uid := create()
-	bound := &resourcepb.BoundIdentitySelector{Name: "worker"}
+	bound := &resourcepb.BoundIdentitySelector{Uid: uid}
 	spec := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_READ}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: bound}}}}}}}
 	request := &policypb.CreatePolicySetRequest{Name: "worker-read", Spec: spec}
 	created, err := f.provider.CreatePolicySet(ctx, request)
@@ -264,7 +263,7 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	}
 	check := func(set *policypb.PolicySet, want string) {
 		t.Helper()
-		if got := set.GetSpec().GetGrants()[0].GetEnvironment().GetEnvironments()[0].GetBoundIdentity(); got.GetUid() != want || got.GetName() != "" {
+		if got := set.GetSpec().GetGrants()[0].GetEnvironment().GetEnvironments()[0].GetBoundIdentity(); got.GetUid() != want {
 			t.Fatalf("bound Identity = %v, want only UID %q", got, want)
 		}
 	}
@@ -276,9 +275,6 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	update := &policypb.UpdatePolicySetRequest{Name: request.Name, RecordUid: created.GetPolicySet().GetIdentity().GetUid(), Spec: spec}
 	spec.Grants[0].GetEnvironment().Operations = []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME}
 	_, err = f.provider.UpdatePolicySet(ctx, update)
-	wantCode(t, "name-only edit cannot adopt the replacement", err, codes.FailedPrecondition)
-	bound.Uid = uid
-	_, err = f.provider.UpdatePolicySet(ctx, update)
 	wantCode(t, "stale explicit target", err, codes.NotFound)
 	bound.Uid = replacement
 	changed, err := f.provider.UpdatePolicySet(ctx, update)
@@ -286,11 +282,6 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(changed.GetPolicySet(), replacement)
-	bound.Name = ""
-	bound.Uid = uid
-	_, err = f.provider.UpdatePolicySet(ctx, update)
-	wantCode(t, "deleted UID without a name", err, codes.NotFound)
-	bound.Uid = replacement
 	spec.Grants[0].GetEnvironment().Environments[0].Environment = &resourcepb.EnvironmentTarget{Uid: uuid.NewString()}
 	changed, err = f.provider.UpdatePolicySet(ctx, update)
 	if err != nil {
@@ -300,19 +291,9 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	if !proto.Equal(got, spec.Grants[0].GetEnvironment().Environments[0]) {
 		t.Fatalf("UID-only selector changed on write: %v", got)
 	}
-	if _, err := f.operator.DeleteIdentity(ctx, &policypb.DeleteIdentityRequest{Name: "worker", Namespace: policyNS, Uid: replacement}); err != nil {
-		t.Fatal(err)
-	}
-	next := create()
-	bound.Name, bound.Uid = "worker", ""
+	bound.Uid = ""
 	_, err = f.provider.UpdatePolicySet(ctx, update)
-	wantCode(t, "cannot infer a UID-only bound Identity by name", err, codes.FailedPrecondition)
-	bound.Uid = next
-	changed, err = f.provider.UpdatePolicySet(ctx, update)
-	if err != nil {
-		t.Fatal(err)
-	}
-	check(changed.GetPolicySet(), next)
+	wantCode(t, "missing bound Identity UID", err, codes.InvalidArgument)
 }
 
 // Grant JSON uses the same selector keys as the Crossplane PolicySet schema.

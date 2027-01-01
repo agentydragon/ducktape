@@ -39,7 +39,8 @@ message EnvironmentSelector {
 }
 
 message BoundIdentitySelector {
-  string name = 1;
+  reserved 1;
+  reserved "name";
   bool self = 2;
   string uid = 3;
 }

@@ -196,10 +196,10 @@ function BoundIdentity({ identity }: { identity: NonNullable<EnvironmentSelector
   if (identity.self) return "bound Identity of the binding subject";
   return identity.uid ? (
     <>
-      bound Identity <IdentityLink uid={identity.uid} recordedName={identity.name} /> (pinned)
+      bound Identity <IdentityLink uid={identity.uid} /> (pinned)
     </>
   ) : (
-    <>bound Identity {identity.name || "not configured"} (no UID pin)</>
+    <>bound Identity not configured (no UID pin)</>
   );
 }
 
