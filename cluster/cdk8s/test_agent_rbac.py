@@ -275,7 +275,6 @@ def test_launch_accounts_receive_their_scoped_roles(rendering: Rendering, namesp
         BoundRole("Role", "plaid-finance-diagnostics-reader", "plaid-mcp"),
     }
     expected = {
-        "public-coder": shared | inventory,
         "shared-diagnostics": shared | inventory,
         "finance-agent": shared
         | inventory
@@ -437,7 +436,7 @@ def test_egress_proxy_impersonates_only_and_every_account(rendering: Rendering) 
     impersonation = {permission for permission in proxy if permission.verb in {"impersonate", "*"}}
     assert impersonation == {
         Permission(_ACCOUNTS_NAMESPACE, "", "serviceaccounts", "impersonate", name)
-        for name in ("shared-diagnostics", "public-coder", "finance-agent", "haku", "claude-ai")
+        for name in ("shared-diagnostics", "finance-agent", "haku", "claude-ai")
     }
     denied = {
         Permission(_ACCOUNTS_NAMESPACE, "", "serviceaccounts", "impersonate", name)

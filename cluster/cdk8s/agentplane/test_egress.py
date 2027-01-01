@@ -414,7 +414,15 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
             for rule in grant.values()
         ), preset
 
-    for preset in ("public-coder", "finance-agent", "haku"):
+    shared = kubernetes_account_ref.shared_diagnostics(staging.ENV.namespace)
+    assert BASELINE_POLICY in launches["public-coder"]
+    assert any(
+        grant.get("http", {}).get("credentialRef") == {"name": shared.credential_name}
+        and KUBERNETES_HOST in grant["http"]["hosts"]
+        for grant in policies[BASELINE_POLICY]
+    )
+
+    for preset in ("finance-agent", "haku"):
         ref = kubernetes_account_ref.account(staging.ENV.namespace, preset)
         assert ref.credential_name in launches[preset]
         find_resource(staging_manifests, "ServiceAccount", ref.name)

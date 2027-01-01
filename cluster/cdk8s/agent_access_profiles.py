@@ -114,7 +114,6 @@ _PUBLIC_ROLES: tuple[BoundRole, ...] = (*SHARED_DIAGNOSTICS, *PUBLIC_INVENTORY, 
 _HAKU_ROLES: tuple[BoundRole, ...] = (*SHARED_DIAGNOSTICS, *_CLUSTER_DIAGNOSTICS, HAKU_SANDBOX, COINBASE, OVH_BILLING)
 ACCOUNT_ROLES: dict[str, tuple[BoundRole, ...]] = {
     "shared-diagnostics": _PUBLIC_ROLES,
-    "public-coder": _PUBLIC_ROLES,
     "finance-agent": (*_PUBLIC_ROLES, COINBASE, OVH_BILLING, SPEND_POLICY, PLAID_DIAGNOSTICS),
     "haku": (*_HAKU_ROLES, PLAID_DIAGNOSTICS),
     # Legacy Claude has the cluster reader but not the two namespaced KubeVirt readers.

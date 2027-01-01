@@ -1527,7 +1527,7 @@ def _add_accounts_and_identities(chart: Chart, env: Environment) -> list[Service
         "Read-only namespace diagnostics every agent may use.",
         dedicated_policy_set=False,
     )
-    for preset in ("public-coder", "finance-agent", "haku"):
+    for preset in ("finance-agent", "haku"):
         add_account(
             kubernetes_account_ref.account(env.namespace, preset),
             f"The '{preset}' preset's Kubernetes identity.",
