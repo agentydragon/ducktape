@@ -23,7 +23,7 @@ import (
 )
 
 func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsRequest, stream grpc.ServerStreamingServer[policypb.WatchPolicyBindingsResponse]) error {
-	if err := s.requireReader(stream.Context()); err != nil {
+	if err := s.requireReader(stream.Context(), policypb.PolicyService_WatchPolicyBindings_FullMethodName); err != nil {
 		return err
 	}
 	if request.GetEveryBinding() {
@@ -94,14 +94,14 @@ func selectBindings(request *policypb.WatchPolicyBindingsRequest) (func(identity
 }
 
 func (s *Service) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error {
-	if err := s.requireReader(stream.Context()); err != nil {
+	if err := s.requireReader(stream.Context(), policypb.PolicyService_WatchIdentities_FullMethodName); err != nil {
 		return err
 	}
 	return s.watchIdentities(stream)
 }
 
 func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grpc.ServerStreamingServer[policypb.WatchPolicySetsResponse]) error {
-	if err := s.requireReader(stream.Context()); err != nil {
+	if err := s.requireReader(stream.Context(), policypb.PolicyService_WatchPolicySets_FullMethodName); err != nil {
 		return err
 	}
 	return servePolicyWatch(stream, s.WatchWriteTimeout, s.policies, s.namespace, identitystore.Set, nil, nil,
@@ -197,7 +197,7 @@ func servePolicyWatch[W policyResource, F any](
 
 // ListPolicySetNames returns one sorted snapshot of the PolicySets visible to the caller.
 func (s *Service) ListPolicySetNames(ctx context.Context, _ *policypb.ListPolicySetNamesRequest) (*policypb.ListPolicySetNamesResponse, error) {
-	if err := s.requireRecordReader(ctx); err != nil {
+	if err := s.requireRecordReader(ctx, policypb.PolicyService_ListPolicySetNames_FullMethodName); err != nil {
 		return nil, err
 	}
 	records, err := s.policies.Policies(ctx, identitystore.Set)

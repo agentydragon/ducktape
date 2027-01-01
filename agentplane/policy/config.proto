@@ -62,6 +62,8 @@ message Settings {
   agentplane.identity.auth.listener.Listener rpc = 23 [(buf.validate.field).required = true];
   reserved 7;
   reserved grpc_tls;
+  // CLEANUP(added 2027-01-01): Remove these three lists after the staging Policy image reads
+  // service_caller_methods and all settings writers have switched.
   // Exact service SPIFFE IDs allowed to read all policy resources.
   repeated string reader_services = 8 [(buf.validate.field).repeated.unique = true];
   // Exact service SPIFFE IDs allowed to create and revoke operator policy resources.
@@ -115,6 +117,19 @@ message Settings {
   google.protobuf.Duration watch_write_timeout = 24 [(buf.validate.field).duration.gt = {}];
   // Service actors allowed to call these PolicyService methods as a live Identity. Absent admits no delegation.
   agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 25;
+  // Direct access to policy and Identity records. Claims and workload credential scopes are configured separately.
+  ServiceCallerMethods service_caller_methods = 26;
+}
+
+message ServiceCallerMethods {
+  message Grant {
+    // Fully qualified PolicyService RPC names.
+    repeated string methods = 1 [(buf.validate.field).repeated = {
+      min_items: 1
+      unique: true
+    }];
+  }
+  map<string, Grant> callers = 1;
 }
 
 message Namespaces {

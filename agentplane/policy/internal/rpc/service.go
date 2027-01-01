@@ -27,6 +27,8 @@ const (
 
 type Service struct {
 	WatchWriteTimeout time.Duration
+	// DirectServiceMethods replaces only the reader, writer and policy-manager lists when configured.
+	DirectServiceMethods DirectServiceMethods
 	policypb.UnimplementedPolicyServiceServer
 	namespace string
 	// workloadNamespaces are where the workload-identity issuer serves registrations; none
@@ -307,14 +309,82 @@ func (s *Service) Methods() (auth.Methods, error) {
 	methods[policypb.PolicyService_WatchEgressCredentials_FullMethodName] = credentialReader
 	methods[policypb.PolicyService_GetEgressCredential_FullMethodName] = definitionReader
 	methods[policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName] = reporter
+	if s.DirectServiceMethods != nil {
+		return s.DirectServiceMethods.apply(methods)
+	}
 	return methods, nil
+}
+
+// DirectServiceMethods grants each service only the named Policy and Identity record RPCs.
+type DirectServiceMethods map[string][]string
+
+func directRecordMethods() sets.Set[string] {
+	methods := sets.New(
+		policypb.PolicyService_GetEgressCredential_FullMethodName,
+		policypb.PolicyService_WatchEgressCredentials_FullMethodName,
+		policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName,
+	)
+	for _, group := range [][]string{readerServiceMethods, recordReadMethods, writerServiceMethods, policyMutationMethods} {
+		methods.Insert(group...)
+	}
+	return methods
+}
+
+// Validate rejects unknown methods and leaves methods with scoped authority in their dedicated settings.
+func (m DirectServiceMethods) Validate() error {
+	known := directRecordMethods()
+	if err := auth.ValidateServiceCallers(slices.Sorted(maps.Keys(m))); err != nil {
+		return err
+	}
+	for _, caller := range slices.Sorted(maps.Keys(m)) {
+		for _, method := range m[caller] {
+			if !known.Has(method) {
+				return fmt.Errorf("%q is not a configurable PolicyService record RPC", method)
+			}
+			switch method {
+			case policypb.PolicyService_WatchEgressCredentials_FullMethodName:
+				if caller != peertls.EgressProxyURI {
+					return errors.New("only the egress proxy may watch credential definitions")
+				}
+			case policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName:
+				if len(conditionTypes[caller]) == 0 {
+					return fmt.Errorf("%q does not own a binding condition", caller)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (m DirectServiceMethods) apply(methods auth.Methods) (auth.Methods, error) {
+	for _, method := range slices.Sorted(maps.Keys(directRecordMethods())) {
+		var callers []string
+		for caller, names := range m {
+			if slices.Contains(names, method) {
+				callers = append(callers, caller)
+			}
+		}
+		var err error
+		methods, err = methods.WithServiceCallers([]string{method}, callers)
+		if err != nil {
+			return nil, fmt.Errorf("service_caller_methods: %w", err)
+		}
+	}
+	return methods, nil
+}
+
+func (s *Service) allowsDirectReader(caller, method string) bool {
+	if s.DirectServiceMethods != nil {
+		return slices.Contains(s.DirectServiceMethods[caller], method)
+	}
+	return s.readerServices.Has(caller)
 }
 
 var errEnvironmentEvidenceUnavailable = status.Error(codes.Unavailable, "live Environment evidence is unavailable")
 
 // requireRecordReader admits a reader service or an Identity, delegated or calling from its workload, which may read
 // every policy record: they hold no secret values.
-func (s *Service) requireRecordReader(ctx context.Context) error {
+func (s *Service) requireRecordReader(ctx context.Context, method string) error {
 	admitted, err := auth.Admitted(ctx)
 	if err != nil {
 		return err
@@ -323,10 +393,10 @@ func (s *Service) requireRecordReader(ctx context.Context) error {
 	case auth.DelegatedServiceIdentityAdmission, auth.IdentityAdmission:
 		return nil
 	}
-	return s.requireReader(ctx)
+	return s.requireReader(ctx, method)
 }
 
-func (s *Service) requireReader(ctx context.Context) error {
+func (s *Service) requireReader(ctx context.Context, method string) error {
 	admitted, err := auth.Admitted(ctx)
 	if err != nil {
 		return err
@@ -335,7 +405,7 @@ func (s *Service) requireReader(ctx context.Context) error {
 	if !ok {
 		return status.Error(codes.Unauthenticated, "service caller required")
 	}
-	if !s.readerServices.Has(service.Caller.SPIFFEID) {
+	if !s.allowsDirectReader(service.Caller.SPIFFEID, method) {
 		return status.Error(codes.PermissionDenied, "service cannot read policy resources")
 	}
 	return nil

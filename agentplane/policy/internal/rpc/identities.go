@@ -68,7 +68,7 @@ func unavailableIdentity(ctx context.Context, operation string, err error) error
 
 // GetIdentity reads the store itself, not a watch view, so it sees an Identity as soon as CreateIdentity returns.
 func (s *Service) GetIdentity(ctx context.Context, request *policypb.GetIdentityRequest) (*policypb.GetIdentityResponse, error) {
-	if err := s.requireRecordReader(ctx); err != nil {
+	if err := s.requireRecordReader(ctx, policypb.PolicyService_GetIdentity_FullMethodName); err != nil {
 		return nil, err
 	}
 	if (request.GetName() == "") == (request.GetUid() == "") {

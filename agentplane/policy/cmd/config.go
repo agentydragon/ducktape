@@ -59,6 +59,14 @@ func (c config) validate() error {
 			return errors.New("invalid PolicyService service allowlist")
 		}
 	}
+	if direct := c.directServiceMethods(); direct != nil {
+		if len(s.GetReaderServices()) != 0 || len(s.GetWriterServices()) != 0 || len(s.GetPolicyManagerServices()) != 0 {
+			return errors.New("service_caller_methods cannot be combined with the legacy PolicyService caller lists")
+		}
+		if err := direct.Validate(); err != nil {
+			return fmt.Errorf("service_caller_methods: %w", err)
+		}
+	}
 	if d := s.GetServiceDelegation(); d != nil {
 		if err := auth.ServiceDelegationFromConfig(d).Validate(); err != nil {
 			return fmt.Errorf("service_delegation: %w", err)
@@ -66,6 +74,18 @@ func (c config) validate() error {
 	}
 	// config.proto checks workload_reader_scopes' namespaces; this also checks its callers' SPIFFE IDs.
 	return policyrpc.ValidateWorkloadReaders(c.workloadReaderNamespaces(), c.workloadNamespaces())
+}
+
+func (c config) directServiceMethods() policyrpc.DirectServiceMethods {
+	settings := c.settings.GetServiceCallerMethods()
+	if settings == nil {
+		return nil
+	}
+	direct := make(policyrpc.DirectServiceMethods, len(settings.GetCallers()))
+	for caller, grant := range settings.GetCallers() {
+		direct[caller] = grant.GetMethods()
+	}
+	return direct
 }
 
 // environmentService is the EnvironmentService peer; nil (API-only) leaves the Environment checks Unavailable.
