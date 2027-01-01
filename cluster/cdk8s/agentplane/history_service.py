@@ -25,7 +25,6 @@ from agentplane.proto import database_pool_pb2
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
-    actions,
     central_sampler,
     database,
     egress,
@@ -142,16 +141,19 @@ class HistoryService(Construct):
             target=policy_controller.tls_service(env.namespace).authority,
             tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=HISTORY_SERVICE_URI),
         )
-        # The History and History wait Actions read as the Action Service under its profile.
-        reader_service_callers = {APP_URI} | (
-            {ACTIONS_URI} if actions.history_service_delegation_enabled(env) else set()
-        )
+        readers = [APP_URI]
+        wait = env.actions.history_wait
+        # CLEANUP(added 2026-12-31): Remove when History and History wait no longer offer the Action Service profile.
+        if (tool_hosts and env.actions.exposed_service_profile_id is not None) or (
+            wait is not None and wait.service_profile_id is not None
+        ):
+            readers.append(ACTIONS_URI)
         # Settings with schema defaults are written out too, so the ConfigMap states every value the service runs with.
         settings = config_pb2.Settings(
             read_database_pool=database_pool_pb2.DatabasePool(max_open=6, max_idle=3),
             fold_database_pool=database_pool_pb2.DatabasePool(max_open=4, max_idle=2),
             ingress_database_pool=database_pool_pb2.DatabasePool(max_open=12, max_idle=6),
-            reader_service_callers=sorted(reader_service_callers),
+            reader_service_callers=sorted(readers),
             service_delegation=service_delegation,
             request_timeout=Duration(seconds=15),
             migration_timeout=Duration(seconds=600),
