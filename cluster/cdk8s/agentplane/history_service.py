@@ -25,6 +25,7 @@ from agentplane.proto import database_pool_pb2
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
+    actions,
     central_sampler,
     database,
     egress,
@@ -143,8 +144,7 @@ class HistoryService(Construct):
         )
         readers = [APP_URI]
         wait = env.actions.history_wait
-        # CLEANUP(added 2026-12-31): Remove when History and History wait no longer offer the Action Service profile.
-        if (tool_hosts and env.actions.exposed_service_profile_id is not None) or (
+        if (tool_hosts and actions.offers_reflected_service_profile(env)) or (
             wait is not None and wait.service_profile_id is not None
         ):
             readers.append(ACTIONS_URI)

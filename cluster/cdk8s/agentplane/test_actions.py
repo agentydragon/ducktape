@@ -488,6 +488,7 @@ def test_service_action_groups_scope_endpoints_and_egress(
         workload_namespaces={env.namespace},
         database_url=Database.POLICY.url(policy_chart, namespace=env.namespace),
         policy_manager_services=set(),
+        action_service_profile_enabled=actions.offers_reflected_service_profile(env),
         crossplane_provider_agentplane=None,
         workload_reader_namespaces={},
     )

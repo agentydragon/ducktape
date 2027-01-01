@@ -86,9 +86,7 @@ def environment_service_authority(
     """Compose EnvironmentService admission. Identity create and delete grants and delegated admin
     authority are checked by the service. Ordinary Identity grants do not authorize Volume RPCs."""
     environments = ExposedServiceKey.ENVIRONMENTS in env.actions.exposed_services
-    # CLEANUP(added 2027-01-01): Step D removes this profile check and the matching
-    # direct-grant flag when it removes EXECUTION_PROFILE_MODE_ACTION_SERVICE.
-    service_actions = env.actions.exposed_service_profile_id is not None
+    service_actions = actions.offers_reflected_service_profile(env)
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Environment inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its Environment grants and registrations name.
@@ -299,7 +297,7 @@ def mount_settings(
         wake_executors=authority.wake_executors,
         storage_pool_writers=env.storage_pool_writers,
         identity_binders=env.identity_binders,
-        service_actions=env.actions.exposed_service_profile_id is not None,
+        service_actions=actions.offers_reflected_service_profile(env),
     )
     serving = config_pb2.EnvironmentService(
         policy_namespace=namespace,

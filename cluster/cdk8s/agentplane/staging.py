@@ -1302,6 +1302,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         workload_namespaces=workload_namespaces,
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
+        action_service_profile_enabled=actions.offers_reflected_service_profile(env),
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
         workload_writer_namespaces=workload_writers,
         workload_reader_namespaces={

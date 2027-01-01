@@ -18,7 +18,7 @@ execution, holds the worker lease and classifies RPC failures. The Session Dispa
 Environment and execution Identity when a command requires it.
 
 Call annotated unary RPCs directly as yourself through Code Mode, MCP Edge or the CLI. Staging
-offers `caller_identity` for reflected Actions. To request approval to run the RPC as an operator
+offers `caller_identity` for reflected Actions. To request approval to run the RPC as another
 Identity, name its UID in `run_as_identity_uid` and select the group's caller profile. Someone
 signed in with that Identity's login must approve. The submitting Identity still owns the request.
 History waits can also use the caller profile without naming a different Identity.

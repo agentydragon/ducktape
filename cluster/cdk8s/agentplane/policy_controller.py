@@ -80,6 +80,7 @@ class PolicyController(Construct):
         workload_namespaces: Set[str],
         database_url: EnvValue,
         policy_manager_services: Set[str],
+        action_service_profile_enabled: bool,
         crossplane_provider_agentplane: Pods | None,
         workload_reader_namespaces: Mapping[str, Set[str]],
         workload_writer_namespaces: config_pb2.WorkloadWriterNamespaces | None = None,
@@ -95,8 +96,7 @@ class PolicyController(Construct):
         grpc_tls_service = tls_service(namespace)
         provider = () if crossplane_provider_agentplane is None else (CROSSPLANE_PROVIDER_AGENTPLANE_URI,)
         offered = ExposedServiceKey.POLICY in env.actions.exposed_services
-        # CLEANUP(added 2026-12-31): Remove when no deployment offers the Action Service profile for Policy Actions.
-        action_writer = (ACTIONS_URI,) if offered and env.actions.exposed_service_profile_id is not None else ()
+        action_writer = (ACTIONS_URI,) if offered and action_service_profile_enabled else ()
         settings = config_pb2.Settings(
             policy_namespace=namespace,
             kubernetes=config_pb2.Kubernetes(
