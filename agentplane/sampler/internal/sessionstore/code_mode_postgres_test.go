@@ -7,10 +7,13 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
@@ -581,5 +584,77 @@ func TestCodeModeNotificationQueueAndReplyCommitOnceAcrossHandoff(t *testing.T) 
 	var result codemodepb.CallResult
 	if err := proto.Unmarshal(wire, &result); err != nil || result.GetCommitted() == nil {
 		t.Fatalf("worker acknowledgement = %v, %v; want committed", &result, err)
+	}
+}
+
+// Sampler transactions lock the Session row, then a cell. Supervisor writes hold their cell while
+// foreign-key checks take KEY SHARE on the same Session row, so the Session lock must not block them.
+func TestCodeModeSupervisorWritesDoNotWaitOnTheSessionLock(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	ctx := t.Context()
+	const id = "fixture-lock-order-cell"
+	if err := store.ScheduleCodeModeCell(ctx, owner, id, fixtureCodeModeOrigin(t, store, owner), codeModeFixtureStart(), []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+	supervisor := codestore.New(store.DB())
+	var cell *codestore.Cell
+	for _, write := range []struct {
+		name string
+		run  func() error
+	}{
+		// Claiming updates the cell twice; the second update re-checks its foreign keys.
+		{"claim", func() error {
+			var err error
+			if cell, err = supervisor.Claim(ctx, uuid.New(), 1, 1, time.Minute); err == nil && cell == nil {
+				err = errors.New("no cell was claimed")
+			}
+			return err
+		}},
+		{"store a new key", func() error {
+			return supervisor.StoreValue(ctx, cell, "fixture-key", json.RawMessage(`1`))
+		}},
+		// Finishing also updates the cell twice: it releases the lease, then marks the cell finished.
+		{"finish", func() error {
+			return supervisor.Finish(ctx, cell, &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}, 1024)
+		}},
+	} {
+		holder, err := store.DB().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer holder.Rollback()
+		if _, err := sessionForConversation(ctx, holder, owner.ConversationID); err != nil {
+			t.Fatal(err)
+		}
+		holderPID := postgres.BackendPID(t, ctx, holder)
+		done := make(chan error, 1)
+		go func() { done <- write.run() }()
+		ticker := time.NewTicker(10 * time.Millisecond)
+		for waiting := true; waiting; {
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("%s: %v", write.name, err)
+				}
+				waiting = false
+			case <-ticker.C:
+				var blocked bool
+				if err := store.DB().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+					WHERE $1 = ANY(pg_blocking_pids(pid)))`, holderPID).Scan(&blocked); err != nil {
+					t.Fatal(err)
+				}
+				if blocked {
+					t.Fatalf("%s waited on the Sampler's Session lock", write.name)
+				}
+			}
+		}
+		ticker.Stop()
+		// The Sampler then locks the cell, as commitCodeModeCursor does.
+		if _, err := sqlcdb.New(holder).LockCodeModeCursor(ctx, session.ID, id); err != nil {
+			t.Fatal(err)
+		}
+		if err := holder.Commit(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

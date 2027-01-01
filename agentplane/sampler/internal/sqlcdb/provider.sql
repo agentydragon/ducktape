@@ -107,7 +107,8 @@ SET result_status = sqlc.narg(result_status), has_result_status = sqlc.arg(has_r
 FROM settled WHERE a.intent_id = settled.id;
 
 -- name: LockProviderSessionState :one
-SELECT conversation_id, active_command, active_turn, blocked FROM sampler_session WHERE id = sqlc.arg(session_id) FOR UPDATE;
+-- NO KEY UPDATE, as in LockSession.
+SELECT conversation_id, active_command, active_turn, blocked FROM sampler_session WHERE id = sqlc.arg(session_id) FOR NO KEY UPDATE;
 
 -- name: ProviderAdvanceFlags :one
 SELECT
@@ -217,7 +218,7 @@ JOIN sampler_request_recipe r ON r.step_id = step.step_id
 WHERE step.conversation_id = sqlc.arg(conversation_id);
 
 -- name: RenewProviderEvidenceLease :one
--- checked counts completed UPDATE rows before locked_session takes its row lock.
+-- checked counts completed UPDATE rows before locked_session takes its row lock (NO KEY UPDATE, as in LockSession).
 WITH live AS MATERIALIZED (
     SELECT i.id, a.lease_until,
         CASE WHEN sqlc.arg(semantic_progress)::boolean THEN to_timestamp(
@@ -238,7 +239,7 @@ WITH live AS MATERIALIZED (
     SELECT s.id, s.source_id, s.cursor, s.active_turn
     FROM sampler_session s CROSS JOIN checked
     WHERE s.conversation_id = sqlc.arg(conversation_id) AND checked.attempt_live
-    FOR UPDATE OF s
+    FOR NO KEY UPDATE OF s
 )
 SELECT checked.attempt_live, checked.renewals, locked_session.id AS session_id, locked_session.source_id,
     locked_session.cursor, locked_session.active_turn
