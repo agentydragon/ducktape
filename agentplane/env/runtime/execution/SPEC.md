@@ -74,7 +74,7 @@ the maximum wait, idle timeout and output bytes per response. This read allocate
 no execution session. It neither returns a lifetime token nor reserves the backend
 for a later call.
 
-Process ownership is provisional until Rai decides whether processes should belong to the
+Process ownership is provisional until the operator decides whether processes should belong to the
 Environment. For now, `native.Processes.owns` matches the admitted attribution kind and
 UID (Identity or Session) for both lookup and listing. Only the in-memory process record
 carries that attribution. The Environment's bound-Identity check applies independently
