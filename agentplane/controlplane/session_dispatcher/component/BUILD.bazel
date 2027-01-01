@@ -13,6 +13,7 @@ go_library(
     ],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/controlplane/environments/api:process_service_go_proto",
         "//agentplane/controlplane/environments/client/access",
         "//agentplane/controlplane/environments/controlplane",
         "//agentplane/controlplane/session_dispatcher:config_go_proto",
@@ -68,6 +69,7 @@ go_test(
     embed = [":component"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/controlplane/environments/api:process_service_go_proto",
         "//agentplane/controlplane/session_dispatcher:config_go_proto",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/env/api:executor_go_proto",
