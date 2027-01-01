@@ -137,13 +137,9 @@ type CredentialRef struct {
 type ActionNames []string
 
 // IdentityRef pins one Identity. Use Subject.IdentityName for name lookup.
-// +kubebuilder:validation:XValidation:rule="has(self.name) || has(self.uid)",message="Specify a UID or legacy name."
+// +kubebuilder:validation:XValidation:rule="has(self.uid)",message="Specify an Identity UID."
 type IdentityRef struct {
-	// CLEANUP(added 2027-01-01): remove once no PolicyBinding declares subject.identity.name
-	// and all supported provider images understand subject.identityName.
-	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name,omitempty"`
-	// UID pins the referenced record. Crossplane resolves an omitted UID during reconciliation.
+	// +kubebuilder:validation:Format=uuid
 	UID string `json:"uid,omitempty"`
 }
 

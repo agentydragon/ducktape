@@ -183,7 +183,7 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 		policySets: map[string]string{"access": "policy-set-1"},
 	}
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
-		Subject: v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{Name: "agent"}}, PolicySetRefs: []v1alpha1.SetReference{{Name: "access"}},
+		Subject: v1alpha1.Subject{IdentityName: "agent"}, PolicySetRefs: []v1alpha1.SetReference{{Name: "access"}},
 	}}}
 	got, err := bindingDesired(ctx, service, cr, nil)
 	if err != nil {
@@ -199,8 +199,6 @@ func TestBindingDesiredResolvesAndPinsReferences(t *testing.T) {
 
 	service.identities["agent"] = "identity-replacement"
 	service.policySets["access"] = "policy-set-replacement"
-	// Upgrading a declaration to the lookup variant must retain its existing pin.
-	cr.Spec.ForProvider.Subject = v1alpha1.Subject{IdentityName: "agent"}
 	got, err = bindingDesired(ctx, service, cr, want)
 	if err != nil {
 		t.Fatal(err)
@@ -236,7 +234,7 @@ func TestBindingAlwaysMigratesAndReconcilesByUID(t *testing.T) {
 	service := &referenceService{identities: map[string]string{"agent": "i"}, policySets: map[string]string{"one": "a", "two": "b"}}
 	always := v1alpha1.ReferencePolicy{Resolve: v1alpha1.ReferenceResolveAlways}
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{
-		ForProvider:       v1alpha1.PolicyBindingParameters{Subject: v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{Name: "agent"}}, PolicySetRefs: []v1alpha1.SetReference{{Name: "two"}, {Name: "one"}, {Name: "two"}}},
+		ForProvider:       v1alpha1.PolicyBindingParameters{Subject: v1alpha1.Subject{IdentityName: "agent"}, PolicySetRefs: []v1alpha1.SetReference{{Name: "two"}, {Name: "one"}, {Name: "two"}}},
 		ReferencePolicies: &v1alpha1.PolicyBindingReferencePolicies{Identity: &always, PolicySets: map[string]v1alpha1.ReferencePolicy{"one": always, "two": always}},
 	}}
 	previous := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: "old"}}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "one", Uid: "a"}, {Name: "two", Uid: "b"}}}
@@ -302,18 +300,18 @@ func TestBindingExplicitUIDsNeedNoNames(t *testing.T) {
 func TestBindingDesiredHonorsExplicitPinsAndRejectsMissingTargets(t *testing.T) {
 	ctx := context.Background()
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
-		Subject:       v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{Name: "agent", UID: "identity-explicit"}},
+		Subject:       v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{UID: "cccccccc-1111-2222-3333-000000000000"}},
 		PolicySetRefs: []v1alpha1.SetReference{{Name: "access", UID: "set-explicit"}},
 	}}}
 	previous := &resourcepb.PolicyBindingSpec{
 		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: "identity-old"}}},
 		PolicySetRefs: []*resourcepb.SetReference{{Name: "access", Uid: "set-old"}},
 	}
-	got, err := bindingDesired(ctx, &referenceService{identities: map[string]string{"agent": "identity-explicit"}, policySets: map[string]string{"access": "set-explicit"}}, cr, previous)
+	got, err := bindingDesired(ctx, &referenceService{policySets: map[string]string{"access": "set-explicit"}}, cr, previous)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.GetSubject().GetIdentity().GetUid() != "identity-explicit" || got.GetPolicySetRefs()[0].GetUid() != "set-explicit" {
+	if got.GetSubject().GetIdentity().GetUid() != "cccccccc-1111-2222-3333-000000000000" || got.GetPolicySetRefs()[0].GetUid() != "set-explicit" {
 		t.Fatalf("explicit pins did not replace stored pins: %v", got)
 	}
 
@@ -325,7 +323,7 @@ func TestBindingDesiredHonorsExplicitPinsAndRejectsMissingTargets(t *testing.T) 
 	}
 
 	missing := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
-		Subject: v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{Name: "not-created"}}, PolicySetRefs: []v1alpha1.SetReference{{Name: "also-not-created"}},
+		Subject: v1alpha1.Subject{IdentityName: "not-created"}, PolicySetRefs: []v1alpha1.SetReference{{Name: "also-not-created"}},
 	}}}
 	if _, err := bindingDesired(ctx, &referenceService{}, missing, nil); status.Code(err) != codes.NotFound {
 		t.Fatalf("missing new reference error = %v, want NotFound for retry", err)

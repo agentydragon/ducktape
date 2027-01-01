@@ -51,7 +51,7 @@ names for creation and discovery and sends the observed record UID for mutations
   provider's SVID in both lists to manage policy sets and bindings.
 - `status.atProvider.uid` shows the PolicyService record UID. A name collision with a different owner surfaces as a reconcile
   error. A deleted declaration releases its finalizer without touching a foreign record.
-- The provider resolves `subject.identity.name` and each `policySetRefs[].name` to service record UIDs before writing the
+- The provider resolves `subject.identityName` and each `policySetRefs[].name` to service record UIDs before writing the
   binding. PolicySet grants with `credentialRef.name` are resolved to EgressCredential UIDs in the same way.
 - Session and environment targets require explicit UIDs unless selecting self. Identity names, when given,
   must match the pin. Sandbox names are descriptive only. The provider compares UID-only selectors.
