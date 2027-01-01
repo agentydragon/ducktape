@@ -537,14 +537,18 @@ class Egress(Construct):
             idle_timeout=duration_pb2.Duration(seconds=IDLE_TIMEOUT_SECONDS),
             read_header_timeout=duration_pb2.Duration(seconds=READ_HEADER_TIMEOUT_SECONDS),
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
-            # Keep by-name admission for the Action Service profile. A delegated Egress admin Action can also
-            # read any caller's decisions.
+            # CLEANUP(added 2026-12-31): Remove the Actions entry when no deployment offers its Egress service profile.
             admin_grpc_service_callers=[
                 APP_URI,
-                *([ACTIONS_URI] if ExposedServiceKey.EGRESS_ADMIN in env.actions.exposed_services else []),
+                *(
+                    [ACTIONS_URI]
+                    if ExposedServiceKey.EGRESS_ADMIN in env.actions.exposed_services
+                    and env.actions.exposed_service_profile_id is not None
+                    else []
+                ),
             ],
-            # MCP Edge and the Sampler call the egress APIs as the agent; the Action Service may call as the requesting
-            # Identity.
+            # Direct tool hosts call as the agent. An approved Action can read across Identities
+            # when the effective Identity has the Egress admin grant.
             service_delegation=delegation_pb2.ServiceDelegation(
                 tool_hosts=True, actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),)
             )

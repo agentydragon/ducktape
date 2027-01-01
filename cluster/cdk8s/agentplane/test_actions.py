@@ -507,10 +507,6 @@ def test_service_action_groups_scope_endpoints_and_egress(
     egress_settings = mounted_settings.egress(egress_docs)
     egress_group = group_key in {ExposedServiceKey.EGRESS_RULES, ExposedServiceKey.EGRESS_ADMIN}
     assert ("service_delegation" in egress_settings) == egress_group
-    # Only the egress_admin group's Action Service profile reads every caller's decisions.
-    assert (ACTIONS_URI in egress_settings["admin_grpc_service_callers"]) == (
-        group_key == ExposedServiceKey.EGRESS_ADMIN
-    )
     egress_ingress = find_resource(egress_docs, "CiliumNetworkPolicy", egress.NAME)["spec"]["ingress"]
     admits_actions = any(
         endpoint.get("matchLabels") == own_pods

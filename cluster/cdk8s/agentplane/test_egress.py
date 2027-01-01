@@ -14,7 +14,6 @@ from python.runfiles import Runfiles
 
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.net.peertls.config import (
-    ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
@@ -90,7 +89,7 @@ def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str,
     assert sorted(config["allowed_service_account_namespaces"]) == sorted(
         [staging.ENV.namespace, *staging.ENV.egress.external_workload_namespaces]
     )
-    assert config["admin_grpc_service_callers"] == [APP_URI, ACTIONS_URI]
+    assert config["admin_grpc_service_callers"] == [APP_URI]
     assert pod["automountServiceAccountToken"] is True
     assert config["local_api_server"] == {
         "host": KUBERNETES_HOST,
