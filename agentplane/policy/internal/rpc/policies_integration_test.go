@@ -344,7 +344,7 @@ func TestAllIdentitiesBindingIsManagerOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := &policypb.CreatePolicyBindingRequest{Name: "everyone", Spec: &resourcepb.PolicyBindingSpec{
-		Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
+		Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: set.GetPolicySet().GetIdentity().GetUid()}},
 	}}
 	_, err = f.actions.CreatePolicyBinding(ctx, request)
 	wantCode(t, "unauthorized actor", err, codes.PermissionDenied)
@@ -392,13 +392,13 @@ func TestDeletePolicySetIsRefusedWhileBindingsGrantIt(t *testing.T) {
 	for name, spec := range map[string]*resourcepb.PolicyBindingSpec{
 		"to-agent": {
 			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: agentUID}}},
-			PolicySetRefs: []*resourcepb.SetReference{{Name: "other"}, {Name: "granted"}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: sets["other"]}, {Uid: sets["granted"]}},
 		},
 		"to-everyone": {
-			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "granted"}},
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: sets["granted"]}},
 		},
 		"other-only": {
-			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "other"}},
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: sets["other"]}},
 		},
 	} {
 		created, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{Name: name, Spec: spec})
@@ -438,13 +438,15 @@ func TestPolicyBindingRefusesARetiredServiceAccountSubject(t *testing.T) {
 	ctx := testContext(t)
 	agentUID := f.createIdentity(t, "agent")
 	request := &policypb.CreatePolicyBindingRequest{Name: "standing", Spec: &resourcepb.PolicyBindingSpec{
-		Subject: retiredServiceAccountSubject(), PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
+		Subject: retiredServiceAccountSubject(), PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}},
 	}}
 	_, err := f.provider.CreatePolicyBinding(ctx, request)
 	wantCode(t, "ServiceAccount subject", err, codes.InvalidArgument)
-	if _, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: "base", Spec: egressPolicySpec("example.org")}); err != nil {
+	set, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: "base", Spec: egressPolicySpec("example.org")})
+	if err != nil {
 		t.Fatal(err)
 	}
+	request.Spec.PolicySetRefs[0].Uid = set.GetPolicySet().GetIdentity().GetUid()
 	request.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: agentUID}}}
 	created, err := f.provider.CreatePolicyBinding(ctx, request)
 	if err != nil {
@@ -473,15 +475,18 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	if frame, err := stream.Recv(); err != nil || frame.GetCaughtUp() == nil {
 		t.Fatalf("empty binding catalog snapshot = %v, %v", frame, err)
 	}
+	setUIDs := map[string]string{}
 	for _, name := range []string{"base", "other"} {
-		if _, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: name, Spec: egressPolicySpec("example.org")}); err != nil {
+		set, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: name, Spec: egressPolicySpec("example.org")})
+		if err != nil {
 			t.Fatal(err)
 		}
+		setUIDs[name] = set.GetPolicySet().GetIdentity().GetUid()
 	}
 	request := &policypb.CreatePolicyBindingRequest{
 		Name: "standing", IdempotencyKey: "standing",
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.GetIdentity().GetIdentity().GetUid()}}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.GetIdentity().GetIdentity().GetUid()}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: setUIDs["base"]}},
 		},
 	}
 	first, err := f.provider.CreatePolicyBinding(ctx, request)
@@ -613,29 +618,36 @@ func TestListPolicyBindingsReadsLiveGrantsForExactIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const secondName = "test-second-set"
+	second, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{
+		Name: secondName, Spec: egressPolicySpec("test-other.example"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	subject := f.createIdentity(t, "test-binding-subject")
 	other := f.createIdentity(t, "test-other-subject")
-	grant := func(uid string, expires *timestamppb.Timestamp) *policypb.PolicyBinding {
+	grant := func(uid, name string, expires *timestamppb.Timestamp) *policypb.PolicyBinding {
 		t.Helper()
 		created, err := f.actions.GrantIdentityPolicyBinding(ctx, &policypb.GrantIdentityPolicyBindingRequest{
-			IdentityUid: uid, PolicySets: []string{setName}, ExpiresAt: expires,
+			IdentityUid: uid, PolicySets: []string{name}, ExpiresAt: expires,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return created.GetBinding()
 	}
-	permanent := grant(subject, nil)
+	permanent := grant(subject, setName, nil)
 	expires := timestamppb.New(time.Now().Add(time.Hour).Truncate(time.Microsecond))
-	expiring := grant(subject, expires)
-	grant(subject, timestamppb.New(time.Now().Add(-time.Hour)))
-	grant(other, nil)
+	expiring := grant(subject, secondName, expires)
+	grant(subject, setName, timestamppb.New(time.Now().Add(-time.Hour)))
+	grant(other, setName, nil)
 	// The watch's identity_uid selector excludes all-identities bindings too.
 	if _, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
 		Name: "test-global-binding",
 		Spec: &resourcepb.PolicyBindingSpec{
 			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
-			PolicySetRefs: []*resourcepb.SetReference{{Name: setName}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: set.GetPolicySet().GetIdentity().GetUid()}},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -679,7 +691,11 @@ func TestListPolicyBindingsReadsLiveGrantsForExactIdentity(t *testing.T) {
 			}
 			request.AfterName = result.GetNextAfterName()
 			refs := binding.GetSpec().GetPolicySetRefs()
-			if len(refs) != 1 || refs[0].GetName() != setName || refs[0].GetUid() != set.GetPolicySet().GetIdentity().GetUid() {
+			wantUID := set.GetPolicySet().GetIdentity().GetUid()
+			if name == expiring.GetIdentity().GetName() {
+				wantUID = second.GetPolicySet().GetIdentity().GetUid()
+			}
+			if len(refs) != 1 || refs[0].GetUid() != wantUID {
 				t.Fatalf("reader %d PolicySet refs = %v", i, refs)
 			}
 		}
@@ -880,7 +896,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	seedPolicy(t, f.store, &bad)
 	created, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
 		Name: "mixed", Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.GetIdentity().GetIdentity().GetUid()}}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "good"}, {Name: "postgres"}, {Name: "bad"}},
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.GetIdentity().GetIdentity().GetUid()}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: good.GetIdentity().GetUid()}, {Uid: postgres.GetIdentity().GetUid()}, {Uid: bad.UID.String()}},
 		},
 	})
 	if err != nil {
@@ -946,11 +962,11 @@ func TestEditCannotRepairMissingPinsByName(t *testing.T) {
 	f := openPolicyFixture(t)
 	err := f.store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
 		binding := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{}}}}
-		if err := pinBinding(tx, binding, true); status.Code(err) != codes.InvalidArgument {
+		if err := pinBinding(tx, binding); status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("missing subject pin: %v", err)
 		}
-		binding = &resourcepb.PolicyBindingSpec{PolicySetRefs: []*resourcepb.SetReference{{Name: "missing"}}}
-		if err := pinBinding(tx, binding, true); status.Code(err) != codes.FailedPrecondition {
+		binding = &resourcepb.PolicyBindingSpec{PolicySetRefs: []*resourcepb.SetReference{{}}}
+		if err := pinBinding(tx, binding); status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("missing set pin: %v", err)
 		}
 		set := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{CredentialRef: &resourcepb.CredentialRef{}}}}}}
@@ -993,28 +1009,32 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	_, err = f.provider.UpdatePolicyBinding(ctx, update)
 	wantCode(t, "retired subject name alongside a valid UID", err, codes.InvalidArgument)
 	update.Spec.Subject.GetIdentity().ProtoReflect().SetUnknown(nil)
-	update.Spec.PolicySetRefs[1].Name = "other"
+	update.Spec.PolicySetRefs[1].ProtoReflect().SetUnknown([]byte{0x0a, 1, 'x'})
+	_, err = f.provider.UpdatePolicyBinding(ctx, update)
+	wantCode(t, "retired set name alongside a valid UID", err, codes.InvalidArgument)
+	update.Spec.PolicySetRefs[1].ProtoReflect().SetUnknown(nil)
 	if _, err := f.provider.UpdatePolicyBinding(ctx, update); err != nil {
 		t.Fatalf("explicit pins: %v", err)
 	}
 	update.Spec.PolicySetRefs[1].Uid = ""
 	_, err = f.provider.UpdatePolicyBinding(ctx, update)
-	wantCode(t, "cannot infer a set pin", err, codes.FailedPrecondition)
+	wantCode(t, "cannot infer a set pin", err, codes.InvalidArgument)
 	update.Spec.PolicySetRefs[1].Uid = direct.GetBinding().GetSpec().GetPolicySetRefs()[1].Uid
 	uidOnly.Name = "unknown"
 	uidOnly.Spec.PolicySetRefs[0].Uid = uuid.NewString()
 	_, err = f.provider.CreatePolicyBinding(ctx, uidOnly)
 	wantCode(t, "unknown PolicySet UID", err, codes.NotFound)
 	request := &policypb.CreatePolicyBindingRequest{Name: "binding", IdempotencyKey: "one", Spec: &resourcepb.PolicyBindingSpec{
-		Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.GetIdentity().GetIdentity().GetUid()}}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}, {Name: "missing"}},
+		Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.GetIdentity().GetIdentity().GetUid()}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: first}, {}},
 	}}
 	_, err = f.provider.CreatePolicyBinding(ctx, request)
-	wantCode(t, "missing set has no UID", err, codes.NotFound)
+	wantCode(t, "missing set has no UID", err, codes.InvalidArgument)
 	extra := createSet("missing")
+	request.Spec.PolicySetRefs[1].Uid = extra
 	check := func(binding *policypb.PolicyBinding, expected string) {
 		t.Helper()
 		refs := binding.GetSpec().GetPolicySetRefs()
-		if len(refs) != 2 || refs[0].Name != "" || refs[0].Uid != expected || refs[1].Name != "" || refs[1].Uid != extra {
+		if len(refs) != 2 || refs[0].Uid != expected || refs[1].Uid != extra {
 			t.Fatalf("direct refs: %v", refs)
 		}
 		if binding.GetSpec().GetSubject().GetIdentity().GetUid() != subject.GetIdentity().GetIdentity().GetUid() {
@@ -1035,9 +1055,6 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 		t.Fatalf("stored binding record is %T", record.Proto)
 	}
 	check(&policypb.PolicyBinding{Spec: stored.GetSpec()}, first)
-	update.Spec.PolicySetRefs[0] = &resourcepb.SetReference{Name: "base"}
-	_, err = f.provider.UpdatePolicyBinding(ctx, update)
-	wantCode(t, "an edit cannot pin a set by name alone", err, codes.FailedPrecondition)
 	replayed, err := f.provider.CreatePolicyBinding(ctx, request)
 	if err != nil {
 		t.Fatal(err)
@@ -1045,23 +1062,16 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	check(replayed.GetBinding(), first)
 	edit := &policypb.UpdatePolicyBindingRequest{Name: request.Name, RecordUid: created.GetBinding().GetIdentity().GetUid(), Spec: proto.CloneOf(request.Spec)}
 	edit.Spec.ExpiresAt = timestamppb.New(time.Now().Add(time.Hour))
-	_, err = f.provider.UpdatePolicyBinding(ctx, edit)
-	wantCode(t, "name-only edit", err, codes.FailedPrecondition)
-	edit.Spec.Subject.GetIdentity().Uid = subject.GetIdentity().GetIdentity().GetUid()
 	second := createSet("next")
-	edit.Spec.PolicySetRefs = []*resourcepb.SetReference{{Name: "next", Uid: second}, {Uid: extra}}
-	edit.Spec.PolicySetRefs = append(edit.Spec.PolicySetRefs, &resourcepb.SetReference{Name: "next", Uid: first})
-	_, err = f.provider.UpdatePolicyBinding(ctx, edit)
-	wantCode(t, "conflicting pins for the same name", err, codes.InvalidArgument)
-	edit.Spec.PolicySetRefs = edit.Spec.PolicySetRefs[:2]
+	edit.Spec.PolicySetRefs[0].Uid = second
 	rebound, err := f.provider.UpdatePolicyBinding(ctx, edit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	check(rebound.GetBinding(), second)
-	edit.Spec.PolicySetRefs[0].Uid = first
+	edit.Spec.PolicySetRefs[0].Uid = uuid.NewString()
 	_, err = f.provider.UpdatePolicyBinding(ctx, edit)
-	wantCode(t, "a pin to another set's UID", err, codes.Aborted)
+	wantCode(t, "unknown set UID on edit", err, codes.NotFound)
 }
 
 func TestRetiredSetFieldsStayReserved(t *testing.T) {

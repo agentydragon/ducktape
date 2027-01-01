@@ -4,6 +4,7 @@ package policy
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -218,7 +219,7 @@ func credentialReferences(spec *v1alpha1.PolicySetParameters) ([]string, map[str
 
 // Status can identify a pin but cannot supply one. Only restore names for
 // UIDs that are still present in the observed service record.
-func resolveBindingSets(ctx context.Context, service PolicyService, refs []*resourcepb.SetReference, previous *resourcepb.PolicyBindingSpec, policies map[string]v1alpha1.ReferencePolicy, hints map[string]string) error {
+func resolveBindingSets(ctx context.Context, service PolicyService, refs []v1alpha1.SetReference, previous *resourcepb.PolicyBindingSpec, policies map[string]v1alpha1.ReferencePolicy, hints map[string]string) error {
 	if len(refs) == 0 {
 		return fmt.Errorf("specify at least one policySetRef")
 	}
@@ -227,11 +228,11 @@ func resolveBindingSets(ctx context.Context, service PolicyService, refs []*reso
 			return fmt.Errorf("UID-only policySetRefs cannot be combined with named PolicySet settings")
 		}
 		for i, ref := range refs {
-			uid, err := uuid.Parse(ref.Uid)
+			uid, err := uuid.Parse(ref.UID)
 			if ref.Name != "" || err != nil || uid == uuid.Nil {
 				return fmt.Errorf("policySetRefs[%d] must specify only a nonzero UID", i)
 			}
-			ref.Uid = uid.String()
+			refs[i].UID = uid.String()
 		}
 		return nil
 	}
@@ -241,10 +242,10 @@ func resolveBindingSets(ctx context.Context, service PolicyService, refs []*reso
 		if ref.Name == "" {
 			return fmt.Errorf("cannot mix named and UID-only policySetRefs")
 		}
-		if pin, ok := pins[ref.Name]; ok && pin != ref.Uid {
+		if pin, ok := pins[ref.Name]; ok && pin != ref.UID {
 			return fmt.Errorf("conflicting UIDs for set %q", ref.Name)
 		}
-		pins[ref.Name] = ref.Uid
+		pins[ref.Name] = ref.UID
 	}
 	for name := range policies {
 		if _, ok := pins[name]; !ok {
@@ -255,15 +256,16 @@ func resolveBindingSets(ctx context.Context, service PolicyService, refs []*reso
 	anonymous := map[string]bool{}
 	verified := map[string]string{}
 	for _, ref := range previous.GetPolicySetRefs() {
-		name, uid := ref.GetName(), ref.GetUid()
-		if name == "" {
-			name = hints[uid]
-			if name == "" {
-				anonymous[uid] = true
-				continue
-			}
-			verified[name] = uid
+		uid := ref.GetUid()
+		if uid == "" {
+			return fmt.Errorf("missing stored PolicySet UID")
 		}
+		name := hints[uid]
+		if name == "" {
+			anonymous[uid] = true
+			continue
+		}
+		verified[name] = uid
 		if policies[name].Resolve == v1alpha1.ReferenceResolveAlways {
 			continue
 		}
@@ -325,8 +327,8 @@ func resolveBindingSets(ctx context.Context, service PolicyService, refs []*reso
 			return fmt.Errorf("missing policySets UID for %q", name)
 		}
 	}
-	for _, ref := range refs {
-		ref.Uid = pins[ref.Name]
+	for i, ref := range refs {
+		refs[i].UID = pins[ref.Name]
 	}
 	return nil
 }
@@ -342,6 +344,8 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 		params.Subject.IdentityName = ""
 		params.Subject.Identity = &v1alpha1.IdentityRef{}
 	}
+	refs := slices.Clone(params.PolicySetRefs)
+	params.PolicySetRefs = nil
 	spec, err := resourceproto.Encode(params, &resourcepb.PolicyBindingSpec{})
 	if err != nil {
 		return nil, err
@@ -355,13 +359,13 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 			identityPolicy = *configured.Identity
 		}
 	}
-	err = resolveBindingSets(ctx, service, spec.PolicySetRefs, previous, setPolicies, cr.Status.PolicySetNames)
+	err = resolveBindingSets(ctx, service, refs, previous, setPolicies, cr.Status.PolicySetNames)
 	if err != nil {
 		return nil, err
 	}
-	pins := setHints(previous.GetPolicySetRefs(), spec.PolicySetRefs, cr.Status.PolicySetNames)
-	for _, ref := range spec.PolicySetRefs {
-		ref.Name = ""
+	pins := setHints(previous.GetPolicySetRefs(), refs, cr.Status.PolicySetNames)
+	for _, ref := range refs {
+		spec.PolicySetRefs = append(spec.PolicySetRefs, &resourcepb.SetReference{Uid: ref.UID})
 	}
 	identity := spec.GetSubject().GetIdentity()
 	if identity == nil {
@@ -498,7 +502,7 @@ func Setup(mgr ctrl.Manager, service policypb.PolicyServiceClient) error {
 	return ctrl.NewControllerManagedBy(mgr).Named("agentplane-egress-credential").For(&v1alpha1.EgressCredential{}).Complete(records.NewReconciler(mgr, egressCredentialOperations(service)))
 }
 
-func setHints(previous, desired []*resourcepb.SetReference, hints map[string]string) map[string]string {
+func setHints(previous []*resourcepb.SetReference, desired []v1alpha1.SetReference, hints map[string]string) map[string]string {
 	pins := make(map[string]string)
 	// Observe and Update both compute desired state. Keep hints for the
 	// observed pins until PolicyService confirms their replacements.
@@ -509,7 +513,7 @@ func setHints(previous, desired []*resourcepb.SetReference, hints map[string]str
 	}
 	for _, ref := range desired {
 		if ref.Name != "" {
-			pins[ref.Uid] = ref.Name
+			pins[ref.UID] = ref.Name
 		}
 	}
 	return pins

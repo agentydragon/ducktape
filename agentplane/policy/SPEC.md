@@ -32,25 +32,23 @@ UID-only targets reject the write. A missing or empty stored UID grants nothing.
 
 A matching ownership label cannot substitute for an Identity subject UID.
 
-PolicyService stores only the UID of a PolicyBinding's subject Identity and
-each ordered PolicySet reference. On creation it can resolve PolicySet names
-under the writer lock. On update, supply the UIDs returned by PolicyService.
-Any supplied PolicySet names must match those UIDs.
+CreatePolicyBinding and UpdatePolicyBinding require UIDs for the individual
+subject and each ordered PolicySet reference. GrantIdentityPolicyBinding
+accepts PolicySet names and resolves them under the writer lock.
 
 PolicyService uses field 5 for ordered references and reserves former fields 2
 and 4. Crossplane declarations can still specify names and lookup policy.
 
 ### Where names still matter
 
-PolicyService requires a UID for an individual Identity subject. Crossplane resolves
-an explicit Identity name before calling PolicyService. Only `SetReference`
-accepts a name in a binding request. The store requires a canonical UUID for
+Crossplane resolves Identity and PolicySet names before submitting the
+binding to PolicyService. The store requires a canonical UUID for
 each individual subject and set reference. A UID can become stale after a deletion.
 Readers skip that reference; a replacement needs a new pin.
 
 | Reference                                              | Effect of reusing a name                                                                                                                                    |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PolicySet                                              | No access transfers. A stored name invalidates the pin.                                                                                                     |
+| PolicySet                                              | Only the pinned UID grants access. Reusing a name does not transfer access.                                                                                 |
 | Identity subject or Session target                     | Explicit Identity UIDs do not follow replacements.                                                                                                          |
 | Environment in an access rule                          | Only the Environment UID participates in matching. A name alone grants no access.                                                                           |
 | Environment bound Identity                             | An explicit UID follows that Identity across Environments. `self` compares the current binding to the caller on each request.                               |
@@ -353,8 +351,10 @@ selects one live Identity incarnation; it excludes expired bindings, bindings fo
 and bindings for all Identities. It returns `NOT_FOUND` for an absent Identity. Pages are sorted
 by binding name; pass `next_after_name` as `after_name` with the same UID to continue.
 Each page is a fresh snapshot. Purging an expired binding is not required for the list to omit it.
-Each binding includes its expiry and the names and pinned UIDs of its PolicySets; use
-`GetPolicySet` by name to read their grants.
+Each binding includes its expiry and pinned PolicySet UIDs. To find a set by UID, resolve
+the names from `ListPolicySetNames` with `ResolvePolicySetReferences` and match the UID.
+Check the UID returned by `GetPolicySet` before using the grants: a replacement may
+have taken the name since the lookup.
 
 An Identity selector compares the binding's stored `identity_uid` foreign key. It never resolves or
 falls back to the subject name.

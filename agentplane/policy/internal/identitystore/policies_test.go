@@ -49,8 +49,10 @@ func TestBindingWritesNeedUIDPins(t *testing.T) {
 		"all with owner pin": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
 			spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}
 		},
-		"no set":    func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.PolicySetRefs = nil },
-		"named set": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.PolicySetRefs[0].Name = "base" },
+		"no set": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.PolicySetRefs = nil },
+		"named set": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
+			spec.PolicySetRefs[0].ProtoReflect().SetUnknown([]byte{0x0a, 1, 120})
+		},
 		"zero set UID": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
 			spec.PolicySetRefs[0].Uid = uuid.Nil.String()
 		},

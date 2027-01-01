@@ -12,7 +12,6 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -243,7 +242,7 @@ func (f *fixture) policyBinding(name string, sets ...string) *policypb.PolicyBin
 		Identity: &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: name},
 		Spec: &resourcepb.PolicyBindingSpec{
 			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
-			PolicySetRefs: policyspec.RequestedSets(sets...),
+			PolicySetRefs: f.policy.PolicySetRefs(f.t, sets...),
 		},
 	}
 }

@@ -251,7 +251,7 @@ func (p PolicyRecord) checkBinding() error {
 		return fmt.Errorf("binding %q pins no policy set", p.Name)
 	}
 	for i, ref := range spec.GetPolicySetRefs() {
-		if !uidPin(ref.GetName(), ref.GetUid()) {
+		if !canonicaluuid.Valid(ref.GetUid()) {
 			return fmt.Errorf("binding %q set reference %d is not a canonical UID-only pin", p.Name, i)
 		}
 	}
@@ -272,10 +272,6 @@ func (p PolicyRecord) checkBinding() error {
 		}
 	}
 	return nil
-}
-
-func uidPin(name, uid string) bool {
-	return name == "" && canonicaluuid.Valid(uid)
 }
 
 // Insert puts a new record of this name under the UID that the caller chose.

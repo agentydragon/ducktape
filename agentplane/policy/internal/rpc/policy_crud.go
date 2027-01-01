@@ -347,11 +347,7 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 		}
 		return err
 	case *recordspb.PolicyBinding:
-		_, editing := previous.(*recordspb.PolicyBinding)
-		if err := pinBinding(tx, stored.GetSpec(), editing); err != nil {
-			return err
-		}
-		return omitBindingNames(stored.GetSpec())
+		return pinBinding(tx, stored.GetSpec())
 	}
 	return nil
 }
@@ -375,9 +371,7 @@ func lockBoundIdentities(tx *identitystore.PolicyTx, spec *resourcepb.PolicySetS
 	return nil
 }
 
-// Resolve PolicySet names only on creation. Edits must supply explicit
-// pins; never infer the target of an old permission from a current name.
-func pinBinding(tx *identitystore.PolicyTx, spec *resourcepb.PolicyBindingSpec, editing bool) error {
+func pinBinding(tx *identitystore.PolicyTx, spec *resourcepb.PolicyBindingSpec) error {
 	hasLogin := false
 	if subject := spec.GetSubject().GetIdentity(); subject != nil {
 		uid, err := uuid.Parse(subject.GetUid())
@@ -390,39 +384,14 @@ func pinBinding(tx *identitystore.PolicyTx, spec *resourcepb.PolicyBindingSpec, 
 		}
 		subject.Uid = uid.String()
 	}
-	return pinBindingSets(tx, spec.GetPolicySetRefs(), editing, hasLogin)
-}
-
-func pinBindingSets(tx *identitystore.PolicyTx, refs []*resourcepb.SetReference, editing, hasLogin bool) error {
-	requested := make(map[string]string, len(refs))
-	for _, ref := range refs {
-		name, want := ref.GetName(), ref.GetUid()
-		if editing && want == "" {
-			return status.Error(codes.FailedPrecondition, "supply PolicySet UIDs explicitly")
+	for _, ref := range spec.GetPolicySetRefs() {
+		uid, err := parseRecordUID(ref.GetUid())
+		if err != nil {
+			return err
 		}
-		var set identitystore.PolicyRecord
-		var err error
-		if name == "" {
-			uid, err := parseRecordUID(want)
-			if err != nil {
-				return err
-			}
-			set, err = tx.PolicyByUID(identitystore.Set, uid)
-			if err != nil {
-				return err
-			}
-		} else {
-			if other, seen := requested[name]; seen && other != want {
-				return status.Errorf(codes.InvalidArgument, "conflicting UIDs for set %q", name)
-			}
-			requested[name] = want
-			set, err = tx.Policy(identitystore.Set, name)
-			if err != nil {
-				return err
-			}
-			if want != "" && want != set.UID.String() {
-				return identitystore.ErrPolicyChanged
-			}
+		set, err := tx.PolicyByUID(identitystore.Set, uid)
+		if err != nil {
+			return err
 		}
 		policySet, err := storedAs[*recordspb.PolicySet](set)
 		if err != nil {
@@ -431,7 +400,7 @@ func pinBindingSets(tx *identitystore.PolicyTx, refs []*resourcepb.SetReference,
 		if !hasLogin && hasAdminGrant(policySet.GetSpec()) {
 			return status.Error(codes.FailedPrecondition, "admin grants require an Identity subject with an OIDC login")
 		}
-		ref.Name, ref.Uid = "", set.UID.String()
+		ref.Uid = set.UID.String()
 	}
 	return nil
 }
@@ -601,8 +570,8 @@ func validateBindingSpec(spec *resourcepb.PolicyBindingSpec) error {
 		return status.Error(codes.InvalidArgument, "expires_at must be a valid timestamp")
 	}
 	refs := spec.GetPolicySetRefs()
-	if len(refs) == 0 || slices.ContainsFunc(refs, func(ref *resourcepb.SetReference) bool { return ref.GetName() == "" && ref.GetUid() == "" }) {
-		return status.Error(codes.InvalidArgument, "each PolicyBinding requires PolicySets identified by UID or name")
+	if len(refs) == 0 || slices.ContainsFunc(refs, func(ref *resourcepb.SetReference) bool { return ref.GetUid() == "" }) {
+		return status.Error(codes.InvalidArgument, "each PolicyBinding requires PolicySet UIDs")
 	}
 	return nil
 }

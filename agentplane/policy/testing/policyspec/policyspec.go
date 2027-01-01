@@ -7,15 +7,6 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-// RequestedSets names PolicySets for PolicyService to pin by UID when it admits the binding.
-func RequestedSets(names ...string) []*resourcepb.SetReference {
-	refs := make([]*resourcepb.SetReference, len(names))
-	for i, name := range names {
-		refs[i] = &resourcepb.SetReference{Name: name}
-	}
-	return refs
-}
-
 // Actions selects the listed names from one ActionGroup.
 func Actions(group string, names ...string) map[string]*resourcepb.ActionNames {
 	return map[string]*resourcepb.ActionNames{group: {Names: names}}

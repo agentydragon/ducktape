@@ -70,7 +70,7 @@ service PolicyService {
   rpc ListPolicyBindings(ListPolicyBindingsRequest) returns (ListPolicyBindingsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "List one page of unexpired PolicyBindings for one Identity. Call policy__GetPolicySet by name for each PolicySet a binding names to see what it grants. Copy next_after_name to after_name with the same identity_uid to continue."
+      description: "List one page of unexpired PolicyBindings for one Identity. Each policy_set_refs entry pins a PolicySet UID. Match those UIDs against policy__ResolvePolicySetReferences for names from policy__ListPolicySetNames. Check the UID returned by policy__GetPolicySet before using its grants. Copy next_after_name to after_name with the same identity_uid to continue."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -394,7 +394,7 @@ message ListPolicyBindingsResponse {
 }
 message CreatePolicyBindingRequest {
   string name = 1 [(buf.validate.field).string.min_len = 1, (agentplane.proto.agent_field_description) = "A DNS subdomain, unique among PolicyBindings."];
-  agentplane.policy.resource.v1.PolicyBindingSpec spec = 2 [(buf.validate.field).required = true, (agentplane.proto.agent_field_description) = "subject names one Identity (identity: name, uid, or both) or sets all_identities. policy_set_refs names each PolicySet by name, uid, or both. expires_at is optional."];
+  agentplane.policy.resource.v1.PolicyBindingSpec spec = 2 [(buf.validate.field).required = true, (agentplane.proto.agent_field_description) = "subject identifies one Identity by UID or sets all_identities. Each policy_set_refs entry requires a PolicySet UID. expires_at is optional."];
   string idempotency_key = 3 [
     (buf.validate.field).string.max_len = 200,
     (agentplane.proto.agent_field_description) = "An identical retry returns the original live record. A name or key conflict is ALREADY_EXISTS."

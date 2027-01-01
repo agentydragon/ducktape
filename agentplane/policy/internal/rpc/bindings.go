@@ -55,10 +55,7 @@ func generatedBindingName(prefix string) string {
 
 // insertBinding checks and pins the subject Identity in the same transaction that commits the grant.
 func insertBinding(tx *identitystore.PolicyTx, name string, binding *recordspb.PolicyBinding, expected uuid.UUID) (identitystore.PolicyRecord, error) {
-	if err := pinBinding(tx, binding.GetSpec(), false); err != nil {
-		return identitystore.PolicyRecord{}, err
-	}
-	if err := omitBindingNames(binding.GetSpec()); err != nil {
+	if err := pinBinding(tx, binding.GetSpec()); err != nil {
 		return identitystore.PolicyRecord{}, err
 	}
 	record := newRecord(identitystore.Binding, name, binding)
@@ -149,21 +146,4 @@ func resolveGrantSets(tx *identitystore.PolicyTx, names []string) ([]*resourcepb
 		return nil, status.Error(codes.InvalidArgument, "unknown PolicySets: "+strings.Join(sets.List(missing), ", "))
 	}
 	return refs, nil
-}
-
-// Bindings can omit names only after admission has verified the pins.
-// A set deleted between request validation and insertion cannot be granted.
-func omitBindingNames(spec *resourcepb.PolicyBindingSpec) error {
-	if subject := spec.GetSubject().GetIdentity(); subject != nil {
-		if _, err := parseRecordUID(subject.GetUid()); err != nil {
-			return err
-		}
-	}
-	for _, ref := range spec.GetPolicySetRefs() {
-		if _, err := parseRecordUID(ref.GetUid()); err != nil {
-			return identitystore.ErrPolicyNotFound
-		}
-		ref.Name = ""
-	}
-	return nil
 }

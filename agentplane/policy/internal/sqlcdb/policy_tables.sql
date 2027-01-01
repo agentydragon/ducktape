@@ -80,11 +80,6 @@ WHERE identity_uid = sqlc.arg(identity_uid)::uuid AND name > sqlc.arg(after_name
     AND (expires_at IS NULL OR expires_at > statement_timestamp())
 ORDER BY name LIMIT sqlc.arg(page_limit);
 
--- name: BindingSetNames :many
-SELECT DISTINCT s.uid, s.name FROM policy_binding_set AS refs
-JOIN policy_set AS s ON s.uid = refs.set_uid
-WHERE refs.binding_uid = ANY(sqlc.arg(binding_uids)::uuid[]);
-
 -- name: PolicyBindingSets :many
 SELECT binding_uid, set_uid FROM policy_binding_set WHERE binding_uid = ANY(sqlc.arg(binding_uids)::uuid[])
 ORDER BY binding_uid, position;
