@@ -1180,6 +1180,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             resize_in_use_volumes=True,
             log_min_duration_statement="1s",
             http_body_monitor=True,
+            code_mode_supervisor_login=True,
             # Trial LZ4 WAL compression for staging's raw WAL; keep checkpoint settings unchanged.
             wal_compression="lz4",
         ),

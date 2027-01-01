@@ -1,4 +1,4 @@
-"""The staging PostgreSQL WAL compression trial is explicit and opt-in."""
+"""Check the shared PostgreSQL chart and staging settings."""
 
 from collections.abc import Callable
 from dataclasses import replace
@@ -16,6 +16,31 @@ def test_retired_reader_cannot_log_in(staging_manifests: list[dict[str, Any]]) -
     postgres = find_resource(staging_manifests, "Cluster", "postgres", namespace=staging.ENV.namespace)
     [reader] = [role for role in postgres["spec"]["managed"]["roles"] if role["name"] == "agentplane_reader"]
     assert (reader["ensure"], reader["login"]) == ("present", False)
+
+
+def test_staging_provisions_code_mode_login_for_existing_database(staging_manifests: list[dict[str, Any]]) -> None:
+    namespace = staging.ENV.namespace
+    postgres = find_resource(staging_manifests, "Cluster", "postgres", namespace=namespace)
+    role_name = database.CODE_MODE_SUPERVISOR_ROLE
+    [role] = [role for role in postgres["spec"]["managed"]["roles"] if role["name"] == role_name]
+    assert (role["ensure"], role["login"], role["inherit"]) == ("present", True, False)
+    assert not role.get("inRoles")
+    assert not any(role.get(flag) for flag in ("superuser", "createdb", "createrole", "replication", "bypassrls"))
+
+    database_resource = find_resource(staging_manifests, "Database", "central-sampler", namespace=namespace)
+    assert database_resource["spec"]["owner"] != role_name
+    assert all(
+        resource["spec"]["owner"] != role_name
+        for resource in staging_manifests
+        if resource.get("kind") == "Database" and resource["metadata"]["namespace"] == namespace
+    )
+    secret_name = role["passwordSecret"]["name"]
+    credentials = find_resource(staging_manifests, "ExternalSecret", secret_name, namespace=namespace)
+    data = credentials["spec"]["target"]["template"]["data"]
+    assert data["username"] == role_name
+    assert data["dbname"] == database_resource["spec"]["name"]
+    assert data["uri"].startswith(f"postgresql://{role_name}:")
+    assert data["uri"].endswith(f"/{data['dbname']}")
 
 
 def test_staging_postgres_uses_lz4(staging_manifests: list[dict[str, Any]]) -> None:
@@ -48,6 +73,7 @@ def test_wal_compression_is_unset_without_an_explicit_choice(scratch_app_factory
     )
     postgres = find_resource(chart.to_json(), "Cluster", "postgres", namespace=staging.ENV.namespace)
     assert "wal_compression" not in postgres["spec"]["postgresql"]["parameters"]
+    assert all(role["name"] != database.CODE_MODE_SUPERVISOR_ROLE for role in postgres["spec"]["managed"]["roles"])
 
 
 def test_wal_queries_are_not_attached_without_central_sampler(scratch_app_factory: Callable[[], App]) -> None:
