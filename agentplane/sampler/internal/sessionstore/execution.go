@@ -117,8 +117,8 @@ func (s *Store) SetExecutorSession(ctx context.Context, owner Owner, sessionID s
 func (s *Store) persistExecutorSession(ctx context.Context, tx *sql.Tx, conversationID string, sessionID, shell *string) error {
 	return sqlcdb.New(tx).SetExecutorSession(ctx, sqlcdb.SetExecutorSessionParams{
 		ExecutorSession: sessionID, ExecutorShell: shell, ConversationID: conversationID,
-		// CLEANUP(added 2027-01-01): remove the writer once all Sampler replicas have stopped reading
-		// executor_identity_owned. Older replicas would abandon a new binding marked false.
+		// CLEANUP(added 2027-01-01): remove the writer once every Sampler replica runs an image
+		// containing #30101. Older replicas would abandon a new binding marked false.
 		IdentityOwned: sessionID != nil,
 	})
 }
