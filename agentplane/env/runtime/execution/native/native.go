@@ -742,10 +742,16 @@ func (p *process) observeExit() {
 			return
 		}
 		if info.Pid != 0 {
+			// Linux asm-generic/siginfo.h: x/sys/unix does not expose CLD_*.
+			const (
+				cldExited = 1
+				cldKilled = 2
+				cldDumped = 3
+			)
 			code := int(info.Status)
 			switch info.Code {
-			case 1:
-			case 2, 3:
+			case cldExited:
+			case cldKilled, cldDumped:
 				code += 128
 			default:
 				p.mu.Lock()
@@ -756,7 +762,7 @@ func (p *process) observeExit() {
 			}
 			p.mu.Lock()
 			var signal syscall.Signal
-			if info.Code != 1 {
+			if info.Code != cldExited {
 				signal = syscall.Signal(info.Status)
 			}
 			p.recordExitLocked(code, signal)

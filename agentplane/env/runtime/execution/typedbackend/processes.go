@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	pb "github.com/agentydragon/ducktape/agentplane/env/api/processbackendpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -42,6 +43,7 @@ func (s *ProcessServer) GetExecutor(_ context.Context, req *pb.GetExecutorReques
 }
 
 func processError(err error) error {
+	var limit *native.LimitError
 	switch {
 	case err == nil:
 		return nil
@@ -53,6 +55,14 @@ func processError(err error) error {
 		return st.Err()
 	case errors.Is(err, native.ErrUnknownProcess):
 		return status.Error(codes.NotFound, "process not found")
+	case errors.As(err, &limit):
+		st, detailErr := status.New(codes.InvalidArgument, err.Error()).WithDetails(&errdetails.BadRequest{
+			FieldViolations: []*errdetails.BadRequest_FieldViolation{{Field: limit.Field, Description: "maximum: " + limit.Maximum}},
+		})
+		if detailErr != nil {
+			return detailErr
+		}
+		return st.Err()
 	case errors.Is(err, native.ErrInvalidRequest):
 		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, native.ErrStartRefused), errors.Is(err, native.ErrStdinClosed), errors.Is(err, native.ErrProcessesDisabled), errors.Is(err, native.ErrProcessRunning):

@@ -16,6 +16,7 @@ import (
 	process "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/processpb"
 	backend "github.com/agentydragon/ducktape/agentplane/env/api/processbackendpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -107,8 +108,17 @@ func TestProcessLimitErrors(t *testing.T) {
 		req := native.StartRequest{Cwd: "file:///tmp", Argv: []string{"/bin/true"}}
 		_, _, err := r.Start(t.Context(), req, tc.idle, tc.page)
 		var limit *native.LimitError
-		if status.Code(processError(err)) != codes.InvalidArgument || !errors.As(err, &limit) || *limit != tc.want {
-			t.Errorf("start: %v, want INVALID_ARGUMENT with %+v", err, tc.want)
+		st := status.Convert(processError(err))
+		if st.Code() != codes.InvalidArgument || !errors.As(err, &limit) || *limit != tc.want {
+			t.Fatalf("start: %v, want INVALID_ARGUMENT with %+v", err, tc.want)
+		}
+		if len(st.Details()) != 1 {
+			t.Fatalf("details: %v", st.Details())
+		}
+		detail, _ := st.Details()[0].(*errdetails.BadRequest)
+		violations := detail.GetFieldViolations()
+		if len(violations) != 1 || violations[0].Field != tc.want.Field || !strings.Contains(violations[0].Description, tc.want.Maximum) {
+			t.Errorf("field violations: %v, want %+v", violations, tc.want)
 		}
 	}
 }
