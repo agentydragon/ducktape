@@ -13,8 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 )
 
-const CodeModeActivityChannel = codemodepool.ActivityChannel
-
 func (r *Runtime) Wake(sessionID string) {
 	r.wake(sessionID)
 	r.signal()
