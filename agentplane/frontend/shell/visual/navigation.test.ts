@@ -227,6 +227,9 @@ visual("test_system_status_page", "both", async (page, capture, viewport) => {
   await mount(page, "/");
   await openPhoneNavigation(page);
   await page.getByRole("button", { name: "System status" }).click();
+  const heading = page.getByRole("heading", { name: "System", exact: true, level: 1 });
+  await expect(page.locator(".agentplane-topbar").getByRole("heading", { name: "System", level: 1 })).toBeInViewport();
+  await expect(heading).toHaveCount(1);
   const sampler = page.getByRole("region", { name: "Sampler" });
   await expect(sampler).toContainText("1.5 KiB on disk");
   await expect(sampler.getByRole("table", { name: "Sampler background migrations" })).toContainText("running_rewrite");

@@ -125,6 +125,9 @@ visual("test_consent_reconnect_decision_phone", mobile, async (page, capture) =>
 
 visual("test_consent", "both", async (page, capture) => {
   await openConsent(page);
+  const heading = page.getByRole("heading", { name: "Connect to Agentplane Actions", exact: true, level: 1 });
+  await inViewport(page.locator(".agentplane-topbar").getByRole("heading", { level: 1 }));
+  await expect(heading).toHaveCount(1);
   await expect(page.locator('select[name="identity"]')).toBeVisible();
   await capture({ target: page.locator("#app") });
 });

@@ -647,6 +647,12 @@ inventory. It shows each Environment's Runtime generation, incarnation, host and
 URI, admission mode, and accepted boot ID. Selecting an Environment opens its Environment page. Each complete snapshot
 replaces the table. During reconnect the last seen rows stay visible with navigation disabled.
 
+## Page titles
+
+System and Connection enrollment use the same level-one heading in the shell bar as the other routed pages,
+at desktop and phone widths. The enrollment form does not repeat that heading. After a decision, its heading
+changes to the result, with the next step in the body.
+
 ## System status
 
 The System page watches health checks and journal samples independently. It lists every
