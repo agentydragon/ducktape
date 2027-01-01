@@ -4085,8 +4085,6 @@ metadata:
   namespace: agentplane-staging
 data:
   config.yaml: |
-    reader_service_callers:
-      - spiffe://agentplane/app
     service_delegation:
       actors:
         - spiffe_id: spiffe://agentplane/actions
@@ -4163,6 +4161,22 @@ data:
       entries: 128
       settlements: 128
       max_bytes: 1048576
+    service_caller_methods:
+      callers:
+        spiffe://agentplane/app:
+          methods:
+            - /agentplane.history_service.HistoryService/BatchGetSessionSummaries
+            - /agentplane.history_service.HistoryService/FindSessions
+            - /agentplane.history_service.HistoryService/FollowSession
+            - /agentplane.history_service.HistoryService/GetSessionSummary
+            - /agentplane.history_service.HistoryService/ListSessionTurns
+            - /agentplane.history_service.HistoryService/ReadEntityEvidence
+            - /agentplane.history_service.HistoryService/ReadEventBodies
+            - /agentplane.history_service.HistoryService/ReadNativeFrames
+            - /agentplane.history_service.HistoryService/ReadSessionEvents
+            - /agentplane.history_service.HistoryService/ReadSessionObservations
+            - /agentplane.history_service.HistoryService/ReadSessionViewEntities
+            - /agentplane.history_service.HistoryService/WatchSessionSummaries
 immutable: false
 ---
 apiVersion: cilium.io/v2
@@ -16103,8 +16117,7 @@ spec:
       - name: k8s-account-public-coder
       - name: ducktape-pr-failed-jobs
     subject:
-      identity:
-        name: public-coder
+      identityName: public-coder
   referencePolicies:
     identity:
       resolve: Always
@@ -16204,8 +16217,7 @@ spec:
       - name: ovh-billing
       - name: k8s-account-haku
     subject:
-      identity:
-        name: haku
+      identityName: haku
   referencePolicies:
     identity:
       resolve: Always
@@ -16319,8 +16331,7 @@ spec:
       - name: k8s-account-finance-agent
       - name: ducktape-pr-failed-jobs
     subject:
-      identity:
-        name: finance-agent
+      identityName: finance-agent
   referencePolicies:
     identity:
       resolve: Always
@@ -17685,8 +17696,7 @@ spec:
     policySetRefs:
       - name: operator-admin
     subject:
-      identity:
-        name: operator-agentydragon
+      identityName: operator-agentydragon
   referencePolicies:
     identity:
       resolve: IfNotPresent
@@ -18322,8 +18332,7 @@ spec:
       - name: llm-routes-google
       - name: k8s-account-claude-ai
     subject:
-      identity:
-        name: claude-ai
+      identityName: claude-ai
   referencePolicies:
     identity:
       resolve: Always
@@ -18416,8 +18425,7 @@ spec:
     policySetRefs:
       - name: claude-ai-retained-environment-launch
     subject:
-      identity:
-        name: claude-ai
+      identityName: claude-ai
   referencePolicies:
     identity:
       resolve: Always
@@ -18473,8 +18481,7 @@ spec:
       - name: ankiweb-sync
       - name: haku-notebook-fetch
     subject:
-      identity:
-        name: haku-ui
+      identityName: haku-ui
   referencePolicies:
     identity:
       resolve: Always
@@ -18524,8 +18531,7 @@ spec:
     policySetRefs:
       - name: haku-gitlab-ci-build-fetch
     subject:
-      identity:
-        name: haku-gitlab-ci-egress
+      identityName: haku-gitlab-ci-egress
   referencePolicies:
     identity:
       resolve: Always
