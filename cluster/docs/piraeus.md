@@ -34,6 +34,14 @@ adding pools on other nodes and moving volumes.
 **Gotcha:** creating the 4 GiB metadata and spare on an HDD can exceed LINSTOR's
 default external-command wait. HDD satellites set `ExtCmd/WaitTimeout=180000`.
 
+**Gotcha:** a thin pool can come back from a reboot with a few leaked data blocks
+(cause unknown; nothing deactivates pools at shutdown, and `drbd-shutdown-guard` only
+forces DRBD Secondary). Satellites mount
+[`piraeus-lvmlocal.conf`](../cdk8s/piraeus-lvmlocal.conf) so `thin_check` repairs them
+during activation; without it a leak keeps the pool, and every LINSTOR volume in the
+same satellite batch, down after boot
+([#23196](https://github.com/agentydragon/ducktape/issues/23196)).
+
 ## Storage classes
 
 | Class                       | Pool  | Copies | Reclaim | Access / use                                                                                       |
