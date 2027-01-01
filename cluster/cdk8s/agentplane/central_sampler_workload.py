@@ -101,6 +101,7 @@ class CentralSampler(Construct):
             service_caller_methods=service_caller_methods(props.admin_service_callers),
             code_mode_host="/usr/local/bin/codex-code-mode-host",
             # The Environment exec-server resolves this binary through its normal PATH.
+            executor_inherit="all",
             executor_codex="codex",
             logs=_LOGS_PATH,
             history_target=self.history_ingress.authority,
