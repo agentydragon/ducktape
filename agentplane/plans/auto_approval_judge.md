@@ -330,7 +330,9 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    adds the risk and authorization fields. The Action Service authorizes by caller: Rai decides `DECISION_PENDING`
    requests, and a reviewer Identity decides only `REVIEW_PENDING` requests of the Session it reviews, allowing only
    what its rule covers. The Decision records a third decider, the reviewer, beside operator and policy. A turn
-   that ends without a call times out to Rai (step 9). No writes and no execution: Agentplane has no read-only
+   that ends without a call times out to Rai (step 9). It reads through the normal Agentplane reads the CLI wraps (Rai, 2027-01-02 01:08 UTC: "we could
+   probably just let the reviewer use normal agentplane CLI to read the session logs etc"), called as RPC tools
+   because it has no Environment to run the CLI in. No writes and no execution: Agentplane has no read-only
    Executor mode for Guardian-style local checks. It re-reads rules and consent from the platform record for each
    request rather than trusting its own memory of them.
 5. **What it sees.** The request as recorded: Action, typed arguments, the method's `action` description and field
