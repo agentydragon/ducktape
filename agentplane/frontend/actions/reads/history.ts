@@ -27,7 +27,7 @@ export const listSessionTurnsRead: NativeRead<typeof HistoryService.method.listS
   ({ sessionId }) => `Turns of Session ${sessionId}`
 );
 
-const methods = HistoryService.method;
+const methods: typeof HistoryService.method = HistoryService.method;
 
 export const readEventBodiesRead: NativeRead<typeof methods.readEventBodies> = nativeRead(
   methods.readEventBodies,
