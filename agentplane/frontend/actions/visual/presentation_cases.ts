@@ -17,6 +17,7 @@ const NATIVE_GROUPS = new Set([
   "history_wait",
   "policy",
   "sessions",
+  "threads",
 ]);
 
 export interface Example {
