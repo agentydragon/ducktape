@@ -3595,7 +3595,7 @@
     "content": [
      {
       "type": "text",
-      "text": "Action request 00000000-0000-0000-0000-000000000004 was approved and has not finished (running). Call wait_for_action(request_id=\"00000000-0000-0000-0000-000000000004\") to follow this request."
+      "text": "Action request 00000000-0000-0000-0000-000000000004 was approved and has not finished (running)."
      }
     ],
     "structuredContent": {
@@ -5619,7 +5619,7 @@
     "content": [
      {
       "type": "text",
-      "text": "Action request 00000000-0000-0000-0000-000000000004 was approved and has not finished (running)."
+      "text": "Action request 00000000-0000-0000-0000-000000000004 was approved and has not finished (running). Call wait_for_action(request_id=\"00000000-0000-0000-0000-000000000004\") to follow this request."
      }
     ],
     "structuredContent": {
