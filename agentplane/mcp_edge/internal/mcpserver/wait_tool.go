@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 const waitForActionName = "wait_for_action"
@@ -31,8 +32,8 @@ func (t *tools) addWaitForAction(server *mcp.Server) {
 		Title: "Wait for an Action",
 		Description: "Read your Action receipt by request ID or by the original idempotency key. " +
 			"Supply exactly one of request_id or idempotency_key. Use wait_seconds to wait for a decision or a terminal state; zero reads once. " +
-			"A timeout returns the latest receipt. When an MCP Action produced a result, its content blocks and error flag are relayed. The stored result is in action_request.execution.result. " +
-			"Read action_request.state before starting dependent work. This tool does not submit or cancel an Action.",
+			"A timeout returns the latest receipt. When an MCP result has content blocks, they come first, with the original error flag, followed by receipt JSON without execution.result. Otherwise, the full receipt is in action_request. " +
+			"Check the receipt state before starting dependent work. This tool does not submit or cancel an Action.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 		InputSchema: map[string]any{
 			"type":                 "object",
@@ -76,25 +77,27 @@ func (t *tools) waitForAction(ctx context.Context, input waitForActionInput) (*m
 	if request == nil {
 		return nil, errors.New("core answered without an Action receipt")
 	}
-	receipt, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(request)
-	if err != nil {
-		return nil, fmt.Errorf("encode Action receipt: %w", err)
-	}
-	reply := waitForActionResult{ActionRequest: receipt}
 	var result *mcp.CallToolResult
 	if request.GetState() == pb.ActionState_ACTION_STATE_SUCCEEDED && request.GetExecution().GetResult() != nil {
 		result = t.relayWaitMCPResult(ctx, request)
 	}
-	if result == nil {
-		return actionresult.StructuredResult(reply)
+	relay := result != nil && len(result.Content) != 0
+	if relay {
+		request = proto.CloneOf(request)
+		request.Execution.Result = nil
 	}
-	result.StructuredContent = reply
-	// The full receipt is in structuredContent. Include its handle and state in the text blocks without
-	// repeating the stored result's encoded media there.
-	result.Content = append(result.Content, &mcp.TextContent{
-		Text: fmt.Sprintf("Action request %s: %s.", request.GetId(), request.GetState()),
-	})
-	return result, nil
+	receipt, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(request)
+	if err != nil {
+		return nil, fmt.Errorf("encode Action receipt: %w", err)
+	}
+	if !relay {
+		return actionresult.StructuredResult(waitForActionResult{ActionRequest: receipt})
+	}
+	// Gotcha: Claude Code prefers structuredContent to native content blocks on successful replies.
+	return &mcp.CallToolResult{
+		Content: append(result.Content, &mcp.TextContent{Text: string(receipt)}),
+		IsError: result.IsError,
+	}, nil
 }
 
 func (t *tools) relayWaitMCPResult(ctx context.Context, request *pb.ActionRequest) *mcp.CallToolResult {
