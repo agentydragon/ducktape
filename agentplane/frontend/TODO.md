@@ -102,9 +102,6 @@ operator wants to see it there.
 
 ## Environment preset UX
 
-The Environment list selector and the Session form's Environment-derived starting values are
-implemented. These workflow additions remain proposals:
-
 - Add a combined **Create Environment and Launch Session** action for the common case. Creating only
   an Environment should continue to store its live preset binding and edited Environment defaults;
   a later Session should use the current Session defaults, with Session edits remaining local.

@@ -35,10 +35,8 @@
       carry a name only for an explicit search by name. Agentplane has one namespace, so drop
       namespace fields. Keep tag numbers (binary is tag-based), but find name-keyed JSON first:
       stored Action arguments, App SessionSpec overrides, CLI output, MCP input schemas. Older
-      sampler evidence can still spell the UID `sandbox_uid`. Stage
-      each as expand → readers → contract, as in #24908/#24918/#24919 and #25110/#25111/#25112.
-      Remaining:
-  - Use Session for the agent trace, Session view for its projection, and Thread for editable messages.
+      sampler evidence can still spell the UID `sandbox_uid`. Stage each name-keyed cutover
+      as expand → readers → contract, as in #24908/#24918/#24919 and #25110/#25111/#25112.
 
 - [ ] Recheck staging query plans after applying the candidate indexes. Before the first GitHub
       fanout index, `EXPLAIN ANALYZE` used `github_delivery_position_repository`, filtered 271,937
@@ -73,24 +71,11 @@
 - [ ] Extend the Agentplane platform agent instructions once the interfaces are ready: explain
       subagent operation and safe lookup of past conversations without putting task-specific procedures
       in the shared prompt.
-- [ ] Let agents reuse evidence other sessions got through past Action requests, such as a database count the operator
-      approved last week. [`QueryActionRequests`](action_service/api/action_service.proto) covers an Identity's own requests.
-  - Offer it in staging: [`actions.py`](../cluster/cdk8s/agentplane/actions.py) has no group for the
-    Action Service's own RPCs.
-  - Decide whether an Identity may read other Identities' requests, and how the operator grants that. Arguments and
-    results can hold private data.
-- [ ] Let an agent read its own retained Session log, including exact conversation items and Action/tool
-      calls and results from past turns, for both native harness and central sampler Sessions. Check
-      whether the [History Actions](action_service/session_delegation/README.md), which pass
-      [History's reads](history_service/README.md#read-and-follow-one-session) through, provide the needed
-      fidelity and caller access; expose a suitable agent-facing facility where they do not. Support
-      paging and make missing, unavailable or incomplete evidence explicit rather than presenting a
-      projection or summary as an exact record.
-      Tell the agent in the compaction output that it can use this facility when it needs exact details
-      from earlier turns. For opaque provider compaction, use a supported post-compaction instruction
-      without altering the provider's opaque payload. Verify that the instruction reaches the continued
-      model and that it can retrieve earlier items and calls/results after compaction, including for a
-      central sampler Session.
+- [ ] Verify [retained tool evidence recovery](action_service/docs/agents/session_delegation.md)
+      after compaction for native harness and central Sampler Sessions. Check that the continued
+      model sees the retrieval instruction and can find complete calls and results; report missing
+      or cut evidence explicitly. If a harness loses the instruction, use a supported post-compaction
+      instruction path without altering opaque provider payloads.
 - [ ] Define one layout for [Environment Runtime state](env/runtime/SPEC.md#durable-state-and-recovery).
       Make the owner and lifetime of each path clear: HarnessStore, Environment, Session or
       harness. Decide what Codex must share across Sessions (`/state/codex/` today) and what
