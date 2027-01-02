@@ -26,7 +26,7 @@ _REPOSITORY_NAMESPACE = "flux-system"
 
 
 _CHART = ChartPin(
-    repository="https://seaweedfs.github.io/seaweedfs-operator/", chart="seaweedfs-operator", version="0.1.49"
+    repository="https://seaweedfs.github.io/seaweedfs-operator/", chart="seaweedfs-operator", version="0.2.4"
 )
 
 
@@ -38,7 +38,7 @@ def chart(app: App) -> Chart:
         namespace.NAME,
         repository=https_helm_repository(chart, NAME, _REPOSITORY_NAMESPACE, url=_CHART.repository),
         chart=_CHART.chart,
-        version=_CHART.version,  # operator v1.0.46
+        version=_CHART.version,  # operator v1.0.51
         interval="30m",
         chart_interval="12h",
         install=HelmReleaseSpecInstall(
@@ -48,9 +48,11 @@ def chart(app: App) -> Chart:
         values={
             # The operator controller itself is lightweight; let it sit anywhere a worker
             # can host it (no kimsufi pinning needed for the controller). Operator pods are
-            # not data-path, so anti-affinity is unnecessary too. It watches all namespaces
-            # by default.
+            # not data-path, so anti-affinity is unnecessary too.
             "replicaCount": 1,
+            # Buckets and S3 identities live in their consumers' namespaces. By default the chart
+            # only lets the operator watch its own.
+            "rbac": {"clusterWide": True},
             # Webhooks are disabled by default in the upstream chart; SeaweedFS docs strongly
             # recommend enabling them once the cert-manager integration is verified. Leaving
             # disabled for the trial -- webhook validation provides nicer errors but isn't

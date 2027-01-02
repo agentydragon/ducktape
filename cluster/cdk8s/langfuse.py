@@ -228,7 +228,7 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
     }
 
 
-_CHART = ChartPin(repository="https://langfuse.github.io/langfuse-k8s", chart="langfuse", version="2.3.0")
+_CHART = ChartPin(repository="https://langfuse.github.io/langfuse-k8s", chart="langfuse", version="2.4.3")
 
 
 def _helm_release(scope: Construct, *, storage: s3.PrivateBucket) -> None:
