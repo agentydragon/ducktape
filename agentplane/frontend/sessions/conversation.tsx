@@ -203,6 +203,7 @@ interface SessionConversationProps {
   composerPlaceholder: string;
   onOpenDeliveryHistory: () => void;
   onOptions?: () => void;
+  onExecutorEnvironments?: () => void;
   openNotificationsFromMenu: boolean;
   onCloseMenu: () => void;
   environment?: EnvironmentDescriptor;
@@ -224,6 +225,7 @@ function ConversationBody({
   composerPlaceholder,
   onOpenDeliveryHistory,
   onOptions,
+  onExecutorEnvironments,
   openNotificationsFromMenu,
   onCloseMenu,
   environment,
@@ -674,6 +676,7 @@ function ConversationBody({
                 onNotifications={() => setNotificationsOpen(true)}
                 onDeliveryHistory={onOpenDeliveryHistory}
                 onOptions={onOptions}
+                onExecutorEnvironments={onExecutorEnvironments}
                 onDebug={() => openDebug()}
                 hideNotificationsOnDesktop
               />
@@ -696,7 +699,11 @@ export function SessionConversation(props: SessionConversationProps): JSX.Elemen
     return (
       <>
         <DeliveryHistoryFallback onOpen={onOpenDeliveryHistory} />
-        <SessionMenuFallback sessionItem={props.sessionItem} onOptions={props.onOptions} />
+        <SessionMenuFallback
+          sessionItem={props.sessionItem}
+          onOptions={props.onOptions}
+          onExecutorEnvironments={props.onExecutorEnvironments}
+        />
         {error ? (
           <p role="alert">Session sync failed: {error}</p>
         ) : (
