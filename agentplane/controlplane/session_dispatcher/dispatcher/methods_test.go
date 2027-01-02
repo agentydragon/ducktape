@@ -38,15 +38,21 @@ func TestEveryRPCAdmitsOnlyConfiguredServiceSVIDs(t *testing.T) {
 	maps.Copy(methods, providers)
 	admission := AdmissionMethods(appOnly, appOnly)
 	maps.Copy(methods, admission)
+	sampling, err := SamplingOptionMethods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	maps.Copy(methods, sampling)
 	serve := func(methods auth.Methods) *grpcmethods.TLSServer {
 		t.Helper()
 		return grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, methods, registerStandIn,
-			peertls.AppURI, peertls.GitHubObserverURI, peertls.ActionsURI)
+			peertls.AppURI, peertls.GitHubObserverURI, peertls.ActionsURI, peertls.CentralSamplerURI)
 	}
 	connection := serve(methods)
 	app := grpcmethods.AsCaller(connection, peertls.AppURI)
 	notifications := grpcmethods.AsCaller(connection, peertls.GitHubObserverURI)
 	stranger := grpcmethods.AsCaller(connection, peertls.ActionsURI)
+	sampler := grpcmethods.AsCaller(connection, peertls.CentralSamplerURI)
 	anonymous := grpcmethods.AsCaller(connection, "")
 	for _, method := range grpcmethods.Of(dispatcherpb.SessionDispatcherService_ServiceDesc) {
 		t.Run(method.Name, func(t *testing.T) {
@@ -61,6 +67,10 @@ func TestEveryRPCAdmitsOnlyConfiguredServiceSVIDs(t *testing.T) {
 			if _, restricted := admission[method.Name]; restricted {
 				notificationsWant = codes.PermissionDenied
 			}
+			samplerWant := codes.PermissionDenied
+			if _, internal := sampling[method.Name]; internal {
+				appWant, notificationsWant, samplerWant = codes.PermissionDenied, codes.PermissionDenied, codes.Unimplemented
+			}
 			// The stand-in answers Unimplemented only after admission succeeds.
 			for _, test := range []struct {
 				name string
@@ -70,6 +80,7 @@ func TestEveryRPCAdmitsOnlyConfiguredServiceSVIDs(t *testing.T) {
 			}{
 				{"app", ctx, app, appWant},
 				{"notifications", ctx, notifications, notificationsWant},
+				{"central Sampler", ctx, sampler, samplerWant},
 				{"unlisted service", ctx, stranger, codes.PermissionDenied},
 				{"no certificate", ctx, anonymous, codes.Unauthenticated},
 				{"bearer only", bearer, anonymous, codes.Unauthenticated},

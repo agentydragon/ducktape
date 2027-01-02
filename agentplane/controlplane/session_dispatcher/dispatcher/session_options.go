@@ -12,6 +12,15 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// SamplingOptionMethods is separate from configurable Dispatcher caller grants.
+func SamplingOptionMethods() (auth.Methods, error) {
+	samplerOnly, err := auth.Services([]string{peertls.CentralSamplerURI})
+	if err != nil {
+		return nil, err
+	}
+	return auth.Methods{dispatcherpb.SessionDispatcherService_ReadSessionOptions_FullMethodName: samplerOnly}, nil
+}
+
 func validateSessionOptions(options *dispatcherpb.SessionOptions) error {
 	if len(options.ProtoReflect().GetUnknown()) != 0 {
 		return status.Error(codes.InvalidArgument, "Session options contain unknown fields")

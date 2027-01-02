@@ -389,12 +389,11 @@ func (c Config) sessionMethods(subjects auth.SubjectResolver) (auth.Methods, err
 			return nil, fmt.Errorf("service_caller_methods: %w", err)
 		}
 	}
-	// This internal RPC is independent of general Dispatcher service caller grants.
-	samplerOnly, err := auth.Services([]string{peertls.CentralSamplerURI})
+	internal, err := dispatcher.SamplingOptionMethods()
 	if err != nil {
 		return nil, err
 	}
-	methods[dispatcherpb.SessionDispatcherService_ReadSessionOptions_FullMethodName] = samplerOnly
+	maps.Copy(methods, internal)
 	return methods, nil
 }
 
