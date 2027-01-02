@@ -36,10 +36,12 @@ type Tool struct {
 
 type peer struct {
 	Peer
-	refresh sync.Mutex
-	mu      sync.RWMutex
-	files   *descriptorpb.FileDescriptorSet
-	tools   map[string]*Tool
+	refresh      sync.Mutex
+	discovered   chan struct{}
+	discoverOnce sync.Once
+	mu           sync.RWMutex
+	files        *descriptorpb.FileDescriptorSet
+	tools        map[string]*Tool
 }
 
 type Catalog struct {
@@ -54,7 +56,7 @@ func NewCatalog(peers []Peer) (*Catalog, error) {
 			p.RefreshInterval <= 0 || p.RefreshTimeout <= 0 || p.RequestTimeout <= 0 {
 			return nil, fmt.Errorf("invalid or duplicate RPC peer %q", p.Group)
 		}
-		c.peers[p.Group] = &peer{Peer: p}
+		c.peers[p.Group] = &peer{Peer: p, discovered: make(chan struct{})}
 	}
 	return c, nil
 }
@@ -82,6 +84,21 @@ func (c *Catalog) Start(ctx context.Context, report func(string, error)) {
 	}
 }
 
+// WaitForDiscovery waits for the group's first successfully installed snapshot.
+// An unconfigured group has no discovery to wait for.
+func (c *Catalog) WaitForDiscovery(ctx context.Context, group string) error {
+	p := c.peers[group]
+	if p == nil {
+		return nil
+	}
+	select {
+	case <-p.discovered:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Refresh replaces one service snapshot or withdraws it on failure.
 func (c *Catalog) Refresh(ctx context.Context, group string) error {
 	p := c.peers[group]
@@ -98,6 +115,8 @@ func (c *Catalog) Refresh(ctx context.Context, group string) error {
 		p.mu.Lock()
 		p.files, p.tools = nil, nil
 		p.mu.Unlock()
+	} else {
+		p.discoverOnce.Do(func() { close(p.discovered) })
 	}
 	return err
 }
