@@ -294,8 +294,6 @@ async def external_mcp(
             ),
             operator_services=[APP_URI],
             actions_target=action_target,
-            docs_url=echo_origin,
-            docs_timeout=Duration(seconds=5),
             tool_list_timeout=Duration(seconds=5),
             policy_service=policy.peer(MCP_EDGE_URI),
             host="127.0.0.1",

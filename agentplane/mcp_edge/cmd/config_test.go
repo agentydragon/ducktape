@@ -45,8 +45,6 @@ const rpcListener = `rpc:
 const (
 	databasePool                 = "database_pool: {max_open: 6, max_idle: 4}\n"
 	settingsWithoutPolicyService = databasePool + `actions_target: actions:8080
-docs_url: http://docs:8080
-docs_timeout: 10s
 tool_list_timeout: 3s
 ` + rpcListener + `operator_oidc:
   issuer: https://operator.example
@@ -114,8 +112,6 @@ func TestMissingDatabasePool(t *testing.T) {
 
 func TestOperatorServicesAreExactServiceSVIDs(t *testing.T) {
 	baseSettings := databasePool + `actions_target: actions:8080
-docs_url: http://docs:8080
-docs_timeout: 10s
 tool_list_timeout: 3s
 operator_oidc:
   issuer: https://operator.example
