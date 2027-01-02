@@ -38,6 +38,15 @@ mod tests {
 
     impl Cell {
         fn start(source: &str, tools_json: &[u8], max_pending: usize) -> Self {
+            Self::start_with_timer_limit(source, tools_json, max_pending, 8)
+        }
+
+        fn start_with_timer_limit(
+            source: &str,
+            tools_json: &[u8],
+            max_pending: usize,
+            max_timers: usize,
+        ) -> Self {
             let (results, inbound) = mpsc::channel();
             let (outbound, requests) = async_mpsc::unbounded_channel();
             let (started, handle) = oneshot::channel();
@@ -48,6 +57,7 @@ mod tests {
                 heap_bytes: 16 * 1024 * 1024,
                 external_bytes: 4096,
                 max_pending,
+                max_timers,
             };
             let worker = thread::spawn(move || super::run(input, started, outbound, inbound));
             handle.blocking_recv().unwrap();
@@ -184,6 +194,62 @@ mod tests {
     }
 
     #[test]
+    fn pending_timer_limit_releases_slots_on_clear_and_fire() {
+        let mut cell = Cell::start_with_timer_limit(
+            r#"
+                const cleared = setTimeout(() => text("unexpected timer"));
+                try {
+                    setTimeout(() => text("unexpected timer"));
+                    throw new Error("expected a timer limit");
+                } catch (error) {
+                    text(error.message);
+                }
+                clearTimeout(cleared);
+                await new Promise(resolve => setTimeout(resolve));
+                const reused = setTimeout(() => text("unexpected timer"));
+                clearTimeout(reused);
+                text("slot reused");
+            "#,
+            b"[]",
+            2,
+            1,
+        );
+        let Some(FromIsolate::Request {
+            id: cleared,
+            request: Request::Timer(_),
+        }) = cell.requests.blocking_recv()
+        else {
+            panic!("missing first timer");
+        };
+        cell.expect_text("Code Mode pending timer limit exceeded");
+        assert!(matches!(
+            cell.requests.blocking_recv(),
+            Some(FromIsolate::Abandon(id)) if id == cleared
+        ));
+        let Some(FromIsolate::Request {
+            id: fired,
+            request: Request::Timer(_),
+        }) = cell.requests.blocking_recv()
+        else {
+            panic!("clearing the timer did not release a slot");
+        };
+        cell.acknowledge(fired, None);
+        let Some(FromIsolate::Request {
+            id: reused,
+            request: Request::Timer(_),
+        }) = cell.requests.blocking_recv()
+        else {
+            panic!("firing the timer did not release a slot");
+        };
+        assert!(matches!(
+            cell.requests.blocking_recv(),
+            Some(FromIsolate::Abandon(id)) if id == reused
+        ));
+        cell.expect_text("slot reused");
+        cell.finish();
+    }
+
+    #[test]
     fn pinned_v8_initializes_with_its_sandbox() {
         super::initialize();
     }
@@ -212,6 +278,7 @@ mod tests {
                 heap_bytes: 16 * 1024 * 1024,
                 external_bytes: 4096,
                 max_pending: 4,
+                max_timers: 8,
             },
             started,
             outbound,
@@ -258,6 +325,7 @@ mod tests {
             heap_bytes: 16 * 1024 * 1024,
             external_bytes: 4096,
             max_pending: 4,
+            max_timers: 8,
         };
             super::run(input, started, outbound, inbound)
         }));
@@ -400,6 +468,7 @@ mod tests {
                     heap_bytes: 16 * 1024 * 1024,
                     external_bytes: 4096,
                     max_pending: 4,
+                    max_timers: 8,
                 },
                 started,
                 outbound,
@@ -554,6 +623,7 @@ mod tests {
                     external_bytes: 4096,
                     // All five media calls enqueue before the isolate processes acknowledgements.
                     max_pending: 5,
+                    max_timers: 8,
                 },
                 started,
                 outbound,
@@ -622,6 +692,7 @@ mod tests {
                 heap_bytes: 16 * 1024 * 1024,
                 external_bytes: 4096,
                 max_pending: 4,
+                max_timers: 8,
             },
             started,
             outbound,

@@ -82,7 +82,7 @@ func newPoolSupervisor(t *testing.T, dsn string, limits *codemodepb.CellLimits) 
 			CellMaxHeapBytes: limits.HeapBytes, CellMaxExternalBytes: limits.ExternalBytes,
 			CellMaxRunTime: limits.RunTime, CellMaxUnreadOutputBytes: limits.UnreadOutputBytes,
 			MaxEventBytes: 1 << 20, MaxOutputBatchBytes: 1 << 20, MaxWorkerMessageBytes: 5 << 20,
-			MaxWorkerPendingRequests: 8, MaxWorkerLogBytes: 4 << 10,
+			MaxWorkerPendingRequests: 8, MaxTimers: new(int32(8)), MaxWorkerLogBytes: 4 << 10,
 			CellLeaseDuration: durationpb.New(15 * time.Second), CellRenewInterval: durationpb.New(2 * time.Second),
 			RescanInterval: durationpb.New(100 * time.Millisecond), DbOperationTimeout: durationpb.New(time.Second),
 			OutputFlushInterval: durationpb.New(10 * time.Millisecond), WorkerStartTimeout: durationpb.New(5 * time.Second),

@@ -180,7 +180,7 @@ func runSupervisor(t *testing.T, ctx context.Context, db *sql.DB, hub *wakeups.H
 		RescanInterval: durationpb.New(time.Second), DbOperationTimeout: durationpb.New(time.Second),
 		OutputFlushInterval: durationpb.New(time.Millisecond), CancelBudget: durationpb.New(time.Second),
 		DrainGrace: durationpb.New(time.Second), WorkerStartTimeout: durationpb.New(time.Second),
-		MaxOutputBatchBytes: 1024, MaxWorkerMessageBytes: 4096, MaxWorkerPendingRequests: 4, MaxWorkerLogBytes: 4096,
+		MaxOutputBatchBytes: 1024, MaxWorkerMessageBytes: 4096, MaxWorkerPendingRequests: 4, MaxTimers: new(int32(8)), MaxWorkerLogBytes: 4096,
 		WorkerReapTimeout: durationpb.New(time.Second),
 	})
 	if err != nil {

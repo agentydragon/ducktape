@@ -43,6 +43,7 @@ func (l *ProcessLauncher) Launch(ctx context.Context, host *Host) (Worker, error
 		"--supervisor-pid="+strconv.Itoa(os.Getpid()),
 		"--max-message-bytes="+strconv.Itoa(int(host.limits.GetMaxWorkerMessageBytes())),
 		"--max-pending="+strconv.Itoa(int(host.limits.GetMaxWorkerPendingRequests())),
+		"--max-timers="+strconv.Itoa(int(host.limits.GetMaxTimers())),
 	)
 	cmd.Env = []string{}
 	cmd.ExtraFiles = []*os.File{child}

@@ -26,7 +26,7 @@ func fixtureLimits() *codemodepb.SupervisorLimits {
 		DbOperationTimeout: durationpb.New(time.Second), OutputFlushInterval: durationpb.New(time.Second),
 		CancelBudget: durationpb.New(time.Second), DrainGrace: durationpb.New(time.Minute),
 		WorkerStartTimeout: durationpb.New(time.Second), WorkerReapTimeout: durationpb.New(time.Second),
-		MaxOutputBatchBytes: 1024, MaxWorkerMessageBytes: 1024, MaxWorkerPendingRequests: 4, MaxWorkerLogBytes: 4096,
+		MaxOutputBatchBytes: 1024, MaxWorkerMessageBytes: 1024, MaxWorkerPendingRequests: 4, MaxTimers: new(int32(8)), MaxWorkerLogBytes: 4096,
 	}
 }
 
