@@ -235,6 +235,7 @@ const draftGetArguments = idArguments.extend({ format: messageArguments.shape.fo
 type MailReadArguments = z.infer<typeof messageArguments>;
 
 function ReadScope({ args }: { args: MailReadArguments }): JSX.Element {
+  const compact = useCompactPane();
   const labels: Record<NonNullable<MailReadArguments["format"]>, string> = {
     full: "Includes message bodies",
     metadata: "Headers and labels only",
@@ -244,7 +245,9 @@ function ReadScope({ args }: { args: MailReadArguments }): JSX.Element {
   return (
     <Stack gap={4}>
       <Text size="sm">{labels[args.format ?? "full"]}</Text>
-      {args.format === "metadata" && <EmailField name="Requested headers" value={args.metadataHeaders?.join(", ")} />}
+      {!compact && args.format === "metadata" && (
+        <EmailField name="Requested headers" value={args.metadataHeaders?.join(", ")} />
+      )}
     </Stack>
   );
 }
@@ -294,8 +297,13 @@ function mailRead<Args extends z.ZodType<MailReadArguments>, Result extends z.Zo
   const detail = definePreview(schema, Review);
   return {
     call: defineCallPreview(schema, resultSchema, Call),
-    pane: { collapsed: null, opened: detail },
+    pane: { collapsed: detail, opened: detail },
     details: { arguments: detail, result: defineResultPreview(resultSchema, ResultView) },
+    compactCardExpands: expandsForDetails(
+      schema,
+      (args) => args.format === "metadata" && Boolean(args.metadataHeaders?.length)
+    ),
+    offersCardDecisionButtons: (args) => schema.safeParse(args).success,
   };
 }
 
