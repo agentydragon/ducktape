@@ -1,0 +1,45 @@
+# Buf module for the settings-proto breaking check (.github/workflows/settings-proto-breaking.yml).
+#
+# Scope: the directories holding agentplane/**/config.proto and their transitive imports.
+# The check runs `buf breaking` with FILE + WIRE_JSON against devel, because settings files
+# are keyed by field name: renaming or removing a field breaks files written for the other
+# release. breaking.ignore excludes the three API protos pulled in only as imports, so API
+# evolution stays under the rollout-order rules in agentplane/AGENTS.md instead.
+version: v2
+modules:
+  - path: .
+    includes:
+      - agentplane/action_service/api
+      - agentplane/app
+      - agentplane/cli
+      - agentplane/code_mode
+      - agentplane/controlplane/environments
+      - agentplane/controlplane/session_dispatcher
+      - agentplane/docs
+      - agentplane/egress
+      - agentplane/env
+      - agentplane/github_observer
+      - agentplane/harness_host
+      - agentplane/history_service
+      - agentplane/journal/stats
+      - agentplane/identity
+      - agentplane/llm_ingress
+      - agentplane/mcp_edge
+      - agentplane/net/peertls
+      - agentplane/policy
+      - agentplane/postgres/background
+      - agentplane/proto
+      - agentplane/sampler
+      - agentplane/subscriptions/api
+      - agentplane/thread_service
+deps:
+  - buf.build/bufbuild/protovalidate
+  - buf.build/googleapis/googleapis
+breaking:
+  ignore:
+    - agentplane/action_service/api/action_service.proto
+    - agentplane/controlplane/environments/api/environment_service.proto
+    - agentplane/controlplane/session_dispatcher/api/session_dispatcher.proto
+  use:
+    - FILE
+    - WIRE_JSON

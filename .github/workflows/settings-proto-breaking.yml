@@ -1,0 +1,55 @@
+# Settings protos are keyed by field name in rendered YAML, so a rename or removal breaks
+# files written for the other release. Check FILE + WIRE_JSON breaking changes against devel.
+name: Settings proto breaking
+
+on:
+  pull_request:
+    paths:
+      - buf.yaml
+      - 'agentplane/**/config.proto'
+      - 'agentplane/proto/**'
+      - 'agentplane/**/api/**'
+      - .github/workflows/settings-proto-breaking.yml
+  workflow_dispatch:
+
+concurrency:
+  group: settings-proto-breaking-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  BUF_VERSION: '1.76.0'
+  BUF_SHA256: a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8
+
+jobs:
+  settings-proto-breaking:
+    name: Settings protos break nothing against devel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Only check PRs targeting devel
+        id: target
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ] && [ "${{ github.base_ref }}" != devel ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "PR targets ${{ github.base_ref }}, not devel: breaking against devel would flag unrelated changes."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install buf
+        if: steps.target.outputs.skip != 'true'
+        run: |
+          curl -fsSL -o /tmp/buf "https://github.com/bufbuild/buf/releases/download/v${BUF_VERSION}/buf-Linux-x86_64"
+          echo "${BUF_SHA256}  /tmp/buf" | sha256sum -c -
+          sudo install -m 0755 /tmp/buf /usr/local/bin/buf
+          buf --version
+      - name: Resolve buf dependencies
+        if: steps.target.outputs.skip != 'true'
+        run: buf mod update
+      - name: Check breaking changes against devel
+        if: steps.target.outputs.skip != 'true'
+        run: buf breaking --against 'https://github.com/agentydragon/ducktape.git#branch=devel' --error-format=github-actions
