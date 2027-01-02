@@ -260,12 +260,15 @@ matching `auto_approve` grant at admission or by Rai ([Action policy](../action_
    SessionPreset can set it at launch and Rai can turn it on or off mid-Session (chosen on his card, 2027-01-01
    21:49 UTC, "On the Session"). Rai, 2027-01-02 00:29 UTC: "I guess this "per session setting" mechanism would be
    useful to build in a way that's good enough to keep it around indefinitely, it's generally useful for guarding
-   testing of features and stuff". So the reviewer setting is the first field of a lasting, typed per-Session
-   settings message on the Dispatcher's Session record: one typed field per feature, never a string map; set by
+   testing of features and stuff". So the reviewer setting becomes a field of lasting, typed Session options on the
+   Dispatcher's Session record. Rai gave the build go for the mechanism and its UI (2027-01-02 00:38 UTC) with the
+   Code Mode backend as the first option (his card, 00:39 UTC); the reviewer field follows with the reviewer.
+   Session options are one typed field per feature, never a string map; set by
    the launch preset, changed through one update RPC with a field mask, and streamed in `WatchSessions` so each
    consumer reads the current value. Each option's proto says whether it can change mid-Session and when a change takes
    effect; the update RPC refuses the rest. A Session's own agent must never turn off its reviewer, so changing an
-   option needs Rai or a grant naming it. The Action Service reads it from `WatchSessions` and
+   option needs Rai; a grant naming an option waits on his hold on new kinds. The Action Service reads the reviewer
+   option from `WatchSessions` and
    keys on the request's `session_provenance`. Only the central Sampler sets provenance today
    ([client](../sampler/internal/actions/client.go)), so the first scope is Sampler Sessions. Hosted-harness CLI
    requests go to Rai as now. Provenance becomes consent-relevant rather than audit-only
