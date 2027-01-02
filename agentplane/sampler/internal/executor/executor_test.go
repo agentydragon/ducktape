@@ -1559,3 +1559,66 @@ func TestConfiguredYieldHonorsCancellation(t *testing.T) {
 		t.Fatalf("canceled yield: %v", err)
 	}
 }
+
+func TestTargetedCommandsUseIndependentEnvironments(t *testing.T) {
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
+	ctx := t.Context()
+	client := &execfake.Client{}
+	opens := map[string]int{}
+	starts := map[string]string{}
+	client.OnOpenSession = func(ctx context.Context, r *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
+		uid := r.GetEnvironmentUid()
+		opens[uid]++
+		switch uid {
+		case "test-stopped":
+			return nil, executionEnvironmentStatusError(t, executorpb.ExecutionEnvironmentFailure_STATE_SUSPENDED)
+		case "test-foreign":
+			return nil, status.Error(codes.PermissionDenied, "not bound")
+		}
+		return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{
+			Status: execfake.CompletedStatus(), ExecutionSessionId: "native-" + uid, IncarnationUid: "inc-" + uid,
+			Shell: &executorpb.ExecutionShell{Name: "bash", Path: "/bin/bash"}, WorkspaceRoot: "/workspace/" + uid,
+		}}, nil
+	}
+	client.OnStartProcess = func(_ context.Context, r *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
+		uid := r.GetEnvironmentUid()
+		if r.GetExecutionSessionId() != "native-"+uid || r.GetScope().GetExpectedIncarnationUid() != "inc-"+uid || starts[uid] != "" {
+			t.Fatalf("unexpected start: %+v", r)
+		}
+		starts[uid] = r.GetCwd()
+		return &executorpb.StartProcessResponse{Status: execfake.CompletedStatus(), ProcessId: r.ProcessId}, nil
+	}
+	e := newFakeExecutor(t, store, owner, client)
+	e.environment = map[string]string{}
+	e.targets = &targets{byUID: make(map[string]*Executor), config: transport.Config{
+		Client: client, Scope: &executorpb.ExecutionScope{}, ProcessChanges: e.processChanges, Lifetime: ctx,
+		RPCTimeout: time.Minute, InitializeTimeout: time.Minute, ReconnectTimeout: time.Minute, CleanupTimeout: time.Minute,
+	}}
+	run := func(args string) (any, error) { return e.Invoke(ctx, "exec_command", json.RawMessage(args)) }
+	if _, err := run(`{"cmd":"pwd"}`); !errors.As(err, new(*toolcontract.Rejection)) || len(opens) != 0 {
+		t.Fatalf("missing UID: %v opens=%v", err, opens)
+	}
+	a, err := run(`{"cmd":"pwd","environment_uid":"test-a","yield_time_ms":0}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(`{"cmd":"pwd","environment_uid":"test-stopped"}`); err == nil || !strings.Contains(err.Error(), "STATE_SUSPENDED") {
+		t.Fatalf("suspended: %v", err)
+	}
+	if _, err := run(`{"cmd":"pwd","environment_uid":"test-foreign"}`); err == nil {
+		t.Fatal("foreign Environment accepted")
+	}
+	if _, err := run(`{"cmd":"pwd","environment_uid":"test-b","workdir":"/custom","yield_time_ms":0}`); err != nil {
+		t.Fatal(err)
+	}
+	if len(starts) != 2 || starts["test-a"] != "file:///workspace/test-a" || starts["test-b"] != "file:///custom" || opens["test-stopped"] != 1 || opens["test-foreign"] != 1 {
+		t.Fatalf("opens=%v starts=%v", opens, starts)
+	}
+	input, err := json.Marshal(map[string]any{"environment_uid": "test-b", "session_id": a.(*unifiedExecResult).SessionID, "chars": "wrong target"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Invoke(ctx, "write_stdin", input); !errors.As(err, new(*toolcontract.Rejection)) || !strings.Contains(err.Error(), "Unknown process") {
+		t.Fatalf("wrong-target stdin: %v", err)
+	}
+}

@@ -199,6 +199,7 @@ type Transport struct {
 	scopeMu        sync.RWMutex
 	scope          *executorpb.ExecutionScope
 	shell          *Shell
+	workspaceRoot  string
 
 	rpcMu                sync.Mutex
 	sessionStateMu       sync.Mutex
@@ -238,6 +239,13 @@ func New(config Config) *Transport {
 		cleanupTimeout:       config.CleanupTimeout,
 		reconnectTimeout:     config.ReconnectTimeout,
 	}
+}
+
+// WorkspaceRoot is the directory reported by this binding's latest successful open.
+func (t *Transport) WorkspaceRoot() string {
+	t.rpcMu.Lock()
+	defer t.rpcMu.Unlock()
+	return t.workspaceRoot
 }
 
 func (t *Transport) ShellSnapshot() *Shell {
