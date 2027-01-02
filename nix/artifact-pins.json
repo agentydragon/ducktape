@@ -29,8 +29,8 @@
       "sha256": "ftEVElyLrp87utqWjT2WuU6dO4+yQeDC4jjxSMY2uIg="
     },
     "gmail-archiver": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fgmail-archiver%2Fsha256-a07263ddd5ff/gmail_archiver-0.1.0-py3-none-any.whl",
-      "sha256": "oHJj3dX/c8+Qs8wq4ADH95Ehtx/HDb59dsbIrydEFyM="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fgmail-archiver%2Fsha256-dc3a2f8577c2/gmail_archiver-0.1.0-py3-none-any.whl",
+      "sha256": "3DovhXfC5LrkmcPlveyoq3eAAnvxuhmkSMi0DZ2/zWk="
     },
     "vm-interact": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fvm-interact%2Fsha256-acc38ab506a1/vm_interact-0.1.0-py3-none-any.whl",
@@ -193,12 +193,12 @@
       "sha256": "vhK8CJ9nK0A5nywWKCiIqs+dvksctJtvcRiwAZ5rDxU="
     },
     "cpap-gateway-health": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fcpap-gateway-health%2Fsha256-a43f99107e58/cpap_gateway_health-0.1.0-py3-none-any.whl",
-      "sha256": "pD+ZEH5YY4LZIrTtfmZNZUuqvd3ZkwRFIX/7fZ/rOU4="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fcpap-gateway-health%2Fsha256-8655be35ffc5/cpap_gateway_health-0.1.0-py3-none-any.whl",
+      "sha256": "hlW+Nf/FTkVK2EeMm4SF7HWCN5arTfvmAepxsAdQax8="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-8073154ac3de/agentplane-cli",
-      "sha256": "gHMVSsPe8G1Z4JjjLzWgvBQ+5PzX95921fD/Z5epKxU="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-f4f4e4e838c7/agentplane-cli",
+      "sha256": "9PTk6DjHdEysw5f+F5uG6a2PBf01DvMgjV3EB+aIISk="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-network-monitor%2Fsha256-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",
