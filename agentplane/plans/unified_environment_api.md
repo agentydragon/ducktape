@@ -14,9 +14,8 @@ needs its original HarnessStore to resume, even if its workspace changes.
 by policy. Caller A launches as A, so no new Identity or native Session is needed. Code in the
 Pod has A's authority. An operator configures the role once.
 
-It replaces the `sandbox/*` Actions ([Action boxes](../action_service/sandbox/README.md)), which the
-`claude-ai` caller uses to run commands on the cluster. **Keep those working for `claude-ai` until it
-has moved.**
+The operator retired the separate Action box interface without requiring full feature parity.
+The [MCP milestone](task_dag.md#mcp-pod-milestone) tracks the remaining Environment work.
 
 These arrive in order: launch from retained Volumes and run commands with manual approval, then
 automatic approval within limits for the caller's own Environments. Every PR must do something usable
@@ -47,12 +46,10 @@ comes later, as do file RPCs.
    Give B the same role.
    B must fail to launch as A, or to execute on or delete A's Pod. If Volumes are included, B must fail to
    attach A's. Reject an over-budget request before reserving resources.
-3. **Move `claude-ai`, then remove the `sandbox` group.** Cover what it uses today: `create`, `exec`,
-   `get`, `list` and `dispose`. Meet the box
-   [recovery](task_dag.md#action_build_box_lifecycle--recover-and-clean-up-command-boxes) and
-   [storage](task_dag.md#action_build_box_storage--size-storage-for-build-boxes) needs on
-   Environments. Watch a `claude-ai` conversation do its work on the new path. Then delete the group,
-   its executor and the Action Service's own Pod and `pods/exec` permissions.
+3. **Verify the workflow with `claude-ai`.** Observe a conversation create an Environment,
+   run and inspect processes, resume after interruption and release its resources. Check
+   [recovery](task_dag.md#action_build_box_lifecycle--recover-interrupted-builds-in-environments) and
+   [storage limits](task_dag.md#action_build_box_storage--size-build-environment-storage).
 4. **Later: launch workers with their own Identity.** `launch_sandbox` was deleted without a
    replacement for this (operator, 2026-12-28). Until then, use manually approved `environments/create`
    with an existing Identity. [`AGENT_IDENTITY_PROVISIONING`](task_dag.md#agent_identity_provisioning--let-agents-request-new-identities-and-permissions) covers the rest.
@@ -88,10 +85,8 @@ B cannot discover, attach or delete W. This needs new service grants.
    and pin the incarnation. Check process exit separately from dispatch;
    never replay a command with an unknown outcome. Use an explicit delete
    grant on this Environment UID for the test.
-5. **Repeat through Actions.** Keep [Action boxes](../action_service/sandbox/README.md)
-   separate until the [process Actions](#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
-   replace them. Recheck the current grant
-   and binding at dispatch, including expiration or rebind while queued.
+5. **Repeat through [process Actions](#first-milestone-run-a-command-from-mcp-in-agentplane-staging).**
+   Recheck the current grant and binding at dispatch, including expiration or rebind while queued.
 
 ## Example exchanges
 
@@ -253,5 +248,4 @@ a cross-check; cloned snapshots can share it.
 - **Sharing.** How can operators grant another Identity access to a Volume?
   What happens to attachments on rebind?
 - **Execution.** When a caller disappears, should its processes keep running until the execution
-  session expires? What limits replace the timeout and output bounds of
-  [sandbox/exec](../action_service/sandbox/README.md#tool-surface)?
+  session expires? What timeout and output limits should the Executor enforce?

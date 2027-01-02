@@ -2,7 +2,7 @@
 
 Environment-to-service traffic uses the Runtime SVID issued for the current Environment incarnation through
 its [workload registration](#workload-registrations).
-Command/build boxes and standing workloads present registered SVIDs too. Backend services
+Standing workloads present registered SVIDs too. Backend services
 call each other with service SVIDs over mutual TLS, verifying the receiver's service URI and
 workload trust chain on every hop. A service URI is separate from a workload registration
 and never resolves to an agent `Identity`. Callers read certificate and trust-bundle files;
@@ -65,8 +65,7 @@ Controller stores each as a typed row of its PostgreSQL database
 ([`registration.Registration`](../identity/credentials/registration/registration.go)). The holder
 writes the request through `EnsureWorkloadRegistration`; only the issuer, hosted in the Policy
 Controller, writes the status and creates the Certificate. The Environment Controller requests one per
-Environment, and the Action Service one per command or build box
-([sandbox Actions](../action_service/sandbox/README.md)). A registration must pin the exact Identity
+Environment. A registration must pin the exact Identity
 UID as well as its name; a missing or stale UID never resolves to the current Identity. An Environment's
 record:
 
@@ -78,9 +77,8 @@ record:
 | Binding | Pod name and UID, or VMI UID with its virt-launcher Pod once named                                      | the Environment Controller |
 | Status  | observed generation, credential ID, Secret name, accepted Pod or VMI UID, Ready with reason and message | the issuer                 |
 
-The other holders are an Action box (named by its delegated caller Identity) and a standing workload
-(named by its declaration UID). A holder never changes, and no requester adopts another holder's
-registration. An Action box's record lives until the box is disposed of. The issuer reads the holder
+A standing workload uses its declaration UID as holder. Holders never change and no requester
+adopts another holder's registration. The issuer reads the holder
 as data and never reads the Environment. Its contract is in the
 [Policy Controller SPEC](../policy/SPEC.md#workload-credentials).
 
@@ -95,10 +93,9 @@ as data and never reads the Environment. Its contract is in the
 - **Subjects** and caller Pods change only together with a new binding; the one exception is naming
   a VMI's virt-launcher Pod once KubeVirt has created it. The store refuses other updates, so a
   running incarnation is never re-pointed.
-- **Who writes:** the Environment Controller and the Action Service ensure and revoke records with their
-  service SVIDs, each only in its `workload_writer_namespaces` scope; only the issuer writes
-  the status. Each writer has its own upstream gate: who may set `Environment.spec.identity`, and the
-  Identity caller the Action Service authenticates for a box.
+- **Who writes:** the Environment Controller ensures and revokes Environment records with its
+  service SVID within its `workload_writer_namespaces` scope. Whoever can set
+  `Environment.spec.identity` controls the subject. Only the issuer writes the status.
 
 ### Standing workloads
 
@@ -165,7 +162,7 @@ request bodies never select the subject.
 Services see every workload SVID as an `IdentityPrincipal` naming the Identity and its UID, with
 the caller Pod as provenance when the record binds one. `auth.Workload` retains the canonical
 credential URI for revalidation and the exact Environment name and UID for an Environment-owned
-registration. Action boxes and standing workloads carry no Environment proof.
+registration. Standing workloads carry no Environment proof.
 `AnySubject` with an `SVIDResolver` admits an Identity as an `IdentityAdmission`; handlers read `auth.Admitted`.
 `auth.Caller` and `EffectiveCaller` do not convert that admission into a
 ServiceAccount proof. The Action Service's Gate calls `SVIDResolver.ResolveSubject` itself. A
@@ -249,7 +246,7 @@ own methods and resources. A registration lookup grants no permission to use a s
 | Receiver                                                            | Proof used after lookup                                                                                                                            | Authorization and other reads                                                                                                                                                                                    |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Egress forward listener and Rules RPC](../egress/SPEC.md#identity) | Identity UID, registration identity and optional Pod name and UID. Bound registrations need accepted Pod proof. Standing credentials prove no Pod. | Uses effective egress policy for the exact Identity. Preserves separate policy, Secret and upstream address checks. Includes authorized standing-workload namespaces.                                            |
-| [Actions](../action_service/SPEC.md)                                | Identity name and UID for direct workload admission and attribution.                                                                               | Requires live Action policy for the Identity. Box provisioning ensures and revokes its boxes' registrations through PolicyService, independently of admission.                                                   |
+| [Actions](../action_service/SPEC.md)                                | Identity name and UID for direct workload admission and attribution.                                                                               | Requires live Action policy for the Identity.                                                                                                                                                                    |
 | [History](../history_service/README.md)                             | Identity UID to read retained Sessions. Workload journal writes also require the proven Environment UID.                                           | Read scope is the exact recorded execution Identity. Journal ingress fences writes to the proven Environment. Service and Sampler writers retain separate admission rules.                                       |
 | [Session Dispatcher](../controlplane/session_dispatcher/README.md)  | Identity name and UID, optional Pod name and UID for attribution, and the proven Environment name and UID for direct mailbox sends.                | Enforces Session ownership and cross-Identity inbox policy. Environment inventory and wake authorization have their own readers.                                                                                 |
 | [EnvironmentService](../controlplane/environments/SPEC.md)          | Identity name and UID for direct workload reads and operations.                                                                                    | Authorizes against the target Environment and environment policy. `GetEnvironmentIdentityRecord` separately reads the target's registration by Environment identity. The controller also reconciles credentials. |

@@ -59,7 +59,7 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 	}
 	ca := transporttesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
-	service := startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
+	service := startConfigured(t, &catalog.Catalog{}, func(c *config, _ *deps) {
 		c.settings.Rpc = spiffeListener("127.0.0.1:0", serving.CertFile, serving.KeyFile, serving.CAFile)
 	})
 	waitReady(t, service)
@@ -180,7 +180,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	groups := newCatalog(t, `{"test-mcp": `+mcpGroup(echoUpstream(t, new(atomic.Bool)))+`}`)
 	ca := transporttesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
-	service := startConfigured(t, kube.Config, groups, func(c *config, _ *deps) {
+	service := startConfigured(t, groups, func(c *config, _ *deps) {
 		c.settings.PolicyService = policyServiceSettings(policyFixture.Peer())
 		c.settings.ConnectionDelegationService = new(peertls.MCPEdgeURI)
 		c.settings.SessionDelegationService = new(peertls.CentralSamplerURI)
@@ -427,7 +427,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 func TestServiceReaderAdmissionIsReadOnlyAndNotAnOperator(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	serving := ca.Issue(t, peertls.ActionsURI)
-	service := startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
+	service := startConfigured(t, &catalog.Catalog{}, func(c *config, _ *deps) {
 		c.settings.ServiceReaders = []string{peertls.GitHubObserverURI}
 		c.settings.Rpc = spiffeListener("127.0.0.1:0", serving.CertFile, serving.KeyFile, serving.CAFile)
 	})
@@ -491,7 +491,7 @@ func (r running) connectAs(t *testing.T, workload workloadauthtesting.Workload) 
 func pendingActionForTools(t *testing.T) (running, workloadauthtesting.Workload, workloadauthtesting.Workload, uuid.UUID) {
 	t.Helper()
 	owner, other := newWorkloadCaller(t), newWorkloadCaller(t)
-	service := startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
+	service := startConfigured(t, &catalog.Catalog{}, func(c *config, _ *deps) {
 		c.settings.ConnectionDelegationService = new(peertls.MCPEdgeURI)
 		c.settings.SessionDelegationService = new(peertls.CentralSamplerURI)
 		c.settings.ServiceDelegation = &delegationconfig.ServiceDelegation{

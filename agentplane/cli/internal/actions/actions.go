@@ -170,7 +170,7 @@ func (a *commands) resultCommand() *cobra.Command {
 		Use:   "result {ID | --key KEY}",
 		Short: "Wait for an Action to finish and print its result",
 		Long: `Follows ActionService.WatchActionRequest within --timeout, then, for a succeeded Action, prints its
-execution.result: the MCP tool's CallToolResult, or the sandbox executor's JSON. Text mode prints the
+execution.result: the MCP tool's CallToolResult, or the service executor's JSON. Text mode prints the
 result's text blocks, or indented JSON when there are none. For any other state it prints the receipt,
 so the reason (a Decision note, execution.error) is visible.
 

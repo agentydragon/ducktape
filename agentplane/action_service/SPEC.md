@@ -59,23 +59,17 @@ recording. Readers never infer missing proof.
 
 ## Built-in input contracts
 
-Sandbox and orchestration Action inputs have one Go contract per wire shape. The same typed
+Built-in Action inputs have one Go contract per wire shape. The same typed
 contract produces the advertised JSON Schema and validates arguments before decoding them for its
 executor. Objects reject unknown properties, including nested objects. Optional nullable fields
 accept absence and explicit null; required fields remain required. Integer inputs use Go's standard
 JSON decoding: send integer literals such as `60`. Field constraints enforce their allowed ranges.
 Invalid arguments expose no validator detail that could quote their values.
 
-Sandbox exec admission advertises the deployment's current timeout and output maxima. Execution
-accepts the stable hard ceilings (3600 seconds and 1,000,000 bytes), then clips to the current
-deployment maxima. This lets an already-admitted request execute across a settings change that
-lowers those maxima. Both profiles derive from the same typed input contract.
-
 Reflected service Actions use exact protobuf RPC method names for discovery, submission, policy
 matching and execution. The separate Action annotation name has been retired. Historical request
 receipts retain their stored Action name and RPC method pin and remain readable; frontend renderers
-key by that method pin. Go and Python Sandbox Action names
-are generated from a shared JSON Schema enum. Externally supplied MCP schemas and policy-authored
+key by that method pin. Externally supplied MCP schemas and policy-authored
 argument schemas retain their own JSON Schema contracts.
 The Action Service compiles `pattern` and `patternProperties` in Unicode-aware ECMAScript mode.
 An MCP tool whose input schema is a JSON object but cannot be compiled remains available with an
@@ -211,7 +205,7 @@ reads, cancels and spends idempotency keys by incarnation: a later Identity of t
 nothing with it, as it shares none of its bindings. Its policy is the bindings naming its Identity.
 The [Session delegation executor](#session-delegation-actions) uses the recorded Identity
 incarnation or the named operator Identity for staging Actions. MCP groups
-run for the Identity, and the `sandbox` group gives it boxes of its own. If an older release cannot
+run for the Identity. If an older release cannot
 interpret a stored caller kind, its receipt omits the caller and has no workload owner. Executors
 that act as the caller refuse that request.
 
@@ -424,8 +418,7 @@ an explicit tool operation, separate from cancelling or disconnecting a receipt 
 
 ## Execution ownership and shutdown
 
-Execution renews its ownership lease throughout MCP argument validation and the tool call, and
-throughout a sandbox command for as long as its own timeout allows.
+Execution renews its ownership lease throughout MCP argument validation and the tool call.
 Renewal proves that the local owner is alive, not that the backend is making progress. Loss of
 ownership, inability to renew, or an execution deadline stops local waiting and reports an unknown
 outcome. None is evidence that a remote side effect stopped or permission to replay it.
@@ -436,26 +429,6 @@ replica, which keeps execution and executor liveness active while waiting for it
 Completed work is persisted before adapters and database connections close. The drain has a bounded
 budget; forced cancellation records uncertainty when storage is available, otherwise lease expiry
 recovers it. Claimed work is never automatically replayed.
-
-Command/build PodTemplates may be offline, without an egress sidecar. Template admission requires
-`automountServiceAccountToken: false` and refuses projected ServiceAccount tokens mounted in workload
-containers; it checks those invariants at startup and again on creation. It also refuses a template
-defining the `workload-svid` volume or a mount at `/run/agentplane/workload-svid`. The deployed
-offline boxes retain their DNS-only network fence and receive no proxy settings or credentials.
-
-Each box has a workload registration in PolicyService of the box Pod's name, subject the caller, bound to the box's Pod
-once it exists. Create waits for the record's unbound credential, starts the
-Pod with that credential's Secret mounted into its egress sidecar alone, and then binds the Pod,
-which accepts that credential ID. A box made from a template without a sidecar mounts nothing.
-The box Pod's `workload-credential-uid` annotation pins the record. A ServiceAccount caller is rejected by the Sandbox
-executor; a box runs on the group namespace's `default`
-ServiceAccount, and its record names the caller's exact Identity incarnation and has no owner:
-acting as an Identity confers no authority over a box's lifecycle, so the box lives until it is
-disposed of, and deleting the Identity only revokes its SVID. Boxes are found by their caller's
-labels: a later Identity of the same name reaches none of them, and its create of a box of the same
-name is refused while that box exists. Dispose deletes the record before the Pod, so the box's SVID
-stops resolving before the Pod has stopped. A new box of the same name gets a fresh credential ID,
-so the earlier box's SVID never resolves against it.
 
 ## Session delegation Actions
 

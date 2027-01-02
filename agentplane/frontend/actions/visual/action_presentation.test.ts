@@ -12,10 +12,6 @@ const completeCards = new Set([
   "kubernetes_admin.pods_get",
   "grocy_sf.products_list",
   "grocy_sf.quantity_units_list",
-  "sandbox.create",
-  "sandbox.get",
-  "sandbox.dispose",
-  "sandbox.list",
   "tana.get_or_create_calendar_node",
 ]);
 
@@ -277,41 +273,6 @@ const summaries: (Example & { id: string; visible: string })[] = [
     id: "gmail-search",
   },
   {
-    group: "sandbox",
-    name: "exec",
-    args: {
-      name: "script-environment",
-      script: 'for f in *.txt; do\n  printf "%s\\n" "$f"\ndone',
-      timeout_seconds: 60,
-      max_output_bytes: 4096,
-      cwd: "/workspace",
-    },
-    visible: "Working directory /workspace",
-    id: "sandbox-exec",
-  },
-  {
-    group: "sandbox",
-    name: "create",
-    args: { name: "new-environment", template: "python" },
-    visible: "python",
-    id: "sandbox-create",
-  },
-  {
-    group: "sandbox",
-    name: "get",
-    args: { name: "inspected-environment" },
-    visible: "Inspect sandbox inspected-environment",
-    id: "sandbox-get",
-  },
-  {
-    group: "sandbox",
-    name: "dispose",
-    args: { name: "disposed-environment" },
-    visible: "Dispose sandbox disposed-environment",
-    id: "sandbox-dispose",
-  },
-  { group: "sandbox", name: "list", args: {}, visible: "List sandboxes", id: "sandbox-list" },
-  {
     group: "grocy_sf",
     name: "products_list",
     args: { detail: "full" },
@@ -367,9 +328,8 @@ for (const row of summaries) {
     }
     await expect(details).toBeVisible();
     if (
-      (row.group === "sandbox" && ["get", "dispose", "list", "create"].includes(row.name)) ||
-      (row.group === "kubernetes_admin" &&
-        ["resources_get", "pods_list_in_namespace", "pods_get", "pods_log", "resources_delete"].includes(row.name))
+      row.group === "kubernetes_admin" &&
+      ["resources_get", "pods_list_in_namespace", "pods_get", "pods_log", "resources_delete"].includes(row.name)
     )
       await decisions(section, title);
     await capture({ target: section });

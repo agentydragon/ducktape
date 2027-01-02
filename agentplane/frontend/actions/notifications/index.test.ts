@@ -112,7 +112,6 @@ describe("action notification formatting", () => {
     ["google_calendar", "create_event", "Create Google Calendar event"],
     ["google_calendar", "list_event_instances", "List Google Calendar event occurrences"],
     ["home_assistant", "ha_manage_backup", "Manage Home Assistant backup"],
-    ["sandbox", "get_template", "Inspect Sandbox template"],
     ["ssh", "list_targets", "List SSH targets"],
   ])("uses specific copy for %s / %s without including arbitrary arguments", async (group, name, title) => {
     expect(
@@ -350,28 +349,6 @@ describe("action notification formatting", () => {
     });
 
     expect((await formatActionNotification(request)).title).toBe("Check disk space · ⚠ Run command on root@build-01");
-  });
-
-  it("snapshots sandbox exec with its target, script, and settings", async () => {
-    const request = actionRequest({
-      action: { group: "sandbox", name: "exec" },
-      arguments: {
-        name: "test-sandbox",
-        script: "git status",
-        timeout_seconds: 60,
-        max_output_bytes: 4096,
-        cwd: "/workspace",
-      },
-      title: "Check the checkout",
-      description: null,
-    });
-
-    expect(await formatActionNotification(request)).toMatchInlineSnapshot(`
-      {
-        "text": "$ git status · Working directory /workspace · Timeout 60 s · Output limit 4096 bytes per stream",
-        "title": "Check the checkout · Run command in sandbox test-sandbox",
-      }
-    `);
   });
 
   it("uses the human-facing Action label instead of the technical identity", async () => {

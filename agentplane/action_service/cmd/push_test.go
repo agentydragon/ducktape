@@ -55,7 +55,7 @@ func TestTheServiceDeliversWebPushAndGatesWebPushService(t *testing.T) {
 		t.Fatal(err)
 	}
 	var databaseURL string
-	service := startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, d *deps) {
+	service := startConfigured(t, &catalog.Catalog{}, func(c *config, d *deps) {
 		c.webPushPrivateKey = string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 		c.settings.WebPush = &actionconfig.WebPush{
 			Subject: new("mailto:test-vapid@agentplane.test"), PublicBaseUrl: new("https://app.test/"),

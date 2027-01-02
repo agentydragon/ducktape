@@ -14,7 +14,6 @@ import { ActionHistoryCard } from "../history";
 import { ActionRendering, ActionRenderingContext, type ActionRegistry } from "../rendering/dispatch";
 import { gmailPresentationGroup } from "../rendering/gmail";
 import { kubernetesAdminPresentationGroup } from "../rendering/kubernetes_admin/index";
-import { sandboxPresentationGroup } from "../rendering/sandbox";
 import { sshPresentationGroup } from "../rendering/ssh/index";
 import { ActionRequestsContext, PendingActionCard } from "../requests";
 import {
@@ -31,7 +30,6 @@ registerRoutes(...actionIntegrationSummaryRoutes(() => null));
 const registry: ActionRegistry = new Map([
   gmailPresentationGroup,
   kubernetesAdminPresentationGroup,
-  sandboxPresentationGroup,
   sshPresentationGroup,
 ]);
 
@@ -68,8 +66,7 @@ export const cardGallery = {
   },
   mountReceipt(width: number, action: ActionKey, args: ActionArguments, result: JsonValue, compact: boolean): void {
     const receipt = actionReceipt(action, args, result);
-    if (action.group === "sandbox") receipt.title = `Review ${action.name} result`;
-    mountCard(width, <ActionHistoryCard request={receipt} mcp={action.group !== "sandbox"} compact={compact} />);
+    mountCard(width, <ActionHistoryCard request={receipt} mcp compact={compact} />);
   },
 };
 declare global {

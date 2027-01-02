@@ -59,12 +59,6 @@ func dump(t *testing.T, c *Catalog) map[string]any {
 				t.Fatal(err)
 			}
 			executor = map[string]any{"kind": "mcp", "description": binding.Description, "config": json.RawMessage(config)}
-		case PodBinding:
-			executor = map[string]any{
-				"kind": "pod", "description": binding.Description, "namespace": binding.Namespace,
-				"templates": binding.Templates, "max_timeout_seconds": binding.MaxTimeoutSeconds,
-				"max_output_bytes": binding.MaxOutputBytes,
-			}
 		}
 		actions := map[string]any{}
 		for name, action := range g.Actions {

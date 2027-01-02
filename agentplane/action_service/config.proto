@@ -386,8 +386,8 @@ message ActionGroup {
   }];
 }
 
-// Where a group's Actions run, and the settings of that kind. `mcp` reaches a reviewed upstream server; `pod` runs in
-// this service, as the caller; `grpc` exposes one service of a configured endpoint; `history_wait` runs hand-written
+// Where a group's Actions run, and the settings of that kind. `mcp` reaches a reviewed upstream server;
+// `grpc` exposes one service of a configured endpoint; `history_wait` runs hand-written
 // waits on a History endpoint.
 message Executor {
   reserved 1;
@@ -409,21 +409,6 @@ message Executor {
     expression: "has(this.presentation_binding_id) == (size(this.presentation_contracts) > 0)"
   };
   option (buf.validate.message).cel = {
-    id: "executor.pod_fields"
-    message: "templates, max_timeout and max_output_bytes are for a pod executor, which needs a template and max_timeout"
-    expression: "this.executor_kind == 2 ? size(this.templates) > 0 && has(this.max_timeout) : size(this.templates) == 0 && !has(this.max_timeout) && !has(this.max_output_bytes)"
-  };
-  option (buf.validate.message).cel = {
-    id: "executor.max_timeout.whole_seconds"
-    message: "max_timeout must be whole seconds: callers' timeouts are"
-    expression: "!has(this.max_timeout) || duration(string(this.max_timeout.getSeconds()) + 's') == this.max_timeout"
-  };
-  option (buf.validate.message).cel = {
-    id: "executor.namespace"
-    message: "a pod executor, and only it, needs a namespace"
-    expression: "(this.executor_kind == 2) == has(this.namespace)"
-  };
-  option (buf.validate.message).cel = {
     id: "executor.grpc"
     message: "a grpc executor names an endpoint and a service; a history_wait executor names only an endpoint"
     expression: "this.executor_kind == 10 ? has(this.endpoint) && has(this.service) : !has(this.service) && has(this.endpoint) == (this.executor_kind == 9)"
@@ -432,7 +417,6 @@ message Executor {
   agentplane.action_service.ExecutorKind executor_kind = 12 [(buf.validate.field).required = true, (buf.validate.field).enum = {
     in: [
       1,
-      2,
       9,
       10
     ]
@@ -465,28 +449,8 @@ message Executor {
       max_len: 200
     }
   ];
-  // pod: where boxes run and are exec'd.
-  string namespace = 6 [(buf.validate.field).string.min_len = 1];
-  // pod: the boxes a caller may create: each names a PodTemplate in the namespace and says what a box made from it
-  // holds. Only these: a caller free to name any would start whatever Pod the namespace holds a template for.
-  map<string, string> templates = 7;
-  reserved 8;
-  reserved max_timeout_seconds;
-  // pod: the longest timeout a caller may ask for.
-  google.protobuf.Duration max_timeout = 11 [(buf.validate.field).duration = {
-    gte: {seconds: 1}
-    lte: {seconds: 3600}
-  }];
-  // pod.
-  int32 max_output_bytes = 9 [
-    default = 200000,
-    (buf.validate.field).int32 = {
-      gte: 0
-      lte: 1000000
-    }
-  ];
-  reserved 10;
-  reserved presets;
+  reserved presets, namespace, templates, max_timeout_seconds, max_timeout, max_output_bytes;
+  reserved 6 to 11;
   // grpc, history_wait: a key of grpc_endpoints.
   string endpoint = 13 [(buf.validate.field).string.min_len = 1];
   // grpc: the full name of the endpoint's service, such as `agentplane.history.HistoryService`. Its methods carrying

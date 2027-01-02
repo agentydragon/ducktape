@@ -16,7 +16,6 @@ _GROUPS = [
     ("home_assistant", "home_assistant/group", "homeAssistantPresentationGroup", "home_assistant_group", 5),
     ("kubernetes_admin", "kubernetes_admin/index", "kubernetesAdminPresentationGroup", "kubernetes_admin", 2),
     ("policy", "policy", "policyPresentationGroup", "policy", 1),
-    ("sandbox", "sandbox", "sandboxPresentationGroup", "sandbox", 1),
     ("sessions", "sessions/index", "sessionsPresentationGroup", "sessions", 1),
     ("ssh", "ssh/index", "sshPresentationGroup", "ssh", 1),
     ("tana", "tana", "tanaPresentationGroup", "tana", 1),

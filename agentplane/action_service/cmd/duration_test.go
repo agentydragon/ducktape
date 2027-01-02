@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"buf.build/go/protovalidate"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/mcpexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
@@ -77,15 +76,7 @@ func durationPeer(field, target, timeout string) string {
 		"cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: \"spiffe://agentplane/actions\"}}\n"
 }
 
-func durationTestPod(timeout string) string {
-	return "action_groups:\n" + podGroup("test-pod", ", templates: {test-box: A box.}, "+timeout)
-}
-
 func TestDurationSettingsRead(t *testing.T) {
-	podTimeout := func(c *config) time.Duration {
-		group, _ := c.actionGroups.Group("test-pod")
-		return time.Duration(group.Executor.(catalog.PodBinding).MaxTimeoutSeconds) * time.Second
-	}
 	peerTimeout := func(c *config) time.Duration { return requestTimeout(c.settings.GetSubscriptionDispatcher()) }
 	for _, test := range []struct {
 		name      string
@@ -95,7 +86,6 @@ func TestDurationSettingsRead(t *testing.T) {
 	}{
 		{"argument pattern budget", "argument_pattern_budget: 0.25s\n", (*config).argumentPatternBudget, 250 * time.Millisecond},
 		{"peer request timeout", durationTestPeer(`request_timeout: "1.5s"`), peerTimeout, 1500 * time.Millisecond},
-		{"pod max timeout", durationTestPod("max_timeout: 30s"), podTimeout, 30 * time.Second},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c, err := loadTestConfig(t, requiredFile+test.document)
@@ -114,9 +104,6 @@ func TestDurationSettingsRefuseInvalidValues(t *testing.T) {
 		{"zero argument pattern budget", "argument_pattern_budget: 0s\n", "duration.gt"},
 		{"peer without a timeout", strings.Replace(durationTestPeer("request_timeout: 1s"), "request_timeout: 1s, ", "", 1), "required"},
 		{"zero peer timeout", durationTestPeer("request_timeout: 0s"), "duration.gt"},
-		{"pod max timeout over an hour", durationTestPod("max_timeout: 3601s"), "duration.gte_lte"},
-		{"pod max timeout with a fraction", durationTestPod("max_timeout: 1.5s"), "executor.max_timeout.whole_seconds"},
-		{"pod without a max timeout", "action_groups:\n" + podGroup("test-pod", ", templates: {test-box: A box.}"), "executor.pod_fields"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := loadTestConfig(t, requiredFile+test.document)

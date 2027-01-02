@@ -102,9 +102,9 @@ it("groups rules by Action group and merges rules for the same Actions, joining 
       },
       {
         binding: "test-binding",
-        policySet: "test-sandbox",
+        policySet: "test-inventory",
         index: 0,
-        policy: { exactActions: { actions: [{ group: "sandbox", names: ["list"] }] } },
+        policy: { exactActions: { actions: [{ group: "inventory", names: ["list"] }] } },
       },
     ],
   });
@@ -117,7 +117,7 @@ it("groups rules by Action group and merges rules for the same Actions, joining 
         expect.stringContaining("create_issue"),
       ],
     },
-    { group: "sandbox", rows: ["listany argumentstest-sandbox #0"] },
+    { group: "inventory", rows: ["listany argumentstest-inventory #0"] },
   ]);
   const [, profiled] = container.querySelectorAll("[data-action-group=github] .policy-set-rule");
   expect(profiled?.textContent).toContain("execution profile test-profile");

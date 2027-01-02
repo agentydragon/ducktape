@@ -1,6 +1,6 @@
 // Command actions is the Go Action Service, over the Action Service's PostgreSQL database. It serves Action,
 // operator, linkage, Web Push and health APIs over gRPC. It runs the dispatch worker, which
-// runs the Actions of the sandbox, native service and MCP groups, refreshes linked OAuth tokens,
+// runs the Actions of the native service and MCP groups, refreshes linked OAuth tokens,
 // pushes requests awaiting a Decision to operators' browsers when Web Push is configured, and keeps its policy index
 // equal to the API server's.
 package main
@@ -43,7 +43,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/subscriptions"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
-	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
@@ -55,9 +54,7 @@ import (
 	// Aliased: agentplane/net/listener is also `listener`.
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	authlistener "github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
-	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -75,49 +72,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/servicecmd"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
 )
 
-// deps supplies the API server for policy watches and Kubernetes-backed executors, and the transport
-// for browser push services.
 type deps struct {
-	Kube          *rest.Config
 	PushTransport http.RoundTripper
-}
-
-func inClusterDeps(c config) (deps, error) {
-	return runtimeDeps(c, func() (*rest.Config, error) { return kubeclient.Config("") })
-}
-
-func runtimeDeps(c config, loadKubernetes func() (*rest.Config, error)) (deps, error) {
-	d := deps{PushTransport: observability.HTTPTransport(http.DefaultTransport)}
-	if !c.needsKubernetes() {
-		return d, nil
-	}
-	kubeConfig, err := loadKubernetes()
-	if err != nil {
-		return deps{}, err
-	}
-	// Kubernetes-backed execution retains server-side API Priority and Fairness throttling.
-	kubeConfig.QPS = -1
-	d.Kube = kubeConfig
-	return d, nil
-}
-
-// needsKubernetes reports whether a configured executor needs a Kubernetes client. Workload SVIDs
-// are always resolved through PolicyService, and service-only listeners need no Kubernetes reads.
-func (c config) needsKubernetes() bool {
-	if c.actionGroups == nil {
-		return false
-	}
-	for _, group := range c.actionGroups.Groups() {
-		switch group.Executor.(type) {
-		case catalog.PodBinding:
-			return true
-		}
-	}
-	return false
 }
 
 // run serves on the configured address until ctx ends, authenticating workload and service SVIDs
@@ -126,16 +84,12 @@ func run(ctx context.Context, c config) error {
 	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
 		return fmt.Errorf("migrate Action Service database: %w", err)
 	}
-	cluster, err := inClusterDeps(c)
-	if err != nil {
-		return err
-	}
 	ln, err := listener.Open(c.settings.GetRpc().GetListenAddress())
 	if err != nil {
 		return err
 	}
 	defer ln.Close()
-	return serve(ctx, c, cluster, ln)
+	return serve(ctx, c, deps{PushTransport: observability.HTTPTransport(http.DefaultTransport)}, ln)
 }
 
 func openDatabase(ctx context.Context, c config) (*sql.DB, error) {
@@ -173,57 +127,6 @@ func (e executors) Route(action store.ActionIdentity) (worker.Executor, bool) {
 		return nil, false
 	}
 	return executor, true
-}
-
-type declaredExecutor interface {
-	worker.Executor
-	Actions() map[string]catalog.ActionDefinition
-}
-
-// declaredExecutors checks each group's declared Actions before registering its executor.
-// MCP groups discover their Actions asynchronously.
-func declaredExecutors[B catalog.Binding](groups *catalog.Catalog, build func(string, B) (declaredExecutor, error)) (map[string]worker.Executor, error) {
-	byGroup := map[string]worker.Executor{}
-	for key, group := range groups.Groups() {
-		binding, ok := group.Executor.(B)
-		if !ok {
-			continue
-		}
-		executor, err := build(key, binding)
-		if err != nil {
-			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
-		}
-		if err := offer(key, group, executor, groups); err != nil {
-			return nil, err
-		}
-		byGroup[key] = executor
-	}
-	return byGroup, nil
-}
-
-// Check the offered templates once at startup so a missing or unsafe template stops the service.
-func sandboxExecutors(
-	ctx context.Context, groups *catalog.Catalog, kube *rest.Config, patternBudget time.Duration, credentials requester.Lifecycle,
-) (map[string]worker.Executor, error) {
-	var exec sandbox.Exec
-	var kubeClient kubernetes.Interface
-	return declaredExecutors(groups, func(_ string, binding catalog.PodBinding) (declaredExecutor, error) {
-		if kubeClient == nil {
-			if kube == nil {
-				return nil, errors.New("sandbox executor requires Kubernetes")
-			}
-			var err error
-			if kubeClient, err = kubernetes.NewForConfig(kube); err != nil {
-				return nil, err
-			}
-			exec = sandbox.KubernetesExec(kube, kubeClient)
-		}
-		inventory := sandbox.NewInventory(binding, kubeClient, exec, credentials)
-		if err := inventory.CheckTemplates(ctx); err != nil {
-			return nil, err
-		}
-		return sandbox.NewExecutor(binding, inventory, patternBudget)
-	})
 }
 
 type executionProfileSupport interface {
@@ -610,14 +513,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err := linkages.RemoveUnconfigured(ctx); err != nil {
 		return fmt.Errorf("removing the linkages of unconfigured MCP servers: %w", err)
 	}
-	registrations, err := requester.NewPolicyService(policyClient)
-	if err != nil {
-		return err
-	}
-	byGroup, err := sandboxExecutors(ctx, c.actionGroups, d.Kube, c.argumentPatternBudget(), registrations)
-	if err != nil {
-		return err
-	}
+	byGroup := map[string]worker.Executor{}
 	subscriptionPeer := c.settings.GetSubscriptionDispatcher()
 	var subscriptionDispatcher dispatcherpb.SessionDispatcherServiceClient
 	if subscriptionPeer != nil {
