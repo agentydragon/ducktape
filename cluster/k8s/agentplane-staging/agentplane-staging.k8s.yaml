@@ -7300,6 +7300,8 @@ spec:
                 path: index.md
               - key: notifications-github.md
                 path: notifications/github.md
+              - key: notifications-github_reference.md
+                path: notifications/github_reference.md
               - key: notifications-inbox_handling.md
                 path: notifications/inbox_handling.md
               - key: notifications-index.md
@@ -8472,6 +8474,18 @@ data:
     ```bash
     agentplane notifications subscribe github pr OWNER/REPO#NUMBER --checks --feedback --conflicts --lifecycle
     ```
+
+    Subscribe in the Session that owns follow-up, using the base repository and PR number. Confirm the
+    watch and then read the existing checks, comments, and reviews. On a notice, recheck the current head
+    and relevant GitHub state before acting. Cancel the watch when ownership or the work ends. For
+    branch, commit, or issue selectors and differences between webhook delivery and recovered
+    observations, see [/notifications/github_reference.md](/notifications/github_reference.md).
+  notifications-github_reference.md: |
+    # GitHub notification reference
+
+    Start with [the pull request workflow](/notifications/github.md).
+
+    ## Manage a pull request watch
 
     Keep the returned ID. Check `agentplane notifications subscription ID` for the target and
     expiry and confirm the subscription was accepted. Then read the current checks,
