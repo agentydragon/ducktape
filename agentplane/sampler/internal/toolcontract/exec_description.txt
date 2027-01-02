@@ -1,4 +1,6 @@
 Run JavaScript in a fresh async cell to call tools and return results to the model.
-Use `await tools.…`, `text()`, and `await store/load`; after a cell ID, use `wait`. See `/code_mode/reference.md` for media, timers, storage limits, and advanced controls.
+Use `await tools.…`, `text()`, `await store(key, value)`, and `await load(key)`; after a cell ID, use `wait`. A bare `load(key)` returns a Promise, not the stored value.
+For media, timers, storage limits, and advanced controls, read `await tools.docs__GetGuide({arguments: {path: "/code_mode/reference.md"}})` when listed in `ALL_TOOLS`. If using an attached Environment with the guide CLI, use `agentplane guide /code_mode/reference.md`.
 {{ input_contract }}
 - Filter `ALL_TOOLS` by `name` and read the selected tool's `description`. For an Action, inspect that entry's `action` for its input schema, direct invocation flag, and validation status. See `/actions/action_lifecycle.md` for approval profiles.
+- Helpers: `notify`, `yield_control`, `exit`, `sessionId`, `setTimeout`, `image`, `audio`, and `generatedImage`.

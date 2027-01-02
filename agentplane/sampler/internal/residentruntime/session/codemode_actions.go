@@ -24,7 +24,7 @@ import (
 
 const receiptTool = "get_action_request"
 
-const processHelperDescription = "Use `await processes.run(command, {environmentUid, cwd, deadline})`; see `/code_mode/reference.md#processes` for streaming, resuming, or stdin. Never replay an uncertain start or write."
+const processHelperDescription = "Use `await processes.run(command, {environmentUid, cwd, deadline})`; see the Processes section in `/code_mode/reference.md` for streaming, resuming, or stdin. Never replay an uncertain start or write."
 
 func (r *CodeMode) hostTools() ([]protocol.CodeToolDefinition, error) {
 	var definitions []protocol.CodeToolDefinition
