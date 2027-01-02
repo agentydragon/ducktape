@@ -166,9 +166,8 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
-  // Former stdio host frame tracing. The serving Sampler no longer reads this.
-  // CLEANUP(added 2027-01-02): reserve after the live staging Sampler settings omit this field.
-  bool journal_code_mode_frames = 89;
+  reserved 89;
+  reserved journal_code_mode_frames;
   // Drives this database's background migrations (migrations.Background) on every replica.
   agentplane.postgres.background.Runner background_migrations = 90 [(buf.validate.field).required = true];
   int32 history_export_page_entries = 30 [
@@ -422,14 +421,8 @@ message ToolBudgets {
 }
 
 message BufferLimits {
-  // Former stdio host frame journal queue. The serving Sampler no longer reads this.
-  // CLEANUP(added 2027-01-02): reserve after the live staging Sampler settings omit this field.
-  int32 code_mode_journal_queue_events = 1 [
-    (buf.validate.field).int32 = {
-      gte: 1
-      lte: 65536
-    }
-  ];
+  reserved 1;
+  reserved code_mode_journal_queue_events;
   // Retained content per turn checkpoint, including estimated map overhead.
   int32 content_working_set_bytes = 2 [
     (buf.validate.field).required = true,

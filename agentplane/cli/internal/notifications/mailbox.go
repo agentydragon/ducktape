@@ -2,7 +2,6 @@ package notifications
 
 import (
 	"context"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
@@ -60,7 +59,7 @@ await acknowledgement: wait, do not send more).`,
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
-			return invocation.ShowProto(a.Invocation, []*dispatcherpb.MailboxEntry{response.GetEntry()}, sentEntryLine(args[0]), notificationJSONOptions)
+			return invocation.ShowProto(a.Invocation, []*dispatcherpb.MailboxEntry{response.GetEntry()}, notificationJSONOptions)
 		}),
 	}
 	command.Flags().StringVar(&body, "body", "", "the message text")
@@ -70,18 +69,4 @@ await acknowledgement: wait, do not send more).`,
 	command.Flags().StringVar(&fromSession, "from-session", "", "your Session's label; defaults to AGENTPLANE_SESSION_ID")
 	command.Flags().StringVar(&key, "key", "", "idempotency key; generated and printed on stderr if absent")
 	return command
-}
-
-// sentEntryLine reports the message entry a send created or found.
-func sentEntryLine(sessionID string) func(*dispatcherpb.MailboxEntry) (string, error) {
-	return func(entry *dispatcherpb.MailboxEntry) (string, error) {
-		if entry.GetMessage() == nil {
-			return "", invocation.InvalidResponse("no message in the response")
-		}
-		if err := entry.GetCreatedAt().CheckValid(); err != nil {
-			return "", invocation.InvalidResponse("accepted_at: %v", err)
-		}
-		return invocation.Fields(entry.GetMessage().GetMessageId(), "to session "+sessionID,
-			"accepted "+entry.GetCreatedAt().AsTime().UTC().Format(time.RFC3339)), nil
-	}
 }

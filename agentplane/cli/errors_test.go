@@ -46,7 +46,7 @@ func TestGRPCFailuresMapToExitCodes(t *testing.T) {
 			fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
 				return nil, status.Error(tc.code, "test service refusal")
 			}
-			code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID, "--json")
+			code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID)
 			if code != tc.wantExit || stdout != "" || fake.count("GetActionRequest") != 1 {
 				t.Fatalf("exit %d, stdout %q, calls %+v; want exit %d after one RPC", code, stdout, fake.callLog(), tc.wantExit)
 			}
@@ -70,7 +70,7 @@ func TestGRPCRetryInfoBecomesRetryAfterSeconds(t *testing.T) {
 		}
 		return nil, st.Err()
 	}
-	code, _, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID, "--json")
+	code, _, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID)
 	got := errorOf(t, stderr)
 	if code != invocation.ExitTransient || got.Code != "RESOURCE_EXHAUSTED" || got.RetryAfterSeconds == nil || *got.RetryAfterSeconds != 7 {
 		t.Errorf("exit %d, envelope %+v; want transient with a 7-second retry delay", code, got)
@@ -79,7 +79,7 @@ func TestGRPCRetryInfoBecomesRetryAfterSeconds(t *testing.T) {
 
 func TestUnreachableServiceExitsTransient(t *testing.T) {
 	endpoint := "http://" + listenertest.RefusingAddress(t)
-	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID, "--json")
+	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID)
 	got := errorOf(t, stderr)
 	if code != invocation.ExitTransient || stdout != "" || got.Code != "UNAVAILABLE" || got.Source != "grpc" {
 		t.Errorf("exit %d, stdout %q, envelope %+v; want exit 3 with UNAVAILABLE from gRPC", code, stdout, got)
@@ -92,7 +92,7 @@ func TestDeadlineExitsTransient(t *testing.T) {
 		<-ctx.Done()
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
-	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID, "--json", "--timeout", "0.2")
+	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID, "--timeout", "0.2")
 	got := errorOf(t, stderr)
 	if code != invocation.ExitTransient || stdout != "" || got.Code != "DEADLINE_EXCEEDED" || fake.count("GetActionRequest") != 1 {
 		t.Errorf("exit %d, stdout %q, envelope %+v; want deadline exceeded after one RPC", code, stdout, got)
@@ -140,7 +140,7 @@ func runProxyChildWithProxies(t *testing.T, testName, endpoint, httpProxyURL, ht
 
 func TestGRPCClientUsesHTTPSProxyCONNECTForH2C(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
-		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "list", "--json")
+		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "list")
 		if code != 0 || stdout != "" || stderr != "" {
 			t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 		}
@@ -211,7 +211,7 @@ func TestGRPCClientUsesHTTPSProxyCONNECTForH2C(t *testing.T) {
 
 func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
-		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "list", "--json")
+		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "list")
 		got := errorOf(t, stderr)
 		if code != invocation.ExitTransient || stdout != "" || got.Source != "grpc" || !strings.Contains(got.Message, "no-rule") {
 			t.Fatalf("exit %d, stdout %q, error %+v; want the egress CONNECT refusal", code, stdout, got)
@@ -240,7 +240,7 @@ func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 
 func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
-		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "list", "--json")
+		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_CLI_PROXY_ACTIONS_URL")), "actions", "list")
 		got := errorOf(t, stderr)
 		if code != invocation.ExitTransient || got.Source != "grpc" || (!strings.Contains(got.Message, diagnostics.DestinationConnect) || !strings.Contains(got.Message, diagnostics.ConnectionRefused)) {
 			t.Fatalf("exit %d, error %+v; want CONNECT detail in transport message", code, got)
@@ -255,16 +255,21 @@ func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
 	runProxyChild(t, "TestGRPCConnectRefusalShowsEgressDetailInTransportMessage", "http://actions.test.invalid:8080", proxy.URL)
 }
 
+func TestRemovedJSONFlagIsAUsageError(t *testing.T) {
+	code, stdout, stderr := invoke(nil, "actions", "list", "--json")
+	if code != invocation.ExitUsage || stdout != "" || !strings.Contains(errorOf(t, stderr).Message, "unknown flag: --json") {
+		t.Fatalf("removed flag: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
 func TestCredentialIsSentAsBearerAndNeverPrinted(t *testing.T) {
 	fake, endpoint := newActionFake(t)
 	fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
 		return nil, status.Error(codes.PermissionDenied, "test refusal")
 	}
-	for _, args := range [][]string{{"actions", "get", missingID}, {"actions", "get", missingID, "--json"}} {
-		code, stdout, stderr := invoke(actionsEnv(endpoint), args...)
-		if code != invocation.ExitRefused || strings.Contains(stdout+stderr, testCredential) {
-			t.Errorf("%v: exit %d; the credential appears in the output: %q %q", args, code, stdout, stderr)
-		}
+	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID)
+	if code != invocation.ExitRefused || strings.Contains(stdout+stderr, testCredential) {
+		t.Errorf("exit %d; credential appeared in output: %q %q", code, stdout, stderr)
 	}
 	for _, call := range fake.callLog() {
 		if len(call.authorization) != 1 || call.authorization[0] != "Bearer "+testCredential {
@@ -287,7 +292,7 @@ func TestEachGroupNeedsItsOwnConfiguration(t *testing.T) {
 	// Only the Environment Service is listed, and nothing listens there.
 	env := listService(map[string]string{}, "environments", "http://"+listenertest.RefusingAddress(t))
 	for _, tc := range cases {
-		code, stdout, stderr := invoke(env, append(tc.args, "--json")...)
+		code, stdout, stderr := invoke(env, append(tc.args)...)
 		got := errorOf(t, stderr)
 		if code != invocation.ExitUsage || stdout != "" || !strings.Contains(got.Message, tc.missing) {
 			t.Errorf("%v: exit %d, stdout %q, error %+v; want exit 2 naming %s", tc.args, code, stdout, got, tc.missing)
@@ -319,7 +324,7 @@ func TestServiceListIsReadBeforeAnyRPC(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			env := map[string]string{invocation.RPCServicesVariable: tc.services}
-			code, stdout, stderr := invoke(env, "rpc", "sessions", "--json")
+			code, stdout, stderr := invoke(env, "rpc", "sessions")
 			if code != tc.exit || stdout != "" {
 				t.Fatalf("exit %d, stdout %q, stderr %q; want exit %d", code, stdout, stderr, tc.exit)
 			}

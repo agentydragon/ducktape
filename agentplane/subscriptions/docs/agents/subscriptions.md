@@ -119,8 +119,7 @@ not proof that the current head passed required checks.
 ## Health, expiry, and cleanup
 
 Inspect `agentplane notifications subscription ID` (or `agentplane notifications subscriptions` to list) for source failures
-and expiry: the text line shows `expires TIME` and `error KIND` while a failure persists, and `--json`
-has `errorKind`, `error`, `errorSince` and `retryAt`. For a GitHub pull request, `github.subject.retryAt`
+and expiry. Read `expiresAt` and the failure fields `errorKind`, `error`, `errorSince` and `retryAt` in the response. For a GitHub pull request, `github.subject.retryAt`
 shows the next mergeability refresh while the result is pending, without a failure or an inbox notice.
 On inbox reads, `inbox.deliveryError` says why a
 notice could not be delivered and `notice` how far the latest one got. If creation or delivery fails,

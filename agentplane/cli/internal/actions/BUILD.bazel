@@ -5,7 +5,6 @@ go_library(
     srcs = [
         "actions.go",
         "doc.go",
-        "text.go",
         "wait.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/cli/internal/actions",
@@ -14,6 +13,7 @@ go_library(
         "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/client/actionstate",
         "//agentplane/cli/internal/invocation",
+        "//agentplane/internal/contextwait",
         "@com_github_google_uuid//:uuid",
         "@com_github_sethvargo_go_retry//:go-retry",
         "@com_github_spf13_cobra//:cobra",
@@ -29,13 +29,7 @@ go_test(
     name = "actions_test",
     size = "small",
     srcs = [
-        "text_test.go",
+        "actions_test.go",
     ],
     embed = [":actions"],
-    deps = [
-        "//agentplane/action_service/api:action_service_go_proto",
-        "//agentplane/proto:identity_go_proto",
-        "@org_golang_google_protobuf//types/known/structpb",
-        "@org_golang_google_protobuf//types/known/timestamppb",
-    ],
 )

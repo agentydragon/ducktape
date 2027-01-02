@@ -43,7 +43,7 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/monitoring/{NAME}"
 _CONFIG_MAP = f"{NAME}-config"
 _HTTP = Port(name="http", number=49090)
 _SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=_HTTP)
-_IMAGE = "ghcr.io/akpw/mktxp:2.1.1@sha256:d041c929d704a47ebf58990950516a5fb5984733bbcfb38010315d02edfa7100"
+_IMAGE = "ghcr.io/akpw/mktxp:2.2.0@sha256:b849bb3cd25dd29bc7a07f8fe03169af6ec33d8172d5741f07e9478a0fc5102e"
 # The image's own user.
 _UID = 1000
 # mktxp.conf names files under these directories.

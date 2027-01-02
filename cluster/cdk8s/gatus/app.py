@@ -49,7 +49,6 @@ def _database(scope: Construct) -> None:
         scope,
         "database",
         ref=DATABASE,
-        image_name=cluster.NEXT_POSTGRES_IMAGE,
         profile=cluster.OVH_PIRAEUS_SSD,
         size="2Gi",
         resize_in_use_volumes=False,

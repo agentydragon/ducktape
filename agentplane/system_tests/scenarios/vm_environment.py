@@ -94,7 +94,7 @@ async def vm_environment_turn(
     )
     assert systemctl_denial is not None, turn.transcript
     assert "PING" in turn.answer, turn.transcript
-    rules_command = "agentplane --json egress rules"
+    rules_command = "agentplane egress rules"
     rules_turn = await model.run_shell(session.run, rules_command)
     assert rules_turn.shell_json(rules_command).get("identity") == {
         "name": execution_identity.name,

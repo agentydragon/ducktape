@@ -121,11 +121,7 @@ The command prints the Session resource and materialization status reported by D
 			if response.GetSession() == nil {
 				return invocation.InvalidResponse("CreateSession returned no Session")
 			}
-			line := sessionLine
-			if discovered {
-				line = createdSessionLine
-			}
-			return invocation.ShowProto(a.Invocation, []*dispatcherpb.Session{response.GetSession()}, line, protojson.MarshalOptions{})
+			return invocation.ShowProto(a.Invocation, []*dispatcherpb.Session{response.GetSession()}, protojson.MarshalOptions{})
 		}),
 	}
 	command.Flags().StringVar(&environment, "environment", "", "discover the Environment UID by name")
@@ -174,49 +170,6 @@ func (a *commands) readSessionSpec(source, additionalInstructions string) (*sess
 		spec.Instructions = instructions + additionalInstructions
 	}
 	return spec, nil
-}
-
-func sessionLine(session *dispatcherpb.Session) (string, error) {
-	if session.GetSessionId() == "" {
-		return "", invocation.InvalidResponse("no session ID in the Session")
-	}
-	if session.GetStatus() == nil {
-		return "", invocation.InvalidResponse("no materialization status in the Session")
-	}
-	uid := sessionplacement.TargetUID(session.GetPlacement())
-	if uid == "" {
-		return "", invocation.InvalidResponse("no exact environment target in the Session")
-	}
-	line := invocation.Fields(
-		session.GetSessionId(),
-		session.GetStatus().GetMaterialization().String(),
-		"Environment UID "+uid,
-	)
-	if session.GetStatus().GetDetached() {
-		line += invocation.Fields("detached", "previous Environment")
-	}
-	if generation := session.GetPlacementGeneration(); generation > 0 {
-		line += invocation.Fields("placement generation", fmt.Sprint(generation))
-	}
-	if session.GetStatus().Reason != nil {
-		line += invocation.Fields("reason", fmt.Sprintf("%q", session.GetStatus().GetReason()))
-	}
-	return line, nil
-}
-
-func createdSessionLine(session *dispatcherpb.Session) (string, error) {
-	line, err := sessionLine(session)
-	if err != nil {
-		return "", err
-	}
-	identity := session.GetIdentity()
-	if identity.GetUid() == "" {
-		return "", invocation.InvalidResponse("no exact acting Identity in the Session")
-	}
-	if name := identity.GetName(); name != "" {
-		line = invocation.Fields(line, "Identity "+name)
-	}
-	return invocation.Fields(line, "Identity UID "+identity.GetUid()), nil
 }
 
 type commands struct{ *invocation.Invocation }

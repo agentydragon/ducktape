@@ -324,7 +324,7 @@ async def test_run_preserves_tool_outcome_on_completed_turn(tool_succeeded: bool
 
     assert turn.status == event_pb2.TURN_STATUS_COMPLETED
     assert turn.tool_outputs == [tool_output]
-    command = "agentplane --json egress rules"
+    command = "agentplane egress rules"
     if tool_succeeded:
         assert turn.shell_json(command) == {"identity": {"name": "environment"}}
     else:

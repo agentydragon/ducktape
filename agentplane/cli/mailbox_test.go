@@ -94,7 +94,7 @@ func sendArgs(extra ...string) []string {
 
 func TestSendAMessageFromThisSession(t *testing.T) {
 	servicer := messaging(acceptedEntry(), nil)
-	code, stdout, stderr := invoke(serveMailbox(t, servicer), sendArgs("--body", "Please review the change.", "--json")...)
+	code, stdout, stderr := invoke(serveMailbox(t, servicer), sendArgs("--body", "Please review the change.")...)
 	sent := received[*dispatcherpb.AppendMailboxMessageRequest](&servicer.unaryLog)
 	if code != 0 || len(sent) != 1 || decodeObject(t, stdout)["message"].(map[string]any)["messageId"] != sentMessageID {
 		t.Fatalf("exit %d, %d sends, stdout %q, stderr %q", code, len(sent), stdout, stderr)
@@ -132,8 +132,9 @@ func TestSendTakesTheTextFromStdinAndItsOptionsFromFlags(t *testing.T) {
 	if c.stderr.String() != "" {
 		t.Errorf("stderr %q, want nothing when --key is given", c.stderr.String())
 	}
-	if want := sentMessageID + "  to session test-recipient-session  accepted 2026-01-08T00:00:00Z"; !strings.Contains(c.stdout.String(), want) {
-		t.Errorf("stdout %q does not contain %q", c.stdout.String(), want)
+	shown := decodeObject(t, c.stdout.String())
+	if shown["createdAt"] != "2026-01-08T00:00:00Z" || shown["message"].(map[string]any)["messageId"] != sentMessageID {
+		t.Errorf("stdout %q does not contain the returned entry", c.stdout.String())
 	}
 	if sent[1].GetMessage().FromSession != nil {
 		t.Errorf("from_session %q without AGENTPLANE_SESSION_ID, want none", sent[1].GetMessage().GetFromSession())
@@ -173,7 +174,7 @@ func TestSendExitsWithWhatTheRefusalAsks(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			servicer := messaging(nil, status.Error(tc.code, "test refusal"))
-			exit, stdout, stderr := invoke(serveMailbox(t, servicer), sendArgs("--body", "x", "--key", "test-key", "--json")...)
+			exit, stdout, stderr := invoke(serveMailbox(t, servicer), sendArgs("--body", "x", "--key", "test-key")...)
 			if got := errorOf(t, stderr); exit != tc.exit || stdout != "" || got.Code != tc.name {
 				t.Errorf("exit %d, stdout %q, envelope %+v; want exit %d", exit, stdout, got, tc.exit)
 			}

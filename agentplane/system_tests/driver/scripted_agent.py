@@ -66,7 +66,7 @@ class ScriptedAgent:
         return json_format.Parse(await self._command(*args), action_service_pb2.ActionRequest())
 
     async def _command(self, *args: str) -> str:
-        """Run `agentplane --json ARGS` in the session and return its JSON line."""
+        """Run `agentplane ARGS` in the session and return its JSON line."""
         async with asyncio.TaskGroup() as turns:
             turns.create_task(self.agent.run(f"Run {json_command(*args)}"))
             # The TaskGroup waits for the turn to finish before this returns.

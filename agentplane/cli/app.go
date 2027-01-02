@@ -31,9 +31,9 @@ calls a service listed in AGENTPLANE_RPC_SERVICES, ProtoJSON of agentplane.cli.c
 AGENTPLANE_<NAME>_CREDENTIAL is set for an entry, the CLI sends it as bearer metadata. A command fails
 alone with exit 2 when its service is not listed.
 
-With --json stdout is the service's own JSON, unmodified: one value, or one per line for a list. Text
-is for reading, not parsing. stdout is the answer and stderr the diagnostics; after exit 1-5
-stdout is empty. Nothing prompts or depends on a terminal.
+API commands print compact ProtoJSON: one value for a unary response, or one per line for a list.
+The guide command prints Markdown. stdout is the answer and stderr the diagnostics; after exit 1-5
+stdout is empty except when a waiting command prints the last receipt. Nothing depends on a terminal.
 
 Exit status is the platform's answer, never a payload's: an Action that succeeded exits 0 whatever
 its result says (a script's exit code, an MCP isError).

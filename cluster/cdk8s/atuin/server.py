@@ -30,7 +30,6 @@ def _database(chart: Chart) -> None:
         chart,
         "database",
         ref=DATABASE,
-        image_name=cluster.NEXT_POSTGRES_IMAGE,
         profile=cluster.OVH_PIRAEUS_SSD,
         size="2Gi",
         resize_in_use_volumes=False,
@@ -66,7 +65,7 @@ def _server(chart: Chart) -> None:
                     containers=[
                         k8s.Container(
                             name=NAME,
-                            image="ghcr.io/atuinsh/atuin:18.25.1",
+                            image="ghcr.io/atuinsh/atuin:18.29.0",
                             args=["start"],
                             ports=[SERVER.k8s_container_port()],
                             env=[

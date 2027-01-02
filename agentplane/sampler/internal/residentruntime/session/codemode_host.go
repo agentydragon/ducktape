@@ -27,7 +27,7 @@ type CodeModeHost struct {
 	*codemode.Manager
 	store   *sessionstore.Store
 	actions *actions.Client
-	// journalFrames is the journal_code_mode_frames setting.
+	// journalFrames enables tracing in the retired host fixtures.
 	journalFrames bool
 }
 

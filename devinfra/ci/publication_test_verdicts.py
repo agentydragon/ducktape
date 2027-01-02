@@ -159,6 +159,17 @@ class TestEvidence:
         print(f"::notice::{artifact}: retaining its test gate ({reason})", file=sys.stderr)
         return TestGate.KEEP
 
+    def apply_publication_gate(
+        self, row: dict[str, str], artifact: str, selector: str | None, *, action: str
+    ) -> dict[str, str] | None:
+        """Apply this artifact's test gate to its publication matrix row."""
+        gate = self.publication_gate(artifact, selector, action=action)
+        if gate is TestGate.BLOCK:
+            return None
+        if gate is TestGate.REUSE:
+            return {**row, "reuse_test_verdict": "true"}
+        return row
+
     def already_failed(self, selector: str) -> tuple[bool, str]:
         """Whether a literal test in one publication selector already failed in push CI on this source."""
         failed = [label for label in dict.fromkeys(selector.split()) if label in self.failed_labels]

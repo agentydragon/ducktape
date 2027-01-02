@@ -70,7 +70,7 @@ _DRBD_ALLOY_CONFIG = (_RUNFILES_ROOT / "ducktape/cluster/cdk8s/piraeus-drbd-metr
 _DRBD_ALLOY_CONFIG_MAP = "piraeus-drbd-alloy"
 _LVMLOCAL_CONFIG = (_RUNFILES_ROOT / "ducktape/cluster/cdk8s/piraeus-lvmlocal.conf").read_text()
 _LVMLOCAL_CONFIG_MAP = "linstor-satellite-lvmlocal"
-_DRBD_ALLOY_IMAGE = "docker.io/grafana/alloy:v1.22.0"
+_DRBD_ALLOY_IMAGE = "docker.io/grafana/alloy:v1.23.0"
 _DRBD_ALLOY_LABELS = {"app.kubernetes.io/name": "piraeus-drbd-metrics"}
 # Online discard hands blocks freed by deletes back to the overcommitted LVM-thin pools.
 # The CSI driver copies mountOpts into each volume's context at creation, so existing PVs

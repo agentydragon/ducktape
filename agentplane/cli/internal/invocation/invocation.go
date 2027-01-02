@@ -25,7 +25,6 @@ type Invocation struct {
 	stdin          io.Reader
 	stdout, stderr io.Writer
 
-	asJSON  bool
 	timeout seconds
 	// ctx ends when SIGINT or SIGTERM arrives. Commands run under a deadline derived from it.
 	ctx context.Context
@@ -75,20 +74,11 @@ func (a *Invocation) Execute(root *cobra.Command, args []string) int {
 	return failed.Exit
 }
 
-// report writes the error envelope on stderr: JSON under --json, one line otherwise.
+// report writes the error envelope on stderr.
 func (a *Invocation) report(f *Failure) {
-	if a.asJSON {
-		encoder := json.NewEncoder(a.stderr)
-		encoder.SetEscapeHTML(false)
-		_ = encoder.Encode(Envelope{Error: f.APIError})
-		return
-	}
-	line := fmt.Sprintf("error: %s (%s", f.Code, f.Source)
-	line += "): " + f.Message
-	if f.RetryAfterSeconds != nil {
-		line += fmt.Sprintf(" (retry after %ds)", *f.RetryAfterSeconds)
-	}
-	fmt.Fprintln(a.stderr, line)
+	encoder := json.NewEncoder(a.stderr)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(Envelope{Error: f.APIError})
 }
 
 // Deadline bounds one command by --timeout; 0 sets no deadline.
@@ -120,14 +110,12 @@ func (s *seconds) Type() string { return "seconds" }
 
 // BindFlags attaches the invocation-owned global flags before parsing.
 func (a *Invocation) BindFlags(root *cobra.Command) {
-	root.PersistentFlags().BoolVar(&a.asJSON, "json", false, "print the service's JSON unmodified; lists as JSON Lines")
 	root.PersistentFlags().Var(&a.timeout, "timeout", "deadline of the whole call in seconds; 0 sets none and waiting commands read once")
 }
 
 func (a *Invocation) Getenv(name string) string { return a.getenv(name) }
 func (a *Invocation) Stdout() io.Writer         { return a.stdout }
 func (a *Invocation) Stderr() io.Writer         { return a.stderr }
-func (a *Invocation) JSON() bool                { return a.asJSON }
 
 // ReadFile reads a path or stdin for "-".
 func (a *Invocation) ReadFile(flag, path string) ([]byte, error) {

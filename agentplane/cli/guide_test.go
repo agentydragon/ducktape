@@ -22,19 +22,15 @@ func guideEnv(t *testing.T) map[string]string {
 	return map[string]string{"AGENTPLANE_DOCS_URL": server.URL}
 }
 
-func TestGuideUsesServiceAndSupportsJSON(t *testing.T) {
+func TestGuidePrintsMarkdownFromService(t *testing.T) {
 	env := guideEnv(t)
 	code, stdout, stderr := invoke(env, "guide")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "/index.md") {
 		t.Fatalf("index exit=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	code, stdout, stderr = invoke(env, "--json", "guide", "/actions/recovery.md")
-	if code != 0 || stderr != "" {
-		t.Fatalf("JSON exit=%d stderr=%q", code, stderr)
-	}
-	guide := decodeObject(t, stdout)
-	if guide["path"] != "/actions/recovery.md" || !strings.Contains(guide["markdown"].(string), "/actions/recovery.md") {
-		t.Fatalf("guide = %#v", guide)
+	code, stdout, stderr = invoke(env, "guide", "/actions/recovery.md")
+	if code != 0 || stderr != "" || stdout != "# page /actions/recovery.md" {
+		t.Fatalf("guide exit=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	code, _, _ = invoke(env, "guide", "../secrets")
 	if code != 2 {
