@@ -11772,6 +11772,15 @@ data:
           service: agentplane.egress.EgressRulesService
         available: true
         caller_profile_id: caller_identity
+      environment_wait:
+        title: Environment readiness waits
+        description: Wait for observed readiness on one exact Environment UID.
+        executor:
+          description: Watch Environment readiness as the calling Identity.
+          executor_kind: EXECUTOR_KIND_ENVIRONMENT_WAIT
+          endpoint: sessions
+        available: true
+        caller_profile_id: caller_identity
       environments:
         title: Environments
         description: Find, create, configure, suspend, resume and delete Environments, and manage Volumes and storage pools.
