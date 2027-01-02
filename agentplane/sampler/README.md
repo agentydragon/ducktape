@@ -149,7 +149,8 @@ does not stop the shared host.
 
 Any replica may authenticate and durably admit a command. The transaction emits a payloadless
 PostgreSQL notification on `central_sampler_work`; the shared wakeups Hub also listens on
-`central_sampler_outbox` for History export. Work notifications carry no Session or Pod route:
+`central_sampler_outbox` for History export. Export notifications carry the changed Session ID.
+Work notifications carry no Session or Pod route:
 resident owners scan pending work for their held lease token, while other replicas claim only
 Sessions with unowned or expired leases. The runtime uses work notifications as wakeups for
 level-triggered reconciliation: committed database rows remain authoritative. It subscribes before

@@ -135,10 +135,10 @@ UPDATE sampler_journal_protection SET reclaimed_through = sqlc.arg(reclaimed_thr
 WHERE session_id = sqlc.arg(session_id) AND reclaimed_through = sqlc.arg(previous_reclaimed) AND verified_through = sqlc.arg(verified_through)
 RETURNING reclaimed_through;
 
--- notify publishes only on the first cursor write of a transaction; pg_notify runs only when the CASE selects it.
+-- Notify on the first cursor write per Session in a transaction.
 -- name: PublishJournalCursor :exec
 UPDATE sampler_session SET cursor = sqlc.arg(cursor)::integer WHERE id = sqlc.arg(session_id)
-RETURNING CASE WHEN sqlc.arg(notify)::bool THEN pg_notify('central_sampler_outbox', '') END;
+RETURNING CASE WHEN sqlc.arg(notify)::bool THEN pg_notify('central_sampler_outbox', id) END;
 
 -- name: InsertJournalEvent :exec
 INSERT INTO sampler_event (session_id, sequence, entry) VALUES (sqlc.arg(session_id), sqlc.arg(through)::bigint + 1, sqlc.arg(entry));
@@ -153,7 +153,7 @@ WITH appended AS (
     INSERT INTO sampler_event (session_id, sequence, entry) VALUES (sqlc.arg(session_id), sqlc.arg(through)::bigint + 1, sqlc.arg(entry))
 )
 UPDATE sampler_session SET cursor = sqlc.arg(cursor)::integer WHERE id = sqlc.arg(session_id)
-RETURNING CASE WHEN sqlc.arg(notify)::bool THEN pg_notify('central_sampler_outbox', '') END;
+RETURNING CASE WHEN sqlc.arg(notify)::bool THEN pg_notify('central_sampler_outbox', id) END;
 
 -- name: AppendJournalEventsAndPublish :exec
 WITH appended AS (
@@ -162,7 +162,7 @@ WITH appended AS (
     FROM unnest(sqlc.arg(entries)::bytea[]) WITH ORDINALITY AS batch(entry, ordinal)
 )
 UPDATE sampler_session SET cursor = sqlc.arg(cursor)::integer WHERE id = sqlc.arg(session_id)
-RETURNING CASE WHEN sqlc.arg(notify)::bool THEN pg_notify('central_sampler_outbox', '') END;
+RETURNING CASE WHEN sqlc.arg(notify)::bool THEN pg_notify('central_sampler_outbox', id) END;
 
 -- name: ExportCheckpoint :one
 SELECT cursor FROM sampler_export_checkpoint WHERE session_id = sqlc.arg(session_id) AND destination = sqlc.arg(destination);

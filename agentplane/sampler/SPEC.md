@@ -290,7 +290,7 @@ new admission, it emits a payloadless `NOTIFY` on `central_sampler_work`. The ex
 wakeups Hub listens on both `central_sampler_work` and `central_sampler_outbox`: the work channel
 signals the runtime to query all pending work for Sessions whose lease tokens it holds locally,
 including setup, accepted commands and live handles. The separate outbox channel wakes History
-export. Notifications are only wakeups, not durable work or routing information. The committed
+export with the Session ID whose journal advanced. Notifications are only wakeups. The committed
 command row remains authoritative, and the two channels remain separate. An owner never receives
 a command by direct replica or Pod RPC. Independently, a replica
 may claim pending work only when the Session lease is unowned or expired.
@@ -1101,9 +1101,9 @@ snapshot advances the checkpoint before new commits become eligible for their ow
 Cancellation leaves durable pending work for the next replica to catch up.
 Bounded exporter scheduling quanta share exporter capacity between Sessions, independently of
 active-execution slots. The shared PostgreSQL wakeups Hub dispatches `central_sampler_work` signals
-to resident Session drivers and `central_sampler_outbox` signals to the idle exporter. Listener
-reconnection triggers durable catch-up scans for both paths; periodic reconciliation also remains
-enabled for Session work. Within exporter scheduling, only export failures incur retry backoff,
+to resident Session drivers and `central_sampler_outbox` signals to the export scheduler. Listener
+reconnection triggers durable catch-up scans for both paths, and both periodically reconcile.
+Within exporter scheduling, only export failures incur retry backoff,
 per Session, exponential, and reset by progress. Caught-up
 archives retain no streams or tasks. History unavailability delays display while the sampler
 retains its outbox.

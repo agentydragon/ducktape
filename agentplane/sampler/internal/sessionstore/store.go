@@ -487,7 +487,7 @@ func (s *Store) flushJournal(ctx context.Context, tx *sql.Tx, session *Session) 
 			return err
 		}
 		if written == session.Cursor {
-			if err := publishJournalCursor(ctx, func(notify bool) error {
+			if err := publishJournalCursor(ctx, session.ID, func(notify bool) error {
 				return sqlcdb.New(tx).PublishJournalCursor(ctx, int32(session.Cursor), session.ID, notify)
 			}); err != nil {
 				return err
@@ -525,7 +525,7 @@ func insertJournalRowBatch(ctx context.Context, tx *sql.Tx, session *Session, th
 		return q.InsertJournalEvents(ctx, session.ID, int64(through), rows)
 	}
 	// The final standalone insert shares the cursor update statement.
-	return publishJournalCursor(ctx, func(notify bool) error {
+	return publishJournalCursor(ctx, session.ID, func(notify bool) error {
 		if single {
 			return q.AppendJournalEventAndPublish(ctx, sqlcdb.AppendJournalEventAndPublishParams{
 				Cursor: int32(session.Cursor), SessionID: session.ID, Notify: notify, Through: int64(through), Entry: rows[0],
@@ -537,15 +537,19 @@ func insertJournalRowBatch(ctx context.Context, tx *sql.Tx, session *Session, th
 	})
 }
 
-// publish writes the cursor and, on a transaction's first cursor write, notifies OutboxChannel in the same
-// statement. PostgreSQL delivers the wakeup only when the entire transaction commits.
-func publishJournalCursor(ctx context.Context, publish func(notify bool) error) error {
+// The first cursor write per Session also notifies OutboxChannel in the same
+// statement. PostgreSQL delivers the wakeup only when the transaction commits.
+func publishJournalCursor(ctx context.Context, sessionID string, publish func(notify bool) error) error {
 	batch := journalBatchFromContext(ctx)
-	if err := publish(batch == nil || !batch.notified); err != nil {
+	notify := batch == nil || !batch.notified[sessionID]
+	if err := publish(notify); err != nil {
 		return err
 	}
-	if batch != nil {
-		batch.notified = true
+	if batch != nil && notify {
+		if batch.notified == nil {
+			batch.notified = make(map[string]bool)
+		}
+		batch.notified[sessionID] = true
 	}
 	return nil
 }
