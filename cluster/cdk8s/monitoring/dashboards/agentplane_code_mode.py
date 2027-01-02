@@ -1,0 +1,112 @@
+"""The PostgreSQL Code Mode pool and its supervisors in staging."""
+
+from grafana_foundation_sdk.models import dashboard
+
+from cluster.cdk8s.monitoring.dashboards.agentplane_panels import AgentplaneDashboard
+
+_SUPERVISOR = 'job="agentplane/code-mode-supervisor"'
+_POOL = 'job=~"agentplane/(central-sampler|code-mode-supervisor)"'
+
+
+def build_dashboard() -> dashboard.Dashboard:
+    page = AgentplaneDashboard(
+        "Code Mode",
+        "agentplane-code-mode",
+        "Staging Code Mode: PostgreSQL transactions, claimed cells, and supervisor capacity.",
+        "code-mode",
+    )
+    page.summary(
+        1,
+        "Pending cells",
+        f"max(code_mode_pending_cells{{{_SUPERVISOR}}})",
+        "Unclaimed cells, including those waiting for a Session slot.",
+    )
+    page.summary(
+        2,
+        "Oldest pending cell",
+        f"max(code_mode_oldest_pending_cell_seconds{{{_SUPERVISOR}}})",
+        "Age of the oldest unclaimed cell in PostgreSQL. Each supervisor sees the same queue.",
+        unit="s",
+    )
+    page.summary(
+        3,
+        "Active claims",
+        f"sum(code_mode_supervisor_active_cells{{{_SUPERVISOR}}})",
+        "Claims currently occupying a local slot, including worker startup and retirement.",
+    )
+    page.summary(
+        4,
+        "Supervisor cell capacity",
+        f"sum(code_mode_supervisor_cell_limit{{{_SUPERVISOR}}})",
+        "Sum of configured slots across reporting supervisors. Session concurrency can reduce available capacity.",
+    )
+    page.chart(
+        0,
+        "Transaction failures",
+        "ops",
+        "Five-minute rate by named pool transaction and result. SQLSTATE 40P01 is deadlock; 40001 is serialization failure.",
+        (
+            f'sum by (operation, outcome) (rate(code_mode_transactions_total{{{_POOL},outcome!="ok"}}[5m]))',
+            "{{operation}} · {{outcome}}",
+        ),
+    )
+    page.chart(
+        1,
+        "Transaction latency · p95",
+        "s",
+        "Five-minute percentiles, from transaction entry to return, including commit.",
+        (
+            f"histogram_quantile(0.95, sum by (le, operation) (rate(code_mode_transaction_duration_seconds_bucket{{{_POOL}}}[5m])))",
+            "{{operation}}",
+        ),
+    )
+    page.chart(
+        2,
+        "Cells by outcome",
+        "ops",
+        "Five-minute rate at the end of a local claim. Lease and commit failures may lack a durable terminal event.",
+        (f"sum by (outcome) (rate(code_mode_cells_finished_total{{{_SUPERVISOR}}}[5m]))", "{{outcome}}"),
+        stacked=True,
+    )
+    page.chart(
+        3,
+        "Cell claim duration · p95",
+        "s",
+        "Local claim processing through retirement. Covers startup and settlement; excludes queue wait.",
+        (
+            f"histogram_quantile(0.95, sum by (le, outcome) (rate(code_mode_cell_claim_duration_seconds_bucket{{{_SUPERVISOR}}}[5m])))",
+            "{{outcome}}",
+        ),
+    )
+    page.chart(
+        4,
+        "Claims by scan trigger",
+        "ops",
+        "Five-minute rates. A rescan can win a race with NOTIFY; a rescan claim does not prove a notification was lost.",
+        (f"sum by (trigger) (rate(code_mode_cells_claimed_total{{{_SUPERVISOR}}}[5m]))", "{{trigger}}"),
+    )
+    page.chart(
+        5,
+        "Worker launch · p95",
+        "s",
+        "Launch attempt until worker handshake or failure. Early exits do not identify a sandbox failure cause.",
+        (
+            f"histogram_quantile(0.95, sum by (le, outcome) (rate(code_mode_worker_launch_duration_seconds_bucket{{{_SUPERVISOR}}}[5m])))",
+            "{{outcome}}",
+        ),
+    )
+    page.chart(
+        6,
+        "Queue snapshot availability",
+        "short",
+        "A zero means the database query failed; a missing series means no exporter reported.",
+        (f"min(code_mode_queue_snapshot_up{{{_SUPERVISOR}}})", "Queue snapshot"),
+    )
+    page.chart(
+        7,
+        "Draining supervisors",
+        "short",
+        "Supervisors that stopped claiming and are waiting for active workers to retire.",
+        (f"sum(code_mode_supervisor_draining{{{_SUPERVISOR}}})", "Draining"),
+    )
+    return page.build()

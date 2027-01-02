@@ -48,6 +48,7 @@ def test_agentplane_dashboard_links_and_folder(scratch_app: App) -> None:
     dashboards = {doc["metadata"]["name"]: doc["spec"] for doc in resources if doc["kind"] == "GrafanaDashboard"}
     pages = {
         "agentplane",
+        "agentplane-code-mode",
         "agentplane-history",
         "agentplane-github-observer",
         "agentplane-postgres",

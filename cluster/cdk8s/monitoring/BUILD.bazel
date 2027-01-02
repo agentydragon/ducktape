@@ -238,6 +238,7 @@ py_library(
     srcs = ["grafana_instance.py"],
     data = [
         "//cluster/cdk8s/monitoring/dashboards:agentplane.json",
+        "//cluster/cdk8s/monitoring/dashboards:agentplane-code-mode.json",
         "//cluster/cdk8s/monitoring/dashboards:agentplane-environments.json",
         "//cluster/cdk8s/monitoring/dashboards:agentplane-github-observer.json",
         "//cluster/cdk8s/monitoring/dashboards:agentplane-go-runtime.json",

@@ -13,6 +13,7 @@ _PAGES = {
     "agentplane-runtime-gateway": "Runtime Gateway",
     "agentplane-go-runtime": "Go runtime",
     "agentplane": "Sampler",
+    "agentplane-code-mode": "Code Mode",
     "agentplane-history": "History",
     "agentplane-postgres": "PostgreSQL",
     "agentplane-github-observer": "GitHub Observer",

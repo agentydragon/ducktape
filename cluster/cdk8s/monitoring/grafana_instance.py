@@ -337,6 +337,7 @@ type Dashboard = LocalDashboard | GrafanaComDashboard
 
 
 _DASHBOARD_DEFINITIONS: tuple[Dashboard, ...] = (
+    LocalDashboard("agentplane-code-mode", "Agentplane", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("agentplane", "Agentplane", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("agentplane-environments", "Agentplane", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("agentplane-runtime-gateway", "Agentplane", (("DS_MIMIR", "mimir"),)),

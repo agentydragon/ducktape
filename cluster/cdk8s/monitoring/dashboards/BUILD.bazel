@@ -504,3 +504,19 @@ grafana_dashboard_visual_test(
     dashboard = ":agentplane-history.json",
     fixture = ":agentplane_metrics",
 )
+
+grafana_dashboard(
+    name = "agentplane_code_mode",
+    srcs = ["agentplane_code_mode.py"],
+    deps = [
+        ":agentplane_panels",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_code_mode_dashboard_visual_test",
+    src = "test_agentplane_code_mode_dashboard_visual.py",
+    dashboard = ":agentplane-code-mode.json",
+    fixture = ":agentplane_metrics",
+)
