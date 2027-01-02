@@ -258,11 +258,15 @@ func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
 func TestCredentialIsSentAsBearerAndNeverPrinted(t *testing.T) {
 	fake, endpoint := newActionFake(t)
 	fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
-		return nil, status.Error(codes.PermissionDenied, "test refusal")
+		return nil, status.Error(codes.Unauthenticated, "test refusal for Bearer "+testCredential)
 	}
-	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID)
-	if code != invocation.ExitRefused || strings.Contains(stdout+stderr, testCredential) {
-		t.Errorf("exit %d; credential appeared in output: %q %q", code, stdout, stderr)
+	env := listService(actionsEnv(endpoint), "history", "http://history.test.invalid")
+	code, stdout, stderr := invoke(env, "actions", "get", missingID)
+	got := errorOf(t, stderr)
+	if code != invocation.ExitRefused || got.Code != "UNAUTHENTICATED" || got.Source != "grpc" || stdout != "" ||
+		strings.Contains(stderr, testCredential) || strings.Contains(stderr, "history.test.invalid") ||
+		!strings.Contains(got.Message, "actions, history") || !strings.Contains(got.Message, "/platform/rpc_troubleshooting.md") {
+		t.Errorf("exit %d, stdout %q, error %+v; want auth diagnostics with route names and guide only", code, stdout, got)
 	}
 	for _, call := range fake.callLog() {
 		if len(call.authorization) != 1 || call.authorization[0] != "Bearer "+testCredential {
@@ -282,13 +286,16 @@ func TestEachGroupNeedsItsOwnConfiguration(t *testing.T) {
 		{[]string{"notifications", "subscriptions"}, "lists no " + testServices["sessions"]},
 		{[]string{"egress", "rules"}, "lists no " + testServices["egress_rules"]},
 	}
-	// Only the Environment Service is listed, and nothing listens there.
-	env := listService(map[string]string{}, "environments", "http://"+listenertest.RefusingAddress(t))
+	// Only the Environment Service is listed.
+	const endpoint = "http://environments.test.invalid"
+	env := listService(map[string]string{"AGENTPLANE_ENVIRONMENTS_CREDENTIAL": testCredential}, "environments", endpoint)
 	for _, tc := range cases {
 		code, stdout, stderr := invoke(env, append(tc.args)...)
 		got := errorOf(t, stderr)
-		if code != invocation.ExitUsage || stdout != "" || !strings.Contains(got.Message, tc.missing) {
-			t.Errorf("%v: exit %d, stdout %q, error %+v; want exit 2 naming %s", tc.args, code, stdout, got, tc.missing)
+		if code != invocation.ExitUsage || stdout != "" || !strings.Contains(got.Message, tc.missing) ||
+			!strings.Contains(got.Message, "/platform/rpc_troubleshooting.md") || !strings.Contains(got.Message, "environments") ||
+			strings.Contains(stderr, testCredential) || strings.Contains(stderr, endpoint) {
+			t.Errorf("%v: exit %d, stdout %q, error %+v; want exit 2 naming %s with route guidance", tc.args, code, stdout, got, tc.missing)
 		}
 	}
 }

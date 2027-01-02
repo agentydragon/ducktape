@@ -1,50 +1,28 @@
-"""Render the deployment-wide Session guide and related environment values."""
+"""Configure the first-party CLI routes for managed Environments."""
 
 from dataclasses import dataclass
 
 from agentplane.cli import config_pb2 as cli_config_pb2
-from agentplane.session_instructions.platform_instructions import SessionRuntime, render_platform_instructions
-from cluster.cdk8s.agentplane import actions, docs, exposed_services, platform_routes, session_dispatcher
+from cluster.cdk8s.agentplane import docs, exposed_services, platform_routes
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.config_format import compact_json_config
 
 
 @dataclass(frozen=True)
 class ServiceUrls:
-    """The base URLs of the services a Session calls, as the platform instructions list them."""
+    """Routes supplied to the managed Environment's CLI."""
 
-    platform_routes: str
-    actions: str
-    sessions: str
     docs: str
     rpc_services: cli_config_pb2.RpcServices
 
 
 def service_urls(env: Environment, *, egress_host: str = "127.0.0.1") -> ServiceUrls:
-    actions_service = actions.service(env.namespace)
-    sessions_service = session_dispatcher.sessions_service(env.namespace)
     listener = platform_routes.listener_url(host=egress_host)
     return ServiceUrls(
-        platform_routes=listener,
-        actions=f"http://{actions_service.authority}",
-        sessions=f"http://{sessions_service.authority}",
         docs=f"http://{docs.tls_service(env.namespace).authority}",
         rpc_services=exposed_services.rpc_services(
             exposed_services.exposed_services(env.namespace), platform_listener=listener
         ),
-    )
-
-
-def platform_instructions(env: Environment, *, session_runtime: SessionRuntime, egress_host: str = "127.0.0.1") -> str:
-    """Render the full platform guide with this environment's service URLs."""
-    urls = service_urls(env, egress_host=egress_host)
-    return render_platform_instructions(
-        egress_api_url=urls.platform_routes,
-        actions_service_url=urls.actions,
-        sessions_service_url=urls.sessions,
-        environments_service_url=urls.platform_routes,
-        docs_service_url=urls.docs,
-        session_runtime=session_runtime,
     )
 
 
