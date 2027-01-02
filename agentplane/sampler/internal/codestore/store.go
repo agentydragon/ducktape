@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -66,7 +67,7 @@ func (s *Store) Claim(ctx context.Context, incarnation uuid.UUID, maxLive int64,
 
 func (s *Store) claimSession(ctx context.Context, session string, incarnation uuid.UUID, maxLive int64, duration time.Duration) (*Cell, error) {
 	var cell *Cell
-	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "code_mode.claim", func(tx *sql.Tx) error {
+	err := s.transaction(ctx, "code_mode.claim", func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
 		locked, err := q.TryLockCodeModeSession(ctx, session)
 		if err != nil || !locked {
@@ -106,7 +107,7 @@ func (s *Store) claimSession(ctx context.Context, session string, incarnation uu
 
 // Renew keeps the cell lease live. It fails if the lease already expired.
 func (s *Store) Renew(ctx context.Context, cell *Cell, duration time.Duration) error {
-	return postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "code_mode.renew", func(tx *sql.Tx) error {
+	return s.transaction(ctx, "code_mode.renew", func(tx *sql.Tx) error {
 		_, err := cellLeases.Renew(ctx, tx, cell.lease, duration)
 		return err
 	})
@@ -115,7 +116,7 @@ func (s *Store) Renew(ctx context.Context, cell *Cell, duration time.Duration) e
 // CancelRequested reads control state only for a cell whose claim is still live.
 func (s *Store) CancelRequested(ctx context.Context, cell *Cell) (bool, error) {
 	var requested bool
-	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "code_mode.cancel_requested", func(tx *sql.Tx) error {
+	err := s.transaction(ctx, "code_mode.cancel_requested", func(tx *sql.Tx) error {
 		return cellLeases.FenceRow(ctx, tx, cell.lease, "cancel_requested").Scan(&requested)
 	})
 	return requested, err
@@ -124,7 +125,7 @@ func (s *Store) CancelRequested(ctx context.Context, cell *Cell) (bool, error) {
 // ReadCallResult returns nil while the Sampler has not answered the call.
 func (s *Store) ReadCallResult(ctx context.Context, cell *Cell, seq int64) (*codemodepb.CallResult, error) {
 	var result *codemodepb.CallResult
-	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "code_mode.read_call_result", func(tx *sql.Tx) error {
+	err := s.transaction(ctx, "code_mode.read_call_result", func(tx *sql.Tx) error {
 		if err := cellLeases.Fence(ctx, tx, cell.lease); err != nil {
 			return err
 		}
@@ -145,4 +146,11 @@ func (s *Store) ReadCallResult(ctx context.Context, cell *Cell, seq int64) (*cod
 		return nil, err
 	}
 	return result, nil
+}
+
+func (s *Store) transaction(ctx context.Context, operation string, f func(*sql.Tx) error) error {
+	start := time.Now()
+	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, operation, f)
+	codemetrics.Transaction(ctx, operation, start, err)
+	return err
 }
