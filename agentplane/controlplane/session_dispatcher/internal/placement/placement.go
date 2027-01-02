@@ -46,8 +46,12 @@ func PlacementFromRequest(request *dispatcherpb.CreateSessionRequest) (SessionPl
 		}
 		return EnvironmentHosted, nil
 	case CentralSampler:
-		if !canonicaluuid.Valid(uid) {
-			return "", status.Error(codes.InvalidArgument, "central_sampler_v1 requires an executor Environment UID")
+		if sessionplacement.HasNoExecutor(spec.GetPlacement()) {
+			if request.SetupScript != nil || spec.GetCwd() != "" {
+				return "", status.Error(codes.InvalidArgument, "a Sampler Session without an Environment cannot set setup_script or cwd")
+			}
+		} else if !canonicaluuid.Valid(uid) {
+			return "", status.Error(codes.InvalidArgument, "central_sampler_v1 executor Environment UID must be a canonical UUID")
 		}
 		return CentralSampler, nil
 	default:

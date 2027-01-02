@@ -16,9 +16,6 @@ retains authority through its bindings. [Lifetime](../docs/adr_identities.md#lif
   [access grouping](task_dag.md#session_access_grouping_design--access-groups-across-independent-sessions-and-environments).
   Cross-Identity sends need a `send_inbox_message` grant on the recipient's Identity. Broader
   History reads stay held by `THREAD_READ_POLICY_DESIGN`.
-- **Action boxes.** Should creation stay behind a privileged component acting for the Identity,
-  or may its own SVID authorize direct creation? Preserve policy-controlled automatic approval
-  for MCP clients using shell commands and egress credentials.
 
 ## Changing an environment's identity
 

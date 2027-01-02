@@ -159,7 +159,6 @@ flowchart LR
     cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
     cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
     sampler -->|Responses HTTPS or WebSocket: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
-    actions -->|Action Pods| k8s
     actions -->|policy watches, workload credential resolution, policy-group writes: Actions SVID mTLS; policy-group reads: typed envelope for delegation| policy
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     llm -->|Identity and route-grant watches, workload credential resolution: LLM ingress SVID mTLS| policy

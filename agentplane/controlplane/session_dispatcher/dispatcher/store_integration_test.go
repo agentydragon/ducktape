@@ -1046,6 +1046,73 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	}
 }
 
+func TestSamplerSessionWithoutEnvironmentDeliversMailboxNotice(t *testing.T) {
+	ctx := admitted(t)
+	queueStore := testStore(t, 3)
+	names := identityNames(testExecutionIdentity())
+	service := &Service{
+		IdentityNames: names, Store: queueStore, DispatcherServices: sets.New(peertls.AppURI),
+		CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("test-sampler")},
+	}
+	request := &dispatcherpb.CreateSessionRequest{
+		SessionId: uuid.NewString(), IdentityUid: new(testExecutionIdentity().GetUid()),
+		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{
+			Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{}},
+		}},
+	}
+	for _, opt := range []func(*dispatcherpb.CreateSessionRequest){
+		func(r *dispatcherpb.CreateSessionRequest) { r.SetupScript = proto.String("") },
+		func(r *dispatcherpb.CreateSessionRequest) { r.Spec.Cwd = "/test-workspace" },
+	} {
+		bad := proto.CloneOf(request)
+		opt(bad)
+		if _, err := service.CreateSession(ctx, bad); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("Environment-free Session accepted an Environment setting: %v", err)
+		}
+	}
+	opened, err := service.CreateSession(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := opened.GetSession().GetPlacementGeneration(); got != 1 {
+		t.Fatalf("initial placement generation = %d, want 1", got)
+	}
+	if _, err := service.CreateSession(ctx, proto.CloneOf(request)); err != nil {
+		t.Fatalf("retry Environment-free opening: %v", err)
+	}
+	if _, err := queueStore.AppendMailboxMessage(ctx, request.SessionId, store.MailboxMessage{
+		SenderIdentityUID: testExecutionIdentity().GetUid(), IdempotencyKey: "test-notice", Body: "test message",
+	}, store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4},
+		store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queueStore.PrepareDueMailboxNotices(ctx, time.Now().Add(time.Minute),
+		store.NoticeDebounce{Quiet: time.Second, MaxWait: time.Second, BatchableMaxWait: time.Second},
+		store.ServiceCaller{SPIFFEID: peertls.SessionsURI}); err != nil {
+		t.Fatal(err)
+	}
+	notice, err := queueStore.LatestMailboxNotice(ctx, request.SessionId)
+	if err != nil || notice == nil || notice.ThroughCursor != 1 {
+		t.Fatalf("mailbox notice = %+v, %v", notice, err)
+	}
+	runtime := &acceptingRuntime{calls: make(chan string, 2)}
+	worker := &DeliveryWorker{Store: queueStore, IdentityNames: names, Delivery: runtime}
+	worker.init()
+	defer worker.queue.ShutDown()
+	for range 2 {
+		if err := worker.processSession(ctx, request.SessionId); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(runtime.calls) != 2 || <-runtime.calls != "opening:"+request.SessionId || <-runtime.calls != notice.CommandID {
+		t.Fatal("opening and mailbox notice did not reach the Sampler in order")
+	}
+	delivered, err := queueStore.GetDispatch(ctx, notice.CommandID)
+	if err != nil || delivered.State != store.AdmittedState || delivered.EnvironmentUID != "" {
+		t.Fatalf("mailbox dispatch = %+v, %v", delivered, err)
+	}
+}
+
 func TestCreateSessionRejectsNonCanonicalUUIDBeforeRecording(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)

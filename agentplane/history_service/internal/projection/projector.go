@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
@@ -15,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/sampler/executorhistory"
 	"github.com/google/uuid"
 )
 
@@ -214,6 +216,9 @@ func (p *Projector) projectEntries(
 			summary.LastTurnStatus = sql.NullInt64{Int64: int64(completed.GetStatus()), Valid: true}
 		}
 		summary.IdleSince = nextIdleSince(summary.IdleSince, entry.GetEvent())
+		if uid := executorhistory.RequestedEnvironment(entry.GetEvent().GetBoundaryRecord()); uid != "" && !slices.Contains(summary.ExecutorEnvironmentUIDs, uid) {
+			summary.ExecutorEnvironmentUIDs = append(summary.ExecutorEnvironmentUIDs, uid)
+		}
 	}
 	last := entries[len(entries)-1].GetCursor()
 	if _, err := projectLifecycle(ctx, tx, sessionID, summary, page, last); err != nil {

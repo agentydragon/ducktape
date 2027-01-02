@@ -104,6 +104,7 @@ func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*hist
 			SessionId: sessionID.String(), CommittedCursor: uint64(row.LastCursor), FoldedThrough: uint64(row.ThroughCursor.Int64),
 			FirstEventAt: timestamp(row.FirstEventAt), LastEventAt: timestamp(row.LastEventAt), LastModelActivityAt: timestamp(row.LastModelActivityAt), IdleSince: timestamp(row.IdleSince),
 			EnvironmentUid: row.EnvironmentUID, ProjectionEpoch: row.ProjectionEpoch,
+			ExecutorEnvironmentUids: row.ExecutorEnvironmentUids,
 		}
 		if row.LastTurnStatus.Valid {
 			summary.LastTurnStatus = new(eventpb.TurnStatus(row.LastTurnStatus.Int64))

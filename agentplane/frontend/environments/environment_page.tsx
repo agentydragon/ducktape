@@ -14,7 +14,7 @@ import { BackButton } from "../ui/back_button";
 import { ContentTabPanel } from "../ui/content_tabs/panel";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -48,6 +48,7 @@ import { pendingThread, threadPath } from "../thread_sessions/attachments";
 import { NewSessionForm } from "../sessions/new_session_form";
 import { EnvironmentSessionsPlaceholder, EnvironmentSessionsTable } from "../sessions/environment_sessions";
 import { useSessionsLive } from "../sessions/live";
+import { findEnvironmentSessions } from "../sessions/history_client";
 import { beginSessionCreate, finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { langfuseEnvironmentTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
@@ -67,6 +68,7 @@ type PendingCreate = { sessionId: string; state?: SessionStatus_Materialization;
 const TABS = ["sessions", "egress_log", "identity", "status", "console"] as const;
 type Tab = (typeof TABS)[number];
 const DEFAULT_TAB: Tab = "sessions";
+const SESSION_PAGE_SIZE = 200;
 
 function isTab(value: string | null): value is Tab {
   return TABS.includes(value as Tab);
@@ -167,7 +169,7 @@ export function EnvironmentPage({
   }, [launch]);
   const [confirmingDelete, setConfirmingDelete] = useState<EnvironmentDeletion | null>(null);
   const [includeArchived, setIncludeArchived] = useState(false);
-  const [sessionLimit, setSessionLimit] = useState(200);
+  const [sessionLimit, setSessionLimit] = useState(SESSION_PAGE_SIZE);
 
   const inventory = useRequiredEnvironmentsLive();
   const candidate = inventory.snapshot?.find((item) => item.name === name);
@@ -180,12 +182,40 @@ export function EnvironmentPage({
   }, [name, environmentUID]);
   // History remains available after the resource disappears; do not use a prior route's UID.
   const listingEnvironmentUID = environmentUID ?? (lastTarget?.name === name ? lastTarget.uid : undefined);
+  const historyMatches = useInfiniteQuery({
+    queryKey: ["environment-session-history", listingEnvironmentUID],
+    queryFn: listingEnvironmentUID
+      ? ({ pageParam, signal }) => findEnvironmentSessions(listingEnvironmentUID, pageParam, SESSION_PAGE_SIZE, signal)
+      : skipToken,
+    initialPageParam: "",
+    getNextPageParam: (page) => page.nextAfterSessionId || undefined,
+    // Membership is paged on demand; Session and Environment status arrive on their watches.
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+  const environmentHistory = useMemo(
+    () =>
+      historyMatches.data && {
+        sessionIds: new Set(
+          historyMatches.data.pages.flatMap((page) => page.sessions.map(({ sessionId }) => sessionId))
+        ),
+        hasMore: historyMatches.hasNextPage,
+      },
+    [historyMatches.data, historyMatches.hasNextPage]
+  );
   const sessionRequest = useMemo(
     () =>
       listingEnvironmentUID
-        ? { environmentUID: listingEnvironmentUID, limit: sessionLimit, search: null, includeArchived }
+        ? {
+            environmentUID: listingEnvironmentUID,
+            environmentHistory,
+            limit: sessionLimit,
+            search: null,
+            includeArchived,
+          }
         : null,
-    [listingEnvironmentUID, sessionLimit, includeArchived]
+    [listingEnvironmentUID, environmentHistory, sessionLimit, includeArchived]
   );
   const sessionLive = useSessionsLive(sessionRequest, null, true);
   // Never combine policy or session data from an old incarnation with its same-name replacement. Through an inventory
@@ -653,9 +683,31 @@ export function EnvironmentPage({
                 onError={setError}
               />
             </div>
+            {historyMatches.isError && (
+              <Alert color="red" title="Could not read Sessions from History">
+                <Text size="sm">{displayableError(historyMatches.error)}</Text>
+                <Button
+                  variant="subtle"
+                  size="compact-xs"
+                  onClick={() => {
+                    if (historyMatches.isFetchNextPageError) void historyMatches.fetchNextPage();
+                    else void historyMatches.refetch();
+                  }}
+                >
+                  Retry
+                </Button>
+              </Alert>
+            )}
             {currentSessions === null ? (
               !sessionsUnavailable && <EnvironmentSessionsPlaceholder status={sessionsSource} />
-            ) : visibleSessions.length === 0 && !sessionsUnavailable ? (
+            ) : visibleSessions.length === 0 && historyMatches.isLoading ? (
+              <Text c="dimmed" role="status">
+                Finding Sessions in History…
+              </Text>
+            ) : visibleSessions.length === 0 &&
+              !sessionsUnavailable &&
+              !historyMatches.isError &&
+              !currentSessions.more ? (
               <Text c="dimmed">No sessions yet.</Text>
             ) : (
               <EnvironmentSessionsTable
@@ -666,7 +718,14 @@ export function EnvironmentPage({
               />
             )}
             {currentSessions?.more && (
-              <Button variant="subtle" onClick={() => setSessionLimit((limit) => limit + 200)}>
+              <Button
+                variant="subtle"
+                loading={historyMatches.isFetching}
+                onClick={() => {
+                  setSessionLimit((limit) => limit + SESSION_PAGE_SIZE);
+                  if (historyMatches.hasNextPage) void historyMatches.fetchNextPage();
+                }}
+              >
                 Load more sessions
               </Button>
             )}

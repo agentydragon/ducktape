@@ -46,8 +46,9 @@ type sessionListFixture struct {
 func (f *sessionListFixture) ListSessions(_ context.Context, _ *dispatcherpb.ListSessionsRequest) (*dispatcherpb.ListSessionsResponse, error) {
 	return &dispatcherpb.ListSessionsResponse{
 		Sessions: []*dispatcherpb.Session{{
-			SessionId: "58cae82c-453d-4de7-ae5b-17a8f7596077", Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "queued-environment-uid"}}},
-			Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_MATERIALIZATION_WAITING},
+			SessionId: "58cae82c-453d-4de7-ae5b-17a8f7596077",
+			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{}}},
+			Status:    &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_MATERIALIZATION_WAITING},
 		}},
 		NextPageToken: "next-page",
 	}, nil
@@ -256,6 +257,10 @@ func TestReflectedDispatcher(t *testing.T) {
 	got := new(dispatcherpb.ListSessionsResponse)
 	if err := protojson.Unmarshal([]byte(out), got); err != nil || got.GetNextPageToken() != "next-page" || len(got.GetSessions()) != 1 {
 		t.Fatalf("response %q: %v", out, err)
+	}
+	central := got.GetSessions()[0].GetPlacement().GetCentralSamplerV1()
+	if central == nil || central.ExecutorEnvironmentUid != nil || strings.Contains(out, "executorEnvironmentUid") {
+		t.Fatalf("response lost central placement or invented an Environment: %s", out)
 	}
 	if req := onlyRequest[*dispatcherpb.ListSessionsRequest](t, &fixture.unaryLog); req.GetLimit() != 3 || req.GetPageToken() != "abc" {
 		t.Fatalf("request: %v", req)

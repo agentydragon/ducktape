@@ -12,11 +12,21 @@ import {
   type ReadSessionEventsResponse,
   type ReadSessionObservationsRequest,
   type ReadSessionObservationsResponse,
+  type FindSessionsResponse,
   type SessionSummary,
 } from "../../history_service/api/history_service_pb";
 
 export async function getSessionSummary(sessionId: string, signal?: AbortSignal): Promise<SessionSummary> {
   return required((await historyServiceClient.getSessionSummary({ sessionId }, { signal })).summary, "summary");
+}
+
+export function findEnvironmentSessions(
+  environmentUid: string,
+  afterSessionId: string,
+  limit: number,
+  signal: AbortSignal
+): Promise<FindSessionsResponse> {
+  return historyServiceClient.findSessions({ environmentUid, afterSessionId, limit }, { signal });
 }
 
 export function nextStored(cursor: bigint, ranges: ReadonlyArray<{ first: bigint; last: bigint }>): bigint {
