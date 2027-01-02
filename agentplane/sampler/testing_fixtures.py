@@ -11,7 +11,7 @@ from python.runfiles import Runfiles
 
 from agentplane.sampler import config_pb2
 from agentplane.sampler.testing import Endpoint, settings
-from agentplane.testing.codex_fixtures import ExecutorServer, code_mode_host, codex_binary, database_url
+from agentplane.testing.codex_fixtures import ExecutorServer, codex_binary, database_url
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.postgres_fixtures import (
     database_names,
@@ -23,7 +23,6 @@ from testing.postgres_fixtures import (
 
 # These imported fixtures are part of this plugin's public pytest surface.
 __all__ = [
-    "code_mode_host",
     "codex_binary",
     "database_names",
     "database_url",
@@ -41,9 +40,9 @@ async def endpoint() -> AsyncIterator[Endpoint]:
 
 
 @pytest.fixture
-def config(endpoint: Endpoint, execution_target: str, codex_binary: str, code_mode_host: str) -> config_pb2.Settings:
+def config(endpoint: Endpoint, execution_target: str, codex_binary: str) -> config_pb2.Settings:
     """Settings that sample from `endpoint` and execute through the shared adapter."""
-    return settings(endpoint.origin, execution_target, codex_binary, code_mode_host, undeclared_outputs_dir())
+    return settings(endpoint.origin, execution_target, codex_binary, undeclared_outputs_dir())
 
 
 @pytest.fixture

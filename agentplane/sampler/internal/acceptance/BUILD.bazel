@@ -5,25 +5,29 @@ _ACCEPTANCE_SRCS = [
     "code_mode_test.go",
     "executor_tap_test.go",
     "harness_test.go",
-    "host_loss_test.go",
     "integration_testmain_test.go",
     "interrupt_test.go",
     "javascript_state_test.go",
     "json_exec_test.go",
     "lost_reply_test.go",
+    "pool_test.go",
     "process_test.go",
     "provider_test.go",
     "setup_test.go",
+    "supervisor_loss_test.go",
     "turn_lifecycle_test.go",
     "view_image_test.go",
 ]
 
 _ACCEPTANCE_DEPS = [
+    "//agentplane/code_mode:code_mode_go_proto",
     "//agentplane/env/api:executor_go_proto",
     "//agentplane/env/runtime/execution/testing/directexecutor",
     "//agentplane/harness_host:harness_host_go_proto",
     "//agentplane/net/peertls",
     "//agentplane/net/peertls/testing",
+    "//agentplane/postgres/background",
+    "//agentplane/proto:database_pool_go_proto",
     "//agentplane/proto:event_go_proto",
     "//agentplane/proto:event_log_go_proto",
     "//agentplane/proto:identity_go_proto",
@@ -32,6 +36,7 @@ _ACCEPTANCE_DEPS = [
     "//agentplane/sampler/api:sampler_admin_go_proto",
     "//agentplane/sampler/api:sampler_go_proto",
     "//agentplane/sampler/internal/codemode",
+    "//agentplane/sampler/internal/codemodepool",
     "//agentplane/sampler/internal/executionstate",
     "//agentplane/sampler/internal/executorintent",
     "//agentplane/sampler/internal/intentrecord",
@@ -44,6 +49,7 @@ _ACCEPTANCE_DEPS = [
     "//agentplane/sampler/internal/testsupport",
     "//agentplane/sampler/migrations",
     "//agentplane/sampler/providers/responses",
+    "//agentplane/sampler/supervisor:config_go_proto",
     "//agentplane/sampler/testing/wiretest",
     "//agentplane/testing/eventually",
     "//agentplane/testing/postgres",
@@ -51,20 +57,26 @@ _ACCEPTANCE_DEPS = [
     "@com_github_google_uuid//:uuid",
     "@io_bazel_rules_go//go/runfiles",
     "@io_k8s_apimachinery//pkg/util/sets",
+    "@com_github_lib_pq//:pq",
     "@org_golang_google_grpc//:grpc",
     "@org_golang_google_grpc//codes",
     "@org_golang_google_grpc//status",
+    "@org_golang_google_protobuf//encoding/protojson",
     "@org_golang_google_protobuf//proto",
     "@org_golang_google_protobuf//types/known/durationpb",
 ]
 
 _DATA = [
+    "//agentplane/code_mode/rust_worker:code_mode_worker",
     "//agentplane/sampler/cmd:code_mode_host_bin",
+    "//agentplane/sampler/supervisor:code_mode_supervisor",
     "@agentplane_codex_cli_linux_x64//:codex_binary",
 ]
 
 _X_DEFS = {
     "github.com/agentydragon/ducktape/agentplane/sampler/internal/acceptance.codeModeHostRlocation": "$(rlocationpath //agentplane/sampler/cmd:code_mode_host_bin)",
+    "github.com/agentydragon/ducktape/agentplane/sampler/internal/acceptance.supervisorRlocation": "$(rlocationpath //agentplane/sampler/supervisor:code_mode_supervisor)",
+    "github.com/agentydragon/ducktape/agentplane/sampler/internal/acceptance.workerRlocation": "$(rlocationpath //agentplane/code_mode/rust_worker:code_mode_worker)",
     "github.com/agentydragon/ducktape/agentplane/sampler/internal/acceptance.codexRlocation": "$(rlocationpath @agentplane_codex_cli_linux_x64//:codex_binary)",
 }
 

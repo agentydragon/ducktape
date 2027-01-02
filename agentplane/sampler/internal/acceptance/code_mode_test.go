@@ -93,21 +93,19 @@ text("done");`))
 	h.assertTurnCompleted(t, sessionID, "notify")
 }
 
-func TestRestartSettlesLiveJavaScriptAndContinues(t *testing.T) {
+func TestRestartPreservesLiveCellAndSavedValues(t *testing.T) {
 	h := newHarness(t)
 	cwd := t.TempDir()
 	effect := filepath.Join(cwd, "cell-effect")
 	sessionID := h.createSession(t, cwd)
 	h.submitInput(t, sessionID, "yielded", "Retain a live JS cell")
 	h.provider.next(t).respond(customToolCall("live-cell", "exec", `// @exec: {"yield_time_ms": 1}
+await store("fixture-key", "retained");
 await tools.exec_command({cmd: "printf x >> cell-effect"});
 await new Promise(() => {});`))
 
 	exchange := h.provider.next(t)
-	if !exchange.inputContains("Script running with cell ID") {
-		t.Fatal("the yielded cell's output does not report it running")
-	}
-	// Stop only after the pending cell has made an externally observable change.
+	running := runningCellID(t, exchange.toolOutput(t, "live-cell"))
 	eventually.Within(t, 10*time.Second, func() (bool, string) {
 		written, err := os.ReadFile(effect)
 		return err == nil && string(written) == "x", "the live cell has not written its effect"
@@ -117,23 +115,16 @@ await new Promise(() => {});`))
 	before := h.events(t, sessionID)
 
 	h.restart(t)
-	// The new host cannot reconstruct the cell; the resident driver that picks the Session up
-	// abandons it with a recorded loss and the Session stays usable.
-	h.followUntil(t, sessionID, "committed code-mode host loss", func(event *eventpb.Event) bool {
-		progress := event.GetExecutionProgress()
-		return progress.GetKind() == eventpb.ExecutionProgress_KIND_CODE_HOST_LOSS && progress.GetPhase() == eventpb.ExecutionProgress_PHASE_COMMITTED
-	})
-	state, err := h.store.GetSession(t.Context(), sessionID, "")
-	if err != nil || state.Blocked {
-		t.Fatalf("Session after host loss: state=%+v err=%v, want it unblocked", state, err)
-	}
-	h.submitInput(t, sessionID, "lost-cell", "Continue after host loss")
+	h.submitInput(t, sessionID, "resume-cell", "Continue with the retained cell")
 	exchange = h.provider.next(t)
-	if !exchange.inputContains("store()/load() values has been lost") {
-		t.Fatal("the next request does not tell the model its JavaScript state was lost")
-	}
-	exchange.respond(message(t, "continued without the cell"))
-	h.assertTurnCompleted(t, sessionID, "lost-cell")
+	exchange.respond(functionCall(t, "stop-retained-cell", "wait", map[string]any{"cell_id": running, "terminate": true}))
+	exchange = h.provider.next(t)
+	assertCellOutput(t, exchange.toolOutput(t, "stop-retained-cell"), "stop-retained-cell", "Script terminated")
+	exchange.respond(customToolCall("check-store", "exec", `text(await load("fixture-key"));`))
+	exchange = h.provider.next(t)
+	assertCellOutput(t, exchange.toolOutput(t, "check-store"), "check-store", "Script completed", "retained")
+	exchange.respond(message(t, "continued with the saved state"))
+	h.assertTurnCompleted(t, sessionID, "resume-cell")
 
 	if written, err := os.ReadFile(effect); err != nil || string(written) != "x" {
 		t.Fatalf("cell effect = %q err=%v, want the cell not replayed", written, err)

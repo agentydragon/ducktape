@@ -227,7 +227,6 @@ async def gateway_stack(
     api_server: KubernetesApiServer,
     policy_controllers: PolicyControllers,
     executor_companion: ExecutorCompanion,
-    code_mode_host: str,
     tmp_path: Path,
     delegated: bool,
     executor_reconnect_timeout_s: int | None,
@@ -316,7 +315,6 @@ async def gateway_stack(
                     endpoint.origin,
                     None,
                     "/opt/codex/bin/codex",
-                    code_mode_host,
                     undeclared_outputs_dir(),
                     identity_executor=sampler_config_pb2.IdentityExecutor(
                         target=f"localhost:{rpc_listener.port}",

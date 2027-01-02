@@ -37,12 +37,12 @@ func (h *harness) runCell(t *testing.T, sessionID, commandID, source, want strin
 func TestJavaScriptStoreSurvivesIdleTurnsAndStaysPerSession(t *testing.T) {
 	h := newHarness(t)
 	first, second := h.createSession(t, t.TempDir()), h.createSession(t, t.TempDir())
-	generation := h.runCell(t, first, "store-first", `store("key", "first-value"); text("saved");`, "saved")
-	h.runCell(t, second, "store-second", `store("key", "second-value"); text("saved");`, "saved")
-	if successor := h.runCell(t, first, "load-first", `text(load("key"));`, "first-value"); successor != generation {
+	generation := h.runCell(t, first, "store-first", `await store("key", "first-value"); text("saved");`, "saved")
+	h.runCell(t, second, "store-second", `await store("key", "second-value"); text("saved");`, "saved")
+	if successor := h.runCell(t, first, "load-first", `text(await load("key"));`, "first-value"); successor != generation {
 		t.Fatalf("lease generation %d after the idle turn, want the same owner's %d", successor, generation)
 	}
-	h.runCell(t, second, "load-second", `text(load("key"));`, "second-value")
+	h.runCell(t, second, "load-second", `text(await load("key"));`, "second-value")
 }
 
 // startedProcess is exec_command's result for a process that is still running.
@@ -60,9 +60,9 @@ func TestUnknownCustomCallFailsAndKeepsLiveState(t *testing.T) {
 	h.submitInput(t, sessionID, "unknown-custom", "Continue after an unknown tool.")
 	// Open stdin lets the sibling reach the process with a short write; an empty write_stdin polls for 5 s.
 	command := wiretest.MustMarshalJSON(t, map[string]any{"cmd": "while [ ! -f release ]; do sleep 0.01; done; printf retained-output", "yield_time_ms": 1, "tty": true})
-	h.provider.next(t).respond(customToolCall("start-process", "exec", `store("unknown-tool-state", "kept");
+	h.provider.next(t).respond(customToolCall("start-process", "exec", `await store("unknown-tool-state", "kept");
 const started = await tools.exec_command(`+string(command)+`);
-store("unknown-tool-process", String(started.session_id));
+await store("unknown-tool-process", String(started.session_id));
 text(JSON.stringify(started));`))
 
 	exchange := h.provider.next(t)
@@ -76,9 +76,9 @@ text(JSON.stringify(started));`))
 	}
 	exchange.respond(
 		customToolCall("missing-custom", "missing_custom_tool", "unused input"),
-		customToolCall("known-sibling", "exec", `if (load("unknown-tool-state") !== "kept") throw new Error("JavaScript state was lost");
-const process = await tools.write_stdin({session_id: Number(load("unknown-tool-process")), chars: "\n", yield_time_ms: 1});
-text(JSON.stringify({state: load("unknown-tool-state"), process}));`),
+		customToolCall("known-sibling", "exec", `if (await load("unknown-tool-state") !== "kept") throw new Error("JavaScript state was lost");
+const process = await tools.write_stdin({session_id: Number(await load("unknown-tool-process")), chars: "\n", yield_time_ms: 1});
+text(JSON.stringify({state: await load("unknown-tool-state"), process}));`),
 	)
 
 	exchange = h.provider.next(t)

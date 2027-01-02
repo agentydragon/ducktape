@@ -1,4 +1,4 @@
-// Package acceptance runs the Sampler's production parts in one process with the real code-mode host, the
+// Package acceptance runs the Sampler's production parts in one process with the Code Mode pool, the
 // native executor and PostgreSQL. Only the model provider is scripted.
 package acceptance
 
@@ -6,12 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -26,6 +21,7 @@ import (
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/rpc"
@@ -45,8 +41,8 @@ import (
 
 const drainTimeout = 2 * time.Second
 
-// codeModeHostRlocation and codexRlocation are set by x_defs to the pinned Codex CLI's binaries.
-var codeModeHostRlocation, codexRlocation string
+// These runfiles are set by the test target's x_defs.
+var supervisorRlocation, workerRlocation, codexRlocation, codeModeHostRlocation string
 
 type harness struct {
 	settings samplersettings.Settings
@@ -61,6 +57,7 @@ type harness struct {
 	executor *executorTap
 	// stopExecutor ends the native executor and its processes, as losing the Environment would.
 	stopExecutor func()
+	supervisor   *poolSupervisor
 }
 
 // replica is one running Sampler: what cmd/main.go wires, without its listeners and History export.
@@ -79,6 +76,7 @@ func newHarness(t *testing.T, configure ...func(*samplerconfig.Settings)) *harne
 	executor, stopExecutor := startExecutor(t, tap)
 	config := testsupport.Settings()
 	config.Connections["provider"].BaseUrl = proto.String(provider.server.URL)
+	configurePool(config)
 	config.CodeModeHost = proto.String(runfile(t, codeModeHostRlocation))
 	config.ExecutorCodex = proto.String(runfile(t, codexRlocation))
 	config.Logs = proto.String(t.TempDir())
@@ -117,6 +115,8 @@ func newHarness(t *testing.T, configure ...func(*samplerconfig.Settings)) *harne
 		executor:     tap,
 		stopExecutor: stopExecutor,
 	}
+	h.supervisor = newPoolSupervisor(t, dsn, settings.GetCodeModeCellLimits())
+	h.supervisor.start(t)
 	h.start(t)
 	return h
 }
@@ -125,7 +125,7 @@ func newHarness(t *testing.T, configure ...func(*samplerconfig.Settings)) *harne
 func (h *harness) start(t *testing.T) {
 	t.Helper()
 	store := sessionstore.New(postgres.Open(t, h.dsn), h.settings.DatabaseOperationTimeout(), &h.settings)
-	hub := testwakeups.NewHub(t, h.dsn, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel, sessionstore.ActivityChannel)
+	hub := testwakeups.NewHub(t, h.dsn, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel, sessionstore.ActivityChannel, codemodepool.ActivityChannel)
 	manager := codemode.NewManager(context.Background(), h.settings.GetCodeModeHost(), h.settings.GetLogs(),
 		h.settings.RPCTimeout(), h.settings.CodeModeMaxYieldTime(), h.settings.Buffers().JournalQueueEvents)
 	runtime := residentruntime.New(store, h.settings, session.NewCodeModeHost(manager, store, nil, h.settings.GetJournalCodeModeFrames(), h.settings.Tools()))
@@ -137,7 +137,7 @@ func (h *harness) start(t *testing.T) {
 	h.replica = &replica{
 		host:  &rpc.HarnessHost{Sampler: sampler, WatchStop: watchStop},
 		admin: &rpc.SamplerAdmin{Sampler: sampler},
-		// Like SIGTERM: the runtime drains its drivers and closes the code-mode host.
+		// Like SIGTERM: the runtime drains its resident drivers.
 		stop: sync.OnceFunc(func() {
 			stopping := time.Now()
 			close(watchStop)
@@ -340,22 +340,4 @@ func (h *harness) commandOutcome(t *testing.T, sessionID, commandID string) samp
 		t.Fatal(err)
 	}
 	return command.Outcome
-}
-
-// killCodeModeHost kills the replica's code-mode host and its process group, as a crash would.
-func (h *harness) killCodeModeHost(t *testing.T) {
-	t.Helper()
-	path := filepath.Join(h.settings.GetLogs(), "code-mode-host.pid")
-	var pid int
-	eventually.Within(t, 15*time.Second, func() (bool, string) {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return false, fmt.Sprintf("the code-mode host wrote no PID: %v", err)
-		}
-		pid, err = strconv.Atoi(strings.TrimSpace(string(raw)))
-		return err == nil, fmt.Sprintf("code-mode host PID %q: %v", raw, err)
-	})
-	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
 }

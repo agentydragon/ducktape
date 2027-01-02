@@ -15,7 +15,10 @@ import grpc
 from google.protobuf import duration_pb2, json_format
 from google.protobuf.message import Message
 from python.runfiles import Runfiles
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
 
+from agentplane.code_mode import cell_pb2, supervisor_limits_pb2
 from agentplane.env.native.testing.model_endpoint import ModelEndpoint, ModelExchange
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.identity.auth import listener_pb2
@@ -27,9 +30,11 @@ from agentplane.proto.database_pool_pb2 import DatabasePool
 from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2_grpc
 from agentplane.sampler.service_callers import service_caller_methods
+from agentplane.sampler.supervisor import config_pb2 as supervisor_config_pb2
 from agentplane.testing.go_process import GoProcess, GrpcHealth, WhileStopped, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
+from testing.sqlalchemy_engines import postgres_async_engine
 from util.net import listen_tcp
 
 # The Session `create_request` creates.
@@ -69,7 +74,7 @@ class Endpoint(ModelEndpoint[Request]):
         return await asyncio.wait_for(self._next_exchange(), timeout=10)
 
     async def next_after_cold_tool(self) -> ModelExchange[Request]:
-        # The follow-up includes code-mode host startup and several executor RPCs.
+        # The follow-up includes Code Mode worker startup and several executor RPCs.
         return await asyncio.wait_for(self._next_exchange(), timeout=30)
 
     async def __aenter__(self) -> Self:
@@ -84,7 +89,6 @@ def settings(
     endpoint: str,
     executor_target: str | None,
     codex_binary: str,
-    host: str,
     logs: Path,
     *,
     identity_executor: config_pb2.IdentityExecutor | None = None,
@@ -106,7 +110,23 @@ def settings(
         models={"test-model": responses_model("test-model"), "second-model": responses_model("second-model")},
         platform_instructions="Fixture Agentplane guidance.",
         service_caller_methods=service_caller_methods([SESSIONS_URI]),
-        code_mode_host=host,
+        # Still required by the production schema until the old settings are retired.
+        code_mode_host="/test/unused-code-mode-host",
+        code_mode_backend=config_pb2.CODE_MODE_BACKEND_POSTGRES_POOL,
+        code_mode_pool_calls=config_pb2.CodeModePoolCallLimits(
+            max_in_flight=8, rescan_interval=duration_pb2.Duration(nanos=100_000_000)
+        ),
+        code_mode_cell_limits=cell_pb2.CellLimits(
+            heap_bytes=16 << 20,
+            external_bytes=1 << 20,
+            run_time=duration_pb2.Duration(seconds=120),
+            unread_output_bytes=1 << 20,
+            store_value_bytes=64 << 10,
+            store_session_keys=64,
+            store_session_bytes=1 << 20,
+            call_result_bytes=4 << 20,
+        ),
+        code_mode_pool_reader=config_pb2.CodeModePoolReaderLimits(recovery_batch=16, max_event_window=32),
         executor_inherit="all",
         executor_codex=codex_binary,
         logs=str(logs),
@@ -117,7 +137,6 @@ def settings(
             config_pb2.DirectExecutor(target=executor_target) if executor_target is not None else None
         ),
         max_live_sessions=2,
-        # Tests assert on the requests the Code Mode host received.
         tool_budgets=config_pb2.ToolBudgets(
             foreground_yield_ms=30_000,
             background_yield_ms=300_000,
@@ -201,11 +220,91 @@ def create_request(cwd: Path) -> harness_host_pb2.CreateSessionRequest:
 
 
 @asynccontextmanager
+async def supervisor_login(database_url: str) -> AsyncIterator[tuple[str, str]]:
+    """Provision an isolated login; the Sampler's startup migration grants its table access."""
+    role = "fixture_supervisor_" + uuid4().hex
+    password = "fixture-password"
+    async with postgres_async_engine(database_url) as engine:
+        async with engine.begin() as db:
+            await db.execute(text(f"CREATE ROLE {role} LOGIN PASSWORD '{password}'"))
+        try:
+            url = make_url(go_postgres_url(database_url)).set(username=role, password=password)
+            yield role, url.render_as_string(hide_password=False)
+        finally:
+            async with engine.begin() as db:
+                await db.execute(text(f"DROP OWNED BY {role}"))
+                await db.execute(text(f"DROP ROLE {role}"))
+
+
+@asynccontextmanager
+async def go_supervisor(directory: Path, database_url: str, limits: cell_pb2.CellLimits) -> AsyncIterator[None]:
+    root = Runfiles.CreateOrRaise().root() / "ducktape/agentplane"
+    with listen_tcp() as listener:
+        fd = listener.socket.fileno()
+        config = supervisor_config_pb2.Settings(
+            worker_path=str(root / "code_mode/rust_worker/code_mode_worker"),
+            database_pool=DatabasePool(max_open=6, max_idle=2),
+            startup_timeout=duration_pb2.Duration(seconds=10),
+            health_listen=f"fd:{fd}",
+            limits=supervisor_limits_pb2.SupervisorLimits(
+                max_live_cells=4,
+                max_live_cells_per_session=4,
+                claim_scan_sessions=4,
+                cell_max_heap_bytes=limits.heap_bytes,
+                cell_max_external_bytes=limits.external_bytes,
+                cell_max_unread_output_bytes=limits.unread_output_bytes,
+                cell_max_run_time=limits.run_time,
+                max_event_bytes=1 << 20,
+                max_output_batch_bytes=1 << 20,
+                max_worker_message_bytes=5 << 20,
+                max_worker_pending_requests=8,
+                max_worker_log_bytes=4 << 10,
+                cell_lease_duration=duration_pb2.Duration(seconds=15),
+                cell_renew_interval=duration_pb2.Duration(seconds=2),
+                rescan_interval=duration_pb2.Duration(nanos=100_000_000),
+                db_operation_timeout=duration_pb2.Duration(seconds=1),
+                output_flush_interval=duration_pb2.Duration(nanos=10_000_000),
+                worker_start_timeout=duration_pb2.Duration(seconds=5),
+                drain_grace=duration_pb2.Duration(seconds=1),
+                cancel_budget=duration_pb2.Duration(seconds=2),
+                worker_reap_timeout=duration_pb2.Duration(seconds=2),
+            ),
+        )
+        path = directory / "code-mode-supervisor.json"
+        path.write_text(json_format.MessageToJson(config, preserving_proto_field_name=True))
+        async with go_process(
+            root / "sampler/supervisor/code_mode_supervisor_/code_mode_supervisor",
+            env={
+                "AGENTPLANE_CODE_MODE_SUPERVISOR_CONFIG": str(path),
+                "AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL": database_url,
+            },
+            stderr=directory / "code-mode-supervisor.log",
+            readiness=GrpcHealth(port=listener.port),
+            grace_s=6,
+            pass_fds=(fd,),
+        ):
+            yield
+
+
+@asynccontextmanager
 async def go_sampler(
     config: config_pb2.Settings, directory: Path, database_url: str
 ) -> AsyncIterator[SamplerTestClient]:
     """Run the Go binary with a verified service-SVID application listener."""
     await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
+    async with (
+        supervisor_login(database_url) as (role, supervisor_dsn),
+        _go_sampler(
+            with_fields(config, code_mode_supervisor_database_role=role), directory, database_url, supervisor_dsn
+        ) as sampler,
+    ):
+        yield sampler
+
+
+@asynccontextmanager
+async def _go_sampler(
+    config: config_pb2.Settings, directory: Path, database_url: str, supervisor_dsn: str
+) -> AsyncIterator[SamplerTestClient]:
     binary = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/sampler/cmd/main_bin_/main_bin"
     with (
         listen_tcp() as health_listener,
@@ -281,7 +380,7 @@ async def go_sampler(
             process = await start()
             target = f"localhost:{bound.port}"
             channel = grpc.aio.secure_channel(target, client_credentials)
-            async with channel:
+            async with channel, go_supervisor(directory, supervisor_dsn, config.code_mode_cell_limits):
                 yield SamplerTestClient(
                     harness_host=harness_host_pb2_grpc.HarnessHostStub(channel),
                     admin=sampler_admin_pb2_grpc.SamplerAdminServiceStub(channel),
