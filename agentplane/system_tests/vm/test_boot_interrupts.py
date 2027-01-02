@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 import pytest_bazel
 
-from agentplane.system_tests.vm import boot_interrupts
+from agentplane.system_tests.vm import boot_interrupts, tracefs
 
 
 def test_changed_pod_uid_prevents_monitor_command() -> None:
@@ -157,14 +157,6 @@ def test_trace_reader_excludes_other_launchers_and_accepts_new_threads(tmp_path:
     assert "unresolved-thread-names" in record["coverage_gap"]
 
 
-def test_tracefs_control_write_neither_appends_nor_truncates(tmp_path: Path) -> None:
-    # O_TRUNC removes unrelated kernel probes; O_APPEND is rejected by tracefs.
-    control = tmp_path / "test-uprobe-events"
-    control.write_text("123456")
-    boot_interrupts._write_trace(control, "0")
-    assert control.read_text() == "0\n3456"
-
-
 @pytest.mark.parametrize("fail_enable", [False, True])
 def test_apic_probes_are_scoped_and_removed_on_setup_or_scenario_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_enable: bool
@@ -190,7 +182,7 @@ def test_apic_probes_are_scoped_and_removed_on_setup_or_scenario_failure(
         if fail_enable and path.name == "enable" and value == "1":
             raise OSError("test activation failure")
 
-    monkeypatch.setattr(boot_interrupts, "_write_trace", write)
+    monkeypatch.setattr(tracefs, "write_control", write)
     record: dict[str, Any] = {"target": {"pod_uid": "test-uid"}, "errors": []}
     with (
         pytest.raises(RuntimeError, match="test scenario failure"),
