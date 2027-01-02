@@ -1059,9 +1059,9 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   settled Pod (09:22 and 09:30 UTC). All four ended `EXECUTION_OUTCOME_UNKNOWN` within ~25-50 ms.
   Read from code, not logs. The Dispatcher's `controlRule`
   ([`server.go`](../controlplane/session_dispatcher/component/server.go)) admits Identity SVIDs
-  and only the App among services. Environments' `configure` rule
-  ([`methods.go`](../controlplane/environments/internal/service/methods.go)), used by
-  `SetEnvironmentWakeOnSend` and `SetEnvironmentIdleSuspend`, admits only `service_managers`,
+  and only the App among services. Environments grants `SetEnvironmentWakeOnSend` and
+  `SetEnvironmentIdleSuspend` only to managers
+  ([`environment_service_grants.py`](../../cluster/cdk8s/agentplane/environment_service_grants.py)),
   which staging sets to the App alone
   ([`environment_controller.py`](../../cluster/cdk8s/agentplane/environment_controller.py)).
   (`SuspendEnvironment` now also admits `service_operators`, which hold the Action Service.)

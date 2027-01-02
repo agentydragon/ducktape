@@ -3,13 +3,6 @@
 Open questions from the [October source review](https://github.com/agentydragon/ducktape/blob/649105dbbdf/agentplane/debug/2026_10_30_kubernetes_ownership_review.md).
 No live incident or exploit was established.
 
-## Action box deletion
-
-[Inventory](../action_service/sandbox/inventory.go) checks caller labels and
-uses a Pod UID precondition. That protects a replacement Pod. Check whether
-the same Pod can change caller labels between authorization and deletion.
-Cover relabeling separately from replacement and credential revocation.
-
 ## VMI discovery during teardown
 
 [Workload discovery](../controlplane/environments/internal/kubeobserve/workload.go)
