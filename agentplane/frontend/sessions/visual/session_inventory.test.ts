@@ -26,7 +26,7 @@ visual("test_unplaced_sampler_session_list", "both", async (page, capture) => {
   await page.evaluate(() => window.inventory.addUnplacedSamplerSession());
   await mount(page, "/");
   const home = page.getByRole("region", { name: "Environments and sessions" });
-  const row = home.getByRole("button", { name: /Unplaced Sampler session/ });
+  const row = home.locator(".agentplane-sidebar-list-row").filter({ hasText: "Unplaced Sampler session" });
   await expect(row).toBeVisible();
   await capture({ checkpoint: "full" });
   await capture({ checkpoint: "group", target: row.locator("..") });
