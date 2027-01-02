@@ -96,39 +96,39 @@ metadata:
   name: clickhouse-keeper
   namespace: clickhouse
 spec:
-  defaults:
-    templates:
-      podTemplate: keeper-ssd
-      dataVolumeClaimTemplate: keeper-data-ssd
   configuration:
+    clusters:
+      - layout:
+          replicas:
+            - name: "0"
+              templates:
+                dataVolumeClaimTemplate: keeper-data-ssd
+                podTemplate: keeper-ssd
+            - name: "1"
+              templates:
+                dataVolumeClaimTemplate: keeper-data-ssd
+                podTemplate: keeper-ssd
+            - name: "2"
+              templates:
+                dataVolumeClaimTemplate: keeper-data-ssd
+                podTemplate: keeper-ssd
+        name: keeper
     settings:
       keeper_server/coordination_settings/raft_logs_level: warning
       listen_host: 0.0.0.0
       logger/console: "true"
       logger/level: information
-    clusters:
-      - name: keeper
-        layout:
-          replicas:
-            - name: "0"
-              templates:
-                podTemplate: keeper-ssd
-                dataVolumeClaimTemplate: keeper-data-ssd
-            - name: "1"
-              templates:
-                podTemplate: keeper-ssd
-                dataVolumeClaimTemplate: keeper-data-ssd
-            - name: "2"
-              templates:
-                podTemplate: keeper-ssd
-                dataVolumeClaimTemplate: keeper-data-ssd
+  defaults:
+    templates:
+      dataVolumeClaimTemplate: keeper-data-ssd
+      podTemplate: keeper-ssd
   templates:
     podTemplates:
-      - name: keeper-ssd
-        metadata:
+      - metadata:
           labels:
             app.kubernetes.io/instance: clickhouse-keeper
             app.kubernetes.io/name: clickhouse-keeper
+        name: keeper-ssd
         spec:
           affinity:
             podAntiAffinity:
@@ -221,18 +221,90 @@ metadata:
   name: clickhouse
   namespace: clickhouse
 spec:
-  defaults:
-    replicasUseFQDN: "yes"
-    templates:
-      podTemplate: clickhouse
-      dataVolumeClaimTemplate: data-piraeus-hdd
   configuration:
-    zookeeper:
-      nodes:
-        - host: keeper-clickhouse-keeper.clickhouse.svc.cluster.local
-          port: 2181
-      session_timeout_ms: 30000
-      operation_timeout_ms: 10000
+    clusters:
+      - layout:
+          replicas:
+            - name: "1"
+            - name: "2"
+          replicasCount: 2
+          shards:
+            - name: "0"
+              replicas:
+                - name: 0-1
+                  templates:
+                    dataVolumeClaimTemplate: data-piraeus-hdd
+                    podTemplate: clickhouse-piraeus-103656
+                - name: 0-3
+                  templates:
+                    dataVolumeClaimTemplate: data-piraeus-hdd
+                    podTemplate: clickhouse-piraeus-102453
+              replicasCount: 2
+          shardsCount: 1
+        name: default
+        secret:
+          valueFrom:
+            secretKeyRef:
+              key: cluster-secret
+              name: clickhouse-admin-credentials
+    files:
+      zz-system-logs.xml: |
+        <clickhouse>
+          <!-- ClickHouse's own telemetry was 85% of its write volume and 94% of its
+               part-creation ops: 24h of system.part_log showed 83k inserts / 30k merges /
+               25 GiB for system.*, against 4.9k inserts / 4.4 GiB of real tenant data,
+               all on a shared 7200 RPM spindle. Server metrics already reach Prometheus
+               through the endpoint configured above, which makes the *metric_log tables
+               redundant rather than merely expensive. -->
+          <metric_log remove="1"/>
+          <asynchronous_metric_log remove="1"/>
+          <query_metric_log remove="1"/>
+          <trace_log remove="1"/>
+          <text_log remove="1"/>
+          <processors_profile_log remove="1"/>
+          <background_schedule_pool_log remove="1"/>
+          <aggregated_zookeeper_log remove="1"/>
+          <zookeeper_connection_log remove="1"/>
+          <opentelemetry_span_log remove="1"/>
+          <query_views_log remove="1"/>
+          <asynchronous_insert_log remove="1"/>
+          <!-- Kept: query_log (the langfuse user holds SELECT on it), part_log (cheap
+               once the tables above stop generating parts for it to log, and it is what
+               diagnoses merge pressure), error_log, crash_log. -->
+          <query_log>
+            <max_size_rows>8192</max_size_rows>
+            <reserved_size_rows>8192</reserved_size_rows>
+          </query_log>
+        </clickhouse>
+    profiles:
+      grafana_readonly/max_execution_time: 60
+      grafana_readonly/max_memory_usage: 1073741824
+      grafana_readonly/max_threads: 4
+      grafana_readonly/readonly: 2
+      ingest/async_insert: 1
+      ingest/async_insert_busy_timeout_ms: 5000
+      ingest/max_execution_time: 30
+      ingest/max_memory_usage: 536870912
+      ingest/max_threads: 2
+      ingest/wait_for_async_insert: 1
+      readonly/max_execution_time: 60
+      readonly/max_memory_usage: 1073741824
+      readonly/max_threads: 4
+      readonly/readonly: 1
+    quotas:
+      ingest/interval/duration: 3600
+      ingest/interval/errors: 1000
+      ingest/interval/queries: 100000
+      readonly/interval/duration: 3600
+      readonly/interval/errors: 1000
+      readonly/interval/queries: 10000
+    settings:
+      prometheus/asynchronous_metrics: "true"
+      prometheus/endpoint: /metrics
+      prometheus/events: "true"
+      prometheus/metrics: "true"
+      prometheus/port: 9363
+      prometheus/status_info: "true"
     users:
       admin/access_management: 1
       admin/networks/ip:
@@ -322,96 +394,24 @@ spec:
           secretKeyRef:
             key: password
             name: clickhouse-langfuse-credentials
-    profiles:
-      grafana_readonly/max_execution_time: 60
-      grafana_readonly/max_memory_usage: 1073741824
-      grafana_readonly/max_threads: 4
-      grafana_readonly/readonly: 2
-      ingest/async_insert: 1
-      ingest/async_insert_busy_timeout_ms: 5000
-      ingest/max_execution_time: 30
-      ingest/max_memory_usage: 536870912
-      ingest/max_threads: 2
-      ingest/wait_for_async_insert: 1
-      readonly/max_execution_time: 60
-      readonly/max_memory_usage: 1073741824
-      readonly/max_threads: 4
-      readonly/readonly: 1
-    quotas:
-      ingest/interval/duration: 3600
-      ingest/interval/errors: 1000
-      ingest/interval/queries: 100000
-      readonly/interval/duration: 3600
-      readonly/interval/errors: 1000
-      readonly/interval/queries: 10000
-    settings:
-      prometheus/asynchronous_metrics: "true"
-      prometheus/endpoint: /metrics
-      prometheus/events: "true"
-      prometheus/metrics: "true"
-      prometheus/port: 9363
-      prometheus/status_info: "true"
-    files:
-      zz-system-logs.xml: |
-        <clickhouse>
-          <!-- ClickHouse's own telemetry was 85% of its write volume and 94% of its
-               part-creation ops: 24h of system.part_log showed 83k inserts / 30k merges /
-               25 GiB for system.*, against 4.9k inserts / 4.4 GiB of real tenant data,
-               all on a shared 7200 RPM spindle. Server metrics already reach Prometheus
-               through the endpoint configured above, which makes the *metric_log tables
-               redundant rather than merely expensive. -->
-          <metric_log remove="1"/>
-          <asynchronous_metric_log remove="1"/>
-          <query_metric_log remove="1"/>
-          <trace_log remove="1"/>
-          <text_log remove="1"/>
-          <processors_profile_log remove="1"/>
-          <background_schedule_pool_log remove="1"/>
-          <aggregated_zookeeper_log remove="1"/>
-          <zookeeper_connection_log remove="1"/>
-          <opentelemetry_span_log remove="1"/>
-          <query_views_log remove="1"/>
-          <asynchronous_insert_log remove="1"/>
-          <!-- Kept: query_log (the langfuse user holds SELECT on it), part_log (cheap
-               once the tables above stop generating parts for it to log, and it is what
-               diagnoses merge pressure), error_log, crash_log. -->
-          <query_log>
-            <max_size_rows>8192</max_size_rows>
-            <reserved_size_rows>8192</reserved_size_rows>
-          </query_log>
-        </clickhouse>
-    clusters:
-      - name: default
-        secret:
-          valueFrom:
-            secretKeyRef:
-              name: clickhouse-admin-credentials
-              key: cluster-secret
-        layout:
-          shardsCount: 1
-          replicasCount: 2
-          shards:
-            - name: "0"
-              replicasCount: 2
-              replicas:
-                - name: 0-1
-                  templates:
-                    podTemplate: clickhouse-piraeus-103656
-                    dataVolumeClaimTemplate: data-piraeus-hdd
-                - name: 0-3
-                  templates:
-                    podTemplate: clickhouse-piraeus-102453
-                    dataVolumeClaimTemplate: data-piraeus-hdd
-          replicas:
-            - name: "1"
-            - name: "2"
+    zookeeper:
+      nodes:
+        - host: keeper-clickhouse-keeper.clickhouse.svc.cluster.local
+          port: 2181
+      operation_timeout_ms: 10000
+      session_timeout_ms: 30000
+  defaults:
+    replicasUseFQDN: "yes"
+    templates:
+      dataVolumeClaimTemplate: data-piraeus-hdd
+      podTemplate: clickhouse
   templates:
     podTemplates:
-      - name: clickhouse
-        metadata:
+      - metadata:
           labels:
             app.kubernetes.io/instance: clickhouse
             app.kubernetes.io/name: clickhouse
+        name: clickhouse
         spec:
           affinity:
             podAntiAffinity:
@@ -454,11 +454,11 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           terminationGracePeriodSeconds: 120
-      - name: clickhouse-piraeus-103656
-        metadata:
+      - metadata:
           labels:
             app.kubernetes.io/instance: clickhouse
             app.kubernetes.io/name: clickhouse
+        name: clickhouse-piraeus-103656
         spec:
           affinity:
             podAntiAffinity:
@@ -502,11 +502,11 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           terminationGracePeriodSeconds: 120
-      - name: clickhouse-piraeus-102453
-        metadata:
+      - metadata:
           labels:
             app.kubernetes.io/instance: clickhouse
             app.kubernetes.io/name: clickhouse
+        name: clickhouse-piraeus-102453
         spec:
           affinity:
             podAntiAffinity:

@@ -6,7 +6,7 @@ metadata:
 spec:
   interval: 1h
   ref:
-    tag: v2.15.0
+    tag: v3.0.0
   url: https://github.com/external-secrets/external-secrets.git
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -19,7 +19,7 @@ metadata:
 spec:
   interval: 1h
   ref:
-    tag: v0.95.2
+    tag: v0.96.0
   url: https://github.com/prometheus-operator/prometheus-operator.git
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
