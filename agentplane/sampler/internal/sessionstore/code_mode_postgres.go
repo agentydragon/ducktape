@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -742,6 +743,7 @@ func poolObservationForIntent(ctx context.Context, tx *sql.Tx, intent *Intent) (
 	}
 	parsed, err := toolcontract.ParseModelCodeModeCall(*intent.cellCall)
 	if err != nil {
+		slog.WarnContext(ctx, "cannot recover malformed Code Mode observation", "intent_id", intent.ID, "error", err)
 		return nil, nil // No valid pool operation was dispatched.
 	}
 	q := sqlcdb.New(tx)
