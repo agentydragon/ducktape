@@ -79,9 +79,12 @@ func TestReconcileTimeoutLeavesSessionForNextClaim(t *testing.T) {
 	}
 }
 
-func TestPoolOnlyReconcilesLegacyLiveCellWithoutHost(t *testing.T) {
+func TestPoolReconcilesStampedLegacyHostOnce(t *testing.T) {
 	ctx := t.Context()
 	store, _, owner := storetest.ClaimedSession(t, integrationDatabase)
+	if err := store.StampCodeHostInstance(ctx, owner, uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.CellResult(ctx, owner, "fixture-legacy-cell", executionstate.CellLive); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +106,7 @@ func TestPoolOnlyReconcilesLegacyLiveCellWithoutHost(t *testing.T) {
 	}
 	driver := New(Dependencies{Store: store, Settings: settings, CodeModePoolReader: &CodeModePoolReader{}}, nil)
 	if changed, err := driver.reconcileCodeHostLoss(ctx, owner, protocol.ExecEncodingFreeform); err != nil || !changed {
-		t.Fatalf("retire legacy cell without a host = %v, %v", changed, err)
+		t.Fatalf("retire the marked legacy host and cell = %v, %v", changed, err)
 	}
 	state, err := store.ExecutionState(ctx, owner)
 	if err != nil || len(state.Cells) != 0 {

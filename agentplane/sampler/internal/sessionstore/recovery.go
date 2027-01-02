@@ -172,20 +172,6 @@ func readCodeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (codeHostSt
 // With nothing lost, the stale host marker is cleared with the notice as before; unrelated
 // (non-model) tool calls stay with their ordinary dispatcher and the notice follows once they settle.
 func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instanceID string, encoding protocol.ExecEncoding) (bool, error) {
-	return s.reconcileCodeHostLoss(ctx, owner, instanceID, encoding, false)
-}
-
-// RetiredCodeHostInstanceID names the absence of a stdio host in the recovery scan.
-// CLEANUP(added 2027-01-02): remove with the legacy host marker and its recovery scan.
-const RetiredCodeHostInstanceID = "00000000-0000-0000-0000-000000000000"
-
-// ReconcileRetiredCodeHost also treats any legacy live cell as lost when no stdio host can run.
-// CLEANUP(added 2027-01-02): remove with legacy intent recovery after staging has no pending legacy cells.
-func (s *Store) ReconcileRetiredCodeHost(ctx context.Context, owner Owner, encoding protocol.ExecEncoding) (bool, error) {
-	return s.reconcileCodeHostLoss(ctx, owner, RetiredCodeHostInstanceID, encoding, true)
-}
-
-func (s *Store) reconcileCodeHostLoss(ctx context.Context, owner Owner, instanceID string, encoding protocol.ExecEncoding, retired bool) (bool, error) {
 	if _, err := uuid.Parse(instanceID); err != nil {
 		recordRecoveryOperationFailure(ctx, samplermetrics.ReconcileCodeHostLoss, protocol.ErrInvalid)
 		return false, protocol.ErrInvalid
@@ -202,13 +188,6 @@ func (s *Store) reconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		}
 		previous, staleWork := state.previous, state.staleWork
 		hostLost := previous != nil && *previous != instanceID
-		if retired && !hostLost && !staleWork {
-			// Even a same-generation cell with no stamped host cannot resume on the pool.
-			hostLost, err = sqlcdb.New(tx).HasLiveCell(ctx, conversation.ID)
-			if err != nil {
-				return err
-			}
-		}
 		if !hostLost && !staleWork && !state.settleableBlock {
 			return nil
 		}
@@ -369,6 +348,11 @@ func (s *Store) reconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 	recordRecoveryOperationFailure(ctx, samplermetrics.ReconcileCodeHostLoss, err)
 	return changed, err
 }
+
+// RetiredCodeHostInstanceID names the absence of a stdio host in the recovery scan.
+// CLEANUP(added 2027-01-02): Remove after staging has no legacy host markers
+// and the legacy driver tests use pool callbacks.
+const RetiredCodeHostInstanceID = "00000000-0000-0000-0000-000000000000"
 
 // abandonHandles retires local handles without claiming the underlying processes exited.
 func (s *Store) abandonHandles(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session) ([]string, []map[string]any, error) {

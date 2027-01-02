@@ -734,13 +734,11 @@ func (r *Driver) reconcileCodeHostLoss(ctx context.Context, owner sessionstore.O
 			return false, err
 		}
 	}
-	var changed bool
-	var err error
-	if r.poolRead != nil {
-		changed, err = r.store.ReconcileRetiredCodeHost(ctx, owner, encoding)
-	} else {
-		changed, err = r.store.ReconcileCodeHostLoss(ctx, owner, r.codeHost.InstanceID(), encoding)
+	instance := sessionstore.RetiredCodeHostInstanceID
+	if r.poolRead == nil {
+		instance = r.codeHost.InstanceID()
 	}
+	changed, err := r.store.ReconcileCodeHostLoss(ctx, owner, instance, encoding)
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return false, &deferredError{cause: err}
 	}
