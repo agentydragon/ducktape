@@ -38,6 +38,6 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-thread-service
     newTag: devel-20270102105033-874f3dc # {"$imagepolicy": "flux-system:agentplane-thread-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools
-    newTag: devel-20270102111910-4f3aae4 # {"$imagepolicy": "flux-system:environment-tools:tag"}
+    newTag: devel-20270102123242-900f1f9 # {"$imagepolicy": "flux-system:environment-tools:tag"}
 configurations:
   - kustomizeconfig
