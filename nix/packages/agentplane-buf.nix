@@ -1,4 +1,4 @@
-# `buf breaking` hook for Agentplane protos (devinfra/precommit/buf_breaking.sh).
+# `agentplane-buf lint|breaking` pre-commit hooks for the Agentplane protos (devinfra/precommit/agentplane_buf.sh).
 # Imported protos come from the archives Bazel uses, so the hook needs no buf.build access.
 {
   buf,
@@ -38,7 +38,7 @@ let
   '';
 in
 writeShellApplication {
-  name = "agentplane-buf-breaking";
+  name = "agentplane-buf";
   runtimeInputs = [
     buf
     coreutils
@@ -51,5 +51,5 @@ writeShellApplication {
     PROTOVALIDATE_VERSION = protovalidateVersion;
     GOOGLEAPIS_VERSION = googleapisVersion;
   };
-  text = builtins.readFile ../../devinfra/precommit/buf_breaking.sh;
+  text = builtins.readFile ../../devinfra/precommit/agentplane_buf.sh;
 }
