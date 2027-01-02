@@ -1028,6 +1028,7 @@ def environment() -> Environment:
                     worker_reap_timeout=duration_pb2.Duration(seconds=2),
                     max_worker_message_bytes=_CODE_MODE_MAX_WORKER_MESSAGE_BYTES,
                     max_worker_pending_requests=32,
+                    max_timers=1024,
                     max_worker_log_bytes=4 << 10,
                 ),
             ),
