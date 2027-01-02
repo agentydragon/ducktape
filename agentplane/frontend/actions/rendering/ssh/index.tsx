@@ -43,6 +43,7 @@ const sshRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
       fallbackLabel: "List SSH targets",
       details: { arguments: { schema: listArguments, render: () => null }, result: listTargets },
       compactCardExpands: expandsForRejectedArguments(listArguments),
+      offersCardDecisionButtons: (args) => listArguments.safeParse(args).success,
     },
   ],
 ]);

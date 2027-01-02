@@ -1,21 +1,28 @@
-import { presentations } from "./presentation_cases";
+import { expect } from "playwright/test";
+import { type Example, presentations } from "./presentation_cases";
+
+const pendingTargetInventory: Example = {
+  name: "list_targets",
+  arguments: {},
+  result: [
+    { user: "backup", host: "archive.example.com", available: true },
+    {
+      user: "build",
+      host: "builder.example.com",
+      available: false,
+      error: { message: "Configured SSH identity is unavailable." },
+    },
+  ],
+  resultText: "backup@archive.example.com",
+  compactCardExpands: false,
+  approval: "compact",
+  checkCompact: async (sidebar) => {
+    await expect(sidebar.getByRole("button", { name: /^Deny / })).toBeVisible();
+  },
+};
 
 presentations("ssh", [
-  {
-    name: "list_targets",
-    arguments: {},
-    result: [
-      { user: "backup", host: "archive.example.com", available: true },
-      {
-        user: "build",
-        host: "builder.example.com",
-        available: false,
-        error: { message: "Configured SSH identity is unavailable." },
-      },
-    ],
-    resultText: "backup@archive.example.com",
-    compactCardExpands: false,
-  },
+  pendingTargetInventory,
   {
     name: "exec",
     arguments: {
