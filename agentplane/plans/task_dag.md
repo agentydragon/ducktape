@@ -186,7 +186,7 @@ across a Sampler restart. Left: retire the fixed executor, in
 ```mermaid
 flowchart LR
     CENTRAL_SESSION_ENVIRONMENT_CONTRACT[In flight: refusal merged; then retire the fixed executor]
-    SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction] -. Sampler Sessions drop setup .-> CENTRAL_SESSION_ENVIRONMENT_CONTRACT
+    SESSION_SETUP_SCRIPT_REMOVAL[In flight: remove Session setup scripts, section 13] -->|Sampler setup and cwd| CENTRAL_SESSION_ENVIRONMENT_CONTRACT
     NO_ENVIRONMENT_SESSION_STATUS[Decision: report that a Session needs no Environment]
     AUTO_APPROVAL_REVIEWER_PILOT[Proposed: reviewer shadow pilot]
 ```
@@ -953,6 +953,7 @@ flowchart LR
     AGENT_GENERIC_RPC_TOOLS[Unscheduled: consider generic gRPC tools for agents]
     AGENTPLANE_RPC_TO_GRPCURL[Unscheduled: consider switching agentplane rpc to grpcurl]
     CLAUDE_REMOTE_EXECUTION_SPIKE[Stale PR: gated native Claude remote tools]
+    DIRECTION_CHANGES_RECORD[In flight: record directions we changed and why]
 ```
 
 ### CI cost and Session resilience
@@ -1557,7 +1558,7 @@ exposed service to its endpoint. Settings hold copies of it: Action Service `grp
 egress `tls_passthrough_targets`, the CLI's `AGENTPLANE_RPC_SERVICES` and receivers'
 `tool_hosts` grants. They come from [`actions.py`](../../cluster/cdk8s/agentplane/actions.py),
 [`platform_routes.py`](../../cluster/cdk8s/agentplane/platform_routes.py),
-[`platform_instructions.py`](../../cluster/cdk8s/agentplane/platform_instructions.py) and the
+[`cli_routes.py`](../../cluster/cdk8s/agentplane/cli_routes.py) and the
 [`agentplane rpc` config](../cli/config.proto). Approved work (2026-12-31) renders them all from one
 cdk8s list of exposed services. This node asks whether services should instead look the map up at
 run time, so a new service changes no settings. Weigh a lookup service or mesh against static
@@ -1715,6 +1716,20 @@ or discard the reduced mode, with normal-layout coverage retained for those boun
 Keep the expensive workflow manual-only; this spike does not authorize a production topology
 change, removal of existing coverage or a language rewrite. Keep one documented invocation path
 per supported test tier.
+
+### `DIRECTION_CHANGES_RECORD` — record directions we changed and why
+
+**In flight: the review worker, after [#30577](https://github.com/agentydragon/ducktape/pull/30577) (dispatcher
+thread, 2027-01-02 20:20 UTC).** Operator, 20:19 UTC: "we should make some kind of record of those historical things
+we learned over time as we developed, including this and the "kubernetes -> postgres" huge migration we did. it can
+point to commits or such, just recording what we tried before and why we changed direction." One document under
+[`docs/`](../docs/), next to [design decisions](../docs/design.md) and [lessons learned](../docs/lessons_learned.md).
+It covers at least Session setup scripts, dropped to match central sampling
+([`SESSION_SETUP_SCRIPT_REMOVAL`](#session_setup_script_removal--remove-session-setup-scripts)), and the move of
+records from Kubernetes objects to PostgreSQL. Each entry cites commits or PRs and quotes only recorded reasons.
+Other candidates are checked against git history.
+
+**Exit:** the record is on devel with both entries.
 
 ### `BUILD_BOX_BAZEL` — build Environments can run Bazel
 
@@ -2388,7 +2403,7 @@ flowchart LR
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
     CENTRAL_SESSION_ENVIRONMENT_CONTRACT[In flight: refusal merged; then retire the fixed executor]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central execution and Environment lifecycle, section 7]
-    SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction]
+    SESSION_SETUP_SCRIPT_REMOVAL[In flight: remove Session setup scripts]
     SESSION_IDENTITY_ENFORCEMENT[Blocked: enforce identity in shared Environments]
     NO_ENVIRONMENT_SESSION_STATUS[Decision: report that a Session needs no Environment]
     SESSION_LIFETIME_IMPLEMENTATION[Blocked: implement reviewed Session and inbox lifetimes]
@@ -2408,7 +2423,7 @@ flowchart LR
     SESSION_MANAGED_IDENTITY -. optional Session-scoped Identity .-> SESSION_NATIVE_IDENTITY_WORKFLOW
     ENVIRONMENT_SHARED_IDENTITY --> SESSION_NATIVE_IDENTITY_WORKFLOW
     SESSION_IDENTITY_ENFORCEMENT --> SESSION_NATIVE_IDENTITY_WORKFLOW
-    SESSION_ENVIRONMENT_SETUP_DESIGN -. Sampler Sessions drop setup .-> CENTRAL_SESSION_ENVIRONMENT_CONTRACT
+    SESSION_SETUP_SCRIPT_REMOVAL -->|Sampler setup and cwd| CENTRAL_SESSION_ENVIRONMENT_CONTRACT
     SESSION_AND_INBOX_LIFETIME --> SESSION_LIFETIME_IMPLEMENTATION
     SESSION_IDENTITY_CONTRACT -. independent identity .-> SESSION_LIFETIME_IMPLEMENTATION
     SESSION_AND_INBOX_LIFETIME -. stopped Sessions .-> MAILBOX_NOTICE_DELETED_ENVIRONMENT
@@ -2569,26 +2584,31 @@ History. Preserve accepted mail and prevent grant expansion. Align cross-princip
 policy with Identity, attachment and lifetime reviews. Keep History read policy
 on operator hold. Same-principal work can proceed.
 
-### `SESSION_ENVIRONMENT_SETUP_DESIGN` — choose where setup belongs
+### `SESSION_SETUP_SCRIPT_REMOVAL` — remove Session setup scripts
 
-**Decision, partly made.** A Sampler Session with no Environment can't run a [setup script](../sampler/SPEC.md#harnesshost)
-before its first model request. Rai, 2026-12-31 11:06 UTC: "we would also need to get rid of session setup
-scripts"; 11:18 UTC, as an option: "move session init scripts to be an option only for sessions attached to an
-environment-ran harness". Both drop setup for Sampler Sessions, Haku's preset included (2027-01-02 16:25 UTC:
-"you can't even attach an environment to central sampler sessions anymore"). They differ for hosted harness
-Sessions, which stays the operator's call and blocks nothing in the Sampler chain. Dropping it also ends the case where a Sampler Session
-opened before its Environment is Ready fails setup and stays blocked (11:06 UTC: "Tbd").
+**In flight: the Actions worker, routed by the dispatcher thread (2027-01-02 20:20 UTC). Presets carry
+instructions since [#30581](https://github.com/agentydragon/ducktape/pull/30581) (merged 20:33 UTC).** Operator,
+20:19 UTC, on setup for hosted harness Sessions: "yes let's drop it. replace it with short instructions. leave a
+tombstone note somewhere that we used to have this featuer and dropped it to be uniform with central sampling." A
+Sampler Session with no Environment can't run one (2026-12-31 11:06 UTC: "we would also need to get rid of session
+setup scripts"). The Ducktape presets used a script to clone the repository and set the fork remote;
+[short instructions](../../cluster/cdk8s/agentplane/public_coder_instructions.md) replace it, with no clone helper in
+the image (2026-12-31 20:36 UTC: "I would not even have a clone helper in the image I would just give a short
+instruction to agents on where they should work / possibly by default").
 
-The Ducktape presets used a setup script to clone the repository and set the fork remote.
-**Decided:** [short instructions](../../cluster/cdk8s/agentplane/public_coder_instructions.md) replace it, with no clone helper
-in the image. Rai, 2026-12-31 20:36 UTC: "I would not even have a clone helper in the image I would just give a
-short instruction to agents on where they should work / possibly by default", "Like how public coder by default
-assumes ducktape".
+1. **The App refuses** setup scripts and `cwd`, after one test launch from the live catalog.
+   `SessionOverrides.setup_script_override` goes.
+2. **Remove the machinery** in roll-safe order, and reserve the proto fields. This includes the Runtime's
+   [`session/setup.go`](../env/runtime/session/setup.go) and the Sampler's setup and `cwd` handling with its setup
+   readiness retry (#30368) and `setup_executor_retry` setting. First count setup states across all of staging:
+   the worker's own scope saw 55 Sessions, none `RUNNING` or `FAILED`.
+3. **Drop stored setup state** in its own data PR.
 
-Keep the stored and pending scripts of existing Sessions, and never repeat an uncertain setup. If setup scripts go,
-the App's `SessionOverrides.setup_script_override` goes with them.
+Never repeat an uncertain setup while the machinery remains. The
+[direction-change record](#direction_changes_record--record-directions-we-changed-and-why) notes that the feature
+existed and why it went.
 
-**Exit:** Rai picks the rule for hosted harness Sessions.
+**Exit:** no Session runs a setup script, and no API accepts one.
 
 ### `SESSION_IDENTITY_ENFORCEMENT` — enforce one identity per shared Environment
 
@@ -2616,10 +2636,10 @@ live on staging, App UI worker, 17:54 UTC).
    guides describe Environment-free placement. Existing fixed-executor Sessions keep working. `gaffer-private` had
    no fixed-executor callers. Check once live: a fresh fixed-executor create is refused, and an existing one still
    takes input.
-2. **Retire, after step 1 is live.** The Sampler drops its setup-script and `cwd` handling, including the setup
-   readiness retry and its `setup_executor_retry` setting (image first). Reserve `executor_environment_uid`,
-   drop the Dispatcher's Environment column for Sampler rows in its own data PR, and remove the Gateway's
-   Executor path for the Central Sampler. In the Sampler, drop `sampler_conversation.executor_session` and
+2. **Retire, after step 1 is live.** Reserve `executor_environment_uid`, drop the Dispatcher's Environment
+   column for Sampler rows in its own data PR, and remove the Gateway's Executor path for the Central Sampler
+   once [setup removal](#session_setup_script_removal--remove-session-setup-scripts) has taken the Sampler's
+   setup and `cwd` handling. In the Sampler, drop `sampler_conversation.executor_session` and
    `executor_shell` in a data PR of its own, with the fixed transport and the path for processes with no
    Environment. Count open Sampler Sessions that still have a fixed executor before the card below.
 

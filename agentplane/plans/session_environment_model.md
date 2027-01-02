@@ -43,8 +43,8 @@ proposal and its task.
 See the [Sampler contract](../sampler/SPEC.md) and
 [per-call process authorization](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
 
-- Decide [where setup belongs](task_dag.md#session_environment_setup_design--choose-where-setup-belongs)
-  when there is no Environment at creation.
+- [Remove setup scripts](task_dag.md#session_setup_script_removal--remove-session-setup-scripts)
+  (operator, 2027-01-02).
 - Set [lifetimes](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
   for Sessions, inboxes, subscriptions and pending messages. Specify unattended notification
   delivery and authorized wake of an exact later target. Keep History readable without a live
@@ -75,7 +75,6 @@ A while retaining the store and workspace. Submit input to the eligible detached
 ID. Explicitly attach it to B. Verify history, files, delivery of the queued
 message and rejection of stale delivery from A.
 [Deletion scenario](../system_tests/scenarios/session_deletion.py) ·
-[CLI](../cli/internal/session_dispatcher/session_dispatcher.go) ·
 [`AttachSession` Action](../controlplane/session_dispatcher/api/session_dispatcher.proto).
 
 ### Moving a shared HarnessStore
@@ -450,12 +449,8 @@ start API. Evaluate explicit warmup only for an identified caller.
 - Report setup failures with the Session ID, status and relevant output.
   Support inspection, close and archive without a ready harness. Use a new
   UUID for corrected configuration. Do not retry failed scripts in place.
-- Decide [where setup belongs](task_dag.md#session_environment_setup_design--choose-where-setup-belongs)
-  (operator, 2026-12-14). Compare instructions alone with a one-time workspace
-  script. A private clone may need to wait for the first authorized mount.
-  Cover shared workspaces, delegation, cwd and prompt freezing. Avoid
-  implicit setup on resume or each new attachment. A Session without a
-  target cannot run an Environment script.
+- [Remove setup scripts](task_dag.md#session_setup_script_removal--remove-session-setup-scripts);
+  short instructions replace them (operator, 2027-01-02).
 
 ### Environment deletion and explicit Session deletion
 

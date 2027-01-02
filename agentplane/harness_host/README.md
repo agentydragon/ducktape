@@ -16,8 +16,7 @@ status version check.
 `ListSessions` and `WatchSessions` return one `Session` per Session the host holds. The common part is
 the Session's own loop on any host: its active turn and the commands admitted but not yet applied.
 Everything about the host or an Environment sits in the `host` oneof, whose kind always equals the Session's
-placement kind. Operator decision, 2026-11-17: setup stays per Session until a central Session can have
-detached or multiple attachments (`SESSION_ENVIRONMENT_SETUP_DESIGN`).
+placement kind. Setup scripts are being removed (`SESSION_SETUP_SCRIPT_REMOVAL`).
 
 - **Setup** runs once per Session in the Session's cwd
   (`env/runtime/session/setup.go`); the harness starts only after it succeeds. Two Sessions on one
