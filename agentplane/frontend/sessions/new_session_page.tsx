@@ -1,0 +1,559 @@
+import { create } from "@bufbuild/protobuf";
+import {
+  Alert,
+  Anchor,
+  Button,
+  Checkbox,
+  Group,
+  MultiSelect,
+  Select,
+  Stack,
+  Text,
+  Textarea,
+  TextInput,
+} from "@mantine/core";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { type JSX, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { Disclosure, DisclosureBody } from "../../../util/frontend/disclosure";
+import type { SessionPreset } from "../../app/public_config_pb";
+import {
+  type Session,
+  SessionStatus_Materialization,
+} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import type { Identity } from "../../policy/api/policy_service_pb";
+import { Harness, SessionSpecSchema } from "../../proto/session_pb";
+import { getEnvironmentForm, listEnvironmentPresets, listModels } from "../app_config/client";
+import { useFrontendConfig } from "../app_config/frontend_config";
+import { environmentReady, environmentSummary, environmentSuspended } from "../environments/environment_status";
+import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "../environments/live";
+import { createIdentity, grantIdentityPolicyBinding } from "../identities/client";
+import { EffectivePolicySets } from "../policy/effective_sets";
+import { useIdentities, usePolicyResources } from "../policy/watch";
+import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
+import { sessionPath } from "../references/paths";
+import { PageTitleBar, TopbarTitle } from "../shell/topbar";
+import { pendingThread, threadPath } from "../thread_sessions/attachments";
+import { displayableError } from "../transport/client";
+import { LastSeen } from "../ui/last_seen";
+import { createSession, sessionCreateRejected } from "./app_client";
+import { getSession, sessionNotVisible } from "./dispatcher_client";
+import { useSessionInventory } from "./live";
+import { materializationLabel } from "./materialization";
+import { effortSelectionForModel, harnessOptions, modelPicker } from "./model_catalog";
+import { parseSessionOptions, SessionOptionsDisclosure, sessionOptionsText } from "./session_options";
+
+const HOSTED_CWD = "/state/workspaces/{session_id}";
+// Only the caller-minted ID survives reload. Do not store launch text or credentials.
+const PENDING_SESSION = "agentplane:pending-new-session";
+
+interface Draft {
+  harness: Harness;
+  model: string | null;
+  effort: string;
+  effortModel: string | null;
+  instructions: string;
+  cwd: string;
+  setup: string;
+  options: string;
+}
+
+function defaults(preset: SessionPreset | undefined, authored: boolean, hasEnvironment: boolean): Draft {
+  return {
+    harness: authored
+      ? Harness.CENTRAL_SAMPLER
+      : (preset?.harness ?? (hasEnvironment ? Harness.CODEX : Harness.CENTRAL_SAMPLER)),
+    model: preset?.model || null,
+    effort: preset?.reasoningEffort ?? "",
+    effortModel: preset?.reasoningEffort ? preset.model : null,
+    instructions: preset?.instructions ?? "",
+    cwd: preset?.cwd ?? HOSTED_CWD,
+    setup: preset?.setupScript ?? "",
+    options: sessionOptionsText(preset?.options),
+  };
+}
+
+export function NewSessionPage(): JSX.Element {
+  const [parameters] = useSearchParams();
+  return <SessionLaunch key={parameters.toString()} parameters={parameters} />;
+}
+
+function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Element {
+  const navigate = useNavigate();
+  const environmentFromLink = parameters.get("environment");
+  const offerThread = useFrontendConfig()?.authoredThreads === true;
+  const threadFromLink = parameters.get("thread") === "1" && offerThread;
+  const inventory = useRequiredEnvironmentsLive();
+  const environments = inventory.snapshot;
+  const initialEnvironment = environments?.find(({ uid }) => uid === environmentFromLink);
+  const identities = useIdentities();
+  const presets = useQuery({ queryKey: ["environment-presets"], queryFn: listEnvironmentPresets });
+  const models = useQuery({ queryKey: ["session-launch-models"], queryFn: listModels });
+  const environmentForm = useQuery({ queryKey: ["environment-form"], queryFn: getEnvironmentForm });
+  const sessionPresets = presets.data?.sessionPresets;
+  const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
+  const [environmentUid, setEnvironmentUid] = useState<string | null>(environmentFromLink);
+  const [draft, setDraft] = useState(() => defaults(undefined, threadFromLink, environmentFromLink !== null));
+  const [thread, setThread] = useState(threadFromLink);
+  const [mode, setMode] = useState<string | null>("existing");
+  const [identityUid, setIdentityUid] = useState<string | null>(null);
+  const [identityName, setIdentityName] = useState("");
+  const [policySets, setPolicySets] = useState<string[]>([]);
+  const [kept, setKept] = useState<{ identity: Identity; bound: boolean } | null>(null);
+  const keptRef = useRef(kept);
+  const starting = useRef(false);
+  const initialized = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(() => sessionStorage.getItem(PENDING_SESSION));
+  const [observation, setObservation] = useState<Session>();
+  const sessions = useSessionInventory()?.sessions;
+  const sampler = draft.harness === Harness.CENTRAL_SAMPLER;
+  const target = sampler ? undefined : environments?.find(({ uid }) => uid === environmentUid);
+  const existing = identities.identities?.find(({ identity }) => identity?.uid === identityUid)?.identity;
+  const policy = usePolicyResources(
+    sampler && mode === "existing" && identityUid ? { case: "identityUid", value: identityUid } : undefined,
+    undefined
+  );
+  const { data, labels, renderOption, models: offered } = modelPicker(models.data ?? null, draft.harness);
+  const model = offered.find((option) => option.model === draft.model) ?? offered[0];
+  const effort = model ? effortSelectionForModel(model, draft.effort, draft.effortModel, model.model).effort : "";
+  const parsed = parseSessionOptions(draft.options);
+  const liveAttempt = sessions?.find(({ sessionId }) => sessionId === attempt);
+  const pending = liveAttempt?.status?.materialization ? liveAttempt : (observation ?? liveAttempt);
+  const targetReady =
+    target && (environmentReady(target) || (environmentSuspended(target) && target.configuration?.wakeOnSend));
+  const creatingThread = offerThread && sampler && thread;
+  const selectedIdentity = sampler ? (kept?.identity.identity?.uid ?? existing?.uid) : target?.identityUid;
+
+  function pickPreset(key: string | null, authored = false): void {
+    setSelectedPreset(key);
+    const preset = key ? sessionPresets?.[key] : undefined;
+    setDraft(defaults(preset, authored, environmentFromLink !== null));
+    if (preset?.identity.case === "existingIdentity") {
+      setMode("existing");
+      const name = preset.identity.value;
+      setIdentityUid(identities.identities?.find(({ identity }) => identity?.name === name)?.identity?.uid ?? null);
+    } else if (preset?.identity.case === "newIdentity") {
+      setMode("new");
+      setIdentityUid(null);
+      setIdentityName("");
+      setPolicySets(preset.identity.value.policySets);
+    }
+  }
+
+  const initialize = useEffectEvent(() => {
+    const inherited = presets.data?.presets.find(
+      ({ name }) => name === initialEnvironment?.configuration?.preset
+    )?.sessionPreset;
+    const wanted = parameters.get("preset") ?? inherited ?? null;
+    if (wanted && !sessionPresets?.[wanted]) setError("The selected Session preset is unavailable.");
+    pickPreset(wanted && sessionPresets?.[wanted] ? wanted : null, threadFromLink);
+    setThread(threadFromLink);
+  });
+  const inventoryCurrent = environmentInventoryFresh(inventory);
+  useEffect(() => {
+    if (initialized.current || !sessionPresets || !identities.current) return;
+    if (environmentFromLink !== null && !inventoryCurrent) return;
+    initialized.current = true;
+    initialize();
+  }, [environmentFromLink, identities.current, inventoryCurrent, sessionPresets, threadFromLink]);
+
+  function rememberIdentity(identity: Identity, bound: boolean): void {
+    keptRef.current = { identity, bound };
+    setKept(keptRef.current);
+  }
+
+  const launch = useMutation({
+    mutationFn: async () => {
+      if (!model || !parsed.value) return;
+      let uid = selectedIdentity;
+      if (sampler && mode === "new") {
+        const created =
+          keptRef.current?.identity ?? (await createIdentity(identityName.trim(), "Created for a Sampler Session."));
+        if (!keptRef.current) rememberIdentity(created, false);
+        uid = created.identity?.uid;
+        if (!keptRef.current?.bound) {
+          if (policySets.length) await grantIdentityPolicyBinding(created, policySets);
+          rememberIdentity(created, true);
+        }
+      }
+      if (!uid || (!sampler && !target)) return;
+      const id = crypto.randomUUID();
+      const threadId = creatingThread ? crypto.randomUUID() : undefined;
+      if (threadId) sessionStorage.setItem(pendingThread(id), threadId);
+      setAttempt(id);
+      sessionStorage.setItem(PENDING_SESSION, id);
+      setObservation(undefined);
+      try {
+        setObservation(
+          await createSession(
+            target,
+            uid,
+            id,
+            create(SessionSpecSchema, {
+              placement: {
+                kind: sampler
+                  ? { case: "centralSamplerV1", value: {} }
+                  : { case: "environmentHosted", value: { environmentUid: target!.uid, harness: draft.harness } },
+              },
+              cwd: sampler ? "" : draft.cwd,
+              model: model.model,
+              reasoningEffort: effort,
+              instructions: threadId ? threadInstructions(draft.instructions, threadId) : draft.instructions,
+            }),
+            sampler ? undefined : draft.setup,
+            parsed.value,
+            selectedPreset ?? undefined
+          )
+        );
+      } catch (failure) {
+        if (sessionCreateRejected(failure)) {
+          sessionStorage.removeItem(PENDING_SESSION);
+          sessionStorage.removeItem(pendingThread(id));
+          setAttempt(null);
+        }
+        throw failure;
+      }
+    },
+    onError: (failure) => setError(displayableError(failure)),
+    onSettled: () => {
+      starting.current = false;
+    },
+  });
+  const check = useMutation({
+    mutationFn: (id: string) => getSession(id),
+    onSuccess: setObservation,
+    onError: (failure) =>
+      setError(
+        sessionNotVisible(failure)
+          ? "The Session isn’t visible yet. Check later; this attempt is never retried."
+          : displayableError(failure)
+      ),
+  });
+
+  useEffect(() => {
+    if (
+      !attempt ||
+      pending?.sessionId !== attempt ||
+      pending.status?.materialization !== SessionStatus_Materialization.ACCEPTED
+    )
+      return;
+    sessionStorage.removeItem(PENDING_SESSION);
+    const threadId = sessionStorage.getItem(pendingThread(attempt));
+    void navigate(threadId ? threadPath(threadId) : sessionPath(attempt), { replace: true });
+  }, [attempt, pending, navigate]);
+
+  const presetChoices = Object.entries(sessionPresets ?? {})
+    .map(([value, preset]) => ({
+      value,
+      label: preset.title || value,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const identityChoices = (identities.identities ?? []).flatMap(({ identity }) =>
+    identity?.uid && identity.name ? [{ value: identity.uid, label: identity.name }] : []
+  );
+  const environmentChoices = (environments ?? []).map((environment) => ({
+    value: environment.uid,
+    label: environment.name,
+    status: environmentSummary(environment).label,
+  }));
+  const disabledReason = attempt
+    ? "Check the earlier attempt before creating another Session."
+    : !models.data
+      ? "Waiting for the model catalog."
+      : !model
+        ? "No models are available for the selected harness."
+        : !parsed.value
+          ? "Correct the Session options before creating a Session."
+          : !identities.current
+            ? "Waiting for the Identity inventory."
+            : !sampler && (!inventoryCurrent || !target)
+              ? "Choose an existing Environment."
+              : !sampler && !targetReady
+                ? "Choose a ready Environment or enable wake on send."
+                : !sampler && !selectedIdentity
+                  ? "Choose an Environment with an Identity."
+                  : sampler && mode === "existing" && !selectedIdentity
+                    ? "Choose an existing Identity."
+                    : sampler && mode === "new" && !kept && !identityName.trim()
+                      ? "Enter a name for the new Identity."
+                      : null;
+  const disabled = launch.isPending || disabledReason !== null;
+
+  return (
+    <Stack maw="48rem" mx="auto" w="100%" component="section" aria-label="New session">
+      <TopbarTitle>
+        <PageTitleBar name="New session" />
+      </TopbarTitle>
+      {(error || presets.error || models.error || environmentForm.error) && (
+        <Alert role="alert" color="red">
+          {error ?? displayableError(presets.error ?? models.error ?? environmentForm.error)}
+        </Alert>
+      )}
+      {attempt && (
+        <Alert color="yellow" role="status" title="Session creation">
+          <Stack gap="xs">
+            <Text size="sm">
+              <SessionLink id={attempt} />: {materializationLabel(pending?.status?.materialization)}
+              {pending?.status?.reason && ` — ${pending.status.reason}`}
+            </Text>
+            <Group>
+              <Button
+                variant="light"
+                loading={check.isPending}
+                disabled={launch.isPending}
+                onClick={() => check.mutate(attempt)}
+              >
+                Check Session status
+              </Button>
+              <Button
+                variant="subtle"
+                color="red"
+                disabled={launch.isPending}
+                onClick={() => {
+                  sessionStorage.removeItem(PENDING_SESSION);
+                  setAttempt(null);
+                  setObservation(undefined);
+                  setError(null);
+                }}
+              >
+                Forget attempt; creation may still complete
+              </Button>
+            </Group>
+          </Stack>
+        </Alert>
+      )}
+      <Select
+        label="Session preset"
+        placeholder="No preset"
+        clearable
+        data={presetChoices}
+        value={selectedPreset}
+        onChange={(key) => pickPreset(key)}
+        disabled={!!kept}
+      />
+      <Select
+        label="Harness"
+        data={harnessOptions(models.data ?? null)}
+        value={String(draft.harness)}
+        onChange={(value) => {
+          if (value) setDraft({ ...draft, harness: Number(value) as Harness });
+        }}
+        disabled={!!kept}
+      />
+      {sampler ? (
+        <Text size="sm">
+          Environment: none. The agent names an Environment its Identity may use each time it runs a command.
+        </Text>
+      ) : (
+        <Stack gap="xs">
+          <Select
+            label="Environment"
+            required
+            searchable
+            data={environmentChoices}
+            value={environmentUid}
+            renderOption={({ option }) => (
+              <Group gap="xs">
+                <EnvironmentLink uid={option.value} inactive />
+                <Text size="xs" c="dimmed">
+                  {environmentChoices.find(({ value }) => value === option.value)?.status}
+                </Text>
+              </Group>
+            )}
+            onChange={setEnvironmentUid}
+          />
+          {target && <EnvironmentLink uid={target.uid} />}
+          <Anchor size="sm" component={Link} to="/environments">
+            Launch a new Environment
+          </Anchor>
+          {target && !targetReady && (
+            <Text size="sm" c="dimmed">
+              Choose a ready Environment or enable wake on send.
+            </Text>
+          )}
+        </Stack>
+      )}
+      {sampler ? (
+        <Stack gap="xs">
+          <Select
+            label="Identity"
+            data={[
+              { value: "existing", label: "Use an existing Identity" },
+              { value: "new", label: "Create a new Identity" },
+            ]}
+            value={mode}
+            allowDeselect={false}
+            onChange={setMode}
+            disabled={!!kept}
+          />
+          {mode === "existing" ? (
+            <>
+              <Select
+                label="Existing Identity"
+                searchable
+                data={identityChoices}
+                value={identityUid}
+                onChange={setIdentityUid}
+                renderOption={({ option }) => <IdentityLink uid={option.value} inactive />}
+              />
+              {existing?.uid && <IdentityLink uid={existing.uid} />}
+              {existing?.name && policy.resources && policy.status && (
+                <LastSeen status={policy.status}>
+                  <EffectivePolicySets
+                    identityName={existing.name}
+                    bindings={policy.resources.bindings}
+                    sets={policy.resources.sets}
+                  />
+                </LastSeen>
+              )}
+            </>
+          ) : (
+            <>
+              {kept?.identity.identity?.uid ? (
+                <Text size="sm">
+                  Using the Identity kept for retry:{" "}
+                  <IdentityLink uid={kept.identity.identity.uid} recordedName={kept.identity.identity.name} />.
+                </Text>
+              ) : (
+                <TextInput
+                  label="New Identity name"
+                  required
+                  value={identityName}
+                  onChange={(event) => setIdentityName(event.currentTarget.value)}
+                />
+              )}
+              <MultiSelect
+                label="Policy sets"
+                data={environmentForm.data?.policySets ?? []}
+                value={policySets}
+                onChange={setPolicySets}
+                disabled={!!kept}
+              />
+              <Text size="sm" c="dimmed">
+                The Identity outlives the Session.
+              </Text>
+            </>
+          )}
+        </Stack>
+      ) : (
+        <Text size="sm">
+          Identity:{" "}
+          {selectedIdentity ? <IdentityLink uid={selectedIdentity} /> : "Choose an Environment with an Identity."}
+        </Text>
+      )}
+      <Group align="flex-end">
+        <Select
+          label="Model"
+          data={data}
+          renderOption={renderOption}
+          value={model?.model ?? null}
+          title={model ? labels.get(model.model) : undefined}
+          onChange={(value) => setDraft({ ...draft, model: value })}
+        />
+        {!!model?.reasoningEfforts.length && (
+          <Select
+            label="Reasoning effort"
+            data={model.reasoningEfforts}
+            value={effort}
+            onChange={(value) => value && setDraft({ ...draft, effort: value, effortModel: model.model })}
+          />
+        )}
+      </Group>
+      <Disclosure summary="Standing instructions" keepMounted>
+        <DisclosureBody>
+          <Textarea
+            aria-label="Standing instructions"
+            minRows={2}
+            autosize
+            value={draft.instructions}
+            onChange={(event) => setDraft({ ...draft, instructions: event.currentTarget.value })}
+          />
+        </DisclosureBody>
+      </Disclosure>
+      <SessionOptionsDisclosure
+        text={draft.options}
+        onChange={(value) => setDraft({ ...draft, options: value })}
+        parsed={parsed}
+        disabled={launch.isPending}
+      />
+      {sampler ? (
+        <Text size="sm" c="dimmed">
+          Say where to work in the standing instructions.
+        </Text>
+      ) : (
+        <>
+          <TextInput
+            label="Working directory"
+            description="{session_id} is replaced with this Session's ID"
+            value={draft.cwd}
+            onChange={(event) => setDraft({ ...draft, cwd: event.currentTarget.value })}
+          />
+          <Disclosure summary="Session setup script" keepMounted>
+            <DisclosureBody>
+              <Textarea
+                aria-label="Session setup script"
+                minRows={2}
+                autosize
+                value={draft.setup}
+                onChange={(event) => setDraft({ ...draft, setup: event.currentTarget.value })}
+              />
+            </DisclosureBody>
+          </Disclosure>
+        </>
+      )}
+      {offerThread && sampler && (
+        <Checkbox
+          label="Also create a Thread"
+          checked={thread}
+          onChange={(event) => setThread(event.currentTarget.checked)}
+        />
+      )}
+      <Text size="sm">
+        {sampler && mode === "new" && !kept
+          ? `Creates Identity ${identityName.trim() || "(name required)"}, then a Session`
+          : "Creates a Session"}
+        {sampler ? (
+          " with no Environment"
+        ) : target ? (
+          <>
+            {" "}
+            in <EnvironmentLink uid={target.uid} />
+          </>
+        ) : (
+          ""
+        )}
+        {creatingThread ? " and an authored Thread." : "."}
+      </Text>
+      {disabledReason && (
+        <Text size="sm" role="status">
+          {disabledReason}
+        </Text>
+      )}
+      <Button
+        disabled={disabled}
+        loading={launch.isPending}
+        style={{ alignSelf: "flex-start" }}
+        onClick={() => {
+          if (starting.current) return;
+          starting.current = true;
+          setError(null);
+          launch.mutate();
+        }}
+      >
+        Create session
+      </Button>
+    </Stack>
+  );
+}
+
+function threadInstructions(instructions: string, id: string): string {
+  return [
+    instructions,
+    "",
+    "Your conversation with the operator is in authored Thread " + id + ".",
+    "Read it using threads__ReadThread with that thread_id at the start of work and after inbox notifications. Reread edits before acting; after_change returns revisions.",
+    "Use threads__PostThreadMessage for replies, including questions and final answers. Use threads__EditThreadMessage for progress only while your status is the last message in the Thread.",
+    "Only published messages reach the operator in this messenger. Ordinary output and tool activity are visible in Inspect Session.",
+  ].join("\n");
+}

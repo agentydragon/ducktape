@@ -249,13 +249,11 @@ visual("test_authored_sidebar", desktop, async (page, capture) => {
   await expect(publicCoder.locator(".agentplane-session-status-indicator")).toBeVisible();
   await capture({ target: sidebar, checkpoint: "thread-sidebar", clearHover: true });
   await sidebar.getByRole("button", { name: "New thread", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "ready-environment", exact: true }).click();
   const checkbox = page.getByRole("checkbox", { name: "Also create a Thread" });
   await expect(checkbox).toBeChecked();
   await sidebar.getByRole("tab", { name: new RegExp("Sessions · \\d+ running") }).click();
   await capture({ target: sidebar, checkpoint: "session-sidebar" });
   await sidebar.getByRole("button", { name: "New session", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "ready-environment", exact: true }).click();
   await expect(checkbox).not.toBeChecked();
   const idle = rows.filter({ hasText: "Idle session" });
   await idle.click({ position: { x: 3, y: 8 } });
@@ -271,13 +269,10 @@ visual("test_authored_sidebar", desktop, async (page, capture) => {
 visual("test_authored_launch", desktop, async (page, capture) => {
   await page.evaluate(() => window.authoredThreadsVisual.frontendConfigFlags.set("authoredThreads"));
   await page.evaluate(() => window.authoredThreadsVisual.modelFlags.set("centralSamplerEnabled"));
-  await mount(page, "/environments/ready-environment");
-  await page.getByRole("button", { name: "New session", exact: true }).click();
-  await page.getByRole("combobox", { name: "Harness", exact: true }).click();
-  await page.getByRole("option", { name: "Central sampler" }).click();
+  await mount(page, "/sessions/new?thread=1");
   const checkbox = page.getByRole("checkbox", { name: "Also create a Thread" });
   await expect(checkbox).toBeChecked();
-  await capture({ target: page.getByRole("group", { name: "New session", exact: true }) });
+  await capture({ target: page.getByRole("region", { name: "New session", exact: true }) });
   await checkbox.uncheck();
   await expect(checkbox).not.toBeChecked();
 });

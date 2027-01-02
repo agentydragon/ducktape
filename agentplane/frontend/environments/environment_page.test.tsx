@@ -29,6 +29,7 @@ import {
   EgressBindingDiagnosticsSchema,
   IdentitySchema,
   PolicyBindingSchema,
+  PolicyService,
   PolicySetSchema,
   type PolicyBinding,
   type PolicySet,
@@ -42,14 +43,15 @@ import { ActionService, type WatchActionPolicyRequest } from "../../action_servi
 import { EgressAdminService, type WatchDecisionsRequest } from "../../egress/api/egress_admin_pb";
 import {
   SessionDispatcherService,
+  SessionSchema,
   SessionStatus_Materialization,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { rpcWatch } from "../testing/network";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
-import { Link, MemoryRouter, Route, Routes } from "react-router";
+import { act, useEffect } from "react";
+import { Link, MemoryRouter, Route, Routes, useParams } from "react-router";
 import { afterAll, afterEach, expect, it, vi, type Mock } from "vitest";
 import { streamRegistry, type StreamStatus } from "../transport/stream_status";
 import { liveStream, streamOutage } from "../testing/stream_status";
@@ -62,6 +64,7 @@ import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixtu
 import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "./testing/runtime_diagnostics";
 import type { Live } from "../transport/live";
 import { EnvironmentPage, EnvironmentRoute } from "./environment_page";
+import { NewSessionPage } from "../sessions/new_session_page";
 import type * as EnvironmentLiveModule from "./live";
 import {
   EnvironmentRuntimeLifecycleMode,
@@ -136,6 +139,11 @@ vi.mock("../policy/watch", () => ({
 }));
 
 vi.mock("../sessions/live", () => ({
+  useSessionInventory: () => ({
+    sessions: Array.isArray(live.snapshot.sessionItems)
+      ? live.snapshot.sessionItems.flatMap(({ session }) => (session ? [session] : []))
+      : [],
+  }),
   useSessionsLive: (listing: { environmentUID: string } | null) => ({
     snapshot: Array.isArray(live.snapshot.sessionItems)
       ? {
@@ -275,6 +283,10 @@ async function render({
   createSession = failedCreate(),
   claudePaused = false,
   routeNavigation = false,
+  launchPage = false,
+  createIdentity = vi.fn(),
+  grantIdentity = vi.fn(),
+  launchQuery = "environment=" + readyEnvironment.uid,
   runtimeDiagnostics = async (uid: string) =>
     runtimeDiagnosticsFixture(uid, {
       environmentRuntimeBootId: "boot-visual-001",
@@ -298,6 +310,10 @@ async function render({
   createSession?: CreateSession;
   claudePaused?: boolean;
   routeNavigation?: boolean;
+  launchPage?: boolean;
+  createIdentity?: (name: string) => void;
+  grantIdentity?: (uid: string, sets: string[]) => void;
+  launchQuery?: string;
   runtimeDiagnostics?: (uid: string) => Promise<ReturnType<typeof runtimeDiagnosticsFixture>>;
 } = {}): Promise<ReturnType<typeof vi.fn>> {
   if (routeNavigation)
@@ -377,14 +393,38 @@ async function render({
       rpcRoute(dispatcher.listSessions, listSessions),
       rpcRoute(dispatcher.getSession, readSession),
       rpcRoute(appMethods.createSession, createSession),
+      rpcRoute(PolicyService.method.createIdentity, ({ name }) => {
+        createIdentity(name);
+        return { identity: { identity: { name, uid: "test-created-identity" } } };
+      }),
+      rpcRoute(PolicyService.method.grantIdentityPolicyBinding, ({ identityUid, policySets }) => {
+        grantIdentity(identityUid, policySets);
+        return {};
+      }),
     ])
   );
   const onOpenSession = vi.fn();
   const queryClient = createAppQueryClient();
+  function OpenedSession() {
+    const { id } = useParams();
+    useEffect(() => {
+      onOpenSession(id);
+    }, [id]);
+    return null;
+  }
   const app = () => (
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={routeNavigation ? ["/environments/startup-test"] : undefined}>
-        {routeNavigation ? (
+      <MemoryRouter
+        initialEntries={
+          launchPage ? ["/sessions/new?" + launchQuery] : routeNavigation ? ["/environments/startup-test"] : undefined
+        }
+      >
+        {launchPage ? (
+          <Routes>
+            <Route path="/sessions/new" element={<NewSessionPage />} />
+            <Route path="/sessions/:id" element={<OpenedSession />} />
+          </Routes>
+        ) : routeNavigation ? (
           <>
             <Link to="/environments/other-test">Other environment</Link>
             <Routes>
@@ -411,10 +451,8 @@ function tab(label: string): HTMLButtonElement {
   return found;
 }
 
-function newSession(): HTMLButtonElement {
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New session");
-  if (!button) throw new Error("Missing new session button");
-  return button;
+function newSession(): HTMLAnchorElement | undefined {
+  return [...container.querySelectorAll("a")].find((node) => node.textContent === "New session");
 }
 
 function createSessionButton(): HTMLButtonElement {
@@ -425,15 +463,8 @@ function createSessionButton(): HTMLButtonElement {
   return button;
 }
 
-async function createSessionTooltip(): Promise<Element | null> {
-  if (newSession().getAttribute("aria-expanded") !== "true") await act(async () => newSession().click());
-  await act(async () => createSessionButton().parentElement!.focus());
-  return document.querySelector('[role="tooltip"]');
-}
-
-/** Opens the form in place, as an operator does, and creates a Session from it. */
 async function submitNewSession(): Promise<void> {
-  if (newSession().getAttribute("aria-expanded") !== "true") await act(async () => newSession().click());
+  await vi.waitFor(() => expect(createSessionButton().disabled).toBe(false));
   await act(async () => createSessionButton().click());
 }
 
@@ -465,8 +496,7 @@ it("does not join an old detail frame to a same-name replacement", async () => {
   expect(container.textContent).not.toContain("Old incarnation session");
   expect(container.textContent).not.toContain("There is no environment startup-test any more.");
   expect(container.querySelector('[aria-label="Environment status: Ready"]')).not.toBeNull();
-  if (newSession().getAttribute("aria-expanded") !== "true") await act(async () => newSession().click());
-  expect(createSessionButton().disabled).toBe(false);
+  expect(newSession()?.getAttribute("href")).toBe("/sessions/new?environment=" + readyEnvironment.uid);
 });
 
 it("does not use an incomplete target as an environment identity", async () => {
@@ -478,7 +508,7 @@ it("does not use an incomplete target as an environment identity", async () => {
   try {
     await render();
     expect(container.textContent).not.toContain("Old incarnation session");
-    expect(createSessionButton().disabled).toBe(true);
+    expect(newSession()).toBeUndefined();
   } finally {
     readyEnvironment.uid = uid;
   }
@@ -594,30 +624,10 @@ it("explains when the Environment has no Identity", async () => {
   expect(container.textContent).not.toContain("Grant policy sets");
 });
 
-it("resets the creation form when navigating directly between environment routes", async () => {
+it("links the Environment Sessions tab to the new Session page with its exact UID", async () => {
   await render({ routeNavigation: true });
-  await act(async () => newSession().click());
-  await choose("Harness", "Codex");
-  expect(labeledInput("Model").value).toBe("Codex Model");
-  const instructions = container.querySelector('textarea[aria-label="Standing instructions"]');
-  if (!(instructions instanceof HTMLTextAreaElement)) throw new Error("Missing instructions field");
-  const setTextareaValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-  if (!setTextareaValue) throw new Error("Missing native textarea value setter");
-  await act(async () => {
-    setTextareaValue.call(instructions, "Only for startup-test");
-    instructions.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await choose("Reasoning effort", "medium");
-  expect(instructions.value).toBe("Only for startup-test");
-
-  await act(async () => container.querySelector<HTMLAnchorElement>('a[href="/environments/other-test"]')!.click());
-
-  expect(labeledInput("Harness").value).toBe("Claude");
-  expect(labeledInput("Model").value).toBe("Test Model");
-  expect(labeledInput("Reasoning effort").value).toBe("low");
-  const nextInstructions = container.querySelector('textarea[aria-label="Standing instructions"]');
-  expect(nextInstructions).toBeInstanceOf(HTMLTextAreaElement);
-  expect((nextInstructions as HTMLTextAreaElement).value).toBe("");
+  expect(newSession()?.getAttribute("href")).toBe("/sessions/new?environment=" + readyEnvironment.uid);
+  expect(container.querySelector('textarea[aria-label="Standing instructions"]')).toBeNull();
 });
 
 it("shows runner process and lifecycle diagnostics", async () => {
@@ -948,6 +958,14 @@ it("reads the identity record once per incarnation, not on every status update",
   expect(readIdentity).toHaveBeenCalledTimes(1);
 });
 
+function acceptedSession(sessionId: string): SessionListItem {
+  const result = sessionListFixture({ metadata: { sessionId } });
+  return {
+    ...result,
+    session: create(SessionSchema, { sessionId, status: { materialization: SessionStatus_Materialization.ACCEPTED } }),
+  };
+}
+
 function createdSession(sessions: Mock<CreateSession>) {
   const request = sessions.mock.calls[0]?.[0];
   if (!request?.overrides) throw new Error("No CreateSession request with overrides");
@@ -955,8 +973,7 @@ function createdSession(sessions: Mock<CreateSession>) {
 }
 
 it("keeps a model selected when the Environment loses its preset after the catalog loads", async () => {
-  await render();
-  await act(async () => newSession().click());
+  await render({ launchPage: true });
   expect(labeledInput("Model").value).toBe("Test Model");
 
   const updated = clone(EnvironmentDescriptorSchema, readyEnvironment);
@@ -970,7 +987,7 @@ it("keeps a model selected when the Environment loses its preset after the catal
 it("preserves an Environment reasoning default through model loading and submits it on later Session launch", async () => {
   presetDefaults = { harness: Harness.CLAUDE, model: "test-model", reasoningEffort: "high" };
   const sessions = failedCreate();
-  await render({ createSession: sessions });
+  await render({ launchPage: true, createSession: sessions });
   expect(labeledInput("Reasoning effort").value).toBe("high");
   await submitNewSession();
   expect(createdSession(sessions).overrides.reasoningEffort).toBe("high");
@@ -981,8 +998,7 @@ it("submits empty form values instead of restoring the Environment preset", asyn
   const catalog = testModelCatalog([{ model: "test-model", displayName: "Test Model", reasoningEfforts: [] }], []);
   modelCatalogResponse = Promise.resolve(catalog);
   const sessions = failedCreate();
-  await render({ createSession: sessions });
-  await act(async () => newSession().click());
+  await render({ launchPage: true, createSession: sessions });
   const instructions = container.querySelector('textarea[aria-label="Standing instructions"]');
   if (!(instructions instanceof HTMLTextAreaElement)) throw new Error("Missing instructions field");
   const setTextareaValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
@@ -1005,7 +1021,7 @@ it("uses the configured preset working directory template and setup script for l
     setupScript: "printf 'ready\\n'",
   };
   const sessions = failedCreate();
-  await render({ createSession: sessions });
+  await render({ launchPage: true, createSession: sessions });
   await submitNewSession();
   const body = createdSession(sessions);
   expect(body.overrides.cwd).toBe("/state/custom/{session_id}/work");
@@ -1063,7 +1079,7 @@ it("uses observed Dispatcher setup activity in the Session status", async () => 
 it("lets a later Session override the preset reasoning default locally", async () => {
   presetDefaults = { harness: Harness.CLAUDE, model: "test-model", reasoningEffort: "high" };
   const sessions = failedCreate();
-  await render({ createSession: sessions });
+  await render({ launchPage: true, createSession: sessions });
   await choose("Reasoning effort", "medium");
   await submitNewSession();
   expect(createdSession(sessions).overrides.reasoningEffort).toBe("medium");
@@ -1120,7 +1136,6 @@ it("keeps retained History Sessions visible through ready to suspended with no r
   const sessions = failedCreate();
   await render({ createSession: sessions });
   expect(container.textContent).toContain("Previously active session");
-  expect(createSessionButton().disabled).toBe(false);
   expect(sessionStatus("Previously active session")).toBe("Turn running");
 
   readyEnvironment.observedState!.operatingMode = OperatingMode.SUSPENDED;
@@ -1142,8 +1157,6 @@ it("keeps retained History Sessions visible through ready to suspended with no r
   expect(retainedRow()).toBeDefined();
   expect(sessionStatus("Previously active session")).toBe("Environment suspended");
   expect(container.textContent).toContain("New sessions need a ready Environment");
-  expect(createSessionButton().disabled).toBe(true);
-  expect((await createSessionTooltip())?.textContent).toContain("Resume it or enable wake on send");
   expect(listSessions).not.toHaveBeenCalled();
   expect(readSession).not.toHaveBeenCalled();
   expect(sessions).not.toHaveBeenCalled();
@@ -1151,14 +1164,12 @@ it("keeps retained History Sessions visible through ready to suspended with no r
   readyEnvironment.configuration!.wakeOnSend = true;
   await rerender();
   expect(container.textContent).toContain("Creating a session will wake the Environment.");
-  expect(createSessionButton().disabled).toBe(false);
   expect(listSessions).not.toHaveBeenCalled();
   expect(readSession).not.toHaveBeenCalled();
   expect(sessions).not.toHaveBeenCalled();
 
   readyEnvironment.configuration!.wakeOnSend = false;
   await rerender();
-  expect(createSessionButton().disabled).toBe(true);
 
   // History outlives the Environment row itself. Removing the Environment must not hide authored Sessions.
   mutableSnapshot.environmentUID = null;
@@ -1194,8 +1205,7 @@ it("keeps retained History Sessions visible through ready to suspended with no r
 
 it("creates one Session from a second click before the form re-renders", async () => {
   const sessions = vi.fn<CreateSession>(() => new Promise<never>(() => undefined));
-  await render({ createSession: sessions });
-  if (newSession().getAttribute("aria-expanded") !== "true") await act(async () => newSession().click());
+  await render({ launchPage: true, createSession: sessions });
   const create = createSessionButton();
   await act(async () => {
     create.click();
@@ -1211,18 +1221,15 @@ it("shows creation progress, prevents duplicate clicks, and does not retry faile
     fail = reject;
   });
   const sessions = vi.fn<CreateSession>(() => pending);
-  const onOpenSession = await render({ createSession: sessions });
+  const onOpenSession = await render({ launchPage: true, createSession: sessions });
   await submitNewSession();
-  expect(createSessionButton().textContent).toContain("Creating session");
+  expect(createSessionButton().getAttribute("data-loading")).not.toBeNull();
   expect(createSessionButton().disabled).toBe(true);
-  expect((await createSessionTooltip())?.textContent).toContain("A session is being created");
   await act(async () => createSessionButton().click());
   expect(sessions.mock.calls).toHaveLength(1);
   await act(async () => fail(new ConnectError("session refused", Code.InvalidArgument)));
-  expect(createSessionButton().disabled).toBe(true);
-  expect((await createSessionTooltip())?.textContent).toContain("Check its status");
+  expect(createSessionButton().disabled).toBe(false);
   expect(container.textContent).toContain("session refused");
-  expect(container.textContent).toContain("Check this attempt before creating another session.");
   expect(onOpenSession).not.toHaveBeenCalled();
 });
 
@@ -1232,13 +1239,12 @@ it("explains model catalog loading and an empty catalog on the disabled create b
   modelCatalogResponse = new Promise((resolve) => {
     deliverCatalog = resolve;
   });
-  await render();
-  await act(async () => newSession().click());
+  await render({ launchPage: true });
   expect(createSessionButton().disabled).toBe(true);
-  expect((await createSessionTooltip())?.textContent).toContain("Waiting for the model catalog");
+  expect(container.textContent).toContain("Waiting for the model catalog");
   await act(async () => deliverCatalog(testModelCatalog([], [])));
   expect(createSessionButton().disabled).toBe(true);
-  expect((await createSessionTooltip())?.textContent).toContain("No models are available");
+  expect(container.textContent).toContain("No models are available");
 });
 
 function button(label: string): HTMLButtonElement {
@@ -1249,29 +1255,27 @@ function button(label: string): HTMLButtonElement {
 
 it("does not retry a Create the placement owner has not reported", async () => {
   const sessions = failedCreate("connection lost", Code.Unavailable);
-  const onOpenSession = await render({ createSession: sessions });
+  const onOpenSession = await render({ launchPage: true, createSession: sessions });
   await submitNewSession();
   const first = createdSession(sessions);
-  expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBe(first.sessionId);
+  expect(sessionStorage.getItem("agentplane:pending-new-session")).toBe(first.sessionId);
   await act(async () => button("Check Session status").click());
   expect(onOpenSession).not.toHaveBeenCalled();
   expect(container.textContent).toContain("The Session isn’t visible yet");
   expect(sessions.mock.calls).toHaveLength(1);
-  expect(readMetadata).toHaveBeenCalled();
-  expect(readSummary).toHaveBeenCalled();
   expect(readSession).toHaveBeenCalled();
 });
 
 it("recovers a lost Create from its Session without sending a second Create", async () => {
   const sessions = failedCreate("connection lost", Code.Unavailable);
-  const onOpenSession = await render({ createSession: sessions });
+  const onOpenSession = await render({ launchPage: true, createSession: sessions });
   await submitNewSession();
   const first = createdSession(sessions);
-  live.snapshot.sessionItems = [sessionListFixture({ metadata: { sessionId: first.sessionId } })];
-  await act(async () => button("Check Session status").click());
+  live.snapshot.sessionItems = [acceptedSession(first.sessionId)];
+  await rerender();
   expect(onOpenSession).toHaveBeenCalledWith(first.sessionId);
   expect(sessions.mock.calls).toHaveLength(1);
-  expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBeNull();
+  expect(sessionStorage.getItem("agentplane:pending-new-session")).toBeNull();
 });
 
 it("resolves an accepted Session from the live matching Session projection exactly once", async () => {
@@ -1292,17 +1296,17 @@ it("resolves an accepted Session from the live matching Session projection exact
       },
     };
   });
-  const onOpenSession = await render({ createSession: sessions });
+  const onOpenSession = await render({ launchPage: true, createSession: sessions });
   await submitNewSession();
   const sessionId = createdSession(sessions).sessionId;
   expect(container.textContent).toContain("Waiting for the placement owner");
   expect(onOpenSession).not.toHaveBeenCalled();
 
-  live.snapshot.sessionItems = [sessionListFixture({ metadata: { sessionId: sessionId } })];
+  live.snapshot.sessionItems = [acceptedSession(sessionId)];
   await rerender();
   expect(onOpenSession).toHaveBeenCalledTimes(1);
   expect(onOpenSession).toHaveBeenCalledWith(sessionId);
-  expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBeNull();
+  expect(sessionStorage.getItem("agentplane:pending-new-session")).toBeNull();
   expect(sessions.mock.calls).toHaveLength(1);
 
   await rerender();
@@ -1311,52 +1315,42 @@ it("resolves an accepted Session from the live matching Session projection exact
 
 it("resumes a persisted pending Session when its matching Session is already projected after remount", async () => {
   const sessionId = "recovered-open-session";
-  sessionStorage.setItem("agentplane:pending-create:startup-test", sessionId);
-  live.snapshot.sessionItems = [sessionListFixture({ metadata: { sessionId: sessionId } })];
+  sessionStorage.setItem("agentplane:pending-new-session", sessionId);
+  live.snapshot.sessionItems = [acceptedSession(sessionId)];
   const sessions = failedCreate();
 
-  const onOpenSession = await render({ createSession: sessions });
+  const onOpenSession = await render({ launchPage: true, createSession: sessions });
   await vi.waitFor(() => expect(onOpenSession).toHaveBeenCalledWith(sessionId));
   expect(onOpenSession).toHaveBeenCalledTimes(1);
-  expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBeNull();
+  expect(sessionStorage.getItem("agentplane:pending-new-session")).toBeNull();
   expect(sessions.mock.calls).toHaveLength(0);
 });
 
-it("does not resolve a pending Session from an unrelated Session or clear it on manual navigation", async () => {
-  const sessionId = "pending-session";
-  const otherSessionId = "other-session";
-  sessionStorage.setItem("agentplane:pending-create:startup-test", sessionId);
-  live.snapshot.sessionItems = [sessionListFixture({ metadata: { sessionId: otherSessionId } })];
-  const onOpenSession = await render();
-
+it("does not resolve a pending create from an unrelated Session", async () => {
+  sessionStorage.setItem("agentplane:pending-new-session", "pending-session");
+  live.snapshot.sessionItems = [acceptedSession("other-session")];
+  const onOpenSession = await render({ launchPage: true });
   expect(onOpenSession).not.toHaveBeenCalled();
-  expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBe(sessionId);
-  await act(async () => {
-    const row = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent === otherSessionId);
-    if (!(row instanceof HTMLButtonElement)) throw new Error("Missing unrelated Session row");
-    row.click();
-  });
-  expect(onOpenSession).toHaveBeenCalledWith(otherSessionId);
-  expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBe(sessionId);
+  expect(sessionStorage.getItem("agentplane:pending-new-session")).toBe("pending-session");
 });
 
 it("reload retains only the Session ID, never the Create spec or setup", async () => {
   const sessions = failedCreate("connection lost", Code.Unavailable);
-  await render({ createSession: sessions });
+  await render({ launchPage: true, createSession: sessions });
   await submitNewSession();
   const original = createdSession(sessions);
   expect(original.overrides).toBeDefined();
   expect(sessionStorage.length).toBe(1);
-  expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBe(original.sessionId);
+  expect(sessionStorage.getItem("agentplane:pending-new-session")).toBe(original.sessionId);
   await cleanupMounted();
-  await render({ createSession: sessions });
+  await render({ launchPage: true, createSession: sessions });
   expect(container.querySelector(`a[href="/sessions/${original.sessionId}"]`)).not.toBeNull();
   expect(createSessionButton().disabled).toBe(true);
-  expect(button("Forget attempt; Session creation may still complete")).toBeTruthy();
+  expect(button("Forget attempt; creation may still complete")).toBeTruthy();
   await act(async () => button("Check Session status").click());
   expect(sessions.mock.calls).toHaveLength(1);
   await act(async () => button("Forget attempt").click());
-  expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBeNull();
+  expect(sessionStorage.getItem("agentplane:pending-new-session")).toBeNull();
   expect(createSessionButton().disabled).toBe(false);
 });
 
@@ -1381,11 +1375,11 @@ it("opens the client-minted Session ID returned by CreateSession", async () => {
       },
     };
   });
-  const onOpenSession = await render({ createSession: sessions });
+  const onOpenSession = await render({ launchPage: true, createSession: sessions });
   await submitNewSession();
   expect(onOpenSession).toHaveBeenCalledWith(publicId);
   expect(createdSession(sessions).sessionId).toBe(publicId);
-  expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBeNull();
+  expect(sessionStorage.getItem("agentplane:pending-new-session")).toBeNull();
 });
 
 it("hides an archived Session by default, reveals it via Show archived, and unarchives it", async () => {
@@ -1446,14 +1440,13 @@ it.each([
   expect(archiveRequests).toEqual([{ archive: true, sessionId: "existing-session" }]);
 });
 
-it("defaults new sessions to an offered harness while retaining existing Claude sessions", async () => {
+it("shows which harness is not offered without discarding the preset harness", async () => {
   live.snapshot.sessionItems = [
     sessionListFixture({ metadata: { sessionId: "old-session", name: "Existing Claude" } }),
   ];
   presetDefaults = { harness: Harness.CODEX, model: "test-model" };
   const sessions = failedCreate("Launch recorded", Code.Unavailable);
-  await render({ createSession: sessions, claudePaused: true });
-  expect(container.textContent).toContain("Existing Claude");
+  await render({ launchPage: true, createSession: sessions, claudePaused: true });
   const harness = labeledInput("Harness");
   expect(harness.value).toBe("Codex");
   await act(async () => harness.click());
@@ -1498,33 +1491,6 @@ it("keeps lifecycle controls when Session summaries are unavailable", async () =
   expect(container.querySelector('[aria-label="Suspend"]')).not.toBeNull();
   expect(container.querySelector('[aria-label="More Environment actions"]')).not.toBeNull();
   expect(container.textContent).toContain("Session summaries are unavailable (UNAUTHENTICATED)");
-});
-
-it("keeps the creation form closed until asked, and keeps what was entered when it is closed again", async () => {
-  await render();
-  expect(newSession().getAttribute("aria-expanded")).toBe("false");
-  await act(async () => newSession().click());
-  expect(newSession().getAttribute("aria-expanded")).toBe("true");
-  await choose("Reasoning effort", "medium");
-
-  await act(async () => newSession().click());
-  expect(newSession().getAttribute("aria-expanded")).toBe("false");
-  await act(async () => newSession().click());
-  expect(labeledInput("Reasoning effort").value).toBe("medium");
-});
-
-it("preserves the new Session draft when switching Environment tabs", async () => {
-  presetDefaults = { ...DEFAULT_PRESET_DEFAULTS, reasoningEffort: "high" };
-  await render();
-  await act(async () => newSession().click());
-  expect(labeledInput("Reasoning effort").value).toBe("high");
-  await choose("Reasoning effort", "medium");
-
-  await act(async () => tab("Status").click());
-  expect(tab("Status").getAttribute("aria-selected")).toBe("true");
-  await act(async () => tab("Sessions").click());
-  expect(newSession().getAttribute("aria-expanded")).toBe("true");
-  expect(labeledInput("Reasoning effort").value).toBe("medium");
 });
 
 it("offers Delete in the actions menu only for a suspended Environment", async () => {
@@ -1679,25 +1645,63 @@ it("does not show a previous incarnation's Sessions after same-name Environment 
   expect(container.textContent).not.toContain("Old Session");
 });
 
-it("launches a configured central sampler while preserving the native offerings", async () => {
+it("prefills a Sampler Session from the link's preset without hosted fields", async () => {
   centralSamplerEnabled = true;
-  presetDefaults = { harness: Harness.CENTRAL_SAMPLER, model: "test-model", setupScript: "echo executor-setup" };
+  presetDefaults = {
+    harness: Harness.CENTRAL_SAMPLER,
+    model: "test-model",
+    identity: { case: "existingIdentity", value: "test-identity" },
+  };
   const sessions = failedCreate("Launch recorded", Code.Unavailable);
-  await render({ createSession: sessions });
-  expect(labeledInput("Harness").value).toBe("Central sampler");
-  expect((container.querySelector('[aria-label="Session setup script"]') as HTMLTextAreaElement).value).toBe(
-    "echo executor-setup"
-  );
+  await render({ launchPage: true, launchQuery: "preset=test-session-preset", createSession: sessions });
+  await vi.waitFor(() => expect(labeledInput("Harness").value).toBe("Central sampler"));
+  expect(container.querySelector('[aria-label="Session setup script"]')).toBeNull();
   await submitNewSession();
   const body = createdSession(sessions);
+  expect(body.sessionPreset).toBe("test-session-preset");
+  expect(body.identityUid).toBe("test-identity-uid");
+  expect(body.environmentUid).toBeUndefined();
   expect(body.overrides.placementOverride).toMatchObject({
     case: "placement",
-    value: {
-      kind: {
-        case: "centralSamplerV1",
-        value: { executorEnvironmentUid: readyEnvironment.uid },
-      },
-    },
+    value: { kind: { case: "centralSamplerV1", value: {} } },
   });
-  expect(body.overrides.setupScriptOverride.value).toBe("echo executor-setup");
+  expect(body.overrides.cwd).toBeUndefined();
+  expect(body.overrides.setupScriptOverride.case).toBeUndefined();
+});
+
+it("creates and binds a new Sampler Identity once, then keeps it after a refused Session create", async () => {
+  centralSamplerEnabled = true;
+  presetDefaults = {
+    harness: Harness.CENTRAL_SAMPLER,
+    model: "test-model",
+    identity: { case: "newIdentity", value: { policySets: ["test-policy"] } },
+  };
+  availablePolicySets = ["test-policy"];
+  const calls: string[] = [];
+  const sessions = vi.fn<CreateSession>(({ identityUid }) => {
+    calls.push(`session:${identityUid}`);
+    throw new ConnectError("test refusal", Code.InvalidArgument);
+  });
+  await render({
+    launchPage: true,
+    launchQuery: "preset=test-session-preset",
+    createSession: sessions,
+    createIdentity: (name) => calls.push(`identity:${name}`),
+    grantIdentity: (uid, sets) => calls.push(`bind:${uid}:${sets.join()}`),
+  });
+  await vi.waitFor(() => expect(labeledInput("New Identity name")).toBeDefined());
+  const input = labeledInput("New Identity name");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "test-sampler");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await submitNewSession();
+  await vi.waitFor(() => expect(container.textContent).toContain("Identity kept for retry"));
+  await submitNewSession();
+  expect(calls).toEqual([
+    "identity:test-sampler",
+    "bind:test-created-identity:test-policy",
+    "session:test-created-identity",
+    "session:test-created-identity",
+  ]);
 });

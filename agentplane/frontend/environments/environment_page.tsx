@@ -1,28 +1,21 @@
 import { EnvironmentStatusTrigger } from "./status_tooltip";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
-import {
-  SessionStatus_Materialization,
-  type SessionOptions,
-} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-
 import { NotificationStatus } from "../notifications/notification_status";
 import { Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text } from "@mantine/core";
 import { IconPlus } from "../ui/icons";
 import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
-import { EnvironmentLink, IdentityLink, SessionLink } from "../references/links";
+import { EnvironmentLink, IdentityLink } from "../references/links";
+import { newSessionPath, sessionPath } from "../references/paths";
 import { BackButton } from "../ui/back_button";
 import { ContentTabPanel } from "../ui/content_tabs/panel";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
-import { skipToken, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { skipToken, useInfiniteQuery } from "@tanstack/react-query";
+import { type JSX, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
-import { itemMutation, useMutationProgress } from "../transport/query";
-import { findSessionListItem, getSessionListItem, type SessionListItem } from "../sessions/inventory";
-import { createSession, sessionCreateRejected } from "../sessions/app_client";
-import { getSession, sessionNotVisible } from "../sessions/dispatcher_client";
+import { getSessionListItem } from "../sessions/inventory";
 import { type EnvironmentRef } from "./client";
 import { headlampLinks } from "./headlamp_links";
 import { ActionPolicyWatch } from "../actions/policy";
@@ -36,33 +29,15 @@ import { useIdentities, usePolicyResources } from "../policy/watch";
 import { BindingsPlaceholder, BindingsTable } from "../policy/table";
 import { EnvironmentConsole } from "./environment_console";
 import { StatusView } from "./environment_status_view";
-import {
-  containerStatuses,
-  hasVmConsole,
-  environmentReady,
-  environmentSummary,
-  environmentSuspended,
-} from "./environment_status";
+import { hasVmConsole, environmentReady, environmentSummary, environmentSuspended } from "./environment_status";
 import { sessionActivityFresh } from "../sessions/session_status";
-import { pendingThread, threadPath } from "../thread_sessions/attachments";
-import { NewSessionForm } from "../sessions/new_session_form";
 import { EnvironmentSessionsPlaceholder, EnvironmentSessionsTable } from "../sessions/environment_sessions";
 import { useSessionsLive } from "../sessions/live";
 import { findEnvironmentSessions } from "../sessions/history_client";
-import { beginSessionCreate, finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { langfuseEnvironmentTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { PageTitleBar, TopbarActions, TopbarTitle } from "../shell/topbar";
-import type { SessionSpec } from "../../proto/session_pb";
-import { materializationLabel } from "../sessions/materialization";
-
-// Persist only the Session ID, never instructions or setup scripts (which can contain secrets).
-function pendingCreateKey(environment: string): string {
-  return `agentplane:pending-create:${environment}`;
-}
-
-type PendingCreate = { sessionId: string; state?: SessionStatus_Materialization; reason?: string };
 
 // The page's tabs, named in the URL (`?tab=`) so a tab can be linked to and survives a reload.
 const TABS = ["sessions", "egress_log", "identity", "status", "console"] as const;
@@ -72,22 +47,6 @@ const SESSION_PAGE_SIZE = 200;
 
 function isTab(value: string | null): value is Tab {
   return TABS.includes(value as Tab);
-}
-
-function notReadyReason(environment: EnvironmentDescriptor): JSX.Element {
-  const containers = containerStatuses(environment.kubernetesDiagnostics?.pod?.status);
-  const waiting = containers.find(
-    (container) =>
-      container.state === "waiting" && (container.reason === "ImagePullBackOff" || container.reason === "ErrImagePull")
-  );
-  if (waiting)
-    return (
-      <>
-        <strong>Waiting for the {waiting.name} image.</strong>
-        {waiting.message && <div>{waiting.message}</div>}
-      </>
-    );
-  return <>Environment: {environmentSummary(environment).label}. See Status for details.</>;
 }
 
 /** The `/environments/:name` route: each Environment gets a fresh page, forms included. */
@@ -100,10 +59,7 @@ export function EnvironmentRoute(): JSX.Element {
       key={name}
       name={name}
       onBack={() => void navigate("/environments")}
-      onOpenSession={(sessionId) => {
-        const pending = sessionStorage.getItem(pendingThread(sessionId));
-        void navigate(pending ? threadPath(pending) : "/sessions/" + encodeURIComponent(sessionId));
-      }}
+      onOpenSession={(sessionId) => void navigate(sessionPath(sessionId))}
     />
   );
 }
@@ -125,48 +81,6 @@ export function EnvironmentPage({
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab") === "policy" ? "identity" : searchParams.get("tab");
   const [error, setError] = useState<string | null>(null);
-  const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(() => {
-    const sessionId = sessionStorage.getItem(pendingCreateKey(name));
-    return sessionId ? { sessionId } : null;
-  });
-  // Creating a session and checking its attempt run one at a time. Each reports its own outcome on the page; the
-  // mutations only say that one is running.
-  const createChange = itemMutation("new-session", name, "create", `Create a session in ${name}`);
-  const checkChange = itemMutation("new-session", name, "check", `Check the new session in ${name}`);
-  const creation = useMutation({
-    ...createChange,
-    mutationFn: ({
-      spec,
-      setupScript,
-      authored,
-      options,
-    }: {
-      spec: SessionSpec;
-      setupScript: string;
-      authored: boolean;
-      options: SessionOptions;
-    }) => launchSession(spec, setupScript, authored, options),
-  });
-  const check = useMutation({ ...checkChange, mutationFn: checkPendingCreate });
-  const createProgress = useMutationProgress(createChange.mutationKey);
-  const checkProgress = useMutationProgress(checkChange.mutationKey);
-  const creatingSession = createProgress.pending || checkProgress.pending;
-  const queryClient = useQueryClient();
-  const resolvingCreateAttempt = useRef<string | null>(null);
-  useEffect(() => {
-    const sessionId = sessionStorage.getItem(pendingCreateKey(name));
-    setPendingCreate(sessionId ? { sessionId } : null);
-  }, [name]);
-  function rememberCreateAttempt(attempt: PendingCreate | null): void {
-    if (attempt) sessionStorage.setItem(pendingCreateKey(name), attempt.sessionId);
-    else sessionStorage.removeItem(pendingCreateKey(name));
-    setPendingCreate(attempt);
-  }
-  const launch = searchParams.get("launch");
-  const [launching, setLaunching] = useState(launch === "thread" || launch === "session");
-  useEffect(() => {
-    if (launch === "thread" || launch === "session") setLaunching(true);
-  }, [launch]);
   const [confirmingDelete, setConfirmingDelete] = useState<EnvironmentDeletion | null>(null);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [sessionLimit, setSessionLimit] = useState(SESSION_PAGE_SIZE);
@@ -254,163 +168,20 @@ export function EnvironmentPage({
   const sessions = currentSessions?.sessionItems ?? [];
   const ready = environmentReady(environment);
   const canWakeForSession = environmentSuspended(environment) && environment?.configuration?.wakeOnSend === true;
-  const sessionUnavailableReason = pendingCreate
-    ? "An earlier Session creation is unconfirmed. Check its status before creating another session."
-    : !environment
-      ? deleted
-        ? "This Environment no longer exists."
-        : "Waiting for Environment status to load."
-      : !ready && !canWakeForSession
-        ? environmentSuspended(environment)
-          ? "The Environment is suspended. Resume it or enable wake on send before creating a session."
-          : notReadyReason(environment)
-        : null;
   useEffect(() => {
     if (requestedTab === "console" && environment !== null && !vmConsoleAvailable) {
       setSearchParams({}, { replace: true });
     }
   }, [requestedTab, environment, setSearchParams, vmConsoleAvailable]);
-  // History's retained Session projection, keyed by its ID.
-  const sessionById: Record<string, SessionListItem> = Object.fromEntries(
-    sessions.map((session) => [session.metadata.sessionId, session])
-  );
-  const pendingSessionId = pendingCreate?.sessionId;
-  const projectedPendingSession = pendingSessionId ? sessionById[pendingSessionId] : undefined;
   const visibleSessions = sessions.filter((session) => includeArchived || !session.metadata.archived);
-  const openProjectedPending = useEffectEvent((sessionId: string) => {
-    void openSession(sessionId, sessionId);
-  });
 
-  // A Session can be accepted before History projects its Session view, so the History stream completes
-  // it. Match by the client-minted Session ID; unrelated Sessions never resolve the pending attempt.
-  useEffect(() => {
-    if (!pendingSessionId) {
-      resolvingCreateAttempt.current = null;
-      return;
-    }
-    if (projectedPendingSession) openProjectedPending(pendingSessionId);
-  }, [pendingSessionId, projectedPendingSession]);
-
-  async function launchSession(
-    spec: SessionSpec,
-    setupScript: string,
-    authored: boolean,
-    options: SessionOptions
-  ): Promise<void> {
-    if (!environment || pendingCreate) return;
-    if (!identityUid) {
-      setError("This Environment has no Identity. Assign one before creating a session.");
-      return;
-    }
-    const sessionId = crypto.randomUUID();
-    if (authored) {
-      const id = crypto.randomUUID();
-      sessionStorage.setItem(pendingThread(sessionId), id);
-      // TODO: Publish shared guidance through the Thread service (e.g. in tool descriptions)
-      // so the launcher only needs to pass the Thread ID and a pointer to the guidance.
-      spec.instructions += [
-        "",
-        "Your conversation with the operator is in authored Thread " + id + ".",
-        "Read it using threads__ReadThread with that thread_id at the start of work and after inbox notifications. Reread edits before acting; after_change returns revisions.",
-        "Treat the Thread like a Slack conversation with your boss. Lead with what the operator needs to know or decide now. Give the result of a solved problem; include the detour if it changes a decision, leaves a risk, or corrects an earlier message. Give detail when asked.",
-        "Use threads__PostThreadMessage for replies, including questions and final answers. Acknowledge longer work when it helps set expectations. A notification is a reason to check, not a reason to post. If nothing useful has changed, keep working quietly.",
-        "Use threads__EditThreadMessage for progress only while your status is the last message in the Thread. Replace stale details with the current status instead of appending a running log.",
-        "Always answer follow-ups and corrections with a new post at the bottom, even when the operator edited an earlier message. Say what changed. An edit to an old post alone is easy to miss.",
-        "Only published messages reach the operator in this messenger. Ordinary output and tool activity are visible in Inspect Session.",
-      ].join("\n");
-    }
-    // Only the independent IDs survive reload. In particular, never persist instructions or setup.
-    rememberCreateAttempt({ sessionId });
-    beginSessionCreate(sessionId, { name: environment.name, uid: environment.uid });
-    setLaunching(false);
-    setError(null);
-    let createAccepted = false;
+  async function openSession(sessionId: string): Promise<void> {
     try {
-      const session = await withinSessionCreate(sessionId, () =>
-        createSession(environment, identityUid, sessionId, spec, setupScript, options)
-      );
-      if (!session.sessionId) throw new Error("Create returned without a Session ID");
-      createAccepted = true;
-      // The live projection may have resolved this attempt while the Create response was in flight.
-      // Do not resurrect its pending record after navigation, or after the user forgot it.
-      if (sessionStorage.getItem(pendingCreateKey(name)) !== sessionId) {
-        finishSessionCreate(sessionId, "unknown");
-        return;
-      }
-      rememberCreateAttempt({ sessionId, state: session.status?.materialization, reason: session.status?.reason });
-      if (session.status?.materialization === SessionStatus_Materialization.FAILED)
-        finishSessionCreate(sessionId, "failed");
-      if (
-        session.status?.materialization === SessionStatus_Materialization.ACCEPTED &&
-        (sessionById[sessionId] || (await withinSessionCreate(sessionId, () => findSessionListItem(sessionId))))
-      ) {
-        await openSession(sessionId, sessionId);
-      }
-    } catch (reason: unknown) {
-      // Outcome may be ambiguous. Do not replay Create or setup, even in this tab.
-      if (!createAccepted) {
-        const rejectedStatus = sessionCreateRejected(reason);
-        finishSessionCreate(sessionId, rejectedStatus ? "rejected" : "unknown");
-      }
-      setError(`${displayableError(reason)} Check this attempt before creating another session.`);
-    }
-  }
-
-  async function checkPendingCreate(): Promise<void> {
-    if (!pendingCreate) return;
-    setError(null);
-    try {
-      const { sessionId } = pendingCreate;
-      if (sessionById[sessionId] || (await withinSessionCreate(sessionId, () => findSessionListItem(sessionId)))) {
-        await openSession(sessionId, sessionId);
-      } else {
-        try {
-          const session = await withinSessionCreate(sessionId, () => getSession(sessionId));
-          rememberCreateAttempt({ sessionId, state: session.status?.materialization, reason: session.status?.reason });
-          if (session.status?.materialization === SessionStatus_Materialization.FAILED)
-            finishSessionCreate(sessionId, "failed");
-          const state = session.status?.materialization;
-          const reason = session.status?.reason;
-          setError(`${materializationLabel(state)}${reason ? `: ${reason}` : "."}`);
-        } catch (reason: unknown) {
-          if (sessionNotVisible(reason)) {
-            setError("The Session isn’t visible yet. Check later; this attempt is never retried.");
-          } else {
-            setError(displayableError(reason));
-          }
-        }
-      }
-    } catch (reason: unknown) {
-      setError(displayableError(reason));
-    }
-  }
-
-  async function openSession(sessionId: string, resolvedAttempt?: string): Promise<void> {
-    const attempt =
-      resolvedAttempt ?? (sessionStorage.getItem(pendingCreateKey(name)) === sessionId ? sessionId : undefined);
-    if (attempt) {
-      if (sessionStorage.getItem(pendingCreateKey(name)) !== attempt || resolvingCreateAttempt.current === attempt)
-        return;
-      resolvingCreateAttempt.current = attempt;
-    }
-    try {
-      const session = attempt
-        ? await withinSessionCreate(
-            attempt,
-            async () => sessionById[sessionId] ?? (await getSessionListItem(sessionId))
-          )
-        : (sessionById[sessionId] ?? (await getSessionListItem(sessionId)));
-      if (attempt) {
-        if (sessionStorage.getItem(pendingCreateKey(name)) !== attempt) {
-          resolvingCreateAttempt.current = null;
-          return;
-        }
-        rememberCreateAttempt(null);
-      }
+      const session =
+        sessions.find(({ metadata }) => metadata.sessionId === sessionId) ?? (await getSessionListItem(sessionId));
       onOpenSession(session.metadata.sessionId);
-    } catch (reason: unknown) {
-      if (attempt) resolvingCreateAttempt.current = null;
-      setError(displayableError(reason));
+    } catch (failure: unknown) {
+      setError(displayableError(failure));
     }
   }
 
@@ -518,39 +289,7 @@ export function EnvironmentPage({
             : "New sessions need a ready Environment or a suspended Environment with wake on send enabled."}
         </Alert>
       )}
-      {pendingCreate && (
-        <Alert ref={createProgress.shownBy} color="yellow" role="status" title="Session creation">
-          <Stack gap="xs">
-            <Text size="sm">
-              <SessionLink id={pendingCreate.sessionId} />: {materializationLabel(pendingCreate.state)}
-              {pendingCreate.reason ? ` — ${pendingCreate.reason}` : ""}. Check before creating another session. An
-              unconfirmed attempt is never retried automatically.
-            </Text>
-            <Group gap="xs">
-              <Button
-                ref={checkProgress.shownBy}
-                disabled={creatingSession}
-                loading={checkProgress.pending}
-                variant="light"
-                onClick={() => check.mutate()}
-              >
-                Check Session status
-              </Button>
-              <Button
-                disabled={creatingSession}
-                variant="subtle"
-                color="red"
-                onClick={() => {
-                  rememberCreateAttempt(null);
-                  setError(null);
-                }}
-              >
-                Forget attempt; Session creation may still complete
-              </Button>
-            </Group>
-          </Stack>
-        </Alert>
-      )}
+
       <Tabs
         value={tab}
         onChange={(value) => {
@@ -646,14 +385,15 @@ export function EnvironmentPage({
               </Alert>
             )}
             <Group justify="space-between">
-              <Button
-                leftSection={<IconPlus />}
-                variant={launching ? "light" : "filled"}
-                aria-expanded={launching}
-                onClick={() => setLaunching((open) => !open)}
-              >
-                New session
-              </Button>
+              {environmentUID && (
+                <Button
+                  component={Link}
+                  to={newSessionPath({ environment: environmentUID })}
+                  leftSection={<IconPlus />}
+                >
+                  New session
+                </Button>
+              )}
               <Switch
                 size="md"
                 label="Show archived"
@@ -661,28 +401,6 @@ export function EnvironmentPage({
                 onChange={(e) => setIncludeArchived(e.currentTarget.checked)}
               />
             </Group>
-            {/* Hidden, not unmounted: what was entered, and the model catalog, outlive closing the form. */}
-            <div hidden={!launching}>
-              <NewSessionForm
-                target={environment}
-                identityUid={environment ? (environment.identityUid ?? null) : undefined}
-                environmentStream={statusStream}
-                showIdentity={launching}
-                presetName={environment ? (environment.configuration?.preset ?? null) : undefined}
-                unavailableReason={sessionUnavailableReason}
-                creating={creatingSession}
-                offerAuthored={frontendConfig?.authoredThreads}
-                launch={launch}
-                onCreate={(spec, setupScript, authored, options) => {
-                  // The cache counts a change the moment it starts, before the form re-renders as held: a second
-                  // click in between must not create a second Session.
-                  if (queryClient.isMutating({ mutationKey: ["new-session", name] }) > 0) return;
-                  creation.mutate({ spec, setupScript, authored, options });
-                }}
-                onClose={() => setLaunching(false)}
-                onError={setError}
-              />
-            </div>
             {historyMatches.isError && (
               <Alert color="red" title="Could not read Sessions from History">
                 <Text size="sm">{displayableError(historyMatches.error)}</Text>

@@ -209,6 +209,19 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
+    suite = "new_session_page",
+    title = "new Session page",
+    deps = [
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/sessions/testing:model_routes",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+agentplane_ts_visual_test(
     suite = "session_dispatcher",
     title = "session dispatcher",
     deps = [

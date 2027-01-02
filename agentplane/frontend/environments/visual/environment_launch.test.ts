@@ -7,51 +7,22 @@ vi.setConfig({ testTimeout: 60000 });
 
 const mount = appMount((route) => window.launch.mountRoute(route));
 for (const [id, environment, pending, reason] of [
-  ["suspended", "suspended-environment", false, "Resume it or enable wake on send"],
-  ["not-ready", "pending-environment", false, "Waiting for the environment-runtime image"],
-  ["unconfirmed-create", "ready-environment", true, "Check its status"],
+  ["suspended", "suspended-environment", false, "Choose a ready Environment"],
+  ["not-ready", "pending-environment", false, "Choose a ready Environment"],
+  ["unconfirmed-create", "ready-environment", true, "Check the earlier attempt"],
 ] as const) {
-  visual("test_create_session_disabled_tooltip" + "[" + id + "]", "both", async (page, capture) => {
-    if (pending) {
-      await page.evaluate(
-        (name) => sessionStorage.setItem(`agentplane:pending-create:${name}`, "unconfirmed-session"),
-        environment
-      );
-    }
+  visual(`test_create_session_disabled[${id}]`, "both", async (page, capture) => {
+    if (pending)
+      await page.evaluate(() => sessionStorage.setItem("agentplane:pending-new-session", "unconfirmed-session"));
     await mount(page, `/environments/${environment}`);
-    await page.getByRole("button", { name: "New session", exact: true }).click();
-    await expect(page.getByRole("combobox", { name: "Model" })).not.toHaveValue("");
-    const button = page.getByRole("button", { name: "Create session", exact: true });
+    await page.getByRole("link", { name: "New session", exact: true }).click();
+    const form = page.getByRole("region", { name: "New session" });
+    const message = form.getByRole("status").filter({ hasText: reason });
+    await expect(message).toBeVisible();
+    const button = form.getByRole("button", { name: "Create session", exact: true });
     await expect(button).toBeDisabled();
-    if (pending) {
-      await expect(
-        page.getByRole("button", { name: "Forget attempt; Session creation may still complete" })
-      ).toBeVisible();
-    }
-    const inlineReason = page
-      .getByRole("group", { name: "New session" })
-      .getByRole("status")
-      .filter({ hasText: reason });
-    if (page.viewportSize()!.width < 768) {
-      await expect(inlineReason).toBeVisible();
-      await button.scrollIntoViewIfNeeded();
-      await expect(inlineReason).toBeInViewport({ ratio: 1 });
-      await capture({ target: button, include: inlineReason });
-      return;
-    }
-    const wrapper = button.locator("..");
-    await wrapper.hover();
-    const tooltip = page.getByRole("tooltip");
-    await expect(tooltip).toContainText(reason);
-    await expect(tooltip).toBeInViewport({ ratio: 1 });
-    await capture({ target: button, include: tooltip });
-    await page.mouse.move(0, 0);
-    await expect(tooltip).toBeHidden();
-    await page.getByRole("button", { name: "Close", exact: true }).focus();
-    await page.keyboard.press("Tab");
-    await expect(wrapper).toBeFocused();
-    await expect(tooltip).toBeVisible();
-    await expect(tooltip).toContainText(reason);
+    await button.scrollIntoViewIfNeeded();
+    await capture({ target: button, include: message });
   });
 }
 
@@ -59,7 +30,7 @@ visual("test_environment_create_session_suspended", "both", async (page, capture
   await page.evaluate(() => window.launch.addSuspendedEnvironments());
   await mount(page, "/environments/idle-suspended-environment");
   await expect(page.getByText("Creating a session will wake the Environment.", { exact: false })).toBeVisible();
-  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("link", { name: "New session", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Model" })).not.toHaveValue("");
   await expect(page.getByRole("button", { name: "Create session" })).toBeEnabled();
   await capture({ target: page.locator("#app") });
@@ -82,7 +53,7 @@ visual("test_environment", "both", async (page, capture) => {
   await page.getByRole("button", { name: `More actions for ${IDLE_SESSION}` }).click();
   await expect(page.getByRole("menuitem", { name: "Session traces Grafana" })).toBeVisible();
   await capture({ checkpoint: "session_trace_menu" });
-  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("link", { name: "New session", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Model" })).not.toHaveValue("");
   await expect(page.getByRole("button", { name: "Create session" })).toBeEnabled();
   await capture({ target: page.locator("#app"), checkpoint: "new_session" });
@@ -115,25 +86,17 @@ visual("test_environment", "both", async (page, capture) => {
 
 visual("test_central_sampler_launch", "both", async (page, capture) => {
   await page.evaluate(() => window.launch.modelFlags.set("centralSamplerEnabled"));
-  await mount(page, "/environments/ready-environment");
-  await page.getByRole("button", { name: "New session", exact: true }).click();
-  await page.getByRole("combobox", { name: "Harness", exact: true }).click();
-  await page.getByRole("option", { name: "Central sampler" }).click();
+  await mount(page, "/sessions/new");
+  await expect(page.getByRole("combobox", { name: "Harness", exact: true })).toHaveValue("Central sampler");
   await expect(page.getByRole("combobox", { name: "Model" })).not.toHaveValue("");
-  await expect(page.getByRole("button", { name: "Create session" })).toBeEnabled();
-  await page.getByRole("button", { name: "Session setup script", exact: true }).click();
-  const script = page.getByRole("textbox", { name: "Session setup script" });
-  await expect(script).toBeVisible();
-  await script.fill("printf 'workspace ready\\n' > setup-marker.txt");
-  await scrollIntoView(script);
-  await page.mouse.move(0, 0);
-  await capture({ target: page.locator("#app") });
+  await expect(page.getByRole("textbox", { name: "Working directory", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Session setup script", exact: true })).toHaveCount(0);
+  await capture({ target: page.getByRole("region", { name: "New session" }) });
 });
-
 visual("test_route_groups[new]", desktop, async (page, capture) => {
   await page.evaluate(() => window.launch.modelFlags.set("routeGroups"));
   await mount(page, "/environments/ready-environment");
-  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("link", { name: "New session", exact: true }).click();
   await page.getByRole("combobox", { name: "Harness", exact: true }).click();
   await page.getByRole("option", { name: "Claude", exact: true }).click();
   const picker = page.getByRole("combobox", { name: "Model", exact: true });

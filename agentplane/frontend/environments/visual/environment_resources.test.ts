@@ -115,7 +115,7 @@ visual("test_vm_console_to_sessions_tab", desktop, async (page, capture) => {
   await capture({ target: page.locator("#app"), checkpoint: "vm-console-before-sessions" });
   await page.getByRole("tab", { name: "Sessions" }).click();
   await expect(page.getByRole("tab", { name: "Sessions" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("button", { name: "New session", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "New session", exact: true })).toBeVisible();
   await capture({ target: page.locator("#app"), checkpoint: "vm-console-to-sessions" });
 });
 

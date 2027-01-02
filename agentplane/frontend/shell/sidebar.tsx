@@ -1,5 +1,5 @@
 /** The persistent left sidebar: the Thread and Session lists, the Actions queue, and the footer's page links. */
-import { ActionIcon, Button, Modal, Stack, Tabs, Tooltip } from "@mantine/core";
+import { ActionIcon, Tabs, Tooltip } from "@mantine/core";
 import {
   EnvironmentIcon,
   IconHeartbeat,
@@ -12,7 +12,7 @@ import {
   SessionIcon,
   VolumeIcon,
 } from "../ui/icons";
-import { environmentPath } from "../references/paths";
+import { newSessionPath } from "../references/paths";
 import { type JSX, useEffect, useState } from "react";
 import { useLocation, useMatch, useNavigate } from "react-router";
 
@@ -20,8 +20,6 @@ import { ActionsSidebarSection } from "../actions/sidebar";
 import { HistoryRecorderTools } from "../../../util/frontend/transcript/history_recorder_tools";
 import { ResizeHandle, usePaneSize } from "../../../util/frontend/resize_handle";
 import "./sidebar.css";
-import { EnvironmentActions } from "../environments/environment_menu";
-import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "../environments/live";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { useSessionInventory } from "../sessions/live";
 import { ThreadIndex } from "../threads/index";
@@ -77,9 +75,6 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
       activity.value.activeTurnId
     );
   }).length;
-  const environmentInventory = useRequiredEnvironmentsLive();
-  const environments = environmentInventory.snapshot;
-  const [picking, setPicking] = useState(false);
   const launchLabel = showThreads ? "New thread" : "New session";
   const actionsPage = useMatch("/actions");
 
@@ -121,51 +116,16 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
         >
           <IconX />
         </ActionIcon>
-        <Tooltip label={enabled ? launchLabel : "New session (via Environments)"} withArrow>
+        <Tooltip label={launchLabel} withArrow>
           <ActionIcon
             className="agentplane-sidebar-new"
             variant="light"
-            aria-label={enabled ? launchLabel : "New session (via Environments)"}
-            onClick={() => (enabled ? setPicking(true) : goTo("/environments"))}
+            aria-label={launchLabel}
+            onClick={() => goTo(newSessionPath({ thread: showThreads }))}
           >
             <IconPlus />
           </ActionIcon>
         </Tooltip>
-        {picking && (
-          <Modal opened onClose={() => setPicking(false)} title={launchLabel + " · Choose an Environment"}>
-            <Stack gap="xs">
-              {environments?.map((environment) => (
-                <EnvironmentActions<HTMLButtonElement>
-                  key={environment.uid}
-                  environment={environment}
-                  fresh={environmentInventoryFresh(environmentInventory)}
-                >
-                  {(trigger) => (
-                    <Button
-                      {...trigger}
-                      variant="light"
-                      onClick={() => {
-                        setPicking(false);
-                        goTo(environmentPath(environment.name) + "?launch=" + (showThreads ? "thread" : "session"));
-                      }}
-                    >
-                      {environment.name}
-                    </Button>
-                  )}
-                </EnvironmentActions>
-              ))}
-              <Button
-                variant="subtle"
-                onClick={() => {
-                  setPicking(false);
-                  goTo("/environments");
-                }}
-              >
-                Manage Environments
-              </Button>
-            </Stack>
-          </Modal>
-        )}
       </div>
       <div className="agentplane-sidebar-body">
         {enabled && (
