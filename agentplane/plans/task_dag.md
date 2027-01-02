@@ -1109,7 +1109,7 @@ method an Action group exposes; PolicyService and Environments have such tests t
 **Unscheduled.** Rai, 2027-01-02 12:26 UTC: "i'd leave a todo to consider if we might want to e.g. add the
 wait/blocking behavior into a rpc to just ride on the same mechanism". The mechanism: an RPC annotated as an Action
 becomes a direct tool described by its proto comments, and `agentplane rpc` calls it. These waits are hand-written
-instead: the MCP Edge's `request_action` and `get_action_request` waiting up to a cap; the
+instead: the MCP Edge's `wait_for_action` waiting up to a cap; the
 `history_wait/wait_for_turn` and `environment_wait/wait_for_ready` Actions; and the CLI's `actions wait` and
 `environments wait`. Operator, 2026-12-31: "I don't like history wait as a thing hence why I don't want to fossilize
 it into a rpc at least yet".

@@ -29,7 +29,7 @@ func TestMCPResultIsRelayed(t *testing.T) {
 		},
 	}
 
-	result, err := Result(request, pb.ExecutorKind_EXECUTOR_KIND_MCP, 0)
+	result, err := Result(request, pb.ExecutorKind_EXECUTOR_KIND_MCP, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestFailedResultRetainsExecutionErrorProtoJSON(t *testing.T) {
 		},
 	}
 
-	result, err := Result(request, pb.ExecutorKind_EXECUTOR_KIND_MCP, 0)
+	result, err := Result(request, pb.ExecutorKind_EXECUTOR_KIND_MCP, "")
 	if err != nil {
 		t.Fatal(err)
 	}

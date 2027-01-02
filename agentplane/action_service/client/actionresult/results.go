@@ -21,8 +21,9 @@ type requestState struct {
 
 // Result returns a request's outcome as the tool it ran would have answered: an MCP group's stored
 // CallToolResult is relayed, a Sandbox or service group's result object is structured
-// content, and otherwise text explains what it waits on or why it has no result.
-func Result(request *pb.ActionRequest, executor pb.ExecutorKind, maxWaitSeconds float64) (*mcp.CallToolResult, error) {
+// content, and otherwise text explains what it waits on or why it has no result. A caller can append a
+// transport-specific pendingHint to the text of a nonterminal request.
+func Result(request *pb.ActionRequest, executor pb.ExecutorKind, pendingHint string) (*mcp.CallToolResult, error) {
 	var d Decoder
 	id := d.UUID(request.GetId())
 	state := d.State(request.GetState())
@@ -39,9 +40,9 @@ func Result(request *pb.ActionRequest, executor pb.ExecutorKind, maxWaitSeconds 
 		}
 		return succeededResult(execution.GetResult(), executor)
 	case pb.ActionState_ACTION_STATE_DECISION_PENDING:
-		return textResult(prefix+"is waiting for the operator's decision; nothing has run yet."+keepWaiting(id, maxWaitSeconds), stateView, false)
+		return textResult(prefix+"is waiting for the operator's decision; nothing has run yet."+pendingHint, stateView, false)
 	case pb.ActionState_ACTION_STATE_ALLOWED, pb.ActionState_ACTION_STATE_DISPATCHING, pb.ActionState_ACTION_STATE_RUNNING:
-		return textResult(prefix+"was approved and has not finished ("+stateView.State+")."+keepWaiting(id, maxWaitSeconds), stateView, false)
+		return textResult(prefix+"was approved and has not finished ("+stateView.State+")."+pendingHint, stateView, false)
 	case pb.ActionState_ACTION_STATE_FAILED, pb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN:
 		if execution == nil {
 			return nil, fmt.Errorf("core answered %s request %s without an Execution", stateView.State, id)
@@ -104,11 +105,6 @@ func StructuredResult(view any) (*mcp.CallToolResult, error) {
 		Content:           []mcp.Content{&mcp.TextContent{Text: string(text)}},
 		StructuredContent: json.RawMessage(text),
 	}, nil
-}
-
-func keepWaiting(id uuid.UUID, maxWaitSeconds float64) string {
-	return fmt.Sprintf(` This is not its result: call get_action_result(request_id=%q, wait={"wait_seconds": %g}) to keep `+
-		"waiting.", id, maxWaitSeconds)
 }
 
 func succeededResult(stored *structpb.Value, executor pb.ExecutorKind) (*mcp.CallToolResult, error) {

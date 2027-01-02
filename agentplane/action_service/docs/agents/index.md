@@ -11,12 +11,13 @@ List group keys and Action names with `agentplane rpc actions ListActionGroups '
 bindings, expiry, and exact argument constraints. A catalog entry alone grants nothing.
 `agentplane actions --help` lists every command. Use `agentplane guide /actions/index.md` or
 `docs__GetGuide(path="/actions/index.md")` for this page. Pass a workflow path below unchanged to either
-client. Read current Action descriptions and schemas with `get_action`.
+client. In MCP, discover Actions with `actions__ListActionGroups` and inspect an Action
+with `actions__GetAction`.
 
-Execution-profile Actions show their accepted IDs in `agentplane rpc actions GetAction` or MCP `get_action`.
-Discover profiles with `agentplane rpc actions ListExecutionProfiles '{}'` or MCP `list_execution_profiles`, and inspect one
-with `agentplane rpc actions GetExecutionProfile '{"profileId":"ID"}'` or MCP `get_execution_profile`. Submit a multi-profile Action
-with `executionProfileId` in the CLI request, or `request.execution_profile_id` in MCP. Auto-approval requires a rule matching that profile ID, Action and arguments.
+Execution-profile Actions show their accepted IDs in `agentplane rpc actions GetAction` or MCP `actions__GetAction`.
+Discover profiles with `agentplane rpc actions ListExecutionProfiles '{}'` or MCP `actions__ListExecutionProfiles`, and inspect one
+with `agentplane rpc actions GetExecutionProfile '{"profileId":"ID"}'` or MCP `actions__GetExecutionProfile`. Submit a multi-profile Action
+with `executionProfileId` in the CLI request, or `execution_profile_id` in MCP `actions__SubmitActionRequest`. Auto-approval requires a rule matching that profile ID, Action and arguments.
 
 Session and Environment results reflect the selected principal. Follow pagination within that scope.
 An empty list or `NOT_FOUND` can mean the target is outside your view. See `/actions/session_delegation.md` for

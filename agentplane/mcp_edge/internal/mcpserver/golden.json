@@ -128,7 +128,7 @@
     {
      "name": "test-mcp__beta",
      "title": "Test MCP: Beta",
-     "description": "test-beta-description\n\nRuns as an Agentplane Action under your policy: a call it does not approve automatically is refused without running, and one still running after 2.5s answers with a request id to wait on with get_action_result.",
+     "description": "test-beta-description\n\nRuns as an Agentplane Action under your policy: a call it does not approve automatically is refused without running, and one still running after 2.5s answers with a request id to follow with wait_for_action.",
      "inputSchema": {
       "type": "object"
      },
@@ -140,7 +140,7 @@
     {
      "name": "test-sandbox__exec",
      "title": "Test sandbox: exec",
-     "description": "test-exec\n\nRuns as an Agentplane Action under your policy: a call it does not approve automatically is refused without running, and one still running after 2.5s answers with a request id to wait on with get_action_result.",
+     "description": "test-exec\n\nRuns as an Agentplane Action under your policy: a call it does not approve automatically is refused without running, and one still running after 2.5s answers with a request id to follow with wait_for_action.",
      "inputSchema": {
       "type": "object"
      }
@@ -187,7 +187,7 @@
     {
      "name": "test-mcp__beta",
      "title": "Test MCP: Beta",
-     "description": "test-beta-description\n\nRuns as an Agentplane Action under your policy: a call it does not approve automatically is refused without running, and one still running after 30s answers with a request id to wait on with get_action_result.",
+     "description": "test-beta-description\n\nRuns as an Agentplane Action under your policy: a call it does not approve automatically is refused without running, and one still running after 30s answers with a request id to follow with wait_for_action.",
      "inputSchema": {
       "type": "object"
      },
@@ -199,7 +199,7 @@
     {
      "name": "test-sandbox__exec",
      "title": "Test sandbox: exec",
-     "description": "test-exec\n\nRuns as an Agentplane Action under your policy: a call it does not approve automatically is refused without running, and one still running after 30s answers with a request id to wait on with get_action_result.",
+     "description": "test-exec\n\nRuns as an Agentplane Action under your policy: a call it does not approve automatically is refused without running, and one still running after 30s answers with a request id to follow with wait_for_action.",
      "inputSchema": {
       "type": "object"
      }
@@ -440,7 +440,7 @@
     "content": [
      {
       "type": "text",
-      "text": "Action request 00000000-0000-0000-0000-000000000001 is waiting for the operator's decision; nothing has run yet. This is not its result: call get_action_result(request_id=\"00000000-0000-0000-0000-000000000001\", wait={\"wait_seconds\": 30}) to keep waiting."
+      "text": "Action request 00000000-0000-0000-0000-000000000001 is waiting for the operator's decision; nothing has run yet."
      }
     ],
     "structuredContent": {
@@ -636,7 +636,7 @@
     "content": [
      {
       "type": "text",
-      "text": "Action request 00000000-0000-0000-0000-000000000002 was approved and has not finished (allowed). This is not its result: call get_action_result(request_id=\"00000000-0000-0000-0000-000000000002\", wait={\"wait_seconds\": 30}) to keep waiting."
+      "text": "Action request 00000000-0000-0000-0000-000000000002 was approved and has not finished (allowed)."
      }
     ],
     "structuredContent": {
@@ -824,7 +824,7 @@
     "content": [
      {
       "type": "text",
-      "text": "Action request 00000000-0000-0000-0000-000000000003 was approved and has not finished (dispatching). This is not its result: call get_action_result(request_id=\"00000000-0000-0000-0000-000000000003\", wait={\"wait_seconds\": 30}) to keep waiting."
+      "text": "Action request 00000000-0000-0000-0000-000000000003 was approved and has not finished (dispatching)."
      }
     ],
     "structuredContent": {
@@ -1075,7 +1075,7 @@
     "content": [
      {
       "type": "text",
-      "text": "Action request 00000000-0000-0000-0000-000000000004 was approved and has not finished (running). This is not its result: call get_action_result(request_id=\"00000000-0000-0000-0000-000000000004\", wait={\"wait_seconds\": 30}) to keep waiting."
+      "text": "Action request 00000000-0000-0000-0000-000000000004 was approved and has not finished (running)."
      }
     ],
     "structuredContent": {
@@ -3510,7 +3510,7 @@
     "content": [
      {
       "type": "text",
-      "text": "This Action's group is no longer configured; read the request with get_action_request."
+      "text": "This Action's group is no longer configured; read the request with wait_for_action."
      }
     ],
     "isError": true
@@ -3595,7 +3595,7 @@
     "content": [
      {
       "type": "text",
-      "text": "Action request 00000000-0000-0000-0000-000000000004 was approved and has not finished (running). This is not its result: call get_action_result(request_id=\"00000000-0000-0000-0000-000000000004\", wait={\"wait_seconds\": 2.5}) to keep waiting."
+      "text": "Action request 00000000-0000-0000-0000-000000000004 was approved and has not finished (running). Call wait_for_action(request_id=\"00000000-0000-0000-0000-000000000004\") to follow this request."
      }
     ],
     "structuredContent": {
@@ -3850,7 +3850,7 @@
     "content": [
      {
       "type": "text",
-      "text": "Action request 00000000-0000-0000-0000-000000000001 is waiting for the operator's decision; nothing has run yet. This is not its result: call get_action_result(request_id=\"00000000-0000-0000-0000-000000000001\", wait={\"wait_seconds\": 30}) to keep waiting."
+      "text": "Action request 00000000-0000-0000-0000-000000000001 is waiting for the operator's decision; nothing has run yet."
      }
     ],
     "structuredContent": {
@@ -5619,7 +5619,7 @@
     "content": [
      {
       "type": "text",
-      "text": "Action request 00000000-0000-0000-0000-000000000004 was approved and has not finished (running). This is not its result: call get_action_result(request_id=\"00000000-0000-0000-0000-000000000004\", wait={\"wait_seconds\": 30}) to keep waiting."
+      "text": "Action request 00000000-0000-0000-0000-000000000004 was approved and has not finished (running)."
      }
     ],
     "structuredContent": {
@@ -5797,7 +5797,7 @@
     "content": [
      {
       "type": "text",
-      "text": "Not run, and nothing was submitted: no policy of yours approves this call automatically (test-binding: lists test-mcp/alpha only; test reason é). To ask the operator instead, call request_action with action {\"group\":\"test-mcp\",\"name\":\"beta\"}, these arguments, a title and a fresh idempotency_key."
+      "text": "Not run, and nothing was submitted: no policy of yours approves this call automatically (test-binding: lists test-mcp/alpha only; test reason é). To ask the operator instead, call actions__SubmitActionRequest with action {\"group\":\"test-mcp\",\"name\":\"beta\"}, these arguments, a title and a fresh idempotency_key."
      }
     ],
     "isError": true

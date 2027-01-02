@@ -78,13 +78,11 @@ func TestInventoryRemainsCallerScopedAfterServiceProfileRetirement(t *testing.T)
 	owned := addEnvironment("owned", caller.Name)
 	assertInventory(direct(), owned)
 
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "request_action", Arguments: map[string]any{
-		"request": map[string]any{
-			"idempotency_key": "test-retired-service-profile", "execution_profile_id": "service-inventory",
-			"title": "Read Environment inventory", "action": map[string]string{"group": "environments", "name": "ListEnvironments"},
-			"arguments": map[string]int{"limit": 10},
-		},
-		"respond_with": "receipt",
+	waitForDirectTool(t, ctx, session, "actions__SubmitActionRequest")
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "actions__SubmitActionRequest", Arguments: map[string]any{
+		"idempotency_key": "test-retired-service-profile", "execution_profile_id": "service-inventory",
+		"title": "Read Environment inventory", "action": map[string]string{"group": "environments", "name": "ListEnvironments"},
+		"arguments": map[string]int{"limit": 10},
 	}})
 	if err == nil && (result == nil || !result.IsError) {
 		t.Fatalf("retired profile accepted: %v", result)

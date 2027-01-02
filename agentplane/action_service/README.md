@@ -211,67 +211,35 @@ settings. See the edge's [Go OAuth configuration](../mcp_edge/cmd/config.go), th
 [authorization server](../mcp_edge/internal/authserver/authserver.go), and the
 [ConnectionService contract](../mcp_edge/api/connection_service.proto).
 
-| Tool                               | Use                                                                                                                                                                   |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_actions`                     | Compact `{group, name, available, allowed_profiles}` entries; optional group filter, `limit` (default 30, max 100), keyset `after`/`next_after`.                      |
-| `get_action_group`                 | One group's availability, MCP connection state and per-tool schema warnings.                                                                                          |
-| `actions__GetActionPolicy`         | Effective policy, bindings, and auto-approval rules for yourself by default, or for the specified `identity_uid`.                                                     |
-| `get_action`                       | One definition by group/name, including accepted profile IDs and schema-validation status. `include_fields` selects `input_schema` and `description`.                 |
-| `list_execution_profiles`          | Configured profile IDs and non-secret descriptions.                                                                                                                   |
-| `get_execution_profile`            | One configured profile's ID, mode and description.                                                                                                                    |
-| `request_action`                   | The request envelope under `request`, including optional `execution_profile_id`; a used key is refused. Answers like `get_action_result`, or `respond_with: receipt`. |
-| `get_action_request`               | One own-caller receipt by exactly one of `request_id` or `idempotency_key`; the key lookup recovers a submission whose response was lost.                             |
-| `get_action_result`                | The outcome as the tool that ran answered, named and waited on like `get_action_request`; see below.                                                                  |
-| `actions__CancelActionRequest`     | Own-caller cancellation before dispatch by `request_id`, without a version; returns the RPC outcome and receipt.                                                      |
-| `actions__ListActionRequestEvents` | Read events for `request_id`; pass the last event's sequence as `after_sequence` (a decimal string) for the next page.                                                |
+| Tool                               | Use                                                                                                    |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `actions__ListActionGroups`        | Discover groups, their Actions, and availability.                                                      |
+| `actions__GetActionGroup`          | Read one group's definition, including the state of its upstream MCP connection when present.          |
+| `actions__GetAction`               | Read one definition by `group_key` and `action_key`, including its input schema and allowed profiles.  |
+| `actions__ListExecutionProfiles`   | Discover profile IDs and non-secret descriptions.                                                      |
+| `actions__GetExecutionProfile`     | Read one profile's mode, description, and support for named approval.                                  |
+| `actions__GetActionPolicy`         | Read effective policy for yourself by default, or for the specified `identity_uid`.                    |
+| `actions__SubmitActionRequest`     | Submit an Action with its caller-chosen idempotency key. Returns its initial `action_request` receipt. |
+| `wait_for_action`                  | Read or wait for a receipt by exactly one of `request_id` and `idempotency_key`.                       |
+| `actions__CancelActionRequest`     | Withdraw your request before dispatch claim. Returns the RPC outcome and current receipt.              |
+| `actions__ListActionRequestEvents` | Page events for `request_id`; pass the last recorded sequence as `after_sequence` (a decimal string).  |
 
-The reflected `actions__*` tools accept RPC inputs and return ProtoJSON with proto field names.
-The compact catalog and receipt tools take `include_fields` as a **pure allowlist over every
-top-level field of that model** (top-level only, never a dotted path into a nested one), defaulting
-to a curated compact list rather than `None`, so the default is visible directly in the tool's own
-schema instead of living only in prose: the catalog reads (`get_action`/`list_actions`) default to
-neither `input_schema` nor `description`; and
-`get_action_request` and `request_action` under `respond_with: receipt`
-default to `id`/`state`/`version`/
-`created_at`/`updated_at`/`execution_profile` on the receipt -- `state` alone already distinguishes
-pending/allowed/denied/dispatching/running/succeeded/failed/cancelled without naming `execution` --
-widened by naming `input` (the submitted `idempotency_key`/`action`/`arguments`/`title`/
-`description`/`execution_profile_id`, echoed back as one unit), `caller`, `caller_uid`, `decision`,
-`execution`, or `execution_profile`.
-Naming only the wide fields you want **replaces** the default rather
-than adding to it, so keeping the compact fields alongside a widened one means naming both.
-An unrecognized name in any `include_fields` fails the call rather than being ignored, and so does
-a `request_action` `include_fields` without `respond_with: receipt`.
+The reflected `actions__*` tools accept RPC inputs directly and return ProtoJSON using proto field
+names. Neither the catalog nor the submit tool has extra MCP-only arguments.
 
-`actions__CancelActionRequest` withdraws your request before dispatch claim. It returns the
-`CancellationOutcome` enum and the current `action_request`; it never interrupts an
-executor. The cancelled receipt stays readable by request ID or submission key. It is independent
-of cancelling or disconnecting a wait.
+`wait_for_action` follows `WatchActionRequest`, the server stream of committed changes. It accepts
+`until` (`decision` or `terminal`, default `terminal`) and `wait_seconds` (zero reads once; positive
+values are capped by the Edge's `max_wait` setting). It returns the full `action_request` receipt,
+including any stored `execution.result`. For an Action that ran an MCP tool, it relays the native
+content blocks and error flag when available, and includes upstream structured content as `result`.
 
-`get_action_result` uses the [Action result formatter](client/actionresult/results.go) shared with the sampler.
-It relays an MCP group's stored `CallToolResult` with all content blocks. For other supported executors,
-it returns the stored JSON object as structured content and repeats that JSON in one text block.
-A request still waiting on its decision or execution says so as an ordinary result. A denied, cancelled, failed
-or unknown one is an error result carrying the decision's note or reason, or the executor's error.
-`request_action` answers the same way once its wait ends unless asked for its receipt, so an Action a
-policy approves comes back as its tool's own answer from the one call. A receipt's `execution` has
-its state, error and timing but no result.
+Exceeding the wait time returns the latest receipt. Ending the wait or disconnecting does not cancel
+the Action. A lost response is a reason to recover with the same ID or key, not to resubmit. Only
+the submitting Identity can cancel its request; cancellation never interrupts an executor that
+has already claimed dispatch. Workload authorization is revalidated after a bounded wait before
+returning data.
 
-MCP submission, receipt and result tools take one shared `wait` object (`wait_seconds`, 0 through the
-MCP edge's `max_wait` setting, default 0; the setting defaults to 30 seconds;
-`wait_until`, `decision` or `terminal` default terminal) rather than two flat parameters each.
-Set the edge's `max_wait` and `direct_wait` in its typed settings file. The edge
-does not accept environment overrides for static settings.
-Waits use commit notifications rather than periodic queries. A deadline returns a receipt, not a
-cancellation. On an ambiguous response, reuse the original request/key; transport or notification
-failure must not prompt a new Action. Workload authorization is revalidated after a bounded wait,
-before returning data. The generic MCP tool schemas never expand the dynamic Action catalog, and no
-Action output-schema metadata is added.
-
-`GetActionRequest` reads one current receipt; it has no wait options. `WatchActionRequest` is the
-generated server stream, beginning with the current receipt and continuing on committed changes
-until the `until` condition holds or the client deadline ends. The MCP wait options above remain
-available to MCP callers.
+`GetActionRequest` reads one current receipt by ID and has no wait options.
 
 `QueryActionRequests` reads whole requests, newest submission first. `order` `ORDER_LEFT_PENDING` instead
 keeps only requests that have left `ACTION_STATE_DECISION_PENDING`, newest first by when each first left it; a
@@ -284,9 +252,8 @@ order, whatever filter applies. An `after_id` the caller may not read fails `NOT
 (inclusive) and `created_before` (exclusive), and `exclude_policy_allowed` leaves out requests a policy
 allowed without an operator. `field_mask` keeps only the
 named `ActionRequest` paths of each request, and always `id`. An Identity naming another Identity's UID fails
-`PERMISSION_DENIED`. It is the one RPC of this API annotated as an
-Action, and its handler checks the request's protovalidate rules. A `grpc` group mounting this service on a
-`grpc_endpoints` peer that dials the Action Service itself offers it to agents.
+`PERMISSION_DENIED`. Its handler checks the request's
+protovalidate rules. Agent tooling discovers annotated methods from service reflection.
 
 Workflow: list identifiers, fetch one input schema if needed, submit once, then wait/read the
 request ID or resume events. Discovery/read failures cannot submit anything; a wrong caller sees
@@ -301,7 +268,8 @@ caller profile and send the operator Identity UID. The hand-written `history_wai
 `wait_for_turn` as the submitting Identity without a named UID.
 
 Other groups list explicit direct tools, which submit Actions with `decided_only`.
-The generic `request_action` tool can submit any allowed profile and wait for an operator when needed.
+Use `actions__SubmitActionRequest` to submit with any allowed profile and leave the decision to the
+operator if policy does not decide.
 
 A group's `direct_tools` names Actions an external Connection also gets as MCP tools of their own
 ([implementation](../mcp_edge/internal/mcpserver/direct.go)), named `<group>__<action>` with the Action's
@@ -311,21 +279,20 @@ marks auto-approvable. A group offering them must not have `__` in its key.
 
 A call is submitted as decided-only with a server-minted idempotency key and the title
 `Direct tool call`. If no policy approves it, nothing is persisted; the MCP error gives the policy
-reasons and points at `request_action`. A decided call waits up to the MCP edge's
-`direct_wait` setting, capped by `max_wait`, and answers through the same MCP result
-formatter as `get_action_result`, so an
+reasons and points at `actions__SubmitActionRequest`. A decided call waits up to the Edge's
+`direct_wait` setting, capped by `max_wait`, and answers with the backend result when available. An
 unfinished one names its request to keep waiting on. A configured name the caller's
 policy does not cover still resolves, so it is refused with a reason rather than unknown. Listing
 is per request with no `tools/list_changed`: a client holding an older list only meets refusals,
-and `request_action` reaches any Action whatever the list says.
+and `actions__SubmitActionRequest` reaches any Action whatever the list says.
 
 **Direct-tool retry limitation:** every direct-tool call uses a fresh server-minted
 `direct-<uuid>` idempotency key. If its first response is lost after submission, the caller
 has neither the request ID nor that key; calling the same tool again can submit and execute
 another Action, even with identical arguments. An unfinished result names its request for later
 reads; a completed direct-tool response relays the backend result.
-For side-effectful calls requiring recovery from a lost first reply, use `request_action`
-with a caller-chosen idempotency key and recover by that key instead.
+For side-effectful calls requiring recovery from a lost first reply, use `actions__SubmitActionRequest`
+with a caller-chosen idempotency key and recover by that key with `wait_for_action`.
 Do not infer that repeating arguments is a safe deduplication rule: two identical calls may be
 intentional.
 

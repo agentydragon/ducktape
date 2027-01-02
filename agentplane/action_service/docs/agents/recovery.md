@@ -1,15 +1,17 @@
 # Action recovery and cancellation
 
 Commands are `agentplane actions …`; each command's `--help` lists its flags and exit statuses.
-For MCP clients, use the Action request tools and their current input schemas.
 Keep the request ID and original idempotency key until the task is settled.
 
 ## Lost submission response
 
-In Code Mode, call `tools.get_action_request({idempotency_key: key})` with the original
-submission key. If you have the request ID, use `tools.get_action_request({request_id: id})`
-instead. Both return the current receipt for your Identity, including pending decisions,
-without submitting another Action or waiting for approval.
+In MCP, call `wait_for_action` with `{"idempotency_key":"ORIGINAL_KEY","wait_seconds":0}`
+or use `request_id` if you know it. Inspect `action_request` in the reply.
+
+In Code Mode, call `tools.actions__QueryActionRequests({arguments: {idempotency_key: key}})`
+with the original key or `tools.actions__GetActionRequest({arguments: {request_id: id}})` by ID.
+Omit execution profile metadata to read as yourself. These calls read your current receipt
+without submitting an Action or waiting for approval.
 
 From a shell, recover the request using the original `idempotencyKey` saved before submission:
 

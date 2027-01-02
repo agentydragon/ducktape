@@ -114,7 +114,7 @@ full spec, and `environments__list_templates` with whatever agents end up able t
    complete `template` reference, including its revision. Discover `environments/create` and its
    schema/policy through the normal Action catalog; do not guess template names, revisions or
    resource defaults.
-2. Retain a creation UUID and a separate Action key, then submit through `request_action` (direct
+2. Retain a creation UUID and a separate Action key, then submit through `actions__SubmitActionRequest` (direct
    Action tools only execute auto-approved calls):
 
    ```json
@@ -140,7 +140,7 @@ full spec, and `environments__list_templates` with whatever agents end up able t
    ```
 
 3. Pending approval, denial, allowed Decision and Execution outcome are separate Action facts. After
-   a lost reply or expired wait, use `get_action_request` with the retained key; never resubmit under
+   a lost reply or expired wait, use `wait_for_action` with the retained key; never resubmit under
    a new key.
 4. Call `environments__get_creation` with the `creation_id` to observe the backend independently of
    Action polling.

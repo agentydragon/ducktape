@@ -1,7 +1,8 @@
 # Submit an Action and establish its result
 
 Use `agentplane rpc actions` for unary Action calls and `agentplane actions wait` to follow the server stream.
-For MCP clients, use tool discovery and `get_action` to read the live argument schema.
+For MCP clients, use `actions__ListActionGroups` to discover Actions and
+`actions__GetAction({"group_key":"GROUP","action_key":"ACTION"})` to read one live argument schema.
 
 For reflected RPCs that offer direct invocation, omit both `execution_profile_id` and
 `run_as_identity_uid` to call as your Identity in Code Mode:
@@ -69,8 +70,8 @@ Identity to run as by name with `agentplane rpc policy GetIdentity '{"name":"IDE
 copy `identity.identity.uid` from the response. Set `execution_profile_id` to the caller profile and
 `run_as_identity_uid` to that UID. Both go outside the Action's `arguments`.
 For CLI submission use `agentplane rpc actions SubmitActionRequest @request.json` and leave
-`decidedOnly` unset. For MCP, put the two fields inside `request` in `request_action` when the live schema
-offers them.
+`decidedOnly` unset. For MCP, pass `execution_profile_id` and `run_as_identity_uid` alongside `action` and
+`arguments` in `actions__SubmitActionRequest`.
 
 A person signed in with the named Identity's login must approve. The receiver applies that
 Identity's grants. Some admin grants widen the scope only for approved Actions: for example, a
@@ -101,10 +102,20 @@ agentplane rpc actions SubmitActionRequest @submit.json
 Keep `.actionRequest.id` and the original key with your task state. The operator sees the title and
 optional `description`. Agentplane enforces schemas marked `enforced`; the backend can also validate.
 
+In MCP, pass the same envelope directly to `actions__SubmitActionRequest`, using snake_case
+field names such as `idempotency_key`. Keep `action_request.id` and the key.
+
 A repeated submission key is refused, rather than replaying the original response. If the response
 is lost, use `/actions/recovery.md`; do not resubmit or invent a replacement key.
 
 ## Wait and verify
+
+In MCP, call `wait_for_action` with exactly one of `request_id` or `idempotency_key`.
+Pass `until: "decision"` to stop after the decision or `until: "terminal"` to follow execution
+(the default). `wait_seconds: 0` reads once; a positive value waits up to the tool's advertised cap.
+A timeout returns the latest receipt. Check `action_request.state` and
+`action_request.execution.result`. For Actions that run MCP tools, the wait also relays native
+content blocks and puts upstream structured content under `result` when available.
 
 `decision_pending` means waiting for an operator. An allow decision is not execution success.
 Read the current decision, execution, and result, page through events, or list matching requests:

@@ -26,7 +26,7 @@ grant authorizes the write.
 3. Read the live schema and the caller Identity profile with
    `agentplane rpc actions GetAction '{"groupKey":"policy","actionKey":"GrantIdentityPolicyBinding"}'`.
 4. Submit once with `agentplane rpc actions SubmitActionRequest @request.json`. From MCP, pass the
-   same fields to `request_action`.
+   same fields using snake_case to `actions__SubmitActionRequest`.
 
 ```json
 {

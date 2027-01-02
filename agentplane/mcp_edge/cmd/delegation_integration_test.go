@@ -92,10 +92,11 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 			t.Fatalf("missing direct tool %q in %v", name, toolNames(catalog.Tools))
 		}
 	}
-	definition := callToolJSON(t, session, "get_action", map[string]any{
-		"group": "sessions", "name": "CreateSession", "include_fields": []string{"input_schema"},
+	definition := callToolJSON(t, session, "actions__GetAction", map[string]any{
+		"group_key": "sessions", "action_key": "CreateSession",
 	})
-	checkSessionReferenceSchema(t, definition["input_schema"])
+	action, _ := definition["action"].(map[string]any)
+	checkSessionReferenceSchema(t, action["input_schema"])
 	for _, tool := range catalog.Tools {
 		if tool.Name == "sessions__CreateSession" {
 			checkSessionReferenceSchema(t, tool.InputSchema)
@@ -155,20 +156,11 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 
 func delegationTool(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string, arguments map[string]any) *mcp.CallToolResult {
 	t.Helper()
-	for {
-		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: arguments})
-		if err != nil {
-			t.Fatalf("call tool %s: %v", name, err)
-		}
-		content, _ := result.StructuredContent.(map[string]any)
-		requestID, _ := content["request_id"].(string)
-		state, _ := content["state"].(string)
-		if result.IsError || requestID == "" || state == "" {
-			return result
-		}
-		name = "get_action_result"
-		arguments = map[string]any{"request_id": requestID, "wait": map[string]any{"wait_seconds": 30, "wait_until": "terminal"}}
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: arguments})
+	if err != nil {
+		t.Fatalf("call tool %s: %v", name, err)
 	}
+	return result
 }
 
 func checkSessionReferenceSchema(t *testing.T, raw any) {

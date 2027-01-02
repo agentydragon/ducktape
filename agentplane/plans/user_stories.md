@@ -18,8 +18,8 @@ decision as a later input in its Session.
 
 Standing under it:
 
-- Agents ask through the Action Service: `request_action` on the MCP edge or
-  [`agentplane rpc actions SubmitActionRequest`](../cli/SPEC.md) records the request, and `get_action_result`,
+- Agents ask through the Action Service: `actions__SubmitActionRequest` on the MCP edge or
+  [`agentplane rpc actions SubmitActionRequest`](../cli/SPEC.md) records the request, and `wait_for_action`,
   `actions wait` or the Session mailbox returns the Decision. The agent working on Agentplane
   lives this story from the agent's side every time it needs a key it does not hold.
 - The [Action Service](../action_service/SPEC.md): one invariant ActionRequest, a separate human

@@ -352,7 +352,7 @@ func (t *tools) requestAction(ctx context.Context, input requestActionInput) (*m
 		if group == nil {
 			return nil, fmt.Errorf("group %q of request %s is not configured", request.GetAction().GetGroup(), request.GetId())
 		}
-		return actionresult.Result(request, group.GetExecutorKind(), t.maxWaitSeconds)
+		return actionresult.Result(request, group.GetExecutorKind(), "")
 	case "receipt":
 		return receiptResult(request, input.IncludeFields)
 	default:
@@ -403,7 +403,7 @@ func (t *tools) getActionResult(ctx context.Context, input namedRequest) (*mcp.C
 	if group == nil {
 		return nil, groupGone
 	}
-	return actionresult.Result(request, group.GetExecutorKind(), t.maxWaitSeconds)
+	return actionresult.Result(request, group.GetExecutorKind(), "")
 }
 
 // namedReceipt reads the request a caller names, waiting as it asks.

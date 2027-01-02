@@ -27,7 +27,7 @@ const (
 	nameOneRequest    = toolError("Name the request by exactly one of request_id or idempotency_key.")
 	fieldsNeedReceipt = toolError(`include_fields shapes a receipt; pass respond_with="receipt" to get one.`)
 	groupGone         = toolError("This Action's group is no longer configured; read the request with " +
-		"get_action_request.")
+		"wait_for_action.")
 )
 
 func waitTooLong(maxWaitSeconds float64) toolError {

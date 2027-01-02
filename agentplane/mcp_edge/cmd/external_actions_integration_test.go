@@ -104,40 +104,35 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	if !toolListed(listed.Tools, "remote__echo") {
 		t.Fatalf("tools/list omitted permitted remote__echo: %v", toolNames(listed.Tools))
 	}
-	page := callToolJSON(t, session, "list_actions", map[string]any{"group": "remote", "limit": 20})
-	if !actionListed(page, "remote", "echo") {
-		t.Fatalf("list_actions omitted remote/echo: %v", page)
+	waitForDirectTool(t, ctx, session, "actions__ListActionGroups")
+	catalog := callToolJSON(t, session, "actions__ListActionGroups", map[string]any{})
+	if !actionListed(catalog, "remote", "echo") {
+		t.Fatalf("catalog omitted remote/echo: %v", catalog)
 	}
 
-	request := callToolJSON(t, session, "request_action", map[string]any{
-		"request": map[string]any{
-			"idempotency_key": uuid.NewString(),
-			"action":          map[string]any{"group": "remote", "name": "echo"},
-			"arguments":       map[string]any{"message": "hello from external MCP"},
-			"title":           "Echo an external MCP test message",
-		},
-		"wait":           map[string]any{"wait_seconds": 30, "wait_until": "terminal"},
-		"respond_with":   "receipt",
-		"include_fields": []string{"id", "state", "decision", "execution"},
+	key := uuid.NewString()
+	submitted := callToolJSON(t, session, "actions__SubmitActionRequest", map[string]any{
+		"idempotency_key": key,
+		"action":          map[string]any{"group": "remote", "name": "echo"},
+		"arguments":       map[string]any{"message": "hello from external MCP"},
+		"title":           "Echo an external MCP test message",
 	})
-	requestID, _ := request["id"].(string)
-	if requestID == "" || request["state"] != "succeeded" {
-		t.Fatalf("request receipt = %v; want success", request)
+	initial, _ := submitted["action_request"].(map[string]any)
+	requestID, _ := initial["id"].(string)
+	if requestID == "" {
+		t.Fatalf("submission returned no receipt: %v", submitted)
 	}
-	decision, _ := request["decision"].(map[string]any)
-	if decision["verdict"] != "allow" || decision["policy"] == nil {
+
+	result := callToolResult(t, session, "wait_for_action", map[string]any{"idempotency_key": key, "wait_seconds": 30})
+	current, _ := result.StructuredContent.(map[string]any)
+	receipt, _ := current["action_request"].(map[string]any)
+	if receipt["id"] != requestID || receipt["state"] != "ACTION_STATE_SUCCEEDED" {
+		t.Fatalf("wait receipt = %v; want success for %s", receipt, requestID)
+	}
+	decision, _ := receipt["decision"].(map[string]any)
+	if decision["verdict"] != "VERDICT_ALLOW" || decision["policy"] == nil {
 		t.Fatalf("request decision = %v; want policy auto-approval", decision)
 	}
-
-	current := callToolJSON(t, session, "get_action_request", map[string]any{
-		"request_id":     requestID,
-		"wait":           map[string]any{"wait_seconds": 30, "wait_until": "terminal"},
-		"include_fields": []string{"id", "state", "decision", "execution"},
-	})
-	if current["state"] != "succeeded" {
-		t.Fatalf("get_action_request = %v; want success", current)
-	}
-	result := callToolResult(t, session, "get_action_result", map[string]any{"request_id": requestID})
 	if !hasText(result, "hello from external MCP") || remoteCalls.Load() != 1 || upstreamExchanges.Load() == 0 {
 		t.Fatalf("remote result = %v, upstream OAuth exchanges = %d, remote calls = %d",
 			result.Content, upstreamExchanges.Load(), remoteCalls.Load())
@@ -776,12 +771,19 @@ func toolNames(tools []*mcp.Tool) []string {
 	return names
 }
 
-func actionListed(page map[string]any, group, name string) bool {
-	actions, _ := page["actions"].([]any)
-	for _, item := range actions {
-		action, _ := item.(map[string]any)
-		if action["group"] == group && action["name"] == name {
-			return true
+func actionListed(catalog map[string]any, group, name string) bool {
+	groups, _ := catalog["action_groups"].([]any)
+	for _, item := range groups {
+		entry, _ := item.(map[string]any)
+		if entry["key"] != group {
+			continue
+		}
+		actions, _ := entry["actions"].([]any)
+		for _, item := range actions {
+			action, _ := item.(map[string]any)
+			if action["name"] == name {
+				return true
+			}
 		}
 	}
 	return false
