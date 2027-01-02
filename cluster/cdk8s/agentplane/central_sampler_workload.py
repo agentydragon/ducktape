@@ -16,6 +16,7 @@ from cdk8s_plus_34 import (
     CpuResources,
     DeploymentStrategy,
     EnvValue,
+    ImagePullPolicy,
     MemoryResources,
     PathMapping,
     PercentOrAbsolute,
@@ -76,6 +77,7 @@ class CentralSampler(Construct):
         *,
         database_url: EnvValue,
         code_mode_supervisor_login: bool = False,
+        supervisor_image_pull_policy: ImagePullPolicy = ImagePullPolicy.ALWAYS,
         tool_peers: tuple[peertls_config_pb2.ToolPeer, ...] = (),
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
@@ -226,6 +228,7 @@ class CentralSampler(Construct):
             supervisor = workload.deployment.add_container(
                 name=central_sampler.SUPERVISOR_NAME,
                 image=_SUPERVISOR_IMAGE,
+                image_pull_policy=supervisor_image_pull_policy,
                 env_variables={
                     _SUPERVISOR_DATABASE_URL_ENV: supervisor_database.env_value(self, "supervisor-database-url"),
                     **{
