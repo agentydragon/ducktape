@@ -156,15 +156,44 @@ class GridConfig(BaseModel):
     text_layer: TextLayerConfig = TextLayerConfig()
     font: FontConfig = FontConfig()
 
+    @property
+    def axes(self) -> dict[str, AxisConfig]:
+        axes = {"x": self.x, "y": self.y}
+        if self.cols is not None:
+            axes["cols"] = self.cols
+        if self.rows is not None:
+            axes["rows"] = self.rows
+        return axes
+
+    @property
+    def outer_cols(self) -> int:
+        return len(self.cols.values) if self.cols is not None else 1
+
+    @property
+    def outer_rows(self) -> int:
+        return len(self.rows.values) if self.rows is not None else 1
+
+    @property
+    def cell_count(self) -> int:
+        return len(self.x.values) * len(self.y.values) * self.outer_cols * self.outer_rows
+
+    @property
+    def stride(self) -> float:
+        return self.geometry.cell_size_mm + self.geometry.gap_mm
+
+    @property
+    def subgrid_width(self) -> float:
+        return len(self.x.values) * self.stride - self.geometry.gap_mm
+
+    @property
+    def subgrid_height(self) -> float:
+        return len(self.y.values) * self.stride - self.geometry.gap_mm
+
     @model_validator(mode="after")
     def validate_axes(self) -> GridConfig:
-        axes: list[tuple[str, CutParam]] = [("x", self.x.param), ("y", self.y.param)]
-        if self.cols is not None:
-            axes.append(("cols", self.cols.param))
-        if self.rows is not None:
-            axes.append(("rows", self.rows.param))
         seen: dict[CutParam, str] = {}
-        for name, param in axes:
+        for name, axis in self.axes.items():
+            param = axis.param
             if param in seen:
                 raise ValueError(f"{name}.param and {seen[param]}.param must be different; both are {param!r}")
             seen[param] = name
