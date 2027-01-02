@@ -282,7 +282,7 @@ func TestFindSessionsJoinsExecutorTargetsWithLegacyAttribution(t *testing.T) {
 		}
 		if row.executor != nil {
 			if _, err := f.db.ExecContext(t.Context(), `INSERT INTO session_history_summary
- (session_id, executor_environment_uids) VALUES ($1, ARRAY[$2::text])`, ids[i], *row.executor); err != nil {
+ (session_id, executor_environment_uids) VALUES ($1, ARRAY[$2::uuid])`, ids[i], *row.executor); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -310,6 +310,18 @@ func TestFindSessionsJoinsExecutorTargetsWithLegacyAttribution(t *testing.T) {
 	}
 	checkPage("", []string{ids[0], ids[2]}, ids[2])
 	checkPage(ids[2], []string{ids[3]}, "")
+
+	alias := "urn:uuid:" + targetUID
+	if _, err := f.db.ExecContext(t.Context(), `UPDATE session_history SET environment_uid = $2 WHERE id = $1`, ids[0], alias); err != nil {
+		t.Fatal(err)
+	}
+	page, err := reader.FindSessions(t.Context(), &historypb.FindSessionsRequest{EnvironmentUid: alias, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Sessions) != 1 || page.Sessions[0].GetSessionId() != ids[0] || page.Sessions[0].GetEnvironmentUid() != alias {
+		t.Errorf("noncanonical UID %q matched %v, want only the exact legacy UID on Session %s", alias, page.Sessions, ids[0])
+	}
 }
 
 func TestFindSessionsPagesOnlyVisibleRows(t *testing.T) {

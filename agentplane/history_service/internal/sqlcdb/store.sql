@@ -110,7 +110,8 @@ SELECT h.id FROM (
     WHERE environment_uid = sqlc.arg(environment_uid)::text
     UNION
     SELECT session_id FROM session_history_summary
-    WHERE executor_environment_uids @> ARRAY[sqlc.arg(environment_uid)::text]
+    WHERE sqlc.narg(executor_environment_uid)::uuid IS NOT NULL
+        AND executor_environment_uids @> ARRAY[sqlc.narg(executor_environment_uid)::uuid]
 ) matched
 JOIN session_history h ON h.id = matched.id
 WHERE (sqlc.narg(after_id)::uuid IS NULL OR matched.id > sqlc.narg(after_id)::uuid)
