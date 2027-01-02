@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
@@ -23,6 +24,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
@@ -309,10 +313,88 @@ func TestPoolCallbackSettlesWhileLegacyHostReconnects(t *testing.T) {
 	}
 }
 
+func TestPoolUnconfirmedActionCanLookUpReceiptWithoutResubmitting(t *testing.T) {
+	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, true, false)
+	service.recoveryErr = status.Error(codes.Unavailable, "fixture lookup unavailable")
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
+	startTurnForStore(t, store, session, owner, "fixture-pool-action")
+	binder := NewCodeModeToolBinder(store, client, settings.ToolBudgets{})
+	tools, err := binder.Bind(t.Context(), owner, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.publish(t, tools)
+	callbacks := newFixturePoolTools(t, tools)
+
+	group := "fixture"
+	unconfirmed := callbacks.settle(t, &codemodepb.InvokeTool{
+		Namespace: &group, Name: "echo", ArgumentsJson: []byte(`{"value":"fixture input"}`),
+	})
+	key := service.recoveredSubmission(t).GetIdempotencyKey()
+	for _, want := range []string{key, "outcome unknown", "Submit response lost", "fixture lookup unavailable"} {
+		if !strings.Contains(unconfirmed.GetError(), want) {
+			t.Fatalf("pool rejection %q lacks %q", unconfirmed.GetError(), want)
+		}
+	}
+
+	// The service becomes reachable again; the admitted Action is still awaiting a decision.
+	service.mu.Lock()
+	service.recoveryErr = nil
+	service.mu.Unlock()
+	for _, input := range []string{
+		fmt.Sprintf(`{"idempotency_key":%q}`, key),
+		fmt.Sprintf(`{"request_id":%q}`, actionFixtureRequestID),
+	} {
+		reply := callbacks.settle(t, &codemodepb.InvokeTool{Name: receiptTool, ArgumentsJson: []byte(input)})
+		receipt := new(pb.ActionRequest)
+		if err := protojson.Unmarshal(reply.GetToolResultJson(), receipt); err != nil ||
+			receipt.GetId() != actionFixtureRequestID || receipt.GetIdempotencyKey() != key ||
+			receipt.GetState() != pb.ActionState_ACTION_STATE_DECISION_PENDING {
+			t.Fatalf("pool lookup %s returned %v (decoded receipt %v, error %v)", input, reply, receipt, err)
+		}
+	}
+	for _, test := range []struct {
+		input string
+		want  string
+	}{
+		{`{}`, "Supply exactly one"},
+		{fmt.Sprintf(`{"idempotency_key":%q,"request_id":%q}`, key, actionFixtureRequestID), "Supply exactly one"},
+		{`{"idempotency_key":"fixture-missing"}`, "Action receipt lookup failed"},
+	} {
+		reply := callbacks.settle(t, &codemodepb.InvokeTool{Name: receiptTool, ArgumentsJson: []byte(test.input)})
+		if !strings.Contains(reply.GetError(), test.want) {
+			t.Errorf("pool lookup %s returned %v; want rejection containing %q", test.input, reply, test.want)
+		}
+	}
+	service.mu.Lock()
+	count := len(service.submissions)
+	service.mu.Unlock()
+	if count != 1 {
+		t.Fatalf("got %d submissions after receipt lookups; want one", count)
+	}
+	assertActionAttribution(t, service, session)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
+}
+
+type fixturePoolTools struct {
+	handle  string
+	runtime *Driver
+	tools   *CodeMode
+	worker  *codestore.Store
+	claim   *codestore.Cell
+}
+
 func settleFixturePoolTool(t *testing.T, name string, invoke func(context.Context, string, json.RawMessage) (any, error)) *codemodepb.CallResult {
 	t.Helper()
-	ctx := t.Context()
 	store, _, owner := storetest.ClaimedSession(t, integrationDatabase)
+	callbacks := newFixturePoolTools(t, &CodeMode{store: store, owner: owner, invokeTool: invoke})
+	return callbacks.settle(t, &codemodepb.InvokeTool{Name: name, ArgumentsJson: []byte(`{"fixture":true}`)})
+}
+
+func newFixturePoolTools(t *testing.T, tools *CodeMode) fixturePoolTools {
+	t.Helper()
+	ctx := t.Context()
+	store, owner := tools.store, tools.owner
 	const handle = "fixture-pool-tool-cell"
 	origin := uuid.NewString()
 	postgres.Exec(t, store.DB(), `INSERT INTO sampler_intent
@@ -328,29 +410,32 @@ func settleFixturePoolTool(t *testing.T, name string, invoke func(context.Contex
 	if err != nil || claim == nil {
 		t.Fatalf("worker claim = %+v, %v", claim, err)
 	}
-	invocation := &codemodepb.Call{Request: &codemodepb.Call_InvokeTool{InvokeTool: &codemodepb.InvokeTool{
-		Name: name, ArgumentsJson: []byte(`{"fixture":true}`),
-	}}}
-	if _, err := worker.Append(ctx, claim, []*codemodepb.CellEvent{
+	runtime := &Driver{store: store}
+	runtime.settings.Settings = &samplerconfig.Settings{CodeModeCellLimits: fixturePoolLimits()}
+	return fixturePoolTools{handle: handle, runtime: runtime, tools: tools, worker: worker, claim: claim}
+}
+
+func (f fixturePoolTools) settle(t *testing.T, input *codemodepb.InvokeTool) *codemodepb.CallResult {
+	t.Helper()
+	ctx := t.Context()
+	invocation := &codemodepb.Call{Request: &codemodepb.Call_InvokeTool{InvokeTool: input}}
+	if _, err := f.worker.Append(ctx, f.claim, []*codemodepb.CellEvent{
 		{Payload: &codemodepb.CellEvent_Call{Call: invocation}},
 	}, 512); err != nil {
 		t.Fatal(err)
 	}
-	runtime := &Driver{store: store}
-	runtime.settings.Settings = &samplerconfig.Settings{CodeModeCellLimits: fixturePoolLimits()}
-	tools := &CodeMode{store: store, owner: owner, invokeTool: invoke}
-	pending, err := store.UnansweredCodeModeCalls(ctx, owner, 1)
+	pending, err := f.runtime.store.UnansweredCodeModeCalls(ctx, f.tools.owner, 1)
 	if err != nil || len(pending) != 1 {
 		t.Fatalf("pending calls = %+v, %v", pending, err)
 	}
-	if err := runtime.settlePoolCall(ctx, tools, pending[0]); err != nil {
+	if err := f.runtime.settlePoolCall(ctx, f.tools, pending[0]); err != nil {
 		t.Fatal(err)
 	}
 	var wire []byte
-	if err := store.DB().QueryRowContext(ctx, `SELECT a.result_proto FROM code_mode_call_result a
+	if err := f.runtime.store.DB().QueryRowContext(ctx, `SELECT a.result_proto FROM code_mode_call_result a
 		JOIN code_mode_call_intent link USING (session_id, cell_id, seq)
 		JOIN sampler_intent i ON i.id=link.intent_id
-		WHERE a.cell_id=$1 AND i.result_proto IS NOT NULL`, handle).Scan(&wire); err != nil {
+		WHERE a.cell_id=$1 AND a.seq=$2 AND i.result_proto IS NOT NULL`, f.handle, pending[0].Seq).Scan(&wire); err != nil {
 		t.Fatalf("expected a durable answer and its paired intent evidence: %v", err)
 	}
 	var reply codemodepb.CallResult
