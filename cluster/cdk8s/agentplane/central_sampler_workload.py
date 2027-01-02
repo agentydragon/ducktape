@@ -57,6 +57,7 @@ from cluster.cdk8s.settings_file import SettingsFile
 
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-central-sampler:unset"
 _SUPERVISOR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-code-mode-supervisor:unset"
+_IMAGE_PULL_POLICY = ImagePullPolicy.IF_NOT_PRESENT
 _SUPERVISOR_CONFIG_ENV = "AGENTPLANE_CODE_MODE_SUPERVISOR_CONFIG"
 _SUPERVISOR_DATABASE_URL_ENV = "AGENTPLANE_CODE_MODE_SUPERVISOR_DATABASE_URL"
 _LOGS_PATH = "/var/log/central-sampler"
@@ -77,7 +78,6 @@ class CentralSampler(Construct):
         *,
         database_url: EnvValue,
         code_mode_supervisor_login: bool = False,
-        supervisor_image_pull_policy: ImagePullPolicy = ImagePullPolicy.ALWAYS,
         tool_peers: tuple[peertls_config_pb2.ToolPeer, ...] = (),
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
@@ -102,7 +102,6 @@ class CentralSampler(Construct):
             models=dict(props.models),
             platform_instructions=platform_instructions(env, session_runtime=SessionRuntime.CENTRAL_SAMPLER).strip(),
             service_caller_methods=service_caller_methods(props.admin_service_callers),
-            code_mode_host="/usr/local/bin/codex-code-mode-host",
             # The Environment exec-server resolves this binary through its normal PATH.
             executor_inherit="all",
             executor_codex="codex",
@@ -129,7 +128,6 @@ class CentralSampler(Construct):
             database_operation_timeout=props.database_operation_timeout,
             setup_script_timeout=props.setup_script_timeout,
             code_mode_max_yield_time=props.code_mode_max_yield_time,
-            code_mode_backend=props.code_mode_backend,
             code_mode_cell_limits=props.code_mode_cell_limits,
             code_mode_pool_calls=props.code_mode_pool_calls,
             code_mode_pool_reader=props.code_mode_pool_reader,
@@ -200,6 +198,7 @@ class CentralSampler(Construct):
             termination_grace=_TERMINATION_GRACE,
             placement=placement,
             registry_secret_name=registry_secret_name,
+            image_pull_policy=_IMAGE_PULL_POLICY,
             telemetry_enabled=True,
             go_memory_limit=True,
         )
@@ -228,7 +227,7 @@ class CentralSampler(Construct):
             supervisor = workload.deployment.add_container(
                 name=central_sampler.SUPERVISOR_NAME,
                 image=_SUPERVISOR_IMAGE,
-                image_pull_policy=supervisor_image_pull_policy,
+                image_pull_policy=_IMAGE_PULL_POLICY,
                 env_variables={
                     _SUPERVISOR_DATABASE_URL_ENV: supervisor_database.env_value(self, "supervisor-database-url"),
                     **{
