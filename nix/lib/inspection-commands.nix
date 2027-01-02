@@ -9,9 +9,9 @@
 #      ansible/roles/system_inspection_nopasswd (Atlas; reads exports.sudoRules
 #      through `nix eval`, so this file uses only builtins).
 #
-#   2. AI agent auto-approval — so Claude Code / Gemini CLI can execute these
+#   2. AI agent auto-approval — so Claude Code can execute these
 #      commands without prompting the user for confirmation.
-#      Consumers: nix/home/claude_code/default.nix, nix/home/gemini_cli.nix
+#      Consumers: nix/home/claude_code/default.nix
 #
 # Commands are split into two groups:
 #   - noSudoCommands: don't need root. Only role (2) applies.
@@ -387,7 +387,7 @@ let
     "top"
   ];
 
-  # Special log viewing commands - ONLY for sudoers, NOT for Claude Code/Gemini
+  # Special log viewing commands - ONLY for sudoers, NOT for Claude Code
   # Plain command strings with path wildcards that don't fit the structured format
   # Disabled: sudoers `*` matches `/`, so `/var/log/*` also matches `/var/log/../../etc/shadow`;
   # `less` also has a shell escape.
@@ -459,7 +459,7 @@ in
     # Format: { cmd = "bare command name"; args = "sudoers argument pattern"; }
     sudoRules = map toSudoRule (sudoCommands ++ logViewingCommands);
 
-    # For Claude Code/Gemini CLI: simple stringified format (excludes logViewingCommands)
+    # For Claude Code: simple stringified format (excludes logViewingCommands)
     # Format: { type = "prefix"|"exact"; cmd = "full command string"; }
     noSudo = map stringifyCommand noSudoCommands;
     sudo = map addSudoAndStringify sudoCommands;

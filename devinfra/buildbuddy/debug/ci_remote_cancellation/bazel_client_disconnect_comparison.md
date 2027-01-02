@@ -81,8 +81,9 @@ command unnotified or interrupt a progress-reporting thread instead.
 On October 28, the latest release API reported 9.3.1. Direct source inspection
 found the old handler in both 9.2.0 and 9.3.1; see the
 [release/source evidence](host_trace_access.json). An upgrade to 9.3.1 alone
-therefore does not include this change. A targeted backport or a version known
-to contain it is the next implementation candidate. These two development
+therefore does not include this change. Bazel 9.4.0 has it
+([backport](https://github.com/bazelbuild/bazel/pull/32963)), and the repository pins 9.4.0
+since January 2, 2027. These two development
 builds have not been validated against the full repository, and this experiment
 does not justify restoring general remote retries.
 

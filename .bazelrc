@@ -121,10 +121,9 @@ common:ci --noannounce_rc
 # Unavailable (Firecracker start timeout / pause refused, one CAS miss), each a red
 # head needing a re-push. One retry recovers those while bounding the
 # post-cancellation resubmission to a single extra attempt.
-# CLEANUP(added 2026-10-29): the resubmission itself is bazelbuild/bazel#30954,
-#   fixed upstream by 29b6ec37 (absent from 9.2.0 and 9.3.1; in 10.0.0-pre
-#   builds). Once .bazelversion pins a release containing it, drop this override
-#   and return to the default retry count.
+# Bazel 9.4.0 interrupts a command whose client was killed (bazelbuild/bazel#30954),
+# but RemoteRetrier still retries CANCELLED while the command thread isn't
+# interrupted, as when CI cancels only the child invocation's executions.
 build:ci --remote_retries=1
 # One in-invocation retry for every test. A pass on retry reports FLAKY and keeps
 # both attempts in BES; the ci_reliability report counts those. Since 22 Nov 2026,

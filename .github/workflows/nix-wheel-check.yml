@@ -162,8 +162,7 @@ jobs:
           nix build --no-link --print-out-paths \
             .#checks.x86_64-linux.agentplane-vm-shell-path \
             .#checks.x86_64-linux.claude-code-permissions \
-            .#checks.x86_64-linux.codex-execpolicy-evaluation \
-            .#checks.x86_64-linux.gemini-cli-integration
+            .#checks.x86_64-linux.codex-execpolicy-evaluation
 
           # The PR checkout is already on the runner. Identify its exact path while
           # bootstrap runs so the final upload can skip it without skipping other sources.
