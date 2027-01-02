@@ -379,6 +379,20 @@ mod tests {
                         if (started.handle.environment_uid !== "other-fixture-env" || started.handle.offset !== "0") {
                             throw Error(JSON.stringify(started));
                         }
+                        try {
+                            await processes.collect(started.handle, {deadline: 3000});
+                            throw Error("collection should require a wait limit");
+                        } catch (error) {
+                            if (!error.message.includes("max_wait") || error.processResult?.handle?.process_id !== "fixture-third") {
+                                throw error;
+                            }
+                        }
+                        try {
+                            await processes.poll(started.handle);
+                            throw Error("poll should surface the RPC error");
+                        } catch (error) {
+                            if (error.rpcResult?.structuredContent?.rpc_error?.code !== "NOT_FOUND") throw error;
+                        }
                     "#
                     .to_owned(),
                     session_id: "fixture-session".to_owned(),
@@ -458,6 +472,11 @@ mod tests {
                 json!({"environment_uid":"other-fixture-env", "argv":["another"], "cwd":cwd, "idle_timeout":"6s"}),
                 json!({"process_id":"fixture-third", "output":{}}),
             ),
+            (
+                "ReadProcess",
+                json!({"environment_uid":"other-fixture-env", "process_id":"fixture-third", "offset":"0", "wait":"0s"}),
+                json!({"rpc_error":{"code":"NOT_FOUND", "message":"process not found"}}),
+            ),
         ] {
             let Some(super::FromIsolate::Request {
                 id,
@@ -486,10 +505,7 @@ mod tests {
                 })
                 .unwrap();
         }
-        assert!(
-            requests.blocking_recv().is_none(),
-            "unexpected RPC after the final start"
-        );
+        assert!(requests.blocking_recv().is_none(), "unexpected extra RPC");
         worker.join().unwrap().unwrap();
     }
 

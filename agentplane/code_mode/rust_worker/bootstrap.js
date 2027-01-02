@@ -96,7 +96,7 @@
       if (!call) throw new Error(`processes__${method} is unavailable in this cell`);
       const result = await call({ arguments: args });
       const data = result.structuredContent;
-      const error = data?.rpc_error ?? data?.error;
+      const error = data?.rpc_error;
       if (error || result.isError || !data) {
         throw Object.assign(new Error(`${method}: ${error?.message ?? result.content?.[0]?.text ?? "no RPC result"}`), {
           rpcResult: result,
@@ -119,9 +119,13 @@
 
     // Compare durations in integer nanoseconds so a fractional cap is never rounded up.
     const nanosPerSecond = 1_000_000_000n;
-    const boundedWait = (cap, remainingMs) => {
+    const boundedWait = (config, limit, remainingMs) => {
       if (remainingMs <= 0) return "0s";
-      const [, seconds, fraction = ""] = /^(\d+)(?:\.(\d{1,9}))?s$/.exec(cap);
+      const cap = config[limit];
+      if (cap === undefined) throw new Error(`GetExecutor omitted the ${limit} limit`);
+      const duration = /^(\d+)(?:\.(\d{1,9}))?s$/.exec(cap);
+      if (!duration) throw new Error(`GetExecutor returned an invalid ${limit} duration: ${cap}`);
+      const [, seconds, fraction = ""] = duration;
       const capNs = BigInt(seconds) * nanosPerSecond + BigInt(fraction.padEnd(9, "0"));
       if (BigInt(remainingMs) * 1_000_000n >= capNs) return cap;
       return `${Math.floor(remainingMs / 1000)}.${String(remainingMs % 1000).padStart(3, "0")}s`;
@@ -155,7 +159,7 @@
         cwd: "file://" + cwd.split("/").map(encodeURIComponent).join("/"),
         pipe_stdin: pipeStdin,
         idle_timeout: idleTimeout ?? config.max_idle_timeout,
-        wait: deadline === undefined ? undefined : boundedWait(config.start_wait ?? "0s", deadline - Date.now()),
+        wait: deadline === undefined ? undefined : boundedWait(config, "start_wait", deadline - Date.now()),
       });
       return withPage({ environment_uid, process_id, offset: "0" }, output);
     };
@@ -169,7 +173,7 @@
           const config = await executor(result.handle.environment_uid);
           const remainingMs = deadline - Date.now();
           if (remainingMs <= 0) break;
-          const page = await read(result.handle, boundedWait(config.max_wait, remainingMs));
+          const page = await read(result.handle, boundedWait(config, "max_wait", remainingMs));
           result = withPage(result.handle, page, result.output);
         }
         return result;
