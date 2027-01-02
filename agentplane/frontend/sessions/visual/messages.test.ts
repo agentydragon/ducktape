@@ -158,7 +158,7 @@ visual("test_session_mermaid_large_diagrams", "both", async (page, capture, view
   const { frame, toggles } = await diagrams(
     page,
     "**Pipeline**\n\n" +
-      fence("flowchart LR\n" + chain(3, stage)) +
+      fence("flowchart LR\n" + chain(5, stage)) +
       "\n**Steps**\n\n" +
       fence("flowchart TB\n" + chain(9, step))
   );
