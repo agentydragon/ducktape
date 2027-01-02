@@ -1476,6 +1476,8 @@ it("submits input to an unplaced Sampler Session before the Environment watch ca
   expect(container.textContent).not.toContain("Environment identity unavailable");
   expect(vi.mocked(submitInput).mock.calls[0]?.[0]).toBe(SESSION.metadata.sessionId);
   expect(sentOperations()).toMatchObject([{ case: "submitInput", value: { text: "Continue without an Environment" } }]);
+  await act(async () => button(container, "More").click());
+  expect(document.querySelector('[role="menu"]')?.textContent).toContain("Environment: None");
 });
 
 it("shows recorded executor Environments by UID in the Session menu dialog", async () => {

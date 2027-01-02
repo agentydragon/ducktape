@@ -142,6 +142,7 @@ export function SessionMenuItems({
   const langfuseSearch = config?.langfuseSearch;
   const [admissionError, setAdmissionError] = useState<string | null>(null);
   const sessionClosed = sessionItem.session?.status?.admission === SessionStatus_Admission.CLOSED;
+  const isCentralSampler = sessionItem.session?.placement?.kind.case === "centralSamplerV1";
   const { llmTraceScope } = harnessBehavior(harness);
   const environmentIdentity = useIdentityResolution(environment?.identityUid ?? "");
   const environmentTraceIdentity =
@@ -167,7 +168,8 @@ export function SessionMenuItems({
         <>
           {/* Always here: the topbar drops the same label when the Session's name leaves it no room. */}
           <Menu.Label>
-            Environment: {environmentUid ? <EnvironmentLink uid={environmentUid} /> : "Unavailable"}
+            Environment:{" "}
+            {environmentUid ? <EnvironmentLink uid={environmentUid} /> : isCentralSampler ? "None" : "Unavailable"}
           </Menu.Label>
           <SessionIdentityLabel sessionItem={sessionItem} />
           <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
