@@ -231,7 +231,7 @@ def build_mock_oidc_app(
             return JSONResponse({"error": "invalid_grant"}, status_code=400)
         if challenge := code_data.get("code_challenge"):
             verifier = body.get("code_verifier", "")
-            actual = create_s256_code_challenge(verifier.encode())
+            actual = create_s256_code_challenge(verifier)
             if actual != challenge:
                 return JSONResponse({"error": "invalid_grant"}, status_code=400)
         # A confidential client (authlib) authenticates with `client_secret_basic` — the client_id is

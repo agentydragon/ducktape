@@ -126,15 +126,16 @@ class PostgresLoginStateIntegration(StarletteIntegration):
         assert isinstance(store, PostgresOperatorLoginFlowStore)
         return store
 
-    async def get_state_data(self, session: dict[str, Any] | None, state: str) -> dict[str, Any]:
+    async def get_state_data(self, session: dict[str, Any] | None, state: str | None) -> dict[str, Any]:
         data = await self._store.state_data(state) if state else None
         return cast(dict[str, Any], data)
 
     async def set_state_data(self, session: dict[str, Any] | None, state: str, data: Any) -> None:
         await self._store.store_state_data(state, data)
 
-    async def clear_state_data(self, session: dict[str, Any] | None, state: str) -> None:
-        await self._store.discard(state)
+    async def clear_state_data(self, session: dict[str, Any] | None, state: str | None) -> None:
+        if state:
+            await self._store.discard(state)
 
 
 class LoginFlowOAuth(OAuth):
