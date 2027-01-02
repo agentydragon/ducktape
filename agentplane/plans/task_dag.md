@@ -2487,7 +2487,6 @@ flowchart LR
     ENVIRONMENT_SHARED_IDENTITY[Environments sharing an Identity, section 3]
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
     CENTRAL_SESSION_CREATION_CONTRACT[Decision: wire form for opening without an Environment]
-    SAMPLER_GATEWAY_EXECUTOR_REMOVAL[Blocked: drop executor_identity_owned after the last writer rolls out]
     SAMPLER_EXECUTOR_TARGET_DESIGN[Decision: Environment UID per command decided; default directory open]
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Blocked: Sampler Sessions use any Environment of their Identity]
     CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending the Environment]
@@ -2687,16 +2686,6 @@ replacement. Cover absent, shared, changed and deleted targets and retained
 History. Preserve accepted mail and prevent grant expansion. Align cross-principal
 policy with Identity, attachment and lifetime reviews. Keep History read policy
 on operator hold. Same-principal work can proceed.
-
-### `SAMPLER_GATEWAY_EXECUTOR_REMOVAL` — drop the Executor ownership marker
-
-**Blocked on rollout.** The Sampler uses the Environments
-[Identity route](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
-and no longer reads or writes `executor_identity_owned`. Once every Sampler replica runs an image
-without the writer, drop `sampler_conversation.executor_identity_owned` in a separate migration PR.
-After the drop, rollback images must also omit the writer.
-
-**Exit:** the column is gone.
 
 ### `SAMPLER_EXECUTOR_TARGET_DESIGN` — how a Sampler call names its Environment
 
