@@ -525,7 +525,7 @@ func (s *Policy) CheckVolumeGrant(ctx context.Context, caller *identitypb.Identi
 	}
 	live, err := s.callerIdentityCurrent(ctx, caller)
 	if err != nil {
-		return status.Error(codes.Unavailable, "Volume caller unavailable")
+		return rpcerror.Fail(ctx, codes.Unavailable, "Volume caller unavailable", err)
 	}
 	if !live || !access.AllowsVolume(s.environmentRules, reader.Identity{UID: caller.GetUid()}, operation, ownerUID, poolUID) {
 		return status.Error(codes.PermissionDenied, "Volume operation requires ownership and a grant for this pool")

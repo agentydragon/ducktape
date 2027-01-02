@@ -83,7 +83,7 @@ class Rule:
 
     @staticmethod
     def manage_own_volumes(*, pool_uids: Sequence[UUID]) -> PolicySetSpecForProviderGrants:
-        """Lets the subject create and delete its own Volumes in the named pool incarnations."""
+        """Lets the subject create and delete its own Volumes in these pools, by backend UID."""
         operation = PolicySetSpecForProviderGrantsVolumeOperations
         return PolicySetSpecForProviderGrants(
             volume=PolicySetSpecForProviderGrantsVolume(
