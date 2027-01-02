@@ -8,4 +8,4 @@ spec:
   values:
     runner:
       image:
-        tag: devel-20261217181558-76e47e1 # {"$imagepolicy": "flux-system:tf-runner:tag"}
+        tag: devel-20270102073529-76ee863 # {"$imagepolicy": "flux-system:tf-runner:tag"}
