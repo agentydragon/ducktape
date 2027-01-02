@@ -193,8 +193,8 @@
       "sha256": "vhK8CJ9nK0A5nywWKCiIqs+dvksctJtvcRiwAZ5rDxU="
     },
     "cpap-gateway-health": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fcpap-gateway-health%2Fsha256-8655be35ffc5/cpap_gateway_health-0.1.0-py3-none-any.whl",
-      "sha256": "hlW+Nf/FTkVK2EeMm4SF7HWCN5arTfvmAepxsAdQax8="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fcpap-gateway-health%2Fsha256-d648b80d68b2/cpap_gateway_health-0.1.0-py3-none-any.whl",
+      "sha256": "1ki4DWiyMbKH0BUlrAIsGV6sephvLQ5IENAZ2z3au24="
     },
     "agentplane-cli": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-d4b0a875695a/agentplane-cli",
