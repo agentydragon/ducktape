@@ -29,6 +29,7 @@ import numpy as np
 import polars as pl
 
 from finance.augur.frames import concat_frames
+from finance.augur.model.long_matrix import long_indices, matrix_from_long_frame
 from finance.augur.model.private_equity_bundle import PrivateEquityBundle
 from finance.augur.model.series import (
     AssetPriceKey,
@@ -262,13 +263,15 @@ class SampledExogenousBundle:
             if key.subid is None:
                 raise ValueError(f"{key.wire_id!r} is keyed by {spec.subid_column} but has subid=None")
             frame = frame.filter(pl.col(spec.subid_column) == key.subid)
-        return _matrix_from_long_frame(
+        if frame.is_empty():
+            raise KeyError(f"missing sampled series {str(key.wire_id)!r}")
+        return matrix_from_long_frame(
             frame,
             value_column="value",
             rollout_count=rollout_count,
             horizon_months=horizon_months,
             dtype=np.float64,
-            label=str(key.wire_id),
+            label=f"sampled series {str(key.wire_id)!r}",
         )
 
 
@@ -344,7 +347,7 @@ def _level_row_frame(
     expected_shape = (rollout_count, horizon_months + 1)
     if levels.shape != expected_shape:
         raise ValueError(f"series {key.wire_id!r} produced levels with shape {levels.shape}; expected {expected_shape}")
-    rollout_idx, month_idx = _long_indices(rollout_count=rollout_count, horizon_months=horizon_months)
+    rollout_idx, month_idx = long_indices(rollout_count=rollout_count, horizon_months=horizon_months)
     spec = LEVEL_KIND_SPECS[key.kind]
     columns: dict[str, object] = {"rollout_index": rollout_idx, "month_index": month_idx}
     if spec.subid_column is not None:
@@ -548,13 +551,6 @@ def _anchor_private_equity_marks(pe: PrivateEquityBundle, anchors: Mapping[Issue
     return PrivateEquityBundle(frame=joined)
 
 
-def _long_indices(*, rollout_count: int, horizon_months: int) -> tuple[np.ndarray, np.ndarray]:
-    return (
-        np.repeat(np.arange(rollout_count, dtype=np.int64), horizon_months + 1),
-        np.tile(np.arange(horizon_months + 1, dtype=np.int64), rollout_count),
-    )
-
-
 def _require_schema(frame: pl.DataFrame, expected: pl.Schema, *, frame_name: str) -> None:
     if frame.schema != expected:
         raise ValueError(f"{frame_name} schema must be {expected}, got {frame.schema}")
@@ -564,29 +560,3 @@ def _string_values(frame: pl.DataFrame, column: str) -> frozenset[str]:
     if frame.is_empty():
         return frozenset()
     return frozenset(str(value) for value in frame.get_column(column).unique().to_list())
-
-
-def _matrix_from_long_frame(
-    frame: pl.DataFrame,
-    *,
-    value_column: str,
-    rollout_count: int,
-    horizon_months: int,
-    dtype: type[np.generic],
-    label: str,
-) -> np.ndarray:
-    selected = frame.sort(["rollout_index", "month_index"])
-    if selected.is_empty():
-        raise KeyError(f"missing sampled series {label!r}")
-
-    expected_rows = rollout_count * (horizon_months + 1)
-    if selected.height != expected_rows:
-        raise ValueError(f"sampled series {label!r} has {selected.height} rows; expected {expected_rows}")
-
-    expected_rollouts, expected_months = _long_indices(rollout_count=rollout_count, horizon_months=horizon_months)
-    actual_rollouts = selected.get_column("rollout_index").to_numpy()
-    actual_months = selected.get_column("month_index").to_numpy()
-    if not np.array_equal(actual_rollouts, expected_rollouts) or not np.array_equal(actual_months, expected_months):
-        raise ValueError(f"sampled series {label!r} does not cover every rollout/month exactly once")
-
-    return selected.get_column(value_column).to_numpy().astype(dtype).reshape((rollout_count, horizon_months + 1))
