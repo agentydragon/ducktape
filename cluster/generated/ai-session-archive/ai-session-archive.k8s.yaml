@@ -352,7 +352,7 @@ spec:
                     path: session-backup.yaml
                 secretName: session-backup-importer-credentials
       ttlSecondsAfterFinished: 172800
-  schedule: 2,17,32,47 * * * *
+  schedule: 2 * * * *
   successfulJobsHistoryLimit: 1
 ---
 apiVersion: batch/v1
@@ -465,7 +465,7 @@ spec:
                     path: session-backup.yaml
                 secretName: session-backup-importer-credentials
       ttlSecondsAfterFinished: 172800
-  schedule: 7,22,37,52 * * * *
+  schedule: 22 * * * *
   successfulJobsHistoryLimit: 1
 ---
 apiVersion: batch/v1
@@ -578,7 +578,7 @@ spec:
                     path: session-backup.yaml
                 secretName: session-backup-importer-credentials
       ttlSecondsAfterFinished: 172800
-  schedule: 12,27,42,57 * * * *
+  schedule: 42 * * * *
   successfulJobsHistoryLimit: 1
 ---
 apiVersion: cilium.io/v2
