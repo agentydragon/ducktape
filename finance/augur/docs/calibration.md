@@ -6,7 +6,7 @@ current quotes and predicting later resolved outcomes are different evaluations.
 
 ## Inputs and ownership
 
-<../calibration/catalog.py> binds each exact market to an issuer or level series;
+[../calibration/catalog.py](../calibration/catalog.py) binds each exact market to an issuer or level series;
 the catalog determines the union of targets, not a single implicit PE issuer.
 Correlated and unmappable markets are surfaced separately from exact resolutions.
 Private catalogs, holder evidence, fitted artifacts and deployment choices remain
@@ -14,15 +14,15 @@ downstream; generic mappings and public examples live here.
 
 The caller samples once and supplies the PE bundle, anchored level paths, dates,
 rollout seeds and platform price clients to `run_calibration` in
-<../calibration/calibration.py>. The API also derives its requested fan summaries
+[../calibration/calibration.py](../calibration/calibration.py). The API also derives its requested fan summaries
 from those sampled paths. Financial settlement is not rerun to score a market.
 
-Production clients in <../calibration/default_clients.py> use
+Production clients in [../calibration/default_clients.py](../calibration/default_clients.py) use
 `EvidenceMarketReader` over the evidence checkout. Requests read mirrored quotes,
 not platform HTTP APIs or a TTL read-through cache. Missing mirrored markets or
 uninformative quotes are logged and omitted; malformed snapshots propagate as
 errors. An outage can leave old quotes available, but does not guarantee fresh or
-complete evidence. Deployment checkout ownership is described in <../README.md>.
+complete evidence. Deployment checkout ownership is described in [../README.md](../README.md).
 
 ## Resolution and reporting
 
@@ -35,7 +35,7 @@ complete evidence. Deployment checkout ownership is described in <../README.md>.
 - Macro thresholds require levels anchored to the catalog's observation date.
   The economic series must match the question: a price index is not an equity
   total-return proxy. `build_anchored_level_paths` and
-  <../calibration/macro_anchors.py> supply the current anchoring path.
+  [../calibration/macro_anchors.py](../calibration/macro_anchors.py) supply the current anchoring path.
 - Results retain unresolved counts and surface unavailable model channels as
   `unmodeled`. A horizon beyond the supplied paths is not a negative outcome.
 - Binary resolutions carry model probabilities, Wilson intervals and unresolved
@@ -57,16 +57,16 @@ information dates, resolved outcomes or held-out series, compatible question mea
 and dependence-aware uncertainty; an LLM's asserted knowledge cutoff alone does not
 make an evaluation leakage-free.
 
-<../calibration/resolvers.py> owns event meaning; its adjacent tests pin deadline,
+[../calibration/resolvers.py](../calibration/resolvers.py) owns event meaning; its adjacent tests pin deadline,
 unresolved-horizon, inflation-history and bucket behavior. Calibration tests cover
 missing channels/quotes and family fitting. API endpoint tests exercise the
 same library with hermetic price clients.
 
 ## Issuer model configuration
 
-<../x/models/private_equity_risk.py> supports explicit public-market CDF anchors,
+[../x/models/private_equity_risk.py](../x/models/private_equity_risk.py) supports explicit public-market CDF anchors,
 converted to monthly hazards, with a configured tail hazard after the last anchor.
-<../calibration/ipo_prior.py> derives paste-ready anchors from catalog quotes; its
+[../calibration/ipo_prior.py](../calibration/ipo_prior.py) derives paste-ready anchors from catalog quotes; its
 duplicate/decreasing-point treatment is separate from calibration's weighted
 ladder fitting. Producing anchors does not deploy them or validate competing risks.
 
@@ -80,7 +80,7 @@ The [PE model conventions](private_equity_model.md) describe the implemented
 issuance and fitter/runtime distinctions; they are not an adoption decision.
 
 Scale-dependent valuation drift is an optional model assumption, not a financial
-rule or proof of predictive quality. <../x/models/bayes_valuation.py> defines the shared
+rule or proof of predictive quality. [../x/models/bayes_valuation.py](../x/models/bayes_valuation.py) defines the shared
 valuation priors and distinguishes fixed from fitted drift shapes.
 Single-issuer observations confined to a narrow size regime cannot establish the
 full maturation shape. Identify the evidence window, priors and held-out evaluation

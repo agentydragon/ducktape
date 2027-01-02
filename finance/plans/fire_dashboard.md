@@ -2,7 +2,7 @@
 
 Build a household page that pairs recent account spending with the distribution
 of financial-independence outcomes under named economy models. It is an app
-composed from Augur building blocks (<../augur/README.md> § Using Augur), not a
+composed from Augur building blocks ([../augur/README.md](../augur/README.md) § Using Augur), not a
 new Augur product surface.
 
 ## Report requirements

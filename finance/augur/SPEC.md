@@ -6,8 +6,8 @@ outcome distributions and individual financial histories. The house-buying app
 is one consumer, not the definition of the library.
 
 This document describes current behavior and its limits. Broader capability
-requirements live in <sim/REQUIREMENTS.md>; implementation responsibilities are
-described in <sim/DESIGN.md> and the module documentation.
+requirements live in [sim/REQUIREMENTS.md](sim/REQUIREMENTS.md); implementation responsibilities are
+described in [sim/DESIGN.md](sim/DESIGN.md) and the module documentation.
 
 ## Preparation and market inputs
 
@@ -151,7 +151,7 @@ The app reports such a portfolio by value, basis and holding-period cohorts, nev
 as a holding with units or a unit price. A funding target names it by its portfolio id,
 as a sleeve of its own apart from any lots of the index it tracks, and draws on it in
 money.
-Model and numerical conventions: <sim/tlh.py>.
+Model and numerical conventions: [sim/tlh.py](sim/tlh.py).
 
 ## Declared housing and private-equity capabilities and limits
 

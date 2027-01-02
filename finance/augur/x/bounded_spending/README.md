@@ -19,7 +19,7 @@ are unattempted. Execution owns admission, cash movements, lot basis and taxes.
 The shell uses the Trinity experiment's overlapping historical windows:
 Ken French equity and a synthetic 20-year Moody's Aaa constant-maturity bond fund,
 with 1926–1995 record intent and actual coverage recorded in `paths.json`.
-See <../../study/trinity/README.md> for construction/source gaps.
+See [../../study/trinity/README.md](../../study/trinity/README.md) for construction/source gaps.
 The portfolio is **tax-free**, sales-only, with no fees beyond those in the supplied
 series. Coupons remain cash until needed. This is not a taxable personal plan,
 a published flexible-spending reproduction, or an independent Monte Carlo sample.

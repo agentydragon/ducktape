@@ -11,7 +11,7 @@ Spending and allocation examples use `ActionSession` and ordinary batch function
 after monthly cashflows and claim assembly. The caller owns the monthly loop and
 policy memory keyed by original path ID. Current cash and public holdings are gross
 values, not after-tax liquidation proceeds. Current/origin CPI is an exact ratio
-when supplied, explicitly absent otherwise. <../policy/sleeves.py> proposes exact
+when supplied, explicitly absent otherwise. [../policy/sleeves.py](../policy/sleeves.py) proposes exact
 trades from named account/asset pools, current lots and prices. The policy owns
 weights, cash reserves and drift cadence; it submits trades and payments in one
 ordered action list. Zero targets remain sellable and receive no deposits; a
@@ -23,8 +23,8 @@ selection preserves input IDs and caller order; each selected replay constructs
 fresh decision state. Policies must not share mutable state between paths or depend
 on invocation order.
 
-Runnable consumers are <../x/bounded_spending/README.md> and
-<../x/allocation_glide/README.md>. A constant or glide target is an experiment
+Runnable consumers are [../x/bounded_spending/README.md](../x/bounded_spending/README.md) and
+[../x/allocation_glide/README.md](../x/allocation_glide/README.md). A constant or glide target is an experiment
 rule, not an implicit claim to reproduce any particular published study.
 
 ## Demands and settlement
@@ -44,8 +44,8 @@ consumption is represented by omitting the action, not a zero-valued payment.
 
 The product API's full-run consumers use the same action contract. Each is an
 `EconomicAgent` whose `decide()` returns the ordered action list: a `CashBandHousehold`
-(<../policy/cash_band_household.py>) sells toward its cash band, pays every due claim in
-full in observed order, then buys; a `ClaimPayer` (<../policy/funding.py>) only pays claims.
+([../policy/cash_band_household.py](../policy/cash_band_household.py)) sells toward its cash band, pays every due claim in
+full in observed order, then buys; a `ClaimPayer` ([../policy/funding.py](../policy/funding.py)) only pays claims.
 The band and drift controls belong to that household policy, not to the action contract.
 
 ## Reporting and scope

@@ -19,12 +19,12 @@ reproduction uses. That makes the test targets network-dependent, hence `manual`
 excluded from the default CI filter (`.bazelrc` `test:ci --test_tag_filters=…,-manual`) so an
 upstream outage cannot redden an unrelated PR. Run one by name.
 
-- <trinity/README.md> — Cooley, Hubbard and Walz (1998), the "4% rule" table.
-- <sbbi/README.md> — Ibbotson and Sinquefield (1989), the long-term corporate bond series
+- [trinity/README.md](trinity/README.md) — Cooley, Hubbard and Walz (1998), the "4% rule" table.
+- [sbbi/README.md](sbbi/README.md) — Ibbotson and Sinquefield (1989), the long-term corporate bond series
   Trinity's bonds are, and augur's only external check on its bond arithmetic.
-- <guyton_klinger/> — Guyton and Klinger (2006) rules replayed over annual history under a
+- [guyton_klinger/](guyton_klinger/) — Guyton and Klinger (2006) rules replayed over annual history under a
   [declared three-sleeve adaptation](guyton_klinger/README.md#declared-three-sleeve-adaptation),
   not a table reproduction. `run.py` carries the offline CLI invocation.
-- <macro_window/> — not a paper: scores the macro VAR fitted on the 1955 FRED window against
+- [macro_window/](macro_window/) — not a paper: scores the macro VAR fitted on the 1955 FRED window against
   the 1926 long record (`compare.py`, `holdout.py`, `mixed_windows.py`, `stability.py`).
   `demo_stability.py` prints the comparison by hand.

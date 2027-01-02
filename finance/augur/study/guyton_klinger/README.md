@@ -184,7 +184,7 @@ complete statutory treatment follows from these studies.
 
 ### Policy readings of the three-sleeve adaptation
 
-<policy.py> pins one reading of ORDER, PORTFOLIO and
+[policy.py](policy.py) pins one reading of ORDER, PORTFOLIO and
 OPENING for the declared cash/bond/single-equity adaptation, and of tax payment for its
 taxable variant. The faithful-label decisions above stay open.
 

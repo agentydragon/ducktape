@@ -1,24 +1,24 @@
 # Python financial execution
 
 Augur has one canonical Python financial world, implemented in
-<../world.py>. The common action session and a tracked household on `World.step()`
+[../world.py](../world.py). The common action session and a tracked household on `World.step()`
 share that world; they retain their explicit policy and timing differences.
 There is no native extension, backend selector, or alternate financial evaluator.
 
 ## Responsibilities
 
-- <../money.py> implements checked integer money, quantity arithmetic, and exact
-  half-away-from-zero rounding. <../ledger.py> owns balanced postings.
-- <../accounting.py>, <../holdings.py>, <../payments.py>, and <../claims.py> own
+- [../money.py](../money.py) implements checked integer money, quantity arithmetic, and exact
+  half-away-from-zero rounding. [../ledger.py](../ledger.py) owns balanced postings.
+- [../accounting.py](../accounting.py), [../holdings.py](../holdings.py), [../payments.py](../payments.py), and [../claims.py](../claims.py) own
   income recording, lot basis, trade/payment settlement, and due claims.
-- <../tax_year.py> holds each taxpayer's annual facts; <../tax_authority.py> closes
-  the year under the supplied rules (<../tax.py>), records liabilities, and resets
+- [../tax_year.py](../tax_year.py) holds each taxpayer's annual facts; [../tax_authority.py](../tax_authority.py) closes
+  the year under the supplied rules ([../tax.py](../tax.py)), records liabilities, and resets
   annual state to its carryover.
-- <../held_bonds.py>, <../property.py>, and <../private_equity.py> own contract
+- [../held_bonds.py](../held_bonds.py), [../property.py](../property.py), and [../private_equity.py](../private_equity.py) own contract
   cashflows and lifecycle mechanics.
-- <../tlh.py> owns private TLH cohorts and basis; <../mortgage.py> owns servicing
+- [../tlh.py](../tlh.py) owns private TLH cohorts and basis; [../mortgage.py](../mortgage.py) owns servicing
   state. Outstanding mortgage principal has one authority: the ledger.
-- <../capture.py>, <../books.py>, <../results.py>, and <../events.py> project
+- [../capture.py](../capture.py), [../books.py](../books.py), [../results.py](../results.py), and [../events.py](../events.py) project
   recorded financial facts, not a replayed or independently computed book.
 
 ## Preserved invariants
@@ -40,10 +40,10 @@ multi-taxpayer capabilities beyond what a world declares.
 
 ## Evidence and entrypoints
 
-Financial acceptance suites live beside the code in <../>, over shared cases in
-<../testing/>. Product and
+Financial acceptance suites live beside the code in [../](../), over shared cases in
+[../testing/](../testing/). Product and
 experiment callers use the same Python world.
 
-Use <../session.py> for ordinary batch actions, a tracked `EconomicAgent` on
+Use [../session.py](../session.py) for ordinary batch actions, a tracked `EconomicAgent` on
 `World.step()` for a household that decides each month.
-See <money_representation.md> and <../../product/docs/metrics.md>.
+See [money_representation.md](money_representation.md) and [../../product/docs/metrics.md](../../product/docs/metrics.md).

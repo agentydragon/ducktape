@@ -7,17 +7,17 @@ model it chooses, and runs one world per path to get a distribution over traject
 The package holds typed financial declarations, stateful execution, real-estate / ownership /
 private-equity / tax math, market models, FastAPI scaffolding and a React shell. User-side
 configuration (properties, holdings, agent identities, fitted models, deployment) is composed
-in downstream repos via the `Config` schema in <api/config.py>. Financial, policy, failure
-and reporting contracts: <SPEC.md>.
+in downstream repos via the `Config` schema in [api/config.py](api/config.py). Financial, policy, failure
+and reporting contracts: [SPEC.md](SPEC.md).
 
 ## Using Augur
 
 Augur is building blocks, like PyTorch: the caller owns the rollout loop. **Exogenous models**
-(<model/>, <x/models/>: prices, rates, inflation) sample paths first; the **`World`** (<sim/>:
+([model/](model/), [x/models/](x/models/): prices, rates, inflation) sample paths first; the **`World`** ([sim/](sim/):
 household, counterparties, taxes, settlement) is built on a path and reads it, never feeding
 back.
 
-<x/monthly_actions/run.py> is the runnable, CI-tested template. Abridged:
+[x/monthly_actions/run.py](x/monthly_actions/run.py) is the runnable, CI-tested template. Abridged:
 
 ```python
 bundle = model.sample(request)  # the model the caller chose
@@ -40,20 +40,20 @@ for rollout in batch.rollouts:
     print(rollout.rollout_id, rollout.stop, rollout.summary.cash)
 ```
 
-1. **Sample paths.** A `Sampler` (<model/exogenous.py>) returns a `SampledExogenousBundle`
+1. **Sample paths.** A `Sampler` ([model/exogenous.py](model/exogenous.py)) returns a `SampledExogenousBundle`
    from `sample(ExogenousSamplingRequest(...))`; historical replay
-   (<model/historical_windows.py>) from `materialize(...)`. `compile_series`
-   (<sim/external_series.py>) turns it into the integer series a world reads. The template
+   ([model/historical_windows.py](model/historical_windows.py)) from `materialize(...)`. `compile_series`
+   ([sim/external_series.py](sim/external_series.py)) turns it into the integer series a world reads. The template
    stipulates two price paths with `ExternalSeriesContext.from_level_blocks` instead.
-2. **Build and declare.** One `World` (<sim/world.py>) per path: month-0 state via
+2. **Build and declare.** One `World` ([sim/world.py](sim/world.py)) per path: month-0 state via
    `declare_*`, `hold_lot`, `hold_bond` (keyword arguments, exact integer money), then `track`
    actors — counterparties (`Biller`, `Mortgage`, `TaxAuthority`) and, for `step()`, the
    household. A caller declaring one situation onto many worlds defines its own records.
-3. **Act each month.** Track an `EconomicAgent` (<sim/agent.py>), `start()`, then `step()`
+3. **Act each month.** Track an `EconomicAgent` ([sim/agent.py](sim/agent.py)), `start()`, then `step()`
    until `finished`, reading e.g. `book()` between steps; or hand the worlds to
-   `ActionSession` (<sim/session.py>) and answer each batch of `Decision`s with one
+   `ActionSession` ([sim/session.py](sim/session.py)) and answer each batch of `Decision`s with one
    `DecisionActions` per path.
-4. **Read results.** `Finished.rollouts` (<sim/results.py>): each path's `Summary`, optional
+4. **Read results.** `Finished.rollouts` ([sim/results.py](sim/results.py)): each path's `Summary`, optional
    `Trace`, and stop reason.
 
 **Strategies** (spending rule, glide, Guyton–Klinger) are caller code under `study/` or `x/`;
@@ -61,8 +61,8 @@ for rollout in batch.rollouts:
 is core; fitted models live in `x/models/`.
 
 **Money.** `World` counts integer quanta and knows no currency. Callers convert at their edge
-through a `Currency` (<sim/money.py>: `USD`, `Currency.quanta`) and the exact helpers in
-<sim/fixed_point.py> (`quantity_to_quanta`, `rate_to_ppb`), which raise rather than round.
+through a `Currency` ([sim/money.py](sim/money.py): `USD`, `Currency.quanta`) and the exact helpers in
+[sim/fixed_point.py](sim/fixed_point.py) (`quantity_to_quanta`, `rate_to_ppb`), which raise rather than round.
 
 The Plaid startup source retains imported balances, position values, and cost basis as `Decimal`
 while resolving the portfolio. It converts a computed lot quantity to `float` only when creating
@@ -71,24 +71,24 @@ existing exact currency path.
 Sampled paths round only through `sampled_array_to_quanta` / `round_ppb` (applied by
 `compile_series`), exact derived amounts only through `round_currency_amount`.
 
-Stateful reduced-form TLH portfolios are Python components in <sim/tlh.py>; their holdings
-and basis do not become household policy state. <sim/tax_profile.py> resolves filing status
+Stateful reduced-form TLH portfolios are Python components in [sim/tlh.py](sim/tlh.py); their holdings
+and basis do not become household policy state. [sim/tax_profile.py](sim/tax_profile.py) resolves filing status
 and currency quantum into immutable tax profiles (variable-length jurisdiction/bracket
 records, typed income categories); a world declares them as-is, never rebuilding schedules
 from padded arrays.
 
-More compositions: <x/bounded_spending/README.md> (spending rules),
-<x/bond_policies/README.md> (dated bonds on shared discount curves, tax-free withdrawals),
-<x/allocation_glide/README.md> (constant/glide allocation vs funded consumption),
-<x/joint_spending_allocation/README.md> (spending flexibility × allocation on synthetic
+More compositions: [x/bounded_spending/README.md](x/bounded_spending/README.md) (spending rules),
+[x/bond_policies/README.md](x/bond_policies/README.md) (dated bonds on shared discount curves, tax-free withdrawals),
+[x/allocation_glide/README.md](x/allocation_glide/README.md) (constant/glide allocation vs funded consumption),
+[x/joint_spending_allocation/README.md](x/joint_spending_allocation/README.md) (spending flexibility × allocation on synthetic
 taxable paths).
 
 ## Stability tiers
 
-- **Core** (outside `study/` and `x/`): composes as this README and <SPEC.md> document; kept
+- **Core** (outside `study/` and `x/`): composes as this README and [SPEC.md](SPEC.md) document; kept
   hard to misuse.
 - **Studies** (`study/`): demonstrations, e.g. reproductions of published results
-  (<study/README.md>).
+  ([study/README.md](study/README.md)).
 - **Experimental** (`x/`): untrusted, may break without notice.
 
 Core must not depend on `study/` or `x/`; Bazel visibility restricts every package there to
@@ -125,14 +125,14 @@ than duplicating this convention.
 - `frontend/`: React + Tailwind app, generated snake_case API schema, columnar-table helpers,
   scenario-set state, backend client
 - `product/`: the product service: lowers a request onto a `World`, steps one world per path,
-  reduces outcomes to metric fans and terminal distributions (<product/README.md>)
+  reduces outcomes to metric fans and terminal distributions ([product/README.md](product/README.md))
 - `policy/`: optional policy helpers and the household policies `product/` composes
-  (<policy/README.md>)
-- `calibration/`: prediction-market calibration of model paths (<docs/calibration.md>)
-- `study/`: reproductions of published results, one subdirectory per paper (<study/README.md>)
-- `docs/`: design notes: <docs/spending_model.md>, <docs/rental_and_lifecycle.md>,
-  <docs/private_equity_model.md>, <docs/private_equity_realization_failure.md>,
-  <docs/mare_island_special_taxes.md>, <docs/prior_art_audit.md>
+  ([policy/README.md](policy/README.md))
+- `calibration/`: prediction-market calibration of model paths ([docs/calibration.md](docs/calibration.md))
+- `study/`: reproductions of published results, one subdirectory per paper ([study/README.md](study/README.md))
+- `docs/`: design notes: [docs/spending_model.md](docs/spending_model.md), [docs/rental_and_lifecycle.md](docs/rental_and_lifecycle.md),
+  [docs/private_equity_model.md](docs/private_equity_model.md), [docs/private_equity_realization_failure.md](docs/private_equity_realization_failure.md),
+  [docs/mare_island_special_taxes.md](docs/mare_island_special_taxes.md), [docs/prior_art_audit.md](docs/prior_art_audit.md)
 
 ## Deployment
 
@@ -148,7 +148,7 @@ the React bundle and property media separately (e.g. nginx sidecar); media is de
 Prediction-market calibration reads quotes from the augur-evidence checkout
 (`AUGUR_EVIDENCE_DIR`), with no request-time network I/O. The `finance/scraper` mirror is
 parked, so quotes date from its last run. Workstation runs auto-clone via `ensure_checkout()`
-with `AUGUR_EVIDENCE_GIT_{USERNAME,PASSWORD}`. Boundaries: <docs/calibration.md>.
+with `AUGUR_EVIDENCE_GIT_{USERNAME,PASSWORD}`. Boundaries: [docs/calibration.md](docs/calibration.md).
 
 Local dev on the public fixture: `bazelisk run //finance/augur:dev`. Its config composes an
 independent macro block with a deterministic `private_equity_risk` fixture issuer. Fitted

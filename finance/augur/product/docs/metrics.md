@@ -6,10 +6,10 @@ owes the product read model, including the observation boundary when execution s
 
 ## The split
 
-The app's runner (<../simulation.py>) steps a household on each world and
-records `product_row` (<../metrics.py>) and the per-rollout failure month. The common
-action result instead supplies scoped numeric histories to <../action_projection.py>.
-Both use <../metric_composition.py> and <../../sim/quantiles.py> for derived metrics,
+The app's runner ([../simulation.py](../simulation.py)) steps a household on each world and
+records `product_row` ([../metrics.py](../metrics.py)) and the per-rollout failure month. The common
+action result instead supplies scoped numeric histories to [../action_projection.py](../action_projection.py).
+Both use [../metric_composition.py](../metric_composition.py) and [../../sim/quantiles.py](../../sim/quantiles.py) for derived metrics,
 terminal reductions and percentile interpolation.
 
 Valuation remains canonical; neither adapter reconstructs trades, tax or basis.
@@ -80,7 +80,7 @@ under their own rules, not this purchase-price-index valuation.
 
 ## What the encoder has to preserve
 
-<../holdings.py>, <../scenarios.py> and `sim/external_series.py` prepare typed integer facts
+[../holdings.py](../holdings.py), [../scenarios.py](../scenarios.py) and `sim/external_series.py` prepare typed integer facts
 directly from the request, the deployment's portfolio and the supplied paths. At the engine boundary:
 
 - security prices, home values and PE marks cross as integer currency quanta;
