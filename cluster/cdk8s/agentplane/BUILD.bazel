@@ -1073,7 +1073,6 @@ py_library(
         "//agentplane/action_service:config_pb2",
         "//agentplane/action_service/api:execution_profile_mode_pb2",
         "//agentplane/action_service/api:executor_kind_pb2",
-        "//agentplane/action_service/sandbox/contract:actions",
         "//agentplane/app:config_pb2",
         "//agentplane/code_mode:cell_pb2",
         "//agentplane/code_mode:supervisor_limits_pb2",
