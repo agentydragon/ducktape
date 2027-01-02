@@ -35,6 +35,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
@@ -478,6 +479,7 @@ func (f *drainFixture) captureRows(ctx context.Context, snapshot *drainFailureSn
 type drainExecutorServer struct {
 	executorpb.UnimplementedExecutorServer
 	startGate <-chan struct{}
+	starts    atomic.Int32
 }
 
 func (s *drainExecutorServer) OpenSession(_ *executorpb.OpenSessionRequest, stream executorpb.Executor_OpenSessionServer) error {
@@ -494,6 +496,7 @@ func (s *drainExecutorServer) OpenSession(_ *executorpb.OpenSessionRequest, stre
 }
 
 func (s *drainExecutorServer) StartProcess(ctx context.Context, request *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
+	s.starts.Add(1)
 	select {
 	case <-s.startGate:
 	case <-ctx.Done():
@@ -722,6 +725,15 @@ func (f *drainFixture) drainWithDispatchedNestedCommand(t *testing.T, cancel con
 }
 
 func TestRuntimeDrainServesLivePoolCellUntilNestedCommandSettles(t *testing.T) {
+	testRuntimePoolDrain(t, false)
+}
+
+func TestRuntimeDrainDeadlineLeavesPoolCallForSuccessor(t *testing.T) {
+	testRuntimePoolDrain(t, true)
+}
+
+func testRuntimePoolDrain(t *testing.T, expires bool) {
+	t.Helper()
 	ctx := t.Context()
 	store, session, seed := storetest.ClaimedSession(t, integrationDatabase)
 	const commandID = "fixture-pool-drain-turn"
@@ -742,16 +754,23 @@ func TestRuntimeDrainServesLivePoolCellUntilNestedCommandSettles(t *testing.T) {
 	startGate := make(chan struct{})
 	unblockExecutor := sync.OnceFunc(func() { close(startGate) })
 	executorServer := grpc.NewServer()
-	executorpb.RegisterExecutorServer(executorServer, &drainExecutorServer{startGate: startGate})
+	executorPeer := &drainExecutorServer{startGate: startGate}
+	executorpb.RegisterExecutorServer(executorServer, executorPeer)
 	executorTarget := grpcserver.Serve(t, executorServer)
 
 	cellHandle := make(chan string, 1)
-	provider := newMockProviderServer(t, 1, func(w http.ResponseWriter, r *http.Request, _ recordedProviderRequest) {
+	provider := newMockProviderServer(t, 1, func(w http.ResponseWriter, r *http.Request, req recordedProviderRequest) {
+		if expires && req.Number == 2 {
+			if err := writeSamplingSuccess(w, "fixture-pool-drain-resumed", "resumed after the cell stopped"); err != nil && r.Context().Err() == nil {
+				t.Errorf("write fixture continuation: %v", err)
+			}
+			return
+		}
 		select {
 		case handle := <-cellHandle:
 			item := responses.Item{
 				Type: responses.ItemFunctionCall, ID: "fixture-pool-drain-wait-item",
-				CallID: "fixture-pool-drain-wait", Name: "exec", Arguments: fmt.Sprintf(`{"cell_id":%q}`, handle),
+				CallID: "fixture-pool-drain-wait", Name: "exec", Arguments: fmt.Sprintf(`{"cell_id":%q,"yield_time_ms":4000}`, handle),
 			}
 			if err := writeCompactionFixtureToolCall(w, item, 10); err != nil && r.Context().Err() == nil {
 				t.Errorf("write fixture wait: %v", err)
@@ -766,6 +785,9 @@ func TestRuntimeDrainServesLivePoolCellUntilNestedCommandSettles(t *testing.T) {
 		InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(executorTarget)},
 	}
 	cfg.Settings.ShutdownDrainTimeout = durationpb.New(20 * time.Second)
+	if expires {
+		cfg.Settings.ShutdownDrainTimeout = durationpb.New(2 * time.Second)
+	}
 	runtime := NewPool(store, cfg, nil)
 	released := make(chan sessionstore.LiveWork, 1)
 	runtime.releaseLease = func(ctx context.Context, owner sessionstore.Owner) error {
@@ -782,6 +804,7 @@ func TestRuntimeDrainServesLivePoolCellUntilNestedCommandSettles(t *testing.T) {
 	defer unblockExecutor()
 	defer func() {
 		if t.Failed() {
+			t.Logf("pool drain runtime logs:\n%s", logs.snapshot())
 			integrationDatabase.DumpWaitSnapshot(t, "pool-drain-settlement")
 			runtimetesting.DumpGoroutines(t, "pool-drain-settlement")
 		}
@@ -815,7 +838,7 @@ func TestRuntimeDrainServesLivePoolCellUntilNestedCommandSettles(t *testing.T) {
 	}}})
 	eventually.Within(t, 5*time.Second, func() (bool, string) {
 		for _, start := range storetest.MatchingExecutorIntents(t, store, session.ConversationID, isProcessStart) {
-			if start.Result == nil {
+			if start.Result == nil && executorPeer.starts.Load() == 1 {
 				return true, ""
 			}
 		}
@@ -830,6 +853,44 @@ func TestRuntimeDrainServesLivePoolCellUntilNestedCommandSettles(t *testing.T) {
 	eventually.Within(t, 5*time.Second, func() (bool, string) {
 		return bytes.Contains(logs.snapshot(), []byte(continuedMessage)), "draining Sampler did not retain the live pool cell"
 	})
+	if expires {
+		waitRuntimeDone(t, done)
+		findDrainLog(t, logs, "central sampler drain deadline expired; canceling active effects")
+		work := channeltest.ReceiveWithin(t, time.Second, released, "pool drain deadline lease release")
+		if work.LiveCells != 1 || work.UnresolvedIntents == 0 || !work.Pending {
+			t.Fatalf("deadline release lost the unsettled evidence: %+v", work)
+		}
+		// Move only the fixture's worker lease past its deadline; no worker can
+		// answer this call once the successor recovers the expired cell.
+		if _, err := store.DB().ExecContext(ctx, "UPDATE code_mode_cell SET lease_until=clock_timestamp() WHERE session_id=$1 AND cell_id=$2", session.ID, cell.ID); err != nil {
+			t.Fatal(err)
+		}
+		unblockExecutor()
+
+		successor := NewPool(store, cfg, nil)
+		stopSuccessor, successorDone := startRuntimeForTest(t, successor)
+		defer func() { stopSuccessor(); waitRuntimeDone(t, successorDone) }()
+		successor.Wake(session.ID)
+		continuation := receiveProviderRequest(t, provider)
+		if !bytes.Contains(continuation, []byte("Script interrupted: worker lost")) {
+			t.Fatal("successor did not report the interrupted cell to the model")
+		}
+		waitProviderCommandOutcome(t, store, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+
+		// The expired worker cannot use its fenced inbox reader anymore.
+		var payload []byte
+		if err := store.DB().QueryRowContext(ctx, "SELECT result_proto FROM code_mode_call_result WHERE session_id=$1 AND cell_id=$2 AND seq=$3", session.ID, cell.ID, call).Scan(&payload); err != nil {
+			t.Fatal(err)
+		}
+		var reply codemodepb.CallResult
+		if err := proto.Unmarshal(payload, &reply); err != nil {
+			t.Fatal(err)
+		}
+		if reply.GetOutcomeUnknown() == "" || executorPeer.starts.Load() != 1 {
+			t.Fatalf("interrupted call = %v; executor starts = %d, want one start and an unknown outcome", &reply, executorPeer.starts.Load())
+		}
+		return
+	}
 	unblockExecutor()
 	if reply := waitForPoolFixtureCall(t, worker, cell, call); reply.GetToolResultJson() == nil {
 		t.Fatalf("pool callback during drain returned %v, want a tool result", reply)
@@ -854,52 +915,6 @@ func TestRuntimeDrainServesLivePoolCellUntilNestedCommandSettles(t *testing.T) {
 	command, err := store.NextCommand(ctx, successor, session.ID)
 	if err != nil || command == nil || command.ID != commandID {
 		t.Fatalf("successor did not resume the command: command=%+v err=%v", command, err)
-	}
-}
-
-func TestRuntimeDrainDeadlineCancelsUnsettledCellAndSuccessorSettles(t *testing.T) {
-	f := newDrainFixture(t, 1)
-	logs := captureDrainRuntimeLogs(t)
-	cancel, done := startRuntimeForTest(t, f.runtime)
-	defer cancel()
-	defer f.captureFailureDiagnostics(t, logs)
-	// Neither the nested exec_command nor the wait on the cell ever completes.
-	f.drainWithDispatchedNestedCommand(t, cancel, done)
-	waitRuntimeDone(t, done)
-
-	released := <-f.released
-	if released.LiveCells != 1 || released.UnresolvedIntents == 0 {
-		t.Fatalf("deadline release lost the unsettled evidence: %+v", released)
-	}
-	successor, err := f.store.Claim(t.Context(), f.session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if changed, err := f.store.ReconcileCodeHostLoss(t.Context(), successor, uuid.NewString(), protocol.ExecEncodingJSON); err != nil || !changed {
-		t.Fatalf("successor did not settle the lost cell: changed=%v err=%v", changed, err)
-	}
-	storetest.AssertNoUnresolvedNestedIntents(t, f.store, successor)
-	work, err := f.store.LiveWork(t.Context(), successor)
-	if err != nil || work != (sessionstore.LiveWork{}) {
-		t.Fatalf("live work after settlement=%+v err=%v", work, err)
-	}
-	conversation, err := f.store.Read(t.Context(), successor)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if calls, err := conversation.Transcript.PendingCalls(); err != nil || len(calls) != 0 {
-		t.Fatalf("the model's wait call was left unanswered: calls=%v err=%v", calls, err)
-	}
-	contextWire, err := json.Marshal(conversation.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(contextWire, []byte("exec_command")) {
-		t.Fatalf("continuation does not name the nested call with unknown outcome: %s", contextWire)
-	}
-	command, err := f.store.NextCommand(t.Context(), successor, f.session.ID)
-	if err != nil || command == nil || command.ID != "turn" {
-		t.Fatalf("successor cannot continue the turn: command=%+v err=%v", command, err)
 	}
 }
 

@@ -828,20 +828,27 @@ func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversat
 	return nil
 }
 
-func (s *Store) checkRecovery(ctx context.Context, tx *sql.Tx, owner Owner) error {
-	unresolved, err := sqlcdb.New(tx).HasEarlierUnresolvedEffect(ctx, owner.ConversationID, int32(owner.Generation))
-	if err != nil || !unresolved {
-		return err
-	}
-	return &protocol.UnknownEffectError{Reason: "earlier owner left an unresolved effect"}
-}
-
 func (s *Store) CheckRecovery(ctx context.Context, owner Owner) error {
 	return s.transaction(ctx, "sampler.check_recovery", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := lockOwnerHeader(ctx, tx, owner); err != nil {
+		header, err := lockOwnerHeader(ctx, tx, owner)
+		if err != nil {
 			return err
 		}
-		return s.checkRecovery(ctx, tx, owner)
+		// Only the verified observation can resume outside its original
+		// generation. Keep the fence against any unrelated stale effect.
+		observation, err := pendingPoolObservation(ctx, tx, header)
+		if err != nil {
+			return err
+		}
+		var resumable *string
+		if observation != nil {
+			resumable = &observation.IntentID
+		}
+		unresolved, err := sqlcdb.New(tx).HasEarlierUnresolvedEffect(ctx, owner.ConversationID, int32(owner.Generation), resumable)
+		if err != nil || !unresolved {
+			return err
+		}
+		return &protocol.UnknownEffectError{Reason: "earlier owner left an unresolved effect"}
 	})
 }
 

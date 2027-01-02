@@ -728,9 +728,9 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 // failing the execution instead would block a Session whose only open work is a provider request.
 func (r *Driver) reconcileCodeHostLoss(ctx context.Context, owner sessionstore.Owner, encoding protocol.ExecEncoding) (bool, error) {
 	if r.poolRead != nil {
-		// A pending pool exec belongs to the pool regardless of the former host.
-		handle, err := r.store.PendingCodeModeCell(ctx, owner)
-		if err != nil || handle != "" {
+		// A pending observation of a durable cell is recovered by the pool.
+		observation, err := r.store.PendingPoolObservation(ctx, owner)
+		if err != nil || observation != nil {
 			return false, err
 		}
 	}
