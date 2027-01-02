@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -95,12 +96,13 @@ func TestSessionSubscriptionDelivery(t *testing.T) {
 				if event.Provider != "sessions" || len(event.SubscriptionIDs) != 1 || event.SubscriptionIDs[0] != sub.SubscriptionId || strings.Contains(string(event.Payload), "private setup script") {
 					t.Fatalf("event: %+v", event)
 				}
-				got := new(dispatcherpb.Session)
+				got := new(dispatcherpb.SessionSubscriptionSnapshot)
 				if err := protojson.Unmarshal(event.Payload, got); err != nil {
 					t.Fatal(err)
 				}
 				current, err := client.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: target})
-				if err != nil || !proto.Equal(got, current.GetSession()) {
+				if err != nil || !proto.Equal(got.GetSession(), current.GetSession()) ||
+					!slices.Equal(got.GetEvents(), []notificationspb.SessionEventName{notificationspb.SessionEventName_SESSION_EVENT_NAME_STATUS_CHANGED}) {
 					t.Fatalf("snapshot %v, read %v: %v", got, current, err)
 				}
 				return
@@ -258,4 +260,164 @@ func TestSessionSubscriptionRechecksReadGrant(t *testing.T) {
 	}
 	grant()
 	check(3)
+}
+
+func TestSessionSubscriptionInterests(t *testing.T) {
+	const (
+		started = notificationspb.SessionEventName_SESSION_EVENT_NAME_TURN_STARTED
+		ended   = notificationspb.SessionEventName_SESSION_EVENT_NAME_TURN_ENDED
+		failed  = notificationspb.SessionEventName_SESSION_EVENT_NAME_FAILED
+		closed  = notificationspb.SessionEventName_SESSION_EVENT_NAME_CLOSED
+	)
+	db, _ := testStoreWithURL(t, 5)
+	peers := authorityClients(t, db, &authorityInventory{}, nil)
+	ctx := t.Context()
+	inbox, target := uuid.NewString(), uuid.NewString()
+	for _, id := range []string{inbox, target} {
+		if _, err := createSessionForCaller(db, ctx, id, environmentUID, &sessionpb.SessionSpec{}, nil, peers.owner, testStoreCaller()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := peers.sameNamedIdentity
+	req := sessionSubscriptionRequest(inbox, target)
+	source := req.GetSource().GetSession()
+	for _, invalid := range []notificationspb.SessionEventName{0, 1000} {
+		source.Events = []notificationspb.SessionEventName{invalid}
+		if _, err := client.CreateSubscription(ctx, req); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("invalid event %d: %v", invalid, err)
+		}
+	}
+	source.Events = []notificationspb.SessionEventName{failed, closed, ended, started, ended}
+	created, err := client.CreateSubscription(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantInterests := []notificationspb.SessionEventName{started, ended, closed, failed}
+	if got := created.GetSubscription().GetSource().GetSession().GetEvents(); !slices.Equal(got, wantInterests) {
+		t.Fatalf("canonical interests = %v, want %v", got, wantInterests)
+	}
+	source.Events = wantInterests
+	replayed, err := client.CreateSubscription(ctx, req)
+	if err != nil || replayed.GetSubscription().GetSubscriptionId() != created.GetSubscription().GetSubscriptionId() {
+		t.Fatalf("replay: %v, %v", replayed, err)
+	}
+	source.Events = []notificationspb.SessionEventName{ended}
+	if _, err := client.CreateSubscription(ctx, req); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("changed interests: %v", err)
+	}
+
+	var cursor int64
+	check := func(want ...notificationspb.SessionEventName) {
+		t.Helper()
+		if err := peers.service.reconcileSessionSubscriptions(ctx); err != nil {
+			t.Fatal(err)
+		}
+		box, entries, err := db.MailboxEntriesAfter(ctx, inbox, cursor, 20, testStoreCaller())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var events []notificationspb.SessionEventName
+		for _, entry := range entries {
+			event := entry.Content.(store.MailboxEvent)
+			if event.SourceEventKey == "subscription-decision:"+created.GetSubscription().GetSubscriptionId() {
+				continue
+			}
+			snapshot := new(dispatcherpb.SessionSubscriptionSnapshot)
+			if err := protojson.Unmarshal(event.Payload, snapshot); err != nil {
+				t.Fatal(err)
+			}
+			if snapshot.GetSession().GetSessionId() != target {
+				t.Fatalf("wrong Session: %v", snapshot)
+			}
+			events = append(events, snapshot.GetEvents()...)
+		}
+		cursor = box.LastCursor
+		if !slices.Equal(events, want) {
+			t.Fatalf("events %v, want %v", events, want)
+		}
+		var observed, current int64
+		err = db.DB.QueryRowContext(ctx, `
+			SELECT watch.observed_version, target.version
+			FROM session_subscription watch
+			JOIN session_record target ON target.session_id = watch.watched_session_id
+			WHERE watch.subscription_id = $1`, created.GetSubscription().GetSubscriptionId()).Scan(&observed, &current)
+		if err != nil || observed != current {
+			t.Fatalf("checkpoint %d, current %d: %v", observed, current, err)
+		}
+	}
+	check() // Accept and record the baseline without a snapshot.
+	owner, err := db.AcquireActivity(ctx, environmentUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err = db.BeginActivityEpoch(ctx, owner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observed := &harnesshostpb.Session{
+		SessionId: target,
+		Host: &harnesshostpb.Session_EnvironmentHosted{EnvironmentHosted: &harnesshostpb.EnvironmentHostedSession{
+			Setup: sessionpb.SetupState_SETUP_STATE_RUNNING,
+		}},
+	}
+	record := func() {
+		t.Helper()
+		if err := db.RecordHostActivity(ctx, owner, map[string]*harnesshostpb.Session{target: observed}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record()
+	check() // Setup running is outside the declared interests.
+	observed.ActiveTurnId = "first-turn"
+	record()
+	check(started)
+	if err := db.LoseActivityStream(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	check() // Losing the stream does not imply that a turn ended.
+	owner, err = db.BeginActivityEpoch(ctx, owner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record()
+	check() // The same turn did not start again on reconnect.
+	observed.PendingCommands++
+	record()
+	check()
+	observed.ActiveTurnId = "next-turn"
+	record()
+	check(started, ended)
+	if err := db.RecordEnvironmentDown(ctx, owner, func(context.Context) (dispatcherpb.SessionActivity_EnvironmentDown_Cause, error) {
+		return dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check() // EnvironmentDown is also a gap, not a turn end.
+	observed.ActiveTurnId = ""
+	observed.GetEnvironmentHosted().Setup = sessionpb.SetupState_SETUP_STATE_FAILED
+	record()
+	check(ended, failed)
+	observed.PendingCommands++
+	record()
+	check() // The same failure must not fire again on an unrelated change.
+	if _, err := db.CloseSession(ctx, target, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	check(closed)
+	check()
+
+	// A new watch receives the existing closure and failure on its first observation.
+	if _, err := client.CancelSubscription(ctx, &dispatcherpb.CancelSubscriptionRequest{
+		SessionId: inbox, SubscriptionId: created.GetSubscription().GetSubscriptionId(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req.IdempotencyKey = "watch-terminal"
+	source.Events = []notificationspb.SessionEventName{closed, failed}
+	created, err = client.CreateSubscription(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(closed, failed)
+	check()
 }

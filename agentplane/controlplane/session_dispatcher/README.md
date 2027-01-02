@@ -156,18 +156,23 @@ the target's. Equal nonempty UIDs suffice. Otherwise a current `session_access.r
 required. Policy unavailability or revocation withholds cross-Identity delivery. Restoring the
 grant lets the next pass observe current state. Existing entries remain in the inbox.
 
-Acceptance and the first snapshot commit together. Subsequent snapshots compare the full
-`SessionStatus` except `activity.recorded_at`, `wake_assessment.observed_at` and
-`wake_assessment.retry_at`. Thus changes to materialization, reason, admission, archive, readiness,
-attachment, command counts, setup, harness failure cursor and `activity.observed.active_turn_id`
-can wake the recipient. Session timestamps and placement metadata alone cannot. The payload retains
-the original timestamps and uses the existing Session protobuf JSON projection.
+A Session source declares its events: turn started, turn ended, closed, failed, or status changed.
+Order and repeated values do not affect the create key comparison. The first observation can match
+an already closed or failed Session, or `STATUS_CHANGED`. It establishes the baseline for turns. The acceptance
+decision commits with the first observation. During rollout, an empty list keeps the existing
+status-changed behavior.
 
-Each subscription stores the last compared binary status and Session version for each subscription.
-The provider reads current rows after acquiring the receiving mailbox lock and commits progress
-with the snapshot. Concurrent replicas, restarts and listener reconnects can retry without another
-wake for the same state. Intermediate states can coalesce, including entire turns. This source
-does not read History or deliver conversation content.
+The provider compares successive `SessionStatus` projections, ignoring `activity.recorded_at`,
+`wake_assessment.observed_at` and `wake_assessment.retry_at`. It commits each observed version and
+status even when none of the declared interests matches. If there are matches, it writes one entry
+with the matching `events` and the complete authorized `session` protobuf JSON record, including its
+timestamps. Retained entries written before filtering contain the bare Session record.
+
+The provider reads current rows after locking the receiving mailbox and stores progress atomically
+with any entry. Concurrent replicas, restarts and reconnects can retry without another wake for the
+same state. Intermediate states can coalesce, including whole turns. The last observed turn ID
+survives activity gaps, so reconnecting to the same turn does not start it again, and observing it
+gone can end it. This source does not read History or conversation content.
 
 ## Mailbox storage
 

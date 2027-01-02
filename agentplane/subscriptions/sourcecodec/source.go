@@ -3,6 +3,7 @@ package sourcecodec
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
@@ -23,8 +24,17 @@ func Canonical(source *notificationspb.Source) (string, []byte, error) {
 		if err != nil || id == uuid.Nil || id.String() != target {
 			return "", nil, model.Invalid("expected a canonical nonzero Session UUID")
 		}
+		events := slices.Clone(p.Session.GetEvents())
+		for _, event := range events {
+			if _, known := notificationspb.SessionEventName_name[int32(event)]; !known || event == notificationspb.SessionEventName_SESSION_EVENT_NAME_UNSPECIFIED {
+				return "", nil, model.Invalid("invalid Session event %s", event)
+			}
+		}
+		slices.Sort(events)
 		provider = "sessions"
-		normalized = &notificationspb.Source{Provider: &notificationspb.Source_Session{Session: &notificationspb.SessionSource{SessionId: target}}}
+		normalized = &notificationspb.Source{Provider: &notificationspb.Source_Session{
+			Session: &notificationspb.SessionSource{SessionId: target, Events: slices.Compact(events)},
+		}}
 	case *notificationspb.Source_Threads:
 		id, err := uuid.Parse(p.Threads.GetThreadId())
 		if err != nil || id == uuid.Nil || p.Threads.GetAfterChange() < 0 {

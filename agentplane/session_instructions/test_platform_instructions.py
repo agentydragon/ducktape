@@ -16,7 +16,8 @@ def test_platform_guide_describes_the_selected_runtime(runtime: SessionRuntime) 
     )
 
     guide = " ".join(guide.split())
-    assert len(guide) < 3_500
+    # Allow the explicit worker interest flags in the injected subscribe command.
+    assert len(guide) < 3_550
     assert "Environment Runtime" in guide
     assert "http://test-actions.invalid" in guide
     assert "http://test-sessions.invalid" in guide

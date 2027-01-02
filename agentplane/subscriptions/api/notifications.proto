@@ -40,7 +40,7 @@ message Source {
     ActionsSource actions = 1 [(agentplane.proto.agent_field_description) = "State changes of one Action request, from the Action Service."];
     GitHubSource github = 2 [(agentplane.proto.agent_field_description) = "Activity on one GitHub subject. Webhook deliveries from before creation are not delivered."];
     ThreadSource threads = 3 [(agentplane.proto.agent_field_description) = "Posts and edits by other participants, in revision log order."];
-    SessionSource session = 4 [(agentplane.proto.agent_field_description) = "Another Session: its current Dispatcher record as protobuf JSON, then coalesced snapshots on meaningful status changes."];
+    SessionSource session = 4 [(agentplane.proto.agent_field_description) = "Another Session: coalesced snapshots of the current Dispatcher record with the matching status events."];
   }
 }
 
@@ -49,6 +49,19 @@ message SessionSource {
     (buf.validate.field).string.uuid = true,
     (agentplane.proto.agent_field_description) = "Nonzero, and not the receiving Session."
   ];
+  repeated SessionEventName events = 2 [
+    (buf.validate.field).repeated.items.enum = {defined_only: true, not_in: [0]},
+    (agentplane.proto.agent_field_description) = "Events to deliver: TURN_STARTED, TURN_ENDED, CLOSED, FAILED and STATUS_CHANGED. Declare one or more; order and repeats do not change the subscription. STATUS_CHANGED includes the initial snapshot and every meaningful status change. CLOSED and FAILED can match the initial snapshot. Turn events compare observed activity across gaps; short-lived changes may coalesce."
+  ];
+}
+
+enum SessionEventName {
+  SESSION_EVENT_NAME_UNSPECIFIED = 0;
+  SESSION_EVENT_NAME_TURN_STARTED = 1;
+  SESSION_EVENT_NAME_TURN_ENDED = 2;
+  SESSION_EVENT_NAME_CLOSED = 3;
+  SESSION_EVENT_NAME_FAILED = 4;
+  SESSION_EVENT_NAME_STATUS_CHANGED = 5;
 }
 
 message ThreadSource {
