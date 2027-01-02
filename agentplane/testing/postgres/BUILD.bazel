@@ -7,6 +7,7 @@ go_library(
     testonly = True,
     srcs = [
         "postgres.go",
+        "wait_snapshot.go",
     ],
     data = [
         "//devinfra/oci:oci_load_bin",
@@ -23,6 +24,7 @@ go_library(
         "github.com/agentydragon/ducktape/agentplane/testing/postgres.ryukRlocation": "$(rlocationpath @ryuk_linux_amd64)",
     },
     deps = [
+        "//devinfra/testing:undeclared_outputs_go",
         "@com_github_lib_pq//:pq",
         "@com_github_testcontainers_testcontainers_go//:testcontainers-go",
         "@com_github_testcontainers_testcontainers_go//wait",

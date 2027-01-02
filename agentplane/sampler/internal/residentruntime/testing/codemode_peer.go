@@ -36,6 +36,7 @@ type CodeModePeer struct {
 	closed    chan struct{}
 	// acknowledge lists the offered optional capabilities this host supports.
 	acknowledge []string
+	dumpWaits   func(testing.TB, string)
 }
 
 func newCodeModePeer(connection net.Conn, acknowledge []string) *CodeModePeer {
@@ -122,7 +123,7 @@ func (p *CodeModePeer) Close() error {
 	return nil
 }
 
-func NewCodeModeManager(t *testing.T, rpcTimeout, maxYieldTime time.Duration, acknowledge ...string) (*codemode.Manager, func() []*CodeModePeer, string) {
+func NewCodeModeManager(t *testing.T, rpcTimeout, maxYieldTime time.Duration, dumpWaits func(testing.TB, string), acknowledge ...string) (*codemode.Manager, func() []*CodeModePeer, string) {
 	t.Helper()
 	listener := listenertest.Loopback(t)
 	directory := t.TempDir()
@@ -145,6 +146,7 @@ func NewCodeModeManager(t *testing.T, rpcTimeout, maxYieldTime time.Duration, ac
 				return
 			}
 			peer := newCodeModePeer(connection, acknowledge)
+			peer.dumpWaits = dumpWaits
 			mu.Lock()
 			peers = append(peers, peer)
 			mu.Unlock()
@@ -266,7 +268,11 @@ func ReceiveDelegateResponse(t *testing.T, peer *CodeModePeer, wantID int64, wan
 			}
 			return response.Result
 		case <-deadline:
-			DumpGoroutines(t, fmt.Sprintf("nested-tool-%d-timeout", wantID))
+			reason := fmt.Sprintf("nested-tool-%d-timeout", wantID)
+			if peer.dumpWaits != nil {
+				peer.dumpWaits(t, reason)
+			}
+			DumpGoroutines(t, reason)
 			t.Fatalf("nested tool %d did not respond", wantID)
 		}
 	}

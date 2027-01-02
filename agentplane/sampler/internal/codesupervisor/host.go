@@ -68,7 +68,7 @@ func (h *Host) Load(key string) (json.RawMessage, error) {
 	value, err := h.store.LoadValue(ctx, h.cell, key)
 	outcome := valueOutcome(err)
 	if err == nil && value == nil {
-		outcome = codemetrics.CallbackMissing
+		outcome = codemetrics.CallbackNoSavedValue
 	}
 	codemetrics.ObserveCallback(ctx, codemetrics.Load, outcome, started, len(value))
 	return value, err

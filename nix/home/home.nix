@@ -445,9 +445,7 @@ in
       # have no system emoji font, so declare it here for every GUI host.
       noto-fonts-color-emoji
 
-      # CLEANUP: return to pkgs.flameshot once nixos-25.11 ships v14.0.0 or
-      # newer; it fixes GNOME Wayland portal requests with an empty parent.
-      pkgsUnstable.flameshot
+      flameshot
       xclip
 
       mplayer

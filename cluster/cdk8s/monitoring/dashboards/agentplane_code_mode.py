@@ -139,9 +139,9 @@ def build_dashboard() -> dashboard.Dashboard:
         19,
         "Callbacks by outcome",
         "ops",
-        "Five-minute rate by callback operation and outcome, excluding ok. Limit refusals are broken out by reason.",
+        "Five-minute rate by callback operation and outcome, excluding successes and loads with no saved value. Limit refusals are broken out by reason.",
         (
-            f'sum by (operation, outcome) (rate(code_mode_callbacks_total{{{_POOL},outcome!~"ok|limit"}}[5m]))',
+            f'sum by (operation, outcome) (rate(code_mode_callbacks_total{{{_POOL},outcome!~"ok|no_saved_value|limit"}}[5m]))',
             "{{operation}} · {{outcome}}",
         ),
         (

@@ -128,7 +128,7 @@ def _media_claim(scope: Construct) -> None:
     )
 
 
-_CHART = ChartPin(repository="https://ananace.gitlab.io/charts", chart="matrix-synapse", version="3.12.43")
+_CHART = ChartPin(repository="https://ananace.gitlab.io/charts", chart="matrix-synapse", version="3.12.45")
 
 
 def _synapse(scope: Construct) -> None:
@@ -293,7 +293,7 @@ def _element(scope: Construct) -> None:
                     containers=[
                         k8s.Container(
                             name=_ELEMENT,
-                            image="vectorim/element-web:v1.12.36",
+                            image="vectorim/element-web:v1.12.38",
                             ports=[_ELEMENT_HTTP.k8s_container_port()],
                             volume_mounts=[
                                 k8s.VolumeMount(

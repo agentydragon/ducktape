@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { type JSX, act } from "react";
+import { type JSX, act, useState } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useParams } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clone, create, fromJson } from "@bufbuild/protobuf";
@@ -10,6 +10,7 @@ import { rpcRoute } from "../testing/connect_fetch";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { deferred } from "../../../util/frontend/testing/deferred";
 
+import { TopbarContext } from "../shell/topbar";
 import { ActionRequestDetail } from "./detail";
 import {
   ActionService,
@@ -97,17 +98,21 @@ function CurrentPath(): JSX.Element {
 }
 
 function App({ initialPath }: { initialPath: string }): JSX.Element {
+  const [title, setTitle] = useState<HTMLElement | null>(null);
   return (
     <MemoryRouter initialEntries={[initialPath]}>
-      <ActionRequestsProvider>
-        <ActionsSidebarSection />
-        <CurrentPath />
-        <Routes>
-          <Route path="/sessions/:sessionId" element={<div>Thread contents remain open</div>} />
-          <Route path="/actions/:requestId" element={<DetailRoute />} />
-          <Route path="/actions" element={<div>All actions</div>} />
-        </Routes>
-      </ActionRequestsProvider>
+      <TopbarContext.Provider value={{ title, actions: null }}>
+        <header ref={setTitle} />
+        <ActionRequestsProvider>
+          <ActionsSidebarSection />
+          <CurrentPath />
+          <Routes>
+            <Route path="/sessions/:sessionId" element={<div>Thread contents remain open</div>} />
+            <Route path="/actions/:requestId" element={<DetailRoute />} />
+            <Route path="/actions" element={<div>All actions</div>} />
+          </Routes>
+        </ActionRequestsProvider>
+      </TopbarContext.Provider>
     </MemoryRouter>
   );
 }
@@ -137,7 +142,8 @@ it("opens cached stream details without a reload and Back returns to the origina
   expect(container.querySelector(".agentplane-command-call")).not.toBeNull();
   expect(container.textContent).toContain("exact-command");
 
-  const back = container.querySelector<HTMLButtonElement>('button[aria-label="Back to the previous page"]');
+  expect(container.querySelector('header [role="heading"][aria-level="1"]')?.textContent).toBe("Action details");
+  const back = container.querySelector<HTMLButtonElement>('header button[aria-label="Back to the previous page"]');
   if (!back) throw new Error("missing action detail Back button");
   await act(async () => back.click());
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/sessions/example-thread");
@@ -325,7 +331,7 @@ it("loads uncached deep links and falls back to the Actions page on Back", async
   await vi.waitFor(() => expect(fetched(sent)).toBe(true));
   await vi.waitFor(() => expect(container.textContent).toContain("exact-command"));
 
-  const back = container.querySelector<HTMLButtonElement>('button[aria-label="Back to Actions"]');
+  const back = container.querySelector<HTMLButtonElement>('header button[aria-label="Back to Actions"]');
   if (!back) throw new Error("missing action detail Back button");
   await act(async () => back.click());
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/actions");

@@ -45,8 +45,8 @@ NAMESPACE = NAME
 OUTPUT_DIR = f"{GENERATED_ROOT}/gitlab/app"
 HOSTNAME = "gitlab.allegedly.works"
 REGISTRY_HOSTNAME = "registry-gitlab.allegedly.works"
-# GitLab 19.6.2.
-_CHART = ChartPin(repository="https://charts.gitlab.io", chart="gitlab", version="10.6.3")
+# GitLab 19.6.4.
+_CHART = ChartPin(repository="https://charts.gitlab.io", chart="gitlab", version="10.6.5")
 _SHELL_CPU_REQUEST = "23m"  # CPU request measured on the GitLab Shell pods.
 
 GITLAB_DB = cluster.PostgresRef.generated(name="gitlab-db", namespace=NAMESPACE)

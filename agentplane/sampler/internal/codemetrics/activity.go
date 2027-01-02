@@ -26,23 +26,21 @@ const (
 	CallbackFailed CallbackOutcome = iota
 	CallbackOK
 	CallbackMissing
+	CallbackNoSavedValue
 	CallbackLeaseLost
 	CallbackDeadline
 	CallbackCancelled
 	CallbackDatabase
 	CallbackToolError
 	CallbackOutcomeUnknown
-	CallbackDuplicate
 	CallbackNotLive
-	CallbackEmpty
 	CallbackNoTurn
-	CallbackQueued
 )
 
 func (o CallbackOutcome) label() string {
 	names := [...]string{
-		"failed", "ok", "missing", "lease_lost", "deadline", "cancelled", "database",
-		"tool_error", "outcome_unknown", "duplicate", "not_live", "empty", "no_turn", "queued",
+		"failed", "ok", "missing", "no_saved_value", "lease_lost", "deadline", "cancelled", "database",
+		"tool_error", "outcome_unknown", "not_live", "no_turn",
 	}
 	if int(o) >= len(names) {
 		return "failed"
