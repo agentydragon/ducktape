@@ -170,6 +170,9 @@ card may shorten a long query, path, or title with an ellipsis instead of wrappi
 always open full details to see omitted arguments and complete values. Omitting or shortening
 these details does not remove Approve and Deny from a read that already supports inline decisions.
 
+The CreateVolume card offers Approve and Deny when it can show the requested size, purpose, Identity,
+pool, and layout. Unrecognized arguments go to full review.
+
 An approval notification that offers Approve and Deny follows the same compact guarantee: it
 shows the operation, target, and the few arguments most likely to change the decision, using
 the card's omissions and shortened values. Open the request in Agentplane to see exact
