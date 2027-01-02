@@ -58,6 +58,7 @@ from cluster.cdk8s.clickhouse import client as clickhouse
 from cluster.cdk8s.dashboard.endpoint import HOST as DASHBOARD_HOST, SERVICE as DASHBOARD, SPEND_READ_BEARER
 from cluster.cdk8s.external_creds import app as external_creds
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
+from cluster.cdk8s.gitlab import app as gitlab
 from cluster.cdk8s.haku import mailbox_endpoint
 from cluster.cdk8s.haku.mailbox import app as mailbox
 from cluster.cdk8s.home_assistant.app import AGENTPLANE_READER_TOKEN
@@ -185,6 +186,7 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
             authentik.SERVER.egress(),  # _grocy_sf_readonly: the public route targets Authentik's outpost.
             activitywatch.READ.egress(),  # _activitywatch_read: bearer read sidecar.
             DASHBOARD.egress(),  # Dashboard public Gateway and internal quota Service routes.
+            gitlab.WEB.egress(),  # _haku_gitlab, _gitlab_git: the public route targets GitLab's webservice.
             clickhouse.HTTP.egress(),  # _aiquota_read: typed history.
             mailbox.HTTP.egress(),  # _haku_mailbox: application policy excludes management APIs.
             plaid_db.POSTGRES.rw.egress(),  # _postgres_read.
