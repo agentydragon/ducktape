@@ -154,6 +154,10 @@
       "target": "//devinfra/skills/update_deps:update_deps_skill"
     },
     {
+      "name": "update_models",
+      "target": "//devinfra/skills/update_models:update_models_skill"
+    },
+    {
       "name": "verify_docs",
       "target": "//skills/verify_docs:verify_docs_skill"
     },
