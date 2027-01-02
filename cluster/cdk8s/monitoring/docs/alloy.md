@@ -6,10 +6,10 @@ Both collect pod stdout/stderr, kubelet/cAdvisor metrics and the ServiceMonitor/
 targets backed by pods on their node ([`node.alloy`](../node.alloy), [`pod-logs.alloy`](../pod-logs.alloy)).
 Both run in `hostNetwork`.
 
-| DaemonSet     | Also collects                                                                                                                                                                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `alloy-talos` | Talos service and kernel logs ([`talos.alloy`](../talos.alloy)); containerd's cgroup (`talos-runtime`); containerd's garbage collection on OVH hard-disk workers ([`containerd.alloy`](../containerd.alloy)) |
-| `alloy-nixos` | the systemd journal ([`journal.alloy`](../journal.alloy))                                                                                                                                                    |
+| DaemonSet     | Also collects                                                                                                                                                                       |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `alloy-talos` | Talos service and kernel logs ([`talos.alloy`](../talos.alloy)); containerd's cgroup (`talos-runtime`); containerd's garbage collection ([`containerd.alloy`](../containerd.alloy)) |
+| `alloy-nixos` | the systemd journal ([`journal.alloy`](../journal.alloy))                                                                                                                           |
 
 The node-local DaemonSets are written in `alloy.py`; the central Alloy (cluster-wide scrapes,
 Kubernetes events, OTLP) and the syslog Alloy (home switch and gateway) are Helm releases of the
