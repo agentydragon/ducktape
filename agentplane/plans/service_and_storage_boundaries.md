@@ -1159,7 +1159,7 @@ to judge whether grouping Session records would simplify their lifetime.
 
 [GitOps owns standing accounts and native RBAC](../policy/SPEC.md#kubernetes-access).
 Agentplane grants an Identity temporary use of an account's full profile through an
-expiring PolicyBinding. Check [revocation and expiry](../system_tests/scenarios/egress_native.py)
+expiring PolicyBinding. Check [revocation and expiry](../system_tests/scenarios/egress.py)
 for one caller while another keeps using the same account. Verify retirement separately.
 A reused account name can restore native access.
 
