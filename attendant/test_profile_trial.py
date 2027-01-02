@@ -7,23 +7,21 @@ from pathlib import Path
 
 import httpx
 import pytest_bazel
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Page
 from python.runfiles import Runfiles
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from attendant import image_layout
-from attendant.desktop_test_support import allow_scripts
-from devinfra.oci.oci import load_oci_image
+from attendant.desktop_test_support import (
+    FETCH_HEADERS,
+    OWNER_HEADERS,
+    allow_scripts,
+    api_client,
+    attendant_container,
+    connect,
+    desktop_browser,
+)
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from testing.browser.launcher import CONTAINER_BASE_BROWSER_ARGS, chromium_executable
-from testing.container_logs import LoggedContainer
-from testing.ryuk import load_ryuk_image
 from testing.threaded_http import serve_http_in_thread
-
-_TOKEN = "synthetic-owner-token-for-browser-test"
-_HEADERS = {"Authorization": f"Bearer {_TOKEN}"}
-_FETCH_TOKEN = "synthetic-fetch-token-for-browser-test"
-_FETCH = {"Authorization": f"Bearer {_FETCH_TOKEN}"}
 
 _NAMES = ("alice", "bob", "carol", "dan")
 
@@ -57,27 +55,18 @@ class Site(BaseHTTPRequestHandler):
     reraise=True,
 )
 def _wait(client: httpx.Client, name: str, state: str) -> None:
-    assert client.get("/connections", headers=_HEADERS).raise_for_status().json()[name]["state"] == state
-
-
-def _connect(client: httpx.Client, desktop: Page) -> None:
-    desktop.goto(str(client.base_url))
-    desktop.locator('input[name="token"]').fill(_TOKEN)
-    desktop.get_by_role("button", name="Connect", exact=True).click()
+    assert client.get("/connections", headers=OWNER_HEADERS).raise_for_status().json()[name]["state"] == state
 
 
 def _allow_scripts(client: httpx.Client, desktop: Page, name: str) -> None:
-    _connect(client, desktop)
+    connect(client, desktop)
     viewer = allow_scripts(desktop, name)
     _wait(client, name, "ready")
     viewer.get_by_role("button", name="Exit desktop").click()
     desktop.close()
 
 
-def _config(path: Path, port: int) -> str:
-    path.chmod(0o755)
-    (path / "owner").write_text(_TOKEN)
-    (path / "fetch").write_text(_FETCH_TOKEN)
+def _config(path: Path, port: int) -> Path:
     shutil.copyfile(Runfiles.CreateOrRaise().root() / "ducktape/attendant/profile_trial.py", path / "trial.py")
     (path / "provider.js").write_text("""
 module.exports.default = async () => ({
@@ -120,47 +109,25 @@ module.exports.default = async () => ({
             }
         )
     )
-    return str(path)
+    return path
 
 
 def test_profile_trial(tmp_path: Path) -> None:
-    load_ryuk_image()
-    image = load_oci_image(image_layout.LAYOUT_RLOCATION)
     with (
         serve_http_in_thread(ThreadingHTTPServer(("0.0.0.0", 0), Site)) as site,
-        LoggedContainer(
-            image,
-            test_name="trial",
-            init=True,
-            extra_hosts={"site.test": "host-gateway", "other.test": "host-gateway"},
-            command=[
-                "--host",
-                "0.0.0.0",
-                "--state-dir",
-                "/tmp/trial",
-                "--config",
-                "/config/attendant.yaml",
-                "--owner-token-file",
-                "/config/owner",
-                "--fetch-token-file",
-                "/config/fetch",
-                "--no-sandbox",
-            ],
-        )
-        .with_volume_mapping(_config(tmp_path, site.server_port), "/config", mode="ro")
-        .with_exposed_ports(8080) as container,
-        sync_playwright() as playwright,
-        playwright.chromium.launch(executable_path=chromium_executable(), args=CONTAINER_BASE_BROWSER_ARGS) as viewer,
+        attendant_container(
+            _config(tmp_path, site.server_port), test_name="trial", state_dir="/tmp/trial", extra_host="other.test"
+        ) as container,
+        desktop_browser() as viewer,
     ):
-        host = f"{container.get_container_host_ip()}:{container.get_exposed_port(8080)}"
-        with httpx.Client(base_url=f"http://{host}", timeout=10) as client:
+        with api_client(container) as client:
             for name in _NAMES:
                 _wait(client, name, "permission_required")
                 _allow_scripts(client, viewer.new_page(), name)
             _wait(client, "extra", "ready")
             for name in _NAMES:
-                assert client.get(f"/proxy/{name}/me", headers=_FETCH).text == name
-            client.post("/browser/stop", headers=_HEADERS).raise_for_status()
+                assert client.get(f"/proxy/{name}/me", headers=FETCH_HEADERS).text == name
+            client.post("/browser/stop", headers=OWNER_HEADERS).raise_for_status()
             for name in _NAMES:
                 _wait(client, name, "stopped")
         Site.seeding = False
@@ -175,16 +142,15 @@ def test_profile_trial(tmp_path: Path) -> None:
         # Reload the marker-free URLs. The final startup must use the
         # staged roots and cannot sign in or rewrite the storage markers.
         container.get_wrapped_container().restart(timeout=15)
-        host = f"{container.get_container_host_ip()}:{container.get_exposed_port(8080)}"
-        with httpx.Client(base_url=f"http://{host}", timeout=10) as client:
+        with api_client(container) as client:
             _wait(client, "alice", "stopped")
-            client.post("/browser/start", headers=_HEADERS).raise_for_status()
+            client.post("/browser/start", headers=OWNER_HEADERS).raise_for_status()
             for name in (*_NAMES, "extra"):
                 _wait(client, name, "ready")
                 expected = "alice" if name == "extra" else name
-                status = client.get("/connections", headers=_HEADERS).raise_for_status().json()[name]
+                status = client.get("/connections", headers=OWNER_HEADERS).raise_for_status().json()[name]
                 assert status["metadata"] == {"local": expected, "db": expected}
-                assert client.get(f"/proxy/{name}/me", headers=_FETCH).text == expected
+                assert client.get(f"/proxy/{name}/me", headers=FETCH_HEADERS).text == expected
 
 
 if __name__ == "__main__":
