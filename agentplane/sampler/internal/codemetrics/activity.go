@@ -22,6 +22,7 @@ const (
 type activity struct {
 	callbacks, bytes, backpressure, recovery, abandoned, expiredWaits metric.Int64Counter
 	evictions, evictionBytes                                          metric.Int64Counter
+	callDiscoveries                                                   metric.Int64Counter
 	latency                                                           metric.Float64Histogram
 	claimWait, budgetUsage                                            metric.Float64Histogram
 	unreadAtRefusal                                                   metric.Int64Histogram
@@ -51,6 +52,8 @@ var poolActivity = sync.OnceValue(func() activity {
 		recovery:      must(m.Int64Counter("code_mode_cells_recovered_total")),
 		abandoned:     must(m.Int64Counter("code_mode_calls_abandoned_total")),
 		expiredWaits:  must(m.Int64Counter("code_mode_expired_waits_total")),
+		callDiscoveries: must(m.Int64Counter("code_mode_call_discoveries_total",
+			metric.WithDescription("Tool calls dispatched or results found by a notification or rescan."))),
 		latency: must(m.Float64Histogram("code_mode_callback_duration_seconds", metric.WithUnit("s"),
 			metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 5, 15, 30, 60, 120))),
 	}
@@ -70,6 +73,26 @@ func ObserveCallback(ctx context.Context, op Callback, outcome string, started t
 
 func Backpressure(ctx context.Context) { poolActivity().backpressure.Add(ctx, 1) }
 func ExpiredWait(ctx context.Context)  { poolActivity().expiredWaits.Add(ctx, 1) }
+
+type CallTrigger string
+
+const (
+	CallNotify CallTrigger = "notify"
+	CallRescan CallTrigger = "rescan"
+)
+
+func CallDispatched(ctx context.Context, trigger CallTrigger) {
+	callDiscovery(ctx, "dispatch", trigger)
+}
+
+func CallResultFound(ctx context.Context, trigger CallTrigger) { callDiscovery(ctx, "result", trigger) }
+
+func callDiscovery(ctx context.Context, stage string, trigger CallTrigger) {
+	if trigger == CallNotify || trigger == CallRescan {
+		poolActivity().callDiscoveries.Add(ctx, 1, metric.WithAttributes(
+			attribute.String("stage", stage), attribute.String("trigger", string(trigger))))
+	}
+}
 
 func Recovered(ctx context.Context, cells, calls int) {
 	if cells > 0 {

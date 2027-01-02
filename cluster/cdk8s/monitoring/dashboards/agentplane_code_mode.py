@@ -86,14 +86,12 @@ def build_dashboard() -> dashboard.Dashboard:
         (f"sum by (trigger) (rate(code_mode_cells_claimed_total{{{_SUPERVISOR}}}[5m]))", "{{trigger}}"),
     )
     page.chart(
-        5,
-        "Worker launch · p95",
-        "s",
-        "Launch attempt until worker handshake or failure. Early exits do not identify a sandbox failure cause.",
-        (
-            f"histogram_quantile(0.95, sum by (le, outcome) (rate(code_mode_worker_launch_duration_seconds_bucket{{{_SUPERVISOR}}}[5m])))",
-            "{{outcome}}",
-        ),
+        18,
+        "Tool calls by scan trigger",
+        "ops",
+        "Calls picked up by the Sampler and results found by the supervisor. Rescans include listener reconnects and timer scans.",
+        (f"sum by (stage, trigger) (rate(code_mode_call_discoveries_total{{{_POOL}}}[5m]))", "{{stage}} · {{trigger}}"),
+        slot=5,
     )
     page.chart(
         6,
@@ -192,5 +190,16 @@ def build_dashboard() -> dashboard.Dashboard:
         "Bps",
         "Logical start, event, and result bytes discarded in committed sweeps.",
         (f"sum by (reason) (rate(code_mode_evicted_payload_bytes_total{{{_POOL}}}[5m]))", "{{reason}}"),
+    )
+    page.chart(
+        5,
+        "Worker launch · p95",
+        "s",
+        "Launch attempt until worker handshake or failure. Early exits do not identify a sandbox failure cause.",
+        (
+            f"histogram_quantile(0.95, sum by (le, outcome) (rate(code_mode_worker_launch_duration_seconds_bucket{{{_SUPERVISOR}}}[5m])))",
+            "{{outcome}}",
+        ),
+        slot=18,
     )
     return page.build()

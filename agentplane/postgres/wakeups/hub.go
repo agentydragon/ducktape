@@ -132,6 +132,7 @@ func (d *listenerDialer) Close() {
 type channelSubscribers struct {
 	all      signals
 	byKey    map[string]signals
+	keyGaps  map[chan struct{}]chan struct{}
 	payloads map[chan struct{}]func(string)
 }
 
@@ -152,6 +153,7 @@ func newHub(channels ...string) *Hub {
 		h.channels[name] = &channelSubscribers{
 			all:      make(signals),
 			byKey:    make(map[string]signals),
+			keyGaps:  make(map[chan struct{}]chan struct{}),
 			payloads: make(map[chan struct{}]func(string)),
 		}
 	}
@@ -242,6 +244,21 @@ func (h *Hub) SubscribePayload(channel string, enqueue func(string)) (<-chan str
 // On listener loss or reconnect it is also woken so the reader can discard stale state and establish a
 // fresh snapshot.
 func (h *Hub) SubscribeKey(channel string, keys ...string) (<-chan struct{}, func(), error) {
+	return h.subscribeKey(channel, nil, keys)
+}
+
+// SubscribeKeyWithRescan separates keyed notifications from connection changes
+// that require a rescan. Both signals coalesce independently.
+func (h *Hub) SubscribeKeyWithRescan(channel string, keys ...string) (notify, rescan <-chan struct{}, end func(), err error) {
+	gap := make(chan struct{}, 1)
+	notify, end, err = h.subscribeKey(channel, gap, keys)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return notify, gap, end, nil
+}
+
+func (h *Hub) subscribeKey(channel string, gap chan struct{}, keys []string) (<-chan struct{}, func(), error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	subs, err := h.channel(channel)
@@ -255,9 +272,13 @@ func (h *Hub) SubscribeKey(channel string, keys ...string) (<-chan struct{}, fun
 		}
 		subs.byKey[key][signal] = struct{}{}
 	}
+	if gap != nil {
+		subs.keyGaps[signal] = gap
+	}
 	return signal, func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
+		delete(subs.keyGaps, signal)
 		for _, key := range keys {
 			delete(subs.byKey[key], signal)
 			if len(subs.byKey[key]) == 0 {
@@ -370,7 +391,15 @@ func (h *Hub) wakeAll() {
 			}
 		}
 		for _, group := range subs.byKey {
-			group.wake()
+			for signal := range group {
+				if gap := subs.keyGaps[signal]; gap != nil {
+					signal = gap
+				}
+				select {
+				case signal <- struct{}{}:
+				default:
+				}
+			}
 		}
 	}
 }

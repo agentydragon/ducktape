@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult"
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -17,7 +18,7 @@ import (
 )
 
 func (r *Driver) servePoolCalls(ctx context.Context, tools *CodeMode, sessionID string) error {
-	wake, unsubscribe, err := r.poolRead.Observer.Subscribe(sessionID)
+	wake, gap, unsubscribe, err := r.poolRead.Observer.SubscribeWithRescan(sessionID)
 	if err != nil {
 		return err
 	}
@@ -45,6 +46,7 @@ func (r *Driver) servePoolCalls(ctx context.Context, tools *CodeMode, sessionID 
 	// A reconnect can lose a notification. Reread the bounded inbox on a rescan.
 	rescan := time.NewTicker(limits.GetRescanInterval().AsDuration())
 	defer rescan.Stop()
+	var trigger codemetrics.CallTrigger
 	for {
 		if len(inFlight) < maxInFlight && workerCtx.Err() == nil {
 			calls, err := r.store.UnansweredCodeModeCalls(workerCtx, tools.owner, limits.GetMaxInFlight())
@@ -58,6 +60,7 @@ func (r *Driver) servePoolCalls(ctx context.Context, tools *CodeMode, sessionID 
 				k := key{call.CellID, call.Seq}
 				if !inFlight[k] {
 					inFlight[k] = true
+					codemetrics.CallDispatched(workerCtx, trigger)
 					go func() { done <- settlement{k, r.settlePoolCall(workerCtx, tools, call)} }()
 				}
 			}
@@ -66,8 +69,13 @@ func (r *Driver) servePoolCalls(ctx context.Context, tools *CodeMode, sessionID 
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-wake:
+			trigger = codemetrics.CallNotify
+		case <-gap:
+			trigger = codemetrics.CallRescan
 		case <-rescan.C:
+			trigger = codemetrics.CallRescan
 		case settled := <-done:
+			trigger = ""
 			delete(inFlight, settled.key)
 			if settled.err != nil {
 				return settled.err
