@@ -21,8 +21,7 @@ attaches beside the guest; the same image also carries them as plain files under
 runner Pod templates mount at `/run/agentplane/environment` and start the runner and companion from, so
 the Pod's tools image (`image.nix`) holds neither. The k3s fixture mounts the same image. A runner,
 companion or CLI change therefore republishes the runner disk image but not the `runner` tools
-image. The `agentplane-cli` artifact pin still feeds the Action sandbox images, which rebuild on
-any pin bump.
+image.
 
 ### Changing Runtime mounts
 
