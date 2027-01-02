@@ -78,7 +78,7 @@ require (
 
 // Direct dependencies for the Agentplane PostgreSQL egress wire core.
 require (
-	github.com/jackc/pgx/v5 v5.7.5
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/xdg-go/scram v1.4.1
 	github.com/xdg-go/stringprep v1.0.5 // indirect
 )

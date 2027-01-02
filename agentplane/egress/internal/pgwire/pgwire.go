@@ -126,7 +126,7 @@ type Upstream struct {
 	OnAuthenticationFailure func()
 
 	AfterAuthentication func(setupCtx, sessionCtx context.Context) (SessionLease, error)
-	RegisterCancel      func(sessionCtx context.Context, pid, secret uint32) (clientPID, clientSecret uint32, cleanup func(), err error)
+	RegisterCancel      func(sessionCtx context.Context, pid uint32, secret []byte) (clientPID, clientSecret uint32, cleanup func(), err error)
 }
 
 // SessionLease ends when the caller revokes the session or closes the lease.
@@ -208,7 +208,7 @@ func ServeConn(ctx context.Context, client net.Conn, certificate func(*tls.Clien
 			if cancel == nil {
 				return errCancelUnavailable
 			}
-			if err := cancel(setupCtx, CancelRequest{ProcessID: msg.ProcessID, SecretKey: msg.SecretKey}); err != nil {
+			if err := cancel(setupCtx, CancelRequest{ProcessID: msg.ProcessID, SecretKey: binary.BigEndian.Uint32(msg.SecretKey)}); err != nil {
 				return errors.New("PostgreSQL cancellation was not accepted")
 			}
 			return nil
@@ -341,7 +341,7 @@ func serveSession(ctx, setupCtx context.Context, cancelSetup context.CancelFunc,
 	defer hijackedConn.Conn.Close()
 
 	clientPID, clientSecret, cleanup, err := upstream.RegisterCancel(sessionCtx, hijackedConn.PID, hijackedConn.SecretKey)
-	if err != nil || cleanup == nil || clientPID == 0 || clientPID == hijackedConn.PID || clientSecret == hijackedConn.SecretKey {
+	if err != nil || cleanup == nil || clientPID == 0 || clientPID == hijackedConn.PID || bytes.Equal(secretKeyBytes(clientSecret), hijackedConn.SecretKey) {
 		if cleanup != nil {
 			cleanup()
 		}
@@ -530,12 +530,12 @@ func receiveStartupPacket(r io.Reader) (pgproto3.FrontendMessage, error) {
 		return nil, errors.New("startup packet is too short")
 	}
 
+	if binary.BigEndian.Uint32(body[:4]) == pgproto3.ProtocolVersion32 {
+		return nil, errProtocolVersion
+	}
 	var startup pgproto3.StartupMessage
 	if err := startup.Decode(body); err == nil {
 		return &startup, nil
-	}
-	if binary.BigEndian.Uint32(body[:4]) == protocolVersion32 {
-		return nil, errProtocolVersion
 	}
 	var ssl pgproto3.SSLRequest
 	if len(body) == 4 && ssl.Decode(body) == nil {
@@ -551,8 +551,6 @@ func receiveStartupPacket(r io.Reader) (pgproto3.FrontendMessage, error) {
 	}
 	return nil, errors.New("unsupported startup packet")
 }
-
-const protocolVersion32 = 196610 // PostgreSQL protocol 3.2 (0x00030002)
 
 // readAuthFrame reads exactly one password frame. A buffered protocol reader
 // can consume the start of the opaque stream that takes over after SASL.
@@ -671,7 +669,8 @@ func makeUpstreamConfig(upstream *Upstream, identity ClientIdentity) (*pgconn.Co
 	// ParseConfig marks the result as a pgconn-created Config. All connection
 	// fields that can affect the route are overwritten below, including fallback
 	// and resolver state that might otherwise come from environment variables.
-	config, err := pgconn.ParseConfig("host=localhost port=5432 user=postgres dbname=postgres sslmode=disable")
+	// The client negotiated protocol 3.0, and its messages are relayed unchanged.
+	config, err := pgconn.ParseConfig("host=localhost port=5432 user=postgres dbname=postgres sslmode=disable min_protocol_version=3.0 max_protocol_version=3.0")
 	if err != nil {
 		return nil, errors.New("failed to initialize PostgreSQL upstream configuration")
 	}
@@ -722,10 +721,12 @@ func sendStartupComplete(conn net.Conn, upstream *pgconn.HijackedConn, clientPID
 	for name, value := range upstream.ParameterStatuses {
 		backend.Send(&pgproto3.ParameterStatus{Name: name, Value: value})
 	}
-	backend.Send(&pgproto3.BackendKeyData{ProcessID: clientPID, SecretKey: clientSecret})
+	backend.Send(&pgproto3.BackendKeyData{ProcessID: clientPID, SecretKey: secretKeyBytes(clientSecret)})
 	backend.Send(&pgproto3.ReadyForQuery{TxStatus: upstream.TxStatus})
 	return backend.Flush()
 }
+
+func secretKeyBytes(secret uint32) []byte { return binary.BigEndian.AppendUint32(nil, secret) }
 
 func sendFatal(conn net.Conn, code, message string) {
 	backend := pgproto3.NewBackend(nil, conn)

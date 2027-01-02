@@ -1,8 +1,10 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -34,10 +36,11 @@ const (
 	postgresProxyTestDatabase = "app"
 	postgresProxyTestPassword = "database-password"
 	postgresProxyBackendPID   = uint32(12345)
-	postgresProxyBackendKey   = uint32(67890)
 	postgresProxyClientPID    = uint32(23456)
 	postgresProxyClientKey    = uint32(78901)
 )
+
+var postgresProxyBackendKey = []byte{0, 1, 9, 50}
 
 func TestSendPostgresCancelStopsStalledConnectionWhenContextIsCanceled(t *testing.T) {
 	l := newLab(t)
@@ -130,8 +133,8 @@ func TestPostgresCancellationWorksDuringPolicyWatchFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close(context.Background())
-	if client.PID() != postgresProxyClientPID || client.SecretKey() != postgresProxyClientKey {
-		t.Fatalf("client backend key = %d/%d, want mapped key %d/%d", client.PID(), client.SecretKey(), postgresProxyClientPID, postgresProxyClientKey)
+	if client.PID() != postgresProxyClientPID || binary.BigEndian.Uint32(client.SecretKey()) != postgresProxyClientKey {
+		t.Fatalf("client backend key = %d/%x, want mapped key %d/%d", client.PID(), client.SecretKey(), postgresProxyClientPID, postgresProxyClientKey)
 	}
 	if got := startups.Load(); got != 1 {
 		t.Fatalf("fake PostgreSQL startup count = %d, want 1 active session", got)
@@ -167,8 +170,8 @@ func TestPostgresCancellationWorksDuringPolicyWatchFailure(t *testing.T) {
 	sendProxyTestPostgresCancel(t, l, l.proxyClientTLS, client.PID(), client.SecretKey())
 	select {
 	case got := <-canceled:
-		if got.ProcessID != postgresProxyBackendPID || got.SecretKey != postgresProxyBackendKey {
-			t.Fatalf("upstream cancellation key = %d/%d, want real key %d/%d", got.ProcessID, got.SecretKey, postgresProxyBackendPID, postgresProxyBackendKey)
+		if got.ProcessID != postgresProxyBackendPID || !bytes.Equal(got.SecretKey, postgresProxyBackendKey) {
+			t.Fatalf("upstream cancellation key = %d/%x, want real key %d/%x", got.ProcessID, got.SecretKey, postgresProxyBackendPID, postgresProxyBackendKey)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("cancellation did not reach the active PostgreSQL session while policy health was down")
@@ -184,7 +187,7 @@ func TestPostgresCancellationWorksDuringPolicyWatchFailure(t *testing.T) {
 	sendProxyTestPostgresCancel(t, l, otherClientTLS, client.PID(), client.SecretKey())
 	select {
 	case got := <-canceled:
-		t.Fatalf("cross-Identity cancellation reached PostgreSQL: %d/%d", got.ProcessID, got.SecretKey)
+		t.Fatalf("cross-Identity cancellation reached PostgreSQL: %d/%x", got.ProcessID, got.SecretKey)
 	case <-time.After(100 * time.Millisecond):
 	}
 
@@ -271,7 +274,7 @@ func connectProxyTestPostgres(t *testing.T, l *lab, placeholder string) (*pgconn
 	return pgconn.ConnectConfig(bounded(t), config)
 }
 
-func sendProxyTestPostgresCancel(t *testing.T, l *lab, clientTLS *tls.Config, pid, secret uint32) {
+func sendProxyTestPostgresCancel(t *testing.T, l *lab, clientTLS *tls.Config, pid uint32, secret []byte) {
 	t.Helper()
 	tunnel, response := connectAt(t, l.address, clientTLS, postgresTunnelAuthority, "")
 	if response.StatusCode != http.StatusOK {
