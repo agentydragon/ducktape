@@ -117,7 +117,7 @@ def _values(webhook_issuer: str) -> dict[str, object]:
     }
 
 
-_CHART = ChartPin(repository="https://charts.external-secrets.io", chart="external-secrets", version="2.15.0")
+_CHART = ChartPin(repository="https://charts.external-secrets.io", chart="external-secrets", version="3.0.0")
 
 
 def chart(app: App) -> Chart:

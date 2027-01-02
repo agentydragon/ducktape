@@ -43,7 +43,7 @@ class Sources:
             chart,
             "external-secrets-source",
             url="https://github.com/external-secrets/external-secrets.git",
-            tag="v2.15.0",
+            tag="v3.0.0",
         )
         self.prometheus_operator = _source(
             chart,
