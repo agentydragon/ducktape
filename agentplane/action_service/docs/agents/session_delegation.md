@@ -116,7 +116,7 @@ corresponding rule with MCP `actions__GetActionPolicy` or `agentplane rpc action
 An MCP tool backed by an Action, such as `history_wait__wait_for_turn`, names its pinned profile in
 its description. To select another allowed profile, use generic `request_action` with the profile ID.
 
-For shell clients, run `agentplane rpc environments ListEnvironments '{"limit":50}'` or discover a Environment by name with
+For shell clients, run `agentplane rpc environments ListEnvironments '{"limit":50}'` or discover an Environment by name with
 `agentplane environments get NAME`. Refresh the selected Environment with
 `agentplane environments get --uid UID`. Inspect the Action with
 `agentplane rpc actions GetAction '{"groupKey":"environments","actionKey":"ListEnvironments"}'`. Use
