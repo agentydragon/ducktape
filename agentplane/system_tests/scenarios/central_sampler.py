@@ -125,8 +125,7 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
         assert resumed.uid == deployed.environment_uid
         assert resumed.kubernetes_diagnostics.HasField("pod")
         assert resumed.kubernetes_diagnostics.pod.uid != previous_incarnation
-        # Controller readiness precedes the Gateway's independent Runtime watch. The scenario
-        # requires a callable replacement before exercising the sampler's incarnation notice.
+        # Wait for both proxies to reach the replacement before testing the sampler's incarnation notice.
         await deployed.wait_for_runner(resumed.kubernetes_diagnostics.pod.uid)
 
         submitted = await submit_exact_input(
