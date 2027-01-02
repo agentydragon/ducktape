@@ -1027,12 +1027,16 @@ func TestDirectComponentReaderListAndGetWithoutAServiceAccount(t *testing.T) {
 
 func TestListAndGetEnvironmentFieldMask(t *testing.T) {
 	first := environmentObject(environmentUID)
+	first.Status.Conditions = []metav1.Condition{{
+		Type: environmentapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "RuntimeReady",
+		LastTransitionTime: metav1.NewTime(time.Unix(100, 0)),
+	}}
 	second := environmentObject(otherEnvironmentUID)
 	second.Name = first.Name + "-second"
 	objects := readerWithEnvironments(t, first, second)
 	rpc := serveDiscoveryWithComponentReader(t, objects, runtimeconfig.Catalog{}, nil)
 	ctx := serviceContext(t, peertls.ActionsURI)
-	mask := &fieldmaskpb.FieldMask{Paths: []string{"observed_state.readiness.state"}}
+	mask := &fieldmaskpb.FieldMask{Paths: []string{"observed_state.readiness.state", "observed_state.conditions.type"}}
 	read := func(uid string, m *fieldmaskpb.FieldMask) *environmentpb.EnvironmentDescriptor {
 		t.Helper()
 		got, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid, FieldMask: m})
@@ -1048,7 +1052,8 @@ func TestListAndGetEnvironmentFieldMask(t *testing.T) {
 	want := &environmentpb.EnvironmentDescriptor{
 		Uid: environmentUID,
 		ObservedState: &environmentpb.EnvironmentObservedState{
-			Readiness: &environmentpb.Readiness{State: unmasked.GetObservedState().GetReadiness().GetState()},
+			Readiness:  &environmentpb.Readiness{State: unmasked.GetObservedState().GetReadiness().GetState()},
+			Conditions: []*environmentpb.EnvironmentCondition{{Type: environmentapi.ConditionReady}},
 		},
 	}
 	if got := read(environmentUID, mask); !proto.Equal(got, want) {
@@ -1080,7 +1085,7 @@ func TestListAndGetEnvironmentFieldMask(t *testing.T) {
 		t.Fatalf("masked next page = %v, want only the second Environment", next)
 	}
 	for _, invalid := range []*fieldmaskpb.FieldMask{
-		{}, {Paths: []string{"configuration.no_such_field"}}, {Paths: []string{"configuration.configurations.model"}},
+		{}, {Paths: []string{"configuration.no_such_field"}}, {Paths: []string{"configuration.configurations.reasoning_efforts.name"}},
 	} {
 		if _, err := rpc.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: 1, FieldMask: invalid}); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("List invalid mask %v: %v, want InvalidArgument", invalid, err)
