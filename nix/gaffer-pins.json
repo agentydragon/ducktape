@@ -1,14 +1,14 @@
 {
   "pins": {
     "drivefs": {
-      "store_path": "/nix/store/kgj3nzsjsvp8pcj9kk8m2zhrmk5syccw-google-drive-file-stream-cl856809456",
+      "store_path": "/nix/store/fpn0qn7ic80mbvhlr24iqswrn980bzlr-google-drive-file-stream-cl856809456",
       "version": "cl856809456",
-      "rev": "1a03b1c36a829e5bb57caa09a1e6c3433d2bdba1"
+      "rev": "29a378ca7021d99dfe684128a7b8637ad46a0cc0"
     },
     "drivectl": {
-      "store_path": "/nix/store/l6flnc8n6i13lg9gjdc94z0xb2jqz4h6-drivectl-unstable-1a03b1c-dirty",
-      "version": "unstable-1a03b1c-dirty",
-      "rev": "1a03b1c36a829e5bb57caa09a1e6c3433d2bdba1"
+      "store_path": "/nix/store/58fhwd6rv4ypavmh0q98fhqc6xaqys9c-drivectl-unstable-29a378c-dirty",
+      "version": "unstable-29a378c-dirty",
+      "rev": "29a378ca7021d99dfe684128a7b8637ad46a0cc0"
     }
   }
 }
