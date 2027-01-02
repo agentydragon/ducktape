@@ -1,3 +1,4 @@
+import { auditReadsNotification } from "./audit_reads";
 import { egressAdminReadsNotification, egressRulesReadsNotification } from "./egress";
 import type { ActionRequest } from "../../../action_service/api/action_service_pb";
 import { actionArguments, actionIdentity, actionPresentation } from "../presentation";
@@ -105,6 +106,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
   environmentEntry(environmentNotificationFormatters),
   sessionEntry(sessionNotificationFormatters),
   policyNotificationEntry,
+  auditReadsNotification,
   egressAdminReadsNotification,
   egressRulesReadsNotification,
   historyEntry(historyNotificationFormatters),
