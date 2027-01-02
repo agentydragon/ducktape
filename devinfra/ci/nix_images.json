@@ -34,29 +34,6 @@
       ],
       "smoke": null
     },
-    "agentplane-sandbox-build-image": {
-      "name": "agentplane-sandbox-build",
-      "paths": [
-        "agentplane/cli/package.nix",
-        "agentplane/env/images/build.nix",
-        "agentplane/env/images/tools_image.nix",
-        "agentplane/env/images/tools.nix",
-        "nix/artifact-pins.json",
-        "nix/lib/nix-ld-image.nix"
-      ],
-      "smoke": null
-    },
-    "agentplane-sandbox-image": {
-      "name": "agentplane-sandbox",
-      "paths": [
-        "agentplane/cli/package.nix",
-        "agentplane/env/images/tools_image.nix",
-        "agentplane/env/images/tools.nix",
-        "nix/artifact-pins.json",
-        "nix/lib/nix-ld-image.nix"
-      ],
-      "smoke": null
-    },
     "attic-server-image": {
       "name": "attic-server",
       "paths": ["third_party/attic/**"],

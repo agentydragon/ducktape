@@ -1,7 +1,7 @@
-"""Pod shapes for the runner and command boxes.
+"""Pod shapes for the runner.
 
-Runner Pods and command boxes use the egress sidecar and proxy environment; the sidecar presents the
-Pod's SVID to the proxy. Neither template exposes
+Runner Pods use the egress sidecar and proxy environment; the sidecar presents the
+Pod's SVID to the proxy. The template does not expose
 credentials to its workload containers.
 
 The recipe speaks core Pod types (`cdk8s_plus_34.k8s`); `render_pod_template` turns them into the
@@ -101,20 +101,11 @@ def proxy_trust_mounts() -> list[k8s.VolumeMount]:
     ]
 
 
-def bazelrc_mount() -> k8s.VolumeMount:
-    """Bazel's system rc, for a box that only runs commands. A runner leaves it out: crossing a
-    container's memory limit kills every process in it, and a build that did would take the agent's
-    harness down with it."""
-    return k8s.VolumeMount(
-        name=_TOOL_CONFIG_VOLUME_NAME, mount_path="/etc/bazel.bazelrc", sub_path=_BAZELRC_KEY, read_only=True
-    )
-
-
 def add_tool_config(scope: Construct, env: Environment) -> None:
-    """Bazel's system rc, which Bazel in a command box reads before its workspace's own.
+    """Bazel's system rc, which Bazel reads before its workspace's own.
 
     Bazel's JVM uses its own trust store, and Bazel scrubs a test's environment. Forward the
-    caller's proxy and trust variables when present; command boxes supply proxy routing and trust.
+    caller's proxy and trust variables when present.
     """
     passthrough = " ".join(f"--test_env={var.name}" for var in proxy_environment())
     tool_config = ConfigMap(
@@ -251,9 +242,8 @@ def pod_spec(
     restart_policy: str = "Always",
 ) -> k8s.PodSpec:
     """`workload` and additional workloads as uid 1000, with no automatically mounted ServiceAccount
-    token (agentplane/action_service/sandbox/README.md).
-    The Environment controller sets the Environment's ServiceAccount. Command boxes use the namespace's
-    default ServiceAccount and carry their effective Identity only in their workload registration.
+    token.
+    The Environment controller sets the Environment's ServiceAccount.
     `additional_workloads` are other workload containers. `sidecar_settings` is the sidecar's
     settings file (`add_sidecar_settings`). `workload_volumes`
     are Pod volumes the workload mounts beyond the trust and tool-config
@@ -261,7 +251,7 @@ def pod_spec(
     placement restriction for this template. A Runner needs its local telemetry relay through its own
     tracing shutdown; `keep_sidecar_until_workload_exit` uses Kubernetes' native sidecar lifecycle.
     A caller-supplied `security_context` carries its own fsGroup policy; `fs_group_change_policy` applies
-    to the default context. Stateful Environment templates set it, while command boxes leave it unset."""
+    to the default context."""
     settings = _sidecar_wiring(sidecar_settings)
     sidecar = _egress_sidecar(
         env,
@@ -273,7 +263,7 @@ def pod_spec(
     )
     return k8s.PodSpec(
         # The workload first: with no default-container annotation, the first container is the one
-        # `kubectl exec` and the sandbox Actions run a command in.
+        # `kubectl exec` selects.
         containers=[workload, *additional_workloads, *([] if keep_sidecar_until_workload_exit else [sidecar])],
         init_containers=[sidecar] if keep_sidecar_until_workload_exit else None,
         automount_service_account_token=False,

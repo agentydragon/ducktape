@@ -317,7 +317,7 @@ def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -
 
 
 def _template_pods(documents: list[Body]) -> Iterator[tuple[str, Body]]:
-    """Every workload Pod shape: the Environment Pod setup, and the command boxes' PodTemplates."""
+    """Every workload Pod shape with a rendered spec."""
     for doc in documents:
         if doc["kind"] == "ConfigMap" and "pod.json" in doc.get("data", {}):
             yield doc["metadata"]["name"], json.loads(doc["data"]["pod.json"])["spec"]
@@ -352,8 +352,7 @@ def test_every_egress_sidecar_verifies_server_svids_against_the_workload_ca_alon
             volumes = {volume["name"]: volume for volume in pod["volumes"]}
             mounts = {PurePosixPath(m["mountPath"]): volumes[m["name"]] for m in sidecar.get("volumeMounts", [])}
             sidecars[name] = _bundle(mounts[PurePosixPath(ca_file).parent], PurePosixPath(ca_file).name)
-    # The Pod runners, through the controller's projection, and the command boxes.
-    assert {"environment-pod-setup", "sandbox"} <= sidecars.keys()
+    assert "environment-pod-setup" in sidecars
     assert {
         name: trust
         for name, trust in sidecars.items()

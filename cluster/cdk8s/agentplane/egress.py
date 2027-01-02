@@ -767,13 +767,7 @@ class Egress(Construct):
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             endpoint_selector=self.proxy.pods.selector,
             ingress=[
-                # Runner Pods, and the sandbox Actions' command boxes. command_sandbox.py imports this
-                # module, so its Pods are named here.
-                IngressRule.from_endpoints(
-                    runners.cilium,
-                    Pods.for_app(namespace=namespace, name="sandbox").cilium,
-                    ports=[self.proxy.pod_port],
-                ),
+                IngressRule.from_endpoints(runners.cilium, ports=[self.proxy.pod_port]),
                 Pods.for_app(namespace=namespace, name="app").admit(self.admin.pod_port),
                 self.proxy.pods.admit(self.admin.pod_port),
                 *(

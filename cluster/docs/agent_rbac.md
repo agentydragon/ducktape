@@ -152,7 +152,7 @@ the authorization proxy. Haku's full enforcement inventory lives in
 ### 5. claude-ai (OAuth Connections in agentplane-staging) — diagnostics, Coinbase key
 
 The `claude-ai` Identity in `agentplane-staging` is the standing principal for Connections
-enrolled from the Claude.ai MCP connector and the boxes they create
+enrolled from the Claude.ai MCP connector
 (`cluster/cdk8s/agentplane/actions_staging_policies.py`). Its reviewed Identity binding owns
 Action approvals and egress. The same-named ServiceAccount remains in the namespace with its
 explicit RoleBindings, but it has no Action-caller label and is not the PolicyBinding subject.
@@ -224,10 +224,10 @@ The chart renders a ServiceAccount, static RBAC, and an egress credential for ea
   and its Coinbase and Plaid readers. The `claude-ai` Identity gets the named CPAP and
   BuildBuddy reads through the shared diagnostics account in `baseline`.
 
-Sandbox Pods and Action command boxes project no Kubernetes-audience token: an agent reaches the
+Environment Pods project no Kubernetes-audience token: an agent reaches the
 API server only through the proxy as an account its policy grants, and learns the
 `kubectl --server <host> --token <placeholder>` invocation from that credential's description on
-the rules endpoint. A Sandbox with no use rule has no Kubernetes access. Direct ServiceAccount
+the rules endpoint. An Environment with no use rule has no Kubernetes access. Direct ServiceAccount
 authentication between Agentplane platform components remains supported independently.
 
 `cluster/cdk8s/test_agent_rbac.py` checks that the proxy impersonates only these accounts,

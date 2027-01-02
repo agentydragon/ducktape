@@ -26,7 +26,6 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
     HAKU_SHARED_ACTION_SETS,
     HAKU_SHARED_CORE_POLICIES,
     OVH_BILLING_POLICY,
-    SANDBOX_SELF_SET,
 )
 from cluster.cdk8s.agentplane.app_settings import (
     DUCKTAPE_PR_INSTRUCTIONS,
@@ -112,9 +111,6 @@ def preset_identities(namespace: str) -> list[PresetIdentity]:
                 GAFFER_CONTRIBUTE_POLICY,
                 COMMON_GITHUB_READ_SET,
                 gaffer_archive.NAME,
-                # The reviewed egress and Action sets, including the write-capable agentydragon-agent GitHub token
-                # (operator, 2026-10-24).
-                SANDBOX_SELF_SET,
                 # Every LLM route set (operator, 2026-12-29: "my public coder preset can have all of those allowed").
                 *llm_route_sets.account_route_sets(),
                 DUCKTAPE_PR_FAILED_JOBS_SET,

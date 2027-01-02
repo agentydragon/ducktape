@@ -1,22 +1,17 @@
 # agentplane's shared tools image: the command-line tools of a box that runs commands (<tools.nix>, which
 # the VM guest shares) on the nix-ld substrate FHS binaries need (<../../../nix/lib/nix-ld-image.nix>).
-# Its user is uid 1000 `runner`, home /home/runner. The runner image (<./image.nix>) is this
-# definition plus both harnesses, and the build image (<build.nix>) this definition plus Bazel and
-# what a build compiles with, so a tool added to <tools.nix> reaches all three and the VM guest.
+# Its user is uid 1000 `runner`, home /home/runner. The runner image (<./image.nix>) adds both harnesses.
 #
 # The egress proxy's CA comes from the pod, not from this image: nothing here sets SSL_CERT_FILE
 # or GIT_SSL_CAINFO. Pointing them at the public cacert bundle breaks TLS in-cluster, since the
 # proxy re-signs every external host with a CA that bundle lacks, and GIT_SSL_CAINFO overrides
 # git's `http.sslCAInfo`, so the pod's git configuration cannot repair it.
 #
-# Build:  nix build .#agentplane-sandbox-image
+# Build:  nix build .#environment-tools-image
 # Load:   docker load < result
 {
   pkgs,
-  # The released `agentplane` command (<../../cli/package.nix>), for an image that carries its own.
-  # The runner image takes it from the runner disk instead (//agentplane/env/images:disk_image).
-  agentplaneCli ? null,
-  name ? "agentplane-sandbox",
+  name,
   # What an image built on this one adds: packages linked into /bin beside the tools, and
   # directories appended to PATH.
   extraPaths ? [ ],
@@ -34,8 +29,6 @@ let
       pkgs.cacert
     ]
     ++ import ./tools.nix pkgs
-    # The Action, Notification and egress-rules APIs (<../../cli/SPEC.md>).
-    ++ pkgs.lib.optional (agentplaneCli != null) agentplaneCli
     ++ extraPaths;
     pathsToLink = [
       "/bin"

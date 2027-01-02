@@ -90,7 +90,6 @@ from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
     central_sampler,
-    command_sandbox,
     control_plane_workload,
     egress,
     github_observer,
@@ -143,7 +142,6 @@ from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_ac
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.staging_retained_volumes import add_claude_ai_volume_pair
 from cluster.cdk8s.agentplane.subjects import ServiceAccountRef
-from cluster.cdk8s.agentplane.workload_pod import PULL_SECRETS as WORKLOAD_PULL_SECRETS
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.external_creds import app as external_creds
@@ -692,8 +690,6 @@ LAYOUT = ManifestLayout(
         "agentplane-policy-controller",
         "agentplane-runner-disk",
         "agentplane-runtime-gateway",
-        "agentplane-sandbox",
-        "agentplane-sandbox-build",
         "agentplane-thread-service",
         "environment-tools",
     ),
@@ -1332,13 +1328,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         endpoint_selector=observer_webhook.pods.selector,
         ingress=[IngressRule.from_gateway(observer_webhook.pod_port)],
     )
-    command_sandbox.CommandSandbox(
-        chart,
-        "command-sandbox",
-        env,
-        runner_zone=node_scheduling.HIL_OVH_ZONE,
-        image_pull_secret_names=WORKLOAD_PULL_SECRETS,
-    ).add_platform_resources()
     for name, rules in sorted(EGRESS_POLICIES.items()):
         PolicySet(
             chart,
@@ -1351,9 +1340,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     # The issuer serves Environments' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
     workload_writers = policy_controller_config.WorkloadWriterNamespaces(
-        environment_controller=[env.namespace],
-        actions=[env.namespace],
-        standing=sorted(set(env.egress.standing_workload_namespaces)),
+        environment_controller=[env.namespace], standing=sorted(set(env.egress.standing_workload_namespaces))
     )
     controller = policy_controller.PolicyController(
         chart,

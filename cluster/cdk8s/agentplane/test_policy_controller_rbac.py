@@ -185,7 +185,7 @@ def test_staging_scopes_every_registration_writer(
     assert settings.HasField("workload_writer_namespaces")
     writers = settings.workload_writer_namespaces
     assert set(writers.environment_controller) == {STAGING_NAMESPACE}
-    assert set(writers.actions) == {STAGING_NAMESPACE}
+    assert not writers.actions
     # Every other namespace the issuer serves holds standing declarations.
     assert set(writers.standing) == set(settings.kubernetes.workload_issuance.namespaces) - {STAGING_NAMESPACE}
     config = mounted_settings.environments(staging_manifests)
@@ -208,7 +208,7 @@ def test_actions_uses_the_scoped_policy_service_reader(
         "pods/exec": ("get", "create"),
     }.items():
         for verb in verbs:
-            assert _allowed(permissions, "", resource, verb) == {STAGING_NAMESPACE}
+            assert not _allowed(permissions, "", resource, verb)
     for verb in ("get", "list", "watch"):
         assert _allowed(permissions, "", "serviceaccounts", verb) == caller_namespaces
     # The environments group reads Environments through EnvironmentService.

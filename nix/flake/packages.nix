@@ -101,22 +101,7 @@ ducktapePkgs
       {
         inherit pkgs self;
       };
-  # agentplane's sandbox image: a box's command-line tools, as one list
-  # (agentplane/env/images/tools_image.nix).
-  # Build: nix build .#agentplane-sandbox-image
-  # Load:  docker load < result
-  agentplane-sandbox-image = import ../../agentplane/env/images/tools_image.nix {
-    inherit pkgs;
-    agentplaneCli = self.packages.${system}.agentplane-cli;
-  };
-  # The build box's image: the sandbox image plus Bazel and its toolchain (agentplane/env/images/build.nix).
-  # Build: nix build .#agentplane-sandbox-build-image
-  # Load:  docker load < result
-  agentplane-sandbox-build-image = import ../../agentplane/env/images/build.nix {
-    inherit pkgs;
-    agentplaneCli = self.packages.${system}.agentplane-cli;
-  };
-  # The released static `agentplane` command that the sandbox and build images carry.
+  # The released static `agentplane` command.
   agentplane-cli = import ../../agentplane/cli/package.nix {
     inherit pkgs;
     binary = artifacts.agentplane-cli;

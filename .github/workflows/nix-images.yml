@@ -14,8 +14,6 @@ on:
       - ".github/workflows/nix-images.yml"
       - ".github/workflows/trusted-fork-pr-context.yml"
       - ".pre-commit-config.yaml"
-      - "agentplane/cli/package.nix"
-      - "agentplane/env/images/build.nix"
       - "agentplane/env/images/container-disk.nix"
       - "agentplane/env/images/ducktape_image_smoke.sh"
       - "agentplane/env/images/ducktape_tools_check.nix"
