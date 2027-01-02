@@ -28,6 +28,11 @@ message SessionPreset {
   string instructions = 6;
   string setup_script = 7 [(buf.validate.field).string.max_len = 65536];
   agentplane.runner_gateway.dispatcher.SessionOptions options = 8;
+  // Prefills the Identity for a Sampler Session without an Environment. Hosted Sessions use the Environment's Identity.
+  oneof identity {
+    string existing_identity = 9 [(buf.validate.field).string.min_len = 1];
+    EnvironmentPreset.IdentityToCreate new_identity = 10;
+  }
 }
 
 // The app resolves the pool name to a UID before allocation.

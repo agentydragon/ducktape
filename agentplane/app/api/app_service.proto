@@ -100,7 +100,7 @@ message ListEnvironmentPresetsRequest {}
 message ListEnvironmentPresetsResponse {
   // In the launch form's order.
   repeated agentplane.app.config.EnvironmentPreset presets = 1;
-  // The SessionPresets the presets name, by name.
+  // The SessionPreset catalog, including presets with no associated EnvironmentPreset.
   map<string, agentplane.app.config.SessionPreset> session_presets = 2;
 }
 
@@ -252,12 +252,15 @@ message CreateSessionRequest {
   reserved "name", "spec", "setup_script", "identity_name";
   // Caller-minted UUID; reconcile an uncertain outcome with this identity, never a fresh opening.
   string session_id = 2;
-  string environment_uid = 3;
-  // Expected Environment binding, confirmed against PolicyService before opening a Session.
+  // Omit for a central Sampler Session without a fixed executor.
+  optional string environment_uid = 3;
+  // The Session's Identity, confirmed against PolicyService. With an Environment, it must match its binding.
   string identity_uid = 7;
   SessionOverrides overrides = 8;
   // Absent inherits the SessionPreset; present replaces its options.
   agentplane.runner_gateway.dispatcher.SessionOptions options = 9;
+  // Selects a SessionPreset by key. If omitted, use the Environment's preset, if any.
+  optional string session_preset = 10;
 }
 
 message SessionOverrides {
@@ -266,7 +269,7 @@ message SessionOverrides {
   optional string model = 2;
   optional string reasoning_effort = 3;
   optional string instructions = 4;
-  // The supplied placement replaces the whole message and must match the target Environment.
+  // The supplied placement replaces the whole message and must match the target, if any.
   oneof placement_override {
     agentplane.proto.SessionPlacement placement = 5;
     google.protobuf.Empty clear_placement = 6;
