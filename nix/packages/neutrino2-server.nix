@@ -1,9 +1,12 @@
-# The packed GGUF needs the Inkling 2 Vulkan kernels from this llama.cpp 1.1.1 port.
+# The packed GGUF needs the Inkling 2 Vulkan kernels from this llama.cpp port. Its patches apply to
+# v1.1.1, so the source stays there while nixpkgs' recipe moves on.
 {
+  lib,
   llama-cpp-vulkan,
   fetchFromGitHub,
   npmHooks,
   nodejs_latest,
+  shaderc,
 }:
 let
   port = fetchFromGitHub {
@@ -13,9 +16,15 @@ let
     hash = "sha256-a6wmYnevHJgzWkoEY6yRy1euhlaWymRdr2h16KufDa8=";
   };
 in
-assert llama-cpp-vulkan.version == "1.1.1";
 llama-cpp-vulkan.overrideAttrs (old: {
   pname = "neutrino2-vulkan-rugged";
+  version = "1.1.1";
+  src = fetchFromGitHub {
+    owner = "ggml-org";
+    repo = "llama.cpp";
+    tag = "v1.1.1";
+    hash = "sha256-TbaztJwADE4M3BsdAQ/tz44UuzHWDRU6uWZWInzjgLw=";
+  };
   patches =
     (old.patches or [ ])
     ++ map (file: "${port}/patches/${file}.patch") [
@@ -34,12 +43,25 @@ llama-cpp-vulkan.overrideAttrs (old: {
     ];
   # Only the router needs a web UI.
   npmDeps = null;
-  nativeBuildInputs = builtins.filter (
-    p: p != npmHooks.npmConfigHook && p != nodejs_latest
-  ) old.nativeBuildInputs;
+  # v1.1.1 compiles its shaders with `glslc`; nixpkgs' newer recipe builds Shaderc from source.
+  nativeBuildInputs = [
+    shaderc
+  ]
+  ++ builtins.filter (p: p != npmHooks.npmConfigHook && p != nodejs_latest) old.nativeBuildInputs;
   preConfigure = "";
-  cmakeFlags = old.cmakeFlags ++ [
-    "-DLLAMA_BUILD_UI=OFF"
-    "-DLLAMA_USE_PREBUILT_UI=OFF"
-  ];
+  cmakeFlags =
+    builtins.filter (
+      flag:
+      !(lib.any (name: lib.hasPrefix "-D${name}:" flag) [
+        "GGML_VULKAN_SHADERC_SOURCE_DIR"
+        "LLAMA_BUILD_COMMIT"
+        "LLAMA_BUILD_NUMBER"
+      ])
+    ) old.cmakeFlags
+    ++ [
+      (lib.cmakeFeature "LLAMA_BUILD_NUMBER" "12977")
+      (lib.cmakeFeature "LLAMA_BUILD_COMMIT" "1579b02")
+      "-DLLAMA_BUILD_UI=OFF"
+      "-DLLAMA_USE_PREBUILT_UI=OFF"
+    ];
 })

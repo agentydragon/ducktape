@@ -111,26 +111,6 @@
           name: path: (artifactData.pins.${name} or { }) // { overridePath = path; }
         ) artifactOverrides;
 
-      # Keep the developer Ruff binary aligned with the repository's pinned
-      # Python and Bazel toolchains while nixpkgs catches up.
-      ruffLatest = pkgs.stdenvNoCC.mkDerivation {
-        pname = "ruff";
-        version = "0.17.6";
-        src = pkgs.fetchurl {
-          url = "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz";
-          hash = "sha256-lLM3kfSM1UqzWtZzpEOlwAHT5th+/+q6mJkHC3ANRfM=";
-        };
-        nativeBuildInputs = [ pkgs.autoPatchelfHook ];
-        buildInputs = [ pkgs.stdenv.cc.cc.lib ];
-        dontBuild = true;
-        dontConfigure = true;
-        dontCheck = true;
-        installPhase = ''
-          install -Dm755 ruff $out/bin/ruff
-        '';
-        meta.mainProgram = "ruff";
-      };
-
       # CI-released artifact pins (nix/artifact-pins.json), updated by sync-pins.yml.
       # Use Nixpkgs fetchurl derivations, not builtins.fetchurl: hosts behind
       # restricted egress can substitute these fixed-output paths from Attic
@@ -167,6 +147,9 @@
         inherit system;
         config.allowUnfree = true;
       };
+
+      # Keep this at the version in `devinfra/lockfile.json`, which Bazel uses; stable nixpkgs is older.
+      ruffLatest = pkgsUnstable.ruff;
 
       pkgsMaster = import nixpkgs-master {
         inherit system;
