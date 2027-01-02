@@ -1,3 +1,4 @@
+import { egressAdminReadsNotification, egressRulesReadsNotification } from "./egress";
 import type { ActionRequest } from "../../../action_service/api/action_service_pb";
 import { actionArguments, actionIdentity, actionPresentation } from "../presentation";
 import { githubTitles } from "../schemas/github/titles";
@@ -104,6 +105,8 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
   environmentEntry(environmentNotificationFormatters),
   sessionEntry(sessionNotificationFormatters),
   policyNotificationEntry,
+  egressAdminReadsNotification,
+  egressRulesReadsNotification,
   historyEntry(historyNotificationFormatters),
   [historyWaitActionGroup, historyWaitNotificationFormatters],
   ["home_assistant", fixedNotifications(homeAssistantTitles)],
