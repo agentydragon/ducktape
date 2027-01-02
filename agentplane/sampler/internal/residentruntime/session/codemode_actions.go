@@ -12,7 +12,7 @@ import (
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -212,23 +212,18 @@ func actionSubmission(action *pb.Action, input json.RawMessage) (*structpb.Struc
 	return arguments, profileID, runAs, nil
 }
 
-func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation codemode.ToolInvocation) (codemode.DelegateResult, codemode.DelegateResult, error) {
-	var empty codemode.DelegateResult
-	reject := func(message string) (codemode.DelegateResult, codemode.DelegateResult, error) {
-		if err := r.finishToolIntent(ctx, intent, toolError(message), nil); err != nil {
-			return empty, empty, err
-		}
-		reply := codemode.DelegateResult{Status: "error", Message: message}
-		return reply, reply, nil
+func (r *CodeMode) invokeAction(ctx context.Context, intent string, request *intentrecord.ToolRequest) error {
+	reject := func(message string) error {
+		return r.settleWorkerTool(ctx, intent, toolError(message), nil, message)
 	}
 	if r.actions == nil {
 		return reject("Actions are not configured")
 	}
-	if invocation.ToolName.Namespace == nil {
+	if request.ToolNamespace == nil {
 		// Read directly under the Session's delegation. Submitting a lookup as
 		// another Action could itself require approval or lose its receipt.
 		var fields map[string]string
-		if err := json.Unmarshal(invocation.Input, &fields); err != nil || len(fields) != 1 ||
+		if err := json.Unmarshal(request.GetInput(), &fields); err != nil || len(fields) != 1 ||
 			(fields["request_id"] == "" && fields["idempotency_key"] == "") {
 			return reject("Supply exactly one of request_id or idempotency_key")
 		}
@@ -244,7 +239,7 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 		}
 		encoded, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(receipt)
 		if err != nil {
-			return empty, empty, err
+			return err
 		}
 		return r.finishActionTool(ctx, intent, encoded)
 	}
@@ -252,11 +247,11 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	if snapshot.Groups == nil {
 		return reject("Action catalog is not yet available")
 	}
-	group := snapshot.Groups[*invocation.ToolName.Namespace]
+	group := snapshot.Groups[*request.ToolNamespace]
 	kind := group.GetExecutorKind()
 	var action *pb.Action
 	for _, candidate := range group.GetActions() {
-		if candidate.GetName() == invocation.ToolName.Name && snapshot.Ready(candidate) {
+		if candidate.GetName() == request.GetToolName() && snapshot.Ready(candidate) {
 			action = candidate
 			break
 		}
@@ -264,7 +259,7 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	if action == nil || kind == pb.ExecutorKind_EXECUTOR_KIND_UNSPECIFIED {
 		return reject("Action is not in the current catalog")
 	}
-	arguments, profileID, runAs, err := actionSubmission(action, invocation.Input)
+	arguments, profileID, runAs, err := actionSubmission(action, request.GetInput())
 	if err != nil {
 		return reject("Invalid Action input: " + err.Error())
 	}
@@ -280,11 +275,11 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 		}
 		result, err := actionresult.StructuredResult(reply)
 		if err != nil {
-			return empty, empty, err
+			return err
 		}
 		encoded, err := json.Marshal(result)
 		if err != nil {
-			return empty, empty, err
+			return err
 		}
 		return r.finishActionTool(ctx, intent, encoded)
 	}
@@ -301,13 +296,13 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	}
 	// RecordToolIntent committed this key before any submission. A lost response is recovered
 	// by that exact key; neither approval waits nor transport failures submit another Action.
-	title := []rune("Run " + *invocation.ToolName.Namespace + "/" + invocation.ToolName.Name)
+	title := []rune("Run " + *request.ToolNamespace + "/" + request.GetToolName())
 	if len(title) > 60 {
 		title = title[:60]
 	}
 	submission := &pb.SubmitActionRequestRequest{
 		IdempotencyKey:     intent,
-		Action:             &pb.ActionIdentity{Group: *invocation.ToolName.Namespace, Name: invocation.ToolName.Name},
+		Action:             &pb.ActionIdentity{Group: *request.ToolNamespace, Name: request.GetToolName()},
 		Arguments:          arguments,
 		Title:              string(title),
 		ExecutionProfileId: profileID,
@@ -329,33 +324,28 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 		}
 	}
 	if err := r.recordActionReceipt(ctx, intent, receipt); err != nil {
-		return empty, empty, err
+		return err
 	}
 	receipt, err = r.actions.Await(ctx, receipt.GetId())
 	if err != nil {
-		return empty, empty, err
+		return err
 	}
 	if err := r.recordActionReceipt(ctx, intent, receipt); err != nil {
-		return empty, empty, err
+		return err
 	}
 	result, err := actionresult.Result(receipt, kind, "")
 	if err != nil {
-		return empty, empty, err
+		return err
 	}
 	encoded, err := json.Marshal(result)
 	if err != nil {
-		return empty, empty, err
+		return err
 	}
 	return r.finishActionTool(ctx, intent, encoded)
 }
 
-func (r *CodeMode) finishActionTool(ctx context.Context, intent string, encoded json.RawMessage) (codemode.DelegateResult, codemode.DelegateResult, error) {
-	var empty codemode.DelegateResult
-	if err := r.finishToolIntent(ctx, intent, &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Output{Output: encoded}}, encoded); err != nil {
-		return empty, empty, err
-	}
-	reply := codemode.DelegateResult{Status: "ok", Value: &codemode.ToolResult{Type: "tool/result", Result: encoded}}
-	return reply, reply, nil
+func (r *CodeMode) finishActionTool(ctx context.Context, intent string, encoded json.RawMessage) error {
+	return r.settleWorkerTool(ctx, intent, &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_Output{Output: encoded}}, encoded, "")
 }
 
 func (r *CodeMode) recordActionReceipt(ctx context.Context, intent string, receipt *pb.ActionRequest) error {

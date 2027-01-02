@@ -108,7 +108,7 @@ func TestReconcileTimeoutLeavesSessionForNextClaim(t *testing.T) {
 func TestPoolReconcilesStampedLegacyHostOnce(t *testing.T) {
 	ctx := t.Context()
 	store, _, owner := storetest.ClaimedSession(t, integrationDatabase)
-	if err := store.StampCodeHostInstance(ctx, owner, uuid.NewString()); err != nil {
+	if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.CellResult(ctx, owner, "fixture-legacy-cell", executionstate.CellLive); err != nil {

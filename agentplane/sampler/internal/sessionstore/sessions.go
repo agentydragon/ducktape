@@ -14,7 +14,7 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -182,27 +182,6 @@ func (s *Store) CodeSessionEpoch(ctx context.Context, owner Owner) (int, error) 
 		return lockOwnerField(ctx, tx, owner, "code_session_epoch", &epoch)
 	})
 	return epoch, err
-}
-
-// StampCodeHostInstance records a host generation only after a logical session has opened.
-// A changed marker must first be reconciled before any cell is dispatched on the new host.
-func (s *Store) StampCodeHostInstance(ctx context.Context, owner Owner, instanceID string) error {
-	if _, err := uuid.Parse(instanceID); err != nil {
-		return protocol.ErrInvalid
-	}
-	return s.transaction(ctx, "sampler.stamp_code_host_instance", func(ctx context.Context, tx *sql.Tx) error {
-		var previous sql.NullString
-		if err := lockOwnerField(ctx, tx, owner, "code_host_instance", &previous); err != nil {
-			return err
-		}
-		if previous.Valid {
-			if previous.String != instanceID {
-				return codemode.ErrHostInstanceChanged
-			}
-			return nil
-		}
-		return sqlcdb.New(tx).SetCodeHostInstance(ctx, instanceID, owner.ConversationID)
-	})
 }
 
 // Decode a fresh copy so callers can overlay live state without changing the retained launch.

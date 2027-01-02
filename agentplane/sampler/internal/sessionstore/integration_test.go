@@ -21,7 +21,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executorintent"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
@@ -524,7 +524,7 @@ func TestResponseEvidenceRejectsLateRecordsForClosedIntent(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			store, session, owner := claimedSession(t)
 			if scenario == "abandoned-with-successor" {
-				if err := store.StampCodeHostInstance(t.Context(), owner, uuid.NewString()); err != nil {
+				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, uuid.NewString()); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1114,7 +1114,7 @@ func TestHealthyCodeHostSkipsRetainedContext(t *testing.T) {
 			store, _, owner := claimedSession(t)
 			ctx := t.Context()
 			host := uuid.NewString()
-			if err := store.StampCodeHostInstance(ctx, owner, host); err != nil {
+			if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, host); err != nil {
 				t.Fatal(err)
 			}
 			if err := store.AppendInput(ctx, owner, "retained input"); err != nil {
@@ -1222,7 +1222,7 @@ func recoverCompactedSession(t *testing.T, store *Store, api protocol.APIStyle, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.StampCodeHostInstance(ctx, owner, uuid.NewString()); err != nil {
+	if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
 	restoreCount := func() uint64 {
@@ -1298,7 +1298,7 @@ func TestStoreCodeHostLossNoticesOnceAndFencesPendingCalls(t *testing.T) {
 			if changed, err := store.ReconcileCodeHostLoss(t.Context(), owner, successor, encoding); err != nil || changed {
 				t.Fatalf("first-ever host use emitted loss: changed=%v err=%v", changed, err)
 			}
-			if err := store.StampCodeHostInstance(t.Context(), owner, previous); err != nil {
+			if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, previous); err != nil {
 				t.Fatal(err)
 			}
 			if changed, err := store.ReconcileCodeHostLoss(t.Context(), owner, previous, encoding); err != nil || changed {
@@ -1322,9 +1322,7 @@ func TestStoreCodeHostLossNoticesOnceAndFencesPendingCalls(t *testing.T) {
 				t.Fatal(err)
 			}
 			newOwner := claim(t, store, session)
-			if err := store.StampCodeHostInstance(t.Context(), newOwner, successor); !errors.Is(err, codemode.ErrHostInstanceChanged) {
-				t.Fatalf("new host overwrote unacknowledged state loss: %v", err)
-			}
+
 			changed, err := store.ReconcileCodeHostLoss(t.Context(), newOwner, successor, encoding)
 			if err != nil || !changed {
 				t.Fatalf("host loss not reconciled: changed=%v err=%v", changed, err)
@@ -1351,7 +1349,7 @@ func TestStoreCodeHostLossNoticesOnceAndFencesPendingCalls(t *testing.T) {
 				t.Fatalf("host loss notice duplicated: changed=%v err=%v", changed, err)
 			}
 			assertRecoveredToolFailure(t, store, session.ID, "lost-host-call", "before this call was dispatched")
-			if err := store.StampCodeHostInstance(t.Context(), newOwner, successor); err != nil {
+			if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, newOwner.ConversationID, successor); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -1586,9 +1584,7 @@ func TestHostSetupRejectsExpiredLease(t *testing.T) {
 	if _, err := store.CodeSessionEpoch(ctx, owner); !errors.As(err, new(*LostOwnershipError)) {
 		t.Errorf("code session epoch: got %v, want lost ownership", err)
 	}
-	if err := store.StampCodeHostInstance(ctx, owner, uuid.NewString()); !errors.As(err, new(*LostOwnershipError)) {
-		t.Errorf("host stamp: got %v, want lost ownership", err)
-	}
+
 	if err := store.PreparedWorkspace(ctx, owner, session.ID); !errors.As(err, new(*LostOwnershipError)) {
 		t.Errorf("prepared workspace: got %v, want lost ownership", err)
 	}
@@ -1730,7 +1726,7 @@ func TestStoreRecoveryPreservesLinkedCodeModeCall(t *testing.T) {
 			}
 			var legacyIntent string
 			if scenario == "handoff with lost legacy host" {
-				if err := store.StampCodeHostInstance(ctx, owner, uuid.NewString()); err != nil {
+				if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, uuid.NewString()); err != nil {
 					t.Fatal(err)
 				}
 				legacyIntent, err = store.RecordToolIntent(ctx, owner, &intentrecord.ToolRequest{ToolName: "fixture_legacy_call"})
@@ -1797,7 +1793,7 @@ func TestStoreRecoveryPreservesLinkedCodeModeCall(t *testing.T) {
 
 func TestStoreCodeHostLossAbandonsLiveProcessHandleWithRetainedEvidence(t *testing.T) {
 	store, session, owner := claimedSession(t)
-	if err := store.StampCodeHostInstance(t.Context(), owner, uuid.NewString()); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.RegisterModelProcess(t.Context(), owner, "lost-process", 77, false); err != nil {
@@ -1947,7 +1943,7 @@ func TestStoreBlockSettlesAtNextClaimOnlyWithoutOutsideEffects(t *testing.T) {
 
 func TestStoreCodeHostLossAfterSettledCellWithoutLiveHandles(t *testing.T) {
 	store, session, owner := claimedSession(t)
-	if err := store.StampCodeHostInstance(t.Context(), owner, uuid.NewString()); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.CellResult(t.Context(), owner, "settled-cell", "completed"); err != nil {
@@ -1989,7 +1985,7 @@ func TestStoreCodeHostLossLeavesUnrelatedPendingCallForDispatcher(t *testing.T) 
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.StampCodeHostInstance(t.Context(), owner, uuid.NewString()); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
 	intentID, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())

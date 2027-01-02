@@ -786,7 +786,7 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 	if err != nil || command == nil || command.ID != commandID {
 		t.Fatalf("active command=%v err=%v", command, err)
 	}
-	if err := store.StampCodeHostInstance(t.Context(), oldOwner, priorHostID); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, oldOwner.ConversationID, priorHostID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.PrepareSamplingContext(t.Context(), oldOwner); err != nil {
