@@ -387,7 +387,7 @@ let
     "top"
   ];
 
-  # Special log viewing commands - ONLY for sudoers, NOT for Claude Code/Gemini
+  # Special log viewing commands - ONLY for sudoers, NOT for Claude Code
   # Plain command strings with path wildcards that don't fit the structured format
   # Disabled: sudoers `*` matches `/`, so `/var/log/*` also matches `/var/log/../../etc/shadow`;
   # `less` also has a shell escape.
