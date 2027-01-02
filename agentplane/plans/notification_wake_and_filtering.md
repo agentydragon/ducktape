@@ -1,7 +1,8 @@
 # Notifications: reliable wake, watch lifetime and filtering
 
-**Inputs only; no design chosen.** The operator asked on 2027-01-01 to record these as "inputs to record for
-design". [`NOTIFICATION_WAKE_FILTER_DESIGN`](task_dag.md#notification_wake_filter_design--reliable-wake-watch-lifetime-and-notice-filtering)
+**Direction set 2027-01-02; mechanism not chosen.** The operator wants to replace the current notification model
+with one the agent controls (their words below). How is open, to be found by trying it out. The 2027-01-01 entries
+were recorded as "inputs to record for design". [`NOTIFICATION_WAKE_FILTER_DESIGN`](task_dag.md#notification_wake_filter_design--reliable-wake-watch-lifetime-and-notice-filtering)
 tracks it. When the next notice goes out stays in [notice delivery](notice_delivery.md); standing agents and cron
 stay in [persistent agents](persistent_agents.md).
 
@@ -42,6 +43,14 @@ Around them:
   would probably need me to actually test it out". 20:48: "If we go test it it might also mean having to change
   things like the agentplane guide or telling the agent to disregard the subscription requirements or such, so
   testing the things in parallel with normal sessions might be annoying".
+
+## Operator direction, 2027-01-02 01:19 UTC
+
+"replacing notifications with something more agent controllable like potentially persistent mode style stuff where
+agent runs its own notifications or Claude code style stuff however they actually do it. Main pain around the current
+notification model is we still have spam in it. I expect current models should be completely capable of correctly
+managing their own notifications, if given the opportunity. We would just need to try out how exactly we would make
+it work."
 
 ## Evidence: the January 1 inbox flood
 
