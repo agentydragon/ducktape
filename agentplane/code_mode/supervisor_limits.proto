@@ -109,7 +109,8 @@ message SupervisorLimits {
   // Combined worker stdout and stderr retained for one structured log record.
   int32 max_worker_log_bytes = 21 [(buf.validate.field).int32 = {gt: 0, lte: 1048576}];
   // Number of pending JavaScript timers per cell, independent of callback slots.
-  // CLEANUP(added 2027-01-02): Make required after the deployed and rollback
-  // configurations carry the setting; older images reject this field.
-  optional int32 max_timers = 22 [(buf.validate.field).int32.gt = 0];
+  optional int32 max_timers = 22 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
 }

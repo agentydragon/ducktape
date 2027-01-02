@@ -38,11 +38,6 @@ func loadSettings(path string) (*supervisorconfig.Settings, error) {
 	if err := protosettings.Decode(path, settings, settings.ProtoReflect().Descriptor().FullName()); err != nil {
 		return nil, err
 	}
-	// CLEANUP(added 2027-01-02): Remove once every deployed supervisor config supplies max_timers
-	// and the approved rollback image also accepts it. Old images reject the new field.
-	if limits := settings.GetLimits(); limits != nil && limits.MaxTimers == nil {
-		limits.MaxTimers = new(int32(1024))
-	}
 	if err := protosettings.Validate(settings); err != nil {
 		return nil, err
 	}
