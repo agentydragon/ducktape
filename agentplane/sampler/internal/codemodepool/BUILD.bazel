@@ -34,13 +34,18 @@ go_test(
     srcs = ["recovery_integration_test.go"],
     data = [
         "//agentplane/code_mode/rust_worker:code_mode_worker",
+        "//agentplane/code_mode/rust_worker:sandbox_probe",
         "//agentplane/sampler/supervisor:code_mode_supervisor",
     ],
     embed = [":codemodepool"],
     env = {
+        "CODE_MODE_LOSS_SANDBOX_PROBE": "$(rlocationpath //agentplane/code_mode/rust_worker:sandbox_probe)",
         "CODE_MODE_LOSS_SUPERVISOR": "$(rlocationpath //agentplane/sampler/supervisor:code_mode_supervisor)",
         "CODE_MODE_LOSS_WORKER": "$(rlocationpath //agentplane/code_mode/rust_worker:code_mode_worker)",
     },
+    # Match the Sampler acceptance suite: boot a fresh guest with the hosted
+    # kernel, rather than reusing snapshots that predate Landlock ABI 6.
+    exec_properties = {"test.recycle-runner": "false"},
     tags = ["requires_docker"],
     deps = [
         "//agentplane/code_mode:code_mode_go_proto",
