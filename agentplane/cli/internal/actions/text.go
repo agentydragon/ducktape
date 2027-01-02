@@ -39,7 +39,7 @@ func receiptLine(r *action_servicepb.ActionRequest) (string, error) {
 	if _, err := checkedReceipt(r); err != nil {
 		return "", err
 	}
-	state := invocation.EnumSuffix(r.GetState().String(), "ACTION_STATE_")
+	state := r.GetState().String()
 	line := invocation.Fields(r.GetId(), state, r.GetAction().GetGroup()+"/"+r.GetAction().GetName(), strconv.Quote(r.GetTitle()))
 	if profile := r.GetExecutionProfile(); profile != nil {
 		line += "  profile: " + profile.GetId() + " (" + invocation.FirstLine(profile.GetDescription()) + ")"
@@ -96,7 +96,7 @@ func resultText(result *structpb.Value) (string, error) {
 }
 
 func eventLine(event *action_servicepb.ActionEvent) (string, error) {
-	line := invocation.Fields(strconv.Itoa(int(event.GetSequence())), invocation.EnumSuffix(event.GetState().String(), "ACTION_STATE_"))
+	line := invocation.Fields(strconv.Itoa(int(event.GetSequence())), event.GetState().String())
 	if event.GetAt() != nil {
 		if err := event.GetAt().CheckValid(); err != nil {
 			return "", invocation.InvalidResponse("at: %v", err)
@@ -118,6 +118,6 @@ func cancellationLine(cancellation *action_servicepb.CancelActionRequestResponse
 	if err != nil {
 		return "", err
 	}
-	outcome := invocation.EnumSuffix(cancellation.GetOutcome().String(), "CANCELLATION_OUTCOME_")
+	outcome := cancellation.GetOutcome().String()
 	return invocation.Fields(outcome, requestLine), nil
 }

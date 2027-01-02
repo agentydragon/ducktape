@@ -311,10 +311,10 @@ func (a *commands) post(ctx context.Context, client action_servicepb.ActionServi
 }
 
 func actionState(value string) (action_servicepb.ActionState, error) {
-	name := "ACTION_STATE_" + strings.ToUpper(value)
-	state := action_servicepb.ActionState(action_servicepb.ActionState_value[name])
-	if !actionstate.Valid(state) {
-		return 0, invocation.UsageFailure("unknown Action state %q", value)
+	number, ok := action_servicepb.ActionState_value[value]
+	state := action_servicepb.ActionState(number)
+	if !ok || !actionstate.Valid(state) {
+		return 0, invocation.UsageFailure("--state wants a full ActionState such as ACTION_STATE_SUCCEEDED, got %q", value)
 	}
 	return state, nil
 }
@@ -354,7 +354,7 @@ unlimited). To continue, pass the last item's id as --after.`,
 			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, (*action_servicepb.ActionRequest).GetId, receiptLine, protojson.MarshalOptions{})
 		}),
 	}
-	command.Flags().StringArrayVar(&states, "state", nil, "only requests in this state; repeatable")
+	command.Flags().StringArrayVar(&states, "state", nil, "full ActionState such as ACTION_STATE_SUCCEEDED; repeatable")
 	command.Flags().IntVar(&limit, "limit", invocation.DefaultLimit, "stop after this many items; 0 is unlimited")
 	command.Flags().StringVar(&after, "after", "", "continue after this request id")
 	return command

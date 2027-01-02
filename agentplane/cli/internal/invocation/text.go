@@ -10,7 +10,3 @@ func FirstLine(text string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	return line
 }
-
-func EnumSuffix(name, prefix string) string {
-	return strings.ToLower(strings.TrimPrefix(name, prefix))
-}

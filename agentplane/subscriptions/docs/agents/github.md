@@ -48,9 +48,10 @@ defaults unless you select one or more of these interests.
 These flags compose.
 `--checks` uses an unfiltered `check_run` selector, so it includes in-progress check runs and permits
 repair of current check facts. Repeat the command to return the same subscription. `--event
-NAME[:ACTION[,ACTION]]` adds a granular selector alongside interest flags. With `--event` alone, it
-replaces the service defaults. The command exits `4` when the response is a cancelled subscription (pass a new
-`--key`).
+NAME[:ACTION[,ACTION]]` takes the exact protobuf enum name, for example
+`--event GITHUB_EVENT_NAME_ISSUE_COMMENT:created`. It adds a selector alongside interest flags;
+used alone, it replaces the service defaults. The command exits `4` when the response is a
+cancelled subscription (pass a new `--key`).
 
 Use `agentplane notifications subscribe github branch OWNER/REPO NAME` for a branch. With no flags it
 explicitly selects `push`, `create` and `delete`, which also enables periodic current-head observations.
@@ -77,10 +78,9 @@ this `source`:
 The `subject` is `{"pullRequest":{"number":123}}`, `{"issue":{"number":123}}`,
 `{"branch":{"name":"devel"}}` or `{"commit":{"sha":"FULL_40_CHARACTER_COMMIT_SHA"}}`. Omit `events`
 for the subject's defaults. To narrow a pull request to comments, add
-`"events":[{"event":"GITHUB_EVENT_NAME_ISSUE_COMMENT","actions":["created"]}]` to the source (the
-`event` is `GITHUB_EVENT_NAME_` and the upper-case webhook event name); workflow-job notifications
-require an explicit filter. Pull requests also select Agentplane's `mergeability_changed` observation
-by default. Use `--event mergeability_changed` to follow only that selector; it accepts no action
+`"events":[{"event":"GITHUB_EVENT_NAME_ISSUE_COMMENT","actions":["created"]}]` to the source.
+Use the exact `GitHubEventName` enum value; workflow-job notifications require an explicit filter. Pull requests also select Agentplane's `mergeability_changed` observation
+by default. Use `--event GITHUB_EVENT_NAME_MERGEABILITY_CHANGED` to follow only that selector; it accepts no action
 suffix. Agentplane reports conflicts and transitions to either mergeable or conflicted. A subscriber
 joining a PR that is already conflicted receives a current snapshot, which may use a cached observation
 from before subscription creation; this is not replay of transition history. It emits no event while mergeability is pending. The service monitors both the PR head
@@ -91,9 +91,9 @@ selector is available only for pull requests. Use real repository identifiers.
 Pull-request defaults report completed `check_run` facts and all `status` facts. While a PR subscription is
 active, the service periodically checks the current head, lifecycle, mergeability and selected CI and feedback
 facts, even if no webhook arrives. GitHub throttling and backoff can delay these checks. GitHub redelivery is
-needed to recover the history of missed webhook actions. An explicitly unfiltered `--event check_run` follows
+needed to recover the history of missed webhook actions. An explicitly unfiltered `--event GITHUB_EVENT_NAME_CHECK_RUN` follows
 all observed check-run states.
-Explicit check-run action filters such as `--event check_run:created` select actual webhook actions only; repair
+Explicit check-run action filters such as `--event GITHUB_EVENT_NAME_CHECK_RUN:created` select actual webhook actions only; repair
 does not invent or replay actions. A check run whose current state is completed may produce a completed fact for the default
 subscription even when its `created` webhook was missed, without claiming that the created action was recovered.
 The existing subscribe command and default filters stay the same. This reads current facts GitHub exposes for the
@@ -119,8 +119,8 @@ When you see the same comment on GitHub and in the inbox, compare the ID, update
 After reading current state, continue independent work or end your turn. A later notice can start
 another turn while the harness remains running.
 
-Use `--event issue_comment` for conversation comments or `--event pull_request_review_comment`
-for inline comments. An action suffix such as `issue_comment:created` asks for actual webhook
+Use `--event GITHUB_EVENT_NAME_ISSUE_COMMENT` for conversation comments or `--event GITHUB_EVENT_NAME_PULL_REQUEST_REVIEW_COMMENT`
+for inline comments. An action suffix such as `GITHUB_EVENT_NAME_ISSUE_COMMENT:created` asks for actual webhook
 actions only. A recovered comment carries the current text, with no inferred action. Polls cannot
 recover a comment deleted between reads or reconstruct intermediate edits. Check
 `github.issueComments` and `github.reviewComments` for the last successful reads and retries.

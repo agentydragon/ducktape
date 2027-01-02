@@ -28,12 +28,6 @@ Subscriptions deliver notices to a Session inbox, so a long wait costs no turn; 
 another Session's inbox. Inbox reads are non-destructive; acknowledgement advances the handled prefix.
 No command here reports an Action outcome; cancel removes a subscription and never cancels an Action.`
 
-const (
-	githubEventPrefix  = "GITHUB_EVENT_NAME_"
-	sessionEventPrefix = "SESSION_EVENT_NAME_"
-	failureKindPrefix  = "SOURCE_FAILURE_KIND_"
-)
-
 var notificationJSONOptions = protojson.MarshalOptions{EmitUnpopulated: true}
 
 var (
@@ -116,17 +110,18 @@ func (a *commands) notificationSessionID(flag string) (string, error) {
 	return sessionID, nil
 }
 
-// parseEvents parses NAME[:ACTION[,ACTION]] filters. selectedEvents canonicalizes them after adding presets.
+// parseEvents parses exact protobuf event names and optional webhook actions. selectedEvents canonicalizes them after adding presets.
 func parseEvents(specs []string) ([]*notificationspb.GitHubEventFilter, error) {
 	var filters []*notificationspb.GitHubEventFilter
 	for _, spec := range specs {
 		name, actions, hasActions := strings.Cut(spec, ":")
-		event := notificationspb.GitHubEventName(notificationspb.GitHubEventName_value[githubEventPrefix+strings.ToUpper(name)])
-		if name == "" || event == notificationspb.GitHubEventName_GITHUB_EVENT_NAME_UNSPECIFIED {
-			return nil, invocation.UsageFailure("--event wants NAME[:ACTION[,ACTION]] with a GitHub event name such as issue_comment, got %q", spec)
+		number, ok := notificationspb.GitHubEventName_value[name]
+		event := notificationspb.GitHubEventName(number)
+		if !ok || event == notificationspb.GitHubEventName_GITHUB_EVENT_NAME_UNSPECIFIED {
+			return nil, invocation.UsageFailure("--event wants a full GitHubEventName such as GITHUB_EVENT_NAME_ISSUE_COMMENT[:ACTION[,ACTION]], got %q", spec)
 		}
 		if event == notificationspb.GitHubEventName_GITHUB_EVENT_NAME_MERGEABILITY_CHANGED && hasActions {
-			return nil, invocation.UsageFailure("--event mergeability_changed does not accept actions")
+			return nil, invocation.UsageFailure("--event %s does not accept actions", event)
 		}
 		filter := &notificationspb.GitHubEventFilter{Event: event}
 		if actions != "" {
@@ -242,7 +237,7 @@ func branchHeadEvents() []*notificationspb.GitHubEventFilter {
 }
 
 func addGitHubSubscriptionFlags(command *cobra.Command, events *[]string, checks *bool, checksHelp string, lifetime *optionalInt, key, session *string) {
-	command.Flags().StringArrayVar(events, "event", nil, "repeatable GitHub event selector NAME[:ACTION[,ACTION]]")
+	command.Flags().StringArrayVar(events, "event", nil, "repeatable full GitHubEventName[:ACTION[,ACTION]], e.g. GITHUB_EVENT_NAME_ISSUE_COMMENT:created")
 	command.Flags().BoolVar(checks, "checks", false, checksHelp)
 	command.Flags().Var(lifetime, "lifetime-days", "subscription lifetime in days (service default 7)")
 	command.Flags().StringVar(key, "key", "", "idempotency key; derived from the source if absent")
@@ -264,9 +259,10 @@ func (a *commands) subscribeSessionCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "session SESSION_ID --event EVENT [--event EVENT]... [--session INBOX_SESSION_ID] [--key KEY] [--lifetime-days N]",
 		Short: "Follow selected events on another Session in your inbox",
-		Long: `Select turn_started, turn_ended, closed, failed or status_changed. Status_changed includes
-the initial snapshot. Observations may coalesce, so short turns may be missed. Requires read
-access to the watched Session and ownership of a different receiving Session.`,
+		Long: `Select full protobuf enum names: SESSION_EVENT_NAME_TURN_STARTED, SESSION_EVENT_NAME_TURN_ENDED,
+SESSION_EVENT_NAME_CLOSED, SESSION_EVENT_NAME_FAILED or SESSION_EVENT_NAME_STATUS_CHANGED.
+The status-changed event includes the initial snapshot. Observations may coalesce, so short turns may
+be missed. Requires read access to the watched Session and ownership of a different receiving Session.`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if err := cobra.ExactArgs(1)(cmd, args); err != nil {
 				return err
@@ -276,9 +272,10 @@ access to the watched Session and ownership of a different receiving Session.`,
 			}
 			interests = nil
 			for _, name := range events {
-				event := notificationspb.SessionEventName(notificationspb.SessionEventName_value[sessionEventPrefix+strings.ToUpper(name)])
-				if name != strings.ToLower(name) || event == notificationspb.SessionEventName_SESSION_EVENT_NAME_UNSPECIFIED {
-					return invocation.UsageFailure("unknown Session event %q: choose turn_started, turn_ended, closed, failed or status_changed", name)
+				number, ok := notificationspb.SessionEventName_value[name]
+				event := notificationspb.SessionEventName(number)
+				if !ok || event == notificationspb.SessionEventName_SESSION_EVENT_NAME_UNSPECIFIED {
+					return invocation.UsageFailure("--event wants a full SessionEventName such as SESSION_EVENT_NAME_TURN_ENDED, got %q", name)
 				}
 				interests = append(interests, event)
 			}
@@ -294,7 +291,7 @@ access to the watched Session and ownership of a different receiving Session.`,
 			return a.createSubscription(ctx, svc, source, key, recipient, lifetime)
 		}),
 	}
-	command.Flags().StringArrayVar(&events, "event", nil, "Session event to follow (required, repeatable)")
+	command.Flags().StringArrayVar(&events, "event", nil, "full SessionEventName such as SESSION_EVENT_NAME_TURN_ENDED (required, repeatable)")
 	command.Flags().Var(&lifetime, "lifetime-days", "subscription lifetime in days (service default 7)")
 	command.Flags().StringVar(&key, "key", "", "idempotency key (default session:SESSION_ID)")
 	command.Flags().StringVar(&recipient, "session", "", "receiving Session ID (default AGENTPLANE_SESSION_ID)")
@@ -335,7 +332,8 @@ With no interest flags, the service's pull-request defaults apply. Select any co
 events) and --checks (unfiltered check_run plus status facts). --checks includes check runs in progress and
 allows the service to repair current check facts. Selections combine. --event adds a granular event filter
 when used with an interest flag. By itself, it replaces the service defaults, for example --event
-issue_comment:created or --event mergeability_changed. mergeability_changed takes no action suffix.
+GITHUB_EVENT_NAME_ISSUE_COMMENT:created or --event GITHUB_EVENT_NAME_MERGEABILITY_CHANGED.
+The mergeability selector takes no action suffix.
 The idempotency key is derived from the source, so repeating the command returns the same subscription,
 and a transient failure (3) is retried by running it again. Pass --key to override the derived key.
 Exit 4 when a changed --lifetime-days (1-30, default 7) meets the same key, because renew changes the
@@ -591,7 +589,7 @@ func subscriptionLine(subscription *notificationspb.Subscription) (string, error
 		line += "  cancelled"
 	}
 	if subscription.ErrorKind != nil {
-		line += "  error " + invocation.EnumSuffix(subscription.ErrorKind.String(), failureKindPrefix)
+		line += "  error " + subscription.ErrorKind.String()
 	}
 	if github := subscription.GetGithub(); github != nil {
 		for _, grant := range github.GetAccess() {
@@ -633,7 +631,7 @@ func githubHealth(name string, s interface {
 		state = "ok at " + at.AsTime().UTC().Format(time.RFC3339)
 	}
 	if kind := s.GetErrorKind(); kind != 0 {
-		state = invocation.EnumSuffix(kind.String(), failureKindPrefix)
+		state = kind.String()
 	}
 	if msg := s.GetError(); msg != "" {
 		state += ": " + msg

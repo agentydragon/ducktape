@@ -16,8 +16,12 @@ def test_platform_guide_describes_the_selected_runtime(runtime: SessionRuntime) 
     )
 
     guide = " ".join(guide.split())
-    # Allow the explicit worker interest flags in the injected subscribe command.
-    assert len(guide) < 3_550
+    # Keep the guide compact, including the full enum names in its worker command.
+    assert len(guide) < 3_610
+    assert (
+        "agentplane notifications subscribe session WORKER_SESSION_ID --event SESSION_EVENT_NAME_TURN_ENDED "
+        "--event SESSION_EVENT_NAME_CLOSED --event SESSION_EVENT_NAME_FAILED"
+    ) in guide
     assert "Environment Runtime" in guide
     assert "http://test-actions.invalid" in guide
     assert "http://test-sessions.invalid" in guide

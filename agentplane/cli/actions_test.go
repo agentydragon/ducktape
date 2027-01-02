@@ -250,7 +250,7 @@ func TestRequestsFollowPagesAndMapStateFilters(t *testing.T) {
 			}
 			return &action_servicepb.QueryActionRequestsResponse{ActionRequests: requests[start:end]}, nil
 		}
-		code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "requests", "--state", "succeeded", "--limit", strconv.Itoa(tc.limit), "--json")
+		code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "requests", "--state", "ACTION_STATE_SUCCEEDED", "--limit", strconv.Itoa(tc.limit), "--json")
 		if got := jsonLines(t, stdout); code != 0 || len(got) != tc.want {
 			t.Errorf("--limit %d: exit %d with %d items, want %d", tc.limit, code, len(got), tc.want)
 		}
