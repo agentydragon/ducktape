@@ -182,15 +182,10 @@ spec:
       - anthropic-api/ant-messages/claude-sonnet-5-5
       - anthropic-api/ant-messages/claude-haiku-5-5
       - anthropic-api/ant-messages/claude-fable-5-2
-      - antigravity/ant-messages/claude-opus-4-6-thinking
       - antigravity/ant-messages/claude-sonnet-4-6
       - antigravity/ant-messages/gemini-3-flash
       - antigravity/ant-messages/gemini-3.5-flash-lite
-      - antigravity/ant-messages/gemini-3.8-flash-high
       - antigravity/ant-messages/gemini-3.1-flash-image
-      - antigravity/ant-messages/gpt-oss-120b-medium
-      - groq/oai-chat/llama-3.3-70b-versatile
-      - groq/oai-chat/llama-3.1-8b-instant
       - whisper-large-v3
       - whisper-large-v3-turbo
       - google/goog-generate/gemini-3.7-flash
@@ -529,13 +524,10 @@ spec:
       - anthropic-max20/ant-messages/claude-sonnet-5-5
       - anthropic-max20/ant-messages/claude-fable-5-2
       - anthropic-max20/ant-messages/claude-haiku-5-5
-      - antigravity/ant-messages/claude-opus-4-6-thinking
       - antigravity/ant-messages/claude-sonnet-4-6
       - antigravity/ant-messages/gemini-3-flash
       - antigravity/ant-messages/gemini-3.5-flash-lite
-      - antigravity/ant-messages/gemini-3.8-flash-high
       - antigravity/ant-messages/gemini-3.1-flash-image
-      - antigravity/ant-messages/gpt-oss-120b-medium
       - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
       - basalt/oai-chat/mistral-5-nano-mxfp4-1m
       - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
@@ -650,13 +642,10 @@ spec:
       - chatgpt-sub/oai-responses/gpt-6.3-astra
       - google/goog-generate/gemini-3.7-flash
       - google/goog-generate/gemini-3.5-flash-lite
-      - antigravity/ant-messages/claude-opus-4-6-thinking
       - antigravity/ant-messages/claude-sonnet-4-6
       - antigravity/ant-messages/gemini-3-flash
       - antigravity/ant-messages/gemini-3.5-flash-lite
-      - antigravity/ant-messages/gemini-3.8-flash-high
       - antigravity/ant-messages/gemini-3.1-flash-image
-      - antigravity/ant-messages/gpt-oss-120b-medium
       - google/goog-embed/gemini-embedding-2
       - google/goog-embed/gemini-embedding-001
   providerConfigRef:
@@ -866,13 +855,10 @@ spec:
     metadataSecretRef:
       name: litellm-key-metadata-antigravity-clients
     models:
-      - antigravity/ant-messages/claude-opus-4-6-thinking
       - antigravity/ant-messages/claude-sonnet-4-6
       - antigravity/ant-messages/gemini-3-flash
       - antigravity/ant-messages/gemini-3.5-flash-lite
-      - antigravity/ant-messages/gemini-3.8-flash-high
       - antigravity/ant-messages/gemini-3.1-flash-image
-      - antigravity/ant-messages/gpt-oss-120b-medium
     teamIdRef:
       name: team-antigravity-clients
   providerConfigRef:

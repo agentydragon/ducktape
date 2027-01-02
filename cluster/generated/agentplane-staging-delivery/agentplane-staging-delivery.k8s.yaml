@@ -421,12 +421,6 @@ data:
       runtime_catalog:
         models:
           models:
-            - model: antigravity/ant-messages/claude-opus-4-6-thinking
-              display_name: Claude Opus 4.6 (Thinking)
-              reasoning_efforts:
-                - low
-                - medium
-                - high
             - model: antigravity/ant-messages/claude-sonnet-4-6
               display_name: Claude Sonnet 4.6 (Thinking)
               reasoning_efforts:
@@ -441,12 +435,6 @@ data:
                 - high
             - model: antigravity/ant-messages/gemini-3.5-flash-lite
               display_name: Gemini 3.5 Flash-Lite
-              reasoning_efforts:
-                - low
-                - medium
-                - high
-            - model: antigravity/ant-messages/gemini-3.8-flash-high
-              display_name: Gemini 3.8 Flash (High)
               reasoning_efforts:
                 - low
                 - medium
@@ -543,20 +531,16 @@ data:
               - openai/oai-responses/gpt-6.2-sol
               - openai/oai-responses/gpt-6.1-terra
               - openai/oai-responses/gpt-6-luna
-              - antigravity/ant-messages/claude-opus-4-6-thinking
               - antigravity/ant-messages/claude-sonnet-4-6
               - antigravity/ant-messages/gemini-3-flash
               - antigravity/ant-messages/gemini-3.5-flash-lite
-              - antigravity/ant-messages/gemini-3.8-flash-high
               - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
               - basalt/oai-chat/mistral-5-nano-mxfp4-1m
               - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
             HARNESS_CLAUDE:
-              - antigravity/ant-messages/claude-opus-4-6-thinking
               - antigravity/ant-messages/claude-sonnet-4-6
               - antigravity/ant-messages/gemini-3-flash
               - antigravity/ant-messages/gemini-3.5-flash-lite
-              - antigravity/ant-messages/gemini-3.8-flash-high
             HARNESS_CODEX:
               - chatgpt-sub/oai-responses/gpt-6-luna
               - chatgpt-sub/oai-responses/gpt-6.2-sol
@@ -566,20 +550,16 @@ data:
               - openai/oai-responses/gpt-6.2-sol
               - openai/oai-responses/gpt-6.1-terra
               - openai/oai-responses/gpt-6-luna
-              - antigravity/ant-messages/claude-opus-4-6-thinking
               - antigravity/ant-messages/claude-sonnet-4-6
               - antigravity/ant-messages/gemini-3-flash
               - antigravity/ant-messages/gemini-3.5-flash-lite
-              - antigravity/ant-messages/gemini-3.8-flash-high
           route_groups:
             - id: antigravity
               display_name: Google Antigravity
               models:
-                - antigravity/ant-messages/claude-opus-4-6-thinking
                 - antigravity/ant-messages/claude-sonnet-4-6
                 - antigravity/ant-messages/gemini-3-flash
                 - antigravity/ant-messages/gemini-3.5-flash-lite
-                - antigravity/ant-messages/gemini-3.8-flash-high
             - id: chatgpt-sub
               display_name: ChatGPT
               models:
