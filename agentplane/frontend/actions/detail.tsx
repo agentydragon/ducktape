@@ -1,10 +1,11 @@
-import { Alert, Group, Stack, Text, Title } from "@mantine/core";
+import { Alert, Stack, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { BackButton } from "../ui/back_button";
 import { type JSX, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { actionGroupsQuery, actionRequestQuery, PendingActionCard } from "./requests";
+import { PageTitleBar, TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
 import { streamRegistry } from "../transport/stream_status";
 import { Placeholder } from "../ui/placeholder";
@@ -81,12 +82,14 @@ export function ActionRequestDetail({ requestId }: { requestId: string }): JSX.E
 
   return (
     <Stack>
-      <Group align="center" gap="sm">
-        <BackButton label={returnTo !== null ? "Back to the previous page" : "Back to Actions"} onClick={goBack} />
-        <Title order={1} size="h4">
-          Action details
-        </Title>
-      </Group>
+      <TopbarTitle>
+        <PageTitleBar
+          parent={
+            <BackButton label={returnTo !== null ? "Back to the previous page" : "Back to Actions"} onClick={goBack} />
+          }
+          name="Action details"
+        />
+      </TopbarTitle>
       {error !== null && (
         <Alert color="red" title="Could not load this action">
           {error}
