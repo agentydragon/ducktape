@@ -61,42 +61,25 @@ consumers import the compiled `schema_zod.js`; TypeScript consumers resolve `sch
 Set `out` to choose another source path. An `.mts` output selects `.mjs` and `.d.mts` when an
 integration specifically requires those extensions.
 
-Both OpenAPI launchers use the shared remote-reference guard. They fail closed if a generator
-attempts HTTP resolution during the build. The repository-wide map of schema mechanisms and when to
-pick each is <../docs/schema_codegen.md>.
-
-Remote references are disabled during generation. Schema exporters remain responsible for their
-source contract and serialization choices; this rule does not normalize schema dialects or merge
-OpenAPI and JSON Schema inputs. Reference interpretation otherwise follows the pinned OpenAPI
-parser. In particular, it may treat a literal `$ref` key nested inside example or default data as a
-schema reference; such payloads are not claimed as supported by this conversion path.
+Both OpenAPI launchers use the shared remote-reference guard and fail closed if a generator attempts
+HTTP resolution. Schema exporters own their source contract and serialization; this conversion does
+not normalize dialects or merge OpenAPI with JSON Schema. The pinned OpenAPI parser may interpret a
+literal `$ref` inside example or default data as a schema reference, so those payloads are unsupported.
+The repository-wide map of schema mechanisms and when to pick each is <../docs/schema_codegen.md>.
 
 ## Standalone JSON Schema declarations
 
-The `json_schema_js_library` macro converts one declared JSON Schema file without invoking its
-producer. Its named `js_library` publishes the original schema, declared local-reference files, and
-generated declaration together through `JsInfo`. It has the same file-input shape as
-`openapi_js_library`:
+The `json_schema_js_library` macro converts a declared JSON Schema file without invoking its
+producer. Its named `js_library` publishes the original schema, declared references, and generated
+declarations through `JsInfo`. It shares the file-input shape of `openapi_js_library`.
 
-```starlark
-load("//devinfra/js:json_schema_js_library.bzl", "json_schema_js_library")
+List each file reached through a relative local `$ref` in `schema_files`; the action receives it as a
+declared input and resolves the reference from the root schema's path. The generated file defaults
+to `:<name>.d.ts`; set `out` when consumers need another path. HTTP resolution is disabled. Runtime
+consumers can import the source JSON alongside the generated declarations at producer-owned paths.
 
-json_schema_js_library(
-    name = "types",
-    schema = "//my/api:types_schema",
-    schema_files = ["//my/api:shared_definitions"],
-)
-```
-
-List every file reached through a relative local `$ref` in `schema_files`; the action receives each
-as a declared input and resolves the reference from the root schema's path. The generated file
-defaults to `:<name>.d.ts` (`:types.d.ts` here); set `out` when consumers need another module path.
-Remote HTTP resolution is disabled by the converter. The named library exposes the schema and
-`schema_files` at their producer-owned paths, so runtime consumers can import those JSON modules
-directly alongside the generated declarations.
-
-Declare the macro beside the schema producer; downstream consumers depend on that target and
-import the original JSON and generated types at their natural paths:
+Declare the macro beside the schema producer; downstream consumers depend on that target and import
+the original JSON and generated types at their natural paths:
 
 ```starlark
 load("//devinfra/js:json_schema_js_library.bzl", "json_schema_js_library")
