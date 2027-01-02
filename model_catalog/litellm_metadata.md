@@ -156,16 +156,16 @@ These are catalogue defaults, **not our serving-path facts**. Values are tokens.
 Other catalogue KVPs include mode, pricing, caching rates, and capability flags;
 those need separate treatment, not deletion alongside limits.
 
-| Matching model family / adapter                               | `max_input_tokens` | `max_output_tokens` | `max_tokens` |
-| ------------------------------------------------------------- | -----------------: | ------------------: | -----------: |
-| OpenAI GPT-6 Astra/Sol/Luna; GPT-5.6 Sol/Terra/Luna           |             922000 |              128000 |       128000 |
-| OpenAI GPT-5.4 / GPT-5.5                                      |            1050000 |              128000 |       128000 |
-| Anthropic Opus/Sonnet/Fable 5; Sonnet 4.6                     |            1000000 |              128000 |       128000 |
-| Anthropic Haiku 4.5                                           |             200000 |               64000 |        64000 |
-| Google Gemini 3.7 Flash / 3.5 Flash Lite                      |            1048576 |               65536 |        65536 |
-| Google Gemini Embedding 2                                     |               8192 |              absent |         8192 |
-| Google Gemini Embedding 001                                   |               2048 |              absent |         2048 |
-| Groq Whisper                                                  |             absent |              absent |       absent |
+| Matching model family / adapter                     | `max_input_tokens` | `max_output_tokens` | `max_tokens` |
+| --------------------------------------------------- | -----------------: | ------------------: | -----------: |
+| OpenAI GPT-6 Astra/Sol/Luna; GPT-5.6 Sol/Terra/Luna |             922000 |              128000 |       128000 |
+| OpenAI GPT-5.4 / GPT-5.5                            |            1050000 |              128000 |       128000 |
+| Anthropic Opus/Sonnet/Fable 5; Sonnet 4.6           |            1000000 |              128000 |       128000 |
+| Anthropic Haiku 4.5                                 |             200000 |               64000 |        64000 |
+| Google Gemini 3.7 Flash / 3.5 Flash Lite            |            1048576 |               65536 |        65536 |
+| Google Gemini Embedding 2                           |               8192 |              absent |         8192 |
+| Google Gemini Embedding 001                         |               2048 |              absent |         2048 |
+| Groq Whisper                                        |             absent |              absent |       absent |
 
 The bundled catalogue differs: GPT-6 entries are absent. Bundled Groq
 Llama 3.3 70B has 131072/32768/32768, and Llama 3.1 8B has all three at 131072;

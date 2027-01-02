@@ -53,7 +53,7 @@ From outside the cluster, send it from an Agentplane `sandbox` box to
 
 | PolicySet               | Covers                                                                                                                   | Access                                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `inference-experiments` | Gemini API and the Haiku and Luna API routes                                                                   | `claude-ai` holds it. `GET /v1/models` lists the exact routes.                               |
+| `inference-experiments` | Gemini API and the Haiku and Luna API routes                                                                             | `claude-ai` holds it. `GET /v1/models` lists the exact routes.                               |
 | `inference-all-models`  | every route, including Antigravity, the ChatGPT and Claude subscriptions, and the larger OpenAI and Anthropic API models | Ask for a temporary grant as in Agentplane's `/actions/grants.md`. The operator approves it. |
 
 Both sets cover only routes that are already deployed. To check the rest:
