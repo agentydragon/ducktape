@@ -59,6 +59,7 @@ type TestEvent = {
 type TestWorker = {
   listeners: Map<string, (event: TestEvent & { waitUntil(promise: Promise<unknown>): void }) => void>;
   requests: Array<{ url: string; request: Message }>;
+  queries: Array<{ limit: number; cursor?: string }>;
   windows: string[];
   notices: Notice[];
   closed: string[];
@@ -94,6 +95,7 @@ function loadWorker(
 ): TestWorker {
   const listeners: TestWorker["listeners"] = new Map();
   const requests: TestWorker["requests"] = [];
+  const queries: TestWorker["queries"] = [];
   const windows: TestWorker["windows"] = [];
   const notices: TestWorker["notices"] = [];
   const closed: string[] = [];
@@ -146,7 +148,15 @@ function loadWorker(
       rpcRoute(ActionService.method.queryActionRequests, (request) => {
         requests.push({ url: QUERY_ACTION_REQUESTS, request });
         if (pending === null) throw new ConnectError("Action request list unavailable", Code.PermissionDenied);
-        return { actionRequests: pending };
+        const cursor = request.page.case === "cursor" ? request.page.value : undefined;
+        queries.push({ limit: request.limit, ...(cursor === undefined ? {} : { cursor }) });
+        const offset = cursor === undefined ? 0 : Number(cursor);
+        const actionRequests = pending.slice(offset, offset + request.limit);
+        const nextOffset = offset + actionRequests.length;
+        return {
+          actionRequests,
+          ...(nextOffset < pending.length ? { nextCursor: String(nextOffset) } : {}),
+        };
       }),
       rpcRoute(OperatorActionService.method.decideActionRequest, (request) => {
         requests.push({ url: DECIDE_ACTION_REQUEST, request });
@@ -186,7 +196,7 @@ function loadWorker(
     console,
   });
 
-  return { listeners, requests, windows, notices, closed, setPending: (actions) => (pending = actions) };
+  return { listeners, requests, queries, windows, notices, closed, setPending: (actions) => (pending = actions) };
 }
 
 async function dispatch(worker: TestWorker, kind: string, event: TestEvent): Promise<void> {
@@ -718,6 +728,31 @@ describe("service worker notifications", () => {
     expect(notice.requireInteraction).toBe(true);
   });
 
+  it("counts every pending page while listing only the first three Actions", async () => {
+    const first = actionRequest({
+      action: { group: "finance", name: "transfer" },
+      title: "Pending 1",
+      description: "Request detail",
+      arguments: {},
+    });
+    const pending = Array.from({ length: 130 }, (_, index) => ({
+      ...first,
+      id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+      title: `Pending ${index + 1}`,
+    }));
+    const worker = loadWorker({ pending });
+
+    const notice = await show(worker);
+
+    expect(notice.title).toBe("130 Actions waiting");
+    expect(notice.body).toBe(
+      ["Pending 1", "Pending 2", "Pending 3"].map((title) => `${title} · finance / transfer`).join("\n")
+    );
+    expect(worker.queries).toHaveLength(2);
+    expect(worker.queries.map(({ limit }) => limit)).toEqual([128, 128]);
+    expect(worker.queries[1]?.cursor).toBe("128");
+  });
+
   it("dismisses the last notice without a replacement when the live watch empties", async () => {
     const worker = loadWorker();
     await show(worker);
@@ -728,6 +763,7 @@ describe("service worker notifications", () => {
     await dispatch(worker, "message", { data: "agentplane-actions-empty" });
     expect(worker.notices).toHaveLength(1);
     expect(worker.closed).toEqual(["agentplane-pending"]);
+    expect(worker.queries.slice(1).map(({ limit }) => limit)).toEqual([1, 1]);
   });
 
   it("does not post an empty notification for a late push", async () => {
@@ -751,5 +787,9 @@ describe("service worker notifications", () => {
     const arrival = await show(worker);
     expect(arrival.actions).toBeUndefined();
     expect(arrival.requireInteraction).toBe(true);
+
+    await dispatch(worker, "message", { data: "agentplane-actions-empty" });
+    expect(worker.closed).toEqual([]);
+    expect(worker.queries.at(-1)?.limit).toBe(1);
   });
 });
