@@ -46,6 +46,9 @@ from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 POSTGRES_IMAGE = "ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie"
+# CLEANUP(added 2027-01-02): Move POSTGRES_IMAGE to this release and delete this constant once the databases
+#   that set it have run healthily on it.
+NEXT_POSTGRES_IMAGE = "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie"
 # The CNPG-I plugin that archives a Cluster's WAL and takes its base backups into an ObjectStore.
 BARMAN_PLUGIN = "barman-cloud.cloudnative-pg.io"
 # The port of every Service CNPG creates for a Cluster.
