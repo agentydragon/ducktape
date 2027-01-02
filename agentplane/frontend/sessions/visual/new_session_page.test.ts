@@ -20,6 +20,9 @@ for (const [name, width, query, harness] of [
     const form = page.getByRole("region", { name: "New session" });
     await expect(form.getByRole("combobox", { name: "Harness", exact: true })).toHaveValue(harness);
     await expect(form.getByRole("combobox", { name: "Model", exact: true })).not.toHaveValue("");
+    const workspaceHint = form.getByText("Say where to work in the standing instructions.", { exact: true });
+    if (query.endsWith("=")) await expect(workspaceHint).toBeHidden();
+    else await expect(workspaceHint).toBeVisible();
     if (name.includes("new_identity")) {
       await expect(form.getByRole("textbox", { name: "New Identity name" })).toBeVisible();
     } else {
@@ -38,6 +41,22 @@ for (const [name, width, query, harness] of [
       );
     }
     await capture({ checkpoint: "full" });
+    await capture({ checkpoint: "form", target: form });
+  });
+}
+
+for (const [name, preset, reason] of [
+  ["codex_missing_environment", "test-codex", "Choose an existing Environment."],
+  ["sampler_setup_preset_missing_environment", "test-sampler-with-setup", "This preset requires an Environment"],
+] as const) {
+  visual(name, desktop, async (page, capture) => {
+    await page.evaluate(() => window.newSessionPage.seedNewSessionPresets());
+    await mount(page, "/sessions/new?preset=" + preset);
+    const form = page.getByRole("region", { name: "New session" });
+    await expect(form.getByRole("status").filter({ hasText: reason })).toBeVisible();
+    await expect(form.getByText("Say where to work in the standing instructions.", { exact: true })).toBeHidden();
+    await expect(form.getByRole("textbox", { name: "Working directory" })).toBeHidden();
+    await expect(form.getByRole("button", { name: "Session setup script", exact: true })).toBeHidden();
     await capture({ checkpoint: "form", target: form });
   });
 }
