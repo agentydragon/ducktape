@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
@@ -725,16 +724,6 @@ func TestProviderClientsReuseConnectionsAcrossRequests(t *testing.T) {
 
 func TestServiceSettingsRequirePoolCallbackLimits(t *testing.T) {
 	config := fixtureConfig()
-	config.CodeModePoolReader = &samplerconfig.CodeModePoolReaderLimits{
-		RecoveryBatch: proto.Int32(4), MaxEventWindow: proto.Int32(8),
-	}
-	config.CodeModePoolCalls = &samplerconfig.CodeModePoolCallLimits{
-		MaxInFlight: proto.Int32(4), RescanInterval: durationpb.New(time.Second),
-	}
-	config.CodeModeCellLimits = &codemodepb.CellLimits{
-		HeapBytes: 16 << 20, ExternalBytes: 1 << 20, RunTime: durationpb.New(time.Minute),
-		UnreadOutputBytes: 512, StoreValueBytes: 64, StoreSessionKeys: 4, StoreSessionBytes: 128, CallResultBytes: 512,
-	}
 	path := filepath.Join(t.TempDir(), "settings.json")
 	write := func(config *samplerconfig.Settings) {
 		t.Helper()
@@ -747,14 +736,19 @@ func TestServiceSettingsRequirePoolCallbackLimits(t *testing.T) {
 		}
 	}
 	write(config)
-	if s, err := LoadServiceSettings(path); err != nil || !s.PoolOnly() {
-		t.Fatalf("serving settings = %+v, %v; want the pool enabled", s, err)
+	if _, err := LoadServiceSettings(path); err != nil {
+		t.Fatal(err)
 	}
 	config.CodeModePoolCalls = nil
 	write(config)
 	var invalid *ValidationError
-	if _, err := LoadServiceSettings(path); !errors.As(err, &invalid) || !strings.Contains(invalid.Error(), "code_mode_pool_calls") {
-		t.Fatalf("missing pool callback limits: got %v, want settings validation failure", err)
+	for name, load := range map[string]func() (Settings, error){
+		"file":       func() (Settings, error) { return LoadServiceSettings(path) },
+		"in-process": func() (Settings, error) { return New(config) },
+	} {
+		if _, err := load(); !errors.As(err, &invalid) || !strings.Contains(invalid.Error(), "code_mode_pool_calls") {
+			t.Errorf("%s: missing Code Mode callback limits: got %v, want settings validation failure", name, err)
+		}
 	}
 }
 

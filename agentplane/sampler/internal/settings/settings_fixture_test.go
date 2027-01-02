@@ -8,7 +8,7 @@ import (
 
 // Include a second connection for the Anthropic route cases.
 func fixtureConfig() *samplerconfig.Settings {
-	config := testsupport.Settings()
+	config := testsupport.WithCodeModePoolLimits(testsupport.Settings())
 	config.Connections["anthropic"] = &samplerconfig.Connection{
 		BaseUrl: proto.String("https://anthropic.invalid"),
 		Auth:    testsupport.AnthropicAPIKeyAuth("test-anthropic-key"),

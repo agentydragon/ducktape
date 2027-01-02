@@ -91,7 +91,7 @@ func validStartupDiagnosticConfig(t *testing.T) *samplerconfig.Settings {
 	}`), config); err != nil {
 		t.Fatal(err)
 	}
-	testsupport.WithRequiredLimits(config)
+	testsupport.WithCodeModePoolLimits(testsupport.WithRequiredLimits(config))
 	if _, err := samplersettings.New(config); err != nil {
 		t.Fatalf("diagnostic settings fixture is invalid: %v", err)
 	}

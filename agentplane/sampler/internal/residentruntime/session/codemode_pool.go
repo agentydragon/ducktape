@@ -20,26 +20,11 @@ type CodeModePoolReader struct {
 	MaxEventWindow int32
 }
 
-func (r *Driver) modelCallUsesPool(ctx context.Context, owner sessionstore.Owner, call protocol.ToolInvocation) (bool, error) {
-	if r.settings.PoolOnly() {
-		return true, nil
-	}
-	if r.pool == nil {
-		return false, nil
-	}
-	parsed, err := parseCodeModeCall(call)
-	if err != nil {
-		return true, nil // Invalid input can be rejected without a host.
-	}
-	if parsed.Wait != nil {
-		return r.store.CodeModeCellExists(ctx, owner, parsed.Wait.CellID)
-	}
-	return r.settings.GetCodeModeCellLimits() != nil, nil
-}
-
-func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, legacy *CodeMode, intentID string, call protocol.ToolInvocation) (sessionstore.ToolResult, error) {
+func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, tools *CodeMode, intentID string, call protocol.ToolInvocation) (sessionstore.ToolResult, error) {
 	if r.poolRead == nil {
-		output, err := legacy.Execute(ctx, call)
+		// CLEANUP(added 2027-01-02): remove this test-only path when the
+		// remaining legacy stdio driver tests move to pool callbacks.
+		output, err := tools.Execute(ctx, call)
 		return sessionstore.ToolResult{Output: output}, err
 	}
 	parsed, err := parseCodeModeCall(call)
@@ -51,24 +36,15 @@ func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, l
 		if err != nil {
 			return sessionstore.ToolResult{}, err
 		}
-		if durable {
-			return r.observePoolCell(ctx, owner, *parsed.Wait)
-		}
-		if r.settings.PoolOnly() {
+		if !durable {
 			return rejectCodeModeInput("cell_id is unknown or expired"), nil
 		}
-	} else if r.settings.GetCodeModeCellLimits() != nil {
-		if r.pool != nil {
-			legacy = r.pool.tools
-		}
-		return r.startPoolCell(ctx, owner, legacy, intentID, *parsed.Source)
+		return r.observePoolCell(ctx, owner, *parsed.Wait)
 	}
-	if legacy == nil {
-		return sessionstore.ToolResult{}, protocol.ErrPrecondition
+	if r.pool != nil {
+		tools = r.pool.tools
 	}
-	prepared, err := legacy.prepareParsedCall(ctx, call.CallID, parsed)
-	output, err := legacy.runPrepared(ctx, call.CallID, prepared, err)
-	return sessionstore.ToolResult{Output: output}, err
+	return r.startPoolCell(ctx, owner, tools, intentID, *parsed.Source)
 }
 
 // The model intent is already durable. Derive one opaque handle per intent so
