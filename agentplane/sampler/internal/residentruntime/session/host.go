@@ -35,7 +35,7 @@ func (r *Driver) startOwnerPool(ctx context.Context, owner sessionstore.Owner, s
 	if err != nil {
 		return nil, nil, err
 	}
-	tools, err := r.codeHost.bindTools(ctx, owner, exec)
+	tools, err := r.poolTools.Bind(ctx, owner, exec)
 	if err != nil {
 		_ = closeTransport()
 		return nil, nil, err

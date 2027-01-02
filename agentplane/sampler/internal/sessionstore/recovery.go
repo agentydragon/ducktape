@@ -175,10 +175,14 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 	return s.reconcileCodeHostLoss(ctx, owner, instanceID, encoding, false)
 }
 
+// RetiredCodeHostInstanceID names the absence of a stdio host in the recovery scan.
+// CLEANUP(added 2027-01-02): remove with the legacy host marker and its recovery scan.
+const RetiredCodeHostInstanceID = "00000000-0000-0000-0000-000000000000"
+
 // ReconcileRetiredCodeHost also treats any legacy live cell as lost when no stdio host can run.
 // CLEANUP(added 2027-01-02): remove with legacy intent recovery after staging has no pending legacy cells.
 func (s *Store) ReconcileRetiredCodeHost(ctx context.Context, owner Owner, encoding protocol.ExecEncoding) (bool, error) {
-	return s.reconcileCodeHostLoss(ctx, owner, uuid.Nil.String(), encoding, true)
+	return s.reconcileCodeHostLoss(ctx, owner, RetiredCodeHostInstanceID, encoding, true)
 }
 
 func (s *Store) reconcileCodeHostLoss(ctx context.Context, owner Owner, instanceID string, encoding protocol.ExecEncoding, retired bool) (bool, error) {

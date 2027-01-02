@@ -220,7 +220,8 @@ func TestPoolCallbackSettlesWhileLegacyHostReconnects(t *testing.T) {
 	closed := false
 	driver := &Driver{
 		store: store, codeHost: host, settings: managerSettings,
-		poolRead: &CodeModePoolReader{Observer: codemodepool.NewObserver(store, hub, 1)},
+		poolTools: NewCodeModeToolBinder(store, nil, managerSettings.Tools()),
+		poolRead:  &CodeModePoolReader{Observer: codemodepool.NewObserver(store, hub, 1)},
 		newExecutor: func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, settings.Settings) (*executor.Executor, func() error, error) {
 			return exec, func() error { closed = true; return nil }, nil
 		},

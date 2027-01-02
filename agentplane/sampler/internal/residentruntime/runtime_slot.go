@@ -18,7 +18,7 @@ func (r *Runtime) newDriver(task *residentSession) *session.Driver {
 		Store: r.store, Settings: r.settings, ProviderClients: r.providerClients, CutOnInput: r.cutOnInput,
 		ClaimLease: r.claimLease, ReleaseLease: r.releaseLease,
 		NewExecutor: r.newExecutor, OpenCodeSession: r.openCodeSession,
-		CodeHost: r.codeHost, CodeModePoolReader: r.poolReader,
+		CodeHost: r.codeHost, CodeModePoolReader: r.poolReader, CodeModePoolTools: r.poolTools,
 	}, &runtimeSlot{runtime: r, task: task})
 }
 

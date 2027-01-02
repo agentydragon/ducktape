@@ -15,6 +15,7 @@ go_library(
         "//agentplane/grpc/svidclient",
         "//agentplane/net/peertls",
         "//agentplane/postgres/wakeups",
+        "//agentplane/sampler/internal/actions",
         "//agentplane/sampler/internal/codemodepool",
         "//agentplane/sampler/internal/executor",
         "//agentplane/sampler/internal/residentruntime/session",

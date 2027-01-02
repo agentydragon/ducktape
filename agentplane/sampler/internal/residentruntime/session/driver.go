@@ -33,10 +33,11 @@ type Driver struct {
 	newExecutor     func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, samplersettings.Settings) (*executor.Executor, func() error, error)
 	openCodeSession func(context.Context, string, sessionstore.Owner, *executor.Executor) (*CodeMode, error)
 
-	codeHost *CodeModeHost
-	poolRead *CodeModePoolReader
-	pool     *ownerPool // present only while this driver owns and serves the Session
-	slot     Slot
+	codeHost  *CodeModeHost
+	poolRead  *CodeModePoolReader
+	poolTools *CodeModeToolBinder
+	pool      *ownerPool // present only while this driver owns and serves the Session
+	slot      Slot
 
 	// continuation is the Session's last completed response that a later request may continue. Only one provider
 	// call runs at a time per Driver.
@@ -58,6 +59,7 @@ type Dependencies struct {
 	OpenCodeSession    func(context.Context, string, sessionstore.Owner, *executor.Executor) (*CodeMode, error)
 	CodeHost           *CodeModeHost
 	CodeModePoolReader *CodeModePoolReader
+	CodeModePoolTools  *CodeModeToolBinder
 }
 
 func New(deps Dependencies, slot Slot) *Driver {
@@ -65,7 +67,7 @@ func New(deps Dependencies, slot Slot) *Driver {
 		store: deps.Store, settings: deps.Settings, providerClients: deps.ProviderClients, cutOnInput: deps.CutOnInput,
 		claimLease: deps.ClaimLease, releaseLease: deps.ReleaseLease,
 		newExecutor: deps.NewExecutor, openCodeSession: deps.OpenCodeSession,
-		codeHost: deps.CodeHost, poolRead: deps.CodeModePoolReader, slot: slot,
+		codeHost: deps.CodeHost, poolRead: deps.CodeModePoolReader, poolTools: deps.CodeModePoolTools, slot: slot,
 	}
 }
 

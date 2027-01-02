@@ -22,10 +22,8 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -97,7 +95,6 @@ func newHarness(t *testing.T, configure ...func(*samplerconfig.Settings)) *harne
 			}},
 		},
 	}
-	config.JournalCodeModeFrames = proto.Bool(true)
 	// A failed case can leave a provider request unanswered; its drain gives up at this deadline.
 	config.ShutdownDrainTimeout = durationpb.New(drainTimeout)
 	config.ShutdownBudget = durationpb.New(drainTimeout + 15*time.Second)
@@ -136,9 +133,7 @@ func (h *harness) start(t *testing.T) {
 	t.Helper()
 	store := sessionstore.New(postgres.Open(t, h.dsn), h.settings.DatabaseOperationTimeout(), &h.settings)
 	hub := testwakeups.NewHub(t, h.dsn, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel, sessionstore.ActivityChannel, codemodepool.ActivityChannel)
-	manager := codemode.NewManager(context.Background(), "", h.settings.GetLogs(),
-		h.settings.RPCTimeout(), h.settings.CodeModeMaxYieldTime(), h.settings.Buffers().JournalQueueEvents)
-	runtime := residentruntime.New(store, h.settings, session.NewCodeModeHost(manager, store, nil, h.settings.GetJournalCodeModeFrames(), h.settings.Tools()))
+	runtime := residentruntime.NewPool(store, h.settings, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- runtime.Run(ctx, hub) }()
