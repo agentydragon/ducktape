@@ -218,9 +218,12 @@ docs cover multiple versions, connection types and feature settings.
   message and reading how the receiving session's stored transcript records it. No binary inspection.
   Thought, not a build go (Rai, 00:51 UTC): "Theoretically if we wanted we could serialize it differently by model
   API." The central Sampler builds each provider request, so it could render mailbox entries per route: an
-  `agent_message`-style item on Responses, marked text in a user turn on Anthropic Messages. **Unverified:**
-  whether the Responses API accepts `agent_message` items from clients other than Codex. Hosted harnesses keep
-  their own rendering.
+  `agent_message`-style item on Responses, marked text in a user turn on Anthropic Messages. Tried 2027-01-02
+  through llm-ingress and LiteLLM: a plaintext `agent_message` item in [Codex's shape][ma-plaintext] (`author`,
+  `recipient`, `input_text` content) was accepted (HTTP 200). Sol and Astra gave back the author and the exact
+  text in 12 of 12 trials, with no refusals. Not shown: that LiteLLM forwards the item unchanged, or that `author`
+  is authenticated, since the caller sets it. The encrypted case was not run. Hosted harnesses keep their own
+  rendering.
 - **What it leaves out, and why.** The [post][claude-post]: "we strip out Claude's own messages and tool outputs,
   making it reasoning-blind by design", so the agent can't argue the classifier into a decision, and hostile
   tool output never reaches it. Including them measured worse; tool calls alone lost the user-intent anchor. A
@@ -504,6 +507,7 @@ Ranked; Rai answers one at a time.
 [ma-render]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/protocol/src/protocol.rs#L1063-L1104
 [ma-encrypted]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tools/src/json_schema/types.rs#L50-L52
 [ma-delivery]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/agent/control/delivery.rs#L11-L45
+[ma-plaintext]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/protocol/src/protocol.rs#L1076-L1100
 [root-evidence]: https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/src/agent/control/user_authorization.rs#L1-L10
 [gv3-shadow]: https://github.com/openai/codex/blob/cfbdbdcc4a6308425c91e70d30fca332f1bdd530/codex-rs/core/src/guardian/shadow.rs#L1-L2
 [claude-auto]: https://code.claude.com/docs/en/permission-modes#which-mode-a-session-starts-in
