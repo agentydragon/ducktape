@@ -291,15 +291,16 @@ func equalIntPointer(left, right *int) bool {
 func TestActionHostDefinitionRetainsCompleteCatalogSchema(t *testing.T) {
 	schema := json.RawMessage(`{"type":"object","$defs":{"choice":{"oneOf":[{"const":"a"},{"const":"b"}]}},"properties":{"choice":{"$ref":"#/$defs/choice"}},"additionalProperties":false}`)
 	namespace := "example-actions"
-	definition, err := HostActionDefinition("example-actions__choose", protocol.ToolName{Name: "choose", Namespace: &namespace}, "Choose a value.", schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if definition.Name != "example_actions__choose" || definition.ToolName.Name != "choose" || *definition.ToolName.Namespace != namespace || !strings.Contains(definition.Description, string(schema)) {
+	definition := HostActionDefinition("example-actions__choose", protocol.ToolName{Name: "choose", Namespace: &namespace}, "Choose a value.\n\nFixture details.", protocol.CodeActionContract{InputSchema: schema})
+	if definition.Name != "example_actions__choose" || definition.ToolName.Name != "choose" || *definition.ToolName.Namespace != namespace ||
+		definition.Action == nil || string(definition.Action.InputSchema) != string(schema) {
 		t.Fatalf("Action lost catalog name or schema: %+v", definition)
 	}
 	if definition.InputSchema != nil || definition.OutputSchema != nil {
-		t.Fatal("passed an unsupported complete schema to the pinned host")
+		t.Fatal("Action must use the full schema instead of the provider tool subset")
+	}
+	if definition.Description != "Choose a value." || definition.Action.Help != "Fixture details." {
+		t.Fatalf("listing and selected help were not separated: %+v", definition)
 	}
 }
 

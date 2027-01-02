@@ -20,6 +20,7 @@ Global helpers:
 - `await notify(value)`: Queues a message for the active turn without interrupting it or starting another turn. Acknowledgement means queued, not displayed. Blank text is a no-op; nonblank text requires an active turn. Values are converted as in `text()`.
 - `setTimeout(callback, millis = 0)`: Schedules a callback and returns a timer ID. A pending timer alone does not keep the cell alive; await a Promise resolved by the callback if you need it to run.
 - `clearTimeout(id)`: Cancels a pending timer.
-- `ALL_TOOLS`: The cell's tool catalog. Each entry includes the callable `name`, the underlying `tool_name`, and a `description` with argument and result types when available.
-- Discover configured Actions in `ALL_TOOLS`; their descriptions include the full input JSON Schema and may document related JavaScript helpers. Action results use MCP `CallToolResult`: inspect `content`, `structuredContent`, and `isError`. Execution failures can include typed `ExecutionError` ProtoJSON in `structuredContent.error`.
+- `ALL_TOOLS`: List tools by `name` and `description`. For a selected Action, inspect its `action` entry for the input schema, direct invocation flag, validation status, and any additional help. Other tools describe argument and result types when available.
+- Filter the catalog by name and inspect one tool's input schema. For approval profiles, see `/actions/action_lifecycle.md`.
+- Action results use MCP `CallToolResult`: inspect `content`, `structuredContent`, and `isError`. Execution failures can include typed `ExecutionError` ProtoJSON in `structuredContent.error`.
 - `yield_control()`: Asks the Sampler to return available output from this cell. The cell can keep running; use the returned cell ID to collect later output.
