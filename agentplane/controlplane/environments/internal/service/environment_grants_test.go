@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/grpc/requestvalidation"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
@@ -238,6 +239,7 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	ctx := t.Context()
 	const (
 		placementKey = "placement.test.example/node"
+		exactKey     = "placement.test.example/zone"
 		setupKey     = "setup.test.example/zone"
 		testNode     = "test-node-one"
 		otherNode    = "test-node-two"
@@ -281,8 +283,8 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	service, err := New(discoveryNamespace, objects.objects, policy.View(), runtimeconfig.Catalog{}, manager,
 		objects.options(Options{
 			Claims: environmentclaims.Disabled(),
-			PodPlacement: PodPlacement{SetupConfigMap: setupName, AllowedSelectors: map[string][]string{
-				placementKey: {testNode, otherNode}, setupKey: {"test-zone"},
+			PodPlacement: PodPlacement{SetupConfigMap: setupName, AllowedSelectors: map[string]NodeSelectorValues{
+				placementKey: {Any: true}, exactKey: {Exact: []string{"test-zone"}}, setupKey: {Any: true},
 			}},
 		}))
 	if err != nil {
@@ -300,7 +302,7 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rpc := environmentpb.NewEnvironmentServiceClient(grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
+	rpc := environmentpb.NewEnvironmentServiceClient(grpcmethods.ServeTLSWithOptions(t, 5*time.Second, peertls.SessionDispatcherURI, methods, requestvalidation.ServerOptions(), func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	}, peertls.ActionsURI, ownerWorkload.URI))
 	asOwner := grpcmethods.Caller(ctx, ownerWorkload.URI)
@@ -330,7 +332,7 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 				}}}},
 			},
 		},
-		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: testNode, Labels: map[string]string{placementKey: testNode, setupKey: "test-zone"}}},
+		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: testNode, Labels: map[string]string{placementKey: testNode, exactKey: "test-zone", setupKey: "test-zone"}}},
 		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: otherNode, Labels: map[string]string{placementKey: otherNode, setupKey: "test-zone"}}},
 	} {
 		if err := objects.objects.Create(ctx, object); err != nil {
@@ -342,7 +344,8 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 		code                codes.Code
 	}{
 		{key: "unknown.test.example/node", value: testNode, message: "unknown.test.example/node", code: codes.PermissionDenied},
-		{key: placementKey, value: "test-unlisted", message: placementKey, code: codes.PermissionDenied},
+		{key: exactKey, value: "test-unlisted", message: exactKey, code: codes.PermissionDenied},
+		{key: placementKey, value: "not a label", message: "node_selector", code: codes.InvalidArgument},
 		{key: setupKey, value: "test-zone", message: setupKey, code: codes.InvalidArgument},
 		{key: placementKey, value: otherNode, message: "conflicts with the workspace Volume", code: codes.FailedPrecondition},
 	} {
@@ -355,7 +358,7 @@ func TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes(t *testing.T) {
 			t.Fatalf("denied placement left an Environment: %v", err)
 		}
 	}
-	request.GetSpec().GetKubernetesPod().NodeSelector = map[string]string{placementKey: testNode}
+	request.GetSpec().GetKubernetesPod().NodeSelector = map[string]string{placementKey: testNode, exactKey: "test-zone"}
 
 	rejectCreate := func(caller context.Context, req *environmentpb.CreateEnvironmentRequest, want codes.Code) {
 		t.Helper()
