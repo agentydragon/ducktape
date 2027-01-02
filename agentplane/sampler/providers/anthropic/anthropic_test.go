@@ -313,7 +313,15 @@ func TestAnthropicContextUsesNativeRecordsForToolCallsAndResults(t *testing.T) {
 	if err != nil || len(records) != 1 {
 		t.Fatalf("tool call created a duplicate canonical record: records=%d err=%v", len(records), err)
 	}
-	if err := context.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "done"}}, protocol.RecordOrigin{}); err != nil {
+	failed := context.Clone().(*Context)
+	if err := failed.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "failed"}}, true, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	projected, err := failed.ProjectRecords(1)
+	if err != nil || len(projected) != 1 || !bytes.Contains(projected[0], []byte(`"is_error":true`)) {
+		t.Fatalf("failed tool result on the wire: %s, err=%v", projected, err)
+	}
+	if err := context.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "done"}}, false, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := context.CheckSettled(); err != nil {
@@ -323,7 +331,7 @@ func TestAnthropicContextUsesNativeRecordsForToolCallsAndResults(t *testing.T) {
 		t.Fatalf("saved calls = %+v, want %+v", all, calls)
 	}
 	later := []protocol.ContentPart{{Type: "input_text", Text: "later"}}
-	if err := context.AppendToolResult(calls[0], later, protocol.RecordOrigin{}); err != nil {
+	if err := context.AppendToolResult(calls[0], later, false, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	suffix := &Context{}
@@ -359,6 +367,9 @@ func TestAnthropicContextUsesNativeRecordsForToolCallsAndResults(t *testing.T) {
 	}
 	if firstResult.Role != "user" || len(firstResult.Content) != 1 || firstResult.Content[0].Type != "tool_result" || firstResult.Content[0].ToolUse != "call_1" {
 		t.Fatalf("first output was not a native tool_result: %+v", firstResult)
+	}
+	if bytes.Contains(records[1], []byte(`"is_error"`)) || bytes.Contains(records[2], []byte(`"is_error"`)) {
+		t.Fatalf("success or notification was marked failed: %s", records[1:])
 	}
 	if repeatedOutput.Role != "user" || len(repeatedOutput.Content) != 1 || repeatedOutput.Content[0].Type != "text" ||
 		!strings.HasPrefix(repeatedOutput.Content[0].Text, "Asynchronous output from exec call call_1:\n") {
@@ -899,7 +910,7 @@ func TestAnthropicRequestWireBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := conversation.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "1"}}, protocol.RecordOrigin{}); err != nil {
+	if err := conversation.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "1"}}, false, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	for index, text := range []string{"first answer", "second answer"} {

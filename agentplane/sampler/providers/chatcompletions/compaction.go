@@ -74,9 +74,10 @@ func renderTemplate(name, source string, data any) (string, error) {
 }
 
 type CompactionPlan struct {
-	originalSize int
-	users        []message
-	config       *samplerconfig.ChatCompaction
+	originalSize     int
+	users            []message
+	config           *samplerconfig.ChatCompaction
+	toolResultImages bool
 }
 
 func (m message) isCompactionHandoff() bool {
@@ -135,8 +136,8 @@ func (c *Context) recentUsers(tokens int) []message {
 	return retained
 }
 
-func (c *Context) serializedSize() (int, error) {
-	records, err := c.ProjectRecords(0)
+func (c *Context) serializedSize(toolResultImages bool) (int, error) {
+	records, err := c.ProjectRecords(0, toolResultImages)
 	if err != nil {
 		return 0, err
 	}
@@ -147,7 +148,7 @@ func (c *Context) serializedSize() (int, error) {
 	return size, nil
 }
 
-func (c *Context) PrepareCompaction(config *samplerconfig.ChatCompaction) (*CompactionPlan, error) {
+func (c *Context) PrepareCompaction(config *samplerconfig.ChatCompaction, toolResultImages bool) (*CompactionPlan, error) {
 	if err := c.CheckSettled(); err != nil {
 		return nil, err
 	}
@@ -155,11 +156,11 @@ func (c *Context) PrepareCompaction(config *samplerconfig.ChatCompaction) (*Comp
 	if !c.CanCompact(tokens) {
 		return nil, rejectCompaction("no newly compactable messages")
 	}
-	size, err := c.serializedSize()
+	size, err := c.serializedSize(toolResultImages)
 	if err != nil {
 		return nil, err
 	}
-	return &CompactionPlan{originalSize: size, users: c.recentUsers(tokens), config: config}, nil
+	return &CompactionPlan{originalSize: size, users: c.recentUsers(tokens), config: config, toolResultImages: toolResultImages}, nil
 }
 
 func (p *CompactionPlan) Apply(records []json.RawMessage, audit Audit, intentID string) (*Context, error) {
@@ -182,7 +183,7 @@ func (p *CompactionPlan) Apply(records []json.RawMessage, audit Audit, intentID 
 
 // CheckReduction validates the whole replacement after the runtime adds its environment.
 func (p *CompactionPlan) CheckReduction(result *Context) error {
-	newSize, err := result.serializedSize()
+	newSize, err := result.serializedSize(p.toolResultImages)
 	if err != nil {
 		return err
 	}

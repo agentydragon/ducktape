@@ -295,7 +295,7 @@ func TestArchivedToolOutputsReloadAndProjectAsRepeated(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, text := range []string{"first", "later"} {
-				if err := full.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: text}}, protocol.RecordOrigin{}); err != nil {
+				if err := full.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: text}}, false, protocol.RecordOrigin{}); err != nil {
 					t.Fatal(err)
 				}
 			}

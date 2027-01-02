@@ -918,10 +918,10 @@ func TestStandardResponsesSerializesTextAndAsyncNotifications(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "result"}}, protocol.RecordOrigin{}); err != nil {
+	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "result"}}, false, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "later"}}, protocol.RecordOrigin{}); err != nil {
+	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "later"}}, false, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	items := state.items
@@ -1090,10 +1090,10 @@ func TestContextTracksPendingCallsAndRepeatedOutputs(t *testing.T) {
 		t.Fatalf("unknown call error=%v, want protocol.ErrMissing", err)
 	}
 	parts := []protocol.ContentPart{{Type: "input_text", Text: "first"}}
-	if err := state.AppendToolResult(call, parts, protocol.RecordOrigin{}); err != nil {
+	if err := state.AppendToolResult(call, parts, false, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "async"}}, protocol.RecordOrigin{}); err != nil {
+	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "async"}}, false, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	if state.items[2].Type != ItemFunctionOutput || state.items[3].Type != ItemFunctionOutput {
@@ -1115,7 +1115,7 @@ func TestContextUsesCustomOutputForFreeformCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "1"}}, protocol.RecordOrigin{}); err != nil {
+	if err := state.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: "1"}}, false, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := state.items[1].Type; got != ItemCustomToolOutput {

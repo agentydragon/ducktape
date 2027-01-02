@@ -115,15 +115,15 @@ func (c *Conversation) appendProviderRecords(records []json.RawMessage, intentID
 	return nil
 }
 
-func (c *Conversation) appendToolResult(call protocol.ToolInvocation, output []protocol.ContentPart, origin protocol.RecordOrigin) error {
-	return c.appendToolOutput(call, output, origin, toolOutputResult)
+func (c *Conversation) appendToolResult(call protocol.ToolInvocation, output []protocol.ContentPart, failed bool, origin protocol.RecordOrigin) error {
+	return c.appendToolOutput(call, output, failed, origin, toolOutputResult)
 }
 
 func (c *Conversation) appendToolNotification(call protocol.ToolInvocation, output []protocol.ContentPart) error {
-	return c.appendToolOutput(call, output, protocol.RecordOrigin{}, toolOutputNotification)
+	return c.appendToolOutput(call, output, false, protocol.RecordOrigin{}, toolOutputNotification)
 }
 
-func (c *Conversation) appendToolOutput(call protocol.ToolInvocation, output []protocol.ContentPart, origin protocol.RecordOrigin, kind string) error {
+func (c *Conversation) appendToolOutput(call protocol.ToolInvocation, output []protocol.ContentPart, failed bool, origin protocol.RecordOrigin, kind string) error {
 	// The transcript ordinal is authoritative. Compacted active context has different local ordinals.
 	original, err := c.Transcript.FindCall(call.CallID)
 	if err != nil {
@@ -133,7 +133,7 @@ func (c *Conversation) appendToolOutput(call protocol.ToolInvocation, output []p
 		return protocol.ErrInvalid
 	}
 	firstOutput := c.boundary.Count + c.Transcript.RecordCount()
-	if err := c.Transcript.AppendToolResult(original, output, origin); err != nil {
+	if err := c.Transcript.AppendToolResult(original, output, failed, origin); err != nil {
 		return err
 	}
 	if c.ActiveContext != nil {
@@ -146,7 +146,7 @@ func (c *Conversation) appendToolOutput(call protocol.ToolInvocation, output []p
 		if !localReference.MatchesRecord(local) {
 			return protocol.ErrInvalid
 		}
-		if err := c.ActiveContext.AppendToolResult(local, output, origin); err != nil {
+		if err := c.ActiveContext.AppendToolResult(local, output, failed, origin); err != nil {
 			return err
 		}
 	}
@@ -162,7 +162,7 @@ func (c *Conversation) appendTranscriptToolResult(call protocol.ToolInvocation, 
 		return protocol.ErrInvalid
 	}
 	firstOutput := c.boundary.Count + c.Transcript.RecordCount()
-	if err := c.Transcript.AppendToolResult(original, output, origin); err != nil {
+	if err := c.Transcript.AppendToolResult(original, output, false, origin); err != nil {
 		return err
 	}
 	return c.stageToolOutput(original, firstOutput, kind)

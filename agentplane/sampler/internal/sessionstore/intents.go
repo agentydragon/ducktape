@@ -204,7 +204,7 @@ func (s *Store) finishTool(ctx context.Context, owner Owner, intentID string, ca
 		Output: output, Success: result.Success, Dispatched: result.Dispatched, HostError: result.HostError,
 	}}}
 	return s.finish(ctx, owner, intentID, evidence, nil, nil, tool, &cellCompletion{call: call, result: result}, func(c *Conversation) error {
-		return c.appendToolResult(call, result.Output, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: intentID})
+		return c.appendToolResult(call, result.Output, result.Success != nil && !*result.Success, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: intentID})
 	})
 }
 
@@ -880,7 +880,7 @@ func settlePendingCalls(conversation *Conversation, message func(protocol.ToolIn
 	outputs := make([]*intentrecord.UndispatchedCall, 0, len(calls))
 	for _, call := range calls {
 		content := []protocol.ContentPart{{Type: "input_text", Text: message(call)}}
-		if err := conversation.appendToolResult(call, content, protocol.RecordOrigin{}); err != nil {
+		if err := conversation.appendToolResult(call, content, true, protocol.RecordOrigin{}); err != nil {
 			return nil, err
 		}
 		output, err := json.Marshal(content)

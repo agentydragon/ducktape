@@ -234,17 +234,17 @@ func TestStreamingToolCallsAndReplay(t *testing.T) {
 			t.Fatalf("displayed arguments %v disagree with replayed call %+v", arguments[i], call)
 		}
 	}
-	if err := c.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "3"}}, protocol.RecordOrigin{}); err != nil {
+	if err := c.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "3"}}, false, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.AppendToolResult(calls[1], []protocol.ContentPart{{Type: "input_image"}}, protocol.RecordOrigin{}); err != nil {
+	if err := c.AppendToolResult(calls[1], []protocol.ContentPart{{Type: "input_image"}}, false, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	if all := slices.Collect(c.CallsAfter(0)); !slices.Equal(all, calls) {
 		t.Fatalf("saved calls = %+v, want %+v", all, calls)
 	}
 	later := []protocol.ContentPart{{Type: "input_text", Text: "updated output"}}
-	if err := c.AppendToolResult(calls[0], later, protocol.RecordOrigin{}); err != nil {
+	if err := c.AppendToolResult(calls[0], later, false, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	records, err := c.Records()
@@ -384,7 +384,7 @@ func TestCompactionKeepsOnlyRecentUsers(t *testing.T) {
 		t.Fatal("assistant and tool messages are compactable even when all users fit")
 	}
 	budget := userMessageTokens(recent)
-	plan, err := c.PrepareCompaction(compactionConfig(0, budget, "", compactionTestReplacement))
+	plan, err := c.PrepareCompaction(compactionConfig(0, budget, "", compactionTestReplacement), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func TestCompactionKeepsOnlyRecentUsers(t *testing.T) {
 	if result.CanCompact(budget) || result.TurnComplete() {
 		t.Fatal("the generated environment and handoff must not trigger another compaction or finish the turn")
 	}
-	projected, err := result.ProjectRecords(0)
+	projected, err := result.ProjectRecords(0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +444,7 @@ func TestSecondCompactionReplacesPriorHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := compactionConfig(100, 16, "", &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_USER.Enum(), Template: proto.String("Handoff: {{.Summary}}")})
-	plan, err := state.PrepareCompaction(config)
+	plan, err := state.PrepareCompaction(config, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -471,7 +471,7 @@ func TestSecondCompactionReplacesPriorHandoff(t *testing.T) {
 	if err := restored.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "newest request"}}, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
-	next, err := restored.PrepareCompaction(config)
+	next, err := restored.PrepareCompaction(config, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +479,7 @@ func TestSecondCompactionReplacesPriorHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projected, err := replacement.ProjectRecords(0)
+	projected, err := replacement.ProjectRecords(0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +526,7 @@ func TestCompactionPreservesAuthorshipAcrossRestore(t *testing.T) {
 	if restored.CanCompact(budget) {
 		t.Fatal("generated environments alone must not trigger compaction")
 	}
-	projected, err := restored.ProjectRecords(0)
+	projected, err := restored.ProjectRecords(0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -542,7 +542,7 @@ func TestCompactionPreservesAuthorshipAcrossRestore(t *testing.T) {
 	if err := restored.AppendRecords([]json.RawMessage{json.RawMessage(`{"role":"assistant","content":"` + strings.Repeat("old answer ", 100) + `"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := restored.PrepareCompaction(compactionConfig(0, budget, "", compactionTestReplacement))
+	plan, err := restored.PrepareCompaction(compactionConfig(0, budget, "", compactionTestReplacement), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -580,7 +580,7 @@ func TestCompactionTruncatesOversizeUserWithinBudget(t *testing.T) {
 		if err := ValidateCompaction(config); err != nil {
 			t.Fatal(err)
 		}
-		plan, err := context.PrepareCompaction(config)
+		plan, err := context.PrepareCompaction(config, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -638,7 +638,7 @@ func TestCompactionCarriesOriginsWithRetainedMessages(t *testing.T) {
 		{Role: "user", Content: newest, Origin: recentSource},
 	}}
 	budget := userMessageTokens(newest) + userMessageTokens(legacy) + 16
-	plan, err := state.PrepareCompaction(compactionConfig(0, budget, "", compactionTestReplacement))
+	plan, err := state.PrepareCompaction(compactionConfig(0, budget, "", compactionTestReplacement), false)
 	if err != nil {
 		t.Fatal(err)
 	}

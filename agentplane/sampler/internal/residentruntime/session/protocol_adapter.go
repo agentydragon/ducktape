@@ -332,7 +332,7 @@ func (a chatAdapter) PrepareCompaction(c *sessionstore.Conversation, session *se
 	if config == nil {
 		return nil, protocol.ErrPrecondition
 	}
-	plan, err := c.Context().(*chatcompletions.Context).PrepareCompaction(config)
+	plan, err := c.Context().(*chatcompletions.Context).PrepareCompaction(config, a.config.GetChatToolResultImages())
 	if err != nil {
 		return nil, err
 	}
