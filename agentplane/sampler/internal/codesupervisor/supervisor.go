@@ -78,10 +78,6 @@ func New(store *codestore.Store, hub *wakeups.Hub, launch Launcher, limits *code
 	if err := protovalidate.Validate(limits); err != nil {
 		return nil, err
 	}
-	// The config loader fills this during rollout. The worker requires a positive limit.
-	if limits.GetMaxTimers() <= 0 {
-		return nil, errors.New("Code Mode supervisor requires a positive max_timers")
-	}
 	metrics, err := newInstruments(otel.Meter("agentplane/code-mode/supervisor"))
 	if err != nil {
 		return nil, err
