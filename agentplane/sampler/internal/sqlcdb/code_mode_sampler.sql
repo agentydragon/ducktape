@@ -123,16 +123,17 @@ UPDATE code_mode_cell SET lease_holder = NULL, finished_at = clock_timestamp(), 
 WHERE session_id = $1 AND cell_id = $2;
 
 -- name: HasCodeModeWork :one
-SELECT EXISTS (
-    SELECT 1 FROM code_mode_cell c WHERE c.session_id = $1 AND (
-        c.finished_at IS NULL OR EXISTS (
-            SELECT 1 FROM code_mode_cell_event e
-            WHERE e.session_id = c.session_id AND e.cell_id = c.cell_id AND e.kind = 'call'
-                AND NOT EXISTS (SELECT 1 FROM code_mode_call_result a
-                    WHERE a.session_id = e.session_id AND a.cell_id = e.cell_id AND a.seq = e.seq)
-        )
-    )
-);
+-- Match the live, pending and call partial indexes separately. A call event's
+-- foreign key already guarantees that its cell exists.
+SELECT (EXISTS (
+    SELECT 1 FROM code_mode_cell c WHERE c.session_id = $1 AND c.claimed_at IS NOT NULL AND c.finished_at IS NULL
+) OR EXISTS (
+    SELECT 1 FROM code_mode_cell c WHERE c.session_id = $1 AND c.claimed_at IS NULL AND c.finished_at IS NULL
+) OR EXISTS (
+    SELECT 1 FROM code_mode_cell_event e WHERE e.session_id = $1 AND e.kind = 'call'
+        AND NOT EXISTS (SELECT 1 FROM code_mode_call_result a
+            WHERE a.session_id = e.session_id AND a.cell_id = e.cell_id AND a.seq = e.seq)
+))::bool AS has_work;
 
 -- name: PendingCodeModeCell :one
 SELECT cell.cell_id FROM sampler_conversation c
