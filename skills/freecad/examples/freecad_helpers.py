@@ -77,6 +77,35 @@ def wait_for_view(view, qapp, timeout=15.0, poll_interval=0.05):
     raise TimeoutError(f"TechDraw view not ready after {timeout}s")
 
 
+def find_unique_edge(view, predicate, desc):
+    """Find exactly one visible edge matching predicate. Asserts on 0 or 2+."""
+    vis = view.getVisibleEdges()
+    matches = [(i, e) for i, e in enumerate(vis) if predicate(e)]
+    assert len(matches) == 1, f"Expected 1 edge matching: {desc} (view {view.Name}), got {len(matches)}: " + ", ".join(
+        f"Edge{i} ({type(e.Curve).__name__} dx={edge_dx(e):.1f} dy={edge_dy(e):.1f})"
+        if len(e.Vertexes) >= 2
+        else f"Edge{i} ({type(e.Curve).__name__})"
+        for i, e in matches
+    )
+    return matches[0][0]
+
+
+def find_ranked_edge(view, predicate, key, desc):
+    """Find the edge that maximizes `key` among all matches. Asserts if no matches."""
+    vis = view.getVisibleEdges()
+    matches = [(i, e) for i, e in enumerate(vis) if predicate(e)]
+    assert matches, f"No edge matching: {desc} (view {view.Name} has {len(vis)} edges)"
+    return max(matches, key=lambda ie: key(ie[1]))[0]
+
+
+def edge_dx(e):
+    return abs(e.Vertexes[1].Point.x - e.Vertexes[0].Point.x)
+
+
+def edge_dy(e):
+    return abs(e.Vertexes[1].Point.y - e.Vertexes[0].Point.y)
+
+
 def landscape_page(doc):
     """Add a blank A4 landscape drawing page to the document."""
     tmpl_path = os.path.join(FreeCAD.getResourceDir(), "Mod", "TechDraw", "Templates", "ISO", "A4_Landscape_blank.svg")  # noqa: PTH118
