@@ -128,10 +128,8 @@ the same step, in admission order with the input (see [model changes](#model-cha
 sampling request uses the new model and effort. An effort change joins only a step that samples again: when
 the turn would end there, it applies after the turn, and commands behind it wait. Input admitted behind
 another kind of command waits for a later turn, and a pending interrupt of the turn takes precedence. While the model waits on a running
-`exec` or `wait` observation, queued input asks the host to yield it (`operation/yield`) so the cell
-keeps running and the model reads the input at once; a model or effort change alone does not. As in Codex, `yield-observation` is offered as an
-optional capability and used only when the host acknowledges it; otherwise the input waits for the
-observation to return. During sampling, queued input (including an inbox notice) can cut the in-flight
+`exec` or `wait` observation, queued input releases the observation without stopping the
+cell. A model or effort change alone does not. During sampling, queued input (including an inbox notice) can cut the in-flight
 request or end its retry wait. The turn stays open and reads the input before its next request. Model
 and effort changes alone do not cut. A completed or buffered terminal response settles normally.
 The cut attempt retains provider usage but publishes no partial output. The replacement step, including
@@ -147,8 +145,8 @@ naming an exact `environment_uid` for each call. For fixed placement, a verified
 of that same Environment can be adopted at execution-session initialization.
 
 The executor `OpenSession` initialization handshake has its own positive
-`executor_initialize_timeout` setting, independent of `rpc_timeout`. The Code Mode host binding does not depend on executor reachability:
-attaching the JavaScript host does not open an executor stream. The sampler lazily acquires or
+`executor_initialize_timeout` setting, independent of `rpc_timeout`. Binding Code Mode tools does not open
+an executor stream. The sampler lazily acquires or
 resumes that stream when a command, patch, configured setup script, or other executor RPC needs it.
 Workspace creation is likewise deferred until `exec_command`, `apply_patch`, or configured setup
 needs the working directory. Restoring live process handles retains their exact native session ID;
@@ -178,7 +176,7 @@ compaction use the same budgets. A turn has no elapsed deadline while it keeps m
 An attempted executor-session initialization or reconnect is recorded as its own intent. If it fails,
 the requested nested operation is returned as a catchable JavaScript tool error when it was not
 dispatched; an unknown initialization result remains unknown in the journal. It does not by itself
-block the Session or poison the Code Mode host binding. A later explicit executor tool call may
+block the Session or invalidate the Code Mode tool binding. A later explicit executor tool call may
 open a new empty native session if no ID was retained, or retry a resume if one was retained. An
 uncertain first open may leave an empty native session until Codex's normal 30-second
 detached-session expiry; no requested command was sent by that failed call. Within the same incarnation, a retained native session ID must be resumed exactly. The sampler never substitutes a fresh native session for a failed or ambiguous
@@ -197,8 +195,7 @@ The outer `remote_outcome` is `OUTCOME_NOT_DISPATCHED` for a refused process sta
 `process/read` was observing a process started earlier, that process outcome is `OUTCOME_UNKNOWN`: the
 handle is abandoned with its last sequence cursor and buffered output, while the nested read intent
 records `request_outcome: OUTCOME_NOT_DISPATCHED`. A later model-requested operation may try again after
-the environment is available; no current request is replayed and the JavaScript host remains
-attached.
+the environment is available; no current request is replayed.
 
 A typed `EnvironmentIncarnationChanged` detail from the authenticated Environments proxy or Runner permits the
 sampler to adopt a new incarnation only when its Environment UID matches the fixed destination. The
@@ -220,17 +217,17 @@ completion acknowledgement. Successful setup is not repeated when later commands
 
 ## Runtime and effects
 
-Each sampler replica runs the provider loop and owns one lazy upstream Codex JavaScript host process.
-The host starts when the first code-mode Session needs it and stays up until runtime shutdown or
-host failure. It multiplexes logical Session IDs over one reader/writer, with globally allocated operation and
-delegate IDs; each Session retains its own executor/delegate and process-handle namespace. Each
-sampler Session has a stable upstream protocol-session ID across idle drivers and lease generations.
-Protocol-session ownership is separate from the active owner and executor binding. Each code-mode
-cell runs in a fresh V8 isolate/thread with no JavaScript globals shared across cells; provider
-continuation stays in the sampler. Interrupting one Session does not stop the
-shared process. A host failure fails pending work for every attached Session. Future opens can start
-a new host. Uncertain executor effects are never replayed; unfinished provider sampling resumes
-through the bounded attempt chain described below.
+The sampler owns the provider loop. For `exec`, it records a cell intent and schedules the
+source, limits and tool catalog in PostgreSQL. The cell handle derives from the intent ID, so
+an uncertain scheduling commit cannot create a second worker for the same intent. A separate
+supervisor claims the cell and launches one [Rust worker](../code_mode/rust_worker/README.md)
+with a fresh V8 isolate. Cells do not share JavaScript globals. Committed `store()` values are
+keyed by Session and key in PostgreSQL, not held in the isolate.
+
+The Session owner handles durable tool calls and notifications. Its lease is independent of the
+cell lease. A successor can resume a pending observation from the durable cursor without running
+the source again. A worker that dies cannot be resumed: the observer reports the interruption and
+partial output when it reaches the terminal event. Uncertain executor effects are not replayed.
 
 ### Action tools
 
@@ -274,16 +271,11 @@ and unknown outcomes.
 
 ### Session residency and work wakeups
 
-A replica retains one authoritative database ownership lease for each Session whose JavaScript
-state lives in its local host, including across idle turns. A lightweight local driver and lease
-heartbeat remain resident until drain or actual ownership loss; an idle turn does not release or
-move the lease. The lease token and generation fence owner writes and effects. The upstream
-protocol-session ID and recorded host instance stay stable across ordinary idle turns and are
-separate from lease generation. `max_live_sessions` limits concurrent active-execution slots; idle
-resident Sessions and provider backoff do not consume those slots. Backoff retains the owner
-heartbeat and any live host/handles; repeated work hints do not reserve capacity until the retry
-is due. `store()` / `load()` values remain volatile and are not
-restored after host loss.
+Each locally owned Session has a driver and a database lease heartbeat, including across idle
+turns. The lease token and generation fence owner writes and effects. `max_live_sessions` limits
+concurrent active-execution slots, not the number of resident drivers. An idle driver releases
+its slot while waiting for work. Provider backoff also releases the slot but retains the lease;
+repeated work hints do not reserve capacity before the retry is due.
 
 Any replica may authenticate and durably admit a command. In the same database transaction as a
 new admission, it emits a payloadless `NOTIFY` on `central_sampler_work`. The existing PostgreSQL
@@ -298,9 +290,8 @@ may claim pending work only when the Session lease is unowned or expired.
 Both work scans include accepted commands after the previous turn stopped, including a known
 provider rejection. The conversation's stopped flag prevents further sampling for that turn;
 it does not prevent processing newly admitted input. An idle Session with no pending work is not
-selected. A blocked Session is excluded unless its recorded JavaScript host is not the scanning
-runtime's, or nothing outside the sampler can still change its blocked work: setup finished, no
-cell or process is live, and every unresolved intent is a provider sampling request. Either is selected so
+selected. A blocked Session is excluded unless it retains a legacy host marker, or nothing outside
+the sampler can still change its blocked work: setup finished, no cell or process is live, and every unresolved intent is a provider sampling request. Either is selected so
 that its new owner settles and unblocks it (see host loss below), the second even with no other
 pending work. Admission and wakeups never clear a blocked Session or replay a rejected or uncertain
 effect.
@@ -309,13 +300,9 @@ Reconciliation is level-triggered: the runtime subscribes before its initial own
 then work notifications and listener reconnects wake further scans of committed rows. Periodic
 scans also read those rows, so missed or coalesced notifications do not strand work.
 
-Pod CPU and memory limits are aggregate bounds for the Go service and the shared host, so container
-exhaustion can interrupt all live Sessions. `store()` / `load()` values and live JavaScript cells
-remain process memory and cannot be restored after host exit. Completed-cell outcomes and provider
-continuation are checkpointed in PostgreSQL. The sampler abandons lost cells and records uncertain effects before
-continuation. Executor operations whose transport outcome is unknown are settled as abandoned and
-remain inspectable without blocking the JavaScript cell, model step, or Session. Model-facing `exec`
-and `wait`, yielded process handles, stdin and external interrupts use the pinned upstream protocol.
+The supervisor enforces cell limits independently of the Sampler's execution slots. The pool
+retains committed events across Session ownership changes. The sampler advances the read cursor
+with the tool result, so a failed settlement does not silently consume output.
 For an ordinary step, the originating `exec` or `wait` result reports the outcome: a yield includes
 the opaque cell ID, and completion, failure or termination is reported in the paired result.
 `tools.exec_command` returns a running process's `session_id` to JavaScript for
@@ -337,16 +324,10 @@ pre-dispatch environment failure. That structured error includes `environment_st
 `request_outcome`; a process/read error also retains the observed cursor and output. Large result records use the normal `record_id` and
 `fragment_index` reassembly contract.
 
-Code-mode request sends and execution-start acknowledgements use `rpc_timeout`.
-`code_mode_max_yield_time` caps each requested JavaScript yield time; an observation reply has
-that capped wait plus the RPC budget. The cap applies to both
-execute and wait hints, before duration conversion. A timeout sends a best-effort cancellation
-signal, but proves neither that the cell stopped nor that an external effect was absent. Recovery
-retains the existing uncertainty and no-replay rules.
-
-The pinned code-mode host V1 passes `delegate/response` errors to JavaScript as primitive strings:
-the delegate response has a `message` field but no structured error or cause field. Catching code
-must parse the JSON string for these fields; native `Error` properties require a host protocol change.
+`code_mode_max_yield_time` caps both execute and wait hints before duration conversion.
+An observation timeout returns the available window without cancelling the cell. Termination
+is a separate request; the model sees a terminal status only when its window includes the
+`Finished` event.
 
 Process handles inherit upstream's detached retention limit: pinned Codex 0.171.0 retains a
 disconnected native session for 30 seconds, then expires it and terminates processes still running
@@ -355,9 +336,9 @@ in that session. This is upstream behavior, not sampler or adapter persistence. 
 native-session lifetime are distinct. Closing the stream closes the WebSocket without issuing a
 process-termination request.
 
-`notify(value)` follows Codex: the host's `notification/delivered` acknowledgement is sent only after
-the text is durably queued for the active turn; without one it is rejected as "no active turn", and
-blank text is a no-op. Queued outputs follow the current step's tool outputs and precede the next
+`notify(value)` follows Codex: the sampler commits the callback reply and the queued text in
+one transaction. Nonblank text requires an active turn; blank text is a no-op.
+Queued outputs follow the current step's tool outputs and precede the next
 provider request, with Codex's 12,000-token middle truncation. Responses records them as extra
 `custom_tool_call_output` items for the emitting freeform `exec` call. If compaction removed the
 answered call from the active context, the sampler adds a notice there with the call and cell IDs
@@ -424,7 +405,7 @@ JSON encoding exposes a single
 function `exec`. Exactly one of `code` (execute JavaScript) or `cell_id` (resume a yielded cell)
 is required; both accept optional `yield_time_ms` and `max_output_tokens`, and only the resume
 variant accepts `terminate`. JSON source does not accept the native exec pragma. The adapter
-validates arguments before dispatch and uses the same host operations, journal and recovery
+validates arguments before dispatch and uses the same pool operations, journal and recovery
 rules as freeform calls. Configured calls are dispatched only when both their name and item type
 match the selected route. A syntactically valid call using a name not exposed by that route is
 retained in provider history and answered with the matching function or custom tool output and an
@@ -518,9 +499,9 @@ context. The projection on each entry identifies a diff or shortened user text. 
 use the native payload. Current `notify()` output uses its existing tool-call and cell provenance.
 
 The sampler can commit a result and the next intent together in either direction between a
-provider and a connected code host. After the last tool output, it checks for queued input,
+provider and a pool cell. After the last tool output, it checks for queued input,
 notifications, interrupts and recovery work under the conversation and Session locks. If any
-are present, the host changed, or compaction may be due, it saves just the result and returns
+are present, a legacy host marker remains, or compaction may be due, it saves just the result and returns
 to the turn loop. Input admitted after the check waits for the next step. The sampler only
 sends a prepared request after commit and a fresh check of the owner and attempt leases.
 
@@ -614,7 +595,7 @@ stores an inline `role: system`, empty-content output-config control, enabled wi
 with new input; a step that sends only tool results keeps the earlier level, so a change during a turn
 takes effect at the turn's next steering input or at the next turn. Binding validation uses
 `thinking-binding-controls-2026-08-01`. Strict `exec` schemas and `eager_input_streaming` are per-tool
-settings; host-side XOR, type and numeric validation remains authoritative before dispatch.
+settings; sampler-side XOR, type and numeric validation remains authoritative before dispatch.
 
 Anthropic manual and automatic compaction use `compaction: {type: summarize}` and
 `compact-2026-09-04`. The request uses the same model, system and tools as ordinary sampling.
@@ -705,7 +686,7 @@ and the cell's own nested executor calls, until no live cell, handle or unresolv
 then releases. A Session whose turn is complete releases at once, even with a background cell or
 handle still live. Active owners
 keep renewing their leases during drain. The runtime joins resident drivers and completes
-ownership release before shutting down the shared host;
+ownership release;
 the next replica can then claim the released Session and resume its committed command.
 `shutdown_budget` must fit within the Pod's termination grace and leave at least 15 seconds
 after the `shutdown_drain_timeout` deadline for cancellation and cleanup. At the drain deadline, the runtime cancels active work
@@ -719,15 +700,12 @@ ownership acquisition and release to finish.
 
 Executor failure leaves continuation and retained conversation outside the failed Environment.
 
-The conversation records the actual Code Mode host process generation after its logical Session
-opens. A host restart within one Pod rotates that generation. Before the next model step, a new
-owner compares it under the lease fence. If it differs, or an older owner generation left an intent
-or live cell behind without blocking the Session (that generation is fenced and can never settle
-them), the sampler settles the lost work in one transaction and continues; it never blocks the
-Session on it. A block on the current host that only a provider sampling request keeps, such as one left
-by a database stall while a turn failed, settles the same way; a block with no remaining
-unresolved work is cleared with a `RECOVERY` boundary. A block that a cell, process, other
-intent or setup keeps on the current host still requires review. If the settling transaction
+A retained `code_host_instance` identifies the retired stdio runtime. Serving replicas never set
+this marker. Before the next model step the owner reconciles legacy host loss and stale work
+under the lease fence. The following abandonment rules concern legacy work, not the pool's
+durable cell observations or linked callback intents. A block held only by a provider sampling
+request also qualifies for automatic settlement. A block with no unresolved work is cleared
+with a `RECOVERY` boundary. If the settling transaction
 itself exceeds the store's operation timeout, the owner releases the Session with its work intact
 for the next claim instead of failing the turn. Every unresolved
 intent is abandoned as an unknown remote outcome with no automatic replay: nested tool and executor
@@ -743,17 +721,14 @@ ordinary dispatcher path. The sampler then advances the durable JavaScript epoch
 model-visible notice that prior `store()` / `load()` values and live handles were lost (listing
 the abandoned calls), records a `CODE_HOST_LOSS` boundary with what was abandoned, and unblocks a
 Session an earlier owner had blocked on this state. The turn continues so the model decides what
-to do. The transaction clears the old host marker, so a retry cannot duplicate the notice. The
-marker is set again only after a logical Session is created on a real host. A first use with no
-marker and an ordinary same-host reacquisition do not add a notice. Work scans select a blocked
-Session whose recorded host is not the scanning runtime's, or whose block only a provider
-sampling request keeps, so a wedge never outlives the host or the failure that caused it.
+to do. The transaction clears the old host marker, so a retry cannot duplicate the notice.
+An ordinary pool ownership change does not imply host loss.
 
 Invalid `exec`/`wait` arguments and unknown, completed or foreign JavaScript cell handles return
 error text in the matching model tool output without dispatching to the runtime or executor.
 The call intent is completed and the model may continue in the same turn, preserving JavaScript
 state and other live cells/processes. JavaScript syntax errors and exceptions likewise return the
-normal `Script failed` output. Internal store, host-protocol and transport failures are not
+normal `Script failed` output. Internal store, pool and transport failures are not
 classified as model input errors.
 
 Provider sampling and compaction use one time window for transient failures. Every provider reports
@@ -780,8 +755,8 @@ Changed routing or parser profiles fail the command rather than silently rerouti
 Compaction also pins its kept-suffix and effort-restoration policy, so a configuration change
 cannot apply a frozen summary to a different suffix.
 
-Compaction takes a settled provider context. Yielded cells can keep using their existing host and
-finish nested tools under the lease that dispatched them. Compaction writes no cell or executor
+Compaction takes a settled provider context. Yielded cells can continue in their workers
+and make nested calls through the Session owner. Compaction writes no cell or executor
 state. One transaction installs the replacement with the environment current at commit and the
 notifications queued during the summary request. That transaction also appends one snapshot of the
 current model-visible execution handles to the replacement context, since compaction may discard
@@ -806,14 +781,10 @@ only persistence of that in-memory response may be retried; a confirmed commit i
 again. A durable interrupt prevents a new provider result commit.
 The original driver error is retained in command and turn failure reasons and, for blocked sessions,
 in the HarnessHost Session’s `central_sampler_v1.blocked.detail`.
-An explicit Code Mode `operation/response` with `status: "error"` is returned to the model as a failed
-tool result with the host message and method/phase evidence. For `session/execute`, the host's operation
-error is emitted before it starts a cell, so the result records that no execution started; errors in the
-later `execute/initialResponse` phase remain operational. An explicit wait or terminate error does not
-establish whether the request had effects: it leaves the observed cell state unchanged and reports neither
-a successful observation nor a confirmed termination. Missing replies, transport loss, malformed or
-unknown response statuses, missing error messages, and journal/store failures for Code Mode host
-operations remain operational failures. Executor reachability and individual executor outcomes are
+A cell that fails before scheduling due to tool catalog preparation returns a failed tool result.
+A worker's `Finished` event distinguishes script failure, cancellation and interruption.
+Storage and transport errors do not by themselves establish a cell outcome.
+Executor reachability and individual executor outcomes are
 scoped to the requested nested tool. An initial connection or reconnect failure rejects that tool
 promise and records the initialization intent separately; it does not stop the JavaScript cell or
 block the Session by itself. When a typed executor operation has an unknown outcome, its nested tool
@@ -839,10 +810,10 @@ The Sampler's required `tool_budgets` block controls nested tool waits, image si
 - `background_yield_ms` (minimum 5000) caps empty `write_stdin` polls.
 - `view_image_bytes` limits raw file bytes before and during reading (1–33554432).
 - `prompt_image_input_bytes` limits each inline image's base64 payload before decoding
-  (1–1073741824). The separate Code Mode frame and image resizing limits still apply.
+  (1–1073741824). Cell output and image resizing limits still apply.
 - `code_mode_default_output_tokens` is the positive token budget for model-facing Code Mode
-  `exec` and `wait` output when the call doesn't supply one. The Sampler applies it after the
-  host returns its raw observation.
+  `exec` and `wait` output when the call doesn't supply one. The Sampler applies it after reading the
+  durable event window.
 
 Nested `view_image` has no external effect: missing, unreadable, oversized
 or non-image files reject the cell's tool promise with upstream's message and resolve the intent.
@@ -861,7 +832,7 @@ they return the known exit code and retain a session ID for reading late output;
 the exited process. This retained handle differs from Codex's exit handling. Executor
 notifications wake foreground and idle cursor reads, and an initial read catches up after connection
 or reconnect. Unchanged exit observations do not count as reconciliation progress. Once the output
-is drained, the idle owner releases driver/host capacity without a model poll. An exited process with
+is drained, the idle owner releases execution capacity without a model poll. An exited process with
 open output retains capacity until it closes. Unread output per handle remains in PostgreSQL as
 upstream's 1 MiB head and tail with an omission count: `buffered_output` stores head bytes followed
 by tail bytes, `omitted_bytes` stores the dropped count, and model-facing output inserts
@@ -953,9 +924,8 @@ Recovery stores an
 calls with matching aborted outputs, retains provider history, and adds a model-visible warning.
 It marks live cells and nonterminal processes `abandoned` without killing remote processes or
 reporting them exited. It advances the owner generation and durable JavaScript session epoch in the
-same transaction, fencing late writes and forcing a new logical JavaScript session on any replica.
-The continuation cannot access prior `store()` / `load()` values or live-cell handles; old shared-host
-memory may remain inaccessible until that host exits. Operator recovery never retries an uncertain
+same transaction, fencing late writes. The legacy recovery notice refers to lost in-memory
+host values and handles, not to the pool's Session-scoped PostgreSQL values. Operator recovery never retries an uncertain
 executor operation or the provider request it explicitly abandoned. An optional operator-supplied `replacement_incarnation_uid` rebinds only the
 incarnation of the same Environment, clears retained native-session identity, and records old/new UIDs
 after old handles are abandoned. Ordinary same-Environment incarnation changes can also rebind automatically at initialization as described
@@ -1065,8 +1035,7 @@ continuation. At startup and during periodic reconciliation, a replica queries p
 for locally held lease tokens and scans pending work whose Session lease is unowned or expired.
 One lightweight driver and heartbeat remain for each locally owned Session, including while idle;
 resident count may exceed `max_live_sessions`, which caps concurrent active-execution slots. An
-idle resident waits for a work wakeup or reconciliation without occupying a slot. All Sessions on
-a replica share its one lazy Codex host process.
+idle resident waits for a work wakeup or reconciliation without occupying a slot.
 
 The exporter uses existing `SessionJournalIngress.Push` with an explicitly authorized sampler announcement,
 then replays original immutable entries. Any sampler replica can export any Session, independently
@@ -1117,8 +1086,8 @@ continues to govern retained reads.
 
 ## Implementation and database ownership
 
-The service and provider/tool loop run in Go; the pinned upstream JavaScript host is a child
-process of the sampler. Production requires no Python interpreter. The existing gRPC API and
+The service and provider/tool loop run in Go. The separate Go supervisor starts a confined
+worker for each cell. Production requires no Python interpreter. The existing gRPC API and
 sampler-owned `sampler_*` table layout remain the boundary for clients and durable state. The Go
 service applies its Goose migrations before serving. Repeated startup preserves
 Session identities, conversation, effect-journal, process, command, evidence and export state.

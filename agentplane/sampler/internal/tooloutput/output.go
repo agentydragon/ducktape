@@ -13,39 +13,6 @@ import (
 // Codex rust-v0.162.1 utils/string/src/truncate.rs APPROX_BYTES_PER_TOKEN.
 const approxBytesPerToken = 4
 
-// RenderCellOutput renders an exec or wait result like Codex rust-v0.162.1
-// core/src/tools/code_mode/mod.rs handle_runtime_response and output.rs CodeModeToolOutput: the
-// script error joins the content items, the token budget truncates them, then the status header
-// goes first. cellHandle is the model-facing cell ID.
-func RenderCellOutput(observation Observation, cellHandle string, maxTokens int, wallTime time.Duration) ([]protocol.ContentPart, error) {
-	var status string
-	switch observation.Kind {
-	case ObservationYielded:
-		status = "Script running with cell ID " + cellHandle
-	case ObservationTerminated:
-		status = "Script terminated"
-	case ObservationResult:
-		status = "Script completed"
-		if observation.Cell.ErrorText != nil {
-			status = "Script failed"
-		}
-	default:
-		return nil, fmt.Errorf("unsupported cell observation %q", observation.Kind)
-	}
-	items := make([]protocol.ContentPart, 0, len(observation.Cell.ContentItems)+2)
-	for _, raw := range observation.Cell.ContentItems {
-		var item protocol.ContentPart
-		if err := json.Unmarshal(raw, &item); err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	if observation.Kind == ObservationResult && observation.Cell.ErrorText != nil {
-		items = append(items, protocol.ContentPart{Type: "input_text", Text: "Script error:\n" + *observation.Cell.ErrorText})
-	}
-	return renderCellItems(status, "Output:", items, maxTokens, wallTime)
-}
-
 func renderCellItems(status, outputLabel string, items []protocol.ContentPart, maxTokens int, wallTime time.Duration) ([]protocol.ContentPart, error) {
 	items, err := truncateCodeModeResult(items, maxTokens)
 	if err != nil {

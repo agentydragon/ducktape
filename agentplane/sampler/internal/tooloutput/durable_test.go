@@ -17,6 +17,31 @@ func fixtureDurableText(text string) *codemodepb.CellEvent {
 	return fixtureDurableOutput(&codemodepb.Output{Content: &codemodepb.Output_Text{Text: text}})
 }
 
+func TestDurableCellOutputPutsStatusHeaderFirst(t *testing.T) {
+	for _, tc := range []struct {
+		finished *codemodepb.Finished
+		status   string
+		last     string
+	}{
+		{nil, "Script running with cell ID session:7", "partial"},
+		{&codemodepb.Finished{Status: codemodepb.Finished_STATUS_CANCELLED}, "Script terminated", "partial"},
+		{&codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}, "Script completed", "partial"},
+		{&codemodepb.Finished{Status: codemodepb.Finished_STATUS_FAILED, Error: "boom"}, "Script failed", "Script error:\nboom"},
+	} {
+		events := []*codemodepb.CellEvent{fixtureDurableText("partial")}
+		if tc.finished != nil {
+			events = append(events, &codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Finished{Finished: tc.finished}})
+		}
+		items, err := RenderDurableCellOutput(events, "session:7", 10_000, 1250*time.Millisecond)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(items) < 2 || items[0].Text != tc.status+"\nWall time 1.3 seconds\nOutput:\n" || items[len(items)-1].Text != tc.last {
+			t.Fatalf("%s output = %+v", tc.status, items)
+		}
+	}
+}
+
 func TestDurableOutputShowsWorkerLossCause(t *testing.T) {
 	got, err := RenderDurableCellOutput([]*codemodepb.CellEvent{
 		{Payload: &codemodepb.CellEvent_Finished{Finished: &codemodepb.Finished{
