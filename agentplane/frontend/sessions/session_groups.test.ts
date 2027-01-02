@@ -35,7 +35,7 @@ it("groups Sessions by exact Environment identity, newest Session first fixing e
 
   const groups = groupSessions([newest, middle, oldest], environments, false, null);
 
-  expect(groups.map((group) => group.environmentName)).toEqual(["sb-b", "sb-a"]);
+  expect(groups.map((group) => group.name)).toEqual(["sb-b", "sb-a"]);
   expect(groups[1].sessionItems).toEqual([middle, oldest]);
   expect(groups[0].environment?.observedState?.operatingMode).toBe(OperatingMode.SUSPENDED);
 });
@@ -46,11 +46,11 @@ it("hides archived Sessions without hiding their existing Environment", () => {
   const environments = { "sb-a": environment("sb-a"), "sb-b": environment("sb-b") };
 
   const hidden = groupSessions([archived, kept], environments, false, null);
-  expect(hidden.map((group) => group.environmentName)).toEqual(["sb-b", "sb-a"]);
+  expect(hidden.map((group) => group.name)).toEqual(["sb-b", "sb-a"]);
   expect(hidden[1].sessionItems).toEqual([]);
 
   const shown = groupSessions([archived, kept], environments, true, null);
-  expect(shown.map((group) => group.environmentName)).toEqual(["sb-a", "sb-b"]);
+  expect(shown.map((group) => group.name)).toEqual(["sb-a", "sb-b"]);
 });
 
 it("keeps the open Session in its group even when it is archived and archived Sessions are hidden", () => {
@@ -66,14 +66,14 @@ it("keeps the open Session in its group even when it is archived and archived Se
 
 it.each([
   ["a recreated Environment with the same name, under the old UID", "01d0e0f0-0000-4000-8000-000000000001", "01d0e0f0"],
-  ["a live Environment when the Session has no Environment UID", "", ""],
+  ["a live Environment when the Session has no Environment UID", "", "No Environment"],
 ])("does not attach a Session to %s", (_case, uid, label) => {
   const retained = sessionItem("retained", uid);
   const currentEnvironment = environment("sb-a");
 
   const groups = groupSessions([retained], { "sb-a": currentEnvironment }, false, null);
 
-  expect(groups.map((group) => [group.environmentName, group.environment, group.sessionItems])).toEqual([
+  expect(groups.map((group) => [group.name, group.environment, group.sessionItems])).toEqual([
     [label, null, [retained]],
     ["sb-a", currentEnvironment, []],
   ]);
@@ -91,9 +91,7 @@ it("groups historical Sessions by retained Environment facts without attaching t
 
   const groups = groupSessions([retained], { "sb-a": currentEnvironment }, false, null);
 
-  expect(
-    groups.map((group) => [group.environmentName, group.environment, group.historical, group.sessionItems])
-  ).toEqual([
+  expect(groups.map((group) => [group.name, group.environment, group.historical, group.sessionItems])).toEqual([
     ["Historical · sb-a", null, true, [retained]],
     ["sb-a", currentEnvironment, false, []],
   ]);
@@ -108,7 +106,7 @@ it("gives historical Sessions without a summary an explicit ownerless group", ()
 
   const groups = groupSessions([retained], { "sb-a": environment("sb-a") }, false, null);
 
-  expect(groups[0]).toMatchObject({ environmentName: "Historical transcripts", environment: null, historical: true });
+  expect(groups[0]).toMatchObject({ name: "Historical transcripts", environment: null, historical: true });
   expect(groups[0].sessionItems).toEqual([retained]);
-  expect(groups[1]).toMatchObject({ environmentName: "sb-a", historical: false, sessionItems: [] });
+  expect(groups[1]).toMatchObject({ name: "sb-a", historical: false, sessionItems: [] });
 });

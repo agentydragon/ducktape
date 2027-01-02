@@ -22,6 +22,32 @@ visual("test_sessions_phone", mobile, async (page, capture) => {
   await capture({ target: page.locator("#app") });
 });
 
+visual("test_unplaced_sampler_session_list", "both", async (page, capture) => {
+  await page.evaluate(() => window.inventory.addUnplacedSamplerSession());
+  await mount(page, "/");
+  const home = page.getByRole("region", { name: "Environments and sessions" });
+  const row = home.locator(".agentplane-sidebar-list-row").filter({ hasText: "Unplaced Sampler session" });
+  await expect(row).toBeVisible();
+  await capture({ checkpoint: "full" });
+  await capture({ checkpoint: "group", target: row.locator("..") });
+});
+
+visual("test_unplaced_sampler_session_composer", "both", async (page, capture) => {
+  const sessionId = await page.evaluate(() => window.inventory.addUnplacedSamplerSession());
+  await mount(page, "/sessions/" + sessionId);
+  const field = page.getByRole("textbox", { name: "Message" });
+  await expect(field).toBeEditable();
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await expect(send).toBeVisible();
+  await field.fill("Continue without an Environment");
+  await capture({ checkpoint: "full" });
+  await capture({
+    checkpoint: "composer",
+    target: field.locator("../.."),
+    include: page.locator(".agentplane-composer-controls").filter({ has: send }),
+  });
+});
+
 visual("test_sessions_failed_turn", desktop, async (page, capture) => {
   await page.evaluate(() => window.inventory.failedTurn(false));
   await mount(page, "/");

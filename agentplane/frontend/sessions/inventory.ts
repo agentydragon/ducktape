@@ -38,7 +38,7 @@ export async function findSessionListItem(sessionId: string, signal?: AbortSigna
     readIfFound(() => getSessionMetadata(sessionId, signal)),
     readIfFound(() => getSessionSummary(sessionId, signal)),
   ]);
-  if (!metadata || !summary || !summary.environmentUid) return null;
+  if (!metadata || !summary) return null;
   validateSessionListItem(metadata, summary);
   return { metadata: { ...metadata, archived: false }, summary };
 }
