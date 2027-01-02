@@ -326,6 +326,7 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     assert peer.tls.client_uri in receiver.service_operators
     assert settings.session_dispatcher_tls.server_uri == SESSION_DISPATCHER_URI
     assert settings.session_dispatcher_target == peer.target
+    assert settings.session_dispatcher_tls == peer.tls
 
 
 def test_environment_receiver_can_watch_policy_and_mutate_only_desired_state(
