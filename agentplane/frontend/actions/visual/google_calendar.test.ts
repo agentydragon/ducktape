@@ -165,6 +165,7 @@ presentations("google_calendar", [
   },
   {
     name: "get_event",
+    approval: "compact",
     ...event,
     arguments: { event_id: "office-closure", calendar_id: "facilities@example.test" },
     result: {
@@ -247,6 +248,7 @@ presentations("google_calendar", [
   },
   {
     name: "list_event_instances",
+    approval: "compact",
     checkPreview: calendar.checkPreview,
     arguments: {
       calendar_id: "facilities@example.test",
