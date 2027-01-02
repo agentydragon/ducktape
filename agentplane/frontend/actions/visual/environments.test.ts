@@ -44,6 +44,42 @@ presentations("environments", [
     resultText: "Pod",
     compactCardExpands: false,
   }),
+  rpcExample(methods.getEnvironmentByName, {
+    copy: { title: "Find the review worker", description: "Look up the named worker before reading its state." },
+    scopedRead: true,
+    compact: [readyPod.name],
+    arguments: { name: readyPod.name },
+    result: { environment: readyPod },
+    resultText: "Pod",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.getEnvironmentIdentityRecord, {
+    copy: { title: "Check the review worker's Identity", description: "Read the current workload Identity." },
+    scopedRead: true,
+    compact: ["environm"],
+    arguments: { environmentUid: readyPod.uid },
+    result: { identity: { uid: "test-identity", name: "review-worker" } },
+    resultText: "review-worker",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.getRuntimeDiagnostics, {
+    copy: { title: "Inspect a slow review worker", description: "Read the running worker's Runtime snapshot." },
+    scopedRead: true,
+    compact: ["environm"],
+    arguments: { environmentUid: readyPod.uid },
+    result: {
+      diagnostics: {
+        environmentUid: readyPod.uid,
+        incarnationUid: "test-incarnation",
+        status: {
+          environmentRuntimeBootId: "test-runtime",
+          processes: [{ processId: "test-process", assignedSessionIds: ["test-session"] }],
+        },
+      },
+    },
+    resultText: "1 harness process",
+    compactCardExpands: false,
+  }),
   rpcExample(methods.listVolumes, {
     scopedRead: true,
     compact: ["All retained volumes"],
