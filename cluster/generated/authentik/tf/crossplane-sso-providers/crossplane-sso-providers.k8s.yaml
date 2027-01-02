@@ -1,0 +1,1739 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: opentofu-sso-providers
+  namespace: crossplane-system
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opentofu-sso-providers-impersonate
+  namespace: crossplane-system
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - opentofu-sso-providers
+    resources:
+      - serviceaccounts
+    verbs:
+      - impersonate
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rolebindingc898e7b68264abea078530cc0224fa60dc81894131
+  namespace: crossplane-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opentofu-sso-providers-impersonate
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: crossplane-opentofu
+    namespace: crossplane-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opentofu-sso-providers
+  namespace: authentik
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - authentik-auragon-google-email
+    resources:
+      - secrets
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resourceNames:
+      - authentik-bootstrap
+    resources:
+      - secrets
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resourceNames:
+      - authentik-google-oauth
+    resources:
+      - secrets
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resourceNames:
+      - authentik-user-password
+    resources:
+      - secrets
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resourceNames:
+      - agentplane-actions-operator-login
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - agentplane-mcp-oauth
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - agentplane-oidc
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - ai-session-archive-oidc
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - airlock-oidc-config
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - claude-session-sync-oidc
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - cli-proxy-api-admin-oidc
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - dashboard-web-oidc-config
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - gitlab-oidc
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - grafana-oidc-config
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - headlamp-oidc-secret
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - langfuse-oidc-config
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - matrix-oidc-config
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - plaid-link-oidc-config
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - props-oidc-config
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rolebindingc8666f97fbfa68c6cff3b5e8b380c38946a7b9c77a
+  namespace: authentik
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opentofu-sso-providers
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: opentofu-sso-providers
+    namespace: crossplane-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opentofu-sso-providers
+  namespace: attendant
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - attendant-oidc
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rolebindingc8666f97fbfa68c6cff3b5e8b380c38946a7b9c77a
+  namespace: attendant
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opentofu-sso-providers
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: opentofu-sso-providers
+    namespace: crossplane-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opentofu-sso-providers
+  namespace: study-casino
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - study-casino-oidc
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rolebindingc8666f97fbfa68c6cff3b5e8b380c38946a7b9c77a
+  namespace: study-casino
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opentofu-sso-providers
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: opentofu-sso-providers
+    namespace: crossplane-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opentofu-sso-providers
+  namespace: quest-diagnostics
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - quest-diagnostics-oidc
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rolebindingc8666f97fbfa68c6cff3b5e8b380c38946a7b9c77a
+  namespace: quest-diagnostics
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opentofu-sso-providers
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: opentofu-sso-providers
+    namespace: crossplane-system
+---
+apiVersion: opentofu.upbound.io/v1beta1
+kind: ProviderConfig
+metadata:
+  name: crossplane-sso-providers
+spec:
+  backendFile: |
+    conn_str = "postgres://tfstate@tofu-state-db-ovh-rw.tofu-state.svc:5432/tfstate?sslmode=disable"
+    schema_name = "sso_providers"
+  configuration: |
+    terraform {
+      backend "pg" {}
+    }
+    provider "kubernetes" {
+      config_path = "/etc/opentofu/kubernetes/opentofu-sso-providers"
+    }
+---
+apiVersion: opentofu.upbound.io/v1beta1
+kind: Workspace
+metadata:
+  annotations:
+    crossplane.io/external-name: default
+  name: sso-providers
+spec:
+  deletionPolicy: Orphan
+  forProvider:
+    env:
+      - name: PGPASSWORD
+        secretKeyRef:
+          key: password
+          name: tofu-state-db-credentials
+          namespace: flux-system
+    module: |
+      # Publish only the identity pair. The staging Identity has a separate Workspace
+      # because GitLab waits for this Workspace, and GitLab hosts the Identity provider image.
+      resource "kubernetes_secret_v1" "agentplane_actions_operator_login" {
+        metadata {
+          name      = "agentplane-actions-operator-login"
+          namespace = "authentik"
+        }
+
+        data = {
+          issuer  = local.agentplane_actions_issuer
+          subject = data.authentik_user.agentydragon.uid
+        }
+
+        lifecycle {
+          precondition {
+            condition     = data.authentik_user.agentydragon.uid != ""
+            error_message = "The Actions operator must have an authoritative Authentik UID."
+          }
+        }
+      }
+
+      # Domain-matched brand for allegedly.works. It sets no `flow_authentication`, so Authentik falls
+      # back to `default-authentication-flow`; cluster/cdk8s/authentik/blueprints/users.yaml patches
+      # that flow's stages.
+
+      resource "authentik_brand" "allegedly_works" {
+        domain         = "allegedly.works"
+        default        = false
+        branding_title = "allegedly.works"
+
+        # Authentik stores its bundled asset paths here when unset, and the provider
+        # diffs them against the omitted attributes, so every plan would PUT the brand.
+        lifecycle {
+          ignore_changes = [branding_logo, branding_favicon]
+        }
+      }
+
+      # SSO OAuth2 providers managed by Terraform.
+      #
+      # Replaces blueprint+Vault+ESO chains for SSO applications. TF creates each
+      # Authentik provider (which owns the client_secret), then writes the resulting
+      # K8s Secrets into the authentik namespace. Reflector mirrors them to consumer
+      # namespaces.
+
+      terraform {
+        required_version = ">= 1.0"
+
+        required_providers {
+          authentik = {
+            source = "goauthentik/authentik"
+            # Authentik is pinned to 2026.8.x in the cluster. Keep the provider on
+            # the matching minor line; `~> 2026.8` would also admit later provider
+            # releases whose API schema is incompatible with the 2026.8 server.
+            version = "~> 2026.8.0"
+          }
+          kubernetes = {
+            source  = "hashicorp/kubernetes"
+            version = "~> 3.0"
+          }
+          random = {
+            source  = "hashicorp/random"
+            version = "~> 3.6"
+          }
+        }
+      }
+
+      data "kubernetes_secret" "authentik_bootstrap" {
+        metadata {
+          name      = "authentik-bootstrap"
+          namespace = "authentik"
+        }
+      }
+
+      data "kubernetes_secret" "authentik_user_password" {
+        metadata {
+          name      = "authentik-user-password"
+          namespace = "authentik"
+        }
+      }
+
+      data "kubernetes_secret" "auragon_google_email" {
+        metadata {
+          name      = "authentik-auragon-google-email"
+          namespace = "authentik"
+        }
+      }
+
+      provider "authentik" {
+        url   = var.authentik_url_override != "" ? var.authentik_url_override : "http://authentik-server.authentik.svc.cluster.local"
+        token = data.kubernetes_secret.authentik_bootstrap.data["AUTHENTIK_BOOTSTRAP_TOKEN"]
+      }
+
+      data "authentik_flow" "implicit_consent" {
+        slug = "default-provider-authorization-implicit-consent"
+      }
+
+      data "authentik_flow" "invalidation" {
+        slug = "default-provider-invalidation-flow"
+      }
+
+      data "authentik_group" "admins" {
+        name = "authentik Admins"
+      }
+
+      data "authentik_user" "akadmin" {
+        username = "akadmin"
+      }
+
+      resource "authentik_user" "agentydragon" {
+        username = "agentydragon"
+        name     = "Rai"
+        email    = "agentydragon@gmail.com"
+        password = data.kubernetes_secret.authentik_user_password.data["USER_PASSWORD"]
+      }
+
+      # Read the managed user's server-assigned UID and UUID for OIDC identity linking.
+      data "authentik_user" "agentydragon" {
+        pk = tonumber(authentik_user.agentydragon.id)
+      }
+
+      # Google OAuth-only user. Email is SOPS-encrypted — sourced from
+      # authentik-auragon-google-email secret so it stays out of plaintext git.
+      # Matches via user_matching_mode = "email_link" on authentik_source_oauth.google.
+      resource "authentik_user" "auragon" {
+        username = "auragon"
+        name     = "auragon"
+        email    = data.kubernetes_secret.auragon_google_email.data["AURAGON_GOOGLE_EMAIL"]
+      }
+
+      resource "authentik_group" "authentik_admins" {
+        name         = "authentik Admins"
+        is_superuser = true
+        users        = [data.authentik_user.akadmin.pk, tonumber(authentik_user.agentydragon.id)]
+      }
+
+      resource "authentik_group" "grafana_admins" {
+        name  = "Grafana Admins"
+        users = [tonumber(authentik_user.agentydragon.id)]
+      }
+
+      resource "authentik_group" "home_assistant_admins" {
+        name  = "home-assistant-admins"
+        users = [tonumber(authentik_user.agentydragon.id)]
+      }
+
+      resource "authentik_group" "home_assistant_users" {
+        name = "home-assistant-users"
+        users = [
+          tonumber(authentik_user.agentydragon.id),
+          tonumber(authentik_user.auragon.id),
+        ]
+      }
+
+      resource "authentik_group" "study_casino" {
+        name = "study-casino"
+        users = [
+          tonumber(authentik_user.agentydragon.id),
+          tonumber(authentik_user.auragon.id),
+        ]
+      }
+
+      data "authentik_certificate_key_pair" "self_signed" {
+        name = "authentik Self-signed Certificate"
+      }
+
+      data "authentik_property_mapping_provider_scope" "openid" {
+        managed = "goauthentik.io/providers/oauth2/scope-openid"
+      }
+
+      data "authentik_property_mapping_provider_scope" "email" {
+        managed = "goauthentik.io/providers/oauth2/scope-email"
+      }
+
+      data "authentik_property_mapping_provider_scope" "profile" {
+        managed = "goauthentik.io/providers/oauth2/scope-profile"
+      }
+
+      data "authentik_property_mapping_provider_scope" "offline_access" {
+        managed = "goauthentik.io/providers/oauth2/scope-offline_access"
+      }
+
+
+      # Action-only JWT-bearer target. See agentplane/docs/operator_federation.md for
+      # the pinned Authentik/provider source proving the shared subject mode and grant.
+      # Native provider federation preserves the AccessToken's database user; the
+      # target provider policy is the authorization boundary. The client_id is the Action
+      # audience and the application slug its issuer path, both pinned by
+      # `cluster/cdk8s/agentplane/staging.py`.
+      resource "authentik_provider_oauth2" "agentplane_actions" {
+        name                  = "agentplane-staging-actions"
+        client_id             = "agentplane-staging-actions"
+        client_type           = "confidential"
+        authorization_flow    = data.authentik_flow.implicit_consent.id
+        invalidation_flow     = data.authentik_flow.invalidation.id
+        signing_key           = data.authentik_certificate_key_pair.self_signed.id
+        access_token_validity = "minutes=1"
+        issuer_mode           = "per_provider"
+        # Match the login provider so the same Authentik user has the same `sub` after exchange.
+        sub_mode = "hashed_user_id"
+
+        jwt_federation_providers = [authentik_provider_oauth2.providers["agentplane_staging"].id]
+        jwt_federation_sources   = []
+        property_mappings        = local.oidc_property_mappings.openid
+        # No interactive redirects. The generated client secret is never distributed.
+      }
+
+      # TODO(authentik-meta-hide): Now that the 2026.8 provider is active, consider
+      # `meta_hide = true`; this action-only federation target is not a user-facing
+      # launcher entry. Verify this changes presentation only.
+      resource "authentik_application" "agentplane_actions" {
+        name              = "Agentplane staging Actions"
+        slug              = "agentplane-staging-actions"
+        protocol_provider = authentik_provider_oauth2.agentplane_actions.id
+        meta_description  = "Action decisions with the operator's own federated Authentik identity"
+      }
+
+      # Authentik 2026.2.1's native client-credentials grant checks target policy with
+      # the source token's user. The Action Service independently verifies the target
+      # issuer, audience, signature, and expiry; it does not duplicate that policy.
+      resource "authentik_policy_binding" "agentplane_actions_access" {
+        target = authentik_application.agentplane_actions.uuid
+        user   = tonumber(authentik_user.agentydragon.id)
+        order  = 0
+      }
+
+      locals {
+        agentplane_actions_issuer = "https://auth.allegedly.works/application/o/${authentik_application.agentplane_actions.slug}/"
+      }
+
+      # External MCP authentication is separate from app login and operator federation.
+
+      resource "authentik_application" "agentplane_mcp" {
+        name              = "Agentplane staging MCP"
+        slug              = "agentplane-staging-mcp"
+        protocol_provider = authentik_provider_oauth2.providers["agentplane_mcp"].id
+        meta_description  = "External MCP enrollment with operator consent in the Agentplane integration app"
+      }
+
+      resource "authentik_policy_binding" "agentplane_mcp_access" {
+        target = authentik_application.agentplane_mcp.uuid
+        user   = tonumber(authentik_user.agentydragon.id)
+        order  = 0
+      }
+
+      resource "random_password" "agentplane_mcp_signing_key" {
+        length  = 64
+        special = false
+        lifecycle {
+          prevent_destroy = true
+        }
+      }
+
+      resource "random_id" "agentplane_mcp_encryption_key" {
+        byte_length = 32
+        lifecycle {
+          prevent_destroy = true
+        }
+      }
+
+      locals {
+        agentplane_mcp_origin = "https://agentplane-actions-staging.allegedly.works"
+        agentplane_mcp_issuer = "https://auth.allegedly.works/application/o/${authentik_application.agentplane_mcp.slug}/"
+        agentplane_mcp_oauth = {
+          upstream_client_id          = authentik_provider_oauth2.providers["agentplane_mcp"].client_id
+          upstream_client_secret_file = "/etc/agentplane-mcp/client-secret"
+          base_url                    = local.agentplane_mcp_origin
+          integration_app_url         = "https://agentplane-staging.allegedly.works"
+          upstream_issuer             = local.agentplane_mcp_issuer
+          upstream_subject            = data.authentik_user.agentydragon.uuid
+          # The Actions provider issues `sub_mode = "hashed_user_id"` tokens, whose subject is the
+          # user's `uid`, not the `uuid` the MCP provider above issues.
+          approving_operator = {
+            issuer  = local.agentplane_actions_issuer
+            subject = data.authentik_user.agentydragon.uid
+          }
+        }
+      }
+
+      resource "kubernetes_secret" "agentplane_mcp_oauth" {
+        metadata {
+          name      = "agentplane-mcp-oauth"
+          namespace = "authentik"
+          annotations = {
+            description                                                     = "Agentplane external MCP client, stable token signing key and encrypted OAuth storage key"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = "agentplane-staging"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = "agentplane-staging"
+          }
+        }
+        data = {
+          oauth           = jsonencode(local.agentplane_mcp_oauth)
+          client-secret   = authentik_provider_oauth2.providers["agentplane_mcp"].client_secret
+          jwt-signing-key = random_password.agentplane_mcp_signing_key.result
+          # Fernet requires URL-safe base64 of exactly 32 bytes, retaining padding.
+          encryption-key = replace(replace(random_id.agentplane_mcp_encryption_key.b64_std, "+", "-"), "/", "_")
+        }
+        lifecycle {
+          precondition {
+            condition     = data.authentik_user.agentydragon.uuid != "" && data.authentik_user.agentydragon.uid != ""
+            error_message = "The MCP operator must have authoritative Authentik uuid and uid subjects."
+          }
+        }
+      }
+
+      # Agentplane staging — OIDC login for the integration app (agentplane-staging.allegedly.works)
+      #
+      # The app is the relying party (authlib + a signed session cookie; see agentplane/app/oidc.py).
+      # The application slug is the per-provider issuer path, which the app pins the id token's `iss`
+      # against, so `agentplane-staging` cannot be renamed without changing the app's configured issuer
+      # and login JWKS URI (`cluster/cdk8s/agentplane/staging.py`).
+
+      resource "authentik_application" "agentplane_staging" {
+        name              = "Agentplane staging"
+        slug              = "agentplane-staging"
+        protocol_provider = authentik_provider_oauth2.providers["agentplane_staging"].id
+        meta_description  = "Agentplane integration app on staging - sandboxes running Claude Code and Codex on the cheap-experiments key"
+        meta_launch_url   = "https://agentplane-staging.allegedly.works"
+        open_in_new_tab   = true
+      }
+
+      # Who may log in. Authentik's binding is the whole allowlist: the app treats any identity this
+      # issuer signs as an operator, so widening access here is what grants it.
+      resource "authentik_policy_binding" "agentplane_staging_access" {
+        target = authentik_application.agentplane_staging.uuid
+        user   = tonumber(authentik_user.agentydragon.id)
+        order  = 0
+      }
+
+      resource "kubernetes_secret" "agentplane_staging_oidc" {
+        metadata {
+          name      = "agentplane-oidc"
+          namespace = "authentik"
+          annotations = {
+            description                                                     = "Agentplane staging OAuth client credentials and operator session secret"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = "agentplane-staging"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = "agentplane-staging"
+          }
+        }
+
+        data = {
+          client-id     = authentik_provider_oauth2.providers["agentplane_staging"].client_id
+          client-secret = authentik_provider_oauth2.providers["agentplane_staging"].client_secret
+        }
+      }
+
+      # The session archive browser uses the same owner-only Authentik login boundary as the
+      # application API, and also checks the immutable numeric subject in its own OIDC middleware.
+      resource "random_password" "ai_session_archive_session_secret" {
+        length  = 64
+        special = false
+      }
+
+      resource "authentik_application" "ai_session_archive" {
+        name              = "AI session archive"
+        slug              = "ai-session-archive"
+        protocol_provider = authentik_provider_oauth2.providers["ai_session_archive"].id
+        meta_description  = "Browse archived workstation AI sessions"
+        meta_launch_url   = "https://ai-session-archive.allegedly.works/"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "ai_session_archive_owner_only" {
+        target = authentik_application.ai_session_archive.uuid
+        user   = tonumber(authentik_user.agentydragon.id)
+        order  = 0
+      }
+
+      # Airlock — server-side OIDC login for the OAuth credential broker.
+      # The backend exchanges the authorization code and signs an HttpOnly session
+      # cookie; the browser never receives Authentik access or ID tokens.
+
+      resource "authentik_application" "airlock" {
+        name              = "Airlock"
+        slug              = "airlock-server"
+        protocol_provider = authentik_provider_oauth2.providers["airlock"].id
+        meta_description  = "OAuth credential broker"
+        meta_launch_url   = "https://airlock.allegedly.works"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "airlock_admins" {
+        target = authentik_application.airlock.uuid
+        group  = data.authentik_group.admins.id
+        order  = 0
+      }
+
+      resource "kubernetes_secret" "airlock_oidc" {
+        metadata {
+          name      = "airlock-oidc-config"
+          namespace = "authentik"
+          annotations = {
+            "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = "airlock"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = "airlock"
+          }
+        }
+
+        data = {
+          client-id     = authentik_provider_oauth2.providers["airlock"].client_id
+          client-secret = authentik_provider_oauth2.providers["airlock"].client_secret
+        }
+      }
+
+      resource "random_password" "attendant_session_secret" {
+        length  = 64
+        special = false
+      }
+
+      resource "authentik_application" "attendant" {
+        name              = "Attendant"
+        slug              = "attendant"
+        protocol_provider = authentik_provider_oauth2.providers["attendant"].id
+        meta_description  = "Owner-operated Chrome desktop"
+        meta_launch_url   = "https://attendant.allegedly.works/"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "attendant_owner" {
+        target = authentik_application.attendant.uuid
+        user   = tonumber(authentik_user.agentydragon.id)
+        order  = 0
+      }
+
+      resource "kubernetes_secret" "attendant_oidc" {
+        metadata {
+          name      = "attendant-oidc"
+          namespace = "attendant"
+        }
+        data = {
+          ATTENDANT_ISSUER          = "https://auth.allegedly.works/application/o/${authentik_application.attendant.slug}/"
+          ATTENDANT_CLIENT_ID       = authentik_provider_oauth2.providers["attendant"].client_id
+          ATTENDANT_CLIENT_SECRET   = authentik_provider_oauth2.providers["attendant"].client_secret
+          ATTENDANT_SESSION_SECRET  = random_password.attendant_session_secret.result
+          ATTENDANT_ALLOWED_SUBJECT = tostring(authentik_user.agentydragon.id)
+        }
+      }
+
+      # The Claude session sync's pairing page (claude-session-sync.allegedly.works) handles its own
+      # Authentik login: the app owns the OIDC code exchange and keeps only a signed, short-lived cookie.
+      # The page pairs a Claude OAuth grant, so it is scoped to the account owner only, twice: this
+      # application's policy binding and the allowed `sub` the app itself checks.
+      # cluster/cdk8s/claude_session_sync.py consumes the Secret below and spells the same origin.
+
+      resource "random_password" "claude_session_sync_session_secret" {
+        length  = 64
+        special = false
+      }
+
+      resource "authentik_application" "claude_session_sync" {
+        name              = "Claude session sync"
+        slug              = "claude-session-sync"
+        protocol_provider = authentik_provider_oauth2.providers["claude_session_sync"].id
+        meta_description  = "Pair the Claude Code session sync and watch it mirror sessions into Postgres"
+        meta_launch_url   = "https://claude-session-sync.allegedly.works/"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "claude_session_sync_owner_only" {
+        target = authentik_application.claude_session_sync.uuid
+        user   = tonumber(authentik_user.agentydragon.id)
+        order  = 0
+      }
+
+      # CLIProxyAPI's built-in management UI/API (cli-proxy-api-admin.allegedly.works) — mints
+      # and recovers the Codex/Claude OAuth sessions backing OpenClaw's chatgpt-sub/oai-responses/*
+      # models. cluster/cdk8s/cli_proxy_api/README.md "Remote recovery" has the recovery flow.
+      #
+      # The backend owns the OIDC code exchange and browser session. Model API keys
+      # and the management key used by AIQuota remain independent of browser authentication.
+      #
+      # Scoped to the account owner only: this UI mints OAuth credentials against personal
+      # ChatGPT/Claude accounts, so nobody else who might pass Authentik login should reach it.
+
+      resource "authentik_application" "cli_proxy_api_admin" {
+        name              = "CLIProxyAPI Admin"
+        slug              = "cli-proxy-api-admin"
+        protocol_provider = authentik_provider_oauth2.providers["cli_proxy_api_admin"].id
+        meta_description  = "CLIProxyAPI management UI: mint/refresh the Codex and Claude OAuth sessions"
+        meta_launch_url   = "https://cli-proxy-api-admin.allegedly.works/management.html"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "cli_proxy_api_admin_owner_only" {
+        target = authentik_application.cli_proxy_api_admin.uuid
+        user   = tonumber(authentik_user.agentydragon.id)
+        order  = 0
+      }
+
+      # The native OAuth client uses PKCE and a strict loopback callback. The
+      # confidential browser client has its own issuer and callback.
+
+      resource "authentik_application" "dashboard_desktop" {
+        name              = "Dashboard Desktop"
+        slug              = "dashboard-desktop"
+        protocol_provider = authentik_provider_oauth2.providers["dashboard_desktop"].id
+        meta_description  = "Native GNOME client for AI quotas and card spending"
+        meta_launch_url   = "https://dashboard.allegedly.works/"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "dashboard_desktop_access" {
+        target = authentik_application.dashboard_desktop.uuid
+        user   = tonumber(authentik_user.agentydragon.id)
+        order  = 0
+      }
+
+      # The web UI is a confidential server-side client. The browser keeps only the
+      # short-lived signed session cookie; the OIDC tokens and client secret stay here.
+      resource "random_password" "dashboard_web_session_secret" {
+        length  = 64
+        special = false
+      }
+
+      resource "authentik_application" "dashboard_web" {
+        name              = "Dashboard"
+        slug              = "dashboard-web"
+        protocol_provider = authentik_provider_oauth2.providers["dashboard_web"].id
+        meta_description  = "AI quotas and card spending"
+        meta_launch_url   = "https://dashboard.allegedly.works/"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "dashboard_web_access" {
+        target = authentik_application.dashboard_web.uuid
+        user   = tonumber(authentik_user.agentydragon.id)
+        order  = 0
+      }
+
+      # ESO grants plaid-mcp access to this one Secret only, then mirrors it into the
+      # service namespace for the web process.
+      resource "kubernetes_secret" "dashboard_web_oidc" {
+        metadata {
+          name      = "dashboard-web-oidc-config"
+          namespace = "authentik"
+          annotations = {
+            description = "OIDC client and session signing keys for dashboard web login"
+          }
+        }
+
+        data = {
+          client_id      = authentik_provider_oauth2.providers["dashboard_web"].client_id
+          client_secret  = authentik_provider_oauth2.providers["dashboard_web"].client_secret
+          session_secret = random_password.dashboard_web_session_secret.result
+        }
+      }
+
+      # GitLab's OIDC subject uses Authentik's stable user UID; the GitLab module
+      # reads the same UID from the reflected identity Secret before linking it.
+
+      resource "authentik_application" "gitlab" {
+        name              = "GitLab"
+        slug              = "gitlab"
+        protocol_provider = authentik_provider_oauth2.providers["gitlab"].id
+        meta_description  = "GitLab source hosting"
+        meta_publisher    = "GitLab"
+      }
+
+      resource "authentik_policy_binding" "gitlab_agentydragon" {
+        target = authentik_application.gitlab.uuid
+        user   = tonumber(authentik_user.agentydragon.id)
+        order  = 0
+      }
+
+      # The chart consumes `provider`; the Terraform GitLab module consumes the
+      # actual stable subject and account attributes from the same reflected Secret.
+      resource "kubernetes_secret_v1" "gitlab_oidc" {
+        metadata {
+          name      = "gitlab-oidc"
+          namespace = "authentik"
+          annotations = {
+            "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = "gitlab"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = "gitlab"
+          }
+        }
+
+        data = {
+          provider = yamlencode({
+            name  = "openid_connect"
+            label = "Authentik"
+            args = {
+              name               = "openid_connect"
+              scope              = ["openid", "profile", "email"]
+              response_type      = "code"
+              issuer             = "https://auth.allegedly.works/application/o/${authentik_application.gitlab.slug}/"
+              discovery          = true
+              client_auth_method = "query"
+              uid_field          = "sub"
+              client_options = {
+                identifier   = authentik_provider_oauth2.providers["gitlab"].client_id
+                secret       = authentik_provider_oauth2.providers["gitlab"].client_secret
+                redirect_uri = "https://gitlab.allegedly.works/users/auth/openid_connect/callback"
+              }
+            }
+          })
+          subject  = data.authentik_user.agentydragon.uid
+          username = data.authentik_user.agentydragon.username
+          email    = data.authentik_user.agentydragon.email
+          name     = data.authentik_user.agentydragon.name
+        }
+      }
+
+      # Grafana — OIDC login for the monitoring dashboard
+
+      resource "authentik_application" "grafana" {
+        name              = "Grafana"
+        slug              = "grafana"
+        protocol_provider = authentik_provider_oauth2.providers["grafana"].id
+        meta_icon         = "https://cdn.simpleicons.org/grafana"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "grafana_admins" {
+        target = authentik_application.grafana.uuid
+        group  = data.authentik_group.admins.id
+        order  = 0
+      }
+
+      # Headlamp — OIDC login for the Kubernetes dashboard
+
+      resource "authentik_application" "headlamp" {
+        name              = "Headlamp"
+        slug              = "headlamp"
+        protocol_provider = authentik_provider_oauth2.providers["headlamp"].id
+        meta_description  = "Kubernetes cluster UI"
+        meta_launch_url   = "https://headlamp.allegedly.works"
+        meta_icon         = "https://raw.githubusercontent.com/kubernetes-sigs/headlamp/main/frontend/public/android-chrome-512x512.png"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "headlamp_admins" {
+        target = authentik_application.headlamp.uuid
+        group  = data.authentik_group.admins.id
+        order  = 0
+      }
+
+      resource "kubernetes_secret" "headlamp_oidc" {
+        metadata {
+          name      = "headlamp-oidc-secret"
+          namespace = "authentik"
+          annotations = {
+            "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = "headlamp"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = "headlamp"
+          }
+        }
+
+        data = {
+          OIDC_CLIENT_ID     = authentik_provider_oauth2.providers["headlamp"].client_id
+          OIDC_CLIENT_SECRET = authentik_provider_oauth2.providers["headlamp"].client_secret
+          OIDC_ISSUER_URL    = "https://auth.allegedly.works/application/o/${authentik_application.headlamp.slug}/"
+          OIDC_SCOPES        = "profile,email,offline_access"
+        }
+      }
+
+      # Home Assistant — public OIDC client with authorization-code flow and PKCE.
+      # The client has no secret to distribute. Home Assistant keeps its native auth
+      # provider enabled as a break-glass path if Authentik is unavailable.
+
+      resource "authentik_application" "home_assistant" {
+        name              = "Home Assistant"
+        slug              = "home-assistant"
+        protocol_provider = authentik_provider_oauth2.providers["home_assistant"].id
+        meta_icon         = "https://cdn.simpleicons.org/homeassistant"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "home_assistant_users" {
+        target = authentik_application.home_assistant.uuid
+        group  = authentik_group.home_assistant_users.id
+        order  = 0
+      }
+
+      # Langfuse — OIDC login for the LLM observability dashboard
+      # (langfuse.allegedly.works)
+      #
+      # Langfuse is a NextAuth relying party that speaks generic OIDC via its
+      # AUTH_CUSTOM_* env vars. This provider mints the confidential client; the
+      # client_id/secret are written to a K8s secret in the authentik namespace and
+      # reflected into the langfuse namespace, where the HelmRelease consumes them as
+      # AUTH_CUSTOM_CLIENT_ID / AUTH_CUSTOM_CLIENT_SECRET. Login is gated to the
+      # admins group; email/password login is disabled in the chart (SSO-only).
+
+      resource "authentik_application" "langfuse" {
+        name              = "Langfuse"
+        slug              = "langfuse"
+        protocol_provider = authentik_provider_oauth2.providers["langfuse"].id
+        meta_description  = "LLM observability and tracing dashboard"
+        meta_launch_url   = "https://langfuse.allegedly.works"
+        meta_icon         = "https://cdn.simpleicons.org/langfuse"
+      }
+
+      # Gate login to the admins group (which contains agentydragon). Authentik is
+      # the sole authentication path, so this binding is the access boundary.
+      resource "authentik_policy_binding" "langfuse_admins" {
+        target = authentik_application.langfuse.uuid
+        group  = data.authentik_group.admins.id
+        order  = 0
+      }
+
+      # Matrix — OIDC login for Element Web / Synapse
+
+      resource "authentik_application" "matrix" {
+        name              = "Element"
+        slug              = "matrix"
+        protocol_provider = authentik_provider_oauth2.providers["matrix"].id
+        meta_description  = "Matrix Chat (Element Web)"
+        meta_launch_url   = "https://chat.allegedly.works"
+        meta_icon         = "https://cdn.simpleicons.org/element"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "matrix_admins" {
+        target = authentik_application.matrix.uuid
+        group  = data.authentik_group.admins.id
+        order  = 0
+      }
+
+      # Plaid Link's app handles its own Authentik login. The browser receives only a
+      # signed, short-lived session cookie; OAuth tokens and the client secret stay server-side.
+
+      resource "random_password" "plaid_link_session_secret" {
+        length  = 64
+        special = false
+      }
+
+      resource "authentik_application" "plaid_link" {
+        name              = "Plaid Link"
+        slug              = "plaid-link"
+        protocol_provider = authentik_provider_oauth2.providers["plaid_link"].id
+        meta_description  = "Human Plaid Link management UI for the synced Plaid database"
+        meta_launch_url   = "https://plaid-mcp.allegedly.works/link"
+        open_in_new_tab   = true
+      }
+
+      # ESO reads this exact Secret through a get-only Role in the authentik namespace
+      # and writes the app-scoped copy into plaid-mcp.
+      resource "kubernetes_secret" "plaid_link_oidc" {
+        metadata {
+          name      = "plaid-link-oidc-config"
+          namespace = "authentik"
+          annotations = {
+            description = "OIDC client and session signing keys for Plaid Link"
+          }
+        }
+
+        data = {
+          client_id      = authentik_provider_oauth2.providers["plaid_link"].client_id
+          client_secret  = authentik_provider_oauth2.providers["plaid_link"].client_secret
+          session_secret = random_password.plaid_link_session_secret.result
+        }
+      }
+
+      # Props — OIDC login for the eval dashboard (props.allegedly.works)
+      #
+      # The props backend is the OIDC relying party (authlib + session cookie); see
+      # props/backend/oidc.py. This provider mints the confidential client; the
+      # client_id/secret and a generated session-signing secret are written to a K8s
+      # secret in the authentik namespace and reflected into the props namespace,
+      # where the Deployment consumes them as PROPS_OIDC_* env vars.
+
+      resource "authentik_application" "props" {
+        name              = "Props"
+        slug              = "props"
+        protocol_provider = authentik_provider_oauth2.providers["props"].id
+        meta_description  = "LLM critic evaluation dashboard"
+        meta_launch_url   = "https://props.allegedly.works"
+      }
+
+      # Gate login to the admins group (which contains agentydragon). The backend
+      # additionally checks the email against PROPS_OIDC_ADMIN_EMAILS (defense in depth).
+      resource "authentik_policy_binding" "props_admins" {
+        target = authentik_application.props.uuid
+        group  = data.authentik_group.admins.id
+        order  = 0
+      }
+
+      # Signs the props session cookie (Starlette SessionMiddleware secret_key).
+      # Generated here so it lives with the client credentials and rotates together.
+      resource "random_password" "props_session_secret" {
+        length  = 64
+        special = false
+      }
+
+      # Quest's status page handles OIDC itself; the client and signed-session keys
+      # are scoped to its namespace. The Authentik binding and app both admit only
+      # the account owner.
+      resource "random_password" "quest_diagnostics_session_secret" {
+        length  = 64
+        special = false
+      }
+
+      resource "authentik_application" "quest_diagnostics" {
+        name              = "Quest appointments"
+        slug              = "quest-diagnostics"
+        protocol_provider = authentik_provider_oauth2.providers["quest_diagnostics"].id
+        meta_description  = "Quest appointment session status"
+        meta_launch_url   = "https://quest.allegedly.works/"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "quest_diagnostics_owner" {
+        target = authentik_application.quest_diagnostics.uuid
+        user   = tonumber(authentik_user.agentydragon.id)
+        order  = 0
+      }
+
+      resource "kubernetes_secret" "quest_diagnostics_oidc" {
+        metadata {
+          name      = "quest-diagnostics-oidc"
+          namespace = "quest-diagnostics"
+        }
+        data = {
+          QUEST_OIDC_ISSUER          = "https://auth.allegedly.works/application/o/${authentik_application.quest_diagnostics.slug}/"
+          QUEST_OIDC_CLIENT_ID       = authentik_provider_oauth2.providers["quest_diagnostics"].client_id
+          QUEST_OIDC_CLIENT_SECRET   = authentik_provider_oauth2.providers["quest_diagnostics"].client_secret
+          QUEST_OIDC_SESSION_SECRET  = random_password.quest_diagnostics_session_secret.result
+          QUEST_OIDC_ALLOWED_SUBJECT = tostring(authentik_user.agentydragon.id)
+        }
+      }
+
+      # Study Casino — OIDC confidential client (Authorization Code flow)
+      #
+      # The casino handles its own OIDC flow (login/callback/logout endpoints),
+      # so it no longer needs the Authentik embedded proxy outpost. This file owns
+      # the full Authentik setup: OAuth2 provider, application, and policy bindings,
+      # plus the k8s Secret the pod reads for credentials.
+
+      resource "random_password" "study_casino_session_secret" {
+        length  = 48
+        special = false # only alphanumeric — no quoting issues in env vars
+      }
+
+      resource "random_password" "study_casino_rng_secret" {
+        length  = 64
+        special = false # only alphanumeric — no quoting issues in env vars
+      }
+
+      resource "authentik_application" "study_casino" {
+        name              = "Study Casino"
+        slug              = "study-casino"
+        protocol_provider = authentik_provider_oauth2.providers["study_casino"].id
+        meta_description  = "Habit-tracking casino (personal)"
+        meta_launch_url   = "https://casino.allegedly.works"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "study_casino_admins" {
+        target = authentik_application.study_casino.uuid
+        group  = data.authentik_group.admins.id
+        order  = 0
+      }
+
+      resource "authentik_policy_binding" "study_casino_users" {
+        target = authentik_application.study_casino.uuid
+        group  = authentik_group.study_casino.id
+        order  = 1
+      }
+
+      resource "kubernetes_secret" "study_casino_oidc" {
+        metadata {
+          name      = "study-casino-oidc"
+          namespace = "study-casino"
+          annotations = {
+            description = "OIDC client credentials and session secret for the Study Casino app"
+          }
+        }
+
+        data = {
+          oidc_client_secret = authentik_provider_oauth2.providers["study_casino"].client_secret
+          session_secret     = random_password.study_casino_session_secret.result
+          rng_secret         = random_password.study_casino_rng_secret.result
+        }
+      }
+
+      locals {
+        oidc_property_mappings = {
+          email_profile = [
+            data.authentik_property_mapping_provider_scope.openid.id,
+            data.authentik_property_mapping_provider_scope.email.id,
+            data.authentik_property_mapping_provider_scope.profile.id,
+          ]
+          profile_email = [
+            data.authentik_property_mapping_provider_scope.openid.id,
+            data.authentik_property_mapping_provider_scope.profile.id,
+            data.authentik_property_mapping_provider_scope.email.id,
+          ]
+          email_profile_offline_access = [
+            data.authentik_property_mapping_provider_scope.openid.id,
+            data.authentik_property_mapping_provider_scope.email.id,
+            data.authentik_property_mapping_provider_scope.profile.id,
+            data.authentik_property_mapping_provider_scope.offline_access.id,
+          ]
+          profile_offline_access = [
+            data.authentik_property_mapping_provider_scope.openid.id,
+            data.authentik_property_mapping_provider_scope.profile.id,
+            data.authentik_property_mapping_provider_scope.offline_access.id,
+          ]
+          profile = [
+            data.authentik_property_mapping_provider_scope.openid.id,
+            data.authentik_property_mapping_provider_scope.profile.id,
+          ]
+          openid = [data.authentik_property_mapping_provider_scope.openid.id]
+        }
+
+        # Keys are state addresses. Preserve the previous address with a moved block on rename.
+        oauth2_providers = {
+          agentplane_mcp = {
+            name              = "agentplane-staging-mcp"
+            client_id         = "agentplane-staging-mcp"
+            sub_mode          = "user_uuid"
+            property_mappings = local.oidc_property_mappings.email_profile_offline_access
+            callback_urls     = ["${local.agentplane_mcp_origin}/auth/callback"]
+          }
+          agentplane_staging = {
+            name      = "agentplane-staging-oauth2"
+            client_id = "agentplane-staging"
+            # Both the login and Action providers emit the same managed user uid, so the
+            # exchange preserves identity without a provider-specific subject mapping.
+            sub_mode = "hashed_user_id"
+            # The profile scope supplies display names only; authorization uses issuer + sub.
+            # offline_access issues the refresh token that renews the short-lived access token the app's
+            # Action federation presents, for as long as the app's own session lasts.
+            property_mappings = local.oidc_property_mappings.profile_offline_access
+            callback_urls     = ["https://agentplane-staging.allegedly.works/auth/callback"]
+          }
+          ai_session_archive = {
+            name                  = "ai-session-archive-oidc"
+            client_id             = "ai-session-archive"
+            grant_types           = ["authorization_code"]
+            sub_mode              = "user_id"
+            access_token_validity = "hours=1"
+            property_mappings     = local.oidc_property_mappings.profile_email
+            callback_urls         = ["https://ai-session-archive.allegedly.works/auth/callback"]
+          }
+          airlock = {
+            name                  = "airlock-server"
+            client_id             = "airlock-server"
+            grant_types           = ["authorization_code"]
+            access_token_validity = "hours=24"
+            property_mappings     = local.oidc_property_mappings.profile_email
+            callback_urls         = ["https://airlock.allegedly.works/auth/callback"]
+          }
+          attendant = {
+            name                  = "attendant-oidc"
+            client_id             = "attendant"
+            grant_types           = ["authorization_code"]
+            sub_mode              = "user_id"
+            access_token_validity = "hours=1"
+            property_mappings     = local.oidc_property_mappings.profile_email
+            callback_urls         = ["https://attendant.allegedly.works/auth/callback"]
+          }
+          claude_session_sync = {
+            name        = "claude-session-sync-oidc"
+            client_id   = "claude-session-sync"
+            grant_types = ["authorization_code"]
+            # The app checks this same immutable numeric user ID as its allowed subject; see the OIDC Secret
+            # in reflected_oidc_secrets.tf.
+            sub_mode              = "user_id"
+            access_token_validity = "hours=1"
+            property_mappings     = local.oidc_property_mappings.profile_email
+            callback_urls         = ["https://claude-session-sync.allegedly.works/auth/callback"]
+          }
+          cli_proxy_api_admin = {
+            name                  = "cli-proxy-api-admin-oidc"
+            client_id             = "cli-proxy-api-admin"
+            sub_mode              = "user_id"
+            access_token_validity = "hours=1"
+            property_mappings     = local.oidc_property_mappings.openid
+            callback_urls         = ["https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback"]
+          }
+          dashboard_desktop = {
+            name                  = "dashboard-desktop-oauth2"
+            client_id             = "dashboard-desktop"
+            client_type           = "public"
+            grant_types           = ["authorization_code", "refresh_token"]
+            sub_mode              = "user_uuid"
+            access_token_validity = "minutes=15"
+            property_mappings     = local.oidc_property_mappings.profile_offline_access
+            callback_urls         = ["http://127.0.0.1:43821/callback"]
+          }
+          dashboard_web = {
+            name                  = "dashboard-web-oidc"
+            client_id             = "dashboard-web"
+            grant_types           = ["authorization_code"]
+            access_token_validity = "hours=24"
+            property_mappings     = local.oidc_property_mappings.profile_email
+            callback_urls         = ["https://dashboard.allegedly.works/auth/callback"]
+          }
+          gitlab = {
+            name          = "gitlab-oauth2"
+            client_id     = "gitlab"
+            grant_types   = ["authorization_code"]
+            sub_mode      = "hashed_user_id"
+            callback_urls = ["https://gitlab.allegedly.works/users/auth/openid_connect/callback"]
+          }
+          grafana = {
+            name          = "grafana-oauth2"
+            client_id     = "grafana"
+            callback_urls = ["https://grafana.allegedly.works/login/generic_oauth"]
+          }
+          headlamp = {
+            name      = "headlamp"
+            client_id = "headlamp"
+            # Authentik defaults to 10-minute access tokens; Headlamp refreshes them on API requests.
+            access_token_validity = "hours=24"
+            property_mappings     = local.oidc_property_mappings.email_profile_offline_access
+            callback_urls         = ["https://headlamp.allegedly.works/oidc-callback"]
+          }
+          home_assistant = {
+            name          = "home-assistant-oauth2"
+            client_id     = "home-assistant"
+            client_type   = "public"
+            callback_urls = ["https://home.allegedly.works/auth/oidc/callback"]
+          }
+          langfuse = {
+            name          = "langfuse-oauth2"
+            client_id     = "langfuse"
+            callback_urls = ["https://langfuse.allegedly.works/api/auth/callback/custom"]
+          }
+          matrix = {
+            name          = "matrix-oauth2"
+            client_id     = "matrix"
+            callback_urls = ["https://matrix.allegedly.works/_synapse/client/oidc/callback"]
+          }
+          plaid_link = {
+            name                  = "plaid-link-oidc"
+            client_id             = "plaid-link"
+            grant_types           = ["authorization_code"]
+            access_token_validity = "hours=24"
+            property_mappings     = local.oidc_property_mappings.profile_email
+            callback_urls         = ["https://plaid-mcp.allegedly.works/auth/callback"]
+          }
+          props = {
+            name          = "props-oauth2"
+            client_id     = "props"
+            callback_urls = ["https://props.allegedly.works/auth/callback"]
+          }
+          quest_diagnostics = {
+            name                  = "quest-diagnostics-oidc"
+            client_id             = "quest-diagnostics"
+            grant_types           = ["authorization_code"]
+            sub_mode              = "user_id"
+            access_token_validity = "hours=1"
+            property_mappings     = local.oidc_property_mappings.profile_email
+            callback_urls         = ["https://quest.allegedly.works/auth/callback"]
+          }
+          study_casino = {
+            name      = "study-casino"
+            client_id = "study-casino"
+            # confidential — the backend does the code exchange, client_secret stays server-side
+            access_token_validity = "hours=1"
+            property_mappings     = local.oidc_property_mappings.profile
+            callback_urls         = ["https://casino.allegedly.works/auth/callback"]
+          }
+        }
+      }
+
+      resource "authentik_provider_oauth2" "providers" {
+        for_each = local.oauth2_providers
+
+        name                       = each.value.name
+        client_id                  = each.value.client_id
+        client_type                = try(each.value.client_type, "confidential")
+        grant_types                = try(each.value.grant_types, null)
+        authorization_flow         = data.authentik_flow.implicit_consent.id
+        invalidation_flow          = data.authentik_flow.invalidation.id
+        signing_key                = data.authentik_certificate_key_pair.self_signed.id
+        access_token_validity      = try(each.value.access_token_validity, null)
+        issuer_mode                = "per_provider"
+        include_claims_in_id_token = true
+        sub_mode                   = try(each.value.sub_mode, null)
+        property_mappings          = try(each.value.property_mappings, local.oidc_property_mappings.email_profile)
+        allowed_redirect_uris = [
+          for url in each.value.callback_urls : {
+            matching_mode     = "strict"
+            url               = url
+            redirect_uri_type = "authorization"
+          }
+        ]
+      }
+
+      locals {
+        reflected_oidc_secret_metadata = {
+          ai_session_archive = {
+            name               = "ai-session-archive-oidc"
+            allowed_namespaces = "session-backup"
+          }
+          claude_session_sync = {
+            name               = "claude-session-sync-oidc"
+            allowed_namespaces = "claude-session-sync"
+          }
+          cli_proxy_api_admin = {
+            name               = "cli-proxy-api-admin-oidc"
+            allowed_namespaces = "cli-proxy-api"
+          }
+          grafana = {
+            name               = "grafana-oidc-config"
+            allowed_namespaces = "monitoring"
+          }
+          langfuse = {
+            name               = "langfuse-oidc-config"
+            allowed_namespaces = "langfuse"
+          }
+          matrix = {
+            name               = "matrix-oidc-config"
+            allowed_namespaces = "matrix"
+          }
+          props = {
+            name               = "props-oidc-config"
+            allowed_namespaces = "props"
+          }
+        }
+
+        reflected_oidc_secret_data = {
+          # The application pins the numeric subject too, preserving owner-only authorization if the
+          # Authentik policy changes. These keys are consumed by the AI session archive deployment.
+          ai_session_archive = {
+            AI_SESSION_ARCHIVE_OIDC_ISSUER          = "https://auth.allegedly.works/application/o/${authentik_application.ai_session_archive.slug}/"
+            AI_SESSION_ARCHIVE_OIDC_CLIENT_ID       = authentik_provider_oauth2.providers["ai_session_archive"].client_id
+            AI_SESSION_ARCHIVE_OIDC_CLIENT_SECRET   = authentik_provider_oauth2.providers["ai_session_archive"].client_secret
+            AI_SESSION_ARCHIVE_OIDC_SESSION_SECRET  = random_password.ai_session_archive_session_secret.result
+            AI_SESSION_ARCHIVE_OIDC_ALLOWED_SUBJECT = tostring(authentik_user.agentydragon.id)
+          }
+          # The session sync Deployment reads these keys as the web app's `WebSettings` env vars.
+          claude_session_sync = {
+            SESSION_SYNC_OIDC_ISSUER          = "https://auth.allegedly.works/application/o/${authentik_application.claude_session_sync.slug}/"
+            SESSION_SYNC_OIDC_CLIENT_ID       = authentik_provider_oauth2.providers["claude_session_sync"].client_id
+            SESSION_SYNC_OIDC_CLIENT_SECRET   = authentik_provider_oauth2.providers["claude_session_sync"].client_secret
+            SESSION_SYNC_OIDC_SESSION_SECRET  = random_password.claude_session_sync_session_secret.result
+            SESSION_SYNC_OIDC_ALLOWED_SUBJECT = tostring(authentik_user.agentydragon.id)
+          }
+          cli_proxy_api_admin = {
+            MANAGEMENT_OIDC_ISSUER           = "https://auth.allegedly.works/application/o/${authentik_application.cli_proxy_api_admin.slug}/"
+            MANAGEMENT_OIDC_CLIENT_ID        = authentik_provider_oauth2.providers["cli_proxy_api_admin"].client_id
+            MANAGEMENT_OIDC_CLIENT_SECRET    = authentik_provider_oauth2.providers["cli_proxy_api_admin"].client_secret
+            MANAGEMENT_OIDC_REDIRECT_URL     = "https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback"
+            MANAGEMENT_OIDC_ALLOWED_SUBJECTS = tostring(authentik_user.agentydragon.id)
+          }
+          grafana = {
+            GF_AUTH_GENERIC_OAUTH_CLIENT_ID     = authentik_provider_oauth2.providers["grafana"].client_id
+            GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET = authentik_provider_oauth2.providers["grafana"].client_secret
+          }
+          langfuse = {
+            "client-id"     = authentik_provider_oauth2.providers["langfuse"].client_id
+            "client-secret" = authentik_provider_oauth2.providers["langfuse"].client_secret
+          }
+          # Synapse consumes this Secret through HelmRelease `valuesFrom`.
+          matrix = {
+            # The {{ }} templates are Synapse Jinja2, not HCL interpolation.
+            "values.yaml" = <<-EOT
+              extraConfig:
+                oidc_providers:
+                  - idp_id: authentik
+                    idp_name: "Authentik SSO"
+                    issuer: "https://auth.allegedly.works/application/o/${authentik_application.matrix.slug}/"
+                    client_id: "${authentik_provider_oauth2.providers["matrix"].client_id}"
+                    client_secret: "${authentik_provider_oauth2.providers["matrix"].client_secret}"
+                    discover: true
+                    scopes:
+                      - openid
+                      - profile
+                      - email
+                    allow_existing_users: true
+                    enable_registration: true
+                    user_mapping_provider:
+                      config:
+                        localpart_template: "{{ user.preferred_username }}"
+                        display_name_template: "{{ user.name }}"
+                        email_template: "{{ user.email }}"
+            EOT
+          }
+          props = {
+            "client-id"      = authentik_provider_oauth2.providers["props"].client_id
+            "client-secret"  = authentik_provider_oauth2.providers["props"].client_secret
+            "session-secret" = random_password.props_session_secret.result
+          }
+        }
+      }
+
+      resource "kubernetes_secret" "reflected_oidc" {
+        for_each = local.reflected_oidc_secret_metadata
+
+        metadata {
+          name      = each.value.name
+          namespace = "authentik"
+          annotations = {
+            "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = each.value.allowed_namespaces
+            "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = each.value.allowed_namespaces
+          }
+        }
+
+        data = local.reflected_oidc_secret_data[each.key]
+      }
+
+      # Google OAuth Source — "Sign in with Google" for Authentik
+      #
+      # Security model: We trust Google to authenticate users. If Google says
+      # user@example.com logged in, we accept that and link to the corresponding
+      # authentik user (if it exists with a matching email).
+      #
+      # - user_matching_mode = "email_link": On first Google login, auto-link
+      #   to existing authentik user with matching email. Creates the connection.
+      # - No new users are created — only pre-existing users can log in via Google.
+
+      # Read client secret from K8s secret (client ID is inlined)
+      data "kubernetes_secret" "google_oauth" {
+        metadata {
+          name      = "authentik-google-oauth"
+          namespace = "authentik"
+        }
+      }
+
+      locals {
+        google_client_id     = "230253529789-0rci9kjfqagfg9eg53kuckrbcoc74ahr.apps.googleusercontent.com"
+        google_client_secret = try(data.kubernetes_secret.google_oauth.data["GOOGLE_OAUTH_CLIENT_SECRET"], "")
+      }
+
+      data "authentik_flow" "default_source_authentication" {
+        count = local.google_client_id != "" ? 1 : 0
+        slug  = "default-source-authentication"
+      }
+
+      resource "authentik_source_oauth" "google" {
+        count = local.google_client_id != "" ? 1 : 0
+
+        name                = "Google"
+        slug                = "google"
+        provider_type       = "google"
+        authorization_url   = "https://accounts.google.com/o/oauth2/v2/auth"
+        access_token_url    = "https://oauth2.googleapis.com/token"
+        profile_url         = "https://openidconnect.googleapis.com/v1/userinfo"
+        oidc_jwks_url       = "https://www.googleapis.com/oauth2/v3/certs"
+        consumer_key        = local.google_client_id
+        consumer_secret     = local.google_client_secret
+        authentication_flow = data.authentik_flow.default_source_authentication[0].id
+        # On first Google login, link to existing user with matching email
+        # If user doesn't exist in authentik, login fails (no auto-creation)
+        user_matching_mode = "email_link"
+      }
+
+      # The Google source is wired into the login UI via a blueprint patch on the
+      # built-in `default-authentication-identification` stage — see
+      # cluster/cdk8s/authentik/blueprints/users.yaml. No dedicated stage or
+      # binding is needed here.
+
+      variable "authentik_url_override" {
+        type        = string
+        description = "Optional local override for the Authentik API URL."
+        default     = ""
+      }
+    planArgs:
+      - -lock-timeout=5m
+    source: Inline
+  managementPolicies:
+    - Observe
+    - Create
+    - Update
+  providerConfigRef:
+    name: crossplane-sso-providers
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: opentofu-sso-providers-crd-discovery
+rules:
+  - apiGroups:
+      - apiextensions.k8s.io
+    resources:
+      - customresourcedefinitions
+    verbs:
+      - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: opentofu-sso-providers-crd-discovery
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: opentofu-sso-providers-crd-discovery
+subjects:
+  - kind: ServiceAccount
+    name: opentofu-sso-providers
+    namespace: crossplane-system
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: sso-provider-identity-writer
+spec:
+  failurePolicy: Fail
+  matchConditions:
+    - expression: request.namespace == 'agentplane-staging'
+      name: namespace
+    - expression: request.userInfo.username == 'system:serviceaccount:crossplane-system:opentofu-sso-providers'
+      name: workspace
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - agentplane.m.allegedly.works
+        apiVersions:
+          - "*"
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - identities
+  validations:
+    - expression: object.metadata.name == 'operator-agentydragon' && (!has(object.metadata.annotations) || !('crossplane.io/external-name' in object.metadata.annotations) || object.metadata.annotations['crossplane.io/external-name'] == 'operator-agentydragon')
+      message: The SSO Workspace can declare only Identity operator-agentydragon.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: sso-provider-identity-writer
+spec:
+  policyName: sso-provider-identity-writer
+  validationActions:
+    - Deny

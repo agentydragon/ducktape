@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: static-metadata
+  namespace: haku-console
+  annotations:
+    reloader.stakater.com/ignore: "true"
+data:
+  image-tag: unpinned # {"$imagepolicy": "flux-system:haku-console-static:tag"}

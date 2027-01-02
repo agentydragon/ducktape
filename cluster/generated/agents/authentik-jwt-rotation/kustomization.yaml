@@ -1,0 +1,71 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - authentik-jwt-rotation.k8s.yaml
+components:
+  - ../../../k8s/agents/authentik-jwt-rotation-image-pins
+configMapGenerator:
+  - name: authentik-jwt-rotations-config
+    namespace: agents-infra
+    literals:
+      - |
+        rotations.yaml=rotations:
+          - name: claude-web-k8s
+            provider_slug: kubectl-sandbox-client-credentials
+            scopes: openid profile email groups
+            credential_mode: client_secret
+            credentials_dir: /var/run/secrets/authentik/claude-web-k8s
+            sops_file: secrets/claude-web-k8s-jwt.yaml
+            token_field: jwt
+            expected_group: kubectl-sandbox-users
+          - name: haku-k8s
+            provider_slug: kubectl-sandbox-client-credentials
+            scopes: openid profile email groups
+            credential_mode: user_password
+            credentials_dir: /var/run/secrets/authentik/haku-k8s
+            sops_file: secrets/haku-k8s-jwt.yaml
+            token_field: jwt
+            expected_group: haku
+            expected_audiences:
+              - kubectl-sandbox-client-credentials
+          - name: haku-mail
+            provider_slug: stalwart-haku
+            scopes: openid profile email
+            credential_mode: user_password
+            credentials_dir: /var/run/secrets/authentik/haku-mail
+            sops_file: secrets/haku-mail-jwt.yaml
+            token_field: jwt
+            expected_audiences:
+              - stalwart-haku
+            expected_claims:
+              email: haku@allegedly.works
+            k8s_secret:
+              path: cluster/cdk8s/haku/mailbox/haku-mail-token.sops.yaml
+              name: haku-mail-token
+              namespace: flux-system
+              token_key: jwt
+              exp_key: token-exp
+            probe:
+              url: https://haku-mailbox.allegedly.works/jmap/session
+              method: GET
+          - name: alloy-otlp
+            provider_slug: alloy-otlp-client-credentials
+            scopes: openid profile email
+            credential_mode: client_secret
+            credentials_dir: /var/run/secrets/authentik/alloy-otlp
+            sops_file: secrets/alloy-otlp-bearer-token.yaml
+            token_field: token
+            exchange_scopes: openid profile email ak_proxy
+            k8s_secret:
+              path: cluster/cdk8s/alloy-otlp-bearer.sops.yaml
+              name: alloy-otlp-bearer
+              namespace: flux-system
+              token_key: token
+              exp_key: token-exp
+            probe:
+              url: https://alloy-otlp.allegedly.works/v1/metrics
+              method: POST
+        rotate_below_hours: 24
+        github_repo: agentydragon/ducktape
+        git_author_name: authentik-jwt-rotation
+        git_author_email: noreply@allegedly.works

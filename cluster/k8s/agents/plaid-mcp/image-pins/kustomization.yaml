@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+images:
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-mcp-server
+    newTag: unpinned # {"$imagepolicy": "flux-system:plaid-mcp-server:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-mcp-sync
+    newTag: unpinned # {"$imagepolicy": "flux-system:plaid-mcp-sync:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-spend
+    newTag: unpinned # {"$imagepolicy": "flux-system:plaid-spend:tag"}
