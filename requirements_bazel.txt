@@ -2206,6 +2206,7 @@ httpx==0.29.0 \
     # via
     #   ducktape (pyproject.toml)
     #   inspect-ai
+    #   plaid-python
     #   respx
 httpx-sse==0.4.3 \
     --hash=sha256:0ac1c9fe3c0afad2e0ebb25a934a59f4c7823b60792691f779fad2c5568830fc \
@@ -4126,8 +4127,9 @@ pint==0.26.2 \
     --hash=sha256:391e5d2fc01fdb121c113b8eb47386688575542c1f5144c465ff318bf5133573 \
     --hash=sha256:c94124cdb19baa1a84bb65c8bb9a620a9636b9b9cd80f32f30ad7ff795ea2eb8
     # via ducktape (pyproject.toml)
-plaid-python==47.0.0 \
-    --hash=sha256:7e4b373ae0babc742e673f29fa0e6206efcc7103f4b113dcf6f1ebe0cc252e69
+plaid-python==49.0.0 \
+    --hash=sha256:4c7993dd53e6c48739b0a6db8e766440916013beb06cae39597fd0d8afc19301 \
+    --hash=sha256:9a03d47015db1e9c073e21e885c45f03c8df6602c21b26a58a0578ad60cb4750
     # via ducktape (pyproject.toml)
 platformdirs==4.16.0 \
     --hash=sha256:95b650a05a7ff99a7b1dc618e19ae3fd4711431d0bd42fef3ece7d4014b6a2ef \
@@ -4672,6 +4674,7 @@ pydantic==2.14.4 \
     #   openai
     #   openai-agents
     #   openapi-pydantic
+    #   plaid-python
     #   pydantic-ai-slim
     #   pydantic-graph
     #   pydantic-settings
@@ -4824,6 +4827,7 @@ pydantic-core==2.50.5 \
     --hash=sha256:feb8c87dbc4684777ddafbf37c922d9e2748272ba61e362ebf85db73ebda6234
     # via
     #   agent-client-protocol
+    #   plaid-python
     #   pydantic
 pydantic-graph==2.77.0 \
     --hash=sha256:429439970c0f39105e9745e0b587860f5197cafe29bc54a5209a0016c63e299e \
@@ -6151,6 +6155,7 @@ typing-extensions==4.16.0 \
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
     #   pint
+    #   plaid-python
     #   protobuf-py-pure
     #   py-key-value-aio
     #   pydantic
