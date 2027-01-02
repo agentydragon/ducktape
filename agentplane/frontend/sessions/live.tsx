@@ -560,8 +560,3 @@ export function useRequiredSessionsLive(): Live<SessionsSnapshot> {
   if (!live) throw new Error("Session status requires SessionsLiveProvider");
   return live;
 }
-
-/** The sessions-live snapshot when a provider is mounted, else null (e.g. a volumes test). */
-export function useOptionalSessionsLive(): Live<SessionsSnapshot> | null {
-  return useContext(SessionsLiveContext);
-}
