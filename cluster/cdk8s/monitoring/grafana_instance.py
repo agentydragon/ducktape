@@ -112,7 +112,7 @@ def _grafana(chart: Chart) -> None:
         "grafana",
         metadata=ApiObjectMetadata(name=_NAME, namespace=NAMESPACE, labels=INSTANCE_LABELS),
         spec=GrafanaSpec(
-            version="docker.io/grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc",
+            version="docker.io/grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7",
             client=GrafanaSpecClient(use_kube_auth=True),
             config={
                 "server": {"root_url": GRAFANA_BASE_URL},
@@ -130,7 +130,7 @@ def _grafana(chart: Chart) -> None:
                     "password": "${GF_DATABASE_PASSWORD}",
                     "ssl_mode": "require",
                 },
-                "plugins": {"preinstall": "grafana-clock-panel,grafana-clickhouse-datasource@4.20.0"},
+                "plugins": {"preinstall": "grafana-clock-panel,grafana-clickhouse-datasource@4.26.0"},
                 "auth.generic_oauth": {
                     "enabled": "true",
                     "name": "Authentik",

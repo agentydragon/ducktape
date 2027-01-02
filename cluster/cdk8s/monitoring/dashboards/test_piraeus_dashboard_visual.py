@@ -39,7 +39,8 @@ async def test_piraeus_dashboard_visual(tmp_path: Path, test_outputs: BoundTestO
             "Uncommitted limit headroom",
             "Copy limits / pool capacity",
         ):
-            panel = page.get_by_role("region", name=title, exact=True)
+            # The per-node rows further down repeat some of these titles.
+            panel = page.get_by_role("region", name=title, exact=True).first
             for pool in ("archive", "hdd", "ssd"):
                 await expect(panel.get_by_text(pool, exact=True)).to_be_visible()
             text = await panel.inner_text()
