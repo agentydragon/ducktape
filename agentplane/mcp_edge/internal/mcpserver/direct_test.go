@@ -233,10 +233,12 @@ func TestADirectListingTheCoreFailsStillListsTheGenericTools(t *testing.T) {
 	if err := json.Unmarshal(toolsJSON, &generic); err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.Tools) != len(generic) || slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool {
+	if len(listed.Tools) != len(generic)+1 || !slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool {
+		return tool.Name == waitForActionName
+	}) || slices.ContainsFunc(listed.Tools, func(tool *mcp.Tool) bool {
 		return strings.Contains(tool.Name, directSeparator)
 	}) {
-		t.Errorf("listed %d tools, want the %d generic ones", len(listed.Tools), len(generic))
+		t.Errorf("listed %d tools, want the %d legacy tools and %s", len(listed.Tools), len(generic), waitForActionName)
 	}
 }
 
