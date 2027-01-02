@@ -12457,7 +12457,6 @@ data:
     operator_services:
       - spiffe://agentplane/app
     actions_target: actions.agentplane-staging.svc.cluster.local:8080
-    docs_url: http://docs.agentplane-staging.svc.cluster.local:8080
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
@@ -12479,7 +12478,6 @@ data:
       mode: "on"
       call_timeout: 5s
       sync_period: 60s
-    docs_timeout: 10s
     max_wait: 30s
     direct_wait: 30s
     rpc:
@@ -12706,14 +12704,6 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: docs
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8080"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
             app.kubernetes.io/name: policy-controller
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
@@ -12761,25 +12751,6 @@ spec:
       toPorts:
         - ports:
             - port: "8081"
-              protocol: TCP
----
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: docs-from-mcp-edge
-  namespace: agentplane-staging
-spec:
-  endpointSelector:
-    matchLabels:
-      app.kubernetes.io/name: docs
-  ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: mcp-edge
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8080"
               protocol: TCP
 ---
 apiVersion: monitoring.coreos.com/v1
