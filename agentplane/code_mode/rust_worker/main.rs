@@ -35,7 +35,10 @@ fn main() -> anyhow::Result<()> {
         .enable_io()
         .enable_time()
         .build()?;
-    sandbox::restrict()?;
+    if let Err(err) = sandbox::restrict() {
+        eprintln!("Code Mode worker seccomp setup failed: {err}");
+        std::process::exit(70);
+    }
     // SAFETY: getppid returns only the kernel's parent PID. Check it after
     // exec to close the race before the launcher installed the death signal.
     anyhow::ensure!(
@@ -50,7 +53,10 @@ fn main() -> anyhow::Result<()> {
         threads.len() == 1,
         "worker must enter Landlock before starting threads"
     );
-    sandbox::lockdown()?;
+    if let Err(err) = sandbox::lockdown() {
+        eprintln!("Code Mode worker Landlock setup failed: {err}");
+        std::process::exit(71);
+    }
     // SAFETY: the launcher inherits this descriptor exclusively for the worker.
     let socket = unsafe { UnixStream::from_raw_fd(args.socket_fd) };
     runtime.block_on(run(socket, args.max_message_bytes, args.max_pending))

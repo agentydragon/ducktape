@@ -10,6 +10,7 @@ go_library(
         "retire.go",
         "supervisor.go",
         "worker_grpc.go",
+        "worker_metrics_linux.go",
         "worker_socket_linux.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/codesupervisor",

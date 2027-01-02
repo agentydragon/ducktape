@@ -199,6 +199,7 @@ func (s *Supervisor) executeCell(ctx context.Context, force <-chan struct{}, cel
 	}
 
 	host, closeHost := newHost(ctx, s.store, s.wakeup, cell, s.limits)
+	host.metrics = s.metrics
 	defer closeHost()
 	startCtx, cancelStart := context.WithTimeout(ctx, s.limits.GetWorkerStartTimeout().AsDuration())
 	startWatchDone := make(chan struct{})

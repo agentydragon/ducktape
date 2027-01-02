@@ -12,9 +12,10 @@ import (
 )
 
 type instruments struct {
-	claims, finished           metric.Int64Counter
-	duration, launch, drain    metric.Float64Histogram
-	active, capacity, draining metric.Int64Gauge
+	claims, finished, workerExits metric.Int64Counter
+	duration, launch, drain       metric.Float64Histogram
+	workerPSS                     metric.Int64Histogram
+	active, capacity, draining    metric.Int64Gauge
 }
 
 func newInstruments(m metric.Meter) (*instruments, error) {
@@ -22,6 +23,10 @@ func newInstruments(m metric.Meter) (*instruments, error) {
 	var errs []error
 	i.claims = addInstrument(&errs, result(m.Int64Counter("code_mode_cells_claimed_total", metric.WithDescription("Committed claims, by what woke the supervisor's scan."))))
 	i.finished = addInstrument(&errs, result(m.Int64Counter("code_mode_cells_finished_total", metric.WithDescription("Local claim outcomes; lease loss and failed commits are not durable terminal events."))))
+	i.workerExits = addInstrument(&errs, result(m.Int64Counter("code_mode_worker_exits_total", metric.WithDescription("Reaped workers by process exit reason."))))
+	i.workerPSS = addInstrument(&errs, result(m.Int64Histogram("code_mode_worker_sampled_peak_pss_bytes", metric.WithUnit("By"),
+		metric.WithDescription("Maximum observed proportional set size per worker; no point without a usable sample."),
+		metric.WithExplicitBucketBoundaries(8<<20, 16<<20, 24<<20, 32<<20, 48<<20, 64<<20, 96<<20, 128<<20, 256<<20))))
 	i.duration = addInstrument(&errs, result(m.Float64Histogram("code_mode_cell_claim_duration_seconds", metric.WithUnit("s"),
 		metric.WithExplicitBucketBoundaries(.01, .05, .1, .5, 1, 5, 15, 30, 60, 120, 300, 600))))
 	i.launch = addInstrument(&errs, result(m.Float64Histogram("code_mode_worker_launch_duration_seconds", metric.WithUnit("s"),

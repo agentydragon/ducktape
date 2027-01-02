@@ -109,4 +109,21 @@ def build_dashboard() -> dashboard.Dashboard:
         "Supervisors that stopped claiming and are waiting for active workers to retire.",
         (f"sum(code_mode_supervisor_draining{{{_SUPERVISOR}}})", "Draining"),
     )
+    page.chart(
+        8,
+        "Worker process exits",
+        "ops",
+        "Five-minute exit rate. SIGKILL does not establish OOM; SIGSYS is recorded as the signal received.",
+        (f"sum by (reason) (rate(code_mode_worker_exits_total{{{_SUPERVISOR}}}[5m]))", "{{reason}}"),
+    )
+    page.chart(
+        9,
+        "Sampled worker peak PSS · p95",
+        "bytes",
+        "Maximum observed proportional set size per process. Short peaks can be missed. PSS is not the V8 heap budget.",
+        (
+            f"histogram_quantile(0.95, sum by (le) (rate(code_mode_worker_sampled_peak_pss_bytes_bucket{{{_SUPERVISOR}}}[5m])))",
+            "p95",
+        ),
+    )
     return page.build()

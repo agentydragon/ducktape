@@ -19,12 +19,13 @@ type cells interface {
 // Host is the private database interface bound to one worker and cell lease.
 // A worker adapter cannot name another Session or cell in a request.
 type Host struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	store  cells
-	wakeup wakeupSource
-	cell   *codestore.Cell
-	limits *codemodepb.SupervisorLimits
+	ctx     context.Context
+	cancel  context.CancelFunc
+	store   cells
+	wakeup  wakeupSource
+	cell    *codestore.Cell
+	limits  *codemodepb.SupervisorLimits
+	metrics *instruments
 }
 
 func newHost(ctx context.Context, store cells, wakeup wakeupSource, cell *codestore.Cell, limits *codemodepb.SupervisorLimits) (*Host, context.CancelFunc) {

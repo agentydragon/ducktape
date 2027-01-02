@@ -70,7 +70,16 @@ func (l *ProcessLauncher) Launch(ctx context.Context, host *Host) (Worker, error
 		}
 		process.process = cmd.Process
 		started <- nil
+		var pss <-chan int64
+		stoppedSampling := make(chan struct{})
+		if host.metrics != nil {
+			pss = sampleWorkerMemory(cmd.Process.Pid, stoppedSampling)
+		}
 		waitErr := cmd.Wait()
+		close(stoppedSampling)
+		if pss != nil {
+			host.metrics.observeProcessExit(context.WithoutCancel(ctx), cmd, <-pss)
+		}
 		host.cancel()
 		rpc.close()
 		if capture.data.Len() != 0 {
