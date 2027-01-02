@@ -172,7 +172,7 @@ def _values() -> dict[str, object]:
     }
 
 
-_CHART = ChartPin(repository="https://charts.goauthentik.io", chart="authentik", version="2026.8.7")
+_CHART = ChartPin(repository="https://charts.goauthentik.io", chart="authentik", version="2026.11.1")
 
 
 def _helm_release(chart: Chart) -> None:
@@ -202,6 +202,8 @@ def _host_config_map(chart: Chart) -> None:
         metadata=ApiObjectMetadata(name=_HOST_CONFIG_MAP, namespace=NAMESPACE),
         data={
             "AUTHENTIK_HOST": f"https://{HOSTNAME}",
+            # Required since 2026.11: the server does not start without a base URL.
+            "AUTHENTIK_WEB__BASE_URL": f"https://{HOSTNAME}",
             # Cilium Gateway API uses host-network TPROXY, so Gateway hairpins can reach Authentik
             # with the caller's cluster-pod source address instead of the Envoy node address.
             # Authentik 2026.8 otherwise ignores X-Forwarded-Proto and emits HTTP OIDC metadata for
