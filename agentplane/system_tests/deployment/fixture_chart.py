@@ -63,7 +63,7 @@ from trust_manager_crds.io.cert_manager.trust import (
 
 # Aliased: several packages name their schema module `config_pb2`.
 from agentplane.action_service import config_pb2 as action_config
-from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
+from agentplane.action_service.api import execution_profile_mode_pb2
 from agentplane.app import config_pb2 as app_config, public_config_pb2
 from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.env import config_pb2 as env_config
@@ -99,7 +99,7 @@ from agentplane.proto.database_pool_pb2 import DatabasePool
 
 # Aliased: the Policy Controller schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
-from agentplane.system_tests.deployment import dex, fixture_database, launch_preset, runtime_grant, svid_box
+from agentplane.system_tests.deployment import dex, fixture_database, launch_preset, runtime_grant
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.deployment.rendered_fixture import (
     BrowserService,
@@ -124,7 +124,6 @@ from cluster.cdk8s.agentplane import (
     app as app_component,
     app_settings,
     central_sampler_workload,
-    command_sandbox,
     control_plane_workload,
     docs,
     egress,
@@ -394,24 +393,7 @@ def actions_props(
         operator_oidc=operator_oidc,
         caller_service_account_namespaces=frozenset({NAMESPACE}),
         mcp_servers={},
-        action_groups={
-            "sandbox": action_config.ActionGroup(
-                title="Sandbox",
-                description="Boxes that run as the calling ServiceAccount, and bounded commands in them.",
-                executor=action_config.Executor(
-                    executor_kind=executor_kind_pb2.EXECUTOR_KIND_POD,
-                    description="Created and exec'd by this service, as the caller, in its own namespace.",
-                    namespace=NAMESPACE,
-                    templates={
-                        **command_sandbox.TEMPLATES,
-                        svid_box.TEMPLATE: "The command box on fixture images, with the agentplane CLI.",
-                    },
-                    max_timeout=duration_pb2.Duration(seconds=1800),
-                    max_output_bytes=200_000,
-                ),
-                available=True,
-            )
-        },
+        action_groups={},
         execution_profiles={
             CALLER_PROFILE: action_config.ExecutionProfile(
                 execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
@@ -981,17 +963,6 @@ def add_vm_setup(
     )
 
 
-def add_command_templates(chart: Chart, env: Environment) -> command_sandbox.CommandSandbox:
-    return command_sandbox.CommandSandbox(
-        chart,
-        "command-sandbox",
-        env,
-        runner_zone=None,
-        image_pull_secret_names=(),
-        trust_mounts=workload_pod.egress_proxy_mounts(),
-    )
-
-
 def add_policy_controller(chart: Chart, env: Environment, *, include_observer: bool) -> None:
     workload_tls.certificate(
         chart,
@@ -1051,27 +1022,6 @@ def add_model_credentials(chart: Chart, env: Environment, *, models: Models) -> 
     )
     if isinstance(models, PublicLiteLLM):
         add_secret(chart, _LITELLM_KEY_SECRET, {"api-key": key}, namespace=env.egress.credentials_namespace)
-
-
-def add_svid_box_template(boxes: command_sandbox.CommandSandbox, env: Environment) -> k8s.KubePodTemplate:
-    """Add the command box on the runner's workload image and read-only environment disk."""
-    environment = k8s.Volume(
-        name="environment",
-        image=k8s.ImageVolumeSource(reference=environment_vm.RUNNER_DISK_IMAGE, pull_policy="IfNotPresent"),
-    )
-    return boxes.add_template(
-        "svid-box",
-        metadata=k8s.ObjectMeta(name=svid_box.TEMPLATE, namespace=env.namespace),
-        workload=command_sandbox.workload(
-            ENVIRONMENT_TOOLS_IMAGE,
-            command_sandbox.COMMAND_RESOURCES,
-            env,
-            k8s.VolumeMount(name=environment.name, mount_path="/run/agentplane/environment", read_only=True),
-            trust_mounts=workload_pod.egress_proxy_mounts(),
-            image_pull_policy="IfNotPresent",
-        ),
-        volumes=[environment],
-    )
 
 
 def _litellm_url(models: Models) -> str:

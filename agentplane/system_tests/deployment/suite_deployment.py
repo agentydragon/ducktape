@@ -71,7 +71,7 @@ def render(
             action_props, exposed_services=action_props.exposed_services | {ExposedServiceKey.EXECUTOR}
         )
     if not include_history:
-        # The Pod platform suite uses real sandbox Actions and Dispatcher reads without launching a Session.
+        # The Pod platform suite uses Dispatcher reads without launching a Session.
         action_props = replace(
             action_props,
             exposed_services=action_props.exposed_services - {ExposedServiceKey.SESSIONS, ExposedServiceKey.HISTORY},
@@ -120,8 +120,6 @@ def render(
     runner = fixture_chart.add_pod_setup(chart, env)
     if runtime is EnvironmentRuntime.KUBEVIRT:
         fixture_chart.add_vm_setup(chart, env, runner, guest_root_host_disk=guest_root_host_disk)
-    boxes = fixture_chart.add_command_templates(chart, env)
-    fixture_chart.add_svid_box_template(boxes, env)
     fixture_chart.add_model_credentials(chart, env, models=models)
     fixture_chart.add_policy_controller(chart, env, include_observer=include_observer)
     selected_model_ids = SelectedModelIds(
