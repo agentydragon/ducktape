@@ -238,7 +238,7 @@ def _create_tools(exit_state: ExitState, db: Database) -> list:
 
 def _validate_occurrence(occ: ReportedIssueOccurrence) -> None:
     """Validate a single occurrence. Raises ValueError if invalid."""
-    if not occ.locations or len(occ.locations) == 0:
+    if not occ.locations:
         raise ValueError(f"Occurrence {occ.id} must have at least one location")
 
     for i, loc in enumerate(occ.locations):
