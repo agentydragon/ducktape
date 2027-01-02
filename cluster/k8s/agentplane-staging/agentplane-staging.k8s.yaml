@@ -5047,7 +5047,6 @@ data:
         "max": "30s",
         "multiplier": 2.0
       },
-      "journal_code_mode_frames": false,
       "background_migrations": {
         "lease": "60s",
         "lock_timeout": "1s",
@@ -5062,7 +5061,6 @@ data:
         "max_idle": 16
       },
       "buffer_limits": {
-        "code_mode_journal_queue_events": 256,
         "content_working_set_bytes": 1048576,
         "content_working_set_entries": 1024
       },
@@ -13048,8 +13046,8 @@ spec:
     grants:
       - llmRoute:
           names:
-            - anthropic-max20/ant-messages/claude-opus-5-5
-            - anthropic-max20/ant-messages/claude-sonnet-5-5
+            - anthropic-max20/ant-messages/claude-opus-5-6
+            - anthropic-max20/ant-messages/claude-sonnet-5-6
             - anthropic-max20/ant-messages/claude-fable-5-2
             - anthropic-max20/ant-messages/claude-haiku-5-5
 ---

@@ -20,7 +20,7 @@ spec:
         kind: HelmRepository
         name: gitlab
         namespace: gitlab
-      version: 10.6.5
+      version: 10.7.0
   install:
     remediation:
       retries: -1

@@ -173,8 +173,8 @@ spec:
       - openai/oai-responses/gpt-6.2-sol
       - openai/oai-responses/gpt-6.1-terra
       - openai/oai-responses/gpt-6-luna
-      - anthropic-max20/ant-messages/claude-opus-5-5
-      - anthropic-max20/ant-messages/claude-sonnet-5-5
+      - anthropic-max20/ant-messages/claude-opus-5-6
+      - anthropic-max20/ant-messages/claude-sonnet-5-6
       - anthropic-max20/ant-messages/claude-fable-5-2
       - anthropic-max20/ant-messages/claude-haiku-5-5
       - anthropic-api/ant-messages/claude-opus-5-6
@@ -518,8 +518,8 @@ spec:
       - openai/oai-responses/gpt-6.2-sol
       - openai/oai-responses/gpt-6.1-terra
       - openai/oai-responses/gpt-6-luna
-      - anthropic-max20/ant-messages/claude-opus-5-5
-      - anthropic-max20/ant-messages/claude-sonnet-5-5
+      - anthropic-max20/ant-messages/claude-opus-5-6
+      - anthropic-max20/ant-messages/claude-sonnet-5-6
       - anthropic-max20/ant-messages/claude-fable-5-2
       - anthropic-max20/ant-messages/claude-haiku-5-5
       - antigravity/ant-messages/claude-sonnet-4-6
@@ -754,8 +754,8 @@ spec:
     metadataSecretRef:
       name: litellm-key-metadata-claude-subscription-clients
     models:
-      - anthropic-max20/ant-messages/claude-opus-5-5
-      - anthropic-max20/ant-messages/claude-sonnet-5-5
+      - anthropic-max20/ant-messages/claude-opus-5-6
+      - anthropic-max20/ant-messages/claude-sonnet-5-6
       - anthropic-max20/ant-messages/claude-fable-5-2
       - anthropic-max20/ant-messages/claude-haiku-5-5
   providerConfigRef:

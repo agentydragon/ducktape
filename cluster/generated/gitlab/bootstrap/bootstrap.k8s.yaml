@@ -80,7 +80,7 @@ spec:
           env:
             - name: HOME
               value: /tmp
-          image: registry.gitlab.com/gitlab-org/build/cng/kubectl:v19.6.4
+          image: registry.gitlab.com/gitlab-org/build/cng/kubectl:v19.7.0
           imagePullPolicy: Always
           name: bootstrap
           resources:
