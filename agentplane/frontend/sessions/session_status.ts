@@ -54,7 +54,9 @@ export function sessionArchiveChange(sessionItem: SessionListItem): ReturnType<t
 export function archiveBlockReason(sessionItem: SessionListItem, fresh: boolean): string | null {
   if (sessionItem.historical) return null;
   const status = sessionStatusFromSnapshot(sessionItem, fresh);
-  if (status.kind === "unknown") return "Wait for Session activity to be known before archiving";
+  // A closed Session accepts no commands, and its activity may never become known: its host may never have
+  // accepted it. Observed unfinished work below still blocks.
+  if (status.kind === "unknown" && !status.closed) return "Wait for Session activity to be known before archiving";
   const session = observedSession(sessionItem, fresh);
   if (!session) return null; // A confirmed EnvironmentDown has no live host work.
   if (session.activeTurnId) return "Wait for the active turn to finish before archiving";
