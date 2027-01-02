@@ -156,6 +156,9 @@ def settings(
         rpc_timeout=duration_pb2.Duration(seconds=10),
         lease=duration_pb2.Duration(seconds=60),
         setup_script_timeout=duration_pb2.Duration(seconds=3600),
+        setup_executor_retry=backoff_pb2.ExponentialBackoff(
+            initial=duration_pb2.Duration(seconds=1), max=duration_pb2.Duration(seconds=1), max_attempts=0
+        ),
         effect_journal_timeout=duration_pb2.Duration(seconds=5),
         database_operation_timeout=duration_pb2.Duration(seconds=10),
         executor_cleanup_timeout=duration_pb2.Duration(seconds=5),
