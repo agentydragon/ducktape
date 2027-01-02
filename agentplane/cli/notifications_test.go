@@ -599,7 +599,11 @@ func TestSubscribeSession(t *testing.T) {
 		want  string
 	}{
 		{nil, "at least one --event is required"},
-		{[]string{"--event", "TURN_ENDED"}, "unknown Session event"},
+		{[]string{"--event", "TURN_ENDED"}, "invalid Session event"},
+		{[]string{"--event", "turn_ended"}, "invalid Session event"},
+		{[]string{"--event", "session_event_name_turn_ended"}, "invalid Session event"},
+		{[]string{"--event", " SESSION_EVENT_NAME_TURN_ENDED"}, "invalid Session event"},
+		{[]string{"--event", "SESSION_EVENT_NAME_UNSPECIFIED"}, "invalid Session event"},
 	} {
 		code, _, stderr := invoke(env, append([]string{"notifications", "subscribe", "session", watched}, bad.flags...)...)
 		if code != 2 || !strings.Contains(stderr, bad.want) {
@@ -607,7 +611,7 @@ func TestSubscribeSession(t *testing.T) {
 		}
 	}
 	for _, extra := range [][]string{nil, {"--key", "follow", "--session", "recipient", "--lifetime-days", "3"}} {
-		code, out, stderr := invoke(env, append([]string{"notifications", "subscribe", "session", watched, "--event", "turn_ended", "--event", "failed"}, extra...)...)
+		code, out, stderr := invoke(env, append([]string{"notifications", "subscribe", "session", watched, "--event", "SESSION_EVENT_NAME_TURN_ENDED", "--event", "SESSION_EVENT_NAME_FAILED"}, extra...)...)
 		if code != 0 || !strings.Contains(out, "session "+watched) {
 			t.Fatalf("exit %d: %s %s", code, out, stderr)
 		}

@@ -29,9 +29,8 @@ another Session's inbox. Inbox reads are non-destructive; acknowledgement advanc
 No command here reports an Action outcome; cancel removes a subscription and never cancels an Action.`
 
 const (
-	githubEventPrefix  = "GITHUB_EVENT_NAME_"
-	sessionEventPrefix = "SESSION_EVENT_NAME_"
-	failureKindPrefix  = "SOURCE_FAILURE_KIND_"
+	githubEventPrefix = "GITHUB_EVENT_NAME_"
+	failureKindPrefix = "SOURCE_FAILURE_KIND_"
 )
 
 var notificationJSONOptions = protojson.MarshalOptions{EmitUnpopulated: true}
@@ -264,9 +263,14 @@ func (a *commands) subscribeSessionCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "session SESSION_ID --event EVENT [--event EVENT]... [--session INBOX_SESSION_ID] [--key KEY] [--lifetime-days N]",
 		Short: "Follow selected events on another Session in your inbox",
-		Long: `Select turn_started, turn_ended, closed, failed or status_changed. Status_changed includes
-the initial snapshot. Observations may coalesce, so short turns may be missed. Requires read
-access to the watched Session and ownership of a different receiving Session.`,
+		Long: `Pass the exact protobuf enum name for each event:
+  SESSION_EVENT_NAME_TURN_STARTED
+  SESSION_EVENT_NAME_TURN_ENDED
+  SESSION_EVENT_NAME_CLOSED
+  SESSION_EVENT_NAME_FAILED
+  SESSION_EVENT_NAME_STATUS_CHANGED (includes the initial snapshot)
+Observations may coalesce, so short turns may be missed. Requires read access to the watched
+Session and ownership of a different receiving Session.`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if err := cobra.ExactArgs(1)(cmd, args); err != nil {
 				return err
@@ -276,9 +280,9 @@ access to the watched Session and ownership of a different receiving Session.`,
 			}
 			interests = nil
 			for _, name := range events {
-				event := notificationspb.SessionEventName(notificationspb.SessionEventName_value[sessionEventPrefix+strings.ToUpper(name)])
-				if name != strings.ToLower(name) || event == notificationspb.SessionEventName_SESSION_EVENT_NAME_UNSPECIFIED {
-					return invocation.UsageFailure("unknown Session event %q: choose turn_started, turn_ended, closed, failed or status_changed", name)
+				event := notificationspb.SessionEventName(notificationspb.SessionEventName_value[name])
+				if event == notificationspb.SessionEventName_SESSION_EVENT_NAME_UNSPECIFIED {
+					return invocation.UsageFailure("invalid Session event %q: pass an exact SessionEventName such as SESSION_EVENT_NAME_TURN_ENDED", name)
 				}
 				interests = append(interests, event)
 			}

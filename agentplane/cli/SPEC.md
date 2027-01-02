@@ -346,8 +346,9 @@ that selected group.
 
 `notifications subscribe session` follows one exact Session. The positional ID is the target.
 `--session` chooses the receiving inbox and defaults to `AGENTPLANE_SESSION_ID`. The key defaults
-to `session:SESSION_ID`. Pass one or more `--event` flags: `turn_started`, `turn_ended`, `closed`,
-`failed` or `status_changed`. Order and repeats do not change a subscription. Use a different key
+to `session:SESSION_ID`. Pass one or more `--event` flags with exact protobuf enum names: `SESSION_EVENT_NAME_TURN_STARTED`,
+`SESSION_EVENT_NAME_TURN_ENDED`, `SESSION_EVENT_NAME_CLOSED`, `SESSION_EVENT_NAME_FAILED` or
+`SESSION_EVENT_NAME_STATUS_CHANGED`. Order and repeats do not change a subscription. Use a different key
 to follow the same Session with different interests. See [Session status subscriptions](../controlplane/session_dispatcher/README.md#session-status-subscriptions)
 for permissions and the coalesced snapshot contract.
 
