@@ -13,10 +13,10 @@ Run from the repository root with sandbox credentials available to `dev_creds.lo
 
 import logging
 
-from plaid.model.accounts_get_request import AccountsGetRequest
-from plaid.model.products import Products
-from plaid.model.sandbox_public_token_create_request import SandboxPublicTokenCreateRequest
-from plaid.model.transactions_sync_request import TransactionsSyncRequest
+from plaid.legacy.model.accounts_get_request import AccountsGetRequest
+from plaid.legacy.model.products import Products
+from plaid.legacy.model.sandbox_public_token_create_request import SandboxPublicTokenCreateRequest
+from plaid.legacy.model.transactions_sync_request import TransactionsSyncRequest
 
 from finance.plaid.db.client import PlaidClient
 from finance.plaid.db.dev_creds import load

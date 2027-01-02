@@ -10,15 +10,15 @@ from uuid import UUID, uuid4
 
 import pytest
 import pytest_bazel
-from plaid.api import plaid_api
-from plaid.exceptions import ApiException as PlaidApiException
-from plaid.model.accounts_get_request import AccountsGetRequest
-from plaid.model.investments_holdings_get_request import InvestmentsHoldingsGetRequest
-from plaid.model.investments_transactions_get_request import InvestmentsTransactionsGetRequest
-from plaid.model.item_get_request import ItemGetRequest
-from plaid.model.item_webhook_update_request import ItemWebhookUpdateRequest
-from plaid.model.liabilities_get_request import LiabilitiesGetRequest
-from plaid.model.transactions_sync_request import TransactionsSyncRequest
+from plaid.legacy.api import plaid_api
+from plaid.legacy.exceptions import ApiException as PlaidApiException
+from plaid.legacy.model.accounts_get_request import AccountsGetRequest
+from plaid.legacy.model.investments_holdings_get_request import InvestmentsHoldingsGetRequest
+from plaid.legacy.model.investments_transactions_get_request import InvestmentsTransactionsGetRequest
+from plaid.legacy.model.item_get_request import ItemGetRequest
+from plaid.legacy.model.item_webhook_update_request import ItemWebhookUpdateRequest
+from plaid.legacy.model.liabilities_get_request import LiabilitiesGetRequest
+from plaid.legacy.model.transactions_sync_request import TransactionsSyncRequest
 from urllib3.response import HTTPResponse
 
 from finance.plaid.db.client import PlaidClient
