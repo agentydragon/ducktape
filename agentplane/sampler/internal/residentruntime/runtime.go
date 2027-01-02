@@ -25,7 +25,6 @@ type Runtime struct {
 	claimLease      func(context.Context, string, time.Duration) (sessionstore.Owner, error)
 	releaseLease    func(context.Context, sessionstore.Owner) error
 	newExecutor     func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, samplersettings.Settings) (*executor.Executor, func() error, error)
-	openCodeSession func(context.Context, string, sessionstore.Owner, *executor.Executor) (*session.CodeMode, error)
 
 	mu               sync.Mutex
 	runCtx           context.Context
@@ -38,7 +37,6 @@ type Runtime struct {
 	executing        chan struct{}
 	changed          chan struct{}
 	drivers          sync.WaitGroup
-	codeHost         *session.CodeModeHost
 }
 
 type residentSession struct {
@@ -58,23 +56,9 @@ func (s *residentSession) signal() {
 
 // NewPool constructs the serving Sampler, which runs cells through its supervisor.
 func NewPool(store *sessionstore.Store, settings samplersettings.Settings, actionClient *actions.Client) *Runtime {
-	r := newRuntime(store, settings)
-	r.poolTools = session.NewCodeModeToolBinder(store, actionClient, settings.Tools())
-	return r
-}
-
-// New constructs a Runtime with a legacy host for tests.
-// CLEANUP(added 2027-01-02): remove with the last stdio driver fixture.
-func New(store *sessionstore.Store, settings samplersettings.Settings, codeHost *session.CodeModeHost) *Runtime {
-	r := newRuntime(store, settings)
-	r.codeHost = codeHost
-	r.openCodeSession = codeHost.OpenSession
-	return r
-}
-
-func newRuntime(store *sessionstore.Store, settings samplersettings.Settings) *Runtime {
 	return &Runtime{
 		store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.GetConnections()),
+		poolTools:  session.NewCodeModeToolBinder(store, actionClient, settings.Tools()),
 		claimLease: store.Claim, releaseLease: store.Release, newExecutor: executor.New,
 		tasks: map[string]*residentSession{}, executing: make(chan struct{}, settings.GetMaxLiveSessions()),
 		changed: make(chan struct{}, 1), draining: make(chan struct{}),
