@@ -173,6 +173,11 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 			return atStartupStage("actions_client", err)
 		}
 		defer actionClient.Close()
+		// A queued notice can start a turn as soon as the runtime claims its
+		// Session. Publish the first Dispatcher tool snapshot before taking work.
+		if err := actionClient.WaitForDispatcherTools(ctx); err != nil {
+			return atStartupStage("dispatcher_tool_discovery", err)
+		}
 	}
 	runtime := residentruntime.NewPool(store, settings, actionClient)
 	// The health-only listener stays untraced: probes would each start a root span.

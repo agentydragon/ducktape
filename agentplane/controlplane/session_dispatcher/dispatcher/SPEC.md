@@ -232,6 +232,8 @@ providers retry their appends. Reads stay available.
   otherwise the work fails `execution_identity_changed`. A stopped Environment can change its Identity while Sessions
   are retained. Session admission, placement and every command delivery recheck the live Identity;
   retained Sessions keep their recorded Identity and fail their next command after a rebind.
+  Sessions without a fixed Environment check their recorded Identity directly. After its deletion, enqueue
+  returns `FAILED_PRECONDITION`, and work already queued fails `execution_identity_deleted`.
   `Session.identity` reads that Identity back with its current name, empty once it is deleted (absent when the
   Environment named none), beside
   `Session.execution_identity`, the execution ServiceAccount.

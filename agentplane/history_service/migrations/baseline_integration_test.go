@@ -81,6 +81,30 @@ func TestHistoryBaselinePreservesDeployedHistory(t *testing.T) {
 	}
 }
 
+func TestExecutorEnvironmentUUIDUpgradePreservesAttribution(t *testing.T) {
+	db := baselineDB(t)
+	schema, err := Schema(testBackgroundOptions).Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := schema.UpTo(t.Context(), 66); err != nil {
+		t.Fatal(err)
+	}
+	session, first, second := uuid.New(), uuid.New(), uuid.New()
+	postgres.Exec(t, db, `INSERT INTO session_history(id, last_cursor) VALUES ($1, 0)`, session)
+	postgres.Exec(t, db, `INSERT INTO session_history_summary(session_id, executor_environment_uids)
+		VALUES ($1, ARRAY[$2::text, $3::text]) ON CONFLICT (session_id)
+		DO UPDATE SET executor_environment_uids = EXCLUDED.executor_environment_uids`, session, first.String(), second.String())
+	if _, err := schema.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM session_history_summary WHERE session_id = $1
+		AND pg_typeof(executor_environment_uids) = 'uuid[]'::regtype
+		AND executor_environment_uids = ARRAY[$2::uuid, $3::uuid]`, session, first, second); n != 1 {
+		t.Fatal("UUID migration did not preserve executor attribution in first-use order")
+	}
+}
+
 func TestHistoryBaselineSerializesConcurrentCreation(t *testing.T) {
 	db := baselineDB(t)
 	var workers sync.WaitGroup

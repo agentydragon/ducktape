@@ -263,7 +263,9 @@ export function PolicySetBadge({
                 </Text>
               )}
               {raw ? (
-                <CodeBlock text={JSON.stringify(toJson(PolicySetSchema, policySet), null, 2)} language="json" />
+                <Box component="section" aria-label="Raw policy set">
+                  <CodeBlock text={JSON.stringify(toJson(PolicySetSchema, policySet), null, 2)} language="json" />
+                </Box>
               ) : (
                 <SetDefinition policySet={policySet} egressResolution={egressResolution} />
               )}

@@ -184,10 +184,13 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		return nil
 	}
 	ready := make(chan struct{})
-	worker := &dispatcher.DeliveryWorker{
+	worker, err := dispatcher.NewDeliveryWorker(&dispatcher.DeliveryWorker{
 		SessionRules: sessionRules, PolicyReady: dispatchPolicyReady, IdentityNames: identities.LookupUID,
 		Store: queueStore, Catalog: watched, Wake: wakeManager,
 		Delivery: runtime, Hub: hub, Ready: ready, Claims: claims,
+	})
+	if err != nil {
+		return err
 	}
 	noticeDebounce := store.NoticeDebounce{
 		Quiet: timing.mailboxNoticeQuiet, MaxWait: timing.mailboxNoticeMaxWait,
@@ -196,7 +199,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	noticeWorker := &dispatcher.MailboxNoticeWorker{
 		Store: queueStore, Hub: hub, Caller: store.ServiceCaller{SPIFFEID: peertls.SessionsURI}, Debounce: noticeDebounce,
 	}
-	service := &dispatcher.Service{
+	service, err := dispatcher.NewService(&dispatcher.Service{
 		Host:  host,
 		Store: queueStore, DispatcherServices: sets.New(c.dispatcherServices()...),
 		Environments:     catalog,
@@ -216,6 +219,9 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		},
 		MailboxNoticeDebounce: noticeDebounce,
 		Claims:                claims,
+	})
+	if err != nil {
+		return err
 	}
 	appOnly, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {

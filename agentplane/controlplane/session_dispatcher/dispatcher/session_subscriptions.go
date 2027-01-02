@@ -86,11 +86,6 @@ func matchingSessionEvents(previous, current *dispatcherpb.SessionStatus, lastOb
 	if proto.Equal(previous, current) {
 		return nil
 	}
-	// CLEANUP(added 2027-01-02): Remove after CreateSubscription requires interests
-	// and all stored empty Session interest lists have been backfilled.
-	if len(interests) == 0 {
-		interests = []notificationspb.SessionEventName{notificationspb.SessionEventName_SESSION_EVENT_NAME_STATUS_CHANGED}
-	}
 	var matched []notificationspb.SessionEventName
 	add := func(event notificationspb.SessionEventName) {
 		if slices.Contains(interests, event) {

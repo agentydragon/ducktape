@@ -259,7 +259,9 @@ async def go_supervisor(
                 cell_lease_duration=duration_pb2.Duration(seconds=15),
                 cell_renew_interval=duration_pb2.Duration(seconds=2),
                 rescan_interval=duration_pb2.Duration(nanos=100_000_000),
-                db_operation_timeout=duration_pb2.Duration(seconds=1),
+                # Allow slow inbox reads on CI without stopping the worker
+                # before the system test reaches its intended fault.
+                db_operation_timeout=duration_pb2.Duration(seconds=3),
                 output_flush_interval=duration_pb2.Duration(nanos=10_000_000),
                 worker_start_timeout=duration_pb2.Duration(seconds=5),
                 drain_grace=duration_pb2.Duration(seconds=1),
