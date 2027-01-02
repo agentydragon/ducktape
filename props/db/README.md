@@ -19,6 +19,12 @@ Tests never touch production data: they run against their own databases.
 
 ## Schema and specimen setup
 
+The `examples` materialized view derives whole-snapshot and file-set training examples from
+synced issues and their `critic_scopes_expected_to_recall`. `sync-specimen` refreshes it;
+[`examples.py`](examples.py) loads examples by split, and
+[`examples_and_scopes.py`](../agents/critic_dev/recipes/examples_and_scopes.py) exposes them to
+critic-dev agents.
+
 Backend startup applies pending Alembic migrations only when `auto_migrate = true`;
 the checked-in local `config.toml` leaves this off. The deployed config enables it.
 See [local evaluation setup](../docs/evaluation_setup.md) for a fresh isolated stack

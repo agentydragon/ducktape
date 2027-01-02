@@ -2,7 +2,8 @@
 
 Evaluation system for LLM code critics: critic agents report issues in frozen code
 **specimens**, grader agents match the reports against human-labeled canonical issues
-(recall/precision), and agents are ranked by fitness. Details: <docs/training_strategy.md>.
+(recall/precision), and agents are ranked by fitness. See the [system specification](docs/SPEC.md)
+for current contracts.
 
 ## Layout
 
@@ -102,4 +103,5 @@ startup when sync deletes the unconfigured model.
 
 The registry proxy manifests are revival scaffolding only: the Forgejo registry tenant's
 content and upstream credential wiring were retired and must be restored deliberately. The
-`props-registry-pull` Secret derives from the CNPG `props-db-app` credentials.
+`props-registry-pull` Secret derives from the CNPG `props-db-app` credentials. See the
+[deployment plan](deploy/plan.md) for Langfuse revival gates.
