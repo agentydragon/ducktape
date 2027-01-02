@@ -45,10 +45,7 @@ from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
-POSTGRES_IMAGE = "ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie"
-# CLEANUP(added 2027-01-02): Move POSTGRES_IMAGE to this release and delete this constant once the databases
-#   that set it have run healthily on it.
-NEXT_POSTGRES_IMAGE = "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie"
+POSTGRES_IMAGE = "ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie"
 # The CNPG-I plugin that archives a Cluster's WAL and takes its base backups into an ObjectStore.
 BARMAN_PLUGIN = "barman-cloud.cloudnative-pg.io"
 # The port of every Service CNPG creates for a Cluster.
@@ -154,7 +151,7 @@ def cluster(
     wal_archive: bool,
     resize_in_use_volumes: bool | None = None,
     instances: int = 2,
-    image_name: str | None = POSTGRES_IMAGE,
+    image_name: str = POSTGRES_IMAGE,
     image_pull_secrets: Sequence[ClusterSpecImagePullSecrets] | None = None,
     annotations: dict[str, str] | None = None,
     managed: ClusterSpecManaged | None = None,
@@ -171,8 +168,7 @@ def cluster(
     `False` prevents resizing existing PVCs when the template size changes; new claims still use
     `size`), and `wal_archive`, which makes the barman-cloud plugin archive WAL to the ObjectStore named
     `ref.name` (`backup.CnpgBackup` builds it). Our policy: 2 instances
-    (cluster/docs/cnpg_conventions.md R2) on `POSTGRES_IMAGE`; `image_name=None` runs the
-    operator's default image. Every Cluster disables the liveness isolation check -- CNPG 1.27+
+    (cluster/docs/cnpg_conventions.md R2) on `POSTGRES_IMAGE`. Every Cluster disables the liveness isolation check -- CNPG 1.27+
     otherwise kills a primary it considers isolated on a transient network blip -- and enables
     the PodMonitor.
     """
