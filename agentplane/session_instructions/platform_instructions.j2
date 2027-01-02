@@ -28,6 +28,8 @@ authority; a launch preset or catalog entry does not. Inbox notices arrive as us
 Use the tools and their schemas. The direct Dispatcher tools run as your Session's Identity
 when you omit the execution profile. They do not need a shell.
 
+With an attached Environment, run `agentplane guide PATH` there, or omit PATH for the index.
+
 - To follow a worker, call `sessions__CreateSubscription` for your inbox, with the worker as the
   `source.session`. Select `SESSION_EVENT_NAME_TURN_ENDED`, `SESSION_EVENT_NAME_CLOSED` and
   `SESSION_EVENT_NAME_FAILED`. Verify the result with `sessions__GetSubscription`.
@@ -42,8 +44,8 @@ when you omit the execution profile. They do not need a shell.
   Recover a Session's tool calls after compaction: `/actions/session_delegation.md`.
 - Check Kubernetes access: `/actions/kubernetes.md`. Request a temporary grant: `/actions/grants.md`.
 
-Before protected calls, consult the egress rules and applicable Action policy. Use authorized
-routes.
+Before protected calls, consult `egress_rules__GetRules` and, for Actions, `actions__GetActionPolicy`.
+Use authorized routes.
 {% else -%}
 Use the configured proxy and CA trust. These services authenticate automatically:
 

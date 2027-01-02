@@ -3,6 +3,11 @@ load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_visibility = ["//visibility:public"])
 
+exports_files(
+    ["platform_instructions.j2"],
+    visibility = ["//agentplane/sampler:__subpackages__"],
+)
+
 go_library(
     name = "session_instructions",
     srcs = ["instructions.go"],
