@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 )
 
@@ -35,16 +36,18 @@ func SweepPage(ctx context.Context, db *sql.DB, after string, batchSessions int3
 		return after, 0, err
 	}
 	for _, session := range sessions {
-		var count int
+		var counts evictionSummary
 		err := postgres.Transaction(ctx, db, sql.TxOptions{}, func(tx *sql.Tx) error {
 			var err error
-			count, err = retireInTx(ctx, tx, session, limits)
+			counts, err = retireInTx(ctx, tx, session, limits)
 			return err
 		})
 		if err != nil {
 			return session, expired, fmt.Errorf("retire Code Mode results for Session %q: %w", session, err)
 		}
-		expired += count
+		expired += counts.expired()
+		codemetrics.ObserveEvictions(ctx, codemetrics.EvictedByAge, counts.age.cells, counts.age.bytes)
+		codemetrics.ObserveEvictions(ctx, codemetrics.EvictedByBytes, counts.capacity.cells, counts.capacity.bytes)
 	}
 	if len(sessions) < int(batchSessions) {
 		return "", expired, nil
@@ -59,43 +62,58 @@ func (l Limits) validate() error {
 	return nil
 }
 
+type (
+	evictions struct {
+		cells int
+		bytes int64
+	}
+	evictionSummary struct{ age, capacity evictions }
+)
+
+func (s evictionSummary) expired() int { return s.age.cells + s.capacity.cells }
+
 // retireInTx locks the conversation before retiring unread results. A pending
 // tool reply can carry a cursor into the reply transaction, so defer expiry
 // while any cell intent is pending. The caller must roll back on error.
 // The original cell identity remains readable after expiry. Skip a busy
 // conversation and revisit it during a later sweep.
-func retireInTx(ctx context.Context, tx *sql.Tx, session string, limits Limits) (int, error) {
+func retireInTx(ctx context.Context, tx *sql.Tx, session string, limits Limits) (evictionSummary, error) {
 	if err := limits.validate(); err != nil {
-		return 0, err
+		return evictionSummary{}, err
 	}
 	q := sqlcdb.New(tx)
 	canExpire, err := q.LockCodeModeRetentionSession(ctx, session)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
+		return evictionSummary{}, nil
 	}
 	if err != nil || !canExpire {
-		return 0, err
+		return evictionSummary{}, err
 	}
 	retired, err := q.RetireCodeModeResults(ctx, sqlcdb.RetireCodeModeResultsParams{
 		SessionID: session, RetentionSeconds: limits.Age.Seconds(), SessionBytes: limits.Bytes, BatchCells: limits.BatchCells,
 	})
 	if err != nil {
-		return 0, err
+		return evictionSummary{}, err
 	}
 	ids := make([]string, 0, len(retired))
-	expired := 0
+	var summary evictionSummary
 	for _, cell := range retired {
 		ids = append(ids, cell.CellID)
 		if cell.Expired {
-			expired++
+			bucket := &summary.capacity
+			if cell.Aged {
+				bucket = &summary.age
+			}
+			bucket.cells++
+			bucket.bytes += cell.PayloadBytes
 		}
 	}
 	if len(ids) != 0 {
 		if err := q.DeleteRetiredCodeModeEvents(ctx, session, ids); err != nil {
-			return 0, err
+			return evictionSummary{}, err
 		}
 	}
-	return expired, nil
+	return summary, nil
 }
 
 // Run performs bounded sweeps until the Sampler stops. An error in cleanup

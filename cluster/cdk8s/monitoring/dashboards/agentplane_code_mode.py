@@ -126,4 +126,71 @@ def build_dashboard() -> dashboard.Dashboard:
             "p95",
         ),
     )
+    page.chart(
+        10,
+        "Queue wait · p95",
+        "s",
+        "Database schedule timestamp to committed claim, across supervisors.",
+        (
+            f"histogram_quantile(0.95, sum by (le) (rate(code_mode_queue_wait_seconds_bucket{{{_SUPERVISOR}}}[5m])))",
+            "p95",
+        ),
+    )
+    page.chart(
+        11,
+        "Callback latency · p95",
+        "s",
+        "Store/load/notify completion and worker wait for tool call results.",
+        (
+            f"histogram_quantile(0.95, sum by (le, operation) (rate(code_mode_callback_duration_seconds_bucket{{{_POOL}}}[5m])))",
+            "{{operation}}",
+        ),
+    )
+    page.chart(
+        12,
+        "Callback payload bytes",
+        "Bps",
+        "Successful reads and committed writes. Counts logical payload bytes.",
+        (f"sum by (operation) (rate(code_mode_callback_bytes_total{{{_POOL}}}[5m]))", "{{operation}}"),
+    )
+    page.chart(
+        13,
+        "Saved value budget use · p95",
+        "percentunit",
+        "Fractions observed after successful writes, per Session budget. Idle Sessions are not sampled.",
+        (
+            f"histogram_quantile(0.95, sum by (le, budget) (rate(code_mode_saved_value_budget_fraction_bucket{{{_SUPERVISOR}}}[5m])))",
+            "{{budget}}",
+        ),
+    )
+    page.chart(
+        14,
+        "Output backpressure",
+        "ops",
+        "Refused batch attempts. A retry can count more than once.",
+        (f"sum(rate(code_mode_output_backpressure_total{{{_SUPERVISOR}}}[5m]))", "Refused batches"),
+    )
+    page.chart(
+        15,
+        "Recovery and expiry",
+        "ops",
+        "Committed recoveries, abandoned calls, and waits that returned an expired result.",
+        (f"sum(rate(code_mode_cells_recovered_total{{{_POOL}}}[5m]))", "Recovered cells"),
+        (f"sum(rate(code_mode_calls_abandoned_total{{{_POOL}}}[5m]))", "Abandoned calls"),
+        (f"sum(rate(code_mode_expired_waits_total{{{_POOL}}}[5m]))", "Expired waits"),
+    )
+    page.chart(
+        16,
+        "Evicted uncollected results",
+        "ops",
+        "Results discarded by committed sweeps, excluding delivered results.",
+        (f"sum by (reason) (rate(code_mode_evicted_results_total{{{_POOL}}}[5m]))", "{{reason}}"),
+    )
+    page.chart(
+        17,
+        "Evicted payload bytes",
+        "Bps",
+        "Logical start, event, and result bytes discarded in committed sweeps.",
+        (f"sum by (reason) (rate(code_mode_evicted_payload_bytes_total{{{_POOL}}}[5m]))", "{{reason}}"),
+    )
     return page.build()

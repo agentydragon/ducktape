@@ -92,16 +92,19 @@ func TestExpirationKeepsNewerResultsAndCellIdentity(t *testing.T) {
 	}
 	expire := func(age time.Duration, bytes int64, batch int32) int {
 		t.Helper()
-		var count int
+		var summary evictionSummary
 		err := postgres.Transaction(t.Context(), db, sql.TxOptions{}, func(tx *sql.Tx) error {
 			var err error
-			count, err = retireInTx(t.Context(), tx, "fixture-target", Limits{Age: age, Bytes: bytes, BatchCells: batch})
+			summary, err = retireInTx(t.Context(), tx, "fixture-target", Limits{Age: age, Bytes: bytes, BatchCells: batch})
 			return err
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return count
+		if age == 6*time.Hour && bytes == 100 && summary.expired() > 0 && (summary.capacity.cells != 0 || summary.age.bytes <= 0) {
+			t.Fatalf("age sweep accounting: %+v", summary)
+		}
+		return summary.expired()
 	}
 	// A model tool reply can be between its observation and cursor commit.
 	testpg.Exec(t, db, `WITH pending AS (

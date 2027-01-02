@@ -22,7 +22,7 @@ WITH finished_cells AS (
     FROM code_mode_cell c
     WHERE c.session_id = sqlc.arg(session_id) AND c.finished_at IS NOT NULL
         AND c.result_collected_at IS NULL AND c.result_expired_at IS NULL
-), retained AS (
+), payloads AS (
     SELECT c.cell_id, c.finished_at, c.delivered,
         EXISTS (
             -- Terminal cells cannot prepare another call. Only a call with
@@ -31,15 +31,20 @@ WITH finished_cells AS (
             JOIN sampler_intent i ON i.id = l.intent_id
             WHERE (l.session_id, l.cell_id) = (c.session_id, c.cell_id) AND i.result_proto IS NULL
         ) AS unsettled,
-        sum(CASE WHEN c.delivered THEN 0 ELSE octet_length(c.start_proto)::bigint
+        (CASE WHEN c.delivered THEN 0 ELSE octet_length(c.start_proto)::bigint
             + (SELECT COALESCE(sum(octet_length(e.event_proto)), 0)
                 FROM code_mode_cell_event e WHERE (e.session_id, e.cell_id) = (c.session_id, c.cell_id))
             + (SELECT COALESCE(sum(octet_length(r.result_proto)), 0)
-                FROM code_mode_call_result r WHERE (r.session_id, r.cell_id) = (c.session_id, c.cell_id)) END)
-        OVER (ORDER BY c.finished_at DESC, c.cell_id DESC ROWS UNBOUNDED PRECEDING) AS bytes_from_newest
+                FROM code_mode_call_result r WHERE (r.session_id, r.cell_id) = (c.session_id, c.cell_id)) END)::bigint AS payload_bytes
     FROM finished_cells c
+), retained AS (
+    SELECT c.*, sum(c.payload_bytes)
+        OVER (ORDER BY c.finished_at DESC, c.cell_id DESC ROWS UNBOUNDED PRECEDING) AS bytes_from_newest
+    FROM payloads c
 ), victims AS (
-    SELECT c.cell_id, c.delivered FROM retained c
+    SELECT c.cell_id, c.delivered, c.payload_bytes,
+        (c.finished_at <= statement_timestamp() - make_interval(secs => sqlc.arg(retention_seconds)::double precision))::bool AS aged
+    FROM retained c
     WHERE NOT c.unsettled AND (
         c.delivered
         OR c.finished_at <= statement_timestamp() - make_interval(secs => sqlc.arg(retention_seconds)::double precision)
@@ -59,7 +64,8 @@ SET result_expired_at = CASE WHEN NOT victims.delivered THEN statement_timestamp
 FROM victims
 WHERE c.session_id = sqlc.arg(session_id) AND c.cell_id = victims.cell_id
     AND c.result_collected_at IS NULL AND c.result_expired_at IS NULL
-RETURNING c.cell_id, (c.result_expired_at IS NOT NULL)::bool AS expired;
+RETURNING c.cell_id, (c.result_expired_at IS NOT NULL)::bool AS expired,
+    victims.aged::bool AS aged, victims.payload_bytes::bigint AS payload_bytes;
 
 -- name: DeleteRetiredCodeModeEvents :exec
 DELETE FROM code_mode_cell_event AS e
