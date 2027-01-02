@@ -45,7 +45,8 @@ Read-only servers (e.g. grocy read-only paths, OSM lookup, anything that only fe
 declare `readOnlyHint=True` so clients stop gating them behind per-call approvals. Mutating tools
 can use `destructiveHint=False` / `idempotentHint=True` to qualify how they change state.
 
-Currently annotated: `ssh_mcp_server`'s read tools and the Gmail and Calendar read tools in
-`x/google_mcp_server` (`readOnlyHint=True`; external mailbox/calendar, so `openWorldHint` is left
-at its default `true`). `google_discovery.py` (`GenTool.annotations`) also forwards the type to its
-generated tools.
+Read-only annotations are set in `ssh_mcp_server/server.py`,
+`x/postscanmail_mcp_server/server.py`, and Gmail and Calendar in
+`x/google_mcp_server/{gmail,google_calendar}.py`. `google_discovery.py`
+(`GenTool.annotations`) forwards them to generated tools. Google mail/calendar
+calls leave `openWorldHint` at its default `true` because they access external state.
