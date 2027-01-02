@@ -13,7 +13,7 @@ _UPSTREAM_MODELS = "ducktape/cluster/cdk8s/agentplane/codex_deployment_models.js
 # The direct OpenAI API pages declare 1,050,000 total context and a 128,000 output
 # ceiling, leaving a 922,000 input budget. Astra and Sol list that input limit directly;
 # Terra and Luna list the total context and output ceiling.
-# https://developers.openai.com/api/docs/models/gpt-6.2-astra
+# https://developers.openai.com/api/docs/models/gpt-6.3-astra
 # https://developers.openai.com/api/docs/models/gpt-6.2-sol
 # https://developers.openai.com/api/docs/models/gpt-6.1-terra
 # https://developers.openai.com/api/docs/models/gpt-6-luna

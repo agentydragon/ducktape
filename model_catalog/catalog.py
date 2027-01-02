@@ -521,21 +521,21 @@ OPENAI_RESPONSES = Upstream(Provider.OPENAI, "openai", "responses", supports_fun
 
 # Direct OpenAI API routes are separate served identities from the matching
 # ChatGPT-subscription routes above. The API model pages publish 922K max input and
-# 128K max output for GPT-6.2 Astra and Sol. They list only the 1.05M overall context
+# 128K max output for GPT-6.3 Astra and GPT-6.2 Sol. They list only the 1.05M overall context
 # window and 128K output ceiling for Terra and Luna, so their input limits remain
 # unset rather than inheriting the subscription gateway's different declarations.
-# Sources checked 2026-12-08:
-# https://developers.openai.com/api/docs/models/gpt-6.2-astra
+# Sources checked 2027-01-02:
+# https://developers.openai.com/api/docs/models/gpt-6.3-astra
 # https://developers.openai.com/api/docs/models/gpt-6.2-sol
 # https://developers.openai.com/api/docs/models/gpt-6.1-terra
 # https://developers.openai.com/api/docs/models/gpt-6-luna
-_OPENAI_GPT62_LIMITS = TokenLimits(max_input_tokens=922_000, max_output_tokens=128_000)
-_OPENAI_GPT62_ASTRA = Model("gpt-6.2-astra", "GPT-6.2 Astra", limits=_OPENAI_GPT62_LIMITS, reasoning=True)
-_OPENAI_GPT62_SOL = Model("gpt-6.2-sol", "GPT-6.2 Sol", limits=_OPENAI_GPT62_LIMITS, reasoning=True)
+_OPENAI_ASTRA_SOL_LIMITS = TokenLimits(max_input_tokens=922_000, max_output_tokens=128_000)
+_OPENAI_GPT63_ASTRA = Model("gpt-6.3-astra", "GPT-6.3 Astra", limits=_OPENAI_ASTRA_SOL_LIMITS, reasoning=True)
+_OPENAI_GPT62_SOL = Model("gpt-6.2-sol", "GPT-6.2 Sol", limits=_OPENAI_ASTRA_SOL_LIMITS, reasoning=True)
 _OPENAI_GPT61_TERRA = Model("gpt-6.1-terra", "GPT-6.1 Terra", reasoning=True)
 _OPENAI_GPT6_LUNA = Model("gpt-6-luna", "GPT-6 Luna", reasoning=True)
-GPT6_2_ASTRA_OPENAI_RESPONSES = Route(
-    _OPENAI_GPT62_ASTRA, OPENAI_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS
+GPT6_3_ASTRA_OPENAI_RESPONSES = Route(
+    _OPENAI_GPT63_ASTRA, OPENAI_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS
 )
 GPT6_2_SOL_OPENAI_RESPONSES = Route(
     _OPENAI_GPT62_SOL, OPENAI_RESPONSES, publish_limits=True, reasoning_efforts=_CODEX_EFFORTS
@@ -543,7 +543,7 @@ GPT6_2_SOL_OPENAI_RESPONSES = Route(
 GPT6_1_TERRA_OPENAI_RESPONSES = Route(_OPENAI_GPT61_TERRA, OPENAI_RESPONSES, reasoning_efforts=_OPENAI_API_EFFORTS)
 GPT6_LUNA_OPENAI_RESPONSES = Route(_OPENAI_GPT6_LUNA, OPENAI_RESPONSES, reasoning_efforts=_OPENAI_API_EFFORTS)
 OPENAI_API_ROUTES = (
-    GPT6_2_ASTRA_OPENAI_RESPONSES,
+    GPT6_3_ASTRA_OPENAI_RESPONSES,
     GPT6_2_SOL_OPENAI_RESPONSES,
     GPT6_1_TERRA_OPENAI_RESPONSES,
     GPT6_LUNA_OPENAI_RESPONSES,

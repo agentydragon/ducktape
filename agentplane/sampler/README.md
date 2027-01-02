@@ -570,7 +570,7 @@ only where that route's OpenAI API metadata declares it. Their automatic-compact
 are 829,800 tokens: OpenAI documents 1,050,000 total context and 128,000 output, leaving a
 922,000-token input budget; compaction starts at 90% to leave room for output and overhead. The
 Astra and Sol pages list that input ceiling directly, while the Terra and Luna pages give total
-context and output ceilings. See the [Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra),
+context and output ceilings. See the [Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra),
 [Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol),
 [Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra), and
 [Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) model pages. Subscription route
