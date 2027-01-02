@@ -97,7 +97,6 @@ async def test_session_history_is_scoped_to_the_workload_identity_uid(
                 return subprocess.run(
                     [
                         _CLI,
-                        "--json",
                         "rpc",
                         "history",
                         "ReadSessionEvents",

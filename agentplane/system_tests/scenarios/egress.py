@@ -169,7 +169,7 @@ async def the_model_call_itself_goes_through_the_proxy(
 
     # The notifications CLI needs the harness Session ID. Check it on the same turn
     # as the identity, leaving only the rules JSON on stdout.
-    command = "agentplane notifications subscriptions --limit 1 >/dev/null && agentplane --json egress rules"
+    command = "agentplane notifications subscriptions --limit 1 >/dev/null && agentplane egress rules"
     rules_turn = await model.run_shell(agent.run, command)
     identity = await environment_identity(cluster, view)
     assert rules_turn.shell_json(command).get("identity") == {"name": identity.name, "uid": identity.uid}, (
@@ -196,7 +196,6 @@ async def its_identity_reads_rules_directly_and_cannot_submit_as_itself(
         await cluster.exec(
             view.kubernetes_diagnostics.pod.name,
             CLI,
-            "--json",
             "rpc",
             "egress_rules",
             "GetRules",

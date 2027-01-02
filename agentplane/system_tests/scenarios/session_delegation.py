@@ -68,7 +68,6 @@ async def an_identity_drives_a_session_it_was_granted(
         await cluster.exec(
             delegator_view.kubernetes_diagnostics.pod.name,
             CLI,
-            "--json",
             "environments",
             "get",
             "--uid",

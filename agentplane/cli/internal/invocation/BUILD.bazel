@@ -12,7 +12,6 @@ go_library(
         "output.go",
         "paging.go",
         "proto.go",
-        "text.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/cli/internal/invocation",
     visibility = ["//agentplane/cli:__subpackages__"],

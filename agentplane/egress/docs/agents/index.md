@@ -2,7 +2,7 @@
 
 > Discover your ServiceAccount's effective outbound access and credential presentation without obtaining real credentials.
 
-Run `agentplane egress rules` (`--json` prints the response unmodified). It shows your authenticated
+Run `agentplane egress rules` to read the ProtoJSON response. It shows your authenticated
 `subject` (a ServiceAccount) or `identity` (name and UID; the values `session-dispatcher create --identity --identity-uid` takes) and effective policies: the hosts, methods and paths each rule allows, and any credential's
 identity, description, exact placeholder and presentation targets. A rule without a credential allows
 access without substituting one. No policies means no egress.
@@ -24,7 +24,7 @@ permissions, or auto-approved Actions before requesting an Action that needs man
 
 ## Reference
 
-- `agentplane egress rules --json`: Your current destinations, request scopes, credential identities, and presentation targets.
+- `agentplane egress rules`: Your current destinations, request scopes, credential identities, and presentation targets.
 - `egress_rules__GetRules`: the same response, for a caller without a shell.
 - `egress_admin__ListDecisions` with your `identity_uid`: the requests the proxy allowed or refused for you.
   `egress_admin__GetHealth` reads the proxy's readiness. Call them directly: they run as your Identity. From a

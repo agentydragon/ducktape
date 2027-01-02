@@ -44,7 +44,7 @@ func TestWaitAndResultExitByOutcome(t *testing.T) {
 			return &action_servicepb.GetActionRequestResponse{ActionRequest: receiptAt(waitedID, tc.state)}, nil
 		}
 		for _, command := range []string{"wait", "result"} {
-			code, stdout, _ := invoke(actionsEnv(endpoint), "actions", command, waitedID, "--json")
+			code, stdout, _ := invoke(actionsEnv(endpoint), "actions", command, waitedID)
 			var wantReceipt bool
 			if command == "wait" || tc.state != action_servicepb.ActionState_ACTION_STATE_SUCCEEDED {
 				wantReceipt = true
@@ -67,7 +67,7 @@ func TestWaitUntilDecisionStopsAtTheDecision(t *testing.T) {
 		}
 		return stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: receiptAt(waitedID, action_servicepb.ActionState_ACTION_STATE_ALLOWED)})
 	}
-	if code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "wait", waitedID, "--until", "decision", "--json"); code != 0 || decodeObject(t, stdout)["state"] != "ACTION_STATE_ALLOWED" {
+	if code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "wait", waitedID, "--until", "decision"); code != 0 || decodeObject(t, stdout)["state"] != "ACTION_STATE_ALLOWED" {
 		t.Errorf("exit %d, stdout %q; want the allowed receipt and exit 0", code, stdout)
 	}
 }
@@ -91,7 +91,7 @@ func TestWaitExits10AtTheDeadlineWithTheCurrentReceipt(t *testing.T) {
 		stdout, stderr string
 	}, 1)
 	go func() {
-		code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "wait", waitedID, "--timeout", "0.2", "--json")
+		code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "wait", waitedID, "--timeout", "0.2")
 		done <- struct {
 			code           int
 			stdout, stderr string
@@ -109,7 +109,7 @@ func TestWaitWithTimeoutZeroReadsOnce(t *testing.T) {
 	fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {
 		return &action_servicepb.GetActionRequestResponse{ActionRequest: receiptAt(waitedID, action_servicepb.ActionState_ACTION_STATE_RUNNING)}, nil
 	}
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "wait", waitedID, "--timeout", "0", "--json")
+	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "wait", waitedID, "--timeout", "0")
 	if got := decodeObject(t, stdout); code != invocation.ExitDeadline || got["state"] != "ACTION_STATE_RUNNING" || fake.count("GetActionRequest") != 1 || fake.count("WatchActionRequest") != 0 {
 		t.Errorf("exit %d, stdout %q, calls %+v; want one GetActionRequest and no watch", code, stdout, fake.callLog())
 	}
@@ -191,7 +191,7 @@ func TestWaitThatLosesTheServiceExits3WithTheLastReceipt(t *testing.T) {
 		}
 		return st.Err()
 	}
-	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "wait", waitedID, "--timeout", "0.2", "--json")
+	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "wait", waitedID, "--timeout", "0.2")
 	if got := decodeObject(t, stdout); code != invocation.ExitTransient || got["state"] != "ACTION_STATE_RUNNING" || errorOf(t, stderr).Code != "UNAVAILABLE" {
 		t.Errorf("exit %d, stdout %q, stderr %q; want exit 3 with the running receipt", code, stdout, stderr)
 	}
