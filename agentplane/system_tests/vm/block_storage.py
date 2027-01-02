@@ -36,8 +36,9 @@ from agentplane.system_tests.driver.cluster import Cluster
 
 STORAGE_CLASS = "agentplane-test-loop-block"
 # Keep sparse images and their ext4 journals small in system tests.
-CLAIM_CAPACITY = "512Mi"
-CLAIM_CAPACITY_BYTES = 512 * 1024**2
+CLAIM_CAPACITY_MIB = 512
+CLAIM_CAPACITY = f"{CLAIM_CAPACITY_MIB}Mi"
+CLAIM_CAPACITY_BYTES = CLAIM_CAPACITY_MIB * 1024**2
 
 _LOOP_CTL_GET_FREE = 0x4C82
 _LOOP_SET_FD = 0x4C00
