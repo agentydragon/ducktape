@@ -7421,7 +7421,8 @@ data:
     The commands are `agentplane actions …`; each command's `--help` lists its flags and exit statuses.
     For MCP clients, use tool discovery and `get_action` to read the live argument schema.
 
-    In Code Mode, omit both `execution_profile_id` and `run_as_identity_uid` to call a reflected RPC directly as your Identity:
+    For reflected RPCs that offer direct invocation, omit both `execution_profile_id` and
+    `run_as_identity_uid` to call as your Identity in Code Mode:
 
     - `tools.actions__GetActionPolicy({arguments: {}})` reads your current policy. Check `synced` and the exact rule as below.
     - `tools.actions__QueryActionRequests({arguments: {idempotency_key: key}})` finds your receipt if you lost its ID.
@@ -7456,19 +7457,32 @@ data:
     exist; the backend decides which resources the acting Identity or service can see. For a broader read
     required by the task, request approval as an Identity whose grants cover the lookup and name the exact target.
 
-    ## Submit once
+    ## Approval profiles
 
-    Select an allowed profile explicitly for a reflected RPC or any Action with multiple profiles.
-    For the CLI, use `--profile ID`. Other Actions with a sole allowed profile can use it implicitly.
+    An execution profile selects the authority the executor uses and how the request can be authorized.
+    Use `agentplane rpc actions GetExecutionProfile '{"profileId":"ID"}'` to read a live profile's ID,
+    mode, description, and whether it permits named approval. A `caller_identity` profile delegates the
+    effective caller's Agentplane Identity. Old receipts can show the retired `action_service` mode,
+    which used the Action Service's own Identity. The mode alone does not decide approval.
+    If profile details are missing from the catalog, fetch them before relying on the profile.
+
+    In Code Mode, a profiled Action or reflected RPC takes an object with `arguments` for the operation's
+    input. Put `execution_profile_id` and, when offered, `run_as_identity_uid` alongside `arguments`.
+    These are submission metadata; the operation does not receive them as arguments.
+    If the selected tool offers direct invocation, omit both fields to call the RPC as the Session Identity.
+    Otherwise, to submit a reflected RPC for approval, select an allowed profile explicitly.
+    For a non-reflected Action, the Action Service resolves an omitted profile when exactly one is allowed.
+    If several are allowed, select one explicitly. The service rejects disallowed choices.
+    An unprofiled non-reflected Action takes its input directly without the wrapper. In the CLI, select a
+    profile with `--profile ID`.
 
     If the Action offers a caller Identity profile with `allow_named_identity` enabled, look up the
     Identity to run as by name with `agentplane rpc policy GetIdentity '{"name":"IDENTITY_NAME"}'` and
     copy `identity.identity.uid` from the response. Set `execution_profile_id` to the caller profile and
     `run_as_identity_uid` to that UID. Both go outside the Action's `arguments`.
-
-    - CLI: `agentplane rpc actions SubmitActionRequest @request.json`. Leave `decided_only` unset.
-    - MCP: put the two fields inside `request` in `request_action` if the live schema offers them.
-    - Code Mode: use the fields alongside `arguments` if the reflected tool's live schema offers them.
+    For CLI submission use `agentplane rpc actions SubmitActionRequest @request.json` and leave
+    `decided_only` unset. For MCP, put the two fields inside `request` in `request_action` when the live schema
+    offers them.
 
     A person signed in with the named Identity's login must approve. The receiver applies that
     Identity's grants. Some admin grants widen the scope only for approved Actions: for example, a
@@ -7476,10 +7490,14 @@ data:
     yourself, call a reflected RPC directly. For a non-reflected Action such as `history_wait/wait_for_turn`,
     the caller profile can act as you when `run_as_identity_uid` is omitted.
 
+    ## Submit once
+
+    First choose an [approval profile](#approval-profiles) if the Action needs one.
     `agentplane actions submit GROUP/ACTION --title TEXT --arguments JSON` takes `arguments` matching
     the discovered schema (`@FILE` or `-` read them from a file or stdin). Agentplane validates it when the
-    input-schema validation status is `enforced`; the backend may validate it otherwise. The
-    operator sees the title and optional `--description`; explain the operation and necessary scope
+    input-schema validation status is `enforced`; `not_enforced` means Agentplane does not validate against
+    that schema, but the backend may still validate it. This status does not say whether approval policy
+    checks the arguments. The operator sees the title and optional `--description`; explain the operation and necessary scope
     without putting credentials in either. It generates an idempotency key and writes it to stderr before
     sending (`--key` supplies your own), then prints the receipt; `--wait` follows with the wait below.
     Keep the key and the returned request ID with the task state.
