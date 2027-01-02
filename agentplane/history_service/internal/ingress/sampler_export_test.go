@@ -246,16 +246,23 @@ func newSamplerExportFixtureWithOptions(t *testing.T, options storage.Options, p
 	}
 }
 
-func TestSamplerIngressAcceptsOptionalExecutor(t *testing.T) {
-	legacyExecutor := &identitypb.EnvironmentDestination{
-		Target: &identitypb.EnvironmentTarget{Uid: uuid.NewString()},
+func TestSamplerIngressRequiresMatchingExecutor(t *testing.T) {
+	uid := uuid.NewString()
+	executor := &identitypb.EnvironmentDestination{
+		Target: &identitypb.EnvironmentTarget{Uid: uid},
 	}
 	for _, tc := range []struct {
-		name     string
-		executor *identitypb.EnvironmentDestination
+		name         string
+		placementUID *string
+		executor     *identitypb.EnvironmentDestination
+		wantAccepted bool
 	}{
-		{name: "no executor"},
-		{name: "legacy attribution without a spec executor", executor: legacyExecutor},
+		{name: "neither", wantAccepted: true},
+		{name: "equal", placementUID: &uid, executor: executor, wantAccepted: true},
+		{name: "executor only", executor: executor},
+		{name: "placement only", placementUID: &uid},
+		{name: "unequal", placementUID: proto.String(uuid.NewString()), executor: executor},
+		{name: "explicit empty placement UID", placementUID: proto.String("")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSamplerExportFixture(t, newSamplerExportPlan(0, 0, false))
@@ -268,16 +275,26 @@ func TestSamplerIngressAcceptsOptionalExecutor(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = conn.Close() })
+			sessionID := uuid.New()
 			attached := &sessionpb.Attached{
-				SessionId: uuid.NewString(),
+				SessionId: sessionID.String(),
 				Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{
-					Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{}},
+					Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: tc.placementUID}},
 				}},
 			}
 			ingress := testIngress{history: f.history, client: session_ingresspb.NewSessionJournalIngressClient(conn)}
 			push := ingress.push(t, &session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_SamplerAnnounce{
 				SamplerAnnounce: &session_ingresspb.SamplerAnnouncement{Session: attached, Executor: tc.executor},
 			}})
+			if !tc.wantAccepted {
+				if count, code := push.acknowledgementsUntilRefused(); count != 0 || code != codes.InvalidArgument {
+					t.Fatalf("got %d acknowledgements, %v; want no acknowledgements and InvalidArgument", count, code)
+				}
+				if _, err := f.history.ReadPage(t.Context(), sessionID, 0, 1); !errors.Is(err, storage.ErrNotFound) {
+					t.Fatalf("rejected announcement left history: %v", err)
+				}
+				return
+			}
 			push.acknowledged(0, false)
 			push.send(&session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_Batch{
 				Batch: &session_ingresspb.EventBatch{Entries: []*eventlogpb.EventEntry{testEntry(1, "sampler output")}},
