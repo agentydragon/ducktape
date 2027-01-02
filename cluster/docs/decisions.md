@@ -70,6 +70,14 @@ control planes would keep steering the scheduler's replacement pod back onto
 those same contended workers — recreating the churn this exception exists to
 fix. It still keeps the hard taint toleration and the no-local-storage rule.
 
+**Deviation: the `ai-session-archive-import` CronJobs run only on the OVH SSD nodes, which
+are the control planes.** They start twelve short pods an hour. Each start and cleanup
+makes containerd read its metadata databases, which takes minutes from a cold cache on the
+hard-disk workers and blocks other pods there from starting. Each job requests 250m CPU and
+512Mi, limited to 2 CPU and 2Gi. Their Restic cache sits in the container's writable layer,
+so it does write to the control plane's NVMe: about 0.9 GB an hour across all nodes on
+2027-01-02. Move them back if etcd latency rises.
+
 ## OVH-Only Resilience Invariants
 
 **Rule**: These services MUST work with OVH only (Proxmox completely down). No
