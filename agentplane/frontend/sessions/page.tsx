@@ -3,7 +3,6 @@ import { Button, Checkbox, Select, Group, Modal, Stack, Text } from "@mantine/co
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
-import { Disclosure, DisclosureBody } from "../../../util/frontend/disclosure";
 
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 import { displayableError } from "../transport/client";
@@ -92,32 +91,27 @@ function ExecutorEnvironments({
   uids: readonly string[];
   environments: readonly EnvironmentDescriptor[] | null;
   fresh: boolean;
-}): JSX.Element | null {
-  if (uids.length === 0) return null;
+}): JSX.Element {
   const byUid = new Map(environments?.map((environment) => [environment.uid, environment]));
   return (
-    <Disclosure summary="Executor Environments" summaryAside={uids.length} defaultOpen>
-      <DisclosureBody>
-        <Stack component="ul" gap={4} m={0} p={0}>
-          {uids.map((uid) => {
-            const environment = byUid.get(uid);
-            const label = environment
-              ? (fresh ? "" : "Last seen: ") + environmentSummary(environment).label
-              : fresh
-                ? "Not in inventory"
-                : "Status unknown";
-            return (
-              <Group key={uid} component="li" gap="xs" justify="space-between">
-                <EnvironmentLink uid={uid} recordedName={environment?.name} size="sm" />
-                <Text c="dimmed" size="xs">
-                  {label}
-                </Text>
-              </Group>
-            );
-          })}
-        </Stack>
-      </DisclosureBody>
-    </Disclosure>
+    <Stack component="ul" gap={4} m={0} p={0}>
+      {uids.map((uid) => {
+        const environment = byUid.get(uid);
+        const label = environment
+          ? (fresh ? "" : "Last seen: ") + environmentSummary(environment).label
+          : fresh
+            ? "Not in inventory"
+            : "Status unknown";
+        return (
+          <Group key={uid} component="li" gap="xs" justify="space-between">
+            <EnvironmentLink uid={uid} recordedName={environment?.name} size="sm" />
+            <Text c="dimmed" size="xs">
+              {label}
+            </Text>
+          </Group>
+        );
+      })}
+    </Stack>
   );
 }
 
@@ -134,6 +128,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   const sync = useSessionHistorySync();
   const [historySession, setHistorySession] = useState<string | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [executorsOpen, setExecutorsOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const panel = searchParams.get("sessionPanel");
   const closePanel = () => {
@@ -227,6 +222,8 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   const attaching = useMutationProgress(attachChange.mutationKey);
   const session = sessionItem?.session;
   const openOptions = session?.options ? () => setOptionsOpen(true) : undefined;
+  const executorUids = sessionItem?.summary.executorEnvironmentUids;
+  const openExecutorEnvironments = executorUids?.length ? () => setExecutorsOpen(true) : undefined;
   const storeUid = session?.status?.harnessStoreUid;
   const candidates =
     detached && session?.status?.hasNativeContinuation && inventoryFresh && session.identity?.uid
@@ -361,7 +358,23 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         }}
       />
       {(!sessionItem || !showConversation) && <DeliveryHistoryFallback onOpen={openDeliveryHistory} />}
-      {sessionItem && !showConversation && <SessionMenuFallback sessionItem={sessionItem} onOptions={openOptions} />}
+      {sessionItem && !showConversation && (
+        <SessionMenuFallback
+          sessionItem={sessionItem}
+          onOptions={openOptions}
+          onExecutorEnvironments={openExecutorEnvironments}
+        />
+      )}
+      {executorUids && executorUids.length > 0 && (
+        <Modal
+          opened={executorsOpen}
+          onClose={() => setExecutorsOpen(false)}
+          title="Executor Environments"
+          closeButtonProps={{ "aria-label": "Close Executor Environments" }}
+        >
+          <ExecutorEnvironments uids={executorUids} environments={inventory.snapshot} fresh={inventoryFresh} />
+        </Modal>
+      )}
       {session?.options && (
         <Modal
           opened={optionsOpen}
@@ -387,13 +400,6 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         )}
         {/* The rename in the header and the composer's Resume Environment report here. */}
         <SessionRenameFailure sessionId={sessionId} />
-        {sessionItem && (
-          <ExecutorEnvironments
-            uids={sessionItem.summary.executorEnvironmentUids}
-            environments={inventory.snapshot}
-            fresh={inventoryFresh}
-          />
-        )}
         {environment && <LifecycleFailure environment={environment} />}
         {sessionItem && materializationUnconfirmed && (
           <Text role="alert" c="red">
@@ -489,6 +495,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
                 composerPlaceholder={composerPlaceholder}
                 onOpenDeliveryHistory={openDeliveryHistory}
                 onOptions={openOptions}
+                onExecutorEnvironments={openExecutorEnvironments}
                 openNotificationsFromMenu={panel === "notifications"}
                 onCloseMenu={closePanel}
                 environment={environment}

@@ -61,13 +61,28 @@ visual("test_session_executor_environments", "both", async (page, capture) => {
   await expect(
     page.getByRole("heading", { name: "Sampler session with recorded executor Environments" })
   ).toBeVisible();
-  const target = page
-    .locator(".ui-disclosure")
-    .filter({ has: page.getByRole("button", { name: "Executor Environments" }) });
-  await expect(target.getByText("Not in inventory", { exact: true })).toBeVisible();
-  await expect(target.getByRole("link", { name: "ready-environment" })).toBeVisible();
+  const header = page.locator(".agentplane-topbar");
+  const more = header.getByRole("button", { name: "More", exact: true });
+  const menu = page.getByRole("menu");
+  const item = menu.getByRole("menuitem", { name: "Executor Environments", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Executor Environments", exact: true });
+  await expect(more).toBeVisible();
+  // The list must not take space in the Session view.
+  await expect(page.getByText("Not in inventory", { exact: true })).toHaveCount(0);
   await capture({ checkpoint: "full" });
-  await capture({ checkpoint: "executors", target });
+
+  await more.click();
+  await expect(item).toBeVisible();
+  await capture({ checkpoint: "executor-environments-menu", target: header, include: menu });
+  await item.click();
+  await expect(menu).toBeHidden();
+  await expect(dialog.getByText("Not in inventory", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "ready-environment" })).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "suspended-environment" })).toBeVisible();
+  await capture({ checkpoint: "executor-environments-dialog-full" });
+  await capture({ checkpoint: "executors", target: dialog });
+  await dialog.getByRole("button", { name: "Close Executor Environments" }).click();
+  await expect(dialog).toBeHidden();
 });
 
 visual("test_sessions_provisioning", desktop, async (page, capture) => {

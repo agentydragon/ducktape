@@ -33,22 +33,37 @@ export function SessionMenu({ children }: { children: ReactNode }): JSX.Element 
   );
 }
 
+interface SessionDetailMenuProps {
+  onOptions?: () => void;
+  onExecutorEnvironments?: () => void;
+}
+
+function SessionDetailMenuItems({ onOptions, onExecutorEnvironments }: SessionDetailMenuProps): JSX.Element {
+  return (
+    <>
+      {onOptions && (
+        <Menu.Item aria-haspopup="dialog" onClick={onOptions}>
+          Session options
+        </Menu.Item>
+      )}
+      {onExecutorEnvironments && (
+        <Menu.Item aria-haspopup="dialog" onClick={onExecutorEnvironments}>
+          Executor Environments
+        </Menu.Item>
+      )}
+    </>
+  );
+}
+
 /** A Session's Dispatcher controls do not depend on its History window. */
 export function SessionMenuFallback({
   sessionItem,
-  onOptions,
-}: {
-  sessionItem: SessionListItem;
-  onOptions?: () => void;
-}): JSX.Element {
+  ...details
+}: { sessionItem: SessionListItem } & SessionDetailMenuProps): JSX.Element {
   return (
     <TopbarActions>
       <SessionMenu>
-        {onOptions && (
-          <Menu.Item aria-haspopup="dialog" onClick={onOptions}>
-            Session options
-          </Menu.Item>
-        )}
+        <SessionDetailMenuItems {...details} />
         <SessionArchiveMenuItem sessionItem={sessionItem} />
       </SessionMenu>
     </TopbarActions>
@@ -98,6 +113,7 @@ export function SessionMenuItems({
   onNotifications,
   onDeliveryHistory,
   onOptions,
+  onExecutorEnvironments,
   onDebug,
   hideNotificationsOnDesktop,
 }: {
@@ -107,10 +123,9 @@ export function SessionMenuItems({
   harness?: Harness;
   onNotifications: () => void;
   onDeliveryHistory: () => void;
-  onOptions?: () => void;
   onDebug: () => void;
   hideNotificationsOnDesktop?: boolean;
-}): JSX.Element {
+} & SessionDetailMenuProps): JSX.Element {
   const sessionId = sessionItem.metadata.sessionId;
   const config = useFrontendConfig();
   const traceSearch = config?.traceSearch;
@@ -154,11 +169,7 @@ export function SessionMenuItems({
         </Menu.Item>
       )}
       {!sessionItem.historical && <Menu.Item onClick={onDeliveryHistory}>Delivery history</Menu.Item>}
-      {onOptions && (
-        <Menu.Item aria-haspopup="dialog" onClick={onOptions}>
-          Session options
-        </Menu.Item>
-      )}
+      <SessionDetailMenuItems onOptions={onOptions} onExecutorEnvironments={onExecutorEnvironments} />
       {!sessionItem.historical && (
         <Menu.Item
           color={sessionClosed ? undefined : "red"}
