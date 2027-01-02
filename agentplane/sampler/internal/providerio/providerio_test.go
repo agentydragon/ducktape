@@ -625,3 +625,18 @@ func TestStopCancelsAndJoinsOverlappingRead(t *testing.T) {
 		t.Fatal("stop returned while the overlapping read was still running")
 	}
 }
+
+func TestFinishPreservesPrefixAndPrioritizesWriteFailure(t *testing.T) {
+	parseErr := errors.New("bad frame")
+	writeErr := errors.New("store unavailable")
+	for _, eventErr := range []error{ErrComplete, parseErr} {
+		complete := false
+		hooks := protocol.ProviderHooks{ResponseComplete: func() { complete = true }}
+		batch := Batch{}
+		batch.Add(protocol.EvidenceRecord{Payload: protocol.HTTPResponseHead{HTTPStatus: 200}}, nil)
+		err := batch.finish(t.Context(), rejectingSink{writeErr}, hooks, protocol.APIStyleResponses, eventErr)
+		if !errors.Is(err, writeErr) || complete != (eventErr == ErrComplete) || batch.terminal != complete {
+			t.Fatalf("finish(%v): error=%v complete=%t terminal=%t", eventErr, err, complete, batch.terminal)
+		}
+	}
+}

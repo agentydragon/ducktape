@@ -48,12 +48,11 @@ A `SessionPreset` supplies defaults when a Session is opened:
 - appended standing instructions;
 - a one-time setup script run from the resolved Session working directory; and
 - Session options exposed by the integration app; and
-- for Sampler Sessions without an Environment, an existing Identity or a new Identity's PolicySets.
+- for Sampler Sessions, an existing Identity or a new Identity's PolicySets.
 
-An Environment-free Sampler preset cannot explicitly set `cwd` or `setup_script`, including an empty
-string. Omitting `cwd` leaves the hosted protobuf default available to native launches; the App does
-not apply that default to Environment-free Sessions. An attached Sampler preset still referenced by
-an EnvironmentPreset can retain those fields if it has no Identity choice of its own.
+A Sampler preset cannot explicitly set `cwd` or `setup_script`, including an empty string,
+even when an EnvironmentPreset references it. Omitting `cwd` leaves the hosted protobuf default
+available to native launches. The App does not apply that default to Environment-free Sessions.
 
 An EnvironmentPreset names one default SessionPreset. This is one explicit association, not arbitrary
 preset inheritance. Preset definitions live in app configuration. EnvironmentService stores the

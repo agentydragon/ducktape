@@ -35,8 +35,15 @@ agentplane rpc sessions CreateSubscription @pr-watch.json
 agentplane rpc sessions GetSubscription '{"sessionId":"YOUR_SESSION_ID","subscriptionId":"SUBSCRIPTION_ID"}'
 ```
 
-Check `.subscription.cancelled` and verify acceptance with the second call. For a narrower watch, use just
-the matching `source.github.events` entries:
+Check `.subscription.cancelled` and verify acceptance with the second call. Then read the current checks
+and existing PR feedback on GitHub. Earlier comments are not replayed. Read conversation comments with
+`GET /repos/OWNER/REPO/issues/NUMBER/comments?per_page=100`, inline review comments with
+`GET /repos/OWNER/REPO/pulls/NUMBER/comments?per_page=100`, and submitted reviews with
+`GET /repos/OWNER/REPO/pulls/NUMBER/reviews?per_page=100`, using the base repository and PR number.
+For each endpoint, read every page by following `rel="next"` in the `Link` response header until
+there is no next link.
+
+For a narrower watch, use just the matching `source.github.events` entries:
 
 | Interest  | ProtoJSON event entries                                                                                                                                     |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -76,6 +83,6 @@ await tools.sessions__CreateSubscription({
 ```
 
 Verify with `await tools.sessions__GetSubscription({arguments: {session_id: "YOUR_SESSION_ID", subscription_id: "SUBSCRIPTION_ID"}})`.
-Then read the existing checks, comments, and reviews. On a notice, recheck the current head
+Then read the current checks and existing PR feedback as above. On a notice, recheck the current head
 and relevant GitHub state before acting. Cancel the watch when ownership or the work ends.
 For other selectors and what the service can recover, see [/notifications/github_reference.md](/notifications/github_reference.md).

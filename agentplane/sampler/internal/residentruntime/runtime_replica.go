@@ -111,6 +111,8 @@ func (r *Runtime) Run(ctx context.Context, hub *wakeups.Hub) error {
 		<-drained
 	}
 	r.cancel()
+	// Drivers deliberately use independent bounded contexts for Claim and Release. Waiting here
+	// closes the committed-but-not-returned Claim and blocked Release shutdown races.
 	return nil
 }
 
@@ -140,8 +142,6 @@ func (r *Runtime) recover(ctx context.Context, work <-chan struct{}) {
 		capacity := int(r.settings.GetMaxLiveSessions()) - r.busyLocked()
 		r.mu.Unlock()
 		if capacity > 0 {
-			// All serving runtimes use the pool. Retire any durable marker left by
-			// a previous legacy stdio host instead of treating a pod-local host as live.
 			sessions, err := r.store.RecoverableSessions(ctx, excluded, capacity, sessionstore.RetiredCodeHostInstanceID)
 			if err != nil && ctx.Err() == nil {
 				slog.Error("central sampler recovery scan failed", "error", err)

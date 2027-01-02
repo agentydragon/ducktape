@@ -3,7 +3,6 @@ package invocation
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -39,8 +38,4 @@ func (a *Invocation) WriteOutput(data []byte) error {
 		return ClientFailure(ExitRefused, "INTERNAL", "write stdout: %v", err)
 	}
 	return nil
-}
-
-func (a *Invocation) AnnounceKey(key string) {
-	fmt.Fprintf(a.Stderr(), "{\"idempotency_key\": %q}\n", key)
 }

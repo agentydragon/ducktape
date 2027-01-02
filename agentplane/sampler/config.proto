@@ -338,9 +338,7 @@ message Settings {
   CodeModePoolCallLimits code_mode_pool_calls = 99;
   // Retry OpenSession refusals that prove the Environment was not ready and the call was not dispatched.
   // The setup_script_timeout bounds both these retries and the subsequent script.
-  // CLEANUP(added 2027-01-02): Require this setting once both staging Sampler Pods use it and the
-  // staging rollback image accepts it.
-  agentplane.proto.ExponentialBackoff setup_executor_retry = 102;
+  agentplane.proto.ExponentialBackoff setup_executor_retry = 102 [(buf.validate.field).required = true];
 }
 
 message CodeModePoolCallLimits {

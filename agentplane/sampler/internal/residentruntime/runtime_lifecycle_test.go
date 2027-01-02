@@ -9,13 +9,19 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	runtimepkg "runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
@@ -29,6 +35,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
@@ -251,6 +258,13 @@ func TestRuntimeDrainDeadlineCancelsUnsettledEffect(t *testing.T) {
 	waitRuntimeDone(t, done)
 }
 
+// drainFixture serves one Session with a pending Code Mode tool call.
+type drainFixture struct {
+	store   *sessionstore.Store
+	session *sessionstore.Session
+	runtime *Runtime
+}
+
 type drainLogCapture struct {
 	mu  sync.Mutex
 	log bytes.Buffer
@@ -308,6 +322,115 @@ func findDrainLog(t *testing.T, logs *drainLogCapture, message string) capturedD
 	return capturedDrainLog{}
 }
 
+type drainOwnerSnapshot struct {
+	ConversationID string `json:"conversation_id"`
+	Generation     int    `json:"generation"`
+}
+
+type drainFailureSnapshot struct {
+	CapturedAt time.Time                    `json:"captured_at"`
+	SessionID  string                       `json:"session_id"`
+	Owner      *drainOwnerSnapshot          `json:"owner,omitempty"`
+	Database   map[string][]json.RawMessage `json:"database"`
+	Errors     []string                     `json:"capture_errors,omitempty"`
+}
+
+func (f *drainFixture) writeDrainDiagnostics(t *testing.T, logs *drainLogCapture) string {
+	t.Helper()
+	outputDirectory := os.Getenv("TEST_UNDECLARED_OUTPUTS_DIR")
+	if outputDirectory == "" {
+		outputDirectory = t.TempDir()
+	}
+	if err := os.MkdirAll(outputDirectory, 0o750); err != nil {
+		t.Errorf("create diagnostics output directory: %v", err)
+		return outputDirectory
+	}
+	testName := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())
+	write := func(suffix string, data []byte) {
+		path := filepath.Join(outputDirectory, testName+suffix)
+		if err := os.WriteFile(path, data, 0o640); err != nil {
+			t.Errorf("write drain diagnostics artifact %s: %v", path, err)
+		}
+	}
+	write("-runtime.jsonl", logs.snapshot())
+	stack := make([]byte, 4<<20)
+	stackSize := runtimepkg.Stack(stack, true)
+	write("-goroutines.txt", stack[:stackSize])
+
+	snapshot := drainFailureSnapshot{
+		CapturedAt: time.Now().UTC(), SessionID: f.session.ID,
+		Database: map[string][]json.RawMessage{},
+	}
+	f.captureState(t, &snapshot)
+	encoded, err := json.MarshalIndent(snapshot, "", "  ")
+	if err != nil {
+		t.Errorf("marshal drain failure snapshot: %v", err)
+		return outputDirectory
+	}
+	write("-database.json", encoded)
+	return outputDirectory
+}
+
+func (f *drainFixture) captureState(t *testing.T, snapshot *drainFailureSnapshot) {
+	f.runtime.mu.Lock()
+	var owner *sessionstore.Owner
+	if task := f.runtime.tasks[f.session.ID]; task != nil && task.owner != nil {
+		value := *task.owner
+		owner = &value
+	}
+	f.runtime.mu.Unlock()
+	if owner != nil {
+		snapshot.Owner = &drainOwnerSnapshot{ConversationID: owner.ConversationID, Generation: owner.Generation}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	queries := []struct {
+		name  string
+		query string
+		args  []any
+	}{
+		{"conversation", `SELECT to_jsonb(c) FROM sampler_conversation c WHERE c.id=$1`, []any{f.session.ConversationID}},
+		{"session", `SELECT to_jsonb(s) FROM sampler_session s WHERE s.id=$1`, []any{f.session.ID}},
+		{"intents", `SELECT to_jsonb(i) FROM sampler_intent i WHERE i.conversation_id=$1 ORDER BY i.id LIMIT 100`, []any{f.session.ConversationID}},
+		{"cells", `SELECT to_jsonb(c) FROM code_mode_cell c WHERE c.session_id=$1 ORDER BY c.cell_id LIMIT 100`, []any{f.session.ID}},
+		{"cell_events", `SELECT to_jsonb(e) FROM code_mode_cell_event e WHERE e.session_id=$1 ORDER BY e.cell_id,e.seq LIMIT 100`, []any{f.session.ID}},
+		{"cell_call_results", `SELECT to_jsonb(r) FROM code_mode_call_result r WHERE r.session_id=$1 ORDER BY r.cell_id,r.seq LIMIT 100`, []any{f.session.ID}},
+		{"processes", `SELECT to_jsonb(p) FROM sampler_process p WHERE p.conversation_id=$1 ORDER BY p.generation,p.id LIMIT 100`, []any{f.session.ConversationID}},
+		{"commands", `SELECT to_jsonb(c) FROM sampler_command c WHERE c.session_id=$1 ORDER BY c.id LIMIT 100`, []any{f.session.ID}},
+		{"events", `SELECT to_jsonb(e) FROM (SELECT * FROM sampler_event WHERE session_id=$1 ORDER BY sequence DESC LIMIT 100) e ORDER BY sequence`, []any{f.session.ID}},
+		{"event_blocks", `SELECT to_jsonb(b) FROM (SELECT * FROM sampler_event_block WHERE session_id=$1 ORDER BY first_sequence DESC LIMIT 4) b ORDER BY first_sequence`, []any{f.session.ID}},
+		{"model_requests", `SELECT json_build_object('id',a.intent_id,'position',a.request_position,'recipe',r)
+			FROM sampler_provider_attempt a JOIN sampler_request_recipe r USING (step_id,recipe_id)
+			WHERE a.conversation_id=$1 ORDER BY a.request_position DESC LIMIT 20`, []any{f.session.ConversationID}},
+		// Each fixture has an isolated database; include referenced content, not only context nodes.
+		{"contexts", `SELECT to_jsonb(c) FROM sampler_context c ORDER BY c.item_count,c.id LIMIT 100`, nil},
+		{"context_content", `SELECT to_jsonb(c) FROM sampler_content c ORDER BY c.id LIMIT 1000`, nil},
+	}
+	for _, query := range queries {
+		f.captureRows(ctx, snapshot, query.name, query.query, query.args...)
+	}
+}
+
+func (f *drainFixture) captureRows(ctx context.Context, snapshot *drainFailureSnapshot, name, query string, args ...any) {
+	rows, err := f.store.DB().QueryContext(ctx, query, args...)
+	if err != nil {
+		snapshot.Errors = append(snapshot.Errors, fmt.Sprintf("query %s rows: %v", name, err))
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var wire []byte
+		if err := rows.Scan(&wire); err != nil {
+			snapshot.Errors = append(snapshot.Errors, fmt.Sprintf("scan %s row: %v", name, err))
+			return
+		}
+		snapshot.Database[name] = append(snapshot.Database[name], bytes.Clone(wire))
+	}
+	if err := rows.Err(); err != nil {
+		snapshot.Errors = append(snapshot.Errors, fmt.Sprintf("iterate %s rows: %v", name, err))
+	}
+}
+
 type drainExecutorServer struct {
 	executorpb.UnimplementedExecutorServer
 	startGate <-chan struct{}
@@ -353,6 +476,84 @@ func (*drainExecutorServer) ReadProcess(context.Context, *executorpb.ReadProcess
 
 func (*drainExecutorServer) TerminateProcess(context.Context, *executorpb.TerminateProcessRequest) (*executorpb.TerminateProcessResponse, error) {
 	return &executorpb.TerminateProcessResponse{Status: &executorpb.ExecutionStatus{Outcome: executorpb.ExecutionStatus_OUTCOME_COMPLETED}}, nil
+}
+
+func TestDrainDuringPoolSetupHandsOffActiveCommand(t *testing.T) {
+	f := newDrainFixture(t, nil)
+	entered, proceed := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(proceed) })
+	newExecutor := f.runtime.newExecutor
+	f.runtime.newExecutor = func(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owner, session *sessionstore.Session, settings samplersettings.Settings) (*executor.Executor, func() error, error) {
+		close(entered)
+		select {
+		case <-proceed:
+			return newExecutor(ctx, store, owner, session, settings)
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
+	}
+	cancel, done := startRuntimeForTest(t, f.runtime)
+	defer cancel()
+	defer unblock()
+	f.runtime.Wake(f.session.ID)
+	channeltest.ClosedWithin(t, 5*time.Second, entered, "pool executor setup")
+	cancel()
+	channeltest.ClosedWithin(t, 5*time.Second, f.runtime.draining, "runtime drain")
+	unblock()
+	waitRuntimeDone(t, done)
+	got, err := f.store.GetSession(t.Context(), f.session.ID, peertls.SessionsURI)
+	if err != nil || got.Blocked || got.ActiveCommand == nil || *got.ActiveCommand != "fixture-drain-turn" {
+		t.Fatalf("handoff lost active command or blocked Session: %+v err=%v", got, err)
+	}
+	owner, err := f.store.Claim(t.Context(), f.session.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if command, err := f.store.NextCommand(t.Context(), owner, f.session.ID); err != nil || command == nil || command.ID != "fixture-drain-turn" {
+		t.Fatalf("successor did not pick up active command: command=%v err=%v", command, err)
+	}
+	var cells int
+	if err := f.store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM code_mode_cell WHERE session_id=$1`, f.session.ID).Scan(&cells); err != nil || cells != 0 {
+		t.Fatalf("drain dispatched %d cells before handoff: %v", cells, err)
+	}
+}
+
+func newDrainFixture(t *testing.T, handler http.HandlerFunc) *drainFixture {
+	t.Helper()
+	store, session, seed := storetest.ClaimedSession(t, integrationDatabase)
+	storetest.AdmitInput(t, store, session.ID, "fixture-drain-turn", "run the cell")
+	if _, err := store.NextCommand(t.Context(), seed, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PreparedWorkspace(t.Context(), seed, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	storetest.AppendModelToolCall(t, store, seed, protocol.ToolInvocation{
+		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "fixture-drain-exec",
+		Input: `{"code":"await notify('fixture-drain-notification')","yield_time_ms":4000}`,
+	})
+	if err := store.Release(t.Context(), seed); err != nil {
+		t.Fatal(err)
+	}
+
+	if handler == nil {
+		handler = func(w http.ResponseWriter, _ *http.Request) {
+			t.Error("pool setup handoff sampled before releasing the Session")
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}
+	provider := httptest.NewServer(handler)
+	t.Cleanup(provider.Close)
+	settings := providerSamplingSettings(provider.URL, 1)
+	testsupport.WithCodeModePoolLimits(settings.Settings)
+	settings.Models[session.Model].ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()
+	executorServer := grpc.NewServer()
+	executorpb.RegisterExecutorServer(executorServer, &drainExecutorServer{})
+	settings.Executor = &samplerconfig.Settings_InsecureLocaltestDirectExecutor{
+		InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(grpcserver.Serve(t, executorServer))},
+	}
+	settings.Settings.ShutdownDrainTimeout = durationpb.New(20 * time.Second)
+	return &drainFixture{store: store, session: session, runtime: NewPool(store, settings, nil)}
 }
 
 func TestRuntimeDrainServesLivePoolCellUntilNestedCommandSettles(t *testing.T) {
@@ -546,5 +747,107 @@ func testRuntimePoolDrain(t *testing.T, expires bool) {
 	command, err := store.NextCommand(ctx, successor, session.ID)
 	if err != nil || command == nil || command.ID != commandID {
 		t.Fatalf("successor did not resume the command: command=%+v err=%v", command, err)
+	}
+}
+
+func TestDrainDiagnosticsRetainPoolEvidenceAfterDriverRelease(t *testing.T) {
+	f := newDrainFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if err := writeSamplingSuccess(w, "fixture-drain-diagnostics", "finished"); err != nil && r.Context().Err() == nil {
+			t.Errorf("write provider response: %v", err)
+		}
+	})
+	outputs := t.TempDir()
+	t.Setenv("TEST_UNDECLARED_OUTPUTS_DIR", outputs)
+	logs := captureDrainRuntimeLogs(t)
+	releaseCompleted, finishRelease := make(chan error, 1), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(finishRelease) })
+	f.runtime.releaseLease = func(ctx context.Context, owner sessionstore.Owner) error {
+		err := f.store.Release(ctx, owner)
+		releaseCompleted <- err
+		<-finishRelease
+		return err
+	}
+	cancel, done := startRuntimeForTest(t, f.runtime)
+	defer cancel()
+	defer unblock()
+	f.runtime.Wake(f.session.ID)
+
+	worker := codestore.New(f.store.DB())
+	var cell *codestore.Cell
+	incarnation := uuid.New()
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
+		var err error
+		cell, err = worker.Claim(t.Context(), incarnation, 1, 1, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cell != nil, "no pool cell was scheduled"
+	})
+	maxEventBytes := f.runtime.settings.GetCodeModeCellLimits().GetUnreadOutputBytes()
+	seq, err := worker.Append(t.Context(), cell, []*codemodepb.CellEvent{{Payload: &codemodepb.CellEvent_Call{
+		Call: &codemodepb.Call{Request: &codemodepb.Call_Notify{Notify: &codemodepb.Notify{Text: "fixture-drain-notification"}}},
+	}}}, maxEventBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply := waitForPoolFixtureCall(t, worker, cell, seq[0]); reply.GetCommitted() == nil {
+		t.Fatalf("notification returned %v, want committed", reply)
+	}
+	if err := worker.Finish(t.Context(), cell, &codemodepb.Finished{
+		Status:             codemodepb.Finished_STATUS_INTERRUPTED,
+		InterruptionReason: codemodepb.Finished_INTERRUPTION_REASON_WORKER_LOST,
+	}, maxEventBytes); err != nil {
+		t.Fatal(err)
+	}
+	waitProviderCommandOutcome(t, f.store, f.session.ID, "fixture-drain-turn", samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+	cancel()
+	if err := channeltest.ReceiveWithin(t, 5*time.Second, releaseCompleted, "driver lease release"); err != nil {
+		t.Fatalf("release driver lease: %v", err)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("runtime stopped before diagnostic capture: %v", err)
+	default:
+	}
+
+	outputDirectory := f.writeDrainDiagnostics(t, logs)
+	unblock()
+	waitRuntimeDone(t, done)
+	testName := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())
+	readArtifact := func(suffix string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(outputDirectory, testName+suffix))
+		if err != nil {
+			t.Fatalf("read diagnostic artifact %s: %v", suffix, err)
+		}
+		return data
+	}
+	if got := string(readArtifact("-runtime.jsonl")); !strings.Contains(got, `"msg":"central sampler drain releasing Session"`) {
+		t.Fatal("runtime log artifact omitted the drain exit")
+	}
+	if got := string(readArtifact("-goroutines.txt")); !strings.Contains(got, "goroutine ") {
+		t.Fatal("goroutine stack artifact has no goroutine records")
+	}
+	var snapshot struct {
+		Database map[string][]json.RawMessage `json:"database"`
+		Errors   []string                     `json:"capture_errors"`
+	}
+	if err := json.Unmarshal(readArtifact("-database.json"), &snapshot); err != nil {
+		t.Fatalf("decode database snapshot: %v", err)
+	}
+	if len(snapshot.Errors) != 0 {
+		t.Fatalf("database snapshot had capture errors: %v", snapshot.Errors)
+	}
+	for _, table := range []string{"conversation", "session", "intents", "events", "cells", "cell_events", "cell_call_results"} {
+		if len(snapshot.Database[table]) == 0 {
+			t.Fatalf("database snapshot artifact has no %s rows", table)
+		}
+	}
+	var conversation map[string]any
+	if err := json.Unmarshal(snapshot.Database["conversation"][0], &conversation); err != nil {
+		t.Fatalf("decode conversation row: %v", err)
+	}
+	if conversation["owner"] != nil {
+		t.Fatalf("conversation owner is still set after driver release: %v", conversation["owner"])
 	}
 }

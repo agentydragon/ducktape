@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -138,11 +139,31 @@ func groupViews(ctx context.Context, groups *catalog.Catalog, healthDetail, refr
 	return views, nil
 }
 
-func (s *Service) ListActionGroups(ctx context.Context, _ *action_servicepb.ListActionGroupsRequest) (*action_servicepb.ListActionGroupsResponse, error) {
+// groupProjection validates one mask before discovery and projects only the authorized catalog views.
+func groupProjection(requested *fieldmaskpb.FieldMask) (func([]*action_servicepb.ActionGroup), error) {
+	mask, err := fieldmask.ForResource(requested, &action_servicepb.ActionGroup{}, "key")
+	if err != nil {
+		return nil, err
+	}
+	return func(views []*action_servicepb.ActionGroup) {
+		if mask != nil {
+			for _, view := range views {
+				mask.Filter(view)
+			}
+		}
+	}, nil
+}
+
+func (s *Service) ListActionGroups(ctx context.Context, request *action_servicepb.ListActionGroupsRequest) (*action_servicepb.ListActionGroupsResponse, error) {
+	project, err := groupProjection(request.GetFieldMask())
+	if err != nil {
+		return nil, err
+	}
 	views, err := groupViews(ctx, s.catalog, showsHealthDetail(ctx), true)
 	if err != nil {
 		return nil, err
 	}
+	project(views)
 	return &action_servicepb.ListActionGroupsResponse{ActionGroups: views}, nil
 }
 
@@ -182,7 +203,7 @@ func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsR
 			return status.Errorf(codes.InvalidArgument, "invalid executor kind %d", kind)
 		}
 	}
-	mask, err := fieldmask.ForResource(request.GetFieldMask(), &action_servicepb.ActionGroup{}, "key")
+	project, err := groupProjection(request.GetFieldMask())
 	if err != nil {
 		return err
 	}
@@ -201,11 +222,7 @@ func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsR
 		views = slices.DeleteFunc(views, func(view *action_servicepb.ActionGroup) bool {
 			return len(kinds) != 0 && !slices.Contains(kinds, view.GetExecutorKind())
 		})
-		if mask != nil {
-			for _, view := range views {
-				mask.Filter(view)
-			}
-		}
+		project(views)
 		if shown == nil {
 			if err := s.sendGroupOpening(ctx, writeCtx, stream, views); err != nil {
 				return err

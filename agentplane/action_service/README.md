@@ -409,6 +409,13 @@ needs no delegation setting. The group takes no per-Action settings. Discovery e
 the method recorded at admission. The App keys its presentations by that method, so one renderer serves
 every mount. A `history_wait` group names its History endpoint the same way.
 
+Check the live catalog and the intended Identity's direct tool surface before publishing a
+method. Prefer bounded unary reads and subscriptions to exposing long-lived streams.
+Exercise the intended no-shell workflow, refusal for the wrong Identity, and write recovery.
+Keep operator decisions, credential resolution, runtime control and health on their owning
+interfaces. In particular, `AppendMailboxEvent` asserts provider provenance, and
+`WakeEnvironment` spends an executor's wake budget.
+
 ### Authoring built-in inputs
 
 For Actions without an annotated RPC, keep names, wire input structs, constraints and metadata in

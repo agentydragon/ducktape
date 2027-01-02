@@ -222,12 +222,6 @@ type Transport struct {
 
 func New(config Config) *Transport {
 	initialSessionID := config.InitialSessionID
-	if config.EffectJournalTimeout <= 0 {
-		config.EffectJournalTimeout = 5 * time.Second
-	}
-	if config.CleanupTimeout <= 0 {
-		config.CleanupTimeout = 5 * time.Second
-	}
 	return &Transport{
 		client: config.Client, connection: config.Connection, journal: config.Journal,
 		bindings: config.Bindings, processChanges: config.ProcessChanges,
@@ -286,3 +280,8 @@ func processDescription(id string) string {
 }
 
 func (e *Transport) SamplerSessionID() string { return e.samplerSessionID }
+
+// JournalContext gives outcome recording its configured budget independent of RPC cancellation.
+func (e *Transport) JournalContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), e.effectJournalTimeout)
+}

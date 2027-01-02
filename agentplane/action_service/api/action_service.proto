@@ -140,12 +140,12 @@ service ActionService {
   // The reviewed catalog: every ActionGroup with its Actions and their descriptions, the same for every caller but
   // for `McpHealth.detail`, which only an operator's view carries. Health is the answering replica's. It is bounded
   // and not paged. The groups come in key order and each group's Actions in name order. A group that is not
-  // `available` lists no Actions.
+  // `available` lists no Actions. A field mask projects each group the caller can see.
   rpc ListActionGroups(ListActionGroupsRequest) returns (ListActionGroupsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "List the current Action catalog, grouped by key, with available Actions, accepted profiles, and group health as seen by the answering replica. Unavailable groups list no Actions. The catalog is not paginated; use GetAction for a single Action's schema."
+      description: "List the current Action catalog, grouped by key, with available Actions, accepted profiles, and group health as seen by the answering replica. Unavailable groups list no Actions. Pass field_mask to return only selected group fields. The catalog is not paginated; use GetAction for a single Action's schema."
     };
   }
 
@@ -396,7 +396,17 @@ message ListActionRequestEventsResponse {
   repeated ActionEvent events = 1;
 }
 
-message ListActionGroupsRequest {}
+message ListActionGroupsRequest {
+  // Paths relative to ActionGroup. Omit for all visible fields. key is always included.
+  google.protobuf.FieldMask field_mask = 1 [
+    (buf.validate.field).cel = {
+      id: "list_action_groups.field_mask.nonempty"
+      message: "field_mask must contain at least one path when present"
+      expression: "this.paths.size() > 0"
+    },
+    (agentplane.proto.agent_field_description) = "The fields of each ActionGroup to return, as comma-separated lowerCamelCase paths such as actions,available or health.state. Omit for all visible fields; key is always returned. A repeated field must be the last part of a path."
+  ];
+}
 
 message ListActionGroupsResponse {
   repeated ActionGroup action_groups = 1;

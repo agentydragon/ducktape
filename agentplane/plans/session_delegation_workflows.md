@@ -41,15 +41,11 @@ denial, forged parent or principal, mismatched Session and command, account or t
 revocation, History lag and gaps, concurrent input, retry and reconnect. The usability exercise need
 not repeat these tests or the waived sampler disruption drill.
 
-An empty target list must clearly require an operator-prepared environment today. Exercise the
+For an Environment-hosted child, an empty target list must clearly require an operator-prepared Environment. Exercise the
 request/approval/creation workflow when future provisioning ships; do not invent a successful
-launch before it exists. Owning the JS host, the full runtime model and native-child projection
-remain unnecessary for the current MCP/CLI workflows. Central code-mode coordinators invoke the
-Agentplane CLI through `exec`; they have no `sessions` JavaScript global.
-
-Owning a JS host may later allow ordinary callable libraries, serializable environment handles,
-cancellation and native errors such as `error.observed_output.text`. The pinned host's current
-string-rejection adapter is not that API; the separate host decision evaluates those ergonomics.
+launch before it exists. The full runtime model and native-child projection remain unnecessary for
+the current MCP/CLI workflows. For Code Mode, use the
+[tool discovery reference](../guides/code_mode/reference.md).
 
 A child saying it is blocked is model-authored output; the first slice manufactures no backend
 blocked-task state. Select a typed `report`/`blocked` tool separately if that proves insufficient.

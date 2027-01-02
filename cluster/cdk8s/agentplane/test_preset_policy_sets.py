@@ -151,13 +151,14 @@ def test_staging_grants_no_organization_haiku_route(staging_manifests: list[dict
     assert not matching_sets
 
 
-def test_threads_session_preset_keeps_environment_preset_identity() -> None:
+@pytest.mark.parametrize("preset", ["haku", "public-coder-threads"])
+def test_sampler_session_preset_keeps_environment_preset_identity(preset: str) -> None:
     assert staging.ENV.app is not None
     cfg = staging.ENV.app.config
-    environment_preset = environment_preset_named(cfg, "public-coder-threads")
-    threads = cfg.session_presets[environment_preset.session_preset]
-    assert threads.WhichOneof("identity") == "existing_identity"
-    assert threads.existing_identity == environment_preset.existing_identity
+    environment_preset = environment_preset_named(cfg, preset)
+    session = cfg.session_presets[environment_preset.session_preset]
+    assert session.WhichOneof("identity") == "existing_identity"
+    assert session.existing_identity == environment_preset.existing_identity
 
 
 def test_postscanmail_is_granted_to_haku_accounts(staging_manifests: list[dict[str, Any]]) -> None:

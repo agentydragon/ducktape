@@ -328,9 +328,6 @@ func TestToolsAreListedAccordingToTheGoMCPContract(t *testing.T) {
 			}
 			got, gotDirect := map[string]any{}, []*mcp.Tool{}
 			for _, tool := range listed.Tools {
-				if tool.Name == waitForActionName {
-					continue // The standalone wait tool has its own contract tests.
-				}
 				if strings.Contains(tool.Name, directSeparator) {
 					gotDirect = append(gotDirect, tool)
 				} else {

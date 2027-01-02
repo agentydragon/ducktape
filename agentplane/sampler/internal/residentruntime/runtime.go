@@ -57,8 +57,8 @@ func (s *residentSession) signal() {
 // NewPool constructs the serving Sampler, which runs cells through its supervisor.
 func NewPool(store *sessionstore.Store, settings samplersettings.Settings, actionClient *actions.Client) *Runtime {
 	return &Runtime{
-		poolTools: session.NewCodeModeToolBinder(store, actionClient, settings.Tools()),
-		store:     store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.GetConnections()),
+		store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.GetConnections()),
+		poolTools:  session.NewCodeModeToolBinder(store, actionClient, settings.Tools()),
 		claimLease: store.Claim, releaseLease: store.Release, newExecutor: executor.New,
 		tasks: map[string]*residentSession{}, executing: make(chan struct{}, settings.GetMaxLiveSessions()),
 		changed: make(chan struct{}, 1), draining: make(chan struct{}),

@@ -10,14 +10,8 @@
 
 ## Decision status
 
-Review three changes independently.
-
-1. [Central Sessions without an executor](#central-session-environment-independence).
-   Who can create and use one, and where does setup run?
-2. [Optional execution attachments](#explicit-optional-attachments): superseded for central Sampler
-   Sessions, which carry none and name an Environment per call (operator, 2026-12-31 20:04 UTC).
-3. [Moving a shared HarnessStore](#moving-a-shared-harnessstore).
-   How does an operator move every conversation without replay or competing writers?
+- [Setup and lifetimes for central Sessions](#central-session-environment-independence).
+- [Moving a shared HarnessStore](#moving-a-shared-harnessstore) without replay or competing writers.
 
 Keep the [Session UUID](#session-address-inventory) stable. Dispatcher PostgreSQL
 owns logical existence and placement. History retains evidence separately.
@@ -35,8 +29,8 @@ proposal and its task.
   once allocated, native conversation ID. A compatible host can change.
   Keep [workspace and harness storage](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
   independent. A workspace alone cannot restore a conversation.
-- The central sampler owns its continuation. V1 requires one fixed executor.
-  The proposal permits zero or more named targets, each shared by many Sessions.
+- The central Sampler owns its continuation. An Environment is optional.
+  Process tools select a target by exact UID under the Session's Identity.
 - Each Session has its own inbox. Preserve [subscription destinations](service_and_storage_boundaries.md#which-records-have-independent-utility)
   across placement changes. Participants publish [Thread messages](../thread_service/README.md)
   as their [Identity](../thread_service/api/threads.proto), independently of
@@ -46,33 +40,15 @@ proposal and its task.
 
 ## Central Session without a required executor environment
 
-Support chat-only and Actions-only Sessions without provisioning a
-Environment. An [Action can require compute](service_and_storage_boundaries.md#when-does-an-environment-need-running-compute)
-independently. Preserve Session-ID addressing (operator, 2026-11-04).
-Resolve placement internally. Lifecycle and execution calls still target
-exact Environments.
+See the [Sampler contract](../sampler/SPEC.md) and
+[per-call process authorization](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
 
-[Review before implementation](task_dag.md#central_session_without_environment--central-session-without-an-environment)
-
-- Decide creation, setup, Identity, read and send authority without an
-  executor. Define Dispatcher and sampler admission.
-- No attachments (operator, 2026-12-31 20:04 UTC): each call names an
-  Environment of the Session's Identity, fenced by UID and incarnation.
-- Set lifetimes for Sessions, inboxes, subscriptions and pending messages.
-  Specify unattended notification delivery and authorized wake of an
-  exact later target. Keep History readable without a live Environment
-  or directory lookup.
-
-Coordinate the wire and data migration across Dispatcher, sampler,
-app/CLI, History and Environment callers. Use running staging readers as the
-compatibility floor and preserve retained Session data independently of image age. Keep subsequent
-authorization changes separate.
-
-Automate acceptance. Preserve readable Session IDs, provider conversation,
-commands, cursors, effect evidence, inbox data, History and legacy
-provenance. Never invent missing placement or infer success from absent
-History. Admit only authorized work with no attachment. Reject replacement
-UIDs. Preserve queued work without duplicating it or replaying uncertain effects.
+- Decide [where setup belongs](task_dag.md#session_environment_setup_design--choose-where-setup-belongs)
+  when there is no Environment at creation.
+- Set [lifetimes](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
+  for Sessions, inboxes, subscriptions and pending messages. Specify unattended notification
+  delivery and authorized wake of an exact later target. Keep History readable without a live
+  Environment or directory lookup.
 
 <a id="proposal"></a>
 
@@ -184,18 +160,10 @@ isolation within the Environment.
 
 ### A central Session can use zero, one, or many environments
 
-**Target.** Start with no attachment. Add `dev → E1` and `test → E2`.
-Target each explicitly. Suspend or delete `E1`. Its tools must fail
-without redirecting the call or losing `test`, the Session or provider
-continuation. Verify post-deletion dispatch.
-
-**V1 boundary.** [Placement](../sampler/SPEC.md#identity-and-admission)
-requires one fixed Environment and its execution Identity. [Opening and
-input delivery](../controlplane/session_dispatcher/dispatcher/wake_integration_test.go)
-can proceed while that Environment is suspended, without waking it.
-The [execution stream](../sampler/SPEC.md#runtime-and-effects) opens
-on demand. Retaining a [deleted placement](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states)
-does not enable replacement or Environment-free admission.
+Exercise per-call routing across two Environments with the same execution Identity.
+Suspend or delete one target. Its tools must fail without redirecting the call or losing
+access to the other target, the Session or provider continuation. Verify post-deletion
+dispatch and use the existing [Sampler recovery contract](../sampler/SPEC.md#runtime-and-effects).
 
 ### Partial remote support is not a placement contract
 
@@ -468,7 +436,6 @@ and acknowledgements. Under [the lifetime review](task_dag.md#session_and_inbox_
 
 ## One CreateSession contract
 
-Define [central creation without an Environment](task_dag.md#central-session-environment-independence).
 Keep logical reservation independent of owner availability, wake and
 History. Bind retries to the same immutable request and UUID. Reconcile
 pending owner writes from durable evidence. Avoid a separate mandatory
@@ -610,8 +577,7 @@ multi-target UI need not block initial zero-Environment support.
   by Session ID without live placement. Preserve [Action authority](../action_service/history/executor.go).
 - [App listings](../app/TODO.md#session-and-environment-listings) —
   adapt [Session views](../frontend/sessions/inventory.ts),
-  [grouping](../frontend/sessions/session_groups.ts), pagination and
-  [History presentation](task_dag.md#session_history_presentation--represent-sessions-without-a-required-environment).
+  [grouping](../frontend/sessions/session_groups.ts) and pagination.
 - [Gateway](../controlplane/environments/runtimeproxy/environments.go),
   [Runtime](../env/api/environment_runtime.proto) and
   [system tests](../system_tests/driver/agent.py) — retain exact Environment

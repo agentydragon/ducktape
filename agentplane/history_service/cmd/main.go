@@ -168,11 +168,13 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		return err
 	}
 	defer ingressDB.Close()
-	migrationDB, err := openDatabase(ctx, c.databaseURL, 2, 1)
+	migrationDB, err := migrations.Background.OpenPool(ctx, c.databaseURL, 2, 1)
 	if err != nil {
-		return err
+		return fmt.Errorf("History Service PostgreSQL unavailable: %w", err)
 	}
-	defer migrationDB.Close()
+	if migrationDB != nil {
+		defer migrationDB.Close()
+	}
 	migrationRunner, err := migrations.Background.Runner(migrationDB, c.backgroundMigrations())
 	if err != nil {
 		return fmt.Errorf("configure History background migrations: %w", err)

@@ -7,18 +7,24 @@ missing result as unknown. Recheck after a rollback or a change of writer. See
 
 ## Sampler and History backfill retirement
 
-In the App's **System** view, record the schema version and the completion time of each
-job. Check the rendered image pins and the running replicas separately: the view can
-report the database version through a replica that still runs older code.
+Check the **applied** Goose version in the App's System view before looking for job
+completion times. Record the running image on each replica separately from the rendered
+pin. A replica can report a newer database version than its binary knows.
 
-| Service                     | Contract to verify on every replica                                                                                                                                                                                                                       | Finished jobs to record                                                       |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Sampler (`central_sampler`) | [Goose 104](../sampler/migrations/00104_drop_intent_json.sql) drops the intent, interrupt, and recipe JSON columns; [106](../sampler/migrations/migrations.go) requires the Session Identity rewrite. Require at least 106 before retiring all four jobs. | `recipe_protos`, `intent_protos`, `interrupt_protos`, `session_identity_uids` |
-| History (`sandbox_service`) | [Goose 64](../history_service/migrations/00064_drop_payload_chunk_text.sql) drops the old payload chunk text column.                                                                                                                                      | `payload_chunk_content`                                                       |
+| Database                    | Before retirement: required version and completed jobs                                                                                                                                                                                                            | Retirement                                        |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Sampler (`central_sampler`) | At least 106: [104](../sampler/migrations/00104_drop_intent_json.sql) drops the JSON columns and [106](../sampler/migrations/migrations.go) checks the Identity rewrite. Record `recipe_protos`, `intent_protos`, `interrupt_protos` and `session_identity_uids`. | [108](../sampler/migrations/migrations.go)        |
+| History (`sandbox_service`) | At least 64: [64](../history_service/migrations/00064_drop_payload_chunk_text.sql) drops the old text column. Record `payload_chunk_content`.                                                                                                                     | [65](../history_service/migrations/migrations.go) |
 
-Capture the completion records before a retirement removes them. A missing or unfinished
-job blocks retirement on a populated database. Use the [squash procedure](../postgres/background/README.md#squashes)
-to check the upgrade and rollback images before changing the migration registrations.
+- **Before the retirement version**, capture each job's completion time. Missing or unfinished
+  jobs block the upgrade on a populated database. Run the previous release until they finish.
+  A fresh database with all source tables empty needs no completion records.
+- **At or beyond the retirement version**, missing progress rows are expected:
+  [`Set.Retire`](../postgres/background/background.go) checks the records and deletes them
+  in the migration transaction. Use the applied version as evidence of retirement. Do not
+  rerun a backfill to recreate its progress row.
+
+See the [squash procedure](../postgres/background/README.md#squashes) for upgrade and rollback checks.
 
 ## Sampler Chat Completions compaction marker
 

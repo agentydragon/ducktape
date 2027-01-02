@@ -1,28 +1,6 @@
-# Remaining Agentplane RPCs for agents without a shell
+# Agentplane RPC follow-ups
 
-[Task DAG: Agent-facing RPCs](task_dag.md#agent-facing-rpcs) owns scheduling and dependencies.
-Remove candidates here as they land.
+[Agent-facing RPCs](task_dag.md#agent-facing-rpcs) ·
+[Authoring RPC-backed Actions](../action_service/README.md#authoring-rpc-backed-actions)
 
-## P2: address narrower gaps when a caller needs them
-
-- Dispatcher: keep archive decisions with the [Session lifecycle work](task_dag.md#session_archive_contract--what-archiving-a-session-means).
-- [Policy](../policy/api/policy_service.proto): `ListPolicyBindings` lists an Identity's current grants.
-  Use the [grant and revoke Actions](../policy/SPEC.md#granting-and-revoking-permissions) to change them.
-
-## Publishing a candidate
-
-1. Recheck the service proto for `agentplane.proto.action`, the live catalog and the tools
-   visible to the intended caller. Reuse an existing tool if it already answers the question.
-   Prefer bounded unary reads and subscriptions to exposing long-lived streams.
-2. For a registered group, annotate the method with the correct read/write effect and describe
-   constraints the [schema generator](../grpc/rpctool/schema.go) can express. Agents call it directly
-   as themselves; its Action runs only under the service profile. Check actual approval policy
-   separately. [Code Mode](../sampler/SPEC.md#action-tools) and [direct MCP tools](../action_service/README.md#direct-tools)
-   have different discovery rules.
-3. Exercise a representative workflow through the delegated binding without a shell. Check the
-   result, refusal for the wrong Identity, and retry behavior for writes. Update the agent guide
-   and its generated staging copy. Retire the corresponding DAG node when the workflow passes.
-
-Keep operator decisions, provider event injection, credential resolution, runtime control and
-service health probes on their existing interfaces. In particular, `AppendMailboxEvent` asserts
-provider provenance and `WakeEnvironment` spends an executor's wake budget.
+Keep archive decisions with the [Session lifecycle work](task_dag.md#session_archive_contract--what-archiving-a-session-means).

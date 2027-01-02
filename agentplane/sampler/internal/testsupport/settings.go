@@ -54,6 +54,11 @@ func WithRequiredLimits(config *samplerconfig.Settings) *samplerconfig.Settings 
 			*timeout = durationpb.New(value)
 		}
 	}
+	if config.SetupExecutorRetry == nil {
+		config.SetupExecutorRetry = &backoffpb.ExponentialBackoff{
+			Initial: durationpb.New(time.Second), Max: durationpb.New(time.Second), MaxAttempts: proto.Int32(0),
+		}
+	}
 	if config.ProviderRetry == nil {
 		config.ProviderRetry = &backoffpb.ExponentialBackoff{
 			Initial: durationpb.New(time.Second), Max: durationpb.New(30 * time.Second), Multiplier: proto.Float32(2),

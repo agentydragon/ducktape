@@ -28,12 +28,10 @@ Deployed: [Environments SPEC § Identity](../controlplane/environments/SPEC.md#i
 
 ## Central Sessions with no environment
 
-[Decide who can open a central Session](task_dag.md#central-session-environment-independence)
-under an existing Identity without an executor (operator, 2026-11-10).
-[Creating an Identity for the Session](task_dag.md#session_identity_provisioning_design--session-scoped-identities)
-is separate. What replaces the [placement check](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
-when there is no Environment? Require matching Identity UIDs on attachment. Preserve the distinction
-between [delegated Actions](../sampler/SPEC.md#action-tools), executor tools, sampler egress
+[Dispatcher admission](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
+defines creation under a live Identity. [Creating an Identity for the Session](task_dag.md#session_identity_provisioning_design--session-scoped-identities)
+is separate. Require matching Identity UIDs on a future attachment. Preserve the distinction
+between [delegated Actions](../sampler/SPEC.md#action-tools), executor tools, Sampler egress
 and account use by attached workloads.
 
 ## Permission requests
@@ -57,9 +55,8 @@ consistent across entry points.
   accounts and last activity. Make unreferenced Identities easy to find. Git owns its entries.
 - Require fresh checks on deletion and name blocking references. Offer cleanup on Thread finish.
   Enable it by default only with evidence the app minted the Identity for that launch.
-- In the combined Session form, support new, existing and absent Environments as the contracts allow.
-  Existing placement fixes the Identity. Choose launch grants only for a new Identity. Show existing
-  grants read-only and handle expansion separately with expiry. Create any new Environment before the Session.
+- In the [Session form](../frontend/SPEC.md#session-creation), choose launch grants only for a new
+  Identity. Show existing grants read-only and handle expansion separately with expiry.
 
 ## Open questions and tricky bits
 
