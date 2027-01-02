@@ -197,7 +197,7 @@ Left out on purpose:
 - **`get`** prints the receipt and exits `0` whatever its state. **`submit`** without `--wait` prints
   the receipt and exits `0` once the request is recorded, whatever its state.
 - **`result`** prints the stored `execution.result` when the Action succeeded: the tool's own answer
-  for an MCP group (a `CallToolResult`) and the executor's JSON for a sandbox group. Text mode prints
+  for an MCP group (a `CallToolResult`) and the executor's JSON for a service group. Text mode prints
   the text content blocks, or the value as indented JSON when there are none. For any other state it
   prints the receipt, so the reason (a Decision note, `execution.error`) is visible.
 - **Timestamps** are RFC 3339 UTC, as the services emit them.

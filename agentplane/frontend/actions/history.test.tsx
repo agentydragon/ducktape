@@ -503,17 +503,3 @@ describe("ActionHistory", () => {
     expect(container.textContent).toContain("test group listing outage");
   });
 });
-
-it("renders native sandbox results and keeps the original payload available through Raw", async () => {
-  const row = actionRequest(ActionState.SUCCEEDED, 1, "sandbox", "dispose", {
-    arguments: { name: "absent-sandbox" },
-  });
-  row.execution!.result = fromJson(ValueSchema, { name: "absent-sandbox", existed: false });
-  const container = await renderHistory([row], [group("sandbox", ExecutorKind.POD)]);
-  expect(container.textContent).toContain("already absent");
-  const raw = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
-  expect(raw).not.toBeNull();
-  await act(async () => raw?.click());
-  expect(container.textContent).toContain('"existed"');
-  expect(container.textContent).not.toContain("already absent");
-});

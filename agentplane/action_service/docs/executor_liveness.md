@@ -35,8 +35,8 @@ the same way regardless of which process (or how many restarts of it) happens to
   coordinator keeps renewing while it persists the completion
   ([README § Shutdown budgets](../README.md#shutdown-budgets)). Renewal proves the
   local owner is alive, not that the backend is progressing, so each adapter carries its own bound
-  on the call it renews across: the MCP adapter's execution deadline, and a sandbox command's own
-  `timeout_seconds`. Exceeding one returns `worker.ErrOutcomeUnknown`, while lease expiry
+  on the call it renews across. Exceeding the MCP adapter's deadline returns
+  `worker.ErrOutcomeUnknown`, while lease expiry
   catches a dead or stalled owner.
 
 A periodic sweep (`store.Store.ExpireStaleLeases`) — not process startup — marks a lease-holding

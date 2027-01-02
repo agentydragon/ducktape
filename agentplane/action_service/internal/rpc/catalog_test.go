@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
@@ -20,14 +22,32 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+func watchCatalog(t *testing.T, groups string) *catalog.Catalog {
+	t.Helper()
+	settings, err := settingstest.Settings(`grpc_endpoints:
+  test-history:
+    target: test-history:8080
+    request_timeout: 5s
+    tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
+action_groups: `+groups, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := catalog.New(settings.GetActionGroups(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
 // testCatalog holds an MCP group whose direct tools name an Action it offers and one it does not, an MCP group that
-// is unavailable, and a sandbox group.
+// is unavailable, and a wait group.
 func testCatalog(t *testing.T) *catalog.Catalog {
 	t.Helper()
-	groups := newCatalog(t, `{
+	groups := watchCatalog(t, `{
 	"test-mcp": {"title": "test MCP group", "description": "test MCP group description", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "test MCP executor", "mcp_config": {"streamable_http": {"url": "https://mcp.test.example/mcp", "no_auth": {}}}}, "direct_tools": ["test-read", "test-undiscovered"]},
 	"test-offline": {"title": "test offline group", "description": "test offline group description", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "test offline executor"}, "available": false, "direct_tools": ["test-read"]},
-	"test-sandbox": {"title": "test sandbox group", "description": "test sandbox group description", "executor": {"executor_kind": "EXECUTOR_KIND_POD", "description": "test pod executor", "namespace": "test-namespace", "templates": {"test-template": "a test box"}, "max_timeout": "1800s"}}
+	"test-wait": {"title": "test wait group", "description": "test wait group description", "executor": {"executor_kind": "EXECUTOR_KIND_HISTORY_WAIT", "description": "test wait executor", "endpoint": "test-history"}}
 }`)
 	offerTool(t, groups, "test-mcp", "test-read", "test read description", `{"type":"object","properties":{"test-path":{"type":"string"}},"required":["test-path"]}`)
 	groups.Update("test-mcp", func(g *catalog.Group) {
@@ -100,8 +120,8 @@ func testCatalogViews(t *testing.T, health *action_servicepb.McpHealth) []*actio
 			Health: health,
 		},
 		{
-			Key: "test-sandbox", Title: "test sandbox group", Description: "test sandbox group description",
-			ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_POD, ExecutorDescription: "test pod executor",
+			Key: "test-wait", Title: "test wait group", Description: "test wait group description",
+			ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT, ExecutorDescription: "test wait executor",
 			Available: true,
 		},
 	}
@@ -254,7 +274,7 @@ func TestAGroupWatchSendsTheMCPGroupsThenEachChangeItsPrincipalSees(t *testing.T
 	s := serveWith(t, groups)
 	workload := s.watchMCPGroups(t, as(t, callerCertificate))
 	operator := s.watchMCPGroups(t, as(t, s.operatorToken))
-	// The MCP groups as ListActionGroups shows them; the sandbox group is not streamed.
+	// The MCP groups as ListActionGroups shows them; the wait group is not streamed.
 	mcpGroups := testCatalogViews(t, nil)[:2]
 	for name, stream := range map[string]groupStream{"the workload's": workload, "the operator's": operator} {
 		if opening := grpcstream.Opening(t, stream); !equalGroups(opening, mcpGroups) {
@@ -270,7 +290,7 @@ func TestAGroupWatchSendsTheMCPGroupsThenEachChangeItsPrincipalSees(t *testing.T
 	second := testCatalogViews(t, offlineHealth("test second detail"))
 	groups.Update("test-offline", func(group *catalog.Group) { group.Health = second[1].Health })
 	wantGroupUpsert(t, "the operator's upsert of the new detail", operator, second[1])
-	groups.Update("test-sandbox", func(group *catalog.Group) { group.Available = false })
+	groups.Update("test-wait", func(group *catalog.Group) { group.Available = false })
 	// The next change both see is the next frame of each.
 	groups.Update("test-mcp", func(group *catalog.Group) { group.Available = false })
 	unavailable := proto.CloneOf(second[0])
@@ -292,9 +312,9 @@ func TestAGroupWatchOfACatalogThatDoesNotChangeHoldsUntilTheClientsDeadline(t *t
 }
 
 func TestAGroupWatchOpensWithEachMCPGroupInKeyOrder(t *testing.T) {
-	settings := map[string]any{"test-sandbox": map[string]any{
+	settings := map[string]any{"test-wait": map[string]any{
 		"title": "t", "description": "d",
-		"executor": map[string]any{"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "test-namespace", "templates": map[string]any{"test-template": "t"}, "max_timeout": "1800s"},
+		"executor": map[string]any{"executor_kind": "EXECUTOR_KIND_HISTORY_WAIT", "description": "e", "endpoint": "test-history"},
 	}}
 	empty, err := json.Marshal(settings)
 	if err != nil {
@@ -311,7 +331,7 @@ func TestAGroupWatchOpensWithEachMCPGroupInKeyOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := serveWith(t, newCatalog(t, string(full)))
+	s := serveWith(t, watchCatalog(t, string(full)))
 	var got []string
 	for _, group := range grpcstream.Opening(t, s.watchMCPGroups(t, as(t, s.operatorToken))) {
 		got = append(got, group.GetKey())
@@ -321,7 +341,7 @@ func TestAGroupWatchOpensWithEachMCPGroupInKeyOrder(t *testing.T) {
 	}
 
 	// A catalog without MCP groups opens with caught_up alone.
-	s = serveWith(t, newCatalog(t, string(empty)))
+	s = serveWith(t, watchCatalog(t, string(empty)))
 	if opening := grpcstream.Opening(t, s.watchMCPGroups(t, as(t, s.operatorToken))); len(opening) != 0 {
 		t.Errorf("the opening of no MCP group: %v", opening)
 	}
@@ -356,13 +376,13 @@ func TestGroupWatchDefaultsToAllKindsAndComparesSelectedFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	opening := grpcstream.Opening(t, stream)
-	want := []*action_servicepb.ActionGroup{{Key: "test-mcp", Available: true}, {Key: "test-offline"}, {Key: "test-sandbox", Available: true}}
+	want := []*action_servicepb.ActionGroup{{Key: "test-mcp", Available: true}, {Key: "test-offline"}, {Key: "test-wait", Available: true}}
 	if !equalGroups(opening, want) {
 		t.Fatalf("projected groups = %v", opening)
 	}
 	groups.Update("test-mcp", func(group *catalog.Group) { group.Health = offlineHealth("ignored") })
-	groups.Update("test-sandbox", func(group *catalog.Group) { group.Available = false })
-	wantGroupUpsert(t, "built-in withdrawal", stream, &action_servicepb.ActionGroup{Key: "test-sandbox"})
+	groups.Update("test-wait", func(group *catalog.Group) { group.Available = false })
+	wantGroupUpsert(t, "built-in withdrawal", stream, &action_servicepb.ActionGroup{Key: "test-wait"})
 }
 
 func TestGroupWatchRejectsInvalidSelectors(t *testing.T) {

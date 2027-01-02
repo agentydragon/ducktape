@@ -45,50 +45,6 @@ async function openRawSwitches(page: Page) {
   }
   await expect(page.locator('input[type="checkbox"]:checked').first()).toBeAttached();
 }
-for (const [id0, name, args, result, visible] of [
-  [
-    "exec-timeout-truncated",
-    "exec",
-    { name: "timed-out-sandbox", script: 'echo "$HOME"', timeout_seconds: 1, max_output_bytes: 32 },
-    {
-      exit: { kind: "timed_out" },
-      stdout: { truncated_text: "partial output", total_bytes: 256 },
-      stderr: "deadline reached",
-      duration_seconds: 1.01,
-    },
-    "Timed out",
-  ],
-  [
-    "get-not-ready",
-    "get",
-    { name: "waiting-sandbox" },
-    {
-      name: "waiting-sandbox",
-      template: "python",
-      phase: "Pending",
-      conditions: [
-        { type: "Ready", status: "False", reason: "ContainersNotReady", message: "Waiting for container startup" },
-      ],
-      node_name: "worker-1",
-      pod_ips: ["10.0.0.1"],
-    },
-    "ContainersNotReady",
-  ],
-  ["list-empty", "list", {}, { sandboxes: [] }, "No sandboxes."],
-  [
-    "dispose-absent",
-    "dispose",
-    { name: "absent-sandbox" },
-    { name: "absent-sandbox", existed: false },
-    "already absent",
-  ],
-] satisfies [string, string, JsonObject, JsonValue, string][]) {
-  visual("test_sandbox_action_results" + "[" + id0 + "]", "both", async (page, capture, viewport) => {
-    const card = await mountReceipt(page, viewport, "sandbox", name, args, result, false);
-    await expect(page.getByText(visible, { exact: false })).toBeVisible();
-    await capture({ target: card });
-  });
-}
 
 visual("test_action_detail_ssh_raw_view", "both", async (page, capture, viewport) => {
   await page.evaluate((width) => window.cardGallery.mountSshApproval(width), cardWidth(viewport));

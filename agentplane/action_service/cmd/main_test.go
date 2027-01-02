@@ -45,13 +45,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
-	"k8s.io/client-go/rest"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -69,21 +63,14 @@ var (
 	readerToken   string
 )
 
-// actionsPolicyForTest gives the receiver the same namespace-scoped workload lookup as staging, and lets it register
-// boxes in boxNamespaces. Tests and the Action Service share its PolicyService identity store. The test's first call
-// names the box namespaces.
 var actionTestPolicy *policyservice.Fixture
 
-func actionsPolicyForTest(t *testing.T, boxNamespaces ...string) *policyservice.Fixture {
+func actionsPolicyForTest(t *testing.T) *policyservice.Fixture {
 	t.Helper()
 	if actionTestPolicy == nil {
-		if len(boxNamespaces) == 0 {
-			actionTestPolicy = policyservice.NewWithWorkloadReader(
-				t, policyNamespace, peertls.ActionsURI, peertls.ActionsURI, []string{readerAccount.Namespace},
-			)
-		} else {
-			actionTestPolicy = policyservice.NewWithActionBoxes(t, policyNamespace, []string{readerAccount.Namespace}, boxNamespaces)
-		}
+		actionTestPolicy = policyservice.NewWithWorkloadReader(
+			t, policyNamespace, peertls.ActionsURI, peertls.ActionsURI, []string{readerAccount.Namespace},
+		)
 		t.Cleanup(func() { actionTestPolicy = nil })
 	}
 	return actionTestPolicy
@@ -109,14 +96,14 @@ type running struct {
 	stop func() error
 }
 
-// start serves groups over a fresh database and runs sandbox groups on the API server kubeConfig reaches.
-func start(t *testing.T, kubeConfig *rest.Config, groups *catalog.Catalog) running {
+// start serves groups over a fresh database.
+func start(t *testing.T, groups *catalog.Catalog) running {
 	t.Helper()
-	return startConfigured(t, kubeConfig, groups, func(*config, *deps) {})
+	return startConfigured(t, groups, func(*config, *deps) {})
 }
 
 // startConfigured is start with the configuration and deps configure changes.
-func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Catalog, configure func(*config, *deps)) running {
+func startConfigured(t *testing.T, groups *catalog.Catalog, configure func(*config, *deps)) running {
 	t.Helper()
 	c := testConfig()
 	c.actionGroups = groups
@@ -128,7 +115,7 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	c.settings.CallerServiceAccountNamespaces = []string{readerAccount.Namespace}
 	c.settings.PolicyNamespace = new(policyNamespace)
 	c.settings.PolicyService = policyServiceSettings(actionsPolicyForTest(t).Peer())
-	cluster := deps{Kube: kubeConfig}
+	cluster := deps{}
 	configure(&c, &cluster)
 	db := postgres.Open(t, c.databaseURL)
 	updates := testwakeups.ListenWakeups(t, c.databaseURL, store.UpdatesChannel)[store.UpdatesChannel]
@@ -199,7 +186,7 @@ func waitReady(t *testing.T, service running) {
 }
 
 func TestTheServiceAnswersHealthAndStopsWhenTold(t *testing.T) {
-	service := start(t, kube.Config, &catalog.Catalog{})
+	service := start(t, &catalog.Catalog{})
 	waitReady(t, service)
 	if got, err := checkHealth(t, service.health, probes.LivenessService); err != nil || got != healthpb.HealthCheckResponse_SERVING {
 		t.Errorf("liveness = %v, %v; want SERVING", got, err)
@@ -234,7 +221,7 @@ func TestTheServiceAnswersHealthAndStopsWhenTold(t *testing.T) {
 func startWithoutPolicyService(t *testing.T) running {
 	t.Helper()
 	target := listenertest.RefusingAddress(t)
-	return startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
+	return startConfigured(t, &catalog.Catalog{}, func(c *config, _ *deps) {
 		c.settings.PolicyService.Target = new(target)
 	})
 }
@@ -285,7 +272,7 @@ func executionEnded(request store.ActionRequest) bool {
 }
 
 func TestTheServiceFailsAnActionNoExecutorRuns(t *testing.T) {
-	service := start(t, kube.Config, &catalog.Catalog{})
+	service := start(t, &catalog.Catalog{})
 	id := service.allow(t, dispatchtest.Caller, store.ActionIdentity{Group: "test-group", Name: "test-action"}, `{}`)
 	request := service.ended(t, id)
 	if request.State != action_servicepb.ActionState_ACTION_STATE_FAILED ||
@@ -295,52 +282,6 @@ func TestTheServiceFailsAnActionNoExecutorRuns(t *testing.T) {
 	if err := service.stop(); !errors.Is(err, context.Canceled) {
 		t.Errorf("serve returned %v, want the cancellation that stopped it", err)
 	}
-}
-
-// A sandbox group's Action runs through the worker, holding its lease, to a box on the API server.
-func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
-	namespace := sandboxNamespace(t, kube, true)
-	policy := actionsPolicyForTest(t, namespace)
-	live := policy.CreateIdentityAndWait(t, "box-"+uuid.NewString())
-	service := start(t, kube.Config, sandboxGroups(t, namespace, "[]"))
-	caller := store.IdentityPrincipal{Identity: store.Identity{Name: live.Name, UID: live.UID}}
-	id := service.allow(t, caller, store.ActionIdentity{Group: "test-sandbox", Name: "create"},
-		`{"name": "test-box", "template": "test-template"}`)
-	// The box waits for its credential, which the Policy Controller and cert-manager would issue.
-	issuance := policy.Issuance(kubeObjects(t), transporttesting.NewCA(t), namespace)
-	var request store.ActionRequest
-	if err := wait.PollUntilContextTimeout(t.Context(), 50*time.Millisecond, callDeadline, true, func(ctx context.Context) (bool, error) {
-		issuance.Settle(t)
-		var err error
-		request, err = service.Store.Get(ctx, id, dispatchtest.Operator)
-		return executionEnded(request), err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if request.State != action_servicepb.ActionState_ACTION_STATE_SUCCEEDED {
-		t.Fatalf("the request is %s with execution error %s", request.State, request.Execution.Error)
-	}
-	pods, err := kube.Clientset.CoreV1().Pods(namespace).List(t.Context(), metav1.ListOptions{})
-	if err != nil || len(pods.Items) != 1 || pods.Items[0].Spec.ServiceAccountName != "default" {
-		t.Fatalf("the namespace holds %v, %v; want one box using the tokenless default account", pods, err)
-	}
-	if subject := policy.Workload(t, namespace, pods.Items[0].Name).Subject; subject.Name != live.Name || subject.UID != types.UID(live.UID) {
-		t.Fatalf("the box's registration names %+v; want the caller's exact Identity incarnation", subject)
-	}
-}
-
-// kubeObjects accesses the resources needed for workload credential issuance.
-func kubeObjects(t *testing.T) client.WithWatch {
-	t.Helper()
-	scheme := runtime.NewScheme()
-	if err := corev1.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return objects
 }
 
 // awaitMCPHealth waits until the health of the MCP group key satisfies condition.
@@ -395,7 +336,7 @@ func TestTheServiceRunsAnMCPGroupsActionOnceItsServerIsBack(t *testing.T) {
 	var down atomic.Bool
 	down.Store(true)
 	groups := newCatalog(t, `{"test-mcp": `+mcpGroup(echoUpstream(t, &down))+`}`)
-	service := start(t, kube.Config, groups)
+	service := start(t, groups)
 	waitReady(t, service)
 
 	id := service.allow(t, dispatchtest.Caller,
@@ -433,7 +374,7 @@ func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 		Url: new("https://test-actions.example" + linkage.ClientMetadataPath), ClientName: new("Test application"),
 	}
 	var databaseURL string
-	service := startConfigured(t, kube.Config, groups, func(c *config, _ *deps) {
+	service := startConfigured(t, groups, func(c *config, _ *deps) {
 		c.settings.McpServers, c.settings.McpClientMetadata, databaseURL = servers, metadata, c.databaseURL
 	})
 	unlinked := func(h *action_servicepb.McpHealth) bool { return h.GetDetail() == "no account is linked" }
@@ -500,7 +441,7 @@ func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 }
 
 func TestTheServiceAnswersAReadersReadsOverGRPC(t *testing.T) {
-	service := start(t, kube.Config, &catalog.Catalog{})
+	service := start(t, &catalog.Catalog{})
 	submitted, err := service.Store.Submit(t.Context(), store.CallerPrincipal{Account: store.ServiceAccount{Namespace: "test-agentplane", Name: "test-caller"}, ServiceAccountUID: "test-caller-uid"},
 		store.ActionRequestInput{
 			IdempotencyKey: "test-read", Action: store.ActionIdentity{Group: "test-group", Name: "test-action"},
@@ -524,7 +465,7 @@ func TestTheServiceAnswersAReadersReadsOverGRPC(t *testing.T) {
 // No operator is configured here, so the operator services refuse every bearer; refusing one shows a service is
 // served and gated, where a service that is not served would answer UNIMPLEMENTED.
 func TestTheServiceGatesTheOperatorServicesOverGRPC(t *testing.T) {
-	service := start(t, kube.Config, &catalog.Catalog{})
+	service := start(t, &catalog.Catalog{})
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
 	asReader := ctx
@@ -552,7 +493,7 @@ func queryOverGRPC(t *testing.T, service running, bearer string, code codes.Code
 }
 
 func TestTheServiceRejectsAValidKubernetesBearer(t *testing.T) {
-	service := start(t, kube.Config, &catalog.Catalog{})
+	service := start(t, &catalog.Catalog{})
 	waitReady(t, service)
 	queryOverGRPC(t, service, readerToken, codes.Unauthenticated)
 }
@@ -576,7 +517,7 @@ func TestTheServiceAdmitsASubmissionAgainstItsCatalogOnlyWhileThePolicyIndexAdmi
 	}
 
 	workload := newWorkloadCaller(t)
-	service := start(t, kube.Config, groups)
+	service := start(t, groups)
 	service.actions = service.connectAs(t, workload)
 	waitReady(t, service)
 	waitAdmitted(t, service.actions)
@@ -617,7 +558,7 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 	defer cancel()
 	workload := newWorkloadCaller(t)
 	caller := workload.Subject.Identity
-	service := start(t, kube.Config, &catalog.Catalog{})
+	service := start(t, &catalog.Catalog{})
 	service.actions = service.connectAs(t, workload)
 	policy := actionsPolicyForTest(t)
 	policy.SeedPolicies(
@@ -654,13 +595,12 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 	}
 }
 
-// A sandbox group's Actions are declared, so its view holds still between the reads, where an MCP group's health moves
-// with its server.
 func TestTheServiceAnswersItsCatalogOverGRPC(t *testing.T) {
-	namespace := sandboxNamespace(t, kube, true)
-	service := start(t, kube.Config, newCatalog(t, `{"test-sandbox": {"title": "t", "description": "d",
-		"executor": {"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "`+namespace+`",
-			"templates": {"test-template": "the test box"}, "max_timeout": "1800s"}}}`))
+	groups := newCatalog(t, `{"test-mcp": `+mcpGroup(echoUpstream(t, &atomic.Bool{}))+`}`)
+	service := start(t, groups)
+	awaitMCPHealth(t, groups, "test-mcp", func(h *action_servicepb.McpHealth) bool {
+		return h.GetState() == action_servicepb.McpLifecycle_MCP_LIFECYCLE_AVAILABLE
+	})
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
 	listed, err := service.reader.ListActionGroups(ctx, &action_servicepb.ListActionGroupsRequest{})
@@ -668,7 +608,7 @@ func TestTheServiceAnswersItsCatalogOverGRPC(t *testing.T) {
 		t.Fatalf("gRPC catalog: %v, %v", listed, err)
 	}
 	action := listed.GetActionGroups()[0].GetActions()[0]
-	got, err := service.reader.GetAction(ctx, &action_servicepb.GetActionRequest{GroupKey: "test-sandbox", ActionKey: action.GetName()})
+	got, err := service.reader.GetAction(ctx, &action_servicepb.GetActionRequest{GroupKey: "test-mcp", ActionKey: action.GetName()})
 	if err != nil || !proto.Equal(got.GetAction(), action) {
 		t.Errorf("gRPC Action: %v, %v", got, err)
 	}

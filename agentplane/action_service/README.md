@@ -365,10 +365,9 @@ The generic `request_action` tool can submit any allowed profile and wait for an
 
 A group's `direct_tools` names Actions an external Connection also gets as MCP tools of their own
 ([implementation](../mcp_edge/internal/mcpserver/direct.go)), named `<group>__<action>` with the Action's
-schema, description, title and annotations (mirrored from an MCP backend's `tools/list`, declared by
-the Sandbox roster). `/mcp` lists only those currently offered Actions that the caller's policy
-marks auto-approvable. A group offering them must not have `__` in its key, and a Sandbox group's
-names must be in its roster at startup.
+schema, description, title and annotations.
+`/mcp` lists only those currently offered Actions that the caller’s policy
+marks auto-approvable. A group offering them must not have `__` in its key.
 
 A call is submitted as decided-only with a server-minted idempotency key and the title
 `Direct tool call`. If no policy approves it, nothing is persisted; the MCP error gives the policy
@@ -417,11 +416,10 @@ retried. Each service replica may own its own current MCP session; the database-
 single-Execution claim and lease token, not the MCP connection, fence dispatch and keep a lost
 attempt from being replayed.
 
-`cmd/main.go` builds a supervised `mcpexec.Executor` for each `catalog.MCPBinding`, a
-`sandbox.Executor` for each `catalog.PodBinding` and the owning service executor for each
+`cmd/main.go` builds a supervised `mcpexec.Executor` for each `catalog.MCPBinding` and
+the owning service executor for each
 `catalog.ServiceBinding`. The MCP executor discovers upstream tools through
-its Go SDK session; Sandbox Actions come from the configured template roster and are offered after
-startup validation ([sandbox Actions](sandbox/README.md)).
+its Go SDK session.
 [Service Actions](session_delegation/README.md) use the selected execution profile for every backend call.
 Echo is only an explicitly injected test executor, never a production default.
 
@@ -471,11 +469,6 @@ presence, nullability and constraints, and plain `int` fields for integers. A de
 constraint belongs in the contract builder's schema configuration, applied to a fresh schema.
 Do not maintain a parallel argument-schema document, decoder destination map, or Python model for these inputs.
 
-The shared Sandbox Action vocabulary lives in [action.schema.json](sandbox/contract/action.schema.json).
-The pinned `quicktype-core` generates both language enums: Go uses `just-types-and-package` with
-`package=contract`; Python uses `just-types`. Python callers read the standard `Enum` members'
-`.value` strings. Deployment-owned group keys stay in cdk8s configuration.
-
 ```mermaid
 flowchart LR
     go["Go contract package<br/>names, structs, field constraints"] --> reflect["catalog.NewInput[T]<br/>invopop/jsonschema"]
@@ -484,15 +477,7 @@ flowchart LR
     schema --> advertise["Executor.Actions → catalog<br/>admission and discovery"]
     schema --> compile["argumentschema.Compile<br/>santhosh-tekuri/jsonschema"]
     compile --> decode["Input[T].Decode → typed handler"]
-    names["JSON Schema Action-name enum"] --> gen["quicktype_codegen → quicktype-core<br/>Go and Python enum renderers"]
-    gen --> go
-    gen --> cdk8s["cdk8s staging and policies"]
 ```
-
-Sandbox builds admission and execution profiles for exec from the same type. Admission uses current
-binding maxima; execution uses stable hard ceilings and clips requests to current maxima in the
-inventory. Preserve that distinction when changing the builder: a previously admitted request must
-survive a settings change. Other input constraints agree across advertisement and typed decoding.
 
 ### MCP discovery and execution
 
@@ -755,6 +740,6 @@ See [service shutdown](cmd/main.go) and [execution ownership](SPEC.md#execution-
 
 Execution renewals run every third of the granted lease duration, with each renewal RPC bounded by
 the same interval, so a call outlasts its lease window rather than being swept from under it. The
-entire MCP execution exchange has a 10-minute deadline; a sandbox command is bounded by the
-`timeout_seconds` it was submitted with. Cancellation joins the local exchange and renewal tasks;
+entire MCP execution exchange has a 10-minute deadline.
+Cancellation joins the local exchange and renewal tasks;
 it cannot establish that a remote effect was cancelled.

@@ -167,7 +167,7 @@ grpc_endpoints:
 	if _, err := settingstest.Settings(strings.Replace(document, "    caller_profile_id: test-caller\n", "", 1), profiles); err == nil {
 		t.Fatal("accepted reflected group without a caller profile")
 	}
-	if _, err := settingstest.Settings(strings.Replace(document, "endpoint: test-endpoint,", "endpoint: test-endpoint, namespace: unexpected,", 1), profiles); err == nil {
+	if _, err := settingstest.Settings(strings.Replace(document, "endpoint: test-endpoint,", "endpoint: test-endpoint, presentation_binding_id: unexpected,", 1), profiles); err == nil {
 		t.Fatal("accepted an unsupported service executor field")
 	}
 	if _, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
@@ -183,7 +183,7 @@ func TestExecutorKindValidation(t *testing.T) {
 	for _, tc := range []struct{ key, executor, rule string }{
 		{"sessions", `{"description": "e"}`, "required"},
 		{"sessions", `{"executor_kind": 4, "description": "e"}`, "enum.in"},
-		{"boxes", `{"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "test-boxes"}`, "executor.pod_fields"},
+		{"boxes", `{"executor_kind": 2, "description": "e"}`, "enum.in"},
 	} {
 		_, err := parse(group(tc.key, tc.executor))
 		if got := protosettingstest.RuleIDs(t, err); !slices.Equal(got, []string{tc.rule}) {

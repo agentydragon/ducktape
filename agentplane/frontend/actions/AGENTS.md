@@ -21,7 +21,7 @@
   of it. Never a bare `<Code>` of a command.
 - Never render a lone Approve or Deny: use the shared `ActionDecisionButtons` (green/check Approve,
   red/cross Deny).
-- Command-running Actions (SSH, Pod and sandbox exec) read alike: the label is "Run command on/in
+- Command-running Actions (SSH and Pod exec) read alike: the label is "Run command on/in
   <target>", the pane never repeats the target, and the settings that change how it runs are one
   line of `ShellCommandView` notes built by a `schemas/` helper that the notification text shares.
 - Follow the [compact card guarantee](../SPEC.md#action-previews): show what the Action does,

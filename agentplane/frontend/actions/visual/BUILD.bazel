@@ -178,7 +178,6 @@ agentplane_ts_visual_test(
         "//agentplane/frontend/actions/rendering:dispatch",
         "//agentplane/frontend/actions/rendering:gmail",
         "//agentplane/frontend/actions/rendering:kubernetes_admin",
-        "//agentplane/frontend/actions/rendering:sandbox",
         "//agentplane/frontend/actions/rendering:ssh",
         "//agentplane/frontend/actions/testing:visual_fixtures",
         "//agentplane/frontend/shell:shell_css",

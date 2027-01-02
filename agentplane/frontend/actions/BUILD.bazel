@@ -378,12 +378,6 @@ ts_library(
     ],
 )
 
-ts_library(
-    name = "sandbox_action_schemas",
-    srcs = ["schemas/sandbox/exec.ts"],
-    tsconfig = TSCONFIG,
-)
-
 agentplane_vitest_test(
     name = "call_tool_result_test",
     srcs = ["call_tool_result.test.tsx"],
@@ -513,7 +507,6 @@ ts_library(
         "notifications/kubernetes_admin/resources_get.ts",
         "notifications/kubernetes_admin/resources_list.ts",
         "notifications/policy.ts",
-        "notifications/sandbox/exec.ts",
         "notifications/sessions.ts",
         "notifications/ssh/exec.ts",
         "notifications/types.ts",
@@ -532,7 +525,6 @@ ts_library(
         ":policy_expiry",
         ":presentation",
         ":rpc",
-        ":sandbox_action_schemas",
         ":session_reads",
         ":ssh_action_schemas",
         ":tana_action_titles",
