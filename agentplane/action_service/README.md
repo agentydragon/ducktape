@@ -126,7 +126,7 @@ approver's login, and every configured receiver is ready for delegated operator 
 Rules listing Actions match the resolved profile ID, Action and arguments. For these rules a null
 or omitted `policy.executionProfileId` matches only unprofiled requests.
 A request without a matching rule waits for the operator, or is refused when submitted as
-`decided_only`. Use `agentplane rpc actions GetActionPolicy '{}'` or MCP `get_action_policy` to inspect the caller's
+`decided_only`. Use `agentplane rpc actions GetActionPolicy '{}'` or MCP `actions__GetActionPolicy` to inspect the caller's
 effective rules.
 
 For example, an executor-generated Action can receive a profile allowlist without duplicating its
@@ -211,27 +211,27 @@ settings. See the edge's [Go OAuth configuration](../mcp_edge/cmd/config.go), th
 [authorization server](../mcp_edge/internal/authserver/authserver.go), and the
 [ConnectionService contract](../mcp_edge/api/connection_service.proto).
 
-| Tool                         | Use                                                                                                                                                                   |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_actions`               | Compact `{group, name, available, allowed_profiles}` entries; optional group filter, `limit` (default 30, max 100), keyset `after`/`next_after`.                      |
-| `get_action_group`           | One group's availability, MCP connection state and per-tool schema warnings.                                                                                          |
-| `get_action_policy`          | The effective policy of a `target`: `"self"` (default) or an Identity by UID; its bindings, the sets that resolved, and the auto-approval list.                       |
-| `get_action`                 | One definition by group/name, including accepted profile IDs and schema-validation status. `include_fields` selects `input_schema` and `description`.                 |
-| `list_execution_profiles`    | Configured profile IDs and non-secret descriptions.                                                                                                                   |
-| `get_execution_profile`      | One configured profile's ID, mode and description.                                                                                                                    |
-| `request_action`             | The request envelope under `request`, including optional `execution_profile_id`; a used key is refused. Answers like `get_action_result`, or `respond_with: receipt`. |
-| `get_action_request`         | One own-caller receipt by exactly one of `request_id` or `idempotency_key`; the key lookup recovers a submission whose response was lost.                             |
-| `get_action_result`          | The outcome as the tool that ran answered, named and waited on like `get_action_request`; see below.                                                                  |
-| `cancel_action_request`      | Own-caller pre-claim cancellation by request ID, without a version; returns canonical outcome and receipt.                                                            |
-| `list_action_request_events` | One own-caller event page; `after_sequence`, `limit`, optional `next_after_sequence`.                                                                                 |
+| Tool                               | Use                                                                                                                                                                   |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_actions`                     | Compact `{group, name, available, allowed_profiles}` entries; optional group filter, `limit` (default 30, max 100), keyset `after`/`next_after`.                      |
+| `get_action_group`                 | One group's availability, MCP connection state and per-tool schema warnings.                                                                                          |
+| `actions__GetActionPolicy`         | Effective policy, bindings, and auto-approval rules for yourself by default, or for the specified `identity_uid`.                                                     |
+| `get_action`                       | One definition by group/name, including accepted profile IDs and schema-validation status. `include_fields` selects `input_schema` and `description`.                 |
+| `list_execution_profiles`          | Configured profile IDs and non-secret descriptions.                                                                                                                   |
+| `get_execution_profile`            | One configured profile's ID, mode and description.                                                                                                                    |
+| `request_action`                   | The request envelope under `request`, including optional `execution_profile_id`; a used key is refused. Answers like `get_action_result`, or `respond_with: receipt`. |
+| `get_action_request`               | One own-caller receipt by exactly one of `request_id` or `idempotency_key`; the key lookup recovers a submission whose response was lost.                             |
+| `get_action_result`                | The outcome as the tool that ran answered, named and waited on like `get_action_request`; see below.                                                                  |
+| `actions__CancelActionRequest`     | Own-caller cancellation before dispatch by `request_id`, without a version; returns the RPC outcome and receipt.                                                      |
+| `actions__ListActionRequestEvents` | Read events for `request_id`; pass the last event's sequence as `after_sequence` (a decimal string) for the next page.                                                |
 
-Every tool that returns a wide model takes `include_fields` as a **pure allowlist over every
+The reflected `actions__*` tools accept RPC inputs and return ProtoJSON with proto field names.
+The compact catalog and receipt tools take `include_fields` as a **pure allowlist over every
 top-level field of that model** (top-level only, never a dotted path into a nested one), defaulting
 to a curated compact list rather than `None`, so the default is visible directly in the tool's own
 schema instead of living only in prose: the catalog reads (`get_action`/`list_actions`) default to
-neither `input_schema` nor `description`; `get_action_policy` defaults to `subject`/`synced`/
-`bindings`, widened by naming `auto_approve_if`; and
-`get_action_request`/`cancel_action_request`, and `request_action` under `respond_with: receipt`,
+neither `input_schema` nor `description`; and
+`get_action_request` and `request_action` under `respond_with: receipt`
 default to `id`/`state`/`version`/
 `created_at`/`updated_at`/`execution_profile` on the receipt -- `state` alone already distinguishes
 pending/allowed/denied/dispatching/running/succeeded/failed/cancelled without naming `execution` --
@@ -240,13 +240,11 @@ widened by naming `input` (the submitted `idempotency_key`/`action`/`arguments`/
 `execution`, or `execution_profile`.
 Naming only the wide fields you want **replaces** the default rather
 than adding to it, so keeping the compact fields alongside a widened one means naming both.
-`cancel_action_request`'s nested `request` is gated the same way, under its own `include_fields`.
 An unrecognized name in any `include_fields` fails the call rather than being ignored, and so does
 a `request_action` `include_fields` without `respond_with: receipt`.
 
-`cancel_action_request(request_id)` explicitly withdraws an own-caller request before dispatch
-claim, without a version parameter. It returns the canonical outcome (`cancelled`,
-`already_cancelled`, `already_finished`, or `too_late`) and receipt; it never interrupts an
+`actions__CancelActionRequest` withdraws your request before dispatch claim. It returns the
+`CancellationOutcome` enum and the current `action_request`; it never interrupts an
 executor. The cancelled receipt stays readable by request ID or submission key. It is independent
 of cancelling or disconnecting a wait.
 

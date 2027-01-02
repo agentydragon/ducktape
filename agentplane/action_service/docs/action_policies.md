@@ -76,7 +76,7 @@ policy until its expiry; earlier Decisions retain their policy evidence.
   more lists beside the auto-approve one that were parsed and validated, were
   reported to callers and to the Sandbox page, and decided nothing. A `Ready=True` said the spec
   parsed, so a deny-only set was indistinguishable in `kubectl get` from a fence, and
-  `get_action_policy` told an agent its denials were real when nothing enforced them -- the one
+  the effective policy read told an agent its denials were real when nothing enforced them -- the one
   surface where a reader is guaranteed not to double-check, and the opposite of the guarantee this
   page makes, that what the view reports and what a Decision decides cannot drift. An inert control
   is worse than an absent one, so the fields are gone; `v1alpha1` makes each cheap to add back when

@@ -14,10 +14,16 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/reflection"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 )
 
@@ -130,10 +136,19 @@ type harness struct {
 // newHarness serves options, with the test's resource metadata URL and logger.
 func newHarness(t *testing.T, core *fakeCore, options Options) *harness {
 	t.Helper()
+	return newHarnessWithActions(t, core, options, false)
+}
+
+func newReflectedActionHarness(t *testing.T, core *fakeCore, options Options) *harness {
+	t.Helper()
+	return newHarnessWithActions(t, core, options, true)
+}
+
+func newHarnessWithActions(t *testing.T, core *fakeCore, options Options, reflectActions bool) *harness {
+	t.Helper()
 	grpcServer := grpc.NewServer()
 	pb.RegisterActionServiceServer(grpcServer, core)
-	connection := grpcserver.ConnectInMemory(
-		t, grpcServer,
+	dialOptions := []grpc.DialOption{
 		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, request, reply any, cc *grpc.ClientConn,
 			invoker grpc.UnaryInvoker, options ...grpc.CallOption,
 		) error {
@@ -144,7 +159,34 @@ func newHarness(t *testing.T, core *fakeCore, options Options) *harness {
 		) (grpc.ClientStream, error) {
 			return streamer(stampCaller(ctx), desc, cc, method, options...)
 		}),
-	)
+	}
+	var connection *grpc.ClientConn
+	if reflectActions {
+		reflection.Register(grpcServer)
+		target := grpcserver.Serve(t, grpcServer)
+		var err error
+		connection, err = grpc.NewClient(target, append(dialOptions, grpc.WithTransportCredentials(insecure.NewCredentials()))...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = connection.Close() })
+		hosts, err := directtools.Open(t.Context(), []*peertlsconfig.ToolPeer{{
+			Group: new("test_actions"), Title: new("Test actions"), Service: &pb.ActionService_ServiceDesc.ServiceName,
+			Target: &target, RefreshInterval: durationpb.New(time.Minute),
+			RefreshTimeout: durationpb.New(5 * time.Second), RequestTimeout: durationpb.New(10 * time.Second),
+		}}, func(string) (credentials.TransportCredentials, error) { return insecure.NewCredentials(), nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(hosts.Close)
+		if err := hosts.WaitForDiscovery(t.Context(), "test_actions"); err != nil {
+			t.Fatal(err)
+		}
+		options.Reflected = hosts
+		options.ToolContext = func(ctx context.Context) (context.Context, error) { return stampCaller(ctx), nil }
+	} else {
+		connection = grpcserver.ConnectInMemory(t, grpcServer, dialOptions...)
+	}
 	options.ResourceMetadataURL = "https://test-actions.example/.well-known/oauth-protected-resource/mcp"
 	if options.ToolListTimeout == 0 {
 		options.ToolListTimeout = 10 * time.Second

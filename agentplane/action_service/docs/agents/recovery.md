@@ -28,7 +28,8 @@ as the Identity that submitted the original request. Omit `execution_profile_id`
 `run_as_identity_uid`. A different Identity gets `rpc_error.code: NOT_FOUND` and does not withdraw
 the request.
 
-Cancel your own request with `agentplane actions cancel ID` (or MCP `cancel_action_request(request_id)`).
+Cancel your own request with `agentplane actions cancel ID` (or MCP `actions__CancelActionRequest`
+with `{"request_id":"ID"}`).
 Inspect both `outcome` and the returned request receipt; the command exits `0` for `cancelled` and
 `already_cancelled`, `16` for `too_late` and `17` for `already_finished`:
 

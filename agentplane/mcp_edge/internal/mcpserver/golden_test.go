@@ -53,6 +53,7 @@ type goldenCall struct {
 	DirectWaitSeconds float64          `json:"direct_wait_seconds"`
 	Core              []goldenExchange `json:"core"`
 	Result            json.RawMessage  `json:"result"`
+	Reflected         bool             `json:"reflected"`
 }
 
 // freshDirectKey is how a vector names a direct call's idempotency key, a fresh `direct-` UUID each call.
@@ -256,7 +257,11 @@ func TestToolCallsMatchTheGoMCPContract(t *testing.T) {
 	for _, vector := range vectors.Calls {
 		t.Run(vector.Name, func(t *testing.T) {
 			core, arrived := scriptedCore(t, catalog, vector.Core)
-			session := newHarness(t, core, Options{
+			serve := newHarness
+			if vector.Reflected {
+				serve = newReflectedActionHarness
+			}
+			session := serve(t, core, Options{
 				MaxWaitSeconds:    vector.MaxWaitSeconds,
 				DirectWaitSeconds: vector.DirectWaitSeconds,
 			}).connect(t, callerToken)
@@ -267,7 +272,30 @@ func TestToolCallsMatchTheGoMCPContract(t *testing.T) {
 			if arrived() != len(vector.Core) {
 				t.Errorf("%d of the script's %d RPCs arrived", arrived(), len(vector.Core))
 			}
-			jsonassert.SameMarshaledValue(t, "answer", answerValue(t, result), answerValue(t, vector.Result))
+			if !vector.Reflected {
+				jsonassert.SameMarshaledValue(t, "answer", answerValue(t, result), answerValue(t, vector.Result))
+				return
+			}
+			exchange := vector.Core[0]
+			if exchange.Code != "" {
+				if !result.IsError {
+					t.Fatal("reflected RPC refusal was not returned as a tool error")
+				}
+				return
+			}
+			if result.IsError {
+				t.Fatalf("reflected RPC returned error: %v", result.Content)
+			}
+			want := rpcMessages[exchange.RPC].response()
+			if err := protojson.Unmarshal(exchange.Response, want); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			jsonassert.SameMarshaledValue(t, "structured ProtoJSON", result.StructuredContent, json.RawMessage(raw))
+			jsonassert.SameMarshaledValue(t, "text ProtoJSON", json.RawMessage(text(t, result)), json.RawMessage(raw))
 		})
 	}
 }

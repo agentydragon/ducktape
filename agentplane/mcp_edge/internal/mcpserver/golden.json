@@ -3629,20 +3629,9 @@
   },
   {
    "name": "cancellation cancelled",
-   "tool": "cancel_action_request",
+   "tool": "test_actions__CancelActionRequest",
    "arguments": {
-    "request_id": "00000000-0000-0000-0000-00000000000c",
-    "include_fields": [
-     "id",
-     "state",
-     "version",
-     "created_at",
-     "updated_at",
-     "input",
-     "caller",
-     "decision",
-     "execution"
-    ]
+    "request_id": "00000000-0000-0000-0000-00000000000c"
    },
    "max_wait_seconds": 30.0,
    "direct_wait_seconds": 0,
@@ -3675,59 +3664,13 @@
      }
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "{\"outcome\":\"cancelled\",\"request\":{\"id\":\"00000000-0000-0000-0000-00000000000c\",\"state\":\"cancelled\",\"version\":12,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-12\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 12\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":null,\"execution\":null}}"
-     }
-    ],
-    "structuredContent": {
-     "outcome": "cancelled",
-     "request": {
-      "id": "00000000-0000-0000-0000-00000000000c",
-      "state": "cancelled",
-      "version": 12,
-      "created_at": "2026-01-02T03:04:05Z",
-      "updated_at": "2026-01-02T03:04:06.12Z",
-      "input": {
-       "idempotency_key": "test-key-12",
-       "action": {
-        "group": "test-mcp",
-        "name": "alpha"
-       },
-       "arguments": {},
-       "title": "test title 12",
-       "description": null,
-       "execution_profile_id": null
-      },
-      "caller": {
-       "namespace": "test-namespace",
-       "name": "test-caller"
-      },
-      "decision": null,
-      "execution": null
-     }
-    },
-    "isError": false
-   }
+   "reflected": true
   },
   {
    "name": "cancellation already_cancelled",
-   "tool": "cancel_action_request",
+   "tool": "test_actions__CancelActionRequest",
    "arguments": {
-    "request_id": "00000000-0000-0000-0000-00000000000c",
-    "include_fields": [
-     "id",
-     "state",
-     "version",
-     "created_at",
-     "updated_at",
-     "input",
-     "caller",
-     "decision",
-     "execution"
-    ]
+    "request_id": "00000000-0000-0000-0000-00000000000c"
    },
    "max_wait_seconds": 30.0,
    "direct_wait_seconds": 0,
@@ -3760,59 +3703,13 @@
      }
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "{\"outcome\":\"already_cancelled\",\"request\":{\"id\":\"00000000-0000-0000-0000-00000000000c\",\"state\":\"cancelled\",\"version\":12,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-12\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 12\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":null,\"execution\":null}}"
-     }
-    ],
-    "structuredContent": {
-     "outcome": "already_cancelled",
-     "request": {
-      "id": "00000000-0000-0000-0000-00000000000c",
-      "state": "cancelled",
-      "version": 12,
-      "created_at": "2026-01-02T03:04:05Z",
-      "updated_at": "2026-01-02T03:04:06.12Z",
-      "input": {
-       "idempotency_key": "test-key-12",
-       "action": {
-        "group": "test-mcp",
-        "name": "alpha"
-       },
-       "arguments": {},
-       "title": "test title 12",
-       "description": null,
-       "execution_profile_id": null
-      },
-      "caller": {
-       "namespace": "test-namespace",
-       "name": "test-caller"
-      },
-      "decision": null,
-      "execution": null
-     }
-    },
-    "isError": false
-   }
+   "reflected": true
   },
   {
    "name": "cancellation already_finished",
-   "tool": "cancel_action_request",
+   "tool": "test_actions__CancelActionRequest",
    "arguments": {
-    "request_id": "00000000-0000-0000-0000-00000000000a",
-    "include_fields": [
-     "id",
-     "state",
-     "version",
-     "created_at",
-     "updated_at",
-     "input",
-     "caller",
-     "decision",
-     "execution"
-    ]
+    "request_id": "00000000-0000-0000-0000-00000000000a"
    },
    "max_wait_seconds": 30.0,
    "direct_wait_seconds": 0,
@@ -3878,93 +3775,13 @@
      }
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "{\"outcome\":\"already_finished\",\"request\":{\"id\":\"00000000-0000-0000-0000-00000000000a\",\"state\":\"denied\",\"version\":10,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-10\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 10\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d2\",\"verdict\":\"deny\",\"operator\":null,\"policy\":{\"reason_code\":\"auto_approve\",\"reason_description\":\"test policy reason\",\"evidence\":{\"bindings\":[{\"namespace\":\"test-namespace\",\"name\":\"test-binding\",\"resource_version\":\"7\"}],\"policy_sets\":[{\"namespace\":\"test-namespace\",\"name\":\"test-set\",\"generation\":4}],\"matched\":{\"namespace\":\"test-namespace\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"type\":\"exact_actions\",\"repository\":null}}},\"idempotency_key\":\"test-policy-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":null}}"
-     }
-    ],
-    "structuredContent": {
-     "outcome": "already_finished",
-     "request": {
-      "id": "00000000-0000-0000-0000-00000000000a",
-      "state": "denied",
-      "version": 10,
-      "created_at": "2026-01-02T03:04:05Z",
-      "updated_at": "2026-01-02T03:04:06.12Z",
-      "input": {
-       "idempotency_key": "test-key-10",
-       "action": {
-        "group": "test-mcp",
-        "name": "alpha"
-       },
-       "arguments": {},
-       "title": "test title 10",
-       "description": null,
-       "execution_profile_id": null
-      },
-      "caller": {
-       "namespace": "test-namespace",
-       "name": "test-caller"
-      },
-      "decision": {
-       "id": "00000000-0000-0000-0000-0000000000d2",
-       "verdict": "deny",
-       "operator": null,
-       "policy": {
-        "reason_code": "auto_approve",
-        "reason_description": "test policy reason",
-        "evidence": {
-         "bindings": [
-          {
-           "namespace": "test-namespace",
-           "name": "test-binding",
-           "resource_version": "7"
-          }
-         ],
-         "policy_sets": [
-          {
-           "namespace": "test-namespace",
-           "name": "test-set",
-           "generation": 4
-          }
-         ],
-         "matched": {
-          "namespace": "test-namespace",
-          "policy_set": "test-set",
-          "source": "rules",
-          "index": 2,
-          "type": "exact_actions",
-          "repository": null
-         }
-        }
-       },
-       "idempotency_key": "test-policy-decision-key",
-       "decided_at": "2026-01-02T03:04:06.12Z"
-      },
-      "execution": null
-     }
-    },
-    "isError": false
-   }
+   "reflected": true
   },
   {
    "name": "cancellation too_late",
-   "tool": "cancel_action_request",
+   "tool": "test_actions__CancelActionRequest",
    "arguments": {
-    "request_id": "00000000-0000-0000-0000-000000000003",
-    "include_fields": [
-     "id",
-     "state",
-     "version",
-     "created_at",
-     "updated_at",
-     "input",
-     "caller",
-     "decision",
-     "execution"
-    ]
+    "request_id": "00000000-0000-0000-0000-000000000003"
    },
    "max_wait_seconds": 30.0,
    "direct_wait_seconds": 0,
@@ -4015,67 +3832,11 @@
      }
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "{\"outcome\":\"too_late\",\"request\":{\"id\":\"00000000-0000-0000-0000-000000000003\",\"state\":\"dispatching\",\"version\":3,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"input\":{\"idempotency_key\":\"test-key-3\",\"action\":{\"group\":\"test-mcp\",\"name\":\"alpha\"},\"arguments\":{},\"title\":\"test title 3\",\"description\":null,\"execution_profile_id\":null},\"caller\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"},\"decision\":{\"id\":\"00000000-0000-0000-0000-0000000000d1\",\"verdict\":\"allow\",\"operator\":{\"operator\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"},\"decision_note\":\"test note é\"},\"policy\":null,\"idempotency_key\":\"test-decision-key\",\"decided_at\":\"2026-01-02T03:04:06.12Z\"},\"execution\":{\"id\":\"00000000-0000-0000-0000-0000000000e1\",\"state\":\"dispatching\",\"error\":null,\"created_at\":\"2026-01-02T03:04:06.12Z\",\"started_at\":null,\"completed_at\":null,\"reconciled_at\":null}}}"
-     }
-    ],
-    "structuredContent": {
-     "outcome": "too_late",
-     "request": {
-      "id": "00000000-0000-0000-0000-000000000003",
-      "state": "dispatching",
-      "version": 3,
-      "created_at": "2026-01-02T03:04:05Z",
-      "updated_at": "2026-01-02T03:04:06.12Z",
-      "input": {
-       "idempotency_key": "test-key-3",
-       "action": {
-        "group": "test-mcp",
-        "name": "alpha"
-       },
-       "arguments": {},
-       "title": "test title 3",
-       "description": null,
-       "execution_profile_id": null
-      },
-      "caller": {
-       "namespace": "test-namespace",
-       "name": "test-caller"
-      },
-      "decision": {
-       "id": "00000000-0000-0000-0000-0000000000d1",
-       "verdict": "allow",
-       "operator": {
-        "operator": {
-         "issuer": "https://test-issuer.example",
-         "subject": "test-operator"
-        },
-        "decision_note": "test note é"
-       },
-       "policy": null,
-       "idempotency_key": "test-decision-key",
-       "decided_at": "2026-01-02T03:04:06.12Z"
-      },
-      "execution": {
-       "id": "00000000-0000-0000-0000-0000000000e1",
-       "state": "dispatching",
-       "error": null,
-       "created_at": "2026-01-02T03:04:06.12Z",
-       "started_at": null,
-       "completed_at": null,
-       "reconciled_at": null
-      }
-     }
-    },
-    "isError": false
-   }
+   "reflected": true
   },
   {
    "name": "compact cancellation",
-   "tool": "cancel_action_request",
+   "tool": "test_actions__CancelActionRequest",
    "arguments": {
     "request_id": "00000000-0000-0000-0000-00000000000c"
    },
@@ -4110,30 +3871,11 @@
      }
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "{\"outcome\":\"cancelled\",\"request\":{\"id\":\"00000000-0000-0000-0000-00000000000c\",\"state\":\"cancelled\",\"version\":12,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"2026-01-02T03:04:06.12Z\",\"execution_profile\":null}}"
-     }
-    ],
-    "structuredContent": {
-     "outcome": "cancelled",
-     "request": {
-      "id": "00000000-0000-0000-0000-00000000000c",
-      "state": "cancelled",
-      "version": 12,
-      "created_at": "2026-01-02T03:04:05Z",
-      "updated_at": "2026-01-02T03:04:06.12Z",
-      "execution_profile": null
-     }
-    },
-    "isError": false
-   }
+   "reflected": true
   },
   {
    "name": "cancellation of an unknown request",
-   "tool": "cancel_action_request",
+   "tool": "test_actions__CancelActionRequest",
    "arguments": {
     "request_id": "00000000-0000-0000-0000-00000000ffff"
    },
@@ -4148,19 +3890,11 @@
      "code": "NOT_FOUND"
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "Action request not found for this caller; use a request ID or idempotency key this caller submitted."
-     }
-    ],
-    "isError": true
-   }
+   "reflected": true
   },
   {
    "name": "every event",
-   "tool": "list_action_request_events",
+   "tool": "test_actions__ListActionRequestEvents",
    "arguments": {
     "request_id": "00000000-0000-0000-0000-000000000001"
    },
@@ -4170,8 +3904,7 @@
     {
      "rpc": "ListActionRequestEvents",
      "request": {
-      "requestId": "00000000-0000-0000-0000-000000000001",
-      "limit": 31
+      "requestId": "00000000-0000-0000-0000-000000000001"
      },
      "response": {
       "events": [
@@ -4211,53 +3944,11 @@
      }
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "{\"events\":[{\"sequence\":1,\"state\":\"decision_pending\",\"at\":\"2026-01-02T03:04:05Z\"},{\"sequence\":2,\"state\":\"allowed\",\"at\":\"2026-01-02T03:04:06.12Z\"},{\"sequence\":3,\"state\":\"cancelled\",\"at\":\"2026-01-02T03:05:00.999999Z\",\"actor\":{\"account\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"}}},{\"sequence\":4,\"state\":\"denied\",\"at\":\"2026-01-02T03:05:00.999999Z\",\"actor\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"}}]}"
-     }
-    ],
-    "structuredContent": {
-     "events": [
-      {
-       "sequence": 1,
-       "state": "decision_pending",
-       "at": "2026-01-02T03:04:05Z"
-      },
-      {
-       "sequence": 2,
-       "state": "allowed",
-       "at": "2026-01-02T03:04:06.12Z"
-      },
-      {
-       "sequence": 3,
-       "state": "cancelled",
-       "at": "2026-01-02T03:05:00.999999Z",
-       "actor": {
-        "account": {
-         "namespace": "test-namespace",
-         "name": "test-caller"
-        }
-       }
-      },
-      {
-       "sequence": 4,
-       "state": "denied",
-       "at": "2026-01-02T03:05:00.999999Z",
-       "actor": {
-        "issuer": "https://test-issuer.example",
-        "subject": "test-operator"
-       }
-      }
-     ]
-    },
-    "isError": false
-   }
+   "reflected": true
   },
   {
    "name": "first page of events",
-   "tool": "list_action_request_events",
+   "tool": "test_actions__ListActionRequestEvents",
    "arguments": {
     "request_id": "00000000-0000-0000-0000-000000000001",
     "limit": 2
@@ -4269,7 +3960,7 @@
      "rpc": "ListActionRequestEvents",
      "request": {
       "requestId": "00000000-0000-0000-0000-000000000001",
-      "limit": 3
+      "limit": 2
      },
      "response": {
       "events": [
@@ -4282,53 +3973,19 @@
         "sequence": 2,
         "state": "ACTION_STATE_ALLOWED",
         "at": "2026-01-02T03:04:06.120000Z"
-       },
-       {
-        "sequence": 3,
-        "state": "ACTION_STATE_CANCELLED",
-        "at": "2026-01-02T03:05:00.999999Z",
-        "actor": {
-         "caller": {
-          "namespace": "test-namespace",
-          "name": "test-caller"
-         }
-        }
        }
       ]
      }
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "{\"events\":[{\"sequence\":1,\"state\":\"decision_pending\",\"at\":\"2026-01-02T03:04:05Z\"},{\"sequence\":2,\"state\":\"allowed\",\"at\":\"2026-01-02T03:04:06.12Z\"}],\"next_after_sequence\":2}"
-     }
-    ],
-    "structuredContent": {
-     "events": [
-      {
-       "sequence": 1,
-       "state": "decision_pending",
-       "at": "2026-01-02T03:04:05Z"
-      },
-      {
-       "sequence": 2,
-       "state": "allowed",
-       "at": "2026-01-02T03:04:06.12Z"
-      }
-     ],
-     "next_after_sequence": 2
-    },
-    "isError": false
-   }
+   "reflected": true
   },
   {
    "name": "last page of events",
-   "tool": "list_action_request_events",
+   "tool": "test_actions__ListActionRequestEvents",
    "arguments": {
     "request_id": "00000000-0000-0000-0000-000000000001",
-    "after_sequence": 2,
+    "after_sequence": "2",
     "limit": 2
    },
    "max_wait_seconds": 30.0,
@@ -4339,7 +3996,7 @@
      "request": {
       "requestId": "00000000-0000-0000-0000-000000000001",
       "afterSequence": 2,
-      "limit": 3
+      "limit": 2
      },
      "response": {
       "events": [
@@ -4369,43 +4026,11 @@
      }
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "{\"events\":[{\"sequence\":3,\"state\":\"cancelled\",\"at\":\"2026-01-02T03:05:00.999999Z\",\"actor\":{\"account\":{\"namespace\":\"test-namespace\",\"name\":\"test-caller\"}}},{\"sequence\":4,\"state\":\"denied\",\"at\":\"2026-01-02T03:05:00.999999Z\",\"actor\":{\"issuer\":\"https://test-issuer.example\",\"subject\":\"test-operator\"}}]}"
-     }
-    ],
-    "structuredContent": {
-     "events": [
-      {
-       "sequence": 3,
-       "state": "cancelled",
-       "at": "2026-01-02T03:05:00.999999Z",
-       "actor": {
-        "account": {
-         "namespace": "test-namespace",
-         "name": "test-caller"
-        }
-       }
-      },
-      {
-       "sequence": 4,
-       "state": "denied",
-       "at": "2026-01-02T03:05:00.999999Z",
-       "actor": {
-        "issuer": "https://test-issuer.example",
-        "subject": "test-operator"
-       }
-      }
-     ]
-    },
-    "isError": false
-   }
+   "reflected": true
   },
   {
    "name": "events of an unknown request",
-   "tool": "list_action_request_events",
+   "tool": "test_actions__ListActionRequestEvents",
    "arguments": {
     "request_id": "00000000-0000-0000-0000-00000000ffff"
    },
@@ -4415,21 +4040,12 @@
     {
      "rpc": "ListActionRequestEvents",
      "request": {
-      "requestId": "00000000-0000-0000-0000-00000000ffff",
-      "limit": 31
+      "requestId": "00000000-0000-0000-0000-00000000ffff"
      },
      "code": "NOT_FOUND"
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "Action request not found for this caller; use a request ID or idempotency key this caller submitted."
-     }
-    ],
-    "isError": true
-   }
+   "reflected": true
   },
   {
    "name": "submission answered with its result",
@@ -7087,7 +6703,7 @@
   },
   {
    "name": "own policy",
-   "tool": "get_action_policy",
+   "tool": "test_actions__GetActionPolicy",
    "arguments": {},
    "max_wait_seconds": 30.0,
    "direct_wait_seconds": 0,
@@ -7251,49 +6867,12 @@
      }
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "{\"synced\":true,\"subject\":{\"name\":\"test-caller\",\"uid\":\"00000000-0000-4000-8000-00000000ca11\"},\"bindings\":[{\"name\":\"test-binding\",\"expires_at\":\"2026-01-02T03:05:00.999999Z\",\"policy_sets\":[\"test-set\",\"test-other-set\"]},{\"name\":\"test-forever\",\"expires_at\":null,\"policy_sets\":[]}]}"
-     }
-    ],
-    "structuredContent": {
-     "synced": true,
-     "subject": {
-      "name": "test-caller",
-      "uid": "00000000-0000-4000-8000-00000000ca11"
-     },
-     "bindings": [
-      {
-       "name": "test-binding",
-       "expires_at": "2026-01-02T03:05:00.999999Z",
-       "policy_sets": [
-        "test-set",
-        "test-other-set"
-       ]
-      },
-      {
-       "name": "test-forever",
-       "expires_at": null,
-       "policy_sets": []
-      }
-     ]
-    },
-    "isError": false
-   }
+   "reflected": true
   },
   {
    "name": "own policy, every field",
-   "tool": "get_action_policy",
-   "arguments": {
-    "include_fields": [
-     "subject",
-     "synced",
-     "bindings",
-     "auto_approve_if"
-    ]
-   },
+   "tool": "test_actions__GetActionPolicy",
+   "arguments": {},
    "max_wait_seconds": 30.0,
    "direct_wait_seconds": 0,
    "core": [
@@ -7457,144 +7036,12 @@
      }
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "{\"synced\":true,\"auto_approve_if\":[{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":0,\"policy\":{\"type\":\"exact_actions\",\"actions\":{\"test-mcp\":[\"alpha\",\"beta\"],\"test-sandbox\":[\"exec\"]},\"execution_profile_id\":\"service\"}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":1,\"policy\":{\"type\":\"argument_schema\",\"actions\":{\"test-mcp\":[\"alpha\"]},\"argument_schema\":{\"type\":\"object\",\"properties\":{\"count\":{\"maximum\":2.5}}}}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"policy\":{\"type\":\"github_repository\",\"actions\":{\"test-mcp\":[\"alpha\",\"beta\"],\"test-sandbox\":[\"exec\"]},\"owner\":\"test-owner\",\"repository\":\"test-repo\"}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":3,\"policy\":{\"type\":\"github_public_repository\",\"actions\":{\"test-mcp\":[\"beta\"]}}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":4,\"policy\":{\"type\":\"home_assistant_entity_control\",\"actions\":{\"test-mcp\":[\"alpha\"]},\"entities\":{\"light.test\":[\"turn_off\",\"turn_on\"]}}}],\"subject\":{\"name\":\"test-caller\",\"uid\":\"00000000-0000-4000-8000-00000000ca11\"},\"bindings\":[{\"name\":\"test-binding\",\"expires_at\":\"2026-01-02T03:05:00.999999Z\",\"policy_sets\":[\"test-set\",\"test-other-set\"]},{\"name\":\"test-forever\",\"expires_at\":null,\"policy_sets\":[]}]}"
-     }
-    ],
-    "structuredContent": {
-     "synced": true,
-     "auto_approve_if": [
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 0,
-       "policy": {
-        "type": "exact_actions",
-        "execution_profile_id": "service",
-        "actions": {
-         "test-mcp": [
-          "alpha",
-          "beta"
-         ],
-         "test-sandbox": [
-          "exec"
-         ]
-        }
-       }
-      },
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 1,
-       "policy": {
-        "type": "argument_schema",
-        "actions": {
-         "test-mcp": [
-          "alpha"
-         ]
-        },
-        "argument_schema": {
-         "type": "object",
-         "properties": {
-          "count": {
-           "maximum": 2.5
-          }
-         }
-        }
-       }
-      },
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 2,
-       "policy": {
-        "type": "github_repository",
-        "actions": {
-         "test-mcp": [
-          "alpha",
-          "beta"
-         ],
-         "test-sandbox": [
-          "exec"
-         ]
-        },
-        "owner": "test-owner",
-        "repository": "test-repo"
-       }
-      },
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 3,
-       "policy": {
-        "type": "github_public_repository",
-        "actions": {
-         "test-mcp": [
-          "beta"
-         ]
-        }
-       }
-      },
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 4,
-       "policy": {
-        "type": "home_assistant_entity_control",
-        "actions": {
-         "test-mcp": [
-          "alpha"
-         ]
-        },
-        "entities": {
-         "light.test": [
-          "turn_off",
-          "turn_on"
-         ]
-        }
-       }
-      }
-     ],
-     "subject": {
-      "name": "test-caller",
-      "uid": "00000000-0000-4000-8000-00000000ca11"
-     },
-     "bindings": [
-      {
-       "name": "test-binding",
-       "expires_at": "2026-01-02T03:05:00.999999Z",
-       "policy_sets": [
-        "test-set",
-        "test-other-set"
-       ]
-      },
-      {
-       "name": "test-forever",
-       "expires_at": null,
-       "policy_sets": []
-      }
-     ]
-    },
-    "isError": false
-   }
+   "reflected": true
   },
   {
    "name": "own policy named as self",
-   "tool": "get_action_policy",
-   "arguments": {
-    "target": "self",
-    "include_fields": [
-     "auto_approve_if"
-    ]
-   },
+   "tool": "test_actions__GetActionPolicy",
+   "arguments": {},
    "max_wait_seconds": 30.0,
    "direct_wait_seconds": 0,
    "core": [
@@ -7757,125 +7204,13 @@
      }
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "{\"auto_approve_if\":[{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":0,\"policy\":{\"type\":\"exact_actions\",\"actions\":{\"test-mcp\":[\"alpha\",\"beta\"],\"test-sandbox\":[\"exec\"]}}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":1,\"policy\":{\"type\":\"argument_schema\",\"actions\":{\"test-mcp\":[\"alpha\"]},\"argument_schema\":{\"type\":\"object\",\"properties\":{\"count\":{\"maximum\":2.5}}}}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"policy\":{\"type\":\"github_repository\",\"actions\":{\"test-mcp\":[\"alpha\",\"beta\"],\"test-sandbox\":[\"exec\"]},\"owner\":\"test-owner\",\"repository\":\"test-repo\"}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":3,\"policy\":{\"type\":\"github_public_repository\",\"actions\":{\"test-mcp\":[\"beta\"]}}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":4,\"policy\":{\"type\":\"home_assistant_entity_control\",\"actions\":{\"test-mcp\":[\"alpha\"]},\"entities\":{\"light.test\":[\"turn_off\",\"turn_on\"]}}}]}"
-     }
-    ],
-    "structuredContent": {
-     "auto_approve_if": [
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 0,
-       "policy": {
-        "type": "exact_actions",
-        "actions": {
-         "test-mcp": [
-          "alpha",
-          "beta"
-         ],
-         "test-sandbox": [
-          "exec"
-         ]
-        }
-       }
-      },
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 1,
-       "policy": {
-        "type": "argument_schema",
-        "actions": {
-         "test-mcp": [
-          "alpha"
-         ]
-        },
-        "argument_schema": {
-         "type": "object",
-         "properties": {
-          "count": {
-           "maximum": 2.5
-          }
-         }
-        }
-       }
-      },
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 2,
-       "policy": {
-        "type": "github_repository",
-        "actions": {
-         "test-mcp": [
-          "alpha",
-          "beta"
-         ],
-         "test-sandbox": [
-          "exec"
-         ]
-        },
-        "owner": "test-owner",
-        "repository": "test-repo"
-       }
-      },
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 3,
-       "policy": {
-        "type": "github_public_repository",
-        "actions": {
-         "test-mcp": [
-          "beta"
-         ]
-        }
-       }
-      },
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 4,
-       "policy": {
-        "type": "home_assistant_entity_control",
-        "actions": {
-         "test-mcp": [
-          "alpha"
-         ]
-        },
-        "entities": {
-         "light.test": [
-          "turn_off",
-          "turn_on"
-         ]
-        }
-       }
-      }
-     ]
-    },
-    "isError": false
-   }
+   "reflected": true
   },
   {
    "name": "exact Identity policy",
-   "tool": "get_action_policy",
+   "tool": "test_actions__GetActionPolicy",
    "arguments": {
-    "target": "00000000-0000-4000-8000-000000000123",
-    "include_fields": [
-     "subject",
-     "synced",
-     "bindings",
-     "auto_approve_if"
-    ]
+    "identity_uid": "00000000-0000-4000-8000-000000000123"
    },
    "max_wait_seconds": 30.0,
    "direct_wait_seconds": 0,
@@ -8041,133 +7376,7 @@
      }
     }
    ],
-   "result": {
-    "content": [
-     {
-      "type": "text",
-      "text": "{\"synced\":true,\"auto_approve_if\":[{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":0,\"policy\":{\"type\":\"exact_actions\",\"actions\":{\"test-mcp\":[\"alpha\",\"beta\"],\"test-sandbox\":[\"exec\"]}}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":1,\"policy\":{\"type\":\"argument_schema\",\"actions\":{\"test-mcp\":[\"alpha\"]},\"argument_schema\":{\"type\":\"object\",\"properties\":{\"count\":{\"maximum\":2.5}}}}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":2,\"policy\":{\"type\":\"github_repository\",\"actions\":{\"test-mcp\":[\"alpha\",\"beta\"],\"test-sandbox\":[\"exec\"]},\"owner\":\"test-owner\",\"repository\":\"test-repo\"}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":3,\"policy\":{\"type\":\"github_public_repository\",\"actions\":{\"test-mcp\":[\"beta\"]}}},{\"binding\":\"test-binding\",\"policy_set\":\"test-set\",\"source\":\"rules\",\"index\":4,\"policy\":{\"type\":\"home_assistant_entity_control\",\"actions\":{\"test-mcp\":[\"alpha\"]},\"entities\":{\"light.test\":[\"turn_off\",\"turn_on\"]}}}],\"subject\":{\"name\":\"test-other\",\"uid\":\"00000000-0000-4000-8000-000000000123\"},\"bindings\":[{\"name\":\"test-binding\",\"expires_at\":\"2026-01-02T03:05:00.999999Z\",\"policy_sets\":[\"test-set\",\"test-other-set\"]},{\"name\":\"test-forever\",\"expires_at\":null,\"policy_sets\":[]}]}"
-     }
-    ],
-    "structuredContent": {
-     "synced": true,
-     "auto_approve_if": [
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 0,
-       "policy": {
-        "type": "exact_actions",
-        "actions": {
-         "test-mcp": [
-          "alpha",
-          "beta"
-         ],
-         "test-sandbox": [
-          "exec"
-         ]
-        }
-       }
-      },
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 1,
-       "policy": {
-        "type": "argument_schema",
-        "actions": {
-         "test-mcp": [
-          "alpha"
-         ]
-        },
-        "argument_schema": {
-         "type": "object",
-         "properties": {
-          "count": {
-           "maximum": 2.5
-          }
-         }
-        }
-       }
-      },
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 2,
-       "policy": {
-        "type": "github_repository",
-        "actions": {
-         "test-mcp": [
-          "alpha",
-          "beta"
-         ],
-         "test-sandbox": [
-          "exec"
-         ]
-        },
-        "owner": "test-owner",
-        "repository": "test-repo"
-       }
-      },
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 3,
-       "policy": {
-        "type": "github_public_repository",
-        "actions": {
-         "test-mcp": [
-          "beta"
-         ]
-        }
-       }
-      },
-      {
-       "binding": "test-binding",
-       "policy_set": "test-set",
-       "source": "rules",
-       "index": 4,
-       "policy": {
-        "type": "home_assistant_entity_control",
-        "actions": {
-         "test-mcp": [
-          "alpha"
-         ]
-        },
-        "entities": {
-         "light.test": [
-          "turn_off",
-          "turn_on"
-         ]
-        }
-       }
-      }
-     ],
-     "subject": {
-      "name": "test-other",
-      "uid": "00000000-0000-4000-8000-000000000123"
-     },
-     "bindings": [
-      {
-       "name": "test-binding",
-       "expires_at": "2026-01-02T03:05:00.999999Z",
-       "policy_sets": [
-        "test-set",
-        "test-other-set"
-       ]
-      },
-      {
-       "name": "test-forever",
-       "expires_at": null,
-       "policy_sets": []
-      }
-     ]
-    },
-    "isError": false
-   }
+   "reflected": true
   }
  ]
 }

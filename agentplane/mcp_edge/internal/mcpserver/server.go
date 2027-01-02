@@ -96,7 +96,7 @@ func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, option
 
 const serverInstructions = "Call docs__GetGuide for workflow help. Discover Actions with list_actions, and request the schema with get_action when needed. " +
 	"Submit each operation once and keep its idempotency key. After a lost reply, use get_action_request(idempotency_key=...) with the original key. " +
-	"Check the execution result before starting dependent work. A pending receipt is not execution success."
+	"Use actions__GetActionPolicy for live policy, actions__ListActionRequestEvents for progress, and actions__CancelActionRequest to withdraw an undispatched request. Check the execution result before starting dependent work; a pending receipt is not execution success."
 
 func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog *pb.ListActionGroupsResponse) (*mcp.Server, error) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "Agentplane Actions"}, &mcp.ServerOptions{
@@ -129,12 +129,9 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 	addTool(server, known["get_action"], logger, t.getAction)
 	addTool(server, known["list_execution_profiles"], logger, t.listExecutionProfiles)
 	addTool(server, known["get_execution_profile"], logger, t.getExecutionProfile)
-	addTool(server, known["get_action_policy"], logger, t.getActionPolicy)
 	addTool(server, known["request_action"], logger, t.requestAction)
 	addTool(server, known["get_action_request"], logger, t.getActionRequest)
 	addTool(server, known["get_action_result"], logger, t.getActionResult)
-	addTool(server, known["cancel_action_request"], logger, t.cancelActionRequest)
-	addTool(server, known["list_action_request_events"], logger, t.listActionRequestEvents)
 	if options.Reflected != nil {
 		return server, t.registerReflected(server, options)
 	}

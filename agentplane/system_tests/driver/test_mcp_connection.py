@@ -20,7 +20,7 @@ async def test_external_mcp_client_withholds_sdk_transport_errors(
     method: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     session = ExternalMCPSession(_FailedMcpSession())
-    request = session.list_tools() if method == "list_tools" else session.call_tool("get_action_policy", arguments={})
+    request = session.list_tools() if method == "list_tools" else session.call_tool("test_tool", arguments={})
     with pytest.raises(LoginBlockedError) as caught:
         await request
     assert "must-not-appear-in-error-output" not in str(caught.value)
