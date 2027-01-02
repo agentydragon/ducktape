@@ -1,8 +1,9 @@
 import { readDraftReceipts, submittedDrafts } from "./commands/draft_receipts";
-import { Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
+import { Button, Checkbox, Select, Group, Modal, Stack, Text } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
+import { Disclosure, DisclosureBody } from "../../../util/frontend/disclosure";
 
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 import { displayableError } from "../transport/client";
@@ -45,7 +46,7 @@ import { useSessionHistorySync } from "./history/sync_context";
 import { ProjectionEpochContext } from "./history/evidence";
 import { CommandDeliveryHistory, DeliveryHistoryFallback } from "./commands/command_delivery_history";
 import { SessionConversation } from "./conversation";
-import { SessionArchiveFallback } from "./session_menu";
+import { SessionMenuFallback } from "./session_menu";
 import { OutstandingDispatchCommands, inlineDispatches } from "./commands/outcomes";
 import { useSessionDelivery } from "./commands/session_delivery";
 import { DEFAULT_COMPOSER_PLACEHOLDER, DraftOnlyComposer } from "../composer/composer";
@@ -83,6 +84,43 @@ function environmentNotice(environment: EnvironmentDescriptor | undefined, inven
   return `Last observed Environment and Pod: ${summary.label}. Showing retained Session history; sending and runtime controls are unavailable.`;
 }
 
+function ExecutorEnvironments({
+  uids,
+  environments,
+  fresh,
+}: {
+  uids: readonly string[];
+  environments: readonly EnvironmentDescriptor[] | null;
+  fresh: boolean;
+}): JSX.Element | null {
+  if (uids.length === 0) return null;
+  const byUid = new Map(environments?.map((environment) => [environment.uid, environment]));
+  return (
+    <Disclosure summary="Executor Environments" summaryAside={uids.length} defaultOpen>
+      <DisclosureBody>
+        <Stack component="ul" gap={4} m={0} p={0}>
+          {uids.map((uid) => {
+            const environment = byUid.get(uid);
+            const label = environment
+              ? (fresh ? "" : "Last seen: ") + environmentSummary(environment).label
+              : fresh
+                ? "Not in inventory"
+                : "Status unknown";
+            return (
+              <Group key={uid} component="li" gap="xs" justify="space-between">
+                <EnvironmentLink uid={uid} recordedName={environment?.name} size="sm" />
+                <Text c="dimmed" size="xs">
+                  {label}
+                </Text>
+              </Group>
+            );
+          })}
+        </Stack>
+      </DisclosureBody>
+    </Disclosure>
+  );
+}
+
 export interface SessionPageProps {
   sessionId: string;
   settingsOpen?: boolean;
@@ -95,6 +133,7 @@ export function SessionPage(props: SessionPageProps): JSX.Element {
 function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPageProps): JSX.Element {
   const sync = useSessionHistorySync();
   const [historySession, setHistorySession] = useState<string | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const panel = searchParams.get("sessionPanel");
   const closePanel = () => {
@@ -136,8 +175,8 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     (candidate) => sessionItem !== null && Boolean(target) && candidate.uid === target
   );
   // History records only the Environment's UID, so a Session whose Environment is gone shows its short UID.
-  const recordedUid = target || sessionItem?.summary.environmentUid;
-  const environmentLabel = environment?.name || recordedUid?.slice(0, 8) || "Unavailable";
+  const recordedUid = sessionItem?.session && !sessionItem.historical ? target : sessionItem?.summary.environmentUid;
+  const environmentLabel = environment?.name ?? recordedUid?.slice(0, 8) ?? "Unavailable";
   const topbarStatus = sessionDisplayStatus(snapshotItem, sessionActivityFresh(sessionsLive));
   // A failed read of the Session; changes report at their own controls.
   const [error, setError] = useState<string | null>(null);
@@ -161,13 +200,17 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   ) : (
     environmentLabel
   );
-  const details = sessionItem?.historical ? (
-    "Historical transcript · read only"
-  ) : (
-    <>
-      {environmentRef} · {harnessName}
-    </>
-  );
+  const detailChoices = sessionItem?.historical
+    ? ["Historical transcript · read only"]
+    : !commandsRequireReadyEnvironment && !recordedUid
+      ? [harnessName]
+      : [
+          <>
+            {environmentRef} · {harnessName}
+          </>,
+          environmentRef,
+          harnessName,
+        ];
   const detached =
     sessionItem?.metadata.sessionId === sessionId &&
     !sessionItem.historical &&
@@ -183,6 +226,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   });
   const attaching = useMutationProgress(attachChange.mutationKey);
   const session = sessionItem?.session;
+  const openOptions = session?.options ? () => setOptionsOpen(true) : undefined;
   const storeUid = session?.status?.harnessStoreUid;
   const candidates =
     detached && session?.status?.hasNativeContinuation && inventoryFresh && session.identity?.uid
@@ -203,12 +247,10 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
       ? null
       : session?.status?.detached
         ? "Session detached. The previous Environment was deleted. You can still read the conversation."
-        : !materializationUnconfirmed &&
-            !commandsRequireReadyEnvironment &&
-            environment &&
-            inventoryFresh &&
-            !environmentReady(environment)
-          ? "Execution Environment is unavailable. Central sampling controls remain available."
+        : !commandsRequireReadyEnvironment
+          ? !materializationUnconfirmed && target && inventoryFresh && !environmentReady(environment)
+            ? "Execution Environment is unavailable. Central sampling controls remain available."
+            : null
           : sessionItem &&
             inventory.snapshot &&
             (target
@@ -303,14 +345,8 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
               }
             />
           }
-          details={sessionItem && !showConversation && details}
-          detailChoices={
-            sessionItem && showConversation
-              ? sessionItem.historical
-                ? [details]
-                : [details, environmentRef, harnessName]
-              : undefined
-          }
+          details={sessionItem && !showConversation ? detailChoices[0] : undefined}
+          detailChoices={sessionItem && showConversation ? detailChoices : undefined}
           related={
             threadLink && attachment?.status ? <LastSeen status={attachment.status}>{threadLink}</LastSeen> : threadLink
           }
@@ -325,7 +361,24 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         }}
       />
       {(!sessionItem || !showConversation) && <DeliveryHistoryFallback onOpen={openDeliveryHistory} />}
-      {sessionItem && !showConversation && <SessionArchiveFallback sessionItem={sessionItem} />}
+      {sessionItem && !showConversation && <SessionMenuFallback sessionItem={sessionItem} onOptions={openOptions} />}
+      {session?.options && (
+        <Modal
+          opened={optionsOpen}
+          onClose={() => setOptionsOpen(false)}
+          title="Session options"
+          closeButtonProps={{ "aria-label": "Close Session options" }}
+          keepMounted
+        >
+          <LastSeen status={sessionsLive.stream}>
+            <StoredSessionOptions
+              sessionId={sessionId}
+              options={session.options}
+              editable={sessionActivityFresh(sessionsLive)}
+            />
+          </LastSeen>
+        </Modal>
+      )}
       <Stack style={{ flex: 1, minHeight: 0 }}>
         {error && (
           <Text role="alert" c="red">
@@ -334,14 +387,12 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         )}
         {/* The rename in the header and the composer's Resume Environment report here. */}
         <SessionRenameFailure sessionId={sessionId} />
-        {session?.options && (
-          <LastSeen status={sessionsLive.stream}>
-            <StoredSessionOptions
-              sessionId={sessionId}
-              options={session.options}
-              editable={sessionActivityFresh(sessionsLive)}
-            />
-          </LastSeen>
+        {sessionItem && (
+          <ExecutorEnvironments
+            uids={sessionItem.summary.executorEnvironmentUids}
+            environments={inventory.snapshot}
+            fresh={inventoryFresh}
+          />
         )}
         {environment && <LifecycleFailure environment={environment} />}
         {sessionItem && materializationUnconfirmed && (
@@ -429,8 +480,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
                 available={
                   !sessionItem.historical &&
                   !materializationUnconfirmed &&
-                  inventoryFresh &&
-                  (commandsRequireReadyEnvironment ? environmentReady(environment) : environment !== undefined)
+                  (!commandsRequireReadyEnvironment || (inventoryFresh && environmentReady(environment)))
                 }
                 canQueueCommands={canQueueCommands}
                 resumeControl={
@@ -438,6 +488,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
                 }
                 composerPlaceholder={composerPlaceholder}
                 onOpenDeliveryHistory={openDeliveryHistory}
+                onOptions={openOptions}
                 openNotificationsFromMenu={panel === "notifications"}
                 onCloseMenu={closePanel}
                 environment={environment}

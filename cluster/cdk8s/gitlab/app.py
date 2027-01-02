@@ -324,26 +324,23 @@ def chart(app: App) -> Chart:
         timeout="30m",
         install=HelmReleaseSpecInstall(remediation=HelmReleaseSpecInstallRemediation(retries=-1)),
         upgrade=HelmReleaseSpecUpgrade(remediation=HelmReleaseSpecUpgradeRemediation(retries=3)),
-        # The chart does not expose Deployment progressDeadlineSeconds. Its default
-        # ten minutes expires before the bounded fifteen-minute startup probe.
+        # The chart does not expose Deployment progressDeadlineSeconds. Its default ten minutes expires before
+        # the bounded fifteen-minute startup probe, and before a slow node has pulled the 1 GB toolbox image.
         post_renderers=[
             HelmReleaseSpecPostRenderers(
                 kustomize=HelmReleaseSpecPostRenderersKustomize(
                     patches=[
                         HelmReleaseSpecPostRenderersKustomizePatches(
-                            target=HelmReleaseSpecPostRenderersKustomizePatchesTarget(
-                                kind="Deployment", name=f"{NAME}-webservice-default"
-                            ),
+                            target=HelmReleaseSpecPostRenderersKustomizePatchesTarget(kind="Deployment", name=name),
                             patch="apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: "
-                            f"{NAME}-webservice-default\nspec:\n  progressDeadlineSeconds: 1800\n",
-                        ),
-                        HelmReleaseSpecPostRenderersKustomizePatches(
-                            target=HelmReleaseSpecPostRenderersKustomizePatchesTarget(
-                                kind="Deployment", name=f"{NAME}-sidekiq-all-in-1-v2"
-                            ),
-                            patch="apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: "
-                            f"{NAME}-sidekiq-all-in-1-v2\nspec:\n  progressDeadlineSeconds: 1800\n",
-                        ),
+                            f"{name}\nspec:\n  progressDeadlineSeconds: 1800\n",
+                        )
+                        for name in (
+                            f"{NAME}-webservice-default",
+                            f"{NAME}-sidekiq-all-in-1-v2",
+                            f"{NAME}-toolbox",
+                            f"{NAME}-gitlab-shell",
+                        )
                     ]
                 )
             )

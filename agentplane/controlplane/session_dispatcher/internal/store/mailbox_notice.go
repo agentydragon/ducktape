@@ -107,8 +107,10 @@ func (s *Store) prepareMailboxNotice(ctx context.Context, sessionID string, call
 		return err
 	}
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := s.lockLiveEnvironment(ctx, q, environmentUID); err != nil {
-			return err
+		if environmentUID != "" {
+			if err := s.lockLiveEnvironment(ctx, q, environmentUID); err != nil {
+				return err
+			}
 		}
 		if err := sessionLock(ctx, q, sessionID); err != nil {
 			return err

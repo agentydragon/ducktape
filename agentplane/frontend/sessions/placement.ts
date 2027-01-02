@@ -6,7 +6,7 @@ export function sessionEnvironmentUid(session: Session | undefined): string | un
     case "environmentHosted":
       return placement.value.environmentUid;
     case "centralSamplerV1":
-      return placement.value.executorEnvironmentUid;
+      return placement.value.executorEnvironmentUid || undefined;
     default:
       return undefined;
   }

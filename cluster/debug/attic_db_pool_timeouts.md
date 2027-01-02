@@ -1,49 +1,54 @@
 # Attic database pool timeouts
 
-Investigation of `attic-next` connection-pool timeouts observed on 2026-12-19.
-The cause remains unconfirmed.
+`attic-next` logs `Failed to acquire connection from pool: Connection pool
+timed out` and returns 500s after 30 seconds. Seen 2026-12-19, 2026-12-26 and
+2027-01-02. Options and the fix in progress:
+[Attic pool timeouts plan](../plans/attic_pool_timeouts.md).
 
-## Evidence
-
-From 07:00 UTC, the pod logged `Failed to acquire connection from pool:
-Connection pool timed out` and returned 500s after 30 seconds. Counts were 10
-lines from 07:00, 78 from 08:00, and 18 in the first 25 minutes of 09:00;
-there were none from 03:09 to 07:00.
+## Pool
 
 Attic exposes no pool settings in its `[database]` config. The server calls
 `Database::connect(&url)` with defaults of 10 connections and a 30-second
-acquire timeout. PostgreSQL allows 100 connections; 11 were in use at the
-check.
+acquire timeout; upstream `main` still does on 2027-01-02. PostgreSQL allows
+100 connections.
 
-A 1 Hz `pg_stat_activity` sample at 09:30 showed 10 mostly idle connections,
-at most 2 active, and no transaction older than 2 seconds. It did not capture
-a timeout burst.
+## Evidence
 
-## Working hypothesis
+- **2026-12-19:** from 07:00 UTC, 10 timeout lines, then 78 from 08:00 and 18
+  in the first 25 minutes of 09:00; none from 03:09 to 07:00. A 1 Hz
+  `pg_stat_activity` sample at 09:30 showed 10 mostly idle connections, at
+  most 2 active, no transaction older than 2 seconds. It missed the bursts.
+- **2026-12-26:** `nix-images` run 51893884701 sat in `Finish Attic upload`
+  for over 1.5 h; timeouts from 03:45 UTC.
+- **2027-01-02:** the only 4 timeout lines in 30 h, at 07:08:30 and 07:10:33
+  UTC. Four pushes overlapped: the `Nix images` jobs of PRs #26142 and #26144,
+  and devel's `Nix Attic push` runs 53263688501 and 53264099779.
+  - #26142's job finished `agentplane-environment-vm.tar.gz` at 07:08:00.2
+    (6.55 MiB/s, 90.3% deduplicated; ~1.6 GiB over its ~4 minute upload). The
+    first timeouts came at 07:08:30.3, 30 s later.
+  - CNPG metrics (30 s scrape): no waiting backends, no long transaction, at
+    most 2 active and 2 idle-in-transaction `attic_s3` connections at 07:08,
+    about 400 commits/s (peak 895/s at 07:13). Attic used 0.6-0.7 cores with
+    no CPU pressure.
+  - PostgreSQL logged all 10 Attic connections reset at 07:08:30 and 07:11:03.
 
-`server/src/api/v1/upload_path.rs` appears to keep a chunked upload in one
-transaction. A few large NARs (up to 89,000 chunks) finishing together could
-hold all 10 connections. This has not been observed during a burst.
+## Mechanism
+
+Read from upstream source (`7a19204df10d`). The timing fits; no burst was
+observed directly.
+
+Each chunk an upload writes or reuses holds a `ChunkGuard`
+(`holders_count + 1`). `upload_path_new_chunked` keeps every guard until it
+returns. Each guard's `Drop` then spawns a detached task that runs the
+decrement `UPDATE` (`server/src/database/mod.rs`), outside the 10-permit chunk
+semaphore. A ~1.6 GiB NAR at the 64 KiB average chunk size is ~25,000 chunks.
+At the observed 400-900 statements/s, releasing them takes 30-60 s, longer
+than the acquire timeout, so requests queued behind them fail.
+
+The 2026-12-19 hypothesis, one transaction per chunked upload, does not fit:
+no long transactions appeared.
 
 ## Next evidence
 
-- Sample `pg_stat_activity` during a CI-heavy window and align waiters with
-  timeout timestamps. Establish which operations hold the pool before scaling.
 - Attic's Tower tracing logs full URIs, including arbitrary query strings;
   don't enable it without a sanitized route-level alternative.
-
-## Options after diagnosis
-
-- If API requests saturate the pool, Attic is stateless now that chunks are in
-  S3. Its `api-server`, `garbage-collector`, and `db-migrations` modes could
-  run separately. The current `attic-next` is one `monolithic` replica with
-  `Recreate`; the rotator and bootstrap Job exec into `deploy/attic-next`.
-  Preserve one GC owner and run migrations as a Job before changing this
-  topology.
-- A different cache is a separate choice. Requirements recorded in the
-  2026-12-19 survey: presigned-URL redirects, chunk dedup (1.3 TB of NARs in
-  44 GB), per-cache tokens and signing keys, and CI push concurrency.
-- The deployed image was `latest`, digest `18574aba…`; `main` was 48 commits
-  ahead as of 2026-12-19. Read the SeaORM 2.0 migration for pool behavior
-  before assuming an update helps. A newer server may migrate `attic_s3`
-  irreversibly.

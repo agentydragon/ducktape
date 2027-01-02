@@ -124,17 +124,34 @@ it("filters and counts archives from Dispatcher, not App metadata", () => {
   expect(unarchived.archived_count).toBe(0);
 });
 
-it("filters Environment membership from Dispatcher Sessions", () => {
-  const sessions = [watchedSession("session-id", "opaque-uid"), watchedSession("other-session-id", "other-uid")];
+it("combines live placement and History hits for the selected Environment", () => {
+  const sessions = [
+    watchedSession("hosted-session-id", "opaque-uid"),
+    watchedSession("hosted-session-without-history", "opaque-uid"),
+    watchedSession("other-session-id", "other-uid"),
+    watchedSession("session-that-used-environment", "other-uid"),
+  ];
   const result = selectSessionListPage(
-    { ...listing, environmentUID: "opaque-uid" },
+    {
+      ...listing,
+      environmentUID: "opaque-uid",
+      environmentHistory: {
+        sessionIds: new Set(["hosted-session-id", "session-that-used-environment"]),
+        hasMore: true,
+      },
+    },
     null,
     sessions,
     new Map(),
     new Map(),
     new Map()
   );
-  expect(result.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId)).toEqual(["session-id"]);
+  expect(result.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId).sort()).toEqual([
+    "hosted-session-id",
+    "hosted-session-without-history",
+    "session-that-used-environment",
+  ]);
+  expect(result.more).toBe(true);
 });
 
 it("matches search against the live name of a Session's Environment", () => {

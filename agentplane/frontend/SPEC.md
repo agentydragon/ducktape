@@ -507,11 +507,11 @@ objects to Headlamp; opening them requires the operator's Headlamp login.
 
 ### Session options
 
-The launch form and live Session page have a collapsed **Session options** disclosure. Its summary lists
-options away from their defaults, or `none set`. Launch starts from the SessionPreset and may replace
-its options. Both editors accept the typed message as protobuf JSON and show errors beside the editor.
-The Session page saves only the changed paths through the App's plain Dispatcher proxy, and disables
-editing until the Session watch is current.
+The launch form's collapsed **Session options** disclosure summarizes options away from their defaults,
+or `none set`. Launch starts from the SessionPreset and may replace its options. On the live Session
+page, **More → Session options** opens the editor. Both editors accept the typed message as protobuf
+JSON and show errors beside the editor. The live editor saves only the changed paths through the
+App's plain Dispatcher proxy and disables editing until the Session watch is current.
 
 ## Session names
 
@@ -519,12 +519,22 @@ An operator can set, rename, or clear a Session name from the Session view. An u
 its ID as a placeholder; clearing the name restores that placeholder.
 
 The Session header and **More** menu show the Environment name from inventory for the Dispatcher's
-placement UID, including a central sampler's executor UID. Without that inventory row they show the
-short UID. History records only the Environment UID, so the sidebar's Environment groups, Session
-search and the notification drawer also take Environment names from inventory. A Session never
-links to a same-name replacement of its Environment.
+placement UID, including a central sampler's executor UID when present. Without that inventory row
+they show the short UID. A central sampler Session with no placement UID appears under **No
+Environment**. Its composer does not depend on the Environment watch; input still goes to Dispatcher
+by Session ID. Session search and the notification drawer resolve Environment names from inventory.
+A Session never links to a same-name replacement of its Environment.
+
+An Environment's Sessions tab combines exact-UID live placement with the Sessions History reports
+for that UID. Load more pages History on demand. Dispatcher and Environment watches still supply
+live status; returning to the Environment page refreshes its History membership.
 
 ## Session command outcomes
+
+The Session page's **Executor Environments** section uses the exact UIDs in History's
+Sampler executor intents. A target remains visible when its UID is absent from the Environment
+watch. A listed target records intent, not a successful execution. Status comes from the
+Environment watch and is marked last seen when the watch is stale.
 
 The Session shows command failures, refusals, unconfirmed Dispatcher receipts and unknown delivery
 outcomes below the command, including the reason when available. For an attempted command without

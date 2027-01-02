@@ -14,10 +14,10 @@
     "haikuModel": "google/goog-generate/gemini-3.5-flash-lite",
     "maxContextTokens": 1048576,
     "maxOutputTokens": 65536,
-    "model": "google/goog-generate/gemini-4-hydrogen"
+    "model": "google/goog-generate/gemini-helium"
   },
   "litellm-claude": {
     "haikuModel": "anthropic-max20/ant-messages/claude-haiku-5-5",
-    "model": "anthropic-max20/ant-messages/claude-sonnet-5-5"
+    "model": "anthropic-max20/ant-messages/claude-sonnet-5-6"
   }
 }

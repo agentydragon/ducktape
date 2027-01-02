@@ -48,7 +48,9 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
 **Executor and Environment wiring and agent RPCs in one consistent state.**
 
 - [Sampler Sessions without an Environment attachment](#environment-free-central-sessions): per-call targets, then
-  readers, writers and the contract. The Sampler already reaches Executors through the Identity route.
+  readers, App views and provider subscriptions, writers and the contract. The Sampler already reaches Executors
+  through the Identity route. Rai, 2027-01-02 08:08 UTC, to the whole chain: "1234 can proceed via worker
+  orchestration".
 - The [MCP Pod milestone](#mcp-pod-milestone), including the `claude-ai` workflow. Process tools work over
   MCP; who owns a process is [deferred](#process_ownership_design--who-owns-a-processservice-process). The milestone
   is still the next concrete goal (2026-12-28; reaffirmed 20:40 UTC): **an agent connected through MCP starts a
@@ -59,7 +61,7 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
   and [keep the Runtime incarnation fence at all](#runtime_incarnation_fence_design--keep-the-runtime-incarnation-fence-at-all).
 
 **Design for usability:** [`AUTO_APPROVAL_DESIGN`](#auto_approval_design--approve-more-actions-without-the-operator),
-a judge or, less likely, information labels, or both.
+an opt-in reviewer Session, piloted in shadow once Sampler Sessions run without an Environment.
 
 ### MCP Pod milestone
 
@@ -81,12 +83,11 @@ flowchart TD
     COMPUTE_POOLS[Unscheduled: pool CPU and memory capacity]
     MCP_POD_MANUAL -. agent experience .-> PROCESS_OUTPUT_BYTES[Unscheduled: return process output as bytes]
     MCP_POD_MANUAL -. agent experience .-> PROCESS_LIMITS_ADVERTISED[Unscheduled: advertise process limits to callers]
-    MCP_POD_AUTO --> MCP_POD_MIGRATION[Move claude-ai]
+    MCP_POD_AUTO --> MCP_POD_MIGRATION[claude-ai works on its own Environments]
     ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
     ACTION_BUILD_BOX_STORAGE[Build storage limits] --> MCP_POD_MIGRATION
-    MCP_SANDBOX_RETIRE[In flight: remove legacy Actions and Pod access]
+    MCP_SANDBOX_RETIRE[In flight: remove sandbox templates, permissions and images]
     CLAUDE_AI_VOLUME_POOL[In flight: claude-ai creates Volumes in its own pool] --> MCP_POD_MIGRATION
-    CLAUDE_AI_VOLUME_POOL --> MCP_SANDBOX_RETIRE
 ```
 
 - **`MCP_POD_MANUAL` · candidate.**
@@ -132,9 +133,14 @@ flowchart TD
 - **`MCP_POD_MIGRATION` · blocked on automatic approval, recovery and storage.** Observe
   `claude-ai` create, execute, inspect, list and dispose on the new path.
 - **`MCP_SANDBOX_RETIRE` · in flight; the Observer worker, reported by the dispatcher thread 2027-01-02 01:57 UTC.**
-  Remove the `sandbox` group, its executor and the Action Service's Pod and `pods/exec` permissions. The operator
-  chose removal before the migration, so Haku and `public-coder` lose their self-made command boxes. The PR that
-  removes the group from the live Action Service waits until `claude-ai` can create its own Environments.
+  The `sandbox` group and its executor are gone from staging
+  ([#30227](https://github.com/agentydragon/ducktape/pull/30227), [#30228](https://github.com/agentydragon/ducktape/pull/30228);
+  live 2027-01-02 06:57 UTC), and the last three boxes were deleted at 06:59 UTC. The operator chose removal
+  before the migration, so Haku and `public-coder` lost their self-made command boxes. Left: the templates, the
+  Action Service's Pod and `pods/exec` permissions and the image builds, in
+  [#30229](https://github.com/agentydragon/ducktape/pull/30229) with [#30238](https://github.com/agentydragon/ducktape/pull/30238)
+  merged together; then reserve the unused `EXECUTION_ERROR_KIND_SANDBOX_*` values (14 to 18) in
+  [`action_service.proto`](../action_service/api/action_service.proto).
 
 ### Operator interests, 2026-11-22
 
@@ -206,13 +212,16 @@ are superseded. The chain lives in [section 13](#13-delivery-boundaries-apis-and
 
 ```mermaid
 flowchart LR
-    SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Ready: Sessions use any Environment of their Identity]
-    SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT[Readers: no Environment in the spec]
+    SAMPLER_MULTI_ENVIRONMENT_EXECUTION[In flight: Sessions use any Environment of their Identity]
+    SAMPLER_PROCESS_RPC_TOOLS[In flight: compare process RPCs as Sampler command tools] -. may replace the per-call command tools .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
+    SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: readers accept no Environment]
     SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction] -. Sampler Sessions drop setup .-> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS[Writers stop sending it]
-    CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Retire the fixed executor]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_NOTIFICATIONS[Blocked: inboxes without an Environment]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> SESSION_HISTORY_PRESENTATION[Blocked: app views without an Environment]
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending it]
+    CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Blocked: retire the fixed executor]
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_NOTIFICATIONS[In flight: subscriptions and inbox through RPCs]
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> SESSION_HISTORY_PRESENTATION[In flight: App views show these Sessions]
+    SESSION_HISTORY_PRESENTATION --> CENTRAL_SESSION_ENVIRONMENT_WRITERS
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> AUTO_APPROVAL_REVIEWER_PILOT[Proposed: reviewer shadow pilot]
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. central lifecycle .-> SESSION_LIFETIME_IMPLEMENTATION[Blocked: reviewed lifetimes]
 ```
 
@@ -263,6 +272,7 @@ flowchart LR
     COMMAND_WATCH_SUBSCRIPTION_DESIGN -. shared schedule design .-> SCHEDULED_AGENT_WAKE_DESIGN
     NOTIFICATION_WAKE_FILTER_DESIGN[Unscheduled inputs: reliable wake, watch lifetime, notice filtering]
     NOTIFICATION_WAKE_FILTER_DESIGN -. agent-run filters .-> COMMAND_WATCH_SUBSCRIPTION_DESIGN
+    SESSION_SUBSCRIPTION_FIELD_FILTER[Unscheduled: filter Session subscriptions by status fields]
     SESSION_GOAL_LOOP[Unscheduled nice-to-have: keep a Session working toward a goal]
     ACTION_WAKE_AS_IDENTITY[Unscheduled: authorize Action-originated wake as caller Identity]
     WAKE_ON_DELIVERY_DESIGN -. wake rule .-> ACTION_WAKE_AS_IDENTITY
@@ -385,6 +395,16 @@ machinery, agent-written filters, a Code Mode handler run per notification, a ca
 long Persistent-style turn with a "get PRs green" instruction and no notification mechanism, for the operator to trial.
 Notice timing stays with `SAMPLER_NOTICE_DELIVERY_DESIGN`, and running an agent's command with
 `COMMAND_WATCH_SUBSCRIPTION_DESIGN`. Add no implementation nodes until a trial shows how it would work.
+
+### `SESSION_SUBSCRIPTION_FIELD_FILTER` — filter Session subscriptions by status fields
+
+**Unscheduled; operator, 2027-01-02 06:47 UTC,** on the named Session events (`SessionSource.events` in
+[`notifications.proto`](../subscriptions/api/notifications.proto), [#30206](https://github.com/agentydragon/ducktape/pull/30206)):
+"leave a to-do that this is a bit unprincipled. I think I might rather just replace this with a proto field filter on
+what parts of the status you care about." The subscriber would name the `SessionStatus` fields it follows. A design
+also decides how the current events' guarantees carry over: a turn end survives an observation gap, and a watch on an
+already closed or failed Session wakes at once. The enforcement and backfill layers (#30207, #30209, #30210) assume
+`events` stays.
 
 ### `SESSION_GOAL_LOOP` — keep a Session working toward a goal
 
@@ -961,6 +981,8 @@ flowchart LR
     SAMPLER_LANGFUSE_COVERAGE_DESIGN[Decision, unscheduled: Langfuse for calls LiteLLM does not trace]
     LITELLM_WS_FRAME_METADATA[Unscheduled: upstream per-frame metadata for LiteLLM WebSocket turns]
     LITELLM_WS_FRAME_METADATA -. one answer for WebSocket steps .-> SAMPLER_LANGFUSE_COVERAGE_DESIGN
+    AGENTPLANE_OFF_LITELLM[Unscheduled: consider moving Agentplane off LiteLLM]
+    AGENTPLANE_OFF_LITELLM -. own Langfuse traces .-> SAMPLER_LANGFUSE_COVERAGE_DESIGN
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
@@ -1443,6 +1465,19 @@ via a LiteLLM issue or PR. Once supported, send step and attempt IDs per frame.
 Langfuse names its step and attempt, or upstream declined and the reason is recorded under
 `SAMPLER_LANGFUSE_COVERAGE_DESIGN`.
 
+### `AGENTPLANE_OFF_LITELLM` — consider moving Agentplane off LiteLLM
+
+**Unscheduled; operator, 2027-01-02 07:49 UTC,** after the
+[steer probe](../sampler/docs/provider_continuation.md#direct-api-and-subscription-websocket-steer): "Sounds like
+we might consider migrating off litellm then and sending otel traces on our own to langfuse, leave as to-do to
+consider later". On the direct API route, LiteLLM wraps response IDs in its WebSocket events but restores them
+only in `response.create`, so OpenAI refused a steer that named the wrapped ID. A design lists what LiteLLM does
+for Agentplane traffic behind LLM ingress, where each part would move, and how those calls would reach Langfuse
+as OpenTelemetry traces without it. LiteLLM also serves clients outside Agentplane
+([key roster](../../cluster/cdk8s/litellm/crossplane_keys.py)).
+
+**Exit.** A chosen design, or a recorded reason to stay on LiteLLM.
+
 ### `CENTRAL_SAMPLER_PROMPT_COMPACTION` — extend sampler-managed compaction
 
 **Unscheduled; operator requested tracking, 2026-10-31 PDT.** The sampler now supports
@@ -1831,29 +1866,33 @@ flowchart LR
     ACTION_SURFACES_DESIGN -. where group cards render .-> ACTION_REQUEST_CHAINS
     ANTHROPIC_ROUTES_VIA_LLM_INGRESS[Haiku canary in staging: finish verification before deciding expansion]
     AUTO_APPROVAL_DESIGN[Decision: approve more Actions without the operator]
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: Sampler Sessions without an Environment] --> AUTO_APPROVAL_REVIEWER_PILOT[Proposed: reviewer shadow pilot]
+    CENTRAL_SESSION_NOTIFICATIONS[In flight: subscriptions for Sampler Sessions] -. only if the reviewer needs provider subscriptions .-> AUTO_APPROVAL_REVIEWER_PILOT
+    AUTO_APPROVAL_REVIEWER_PILOT -- shadow numbers --> AUTO_APPROVAL_DESIGN
 ```
 
 ### `AUTO_APPROVAL_DESIGN` — approve more Actions without the operator
 
-**Decision; Rai's main design topic for usability ([priorities](#priorities-2026-12-31)).** An Action is approved
-automatically only when the caller's typed `auto_approve` grant matches at admission
-([Action policy](../action_service/docs/action_policies.md)); everything else waits for Rai. Candidate plans,
-nothing decided:
+**Decision; Rai's main design topic for usability ([priorities](#priorities-2026-12-31)).** Today an Action is
+approved automatically only when the caller's typed `auto_approve` grant matches at admission
+([Action policy](../action_service/docs/action_policies.md)); everything else waits for Rai.
 
-- **(A) A judge** between deterministic grants and Rai, for a reviewed set of Actions, measured in shadow first
-  ([auto-approval judges](auto_approval_judge.md#agentplane-an-opt-in-reviewer)).
-- **(B) Information labels** on data and Identities decide what may flow where ([plan](information_labels.md)).
-  Rai, 20:10 UTC: "less likely".
-- **(C) Both,** sharing a decision interface with separate grants and evidence.
+**Decided** (Rai, 2027-01-01 to 01-02; [plan](auto_approval_judge.md#agentplane-an-opt-in-reviewer)): an opt-in reviewer Session per reviewed Session, switched by a Session option. It has its own Identity per reviewed Identity with `session_access` read, and its rules come from a new PolicySets reviewer kind (selectors plus rule text). Only inputs Rai sent count as consent, inherited within one Identity. It decides through `DecideActionRequest`, and a deny returns the rationale. Shadow first, on the Action class Rai approves most.
 
-Rai's open question on consent given in messages is in the [judge plan](auto_approval_judge.md#open-questions).
+**Open:** who starts the reviewer Session in the [pilot](auto_approval_judge.md#pilot) (card pending), when an option change takes effect, and the week's decision count that picks the class.
 
-**Question for review:** which to design first, and for which narrow class of Actions. **Recommendation:** (A)
-in shadow on the Central Sampler → Action Service path, as the judge plan proposes, keeping (B) possible
-through a shared decision interface. Nothing here has a build go: the priorities are input (20:11 UTC).
+**Exit:** Rai decides when to go live, from the shadow numbers and test cases; no built-in threshold.
 
-**Exit:** Rai picks the approach and the first Action class; a shadow run then measures false approvals,
-unnecessary holds, abstentions, latency and tokens before any enforcement.
+Information labels ([plan](information_labels.md)) stay a later option. Rai, 2026-12-31 20:10 UTC: "less likely".
+
+### `AUTO_APPROVAL_REVIEWER_PILOT` — run the reviewer in shadow
+
+**Proposed; no build go. After `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.** Operator, 2027-01-02 08:05 UTC: "Okay
+so let's sequence this to happen after we make running without an environment possible". The reviewer runs on
+the Central Sampler with no Environment. The Action Service wakes it with mailbox entries and notices, so it
+needs no provider subscriptions. Scope and changes are in the [pilot plan](auto_approval_judge.md#pilot).
+
+**Exit:** shadow verdicts for one Action class, which Rai reads for `AUTO_APPROVAL_DESIGN`'s exit.
 
 ### `CLAUDE_AI_SA` — review the external caller's actual authority
 
@@ -2210,7 +2249,7 @@ Secret writer responsibility, [policy expiry](../policy/SPEC.md#expiry) and
 
 ## 8. Ownership and naming cleanup
 
-[Cleanups](#15-cleanups) tracks `ACTION_BOX_RENAME` and `HISTORY_DATABASE_RENAME`.
+[Cleanups](#15-cleanups) tracks `HISTORY_DATABASE_RENAME`.
 The [Agentplane TODO](../TODO.md) tracks the Sandbox-to-Environment rename separately.
 [Preserve staging data](../docs/staging_data_preservation.md). Stop for the operator before
 deleting rows or columns, including Session identities and History.
@@ -2454,15 +2493,15 @@ flowchart LR
     SESSION_NATIVE_IDENTITY_WORKFLOW[Blocked: native Sessions in a new Environment with an existing Identity]
     ENVIRONMENT_SHARED_IDENTITY[Environments sharing an Identity, section 3]
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
-    SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Ready: Sampler Sessions use any Environment of their Identity]
+    SAMPLER_MULTI_ENVIRONMENT_EXECUTION[In flight: Sampler Sessions use any Environment of their Identity]
     CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending the Environment]
     CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Blocked: retire the fixed executor]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central execution and Environment lifecycle, section 7]
     SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction]
     SESSION_IDENTITY_ENFORCEMENT[Blocked: enforce identity in shared Environments]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT[Blocked: services accept a Sampler Session without an Environment]
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: services accept a Sampler Session without an Environment]
     SESSION_LIFETIME_IMPLEMENTATION[Blocked: implement reviewed Session and inbox lifetimes]
-    CENTRAL_SESSION_NOTIFICATIONS[Blocked: environment-independent Session inbox delivery]
+    CENTRAL_SESSION_NOTIFICATIONS[In flight: subscriptions and inbox for Sampler Sessions without an Environment]
     DELIVERY_DESTINATION_AUTHORITY_DESIGN[Decision: send authority and internal fencing]
     COMMAND_ADMISSION_REFUSAL_DESIGN[Decision: authoritative command admission refusals]
     SAMPLER_BLOCK_CAUSE_DESIGN[Decision: persist or derive evidence for remaining blocks]
@@ -2470,9 +2509,10 @@ flowchart LR
     SESSION_AND_INBOX_LIFETIME[Decision: Session and inbox lifetimes after environment deletion]
     MAILBOX_NOTICE_DELETED_ENVIRONMENT[Blocked: resolve notices without a live placement]
     ENVIRONMENT_DELETE_OPEN_SESSIONS[Decision, not released: Environment deletion with open Sessions]
-    SESSION_HISTORY_PRESENTATION[Blocked: Session history and environment presentation]
+    SESSION_HISTORY_PRESENTATION[In flight: App views show Sessions without an Environment]
     TURN_STATE_PLACEMENT_DESIGN[Unscheduled: decide where turn states live]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. if calls wake .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
+    SAMPLER_PROCESS_RPC_TOOLS[In flight: compare process RPCs as Sampler command tools] -. may replace the per-call command tools .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
     SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS
     CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT
@@ -2486,10 +2526,10 @@ flowchart LR
     SESSION_IDENTITY_ENFORCEMENT --> SESSION_NATIVE_IDENTITY_WORKFLOW
     SESSION_ENVIRONMENT_SETUP_DESIGN -. Sampler Sessions drop setup .-> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> SESSION_HISTORY_PRESENTATION
+    SESSION_HISTORY_PRESENTATION --> CENTRAL_SESSION_ENVIRONMENT_WRITERS
     SESSION_AND_INBOX_LIFETIME --> SESSION_LIFETIME_IMPLEMENTATION
     SESSION_IDENTITY_CONTRACT -. independent identity .-> SESSION_LIFETIME_IMPLEMENTATION
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. central lifecycle .-> SESSION_LIFETIME_IMPLEMENTATION
-    SESSION_AND_INBOX_LIFETIME --> CENTRAL_SESSION_NOTIFICATIONS
     SESSION_AND_INBOX_LIFETIME -. stopped Sessions .-> MAILBOX_NOTICE_DELETED_ENVIRONMENT
     SESSION_AND_INBOX_LIFETIME -. stopped Sessions .-> ENVIRONMENT_DELETE_OPEN_SESSIONS
     RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service] -. same block or cascade question .-> ENVIRONMENT_DELETE_OPEN_SESSIONS
@@ -2497,7 +2537,6 @@ flowchart LR
     SESSION_IDENTITY_CONTRACT -. identity review .-> SESSION_ACCESS_GROUPING_DESIGN
     SESSION_AND_INBOX_LIFETIME -. lifetime review .-> SESSION_ACCESS_GROUPING_DESIGN
     SESSION_ACCESS_GROUPING_DESIGN -. cross-principal access .-> CENTRAL_SESSION_NOTIFICATIONS
-    SESSION_IDENTITY_CONTRACT --> CENTRAL_SESSION_NOTIFICATIONS
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_NOTIFICATIONS
     HARNESS_IDENTITY_DESIGN[Decision: private store and native Session mapping]
     RUNNER_STORE_SESSION_IDENTITY[Blocked: implement reviewed private mapping]
@@ -2653,7 +2692,10 @@ on operator hold. Same-principal work can proceed.
 
 ### `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` — Sampler Sessions use any Environment of their Identity
 
-**Ready; needs the operator's go to build.** Without a fixed Environment, each command names one. Key the
+**In flight; the Executor worker, reported by the dispatcher thread 2027-01-02 07:54 UTC. Per-call tools and
+routing are paused for `SAMPLER_PROCESS_RPC_TOOLS`'s comparison (operator, 08:37 UTC).** The binding table
+landed in [#30290](https://github.com/agentydragon/ducktape/pull/30290). Without a fixed Environment, each command
+names one. Key the
 Sampler's executor binding by Session and Environment: native execution session, incarnation fence and process
 handles. Record each call's Environment UID in its executor intent, so History shows which Environments a Session
 used. A failure on one Environment leaves the others usable. Sessions created with `executor_environment_uid` keep
@@ -2682,6 +2724,23 @@ Test two Environments of one Identity, a suspended one beside a live one, denial
 Environment, an incarnation change on one, and recovery of handles in both after a Sampler restart.
 
 **Exit:** on staging, one Sampler Session runs commands in two Environments of its Identity.
+
+### `SAMPLER_PROCESS_RPC_TOOLS` — use process RPCs as the Sampler's command tools
+
+**In flight: a comparison, dispatched 2027-01-02; routing in `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` is paused
+until it reports (operator's card, 08:37 UTC: "Pause routing, compare first").** Operator, 08:35 UTC: "I'm thinking that the
+execution tools that sampler sessions could use could end up mostly being just the executor rpcs. Maybe,
+depends on how easy/annoying it would be for agents using that". Sampler Sessions already get the
+`processes__*` direct tools, the same peers as the MCP Edge
+([`test_actions.py`](../../cluster/cdk8s/agentplane/test_actions.py)), and each
+[ProcessService](../controlplane/environments/api/process_service.proto) call names its `environment_uid`.
+If agents work well with them, a Session with no Environment runs commands once
+`CENTRAL_SESSION_WITHOUT_ENVIRONMENT` lands, and the Sampler's own per-Environment command tools, binding and
+routing in `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` are unneeded. Compare one real task in a Sampler Session
+using only process tools with the same task using `exec_command`: failed or repeated calls, output handling,
+long-running commands and Code Mode use.
+
+**Exit:** the operator keeps, replaces or narrows the Sampler's own command tools.
 
 ### `SESSION_ENVIRONMENT_SETUP_DESIGN` — choose where setup belongs
 
@@ -2718,7 +2777,12 @@ Sampler calls get this check from the Environments Identity route.
 
 ### `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` — central Session without an Environment
 
-**Blocked on `SAMPLER_MULTI_ENVIRONMENT_EXECUTION`.** Opening a Sampler Session names its Identity, route and
+**In flight; the Identity worker (Dispatcher, History and CLI readers) and, after its routing PR for
+`SAMPLER_MULTI_ENVIRONMENT_EXECUTION`, the Executor worker (Sampler reader), reported by the dispatcher thread
+2027-01-02 08:13 UTC.** The Sampler reader also waits on `SAMPLER_PROCESS_RPC_TOOLS`. Operator, 08:08 UTC, for this chain: "1234 can proceed via worker orchestration". The
+readers outside the Sampler run beside the routing work, because no writer omits the field before
+`CENTRAL_SESSION_ENVIRONMENT_WRITERS`. Opening a Sampler
+Session names its Identity, route and
 instructions, and no Environment, setup script or `cwd`. `CentralSamplerV1Placement.executor_environment_uid`
 becomes optional (operator's card pick, 2027-01-02 07:15 UTC): readers accept it missing, writers then stop
 sending it, and `CENTRAL_SESSION_ENVIRONMENT_CONTRACT` reserves it. No new placement kind and no row migration.
@@ -2727,9 +2791,10 @@ send it.
 
 - **Dispatcher:** admission, placement, delivery and claims stop joining a Sampler Session to an Environment
   ([`sessionplacement.TargetUID`](../proto/sessionplacement/target.go) callers).
-- **Sampler:** opening needs no Environment and runs no setup script.
+- **Sampler:** opening needs no Environment and runs no setup script. A Session with no Environment that asks
+  for a setup script or `cwd` is refused at creation.
 - **History:** ingress and summaries take a Session's Environments from its executor intents.
-- **App and CLI:** show those Environments instead of a spec Environment.
+- **CLI and Action cards:** read the field as optional. App views are `SESSION_HISTORY_PRESENTATION`.
 
 Hosted harness Sessions keep their Environment and native placement. Keep logical commit distinct from owner
 materialization and effects. Preserve stable IDs, frozen prompts, attribution, History order and uncertain
@@ -2740,19 +2805,26 @@ names and reads back in History, across a Sampler restart.
 
 ### `CENTRAL_SESSION_ENVIRONMENT_WRITERS` — stop sending a Sampler Session's Environment
 
-**Blocked on `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` running on staging.** The App launch form, CLI, presets,
-MCP Edge and Action callers of `CreateSession`, and gaffer-private stop setting `executor_environment_uid`.
-Check each caller's pinned image first.
+**Blocked on `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` and `SESSION_HISTORY_PRESENTATION` running on staging;
+build go given.** The App launch form, CLI, presets, MCP Edge and Action callers of `CreateSession`, and gaffer-private
+stop setting `executor_environment_uid`. Check each caller's pinned image first. Sampler presets drop their setup
+script for a short instruction on where to work (`SESSION_ENVIRONMENT_SETUP_DESIGN`).
 
 **Exit:** no new Sampler Session row names an Environment.
 
 ### `CENTRAL_SESSION_ENVIRONMENT_CONTRACT` — retire the fixed executor
 
-**Blocked on `CENTRAL_SESSION_ENVIRONMENT_WRITERS` running on staging.** Reserve `executor_environment_uid`,
-drop the Dispatcher's Environment column for Sampler rows in its own data PR, and remove the Gateway's
-Executor path for the Central Sampler. Decide then whether Sessions opened with a fixed executor keep it as a
-Sampler-side default or lose their command tools, whose frozen definitions name no Environment. Rai accepted
-older Threads breaking after prompt changes (2026-11-14); ask before a PR that breaks live Sessions.
+**Blocked on `CENTRAL_SESSION_ENVIRONMENT_WRITERS` running on staging; build go given, the Executor worker
+takes it.** Reserve
+`executor_environment_uid`, drop the Dispatcher's Environment column for Sampler rows in its own data PR, and
+remove the Gateway's Executor path for the Central Sampler. In the Sampler, backfill fixed Sessions into
+`sampler_executor_binding` in a data PR of its own, then drop `sampler_conversation.executor_session` and
+`executor_shell` and the path for processes with no Environment.
+
+**Open pick, on the operator's card (2027-01-02 08:12 UTC):** do Sessions opened with a fixed executor keep it
+as a Sampler-side default, or lose their command tools, whose frozen definitions name no Environment? The
+recommendation is the default, removed once no such Session is open. Rai accepted older Threads breaking after
+prompt changes (2026-11-14); ask before a PR that breaks live Sessions.
 
 **Exit:** nothing reads `executor_environment_uid`, and the Gateway serves only HarnessHost.
 
@@ -2768,10 +2840,14 @@ principals and replacements. Native work can ship separately.
 
 ### `CENTRAL_SESSION_NOTIFICATIONS` — inboxes for Sessions without Environments
 
-**Blocked on `SESSION_AND_INBOX_LIFETIME`, `SESSION_IDENTITY_CONTRACT` and
-`CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.** Cross-principal grouping additionally
-needs `SESSION_ACCESS_GROUPING_DESIGN`. Keep `CENTRAL_SESSION_INPUT_METADATA`
-independent.
+**In flight; the LiteLLM worker, reported by the dispatcher thread 2027-01-02 08:13 UTC.** It audits now; the
+live proof waits on `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`. Operator, 08:10 UTC: "I don't see why those should be
+environment dependent", "It would just mean calling rpcs instead of agentplane cli". A Sampler Session creates,
+renews and cancels subscriptions and reads and acknowledges its mailbox through the Dispatcher RPCs, which the
+Sampler exposes as direct tools under the Session's own Identity. A Session with no Environment can't lose one,
+so `SESSION_AND_INBOX_LIFETIME` and `SESSION_IDENTITY_CONTRACT` don't gate it; they still govern hosted
+Sessions and shared Environments. Cross-principal grouping additionally needs `SESSION_ACCESS_GROUPING_DESIGN`.
+Keep `CENTRAL_SESSION_INPUT_METADATA` independent.
 
 **Operator, 2026-11-15.** Prove a provider-only Session can subscribe,
 collect, read, acknowledge and receive notices across restart with no
@@ -2862,8 +2938,8 @@ Review native, central and [managed agents](persistent_agents.md#authority-wake-
   progress, History handoff and bounded reconnect. Preserve unread data
   and fence races with reattachment, UID replacement and uncertain commands.
 
-Agree on owners and failure behavior before `SESSION_LIFETIME_IMPLEMENTATION`
-and `CENTRAL_SESSION_NOTIFICATIONS`. Independent native addressing can proceed.
+Agree on owners and failure behavior before `SESSION_LIFETIME_IMPLEMENTATION`.
+Independent native addressing and Sampler Sessions without an Environment can proceed.
 
 ### `MAILBOX_NOTICE_DELETED_ENVIRONMENT` — resolve notices without a live placement
 
@@ -2890,8 +2966,10 @@ the live-use rule in `LINKED_DELETE_RULES`.
 
 ### `SESSION_HISTORY_PRESENTATION` — represent Sessions without a required Environment
 
-**After `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.** Show the Environments a Session used.
-Adapt History summaries, Session views, grouping,
+**In flight; the Runtime worker, reported by the dispatcher thread 2027-01-02 08:13 UTC. Lands before
+`CENTRAL_SESSION_ENVIRONMENT_WRITERS`.** Operator, 08:09 UTC: "App views should also happen so that those
+sessions are visible". A Sampler Session with no Environment appears in the Sessions list, its page sends, and
+it shows the Environments it used, each with its status. Adapt History summaries, Session views, grouping,
 readiness and [filtered listings](../app/TODO.md#session-and-environment-listings).
 Test visibility and historical reads without a live directory. Retain exact UID
 provenance and access evidence.
@@ -3212,7 +3290,7 @@ sketch](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environmen
 split against [shutdown and
 deletion](service_and_storage_boundaries.md#what-must-stop-before-an-environment-can-go-away). Share
 the compute resource type and Identity binding across [execution-only Environments and Session
-hosts](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment). Keep
+hosts](service_and_storage_boundaries.md#could-an-environment-be-execution-only). Keep
 workspace and harness storage independently manageable. Decide whether Session hosting needs a
 separate lifetime and what depends on it.
 
@@ -3376,11 +3454,11 @@ observed on devel and every reader found.
 
 ```mermaid
 flowchart LR
-    MCP_SANDBOX_RETIRE[Retire the sandbox group] -. only if names remain .-> ACTION_BOX_RENAME[Review remaining sandbox names]
     PROTO_PACKAGE_ALIGNMENT[Future: align protobuf packages with their directories]
     RUNNER_LAYERING_VM[Paused: layered VM guest, section 7] --> K3S_TEST_GUEST_RETIRE[Blocked: delete the k3s test guest]
     HISTORY_SERVICE_RENAME[Unscheduled rename, section 8] -. takes its name .-> HISTORY_DATABASE_RENAME[Deferred: rename the sandbox_service database and role]
     CONTROL_PLANE_MIGRATIONS_MERGE[Unscheduled: one migration history for the control plane]
+    ENUM_NAME_STRINGS[Unscheduled: stop building and trimming enum names outside the CLI]
 ```
 
 ### Unblocked
@@ -3399,6 +3477,20 @@ with one baseline adopted at both recorded versions. Decide whether `environment
 `public`.
 Keep every row in place, and check that a fresh install and an adopted copy of staging end with the
 same schema.
+
+#### `ENUM_NAME_STRINGS` — stop building and trimming enum names outside the CLI
+
+**Unscheduled; found 2027-01-02 reviewing [#30251](https://github.com/agentydragon/ducktape/pull/30251),** which
+applied the operator's pick ("Full proto names, in and out") to the `agentplane` CLI only. Two other places still
+build or trim protobuf enum names as strings:
+
+- [`recordstore/runtime_assignments.go`](../controlplane/environments/internal/recordstore/runtime_assignments.go)
+  stores Runtime admission without its `RUNTIME_ADMISSION_` prefix and rebuilds the name on read. The
+  `runtime_assignment_admission_check` constraint lists the short names, so a change needs a migration.
+- [`history_service/cmd/config.go`](../history_service/cmd/config.go) `eventPackers` reads
+  `event_block_target_bytes_by_kind` keys as `EVENT_KIND_` plus the uppercased key.
+
+The operator has not yet said whether these should change.
 
 ### Awaiting operator review
 
@@ -3438,12 +3530,6 @@ same schema.
 ### Blocked
 
 Grouped by the node, PR or merge each waits for.
-
-#### `ACTION_BOX_RENAME` — Action boxes stop being called sandboxes
-
-**Held for [`MCP_SANDBOX_RETIRE`](#mcp-pod-milestone).** After retirement, check templates,
-labels and deployment settings.
-Rename only surviving references that could be confused with Session Environments.
 
 #### `K3S_TEST_GUEST_RETIRE` — delete the k3s test guest
 

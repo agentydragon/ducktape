@@ -382,7 +382,7 @@ func (s *Store) abandonHandles(ctx context.Context, tx *sql.Tx, conversation *Co
 			return nil, nil, err
 		}
 	}
-	rows, err := q.AbandonLiveProcesses(ctx, conversation.ID)
+	rows, err := q.AbandonLiveProcesses(ctx, conversation.ID, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -592,7 +592,7 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 		if _, err := q.AbandonLiveCells(ctx, conversation.ID); err != nil {
 			return err
 		}
-		if _, err := q.AbandonLiveProcesses(ctx, conversation.ID); err != nil {
+		if _, err := q.AbandonLiveProcesses(ctx, conversation.ID, nil); err != nil {
 			return err
 		}
 
@@ -665,14 +665,25 @@ func (s *Store) RetireLostExecutorSession(ctx context.Context, owner Owner, sess
 		if err != nil {
 			return err
 		}
-		if conversation.ExecutorSession == nil || *conversation.ExecutorSession != sessionID {
+		binding, err := executorBinding(ctx, tx, owner, conversation.ExecutorSession)
+		if err != nil {
+			return err
+		}
+		if binding.ExecutorSession == nil || *binding.ExecutorSession != sessionID {
 			return protocol.ErrPrecondition
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
 		if err != nil {
 			return err
 		}
-		return s.retireExecutorSession(ctx, tx, conversation, session, notDispatchedProcessID, lostExecutorSessionNotice)
+		notice := lostExecutorSessionNotice
+		if owner.executorEnvironment != nil {
+			notice = fmt.Sprintf("Environment %s: %s", *owner.executorEnvironment, notice)
+		}
+		if err := s.retireExecutorSession(ctx, tx, conversation, session, owner, sessionID, notDispatchedProcessID, notice); err != nil {
+			return err
+		}
+		return saveExecutorBinding(ctx, tx, owner, binding.IncarnationUID, nil, nil)
 	})
 }
 
@@ -705,22 +716,32 @@ func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, envi
 		if err != nil {
 			return err
 		}
-		request := &sessionconfig.Configuration{}
-		if err := proto.Unmarshal(session.Configuration, request); err != nil {
-			return err
-		}
-		if request.GetExecutor().GetTarget().GetUid() != environmentUID || request.GetExpectedIncarnationUid() != previousUID {
-			return protocol.ErrPrecondition
-		}
-		request.ExpectedIncarnationUid = replacementUID
-		wire, err := proto.Marshal(request)
+		binding, err := executorBinding(ctx, tx, owner, conversation.ExecutorSession)
 		if err != nil {
 			return err
 		}
-		if err := sqlcdb.New(tx).RebindSessionConfiguration(ctx, wire, session.ID); err != nil {
-			return err
+		if owner.executorEnvironment != nil {
+			if *owner.executorEnvironment != environmentUID || binding.IncarnationUID != previousUID {
+				return protocol.ErrPrecondition
+			}
+		} else {
+			request := &sessionconfig.Configuration{}
+			if err := proto.Unmarshal(session.Configuration, request); err != nil {
+				return err
+			}
+			if request.GetExecutor().GetTarget().GetUid() != environmentUID || request.GetExpectedIncarnationUid() != previousUID {
+				return protocol.ErrPrecondition
+			}
+			request.ExpectedIncarnationUid = replacementUID
+			wire, err := proto.Marshal(request)
+			if err != nil {
+				return err
+			}
+			if err := sqlcdb.New(tx).RebindSessionConfiguration(ctx, wire, session.ID); err != nil {
+				return err
+			}
+			session.Configuration = wire
 		}
-		session.Configuration = wire
 		if err := s.recordEvidence(ctx, tx, conversation, session, uuid.NewString(), eventpb.ExecutionProgress_KIND_EXECUTOR, eventpb.ExecutionProgress_PHASE_INCARNATION_CHANGED, map[string]any{
 			"environment_uid": environmentUID, "previous_incarnation_uid": previousUID, "replacement_incarnation_uid": replacementUID,
 			"remote_outcome": executorintent.Outcome_OUTCOME_UNKNOWN.String(), "automatic_replay": false,
@@ -728,23 +749,20 @@ func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, envi
 			return err
 		}
 		notice := fmt.Sprintf("The execution Environment changed incarnation from %s to %s while retaining Environment UID %s (for example, after suspend and resume). A fresh execution session is being used. Old process and file handles cannot be reused; unfinished process outcomes remain unknown and no previous command was replayed. Check required workspace files and run git status in repositories. Recreate missing temporary files and processes as needed.", previousUID, replacementUID, environmentUID)
-		if err := s.retireExecutorSession(ctx, tx, conversation, session, notDispatchedProcessID, notice); err != nil {
+		if err := s.retireExecutorSession(ctx, tx, conversation, session, owner, deref(binding.ExecutorSession), notDispatchedProcessID, notice); err != nil {
 			return err
 		}
+		var native *string
 		if replacementSessionID != "" {
-			return sqlcdb.New(tx).SetExecutorSession(ctx, &replacementSessionID, shell, conversation.ID)
+			native = &replacementSessionID
 		}
-		return nil
+		return saveExecutorBinding(ctx, tx, owner, replacementUID, native, shell)
 	})
 }
 
-func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, notDispatchedProcessID, notice string) error {
-	sessionID := ""
-	if conversation.ExecutorSession != nil {
-		sessionID = *conversation.ExecutorSession
-	}
+func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, owner Owner, sessionID, notDispatchedProcessID, notice string) error {
 	q := sqlcdb.New(tx)
-	rows, err := q.LockLiveProcesses(ctx, conversation.ID)
+	rows, err := q.LockLiveProcesses(ctx, conversation.ID, owner.executorEnvironment)
 	if err != nil {
 		return err
 	}
@@ -804,27 +822,33 @@ func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversat
 			}); err != nil {
 				return err
 			}
-			conversation.ExecutorSession, conversation.ExecutorShell = nil, nil
 			return s.updateConversation(ctx, tx, conversation)
 		}
 	}
-	return q.SetExecutorSession(ctx, nil, nil, conversation.ID)
-}
-
-func (s *Store) checkRecovery(ctx context.Context, tx *sql.Tx, owner Owner) error {
-	unresolved, err := sqlcdb.New(tx).HasEarlierUnresolvedEffect(ctx, owner.ConversationID, int32(owner.Generation))
-	if err != nil || !unresolved {
-		return err
-	}
-	return &protocol.UnknownEffectError{Reason: "earlier owner left an unresolved effect"}
+	return nil
 }
 
 func (s *Store) CheckRecovery(ctx context.Context, owner Owner) error {
 	return s.transaction(ctx, "sampler.check_recovery", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := lockOwnerHeader(ctx, tx, owner); err != nil {
+		header, err := lockOwnerHeader(ctx, tx, owner)
+		if err != nil {
 			return err
 		}
-		return s.checkRecovery(ctx, tx, owner)
+		// Only the verified observation can resume outside its original
+		// generation. Keep the fence against any unrelated stale effect.
+		observation, err := pendingPoolObservation(ctx, tx, header)
+		if err != nil {
+			return err
+		}
+		var resumable *string
+		if observation != nil {
+			resumable = &observation.IntentID
+		}
+		unresolved, err := sqlcdb.New(tx).HasEarlierUnresolvedEffect(ctx, owner.ConversationID, int32(owner.Generation), resumable)
+		if err != nil || !unresolved {
+			return err
+		}
+		return &protocol.UnknownEffectError{Reason: "earlier owner left an unresolved effect"}
 	})
 }
 

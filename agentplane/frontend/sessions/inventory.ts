@@ -23,6 +23,7 @@ export interface SessionListing {
   search: string | null;
   includeArchived: boolean;
   environmentUID?: string;
+  environmentHistory?: { sessionIds: ReadonlySet<string>; hasMore: boolean };
 }
 export type SessionListPage = { sessionItems: SessionListItem[]; more: boolean; archived_count: number };
 
@@ -38,7 +39,7 @@ export async function findSessionListItem(sessionId: string, signal?: AbortSigna
     readIfFound(() => getSessionMetadata(sessionId, signal)),
     readIfFound(() => getSessionSummary(sessionId, signal)),
   ]);
-  if (!metadata || !summary || !summary.environmentUid) return null;
+  if (!metadata || !summary) return null;
   validateSessionListItem(metadata, summary);
   return { metadata: { ...metadata, archived: false }, summary };
 }
@@ -89,7 +90,12 @@ export function selectSessionListPage(
   const candidates = [...liveCandidates, ...historicalCandidates].filter((sessionItem) => {
     const id = sessionItem.metadata.sessionId;
     const environment = sessionEnvironmentUid(sessionItem.session);
-    if (listing.environmentUID && environment !== listing.environmentUID) return false;
+    if (
+      listing.environmentUID &&
+      environment !== listing.environmentUID &&
+      !listing.environmentHistory?.sessionIds.has(id)
+    )
+      return false;
     return (
       search === null ||
       id.toLowerCase().startsWith(search) ||
@@ -120,7 +126,11 @@ export function selectSessionListPage(
     validateSessionListItem(row, sessionItem.summary);
     return { metadata: row, summary: sessionItem.summary, session };
   });
-  return { sessionItems, more: filtered.length > listing.limit, archived_count: archivedCount };
+  return {
+    sessionItems,
+    more: filtered.length > listing.limit || listing.environmentHistory?.hasMore === true,
+    archived_count: archivedCount,
+  };
 }
 
 function validateSummary(summary: SessionListSummary): void {

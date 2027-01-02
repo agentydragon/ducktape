@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/internal/contextwait"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -218,12 +219,8 @@ func (s *RuntimeStates) observe(ctx context.Context, key types.NamespacedName, o
 		}
 		ctrl.LoggerFrom(ctx).Error(err, "Runtime state watch lost", "environment", key)
 		s.notify(ctx, key)
-		timer := time.NewTimer(time.Second)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
+		if contextwait.Wait(ctx, time.Second) != nil {
 			return
-		case <-timer.C:
 		}
 	}
 }

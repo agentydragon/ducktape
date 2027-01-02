@@ -253,7 +253,7 @@ func (p *SystemdLauncher) newSupervisor() *Supervisor {
 		backend := systemdops.NewBackend(systemdops.BackendConfig{
 			Command: config.Command, Environment: environment(config.Env), Dir: config.Dir, StopGrace: config.StopGrace,
 			Scope: launcher.scope, Slice: launcher.Slice, LifetimeMarker: launcher.lifetimeMarker, ParentUnit: launcher.parentUnit(),
-			LaunchReady: func() bool { return launcher.launchReady == nil || scopeReady(launcher.launchReady) },
+			LaunchReady: func() bool { return launcher.launchReady == nil || signalClosed(launcher.launchReady) },
 			Properties:  func() ([]systemd.Property, error) { return launcher.properties(launcher.ProcessLimits) },
 			Identity:    launcher.identityProperties(), OpenConnection: openSystemdConnection,
 			StartTransient: launcher.startTransient, ReapSnapshot: launcher.reapSnapshot, Property: property,

@@ -8,30 +8,40 @@ vi.setConfig({ testTimeout: 60000 });
 const mount = appMount((route) => window.dispatcher.mountApp(route));
 
 visual("test_session_options", "both", async (page, capture) => {
-  const id = await page.evaluate(() => {
-    const id = window.dispatcher.IDLE_SESSION;
-    window.dispatcher.seedSession(id, "ACCEPTED", undefined, true);
-    return id;
-  });
+  const id = await page.evaluate(() => window.dispatcher.seedClosedSessionWithoutOptions());
   await mount(page, `/sessions/${id}`);
-  const toggle = page.getByRole("button", { name: "Session options", exact: true });
-  const editor = page.getByRole("textbox", { name: "Options (protobuf JSON)" });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByText("none set", { exact: true })).toBeVisible();
-  await capture({ target: toggle, checkpoint: "collapsed" });
-  await toggle.click();
+  await expect(page.getByRole("region", { name: "Session history" })).toBeVisible();
+  const header = page.locator(".agentplane-topbar");
+  await expect(header.getByRole("textbox", { name: "Session name" })).toHaveValue("Closed Session without options");
+  await expect(page.getByRole("button", { name: "Session options", exact: true })).toHaveCount(0);
+  const dialog = page.getByRole("dialog", { name: "Session options", exact: true });
+  await expect(dialog).toBeHidden();
+  await capture({ target: header, checkpoint: "session-header" });
+
+  const more = header.getByRole("button", { name: "More", exact: true });
+  const menu = page.getByRole("menu");
+  const options = menu.getByRole("menuitem", { name: "Session options", exact: true });
+  await more.click();
+  await expect(options).toBeVisible();
+  await capture({ target: header, include: menu, checkpoint: "session-options-menu" });
+  await options.click();
+  await expect(menu).toBeHidden();
+  const editor = dialog.getByRole("textbox", { name: "Options (protobuf JSON)" });
+  const save = dialog.getByRole("button", { name: "Save options" });
   await expect(editor).toHaveValue("{}");
   await expect(editor).toBeEditable();
-  await capture({ target: toggle.locator("../.."), checkpoint: "expanded" });
+  await capture({ target: dialog, checkpoint: "session-options-open" });
+
   await editor.fill('{"unknownOption":true}');
-  await expect(editor).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByText(/^Invalid Session options:/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save options" })).toBeDisabled();
-  await capture({ target: toggle.locator("../.."), checkpoint: "validation" });
+  await expect(dialog.getByText(/^Invalid Session options:/)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await capture({ target: dialog, checkpoint: "validation" });
   await editor.fill("{ }");
-  await page.getByRole("button", { name: "Save options" }).click();
+  await save.click();
   await expect.poll(() => page.evaluate(() => window.dispatcher.savedOptionsCount())).toBe(1);
   await expect(editor).toHaveValue("{}");
+  await dialog.getByRole("button", { name: "Close Session options" }).click();
+  await expect(dialog).toBeHidden();
 });
 
 visual("test_session_sidebar_context_menu", desktop, async (page, capture) => {

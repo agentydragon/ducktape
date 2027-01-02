@@ -276,18 +276,17 @@ TANA_SONNET = Route(
 TANA_OPUS = Route(Model("claude-opus-4-6", "Claude Opus 4.6"), TANA_CHAT, upstream_model="tana/claude-opus-4-6/high")
 TANA_HAIKU = Route(Model("claude-haiku-4-5", "Haiku 4.5"), TANA_CHAT, upstream_model="tana/claude-haiku-4-5-20251001")
 
-# Latest Claude-subscription entries in the gateway catalogue (2026-11-21):
-# https://github.com/router-for-me/models/blob/40d4d41e5ac3d6adb789be16bd0b380294e8805e/models.json
+# Latest Claude-subscription entries in the gateway catalogue (2027-01-02):
+# https://github.com/router-for-me/models/blob/2261ebd4ecc24848fea201af67a76f152286f3c1/models.json
 # CLIProxyAPI publishes context_length as max_input_tokens and max_completion_tokens
 # as max_tokens. These are gateway declarations, not Max20 account measurements.
-# All four slugs completed small requests through the deployed proxy on 2026-11-21.
 # TODO(#9574): beta-dependent input boundaries and joint input/output capacity remain
 # untested. No request caps or client budgets are inferred.
 _SUBSCRIPTION_OPUS = Model(
-    "claude-opus-5-5", "Opus 5.5", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
+    "claude-opus-5-6", "Opus 5.6", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
 )
 _SUBSCRIPTION_SONNET = Model(
-    "claude-sonnet-5-5", "Sonnet 5.5", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
+    "claude-sonnet-5-6", "Sonnet 5.6", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
 )
 _SUBSCRIPTION_FABLE = Model(
     "claude-fable-5-2", "Fable 5.2", TokenLimits(max_input_tokens=1_000_000, max_output_tokens=128_000)
@@ -341,19 +340,18 @@ _ANTIGRAVITY_SONNET = Model(
 )
 # Google AI (Gemini). Key from the GEMINI_API_KEY env var (litellm-gemini-key
 # secret). The newest free-tier model of each class, so the newest Flash and
-# Flash-Lite. Google names Hydrogen as the upgrade from its Flash line, and it
-# has no Flash model in the Gemini 4 family:
-# https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-hydrogen
+# Flash-Lite. Google has no newer Flash model; Helium succeeds Hydrogen, which
+# succeeded Flash: https://aistudio.google.com/docs/whats-new-gemini-helium
 # Carbon and Neon are not on the free tier. `gemini-3.1-pro-preview` returned
 # RESOURCE_EXHAUSTED with a quota of 0 on 2026-08-30. Specialty SKUs (image, tts,
 # live, imagen, veo) are added on demand. Feeds the gemini-clients key
 # (litellm/keys.py) and public-coder-agent's OpenClaw catalog.
 # These are direct Gemini API declarations, not Antigravity or client budgets.
-# Hydrogen shares one 1,048,576-token window between input, thinking and output,
-# so its input allowance leaves room for the 65,536-token synchronous output limit.
+# Helium shares one 1,048,576-token window between input, thinking and output,
+# so its input allowance leaves room for the 65,536-token single-segment output limit.
 _GEMINI_FLASH = Model(
-    id="gemini-4-hydrogen",
-    display_name="Gemini 4 Hydrogen",
+    id="gemini-helium",
+    display_name="Gemini Helium",
     reasoning=True,
     limits=TokenLimits(max_input_tokens=983_040, max_output_tokens=65_536),
 )

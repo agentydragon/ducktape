@@ -183,7 +183,7 @@ func (s *Store) FinishTool(ctx context.Context, owner Owner, intentID string, ca
 	return s.finishTool(ctx, owner, intentID, call, result, nil)
 }
 
-// FinishRecoveredPoolExec settles a pending, already-scheduled pool exec
+// FinishRecoveredPoolExec settles a pending observation of a durable pool cell
 // under its new owner. The original dispatch and its generation stay immutable.
 func (s *Store) FinishRecoveredPoolExec(ctx context.Context, owner Owner, intentID, cellID string,
 	call protocol.ToolInvocation, result ToolResult,
@@ -236,14 +236,14 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 			return &LostOwnershipError{Reason: "intent belongs to another conversation"}
 		}
 		if completion != nil && completion.result.recoveredPoolCell != "" {
-			cell, err := sqlcdb.New(tx).PendingCodeModeCell(ctx, owner.ConversationID)
+			observation, err := poolObservationForIntent(ctx, tx, intent)
 			if err != nil {
 				return err
 			}
 			cursor := completion.result.CodeModeCursor
-			if cell != completion.result.recoveredPoolCell || intent.Kind != IntentCell ||
-				intent.CallID != completion.call.CallID || intent.Generation > owner.Generation ||
-				(cursor != nil && cursor.CellID != cell) {
+			if observation == nil || observation.CellID != completion.result.recoveredPoolCell ||
+				!intent.cellCall.MatchesRecord(completion.call) || intent.Generation > owner.Generation ||
+				(cursor != nil && cursor.CellID != observation.CellID) {
 				return protocol.ErrPrecondition
 			}
 		} else if intent.Generation != owner.Generation {
@@ -613,16 +613,22 @@ func (s *Store) recordNested(ctx context.Context, owner Owner, kind IntentKind, 
 				return err
 			}
 		}
+		q := sqlcdb.New(tx)
 		if pendingMatches(conversation.Pending, "", PendingIntentCompaction) {
 			live, err := hasLiveCell(ctx, tx, owner.ConversationID)
 			if err != nil {
 				return err
 			}
+			if cellID, ok := ctx.Value(nestedCellKey{}).(string); !live && ok && kind == IntentExecutor {
+				live, err = q.HasLivePoolCellForNestedEffect(ctx, owner.ConversationID, cellID)
+				if err != nil {
+					return err
+				}
+			}
 			if kind == IntentInterruptProcess || !live {
 				return &protocol.UnknownEffectError{Reason: "cannot start this nested effect during compaction"}
 			}
 		}
-		q := sqlcdb.New(tx)
 		if err := q.InsertProtoIntent(ctx, sqlcdb.InsertProtoIntentParams{
 			IntentID: id, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Kind: string(kind), Request: requestWire,
 		}); err != nil {
@@ -778,7 +784,7 @@ func intentFor(ctx context.Context, tx *sql.Tx, id string) (*Intent, error) {
 	}
 	return &Intent{
 		ID: row.ID, ConversationID: row.ConversationID, Generation: int(row.Generation), Kind: decoded.Kind, CallID: decoded.CallID,
-		resultProto: row.ResultProto,
+		cellCall: decoded.CellCall, resultProto: row.ResultProto,
 	}, nil
 }
 
@@ -788,7 +794,8 @@ type storedIntentPayload struct {
 	// Operation is descriptive only: what the intent dispatched.
 	Operation string
 	// CallID is the model call a cell intent serves; empty for other intents.
-	CallID string
+	CallID   string
+	CellCall *protocol.ToolInvocation
 }
 
 // decodeIntentPayload reads what an intent's binary request dispatched.
@@ -815,7 +822,13 @@ func decodeIntentPayload(effectKind *string, requestProto []byte) (storedIntentP
 		if err := proto.Unmarshal(requestProto, request); err != nil {
 			return decoded, fmt.Errorf("decode stored cell request: %w", err)
 		}
-		decoded.CallID, decoded.Operation = request.GetCall().GetCallId(), request.GetCall().GetCallId()
+		if call := request.GetCall(); call != nil {
+			decoded.CallID, decoded.Operation = call.GetCallId(), call.GetCallId()
+			decoded.CellCall = &protocol.ToolInvocation{
+				Encoding: protocol.ExecEncoding(call.GetEncoding()), CallID: call.GetCallId(), Name: call.GetName(),
+				Input: call.GetInput(), SourceRecord: int(call.GetSourceRecord()),
+			}
+		}
 	case IntentSampling, IntentCompaction, IntentInterruptProcess, IntentInterrupt:
 		// A provider request, a NoProviderRequest or an interrupt names no operation.
 	}

@@ -70,12 +70,16 @@ UPDATE sampler_cell SET status = 'abandoned' WHERE conversation_id = sqlc.arg(co
 
 -- name: AbandonLiveProcesses :many
 UPDATE sampler_process SET status = 'abandoned'
-WHERE conversation_id = sqlc.arg(conversation_id) AND status NOT IN ('exited', 'exited_unread', 'abandoned')
-RETURNING id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes;
+WHERE conversation_id = sqlc.arg(conversation_id)
+    AND environment_uid IS NOT DISTINCT FROM sqlc.narg(environment_uid)::text
+    AND status NOT IN ('exited', 'exited_unread', 'abandoned')
+RETURNING id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes, environment_uid;
 
 -- name: LockLiveProcesses :many
-SELECT id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes
-FROM sampler_process WHERE conversation_id = sqlc.arg(conversation_id) AND status NOT IN ('exited', 'exited_unread', 'abandoned')
+SELECT id, conversation_id, generation, after_seq, status, tty, exit_code, buffered_output, model_session_id, omitted_bytes, environment_uid
+FROM sampler_process WHERE conversation_id = sqlc.arg(conversation_id)
+    AND environment_uid IS NOT DISTINCT FROM sqlc.narg(environment_uid)::text
+    AND status NOT IN ('exited', 'exited_unread', 'abandoned')
 FOR UPDATE;
 
 -- name: AbandonProcess :exec
@@ -118,6 +122,7 @@ SELECT EXISTS (
     SELECT 1 FROM sampler_intent i
     WHERE i.conversation_id = sqlc.arg(conversation_id) AND i.generation <> sqlc.arg(generation) AND i.result_proto IS NULL
         AND i.effect_kind NOT IN ('sampling', 'compaction')
+        AND i.id IS DISTINCT FROM sqlc.narg(resumable_intent_id)::text::uuid
         AND NOT EXISTS (SELECT 1 FROM code_mode_cell cell WHERE cell.origin_intent_id = i.id)
         AND NOT EXISTS (SELECT 1 FROM code_mode_call_intent link WHERE link.intent_id = i.id)
 );

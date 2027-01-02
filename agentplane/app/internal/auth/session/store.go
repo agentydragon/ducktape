@@ -381,15 +381,6 @@ func (s *Store) UntilTerminated(ctx context.Context, id ID, changes ChangeSource
 			return nil
 		}
 		timer := time.NewTimer(remaining)
-		if signal == nil {
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			case <-timer.C:
-				return nil
-			}
-		}
 		select {
 		case <-ctx.Done():
 			timer.Stop()

@@ -71,7 +71,11 @@ func (e *Executor) viewImage(ctx context.Context, arguments json.RawMessage) (*V
 	}
 	path := *args.Path
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(e.cwd, path)
+		cwd, err := e.commandDirectory(ctx)
+		if err != nil {
+			return nil, err
+		}
+		path = filepath.Join(cwd, path)
 	}
 	metadata, err := operationValue(e.transport.GetMetadata(ctx, &executorpb.GetFileMetadataRequest{Path: fileURI(path)}))
 	if rejected := transport.FindFailure(err, transport.FailureRejected); rejected != nil {

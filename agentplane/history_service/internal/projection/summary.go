@@ -27,12 +27,13 @@ func notify(ctx context.Context, tx *sql.Tx, channel string) error {
 
 // summary carries the current attachment and whether the stream ended.
 type summary struct {
-	FirstEventAt   sql.NullTime
-	LastEventAt    sql.NullTime
-	LastTurnStatus sql.NullInt64
-	Attached       *sessionpb.Attached
-	Ended          bool
-	IdleSince      sql.NullTime
+	FirstEventAt            sql.NullTime
+	LastEventAt             sql.NullTime
+	LastTurnStatus          sql.NullInt64
+	Attached                *sessionpb.Attached
+	Ended                   bool
+	IdleSince               sql.NullTime
+	ExecutorEnvironmentUIDs []string
 }
 
 func loadSummary(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*summary, error) {
@@ -43,7 +44,7 @@ func loadSummary(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*summary
 	if err != nil {
 		return nil, err
 	}
-	found := summary{FirstEventAt: row.FirstEventAt, LastEventAt: row.LastEventAt, LastTurnStatus: row.LastTurnStatus, Ended: row.Ended, IdleSince: row.IdleSince}
+	found := summary{FirstEventAt: row.FirstEventAt, LastEventAt: row.LastEventAt, LastTurnStatus: row.LastTurnStatus, Ended: row.Ended, IdleSince: row.IdleSince, ExecutorEnvironmentUIDs: row.ExecutorEnvironmentUids}
 	if row.Attached != nil {
 		found.Attached = new(sessionpb.Attached)
 		if err := proto.Unmarshal(row.Attached, found.Attached); err != nil {
@@ -59,7 +60,7 @@ func (s *summary) store(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) er
 	var err error
 	if s.Attached != nil {
 		p := s.Attached.GetSpec().GetPlacement()
-		if p != nil && sessionplacement.TargetUID(p) == "" {
+		if !sessionplacement.ValidHistoryAttachment(p) {
 			return fmt.Errorf("%w: invalid attachment placement", ErrInconsistentFold)
 		}
 		attached, err = proto.Marshal(s.Attached)
@@ -69,7 +70,7 @@ func (s *summary) store(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) er
 	}
 	return sqlcdb.New(tx).StoreSummary(ctx, sqlcdb.StoreSummaryParams{
 		SessionID: sessionID, FirstEventAt: s.FirstEventAt, LastEventAt: s.LastEventAt, LastTurnStatus: s.LastTurnStatus,
-		Attached: attached, Ended: s.Ended, IdleSince: s.IdleSince,
+		Attached: attached, Ended: s.Ended, IdleSince: s.IdleSince, ExecutorEnvironmentUids: s.ExecutorEnvironmentUIDs,
 	})
 }
 

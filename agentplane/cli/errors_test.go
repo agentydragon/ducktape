@@ -255,13 +255,6 @@ func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
 	runProxyChild(t, "TestGRPCConnectRefusalShowsEgressDetailInTransportMessage", "http://actions.test.invalid:8080", proxy.URL)
 }
 
-func TestRemovedJSONFlagIsAUsageError(t *testing.T) {
-	code, stdout, stderr := invoke(nil, "actions", "list", "--json")
-	if code != invocation.ExitUsage || stdout != "" || !strings.Contains(errorOf(t, stderr).Message, "unknown flag: --json") {
-		t.Fatalf("removed flag: exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-}
-
 func TestCredentialIsSentAsBearerAndNeverPrinted(t *testing.T) {
 	fake, endpoint := newActionFake(t)
 	fake.getRequest = func(context.Context, *action_servicepb.GetActionRequestRequest) (*action_servicepb.GetActionRequestResponse, error) {

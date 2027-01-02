@@ -742,7 +742,7 @@ func (s *Store) RecordFeedState(ctx context.Context, sessionID uuid.UUID, feed *
 			}
 		}
 		p := next.GetAttached().GetSpec().GetPlacement()
-		if p != nil && sessionplacement.TargetUID(p) == "" {
+		if !sessionplacement.ValidHistoryAttachment(p) {
 			return conflict("invalid attachment placement")
 		}
 		serialized, err := marshal(next)
@@ -776,7 +776,7 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 		previousPlacement := sameExceptHarness.GetSpec().GetPlacement()
 		incomingPlacement := next.GetAttached().GetSpec().GetPlacement()
 		for _, p := range []*sessionpb.SessionPlacement{previousPlacement, incomingPlacement} {
-			if p != nil && sessionplacement.TargetUID(p) == "" {
+			if !sessionplacement.ValidHistoryAttachment(p) {
 				return conflict("invalid attachment placement")
 			}
 		}

@@ -175,6 +175,8 @@ ducktapePkgs
       ruffLatest
       ;
   };
+  # The Attic server image with our patch. Recipe in third_party/attic/image.nix.
+  attic-server-image = import ../../third_party/attic/image.nix { inherit pkgs; };
   # The homepage (Hakyll-rendered, static-web-server). Recipe in website/default.nix.
   website-image = import ../../website { inherit pkgs; };
   # Parked full-NixOS container image for the Haku Managed Agents self-hosted

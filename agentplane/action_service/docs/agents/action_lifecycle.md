@@ -16,7 +16,7 @@ and events. Only the submitting Identity can cancel its request.
 
 ## Discover and check access
 
-1. Find the operation with `agentplane actions list`. Fetch its current argument schema and validation status with
+1. Find the operation with `agentplane actions list GROUP | jq -c '{group,name,title}'`. Fetch its current argument schema and validation status with
    `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`; do not guess arguments. The show output also lists the Action's
    accepted execution profile IDs. Use `agentplane rpc actions ListExecutionProfiles '{}'` and `agentplane rpc actions GetExecutionProfile '{"profileId":"ID"}'` to
    inspect their profile descriptions, which explain the authority and authorization basis.

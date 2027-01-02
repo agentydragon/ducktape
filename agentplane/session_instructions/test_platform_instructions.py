@@ -16,34 +16,40 @@ def test_platform_guide_describes_the_selected_runtime(runtime: SessionRuntime) 
     )
 
     guide = " ".join(guide.split())
-    # Keep the guide compact, including the full enum names in its worker command.
     assert len(guide) < 3_610
-    assert (
-        "agentplane notifications subscribe session WORKER_SESSION_ID --event SESSION_EVENT_NAME_TURN_ENDED "
-        "--event SESSION_EVENT_NAME_CLOSED --event SESSION_EVENT_NAME_FAILED"
-    ) in guide
-    assert "Environment Runtime" in guide
-    assert "http://test-actions.invalid" in guide
-    assert "http://test-sessions.invalid" in guide
-    assert "http://docs:8080" in guide
-    assert "http://test-environments.invalid" in guide
-    assert "http://test-egress.invalid" in guide
     assert "/notifications/inbox_handling.md" in guide
-    assert "CLI API responses are ProtoJSON." in guide
-    assert "agentplane egress rules" in guide
     assert "/actions/session_delegation.md" in guide
-    assert "GitHub Observer HTTP listener is reserved for the signed GitHub webhook" in guide
-    assert "agentplane guide PATH" in guide
     assert "/platform.md" in guide
     match runtime:
         case SessionRuntime.NATIVE_HARNESS:
             assert "You run inside an Agentplane Environment" in guide
             assert "runs your native harness" in guide
-            assert "outside the Environment" not in guide
+            for endpoint in ("actions", "sessions", "environments", "egress"):
+                assert f"http://test-{endpoint}.invalid" in guide
+            assert "http://docs:8080" in guide
+            assert "agentplane guide PATH" in guide
+            assert "agentplane egress rules" in guide
+            assert "GitHub Observer HTTP listener is reserved for the signed GitHub webhook" in guide
+            assert (
+                "agentplane notifications subscribe session WORKER_SESSION_ID --event SESSION_EVENT_NAME_TURN_ENDED "
+                "--event SESSION_EVENT_NAME_CLOSED --event SESSION_EVENT_NAME_FAILED"
+            ) in guide
         case SessionRuntime.CENTRAL_SAMPLER:
-            assert "outside the Environment" in guide
-            assert "You run inside an Agentplane Environment" not in guide
-            assert "provider conversation and Code Mode host run in the central sampler" in guide
+            assert "outside any Environment" in guide
+            assert "omit the execution profile" in guide
+            assert "agentplane notifications" not in guide
+            assert "agentplane rpc" not in guide
+            for rpc in (
+                "CreateSubscription",
+                "GetSubscription",
+                "ListSubscriptions",
+                "RenewSubscription",
+                "CancelSubscription",
+                "AppendMailboxMessage",
+                "ReadMailbox",
+                "AcknowledgeMailbox",
+            ):
+                assert f"sessions__{rpc}" in guide
 
 
 if __name__ == "__main__":

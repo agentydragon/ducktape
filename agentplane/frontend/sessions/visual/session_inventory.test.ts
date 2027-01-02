@@ -22,11 +22,52 @@ visual("test_sessions_phone", mobile, async (page, capture) => {
   await capture({ target: page.locator("#app") });
 });
 
+visual("test_unplaced_sampler_session_list", "both", async (page, capture) => {
+  await page.evaluate(() => window.inventory.addUnplacedSamplerSession());
+  await mount(page, "/");
+  const home = page.getByRole("region", { name: "Environments and sessions" });
+  const row = home.locator(".agentplane-sidebar-list-row").filter({ hasText: "Unplaced Sampler session" });
+  await expect(row).toBeVisible();
+  await capture({ checkpoint: "full" });
+  await capture({ checkpoint: "group", target: row.locator("..") });
+});
+
+visual("test_unplaced_sampler_session_composer", "both", async (page, capture) => {
+  const sessionId = await page.evaluate(() => window.inventory.addUnplacedSamplerSession());
+  await mount(page, "/sessions/" + sessionId);
+  const field = page.getByRole("textbox", { name: "Message" });
+  await expect(field).toBeEditable();
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await expect(send).toBeVisible();
+  await field.fill("Continue without an Environment");
+  await capture({ checkpoint: "full" });
+  await capture({
+    checkpoint: "composer",
+    target: field.locator("../.."),
+    include: page.locator(".agentplane-composer-controls").filter({ has: send }),
+  });
+});
+
 visual("test_sessions_failed_turn", desktop, async (page, capture) => {
   await page.evaluate(() => window.inventory.failedTurn(false));
   await mount(page, "/");
   await expect(page.locator(".agentplane-session-status-indicator[data-status='turn_error']").first()).toBeAttached();
   await capture({ target: page.locator("#app") });
+});
+
+visual("test_session_executor_environments", "both", async (page, capture) => {
+  const sessionId = await page.evaluate(() => window.inventory.addSessionWithExecutorEnvironments());
+  await mount(page, "/sessions/" + sessionId);
+  await expect(
+    page.getByRole("heading", { name: "Sampler session with recorded executor Environments" })
+  ).toBeVisible();
+  const target = page
+    .locator(".ui-disclosure")
+    .filter({ has: page.getByRole("button", { name: "Executor Environments" }) });
+  await expect(target.getByText("Not in inventory", { exact: true })).toBeVisible();
+  await expect(target.getByRole("link", { name: "ready-environment" })).toBeVisible();
+  await capture({ checkpoint: "full" });
+  await capture({ checkpoint: "executors", target });
 });
 
 visual("test_sessions_provisioning", desktop, async (page, capture) => {
@@ -66,6 +107,16 @@ visual("test_environment_sessions_waiting", desktop, async (page, capture) => {
   const panel = page.getByRole("tabpanel", { name: "Sessions" });
   await expect(panel.getByText(/^Waiting for Sessions · \d+ s$/)).toBeVisible();
   await capture({ target: panel });
+});
+
+visual("test_environment_sessions_with_recorded_sampler_use", "both", async (page, capture) => {
+  await page.evaluate(() => window.inventory.recordSamplerEnvironmentUse());
+  await mount(page, "/environments/ready-environment");
+  const panel = page.getByRole("tabpanel", { name: "Sessions" });
+  const table = panel.getByRole("table");
+  await expect(table.getByRole("button", { name: "Idle session", exact: true })).toBeVisible();
+  await capture({ checkpoint: "full" });
+  await capture({ checkpoint: "sessions", target: table });
 });
 
 visual("test_session_list_waits_for_environments", desktop, async (page, capture) => {

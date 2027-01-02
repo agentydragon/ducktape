@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
@@ -34,8 +35,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemodepool"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -86,13 +89,6 @@ func startRuntimeForTest(t *testing.T, runtime *Runtime) (context.CancelFunc, <-
 	}
 }
 
-// fakeCodeHost is a Code Mode host that never starts a real process.
-func fakeCodeHost(t *testing.T) *residentsession.CodeModeHost {
-	t.Helper()
-	manager, _ := newFakeCodeModeManager(t)
-	return manager
-}
-
 func assertRuntimeWaitsForGate(t *testing.T, done <-chan error, description string) {
 	t.Helper()
 	select {
@@ -115,10 +111,17 @@ func waitRuntimeDone(t *testing.T, done <-chan error) {
 	}
 }
 
+func poolSchedulerFixture(store *sessionstore.Store, rpcTimeout time.Duration) *Runtime {
+	settings := samplersettings.Settings{Settings: testsupport.WithCodeModePoolLimits(testsupport.WithRequiredLimits(&samplerconfig.Settings{
+		MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(rpcTimeout), Lease: durationpb.New(time.Minute),
+	}))}
+	return NewPool(store, settings, nil)
+}
+
 func TestRuntimeShutdownWaitsForClaimReturnAndReleasesOwnership(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)
-	runtime := New(store, samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second)})}, fakeCodeHost(t))
+	runtime := poolSchedulerFixture(store, 5*time.Second)
 	claimCommitted := make(chan sessionstore.Owner, 1)
 	allowClaimReturn := make(chan struct{})
 	runtime.claimLease = func(ctx context.Context, conversationID string, lease time.Duration) (sessionstore.Owner, error) {
@@ -156,7 +159,7 @@ func TestRuntimeShutdownWaitsForReleaseReturn(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)
 	logged := testsupport.CaptureLogs(t)
-	runtime := New(store, samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second)})}, fakeCodeHost(t))
+	runtime := poolSchedulerFixture(store, 5*time.Second)
 	releaseCommitted := make(chan sessionstore.Owner, 1)
 	allowReleaseReturn := make(chan struct{})
 	runtime.releaseLease = func(ctx context.Context, owner sessionstore.Owner) error {
@@ -223,7 +226,7 @@ func TestRuntimeShutdownWaitsForReleaseReturn(t *testing.T) {
 }
 
 func TestRuntimeShutdownKeepsEffectContextAliveUntilDriverSettles(t *testing.T) {
-	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(1 * time.Second), Lease: durationpb.New(60 * time.Second)})}, fakeCodeHost(t))
+	runtime := poolSchedulerFixture(storetest.New(t, integrationDatabase), time.Second)
 	seconds := 2
 	runtime.settings.Settings.ShutdownDrainTimeout = durationpb.New(time.Duration(seconds) * time.Second)
 	cancel, done := startRuntimeForTest(t, runtime)
@@ -242,7 +245,7 @@ func TestRuntimeShutdownKeepsEffectContextAliveUntilDriverSettles(t *testing.T) 
 }
 
 func TestRuntimeDrainDeadlineCancelsUnsettledEffect(t *testing.T) {
-	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(1 * time.Second), Lease: durationpb.New(60 * time.Second)})}, fakeCodeHost(t))
+	runtime := poolSchedulerFixture(storetest.New(t, integrationDatabase), time.Second)
 	seconds := 1
 	runtime.settings.Settings.ShutdownDrainTimeout = durationpb.New(time.Duration(seconds) * time.Second)
 	cancel, done := startRuntimeForTest(t, runtime)
@@ -476,6 +479,7 @@ func (f *drainFixture) captureRows(ctx context.Context, snapshot *drainFailureSn
 type drainExecutorServer struct {
 	executorpb.UnimplementedExecutorServer
 	startGate <-chan struct{}
+	starts    atomic.Int32
 }
 
 func (s *drainExecutorServer) OpenSession(_ *executorpb.OpenSessionRequest, stream executorpb.Executor_OpenSessionServer) error {
@@ -492,6 +496,7 @@ func (s *drainExecutorServer) OpenSession(_ *executorpb.OpenSessionRequest, stre
 }
 
 func (s *drainExecutorServer) StartProcess(ctx context.Context, request *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
+	s.starts.Add(1)
 	select {
 	case <-s.startGate:
 	case <-ctx.Done():
@@ -719,83 +724,197 @@ func (f *drainFixture) drainWithDispatchedNestedCommand(t *testing.T, cancel con
 	return peer, codeSessionID, wait.ID
 }
 
-func TestRuntimeDrainServesLiveCellUntilNestedCommandSettles(t *testing.T) {
-	f := newDrainFixture(t, 20)
-	logs := captureDrainRuntimeLogs(t)
-	cancel, done := startRuntimeForTest(t, f.runtime)
-	defer cancel()
-	defer f.captureFailureDiagnostics(t, logs)
-	peer, codeSession, waitID := f.drainWithDispatchedNestedCommand(t, cancel, done)
-	close(f.startGate)
-	runtimetesting.ReceiveDelegateResponse(t, peer, 9001, "ok")
-	completeCell(t, peer, codeSession, waitID)
-	waitRuntimeDone(t, done)
-
-	released := <-f.released
-	if released != (sessionstore.LiveWork{}) {
-		t.Fatalf("drain released the Session with live work: %+v", released)
-	}
-	continued := findDrainLog(t, logs, "central sampler drain keeps serving Session with live work")
-	if continued.SessionID != f.session.ID || continued.LiveCells != int64(1) {
-		t.Fatalf("drain continuation record=%v", continued)
-	}
-	successor, err := f.store.Claim(t.Context(), f.session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	storetest.AssertNoUnresolvedNestedIntents(t, f.store, successor)
-	if changed, err := f.store.ReconcileCodeHostLoss(t.Context(), successor, uuid.NewString(), protocol.ExecEncodingJSON); err != nil || !changed {
-		t.Fatalf("successor on a new host: changed=%v err=%v", changed, err)
-	}
-	command, err := f.store.NextCommand(t.Context(), successor, f.session.ID)
-	if err != nil || command == nil || command.ID != "turn" {
-		t.Fatalf("successor did not resume the committed command: command=%+v err=%v", command, err)
-	}
+func TestRuntimeDrainServesLivePoolCellUntilNestedCommandSettles(t *testing.T) {
+	testRuntimePoolDrain(t, false)
 }
 
-func TestRuntimeDrainDeadlineCancelsUnsettledCellAndSuccessorSettles(t *testing.T) {
-	f := newDrainFixture(t, 1)
+func TestRuntimeDrainDeadlineLeavesPoolCallForSuccessor(t *testing.T) {
+	testRuntimePoolDrain(t, true)
+}
+
+func testRuntimePoolDrain(t *testing.T, expires bool) {
+	t.Helper()
+	ctx := t.Context()
+	store, session, seed := storetest.ClaimedSession(t, integrationDatabase)
+	const commandID = "fixture-pool-drain-turn"
+	storetest.AdmitInput(t, store, session.ID, commandID, "run the fixture cell")
+	if _, err := store.NextCommand(ctx, seed, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PreparedWorkspace(ctx, seed, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	storetest.AppendModelToolCall(t, store, seed, protocol.ToolInvocation{
+		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "fixture-pool-drain-exec",
+		Input: `{"code":"await tools.exec_command({cmd:'true'})"}`,
+	})
+	if err := store.Release(ctx, seed); err != nil {
+		t.Fatal(err)
+	}
+	startGate := make(chan struct{})
+	unblockExecutor := sync.OnceFunc(func() { close(startGate) })
+	executorServer := grpc.NewServer()
+	executorPeer := &drainExecutorServer{startGate: startGate}
+	executorpb.RegisterExecutorServer(executorServer, executorPeer)
+	executorTarget := grpcserver.Serve(t, executorServer)
+
+	cellHandle := make(chan string, 1)
+	provider := newMockProviderServer(t, 1, func(w http.ResponseWriter, r *http.Request, req recordedProviderRequest) {
+		if expires && req.Number == 2 {
+			if err := writeSamplingSuccess(w, "fixture-pool-drain-resumed", "resumed after the cell stopped"); err != nil && r.Context().Err() == nil {
+				t.Errorf("write fixture continuation: %v", err)
+			}
+			return
+		}
+		select {
+		case handle := <-cellHandle:
+			item := responses.Item{
+				Type: responses.ItemFunctionCall, ID: "fixture-pool-drain-wait-item",
+				CallID: "fixture-pool-drain-wait", Name: "exec", Arguments: fmt.Sprintf(`{"cell_id":%q,"yield_time_ms":4000}`, handle),
+			}
+			if err := writeCompactionFixtureToolCall(w, item, 10); err != nil && r.Context().Err() == nil {
+				t.Errorf("write fixture wait: %v", err)
+			}
+		case <-r.Context().Done():
+		}
+	})
+	cfg := providerSamplingSettings(provider.URL, 1)
+	testsupport.WithCodeModePoolLimits(cfg.Settings)
+	cfg.Models[session.Model].ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()
+	cfg.Executor = &samplerconfig.Settings_InsecureLocaltestDirectExecutor{
+		InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(executorTarget)},
+	}
+	cfg.Settings.ShutdownDrainTimeout = durationpb.New(20 * time.Second)
+	if expires {
+		cfg.Settings.ShutdownDrainTimeout = durationpb.New(2 * time.Second)
+	}
+	runtime := NewPool(store, cfg, nil)
+	released := make(chan sessionstore.LiveWork, 1)
+	runtime.releaseLease = func(ctx context.Context, owner sessionstore.Owner) error {
+		work, err := store.LiveWork(ctx, owner)
+		if err != nil {
+			return err
+		}
+		released <- work
+		return store.Release(ctx, owner)
+	}
 	logs := captureDrainRuntimeLogs(t)
-	cancel, done := startRuntimeForTest(t, f.runtime)
+	cancel, done := startRuntimeForTest(t, runtime)
 	defer cancel()
-	defer f.captureFailureDiagnostics(t, logs)
-	// Neither the nested exec_command nor the wait on the cell ever completes.
-	f.drainWithDispatchedNestedCommand(t, cancel, done)
+	defer unblockExecutor()
+	defer func() {
+		if t.Failed() {
+			t.Logf("pool drain runtime logs:\n%s", logs.snapshot())
+			integrationDatabase.DumpWaitSnapshot(t, "pool-drain-settlement")
+			runtimetesting.DumpGoroutines(t, "pool-drain-settlement")
+		}
+	}()
+	runtime.Wake(session.ID)
+
+	worker := codestore.New(store.DB())
+	incarnation := uuid.New()
+	var cell *codestore.Cell
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
+		var err error
+		cell, err = worker.Claim(ctx, incarnation, 1, 1, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cell != nil, "no pool cell was scheduled"
+	})
+	maxEventBytes := cfg.GetCodeModeCellLimits().GetUnreadOutputBytes()
+	appendEvent := func(event *codemodepb.CellEvent) int64 {
+		t.Helper()
+		seq, err := worker.Append(ctx, cell, []*codemodepb.CellEvent{event}, maxEventBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seq[0]
+	}
+	call := appendEvent(&codemodepb.CellEvent{Payload: &codemodepb.CellEvent_Call{Call: &codemodepb.Call{
+		Request: &codemodepb.Call_InvokeTool{InvokeTool: &codemodepb.InvokeTool{
+			Name: "exec_command", ArgumentsJson: []byte(`{"cmd":"true","yield_time_ms":10}`),
+		}},
+	}}})
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
+		for _, start := range storetest.MatchingExecutorIntents(t, store, session.ConversationID, isProcessStart) {
+			if start.Result == nil && executorPeer.starts.Load() == 1 {
+				return true, ""
+			}
+		}
+		return false, "no unsettled executor start from the pool cell"
+	})
+	appendEvent(&codemodepb.CellEvent{Payload: &codemodepb.CellEvent_YieldSignal{YieldSignal: &codemodepb.Yield{}}})
+	_ = receiveProviderRequest(t, provider)
+	cancel()
+	channeltest.ClosedWithin(t, time.Second, runtime.draining, "runtime drain")
+	cellHandle <- cell.ID
+	const continuedMessage = "central sampler drain keeps serving Session with live work"
+	eventually.Within(t, 5*time.Second, func() (bool, string) {
+		return bytes.Contains(logs.snapshot(), []byte(continuedMessage)), "draining Sampler did not retain the live pool cell"
+	})
+	if expires {
+		waitRuntimeDone(t, done)
+		findDrainLog(t, logs, "central sampler drain deadline expired; canceling active effects")
+		work := channeltest.ReceiveWithin(t, time.Second, released, "pool drain deadline lease release")
+		if work.LiveCells != 1 || work.UnresolvedIntents == 0 || !work.Pending {
+			t.Fatalf("deadline release lost the unsettled evidence: %+v", work)
+		}
+		// Move only the fixture's worker lease past its deadline; no worker can
+		// answer this call once the successor recovers the expired cell.
+		if _, err := store.DB().ExecContext(ctx, "UPDATE code_mode_cell SET lease_until=clock_timestamp() WHERE session_id=$1 AND cell_id=$2", session.ID, cell.ID); err != nil {
+			t.Fatal(err)
+		}
+		unblockExecutor()
+
+		successor := NewPool(store, cfg, nil)
+		stopSuccessor, successorDone := startRuntimeForTest(t, successor)
+		defer func() { stopSuccessor(); waitRuntimeDone(t, successorDone) }()
+		successor.Wake(session.ID)
+		continuation := receiveProviderRequest(t, provider)
+		if !bytes.Contains(continuation, []byte("Script interrupted: worker lost")) {
+			t.Fatal("successor did not report the interrupted cell to the model")
+		}
+		waitProviderCommandOutcome(t, store, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+
+		// The expired worker cannot use its fenced inbox reader anymore.
+		var payload []byte
+		if err := store.DB().QueryRowContext(ctx, "SELECT result_proto FROM code_mode_call_result WHERE session_id=$1 AND cell_id=$2 AND seq=$3", session.ID, cell.ID, call).Scan(&payload); err != nil {
+			t.Fatal(err)
+		}
+		var reply codemodepb.CallResult
+		if err := proto.Unmarshal(payload, &reply); err != nil {
+			t.Fatal(err)
+		}
+		if reply.GetOutcomeUnknown() == "" || executorPeer.starts.Load() != 1 {
+			t.Fatalf("interrupted call = %v; executor starts = %d, want one start and an unknown outcome", &reply, executorPeer.starts.Load())
+		}
+		return
+	}
+	unblockExecutor()
+	if reply := waitForPoolFixtureCall(t, worker, cell, call); reply.GetToolResultJson() == nil {
+		t.Fatalf("pool callback during drain returned %v, want a tool result", reply)
+	}
+	if err := worker.Finish(ctx, cell, &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}, maxEventBytes); err != nil {
+		t.Fatal(err)
+	}
 	waitRuntimeDone(t, done)
 
-	released := <-f.released
-	if released.LiveCells != 1 || released.UnresolvedIntents == 0 {
-		t.Fatalf("deadline release lost the unsettled evidence: %+v", released)
+	if work := channeltest.ReceiveWithin(t, time.Second, released, "pool drain lease release"); work != (sessionstore.LiveWork{}) {
+		t.Fatalf("drain released the Session with live work: %+v", work)
 	}
-	successor, err := f.store.Claim(t.Context(), f.session.ConversationID, time.Minute)
+	continued := findDrainLog(t, logs, continuedMessage)
+	if continued.SessionID != session.ID || continued.LiveCells != 1 {
+		t.Fatalf("pool drain continuation record=%v", continued)
+	}
+	successor, err := store.Claim(ctx, session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := f.store.ReconcileCodeHostLoss(t.Context(), successor, uuid.NewString(), protocol.ExecEncodingJSON); err != nil || !changed {
-		t.Fatalf("successor did not settle the lost cell: changed=%v err=%v", changed, err)
-	}
-	storetest.AssertNoUnresolvedNestedIntents(t, f.store, successor)
-	work, err := f.store.LiveWork(t.Context(), successor)
-	if err != nil || work != (sessionstore.LiveWork{}) {
-		t.Fatalf("live work after settlement=%+v err=%v", work, err)
-	}
-	conversation, err := f.store.Read(t.Context(), successor)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if calls, err := conversation.Transcript.PendingCalls(); err != nil || len(calls) != 0 {
-		t.Fatalf("the model's wait call was left unanswered: calls=%v err=%v", calls, err)
-	}
-	contextWire, err := json.Marshal(conversation.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(contextWire, []byte("exec_command")) {
-		t.Fatalf("continuation does not name the nested call with unknown outcome: %s", contextWire)
-	}
-	command, err := f.store.NextCommand(t.Context(), successor, f.session.ID)
-	if err != nil || command == nil || command.ID != "turn" {
-		t.Fatalf("successor cannot continue the turn: command=%+v err=%v", command, err)
+	storetest.AssertNoUnresolvedNestedIntents(t, store, successor)
+	command, err := store.NextCommand(ctx, successor, session.ID)
+	if err != nil || command == nil || command.ID != commandID {
+		t.Fatalf("successor did not resume the command: command=%+v err=%v", command, err)
 	}
 }
 

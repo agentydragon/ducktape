@@ -416,7 +416,6 @@ def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
             prompt_image_input_bytes=1 << 30,
             code_mode_default_output_tokens=10_000,
         ),
-        journal_code_mode_frames=False,
         # Gateway reconnect has a bounded 120s window; a live turn must outlast it.
         rpc_timeout=duration_pb2.Duration(seconds=10),
         database_operation_timeout=duration_pb2.Duration(seconds=10),
@@ -857,6 +856,7 @@ def add_central_sampler(chart: Chart, env: Environment) -> Construct:
         chart,
         "central-sampler",
         env,
+        tool_peers=exposed_services.configure_tools(chart, env),
         database_url=Database.CENTRAL_SAMPLER.url(chart, namespace=env.namespace),
         code_mode_supervisor_login=True,
         placement=None,

@@ -162,7 +162,6 @@ def _database(scope: Construct) -> None:
         scope,
         "db",
         ref=DATABASE,
-        image_name=None,
         profile=cluster.OVH_PIRAEUS_SSD,
         # The cache metadata reached 7.4 GB (27k NARs, 1.8M chunks) on the local volume.
         size="24Gi",
@@ -223,14 +222,16 @@ def _server(scope: Construct, *, storage: s3.PrivateBucket) -> None:
                 metadata=k8s.ObjectMeta(labels=_NEXT_LABELS),
                 spec=k8s.PodSpec(
                     automount_service_account_token=False,
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     node_selector=node_scheduling.HIL_OVH_NODE_SELECTOR,
                     tolerations=[node_scheduling.CONTROL_PLANE_TOLERATION],
                     security_context=k8s.PodSecurityContext(fs_group=1000, fs_group_change_policy="OnRootMismatch"),
                     containers=[
                         k8s.Container(
                             name=NAME,
-                            # Match the running server, so testing the new backend does not upgrade Attic.
-                            image="ghcr.io/zhaofengli/attic@sha256:18574aba70fc89d2b695273fbe2e7b2f8ad7e8e786b4cc535124fbe14bada1d0",
+                            # Built from third_party/attic/. Pinned by hand, not by image automation: a newer
+                            # Attic can migrate `attic_s3` one way (cluster/docs/nix_cache.md § Upgrades).
+                            image=f"{image_automation.GITLAB_REGISTRY}/attic-server@sha256:30d526c4e33cf61de54abbdc6bc2670e263db63319bc295932f2e96f99815ed8",
                             security_context=k8s.SecurityContext(
                                 run_as_user=1000,
                                 run_as_group=1000,

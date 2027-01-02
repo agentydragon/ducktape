@@ -39,13 +39,14 @@ type Dispatch struct {
 func dispatchFrom(r sqlcdb.DispatchRecord) (*Dispatch, error) {
 	d := &Dispatch{
 		DeliveryAttempted: r.DeliveryAttempted, Position: r.Position, CommandID: r.CommandID, SessionID: r.SessionID,
-		EnvironmentUID:      r.EnvironmentUID,
 		WakeFromIncarnation: optionalString(r.WakeFromIncarnation), WakeRequestedAt: optionalTime(r.WakeRequestedAt),
 		Operation: commandpb.Operation(r.OperationValue), State: dispatcherpb.DeliveryState(r.StateValue),
 		Reason: r.Reason.String, Traceparent: r.Traceparent, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 	if r.ReceiptUID != nil {
 		d.EnvironmentUID = r.ReceiptUID.String()
+	} else if r.EnvironmentUID != nil {
+		d.EnvironmentUID = *r.EnvironmentUID
 	}
 	d.Command = &commandpb.Command{}
 	if err := proto.Unmarshal(r.Command, d.Command); err != nil {
@@ -98,8 +99,8 @@ func operation(command *commandpb.Command) (commandpb.Operation, error) {
 // Enqueue appends a command for its authenticated caller. It applies the Session's retained owner
 // and target binding in the same transaction, including for privileged service callers.
 func (s *Store) Enqueue(ctx context.Context, sessionID, environmentUID string, command *commandpb.Command, caller Caller) (*Dispatch, error) {
-	if command == nil || command.GetCommandId() == "" || sessionID == "" || environmentUID == "" {
-		return nil, errors.New("command_id, session_id and environment are required")
+	if command == nil || command.GetCommandId() == "" || sessionID == "" {
+		return nil, errors.New("command_id and session_id are required")
 	}
 	if err := ValidateCaller(caller); err != nil {
 		return nil, err
@@ -118,7 +119,10 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, environmentUID string, c
 	}
 	var result *Dispatch
 	err = s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		fence := s.lockLiveEnvironment(ctx, q, environmentUID)
+		var fence error
+		if environmentUID != "" {
+			fence = s.lockLiveEnvironment(ctx, q, environmentUID)
+		}
 		if fence != nil && (!errors.Is(fence, ErrEnvironmentDeleted) || op != commandpb.Operation_OPERATION_SUBMIT_INPUT) {
 			return fence
 		}

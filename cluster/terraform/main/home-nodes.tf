@@ -130,7 +130,7 @@ data "talos_machine_configuration" "home_worker" {
       }),
     ],
     local.nebula_machine_patches[each.key],
-    [local.talos_node_logging_patch],
+    [local.talos_node_logging_patch, local.containerd_metrics_patch],
     local.home_worker_storage_config_patches[each.key],
   )
 }

@@ -72,7 +72,7 @@ func newWakeWorkerFixture(t *testing.T, spec *sessionpb.SessionSpec, wake WakeRe
 	queueStore := testStore(t, 3)
 	environmentName, environmentUID := "environment-"+uuid.NewString()[:8], uuid.NewString()
 	if spec.GetPlacement().GetCentralSamplerV1() != nil {
-		spec.GetPlacement().GetCentralSamplerV1().ExecutorEnvironmentUid = environmentUID
+		spec.GetPlacement().GetCentralSamplerV1().ExecutorEnvironmentUid = proto.String(environmentUID)
 	}
 	sessionID, commandID := uuid.NewString(), uuid.NewString()
 	// The Session runs as the Identity the test catalogs report, so delivery reaches its wake.

@@ -8,6 +8,7 @@ import html
 import time
 from dataclasses import dataclass
 from http import HTTPStatus
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -264,7 +265,7 @@ class Authenticator:
             raise RuntimeError("Authentik token response did not contain an access token")
         return self.access_token
 
-    async def _fetch_token(self, endpoint: str, **grant_parameters: str) -> dict[str, object]:
+    async def _fetch_token(self, endpoint: str, **grant_parameters: Any) -> dict[str, object]:
         try:
             async with self._oauth_client() as oauth:
                 token_response = await oauth.fetch_token(endpoint, **grant_parameters)

@@ -14,6 +14,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/supervision/internal/systemd",
     deps = [
+        "//agentplane/internal/contextwait",
         "@com_github_coreos_go_systemd_v22//dbus",
         "@com_github_godbus_dbus_v5//:dbus",
         "@com_github_google_uuid//:uuid",

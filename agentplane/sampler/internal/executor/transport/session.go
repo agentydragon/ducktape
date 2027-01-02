@@ -44,7 +44,7 @@ func (e *Transport) openSessionWithHandshake(ctx context.Context, resume *string
 			"previous_incarnation_uid", scope.GetExpectedIncarnationUid(), "incarnation_uid", fence.CurrentIncarnationUID, "retired_execution_session_id", e.sessionID)
 		scope.ExpectedIncarnationUid = fence.CurrentIncarnationUID
 		e.setScope(scope)
-		e.sessionID, e.shell = "", nil
+		e.sessionID, e.shell, e.workspaceRoot = "", nil, ""
 		e.lostSessionConfirmed = false
 		// One fresh open, with no retained process or file handles and no recursive retries.
 		if err := e.openSessionAtScope(ctx, nil); err != nil {
@@ -205,6 +205,7 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 	slog.Info("central sampler executor session opened", "session_id", e.samplerSessionID, "environment_uid", e.environmentUID,
 		"incarnation_uid", scope.GetExpectedIncarnationUid(), "execution_session_id", opened.ExecutionSessionId, "resumed", resume != nil, "rebound", rebound)
 	done := make(chan struct{})
+	e.workspaceRoot = opened.GetWorkspaceRoot()
 	e.sessionID, e.sessionStream, e.sessionCancel, e.sessionDone, e.shell = opened.ExecutionSessionId, stream, cancel, done, shell
 	e.sessionStateMu.Lock()
 	e.sessionGeneration++
@@ -594,6 +595,7 @@ func (e *Transport) replaceLostSession(ctx context.Context, retainedSession, not
 		"incarnation_uid", scope.GetExpectedIncarnationUid(), "execution_session_id", retainedSession, "not_dispatched_process_id", notDispatchedProcessID)
 	e.lostSessionConfirmed = true
 	e.shell = nil
+	e.workspaceRoot = ""
 	if freshErr := e.openSession(ctx, nil); freshErr != nil {
 		return fmt.Errorf("open fresh executor session after definitive session loss (%v): %w", cause, freshErr)
 	}

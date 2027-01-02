@@ -365,6 +365,7 @@ async function render({
       rpcRoute(environments.watchEnvironmentIdentityRecord, (_, signal) => rpcWatch([readIdentity()], signal)),
       rpcRoute(appMethods.getSessionMetadata, readMetadata),
       rpcRoute(HistoryService.method.getSessionSummary, readSummary),
+      rpcRoute(HistoryService.method.findSessions, () => ({})),
       rpcRoute(dispatcher.archiveSession, ({ sessionId }) => {
         archiveRequests.push({ archive: true, sessionId });
         return {};
@@ -871,7 +872,7 @@ it("waits for the Environment's sessions under a placeholder, not an empty table
   live.snapshot.sessionItems = [];
   await rerender();
   expect(container.querySelector('[aria-label="Waiting for Sessions"]')).toBeNull();
-  expect(container.textContent).toContain("No sessions yet.");
+  await vi.waitFor(() => expect(container.textContent).toContain("No sessions yet."));
 });
 
 it("waits for resource readings under a placeholder until the first frame says there are none", async () => {

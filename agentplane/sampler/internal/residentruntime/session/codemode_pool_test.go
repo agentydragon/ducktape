@@ -31,7 +31,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
-func TestModelWaitUsesPoolHandleWithLegacyHostPresent(t *testing.T) {
+func TestPoolWaitCommitsCursorAndOutputCredit(t *testing.T) {
 	ctx := t.Context()
 	const handle = "fixture-opaque-pool-handle"
 	const partial = "fixture durable output"
@@ -39,13 +39,7 @@ func TestModelWaitUsesPoolHandleWithLegacyHostPresent(t *testing.T) {
 		Name: "exec", Encoding: protocol.ExecEncodingJSON, CallID: "fixture-pool-wait",
 		Input: fmt.Sprintf(`{"cell_id":%q,"yield_time_ms":0}`, handle),
 	}
-	store, owner, runtime, live, _, _ := newCodeModeAdvanceFixture(t, call)
-	session, err := store.GetSessionForConversation(ctx, owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	observer := codemodepool.NewObserver(store, nil, 4)
-	runtime.poolRead = &CodeModePoolReader{Observer: observer, MaxEventWindow: 8}
+	store, session, owner, runtime, _ := newPoolAdvanceFixture(t, call)
 	originIntent := uuid.NewString()
 	postgres.Exec(t, store.DB(), `INSERT INTO sampler_intent
 		(id, conversation_id, generation, effect_kind, request_proto, result_proto)
@@ -73,7 +67,7 @@ func TestModelWaitUsesPoolHandleWithLegacyHostPresent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if result, err := advanceFixture(t, runtime, owner, live, session); err != nil || result != "cell" {
+	if result, err := advanceFixture(t, runtime, owner, nil, session); err != nil || result != "cell" {
 		t.Fatalf("advance = %q, %v; want committed tool reply", result, err)
 	}
 	conversation, err := store.Read(ctx, owner)
@@ -120,9 +114,7 @@ func TestPoolExecContinuesThroughOwnerChange(t *testing.T) {
 		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "fixture-pool-origin",
 		Input: `{"code":"text('fixture durable exec')","yield_time_ms":0}`,
 	}
-	store, owner, runtime, _, tools, _ := newCodeModeAdvanceFixture(t, original)
-	runtime.poolRead = &CodeModePoolReader{Observer: codemodepool.NewObserver(store, nil, 4), MaxEventWindow: 8}
-	runtime.settings.CodeModeCellLimits = fixturePoolLimits()
+	store, _, owner, runtime, tools := newPoolAdvanceFixture(t, original)
 	conversation, err := store.Read(ctx, owner)
 	if err != nil {
 		t.Fatal(err)
@@ -180,6 +172,27 @@ func TestPoolExecContinuesThroughOwnerChange(t *testing.T) {
 	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM code_mode_cell WHERE origin_intent_id=$1`, intent); count != 1 {
 		t.Fatalf("recovery scheduled another worker: %d rows", count)
 	}
+}
+
+func newPoolAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*sessionstore.Store, *sessionstore.Session, sessionstore.Owner, *Driver, *CodeMode) {
+	t.Helper()
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
+	storetest.AppendModelToolCall(t, store, owner, call)
+	config := testsupport.WithCodeModePoolLimits(testsupport.Settings())
+	model := testsupport.ResponsesModel()
+	model.ExecToolEncoding = testsupport.ExecToolEncoding(protocol.ExecEncodingJSON)
+	config.Models = map[string]*samplerconfig.Model{session.Model: model}
+	config.CodeModeCellLimits = fixturePoolLimits()
+	cfg := settings.Settings{Settings: config}
+	runtime := &Driver{
+		store: store, settings: cfg, slot: testSlot{},
+		poolRead: &CodeModePoolReader{Observer: codemodepool.NewObserver(store, nil, 4), MaxEventWindow: 8},
+	}
+	tools, err := NewCodeModeToolBinder(store, nil, cfg.Tools()).Bind(t.Context(), owner, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store, session, owner, runtime, tools
 }
 
 func TestPoolWorkerToolReplyCommitsWithoutLegacyProtocol(t *testing.T) {
