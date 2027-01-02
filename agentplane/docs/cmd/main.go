@@ -141,8 +141,13 @@ func serveLegacyHTTP(cfg *docsconfig.Settings, service *rpc.Service, failed chan
 		httpListener.Close()
 		return nil, err
 	}
+	// Both listeners share one server. Select HTTP/1.1 before either starts,
+	// matching nginx's legacy listeners and avoiding implicit HTTP/2 setup.
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
 	server := &http.Server{
 		Handler: service.LegacyHTTP(), TLSConfig: tlsConfig,
+		Protocols:         protocols,
 		ReadHeaderTimeout: cfg.GetRequestTimeout().AsDuration(),
 	}
 	go func(l net.Listener) { failed <- server.Serve(l) }(httpListener)
