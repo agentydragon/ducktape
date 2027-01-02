@@ -53,14 +53,12 @@ _SESSION_PRESET_FINANCE_AGENT_CODEX = "finance-agent-codex"
 _SESSION_PRESET_HAKU_CODEX = "haku-codex"
 # The Environment preset whose new Volumes go on SSD.
 SSD_PRESET = "public-coder-ducktape-ssd"
-_DUCKTAPE_SESSION_SETUP = Path(__file__).with_name("ducktape_session_setup.sh").read_text(encoding="utf-8")
 _FINANCE_AGENT_INSTRUCTIONS = "\n\n".join(
     [
         Path(__file__).with_name("finance_agent_instructions.md").read_text(encoding="utf-8").strip(),
         DUCKTAPE_PR_INSTRUCTIONS,
     ]
 )
-_FINANCE_AGENT_SESSION_SETUP = Path(__file__).with_name("finance_agent_session_setup.sh").read_text(encoding="utf-8")
 
 
 @dataclass(frozen=True)
@@ -246,11 +244,8 @@ def config(
             title="Finance agent / Codex",
             harness=session_pb2.HARNESS_CODEX,
             model=GPT6_LUNA_RESPONSES.id,
-            cwd="/state/workspaces/{session_id}/finance-agent",
             reasoning_effort="medium",
             instructions=_FINANCE_AGENT_INSTRUCTIONS,
-            # The egress policy substitutes the inert GitLab password placeholder in this script.
-            setup_script=_FINANCE_AGENT_SESSION_SETUP,
         )
     )
     cfg.environment_preset_list.append(
@@ -265,7 +260,6 @@ def config(
     ducktape_session = cfg.session_presets["public-coder-ducktape-codex"]
     ducktape_session.CopyFrom(cfg.session_presets[public_coder.session_preset])
     ducktape_session.title = "Public coder / ducktape / Codex"
-    ducktape_session.setup_script = _DUCKTAPE_SESSION_SETUP
     ducktape_session.instructions += (
         "\n\n" + Path(__file__).with_name("ducktape_container_instructions.md").read_text().strip()
     )
@@ -284,12 +278,10 @@ def config(
     messenger.CopyFrom(ducktape_session)
     messenger.title = "Public coder / Threads / Central sampler"
     messenger.harness = session_pb2.HARNESS_CENTRAL_SAMPLER
-    messenger.ClearField("cwd")
-    messenger.ClearField("setup_script")
     messenger.existing_identity = threads.existing_identity
     messenger.instructions += (
-        "\n\nNo automatic checkout runs for this Session. Work under `workspace/<Session ID>` in the Environment "
-        "you use, with your own Session ID. Set up the checkout there before working."
+        "\n\nUse `processes__*` with the Environment UID available to your Identity. "
+        "Its workspace root is `workspace`."
         "\n\n" + Path(__file__).with_name("threads_instructions.md").read_text().strip()
     )
     # A new staging Environment suspends after 15 idle minutes and wakes for a message (operator, 2026-10-24).

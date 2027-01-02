@@ -20,9 +20,9 @@ For every PR you open or take over, immediately follow `agentplane guide /notifi
 
 ## Checkout and worker handoff
 
-Ducktape Sessions already use upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
-Standalone workers must reproduce the fork settings before committing, pushing or building
-from a clean commit:
+In the Ducktape checkout, keep upstream `https://github.com/agentydragon/ducktape.git` as `origin`.
+Before committing, pushing or building from a clean commit, configure the fork as shown below.
+If `agent-fork` already exists, check its URL and use `git remote set-url` if needed.
 
 ```bash
 git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
@@ -31,10 +31,11 @@ git config --local buildbuddy.remote-bazel-remote-name agent-fork
 git config --local buildbuddy.remote-bazel-default-branch devel
 ```
 
-The setup may install a local credential helper containing the literal placeholder
-`agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
-`github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
-`baseline` includes read-only public clones.
+Use a checkout-local Git credential helper for `agentydragon-agent` with the literal
+`agentplane-credential-github-pat` placeholder, not a real PAT. Agentplane substitutes it only
+at the egress boundary. If the `github-agentydragon-agent` policy is missing, stop before pushing
+and request that narrow binding; `baseline` includes read-only public clones. Run
+`pre-commit install` in the checkout to install the repository's Git hooks.
 
 An orchestrator gives each worker an exact base commit and a unique branch. For fork-based work, push with
 `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
