@@ -752,29 +752,6 @@ func TestServiceSettingsRequirePoolCallbackLimits(t *testing.T) {
 	}
 }
 
-func TestServiceSettingsAcceptWithOrWithoutRetiredHostFrameSettings(t *testing.T) {
-	for _, mode := range []string{"currently rendered", "after renderer drops the fields"} {
-		t.Run(mode, func(t *testing.T) {
-			config := fixtureConfig()
-			if mode == "after renderer drops the fields" {
-				config.JournalCodeModeFrames = nil
-				config.BufferLimits.CodeModeJournalQueueEvents = nil
-			}
-			encoded, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(config)
-			if err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(t.TempDir(), "settings.json")
-			if err := os.WriteFile(path, encoded, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := LoadServiceSettings(path); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-}
-
 func TestLoadSettingsReadsTheFile(t *testing.T) {
 	config := fixtureConfig()
 	encoded, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(config)
@@ -947,25 +924,20 @@ func TestDurationSettingsDecodeFromTheFile(t *testing.T) {
 
 func TestBufferLimits(t *testing.T) {
 	configured, err := newSettings(func(c *samplerconfig.Settings) {
-		c.BufferLimits.CodeModeJournalQueueEvents = proto.Int32(2)
 		c.BufferLimits.ContentWorkingSetBytes = proto.Int32(2048)
 		c.BufferLimits.ContentWorkingSetEntries = proto.Int32(5)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := configured.Buffers(); got != (BufferLimits{JournalQueueEvents: 2, WorkingSetBytes: 2048, WorkingSetEntries: 5}) {
+	if got := configured.Buffers(); got != (BufferLimits{WorkingSetBytes: 2048, WorkingSetEntries: 5}) {
 		t.Fatalf("configured limits: %+v", got)
 	}
 	for _, invalid := range []*int32{nil, proto.Int32(0), proto.Int32(-1), proto.Int32(1 << 30)} {
 		for name, mutate := range map[string]func(*samplerconfig.Settings){
-			"queue":   func(c *samplerconfig.Settings) { c.BufferLimits.CodeModeJournalQueueEvents = invalid },
 			"bytes":   func(c *samplerconfig.Settings) { c.BufferLimits.ContentWorkingSetBytes = invalid },
 			"entries": func(c *samplerconfig.Settings) { c.BufferLimits.ContentWorkingSetEntries = invalid },
 		} {
-			if name == "queue" && invalid == nil {
-				continue // The retired queue setting may be omitted.
-			}
 			if _, err := newSettings(mutate); err == nil {
 				t.Errorf("accepted invalid %s limit: %v", name, invalid)
 			}
