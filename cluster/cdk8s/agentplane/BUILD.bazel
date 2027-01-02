@@ -593,13 +593,13 @@ py_library(
     name = "environment_pod",
     srcs = ["environment_pod.py"],
     deps = [
+        ":cli_routes",
         ":codex_config",
         ":egress",
         ":environment",
         ":environment_runtime_settings",
         ":environment_service",
         ":environment_vm",
-        ":platform_instructions",
         ":platform_routes",
         ":telemetry",
         ":workload_pod",
@@ -626,8 +626,8 @@ py_library(
 )
 
 py_library(
-    name = "platform_instructions",
-    srcs = ["platform_instructions.py"],
+    name = "cli_routes",
+    srcs = ["cli_routes.py"],
     deps = [
         ":docs",
         ":environment",
@@ -2007,12 +2007,12 @@ py_library(
     name = "environment_guest",
     srcs = ["environment_guest.py"],
     deps = [
+        ":cli_routes",
         ":codex_config",
         ":environment",
         ":environment_runtime_settings",
         ":guest_contract",
         ":launcher_relay",
-        ":platform_instructions",
         ":platform_routes",
         ":telemetry",
         ":workload_pod",

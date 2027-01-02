@@ -11,11 +11,11 @@ from agentplane.env.config import CA_BUNDLE, JAVA_TRUST_STORE
 # Aliased: the Environment Runtime's schema module is also `config_pb2`.
 from agentplane.net.peertls import config_pb2 as peertls_config
 from cluster.cdk8s.agentplane import launcher_relay, platform_routes, telemetry, workload_pod
+from cluster.cdk8s.agentplane.cli_routes import agent_cli_environment, service_urls
 from cluster.cdk8s.agentplane.codex_config import CodexConfigValue
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.environment_runtime_settings import runtime_settings
 from cluster.cdk8s.agentplane.guest_contract import KUBEVIRT
-from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, service_urls
 from cluster.cdk8s.config_format import compact_json_config
 
 _ENVIRONMENT_RUNTIME_PORT = 9090

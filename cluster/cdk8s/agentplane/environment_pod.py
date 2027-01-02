@@ -38,10 +38,10 @@ from agentplane.env.execution_limits import (
 from agentplane.net.peertls import config_pb2 as peertls_config
 from cluster.cdk8s import cilium
 from cluster.cdk8s.agentplane import egress, environment_vm, platform_routes, telemetry, workload_pod, workload_routes
+from cluster.cdk8s.agentplane.cli_routes import agent_cli_environment, service_urls
 from cluster.cdk8s.agentplane.codex_config import CodexConfigValue
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.environment_runtime_settings import runtime_settings
-from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, service_urls
 from cluster.cdk8s.config_format import compact_json_config, json_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy, isolate_ingress
