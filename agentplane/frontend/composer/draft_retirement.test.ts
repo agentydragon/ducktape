@@ -130,6 +130,75 @@ it("reconciles an already queued input after the local command and its echo are 
   expect(drafts.size).toBe(0);
 });
 
+it("rechecks receipts for outbox IDs observed after startup without looping on fresh arrays", async () => {
+  const prior = crypto.randomUUID();
+  drafts.set(prior, "already queued");
+  let checks = 0;
+  const store = new ComposerDrafts({
+    kind: "session",
+    id: sessionId,
+    receipts: async function* (_sessionId, candidates) {
+      checks++;
+      for (const candidate of candidates) if (receipts.has(candidate.revisionId)) yield candidate.revisionId;
+    },
+  });
+  store.refresh();
+  await vi.runAllTimersAsync();
+  expect(checks).toBe(1);
+  expect(drafts.size).toBe(1);
+
+  receipts.set(prior, "already queued");
+  store.observeOutbox([prior]);
+  store.observeOutbox([...new Set([prior])]);
+  store.observeOutbox([prior]);
+  await vi.runAllTimersAsync();
+
+  expect(checks).toBe(2);
+  expect(drafts.size).toBe(0);
+
+  store.observeOutbox([prior]);
+  store.observeOutbox([...new Set([prior])]);
+  await vi.runAllTimersAsync();
+  expect(checks).toBe(2);
+});
+
+it("rechecks an outbox ID that arrives while receipt reconciliation is in flight", async () => {
+  const late = crypto.randomUUID();
+  let releaseFirstCheck!: () => void;
+  let markFirstCheckStarted!: () => void;
+  const firstCheckGate = new Promise<void>((resolve) => {
+    releaseFirstCheck = resolve;
+  });
+  const firstCheckStarted = new Promise<void>((resolve) => {
+    markFirstCheckStarted = resolve;
+  });
+  let checks = 0;
+  const store = new ComposerDrafts({
+    kind: "session",
+    id: sessionId,
+    receipts: async function* (_sessionId, candidates) {
+      checks++;
+      if (checks === 1) {
+        markFirstCheckStarted();
+        await firstCheckGate;
+      }
+      for (const candidate of candidates) if (receipts.has(candidate.revisionId)) yield candidate.revisionId;
+    },
+  });
+
+  store.refresh();
+  await vi.advanceTimersByTimeAsync(0);
+  await firstCheckStarted;
+  drafts.set(late, "late outbox draft");
+  receipts.set(late, "late outbox draft");
+  store.observeOutbox([late]);
+  releaseFirstCheck();
+  await vi.runAllTimersAsync();
+
+  expect(checks).toBe(2);
+  expect(drafts.size).toBe(0);
+});
+
 it("replays a refused edit after a reload and starts a fresh writer for new edits", async () => {
   const first = new ComposerDrafts(target);
   first.change("one");

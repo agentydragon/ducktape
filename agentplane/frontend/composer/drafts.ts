@@ -79,9 +79,13 @@ type DraftTarget =
 export class ComposerDrafts extends Listeners {
   private writer = writerPrefix();
   private ordinal = 0;
+  // submitted contains IDs still needing reconciliation; observedOutbox also
+  // remembers confirmed IDs so fresh arrays do not requeue them on every render.
   private submitted = new Set<string>();
+  private observedOutbox = new Set<string>();
   private recoverReceipts = true;
   private checkingReceipts = false;
+  private receiptCheckAgain = false;
   private account = "";
   private shared: Draft[] = [];
   private pending = new Map<string, Edit>();
@@ -275,6 +279,7 @@ export class ComposerDrafts extends Listeners {
     } else {
       // Session Send persisted only the local outbox. Wait for a receipt.
       this.submitted.add(revisionId);
+      this.observedOutbox.add(revisionId);
     }
     if (this.snapshot.editor?.revisionId === revisionId) this.setEditor(null, { notice: null });
     this.schedule();
@@ -358,7 +363,9 @@ export class ComposerDrafts extends Listeners {
     if (this.account && this.account !== payload.accountKey) {
       this.pending.clear();
       this.submitted.clear();
+      this.observedOutbox.clear();
       this.recoverReceipts = true;
+      this.receiptCheckAgain = false;
       this.snapshot = EMPTY;
       this.selectionChanged = false;
     }
@@ -480,7 +487,17 @@ export class ComposerDrafts extends Listeners {
   }
 
   observeOutbox(submitted: readonly string[]): void {
-    for (const id of submitted) this.submitted.add(id);
+    if (this.target.kind !== "session") return;
+    let added = false;
+    for (const id of submitted) {
+      if (this.observedOutbox.has(id)) continue;
+      this.observedOutbox.add(id);
+      this.submitted.add(id);
+      added = true;
+    }
+    if (!added) return;
+    if (this.checkingReceipts) this.receiptCheckAgain = true;
+    else this.schedule();
   }
 
   private async checkReceipts(): Promise<void> {
@@ -495,6 +512,7 @@ export class ComposerDrafts extends Listeners {
         if (this.account !== account) return;
         this.record(id, "");
         this.submitted.delete(id);
+        this.observedOutbox.add(id);
       }
       if (this.account !== account) return;
       this.recoverReceipts = false;
@@ -504,6 +522,10 @@ export class ComposerDrafts extends Listeners {
     } finally {
       this.checkingReceipts = false;
       this.publish();
+      if (this.receiptCheckAgain) {
+        this.receiptCheckAgain = false;
+        this.schedule();
+      }
     }
   }
 
