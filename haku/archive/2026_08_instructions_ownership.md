@@ -6,7 +6,7 @@ This proposed splitting the manual by writability — roughly 210 lines of autho
 ducktape, roughly 370 lines of craft moving to `haku-state`. That is not what was done. The
 whole manual moved: goals, persona, voice, hard boundaries, run procedure and credential
 discovery all live in haku-state's root cards now, base-sync and its pin are gone, and
-<haku/README.md> § _Where things live_ records the outcome.
+[Haku README § Where things live](../README.md#where-things-live) records the outcome.
 
 Two things are worth carrying forward from it, which is why it is kept rather than deleted.
 

@@ -3,6 +3,7 @@
 This proposal makes a per-agent Git repository canonical for mutable policy, templates,
 presets and an event journal. Reconstruct prompts, pending approvals and UI state from
 the commit sequence at `HEAD`; forks share that history and propose changes through PRs.
+Start with pure Git and a thin sidecar, without host volume mirrors.
 The `adgn` paths below are proposed integration points, not implemented APIs.
 
 ## Recommended pattern
@@ -62,7 +63,7 @@ UTF-8 encoding without insignificant whitespace). This Git layout adds content o
 | MCP notifications         | Server/URI and optional etag, hash or summary reference.                                                                                             |
 | Active policy             | `state/policy/current/policy.py`; activation event references its source `ObjectId`.                                                                 |
 | Proposal                  | `state/policy/proposals/<id>/policy.py` plus optional author/date/title metadata.                                                                    |
-| `AgentFork`               | `from_branch`, `to_branch`, `at_event`, and `volume_plan` entries with `volume`, `mode: keep                                                         | fork | discard`, `kept_by`or`snapshot_ref`; the canonical schema calls the snapshot choice `snapshot`. |
+| `AgentFork`               | `from_branch`, `to_branch`, `at_event`, and `volume_plan` entries (see [Forking and volumes](#forking-and-volumes)).                                 |
 | `VolumeSnapshot`          | Logical volume, creation time, size estimate, driver/method and external tar/OCI/S3 identifier; no volume payload in Git.                            |
 | Run boundaries            | Start reason (`user`, `schedule`, `subagent`); finish status and optional summary reference.                                                         |
 | UI `Snapshot`             | Rebuildable prompt/policy/proposal/transcript view under `indexes/`.                                                                                 |
@@ -93,7 +94,8 @@ meta/branches.yaml                        # forks and resource owners
 ```
 
 Keep events diffable; mark payload objects binary/non-text in `.gitattributes`.
-Large streams/tool results can use LFS or external storage with content-hash pointers.
+For large streams/tool results, consider LFS/git-annex or content-hash pointers to
+S3, CAR files or an OCI registry.
 
 ## Git mapping and workflow
 
@@ -107,11 +109,12 @@ Large streams/tool results can use LFS or external storage with content-hash poi
 
 ## Forking and volumes
 
-Volumes remain outside Git. After a fork, exactly one branch can keep a live,
-non-restorable volume; others snapshot/fork it where supported or discard it.
-Record the plan in the fork event and `meta/branches.yaml`; snapshots carry external
-reconstruction references. A merge must resolve competing ownership out of band
-and record the winner in its merge commit.
+Apply the [resource invariants](schema.md#invariants-and-notes) outside Git.
+Each `volume_plan` entry names a `volume` and a mode: `keep` with a single
+`kept_by` branch for a live non-restorable volume, `fork` with an external
+`snapshot_ref` (the schema’s `snapshot`), or `discard`. Record the plan in the
+fork event and `meta/branches.yaml`. Resolve competing ownership out of band
+and record the winner in the merge commit.
 
 ## Interruption and substitution semantics
 
@@ -119,15 +122,6 @@ An interruption (crash, shutdown, approval denial or context reset) references a
 in-flight requests/tool calls. Replacement work emits `substitution` with original,
 replacement and reason. Later events reference the replacement while retaining that lineage.
 Identical canonical payloads produce identical event IDs, allowing idempotent re-emission.
-
-## Realization options and recommendation
-
-The proposed initial `adgn` realization is pure Git: canonical JSON/content hashes,
-event/object writers and a thin Git sidecar. It preserves ordinary PR/fork workflows
-without another store. Add LFS/git-annex for large objects if needed; alternatively,
-keep small events and content-hash pointer files in Git while moving large bodies
-to S3, CAR files or an OCI registry. Policy activation stays with the approval policy
-MCP server; no host volume mirrors are proposed.
 
 ## Graph-first state (property graph)
 
@@ -191,13 +185,7 @@ possible large-payload deduplication techniques, not prerequisites for the initi
 The [IPLD overview](ipld/overview.md) owns heads/config, CAR proposals, Git interlinking
 and read-only container integration; [Python notes](ipld/python.md) cover its client path.
 
-## Canonical schema
-
-[schema.md](schema.md) owns the shared logical types, relations and invariants for all realizations.
-
 ## Implementation plan (adgn)
-
-These phases remain proposals:
 
 1. Define journal/object Pydantic models under `adgn/agent/journal/models.py`, with
    `to_canonical_json()`/`content_hash()`, `JournalWriter` and `GitSidecar`.
@@ -207,8 +195,7 @@ These phases remain proposals:
 4. Record MCP/tool correlation and interruption/substitution semantics.
 5. Expose cached UI snapshots and a transcript-summary subagent with a defined trigger.
 
-Open work includes final layout/schema selection, PR validation/activation hooks,
-PR-gate integration with scoped credentials and a summarization prototype. Validate
-canonical-hash idempotence, schema checks and incremental reconstruction at `HEAD`,
+Choose the final layout/schema and integrate the PR gate with scoped credentials.
+Validate canonical-hash idempotence, schema checks and incremental reconstruction at `HEAD`,
 plus the repository's lint/type checks. The graph alternative would instead start
 with the typed store/projection/query layer described above.

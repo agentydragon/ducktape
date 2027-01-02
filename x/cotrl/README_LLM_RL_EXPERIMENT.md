@@ -6,7 +6,7 @@ This experiment tests language models' ability to learn from raw numerical feedb
 
 - **No semantic context**: Environments presented as opaque numerical states/actions
 - **Pure reward signal**: Only numerical rewards guide learning
-- **Multiple models**: Tests gpt-4o-mini, gpt-4o, and o1-mini (all with temp=1.0)
+- **Multiple models**: Tests gpt-4o-mini, gpt-4o, and o1-mini; temperature is set to 1.0 where supported
 - **Multiple environments**: From simple discrete (FrozenLake) to continuous (CartPole)
 
 ## Running the Experiment
@@ -41,7 +41,7 @@ This experiment tests language models' ability to learn from raw numerical feedb
 - `llm_rl_results_TIMESTAMP.json` - Full experimental data with all steps
 - `llm_rl_trajectories_TIMESTAMP.jsonl` - Trajectory data (states, actions, rewards)
 - `llm_rl_results_TIMESTAMP.png/.pdf` - Visualization grid:
-  - Rows: Models (gpt-4o-mini, gpt-4o, o1-mini)
+  - Rows: Models
   - Columns: Environments
   - Plots: Cumulative reward over timesteps with mean + confidence intervals
 
