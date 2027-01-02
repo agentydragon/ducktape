@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/intentrecord"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"google.golang.org/protobuf/proto"
 )
