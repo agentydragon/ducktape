@@ -563,6 +563,9 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
                     config_pb2.RESPONSES_DIALECT_LITE,
                     config_pb2.EXEC_ENCODING_JSON,
                 )
+                assert model.responses.store
+                assert model.responses.continuation == config_pb2.RESPONSES_CONTINUATION_PREVIOUS_RESPONSE
+                assert model.responses.transport == config_pb2.RESPONSES_TRANSPORT_WEBSOCKET
                 assert model.auto_compact_tokens == 829_800
                 assert set(model.reasoning_efforts) == {"", *route.reasoning_efforts}
             else:
