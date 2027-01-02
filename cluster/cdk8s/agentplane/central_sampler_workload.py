@@ -114,10 +114,7 @@ class CentralSampler(Construct):
             ),
             max_live_sessions=props.max_live_sessions,
             tool_budgets=props.tool_budgets,
-            buffer_limits=config_pb2.BufferLimits(
-                code_mode_journal_queue_events=256, content_working_set_bytes=1 << 20, content_working_set_entries=1024
-            ),
-            journal_code_mode_frames=props.journal_code_mode_frames,
+            buffer_limits=config_pb2.BufferLimits(content_working_set_bytes=1 << 20, content_working_set_entries=1024),
             background_migrations=database.background_migrations(),
             history_export_page_entries=props.history_export_page_entries,
             history_export_pages_per_turn=props.history_export_pages_per_turn,
