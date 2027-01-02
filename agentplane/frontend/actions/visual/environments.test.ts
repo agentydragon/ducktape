@@ -55,28 +55,6 @@ const pendingStoragePoolInventory = rpcExample(methods.listStoragePools, {
   compactCardExpands: false,
 });
 
-for (const fixture of [pendingStoragePoolLookup, pendingStoragePoolInventory]) {
-  visual(`test_storage_pool_recorded_arguments[${fixture.name}]`, "both", async (page, capture, viewport) => {
-    // Without a registered renderer, the same request uses the generic card.
-    await mountExample(
-      page,
-      viewport.width,
-      "environments",
-      fixture.name,
-      fixture.arguments,
-      fixture.result,
-      null,
-      "",
-      undefined,
-      fixture.copy
-    );
-    const card = page.locator("[data-action-visual=sidebar]");
-    await expect(card.getByRole("button", { name: /^Expand / })).toBeVisible();
-    await expect(card.getByRole("button", { name: /^Approve / })).toHaveCount(0);
-    await capture({ target: card, label: `environments.${fixture.name} · recorded-arguments card` });
-  });
-}
-
 presentations("environments", [
   rpcExample(methods.listEnvironments, {
     scopedRead: true,
@@ -255,3 +233,25 @@ presentations("environments", [
     resultText: "REQUESTED",
   }),
 ]);
+
+for (const fixture of [pendingStoragePoolLookup, pendingStoragePoolInventory]) {
+  visual(`test_storage_pool_recorded_arguments[${fixture.name}]`, "both", async (page, capture, viewport) => {
+    // Without a registered renderer, the same request uses the generic card.
+    await mountExample(
+      page,
+      viewport.width,
+      "environments",
+      fixture.name,
+      fixture.arguments,
+      fixture.result,
+      null,
+      "",
+      undefined,
+      fixture.copy
+    );
+    const card = page.locator("[data-action-visual=sidebar]");
+    await expect(card.getByRole("button", { name: /^Expand / })).toBeVisible();
+    await expect(card.getByRole("button", { name: /^Approve / })).toHaveCount(0);
+    await capture({ target: card, label: `environments.${fixture.name} · recorded-arguments card` });
+  });
+}
