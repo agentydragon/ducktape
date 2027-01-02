@@ -14,6 +14,32 @@ import (
 	testpostgres "github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
+func TestOpenPoolSkipsEmptyRegistry(t *testing.T) {
+	db, err := (Set{Table: "test_background"}).OpenPool(t.Context(), "invalid postgres URL", 2, 1)
+	if err != nil {
+		t.Fatalf("OpenPool() error = %v", err)
+	}
+	if db != nil {
+		_ = db.Close()
+		t.Fatal("OpenPool() returned a pool for an empty migration registry")
+	}
+}
+
+func TestOpenPoolWithMigrationsAttemptsDatabaseOpen(t *testing.T) {
+	set := Set{Table: "test_background", Migrations: []Migration{{Name: "migration"}}}
+	db, err := set.OpenPool(t.Context(), "invalid postgres URL", 2, 1)
+	if err == nil {
+		if db != nil {
+			_ = db.Close()
+		}
+		t.Fatal("OpenPool() succeeded for an invalid PostgreSQL URL")
+	}
+	if db != nil {
+		_ = db.Close()
+		t.Fatal("OpenPool() returned a pool along with an error")
+	}
+}
+
 type itemCursor struct {
 	ID int64 `json:"id"`
 }
