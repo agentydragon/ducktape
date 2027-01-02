@@ -52,7 +52,9 @@ func TestReconcileTimeoutLeavesSessionForNextClaim(t *testing.T) {
 	host, _ := newFakeCodeModeManager(t)
 	host.store = timed
 	driver := New(Dependencies{
-		Store: timed, Settings: fixtureSettings(), ClaimLease: timed.Claim, ReleaseLease: timed.Release,
+		// Shorten the deadline for the blocked reconciliation, not for lease
+		// admission and release, which use the ordinary fixture budgets.
+		Store: timed, Settings: fixtureSettings(), ClaimLease: store.Claim, ReleaseLease: store.Release,
 		NewExecutor: executor.New, OpenCodeSession: host.OpenSession, CodeHost: host,
 	}, drainOnlySlot{drain: make(chan struct{})})
 	driver.Drive(t.Context(), session.ID)
