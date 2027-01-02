@@ -139,7 +139,7 @@ spec:
                       app.kubernetes.io/name: clickhouse-keeper
                   topologyKey: kubernetes.io/hostname
           containers:
-            - image: clickhouse/clickhouse-keeper:26.11.8.18@sha256:58c3998460477a59de0f6c8ff0ae50d9191ce53bdbde3704ef446bf9f22ee877
+            - image: clickhouse/clickhouse-keeper:26.12.11.7@sha256:1a1d9d2fae0107e1102e80a3bd98e29f65aafb6f6c98f68ff0f3c8c253eb5e7f
               imagePullPolicy: IfNotPresent
               name: clickhouse-keeper
               resources:
@@ -422,7 +422,7 @@ spec:
                       app.kubernetes.io/name: clickhouse
                   topologyKey: kubernetes.io/hostname
           containers:
-            - image: clickhouse/clickhouse-server:26.11.8.18@sha256:27a31ac7f6f312d4e6c6e547e8334a815a30a5e9c18390c79052962b5b77c28f
+            - image: clickhouse/clickhouse-server:26.12.11.7-ubuntu@sha256:2d7589476475853f84c960860b684c90d786d4f6f2133233b2b3a71b3181e6f7
               imagePullPolicy: IfNotPresent
               name: clickhouse
               ports:
@@ -469,7 +469,7 @@ spec:
                       app.kubernetes.io/name: clickhouse
                   topologyKey: kubernetes.io/hostname
           containers:
-            - image: clickhouse/clickhouse-server:26.11.8.18@sha256:27a31ac7f6f312d4e6c6e547e8334a815a30a5e9c18390c79052962b5b77c28f
+            - image: clickhouse/clickhouse-server:26.12.11.7-ubuntu@sha256:2d7589476475853f84c960860b684c90d786d4f6f2133233b2b3a71b3181e6f7
               imagePullPolicy: IfNotPresent
               name: clickhouse
               ports:
@@ -517,7 +517,7 @@ spec:
                       app.kubernetes.io/name: clickhouse
                   topologyKey: kubernetes.io/hostname
           containers:
-            - image: clickhouse/clickhouse-server:26.11.8.18@sha256:27a31ac7f6f312d4e6c6e547e8334a815a30a5e9c18390c79052962b5b77c28f
+            - image: clickhouse/clickhouse-server:26.12.11.7-ubuntu@sha256:2d7589476475853f84c960860b684c90d786d4f6f2133233b2b3a71b3181e6f7
               imagePullPolicy: IfNotPresent
               name: clickhouse
               ports:
