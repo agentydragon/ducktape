@@ -346,36 +346,39 @@ it.each(["leave the session", "renew the workset"])(
   }
 );
 
-it("transfers a protected UNKNOWN receipt while keeping its exact text and subsequent observations in memory", async () => {
-  const store = await restoredStore("session");
-  await store.remember(COMMAND);
-  await store.markAttempted(COMMAND.commandId);
-  const member = dispatch(COMMAND, DeliveryState.UNKNOWN, "2026-10-14T12:00:00Z");
-  const check = vi
-    .fn()
-    .mockResolvedValue([
-      currentReceipt({ ...member, command: COMMAND, operation: Operation.SUBMIT_INPUT, receiptVersion: 3n }),
-    ]);
-  const stop = watchCommandOwnership(store, check, new AbortController().signal);
-  try {
-    await vi.waitFor(async () => expect((await restoredStore("session")).getSnapshot().commands).toEqual([]));
-    expect(store.getSnapshot().commands[0]?.command).toMatchObject({
-      operation: { value: { text: COMMAND.operation.case === "submitInput" && COMMAND.operation.value.text } },
-    });
-    expect(store.getSnapshot().commands[0]?.dispatch?.state).toBe(DeliveryState.UNKNOWN);
-    expect(await store.markAttempted(COMMAND.commandId, COMMAND)).toBe(false);
-    expect(await store.updateDispatch(COMMAND.commandId, { ...member, state: DeliveryState.FAILED })).toBe(true);
-    expect(store.getSnapshot().commands[0]?.dispatch?.state).toBe(DeliveryState.FAILED);
-    await store.observeCommandIds(new Set([COMMAND.commandId]));
-    expect(store.getSnapshot().inputEchoes[0]?.commandId).toBe(COMMAND.commandId);
-    expect((await restoredStore("session")).getSnapshot().inputEchoes).toEqual([]);
-    await store.acknowledgeEcho(COMMAND.commandId);
-    expect(store.getSnapshot().inputEchoes).toEqual([]);
-    expect((await restoredStore("session")).getSnapshot().inputEchoes).toHaveLength(0);
-  } finally {
-    stop();
+it.each([COMMAND_TARGET.environmentUid, ""])(
+  "transfers a protected UNKNOWN receipt for Environment UID %j while keeping the original in memory",
+  async (environmentUid) => {
+    const store = await restoredStore("session");
+    await store.remember(COMMAND);
+    await store.markAttempted(COMMAND.commandId);
+    const member = { ...dispatch(COMMAND, DeliveryState.UNKNOWN, "2026-10-14T12:00:00Z"), environmentUid };
+    const check = vi
+      .fn()
+      .mockResolvedValue([
+        currentReceipt({ ...member, command: COMMAND, operation: Operation.SUBMIT_INPUT, receiptVersion: 3n }),
+      ]);
+    const stop = watchCommandOwnership(store, check, new AbortController().signal);
+    try {
+      await vi.waitFor(async () => expect((await restoredStore("session")).getSnapshot().commands).toEqual([]));
+      expect(store.getSnapshot().commands[0]?.command).toMatchObject({
+        operation: { value: { text: COMMAND.operation.case === "submitInput" && COMMAND.operation.value.text } },
+      });
+      expect(store.getSnapshot().commands[0]?.dispatch?.state).toBe(DeliveryState.UNKNOWN);
+      expect(await store.markAttempted(COMMAND.commandId, COMMAND)).toBe(false);
+      expect(await store.updateDispatch(COMMAND.commandId, { ...member, state: DeliveryState.FAILED })).toBe(true);
+      expect(store.getSnapshot().commands[0]?.dispatch?.state).toBe(DeliveryState.FAILED);
+      await store.observeCommandIds(new Set([COMMAND.commandId]));
+      expect(store.getSnapshot().inputEchoes[0]?.commandId).toBe(COMMAND.commandId);
+      expect((await restoredStore("session")).getSnapshot().inputEchoes).toEqual([]);
+      await store.acknowledgeEcho(COMMAND.commandId);
+      expect(store.getSnapshot().inputEchoes).toEqual([]);
+      expect((await restoredStore("session")).getSnapshot().inputEchoes).toHaveLength(0);
+    } finally {
+      stop();
+    }
   }
-});
+);
 
 it("transfers current originals in a mixed batch and keeps authored bytes for missing receipts", async () => {
   const store = await restoredStore("session");
@@ -423,6 +426,7 @@ it("requires protected page membership and an exact original before removing loc
     ...dispatch(COMMAND, DeliveryState.FAILED, "2026-10-14T12:00:00Z"),
     operation: Operation.SUBMIT_INPUT,
   };
+  await store.updateDispatch(COMMAND.commandId, member);
   const saved = await stored("input-1");
   const lookup = vi.fn().mockResolvedValue([]);
   const waitCheck = async (times: number) => {

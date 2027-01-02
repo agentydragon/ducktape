@@ -432,7 +432,6 @@ export class LocalCommands {
     const original = receipt.command;
     if (
       receipt.commandId !== id ||
-      !receipt.environmentUid ||
       receipt.sessionId !== this.sessionId ||
       !original ||
       original.commandId !== id ||
