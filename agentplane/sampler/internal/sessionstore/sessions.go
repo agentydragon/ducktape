@@ -23,34 +23,45 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// NewConfiguration derives the durable executor binding from a HarnessHost request.
+// NewConfiguration derives the optional durable executor binding from a HarnessHost request.
 // Only the first successful Executor OpenSession establishes the incarnation fence.
 func NewConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
 	spec := proto.CloneOf(request.GetSpec())
 	p := spec.GetPlacement()
-	uid := sessionplacement.TargetUID(p)
-	if p.GetCentralSamplerV1() == nil || uid == "" {
+	if p.GetCentralSamplerV1() == nil {
 		return nil, protocol.ErrInvalid
 	}
-	return &sessionconfig.Configuration{
+	configuration := &sessionconfig.Configuration{
 		SessionId: request.GetSessionId(), Spec: spec,
 		SetupScript: request.SetupScript, ExecutionIdentity: request.GetExecutionIdentity(),
-		Executor: &identitypb.EnvironmentDestination{
+	}
+	if uid := sessionplacement.TargetUID(p); uid != "" {
+		configuration.Executor = &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: uid},
-		},
-	}, nil
+		}
+	}
+	if !validSessionPlacement(configuration) {
+		return nil, protocol.ErrInvalid
+	}
+	return configuration, nil
+}
+
+func validSessionPlacement(request *sessionconfig.Configuration) bool {
+	spec := request.GetSpec()
+	placement := spec.GetPlacement()
+	executor := request.GetExecutor()
+	if sessionplacement.HasNoExecutor(placement) {
+		return executor == nil && request.SetupScript == nil && spec.GetCwd() == "" && request.GetExpectedIncarnationUid() == ""
+	}
+	return placement.GetCentralSamplerV1() != nil && sessionplacement.ValidExecutor(executor) &&
+		sessionplacement.TargetUID(placement) == executor.GetTarget().GetUid()
 }
 
 func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Configuration, ownerKey string, api protocol.APIStyle, platformInstructions *string) (*Session, error) {
 	if request == nil || request.GetSessionId() == "" || request.GetSpec() == nil || !peertls.IsServiceURI(ownerKey) || (platformInstructions != nil && strings.TrimSpace(*platformInstructions) == "") {
 		return nil, protocol.ErrInvalid
 	}
-	executor := request.GetExecutor()
-	if !sessionplacement.ValidExecutor(executor) {
-		return nil, protocol.ErrInvalid
-	}
-	placement := request.GetSpec().GetPlacement()
-	if placement.GetCentralSamplerV1() == nil || sessionplacement.TargetUID(placement) != executor.GetTarget().GetUid() {
+	if !validSessionPlacement(request) {
 		return nil, protocol.ErrInvalid
 	}
 	if request.GetExecutionIdentity().GetUid() == "" {

@@ -20,6 +20,7 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -134,13 +135,15 @@ func (s *HarnessHost) CreateSession(ctx context.Context, request *harnesshostpb.
 	}
 	spec := request.GetSpec()
 	if !canonicaluuid.Valid(request.GetSessionId()) ||
-		len(spec.GetInstructions()) > 1024*1024 || len(spec.GetCwd()) > 4096 || len(request.GetSetupScript()) > 65536 ||
-		!strings.HasPrefix(spec.GetCwd(), "/") {
+		len(spec.GetInstructions()) > 1024*1024 || len(spec.GetCwd()) > 4096 || len(request.GetSetupScript()) > 65536 {
 		return nil, status.Error(codes.InvalidArgument, "invalid sampler request")
 	}
 	configuration, err := s.sessionConfiguration(request)
 	if err != nil {
 		return nil, err
+	}
+	if configuration.GetExecutor() != nil && !strings.HasPrefix(spec.GetCwd(), "/") {
+		return nil, status.Error(codes.InvalidArgument, "cwd must be absolute for a Sampler Session with an Environment")
 	}
 	modelConfig, modelConfigured := s.Settings.GetModels()[spec.GetModel()]
 	if !modelConfigured {
@@ -164,9 +167,13 @@ func (s *HarnessHost) CreateSession(ctx context.Context, request *harnesshostpb.
 }
 
 func (s *HarnessHost) sessionConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
+	if sessionplacement.HasNoExecutor(request.GetSpec().GetPlacement()) &&
+		(request.SetupScript != nil || request.GetSpec().GetCwd() != "") {
+		return nil, status.Error(codes.InvalidArgument, "a Sampler Session without an Environment cannot set setup_script or cwd")
+	}
 	configuration, err := sessionstore.NewConfiguration(request)
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "central_sampler_v1.executor_environment_uid is required")
+		return nil, status.Error(codes.InvalidArgument, "invalid central_sampler_v1 placement")
 	}
 	return configuration, nil
 }

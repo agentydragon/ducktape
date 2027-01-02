@@ -10,7 +10,7 @@ from agentplane.env.native.codex.testing import responses_sse
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.system_tests.driver.central_sampler import central_stack
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS
+from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS, POD
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.native_environment import wait_until_running
@@ -200,6 +200,87 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
             )
             + "\n"
         )
+
+
+async def session_without_environment_uses_process_tools(
+    cluster: Cluster, scripted: ScriptedUpstream, model_id: str
+) -> None:
+    session_id, first_id, process_id = (str(uuid4()) for _ in range(3))
+    async with central_stack(cluster, backend=POD) as deployed:
+        created = await deployed.dispatcher.CreateSession(
+            session_dispatcher_pb2.CreateSessionRequest(
+                session_id=session_id,
+                identity_uid=deployed.identity.uid,
+                spec=session_pb2.SessionSpec(
+                    placement=session_pb2.SessionPlacement(central_sampler_v1=session_pb2.CentralSamplerV1Placement()),
+                    model=model_id,
+                ),
+            ),
+            timeout=15,
+        )
+        assert not created.session.placement.central_sampler_v1.HasField("executor_environment_uid")
+        model = scripted.session_model(session_id, session_pb2.HARNESS_CODEX)
+        assert isinstance(model, CodexModel)
+
+        await submit_exact_input(deployed, session_id, command_id=first_id, text="Reply before using any Executor.")
+        await model.reply(await model.request(), Text("Ready."))
+        first_cursor = await wait_for_turn_status(deployed, session_id, first_id, event_pb2.TURN_STATUS_COMPLETED)
+        first_summary = await wait_for_history_fold(deployed, session_id, first_cursor)
+        assert first_summary.attached.setup_state == session_pb2.SETUP_STATE_NOT_REQUIRED
+        assert not first_summary.HasField("environment_uid")
+
+        deployment = "deployment/central-sampler"
+        await cluster.kubectl("rollout", "restart", deployment)
+        await cluster.wait_for_rollout(deployment)
+
+        await submit_exact_input(deployed, session_id, command_id=process_id, text="Run the test command.")
+        request = await model.request()
+        assert request.native.client_metadata.session_id == session_id
+        cell = (
+            "const environment_uid = "
+            + json.dumps(deployed.environment_uid)
+            + ";\n"
+            + """
+if (Object.hasOwn(tools, "exec_command") || Object.hasOwn(tools, "write_stdin")) {
+  throw new Error("A Session without an Environment must not have fixed command tools");
+}
+async function processRPC(name, args) {
+  const reply = await tools["processes__" + name]({arguments: {environment_uid, ...args}});
+  if (reply.isError || reply.structuredContent.rpc_error) throw new Error(JSON.stringify(reply));
+  return reply.structuredContent;
+}
+const started = await processRPC("StartProcess", {
+  argv: ["/bin/sh", "-c", "printf test-process-output"], cwd: "file:///tmp", idle_timeout: "60s"
+});
+let page = started.output;
+let stdout = page.stdout ?? "";
+while (!page.closed || page.more) {
+  ({output: page} = await processRPC("ReadProcess", {
+    process_id: started.process_id, offset: page.next_offset ?? "0", wait: "1s"
+  }));
+  stdout += page.stdout ?? "";
+}
+text(JSON.stringify({stdout, exit_code: page.exit_code}));
+"""
+        )
+        async with request._exchange as exchange:
+            await exchange.send(
+                *responses_sse.response_stream(
+                    [responses_sse.CustomToolCall("test-process-call", "exec", cell)], model=model_id
+                ).events
+            )
+        followup = await model.request()
+        (output,) = [item for item in followup.tool_outputs if item.call_id == "test-process-call"]
+        raw = "\n".join(output.blocks)
+        _, separator, result_json = raw.partition("Output:\n")
+        assert separator, raw
+        assert json.loads(result_json) == {"stdout": "test-process-output", "exit_code": 0}
+        await model.reply(followup, Text("The command completed."))
+        last_cursor = await wait_for_turn_status(deployed, session_id, process_id, event_pb2.TURN_STATUS_COMPLETED)
+        summary = await wait_for_history_fold(deployed, session_id, last_cursor)
+        assert not summary.HasField("environment_uid")
+        assert summary.attached.session_id == session_id
+        assert last_cursor > first_cursor
 
 
 # gazelle:include_dep @pypi//protobuf

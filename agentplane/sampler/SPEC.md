@@ -33,11 +33,11 @@ reading Session rows, and slow sends are bounded by the RPC timeout.
 ## Identity and admission
 
 `HarnessHost.CreateSession` binds a canonical public Session UUID
-to a `SessionSpec` whose placement is `central_sampler_v1` with one `executor_environment_uid`.
-The authenticated caller’s exact service SPIFFE ID is its owner key. The sampler builds its fixed
-`EnvironmentDestination` from the placement's executor UID. Retained configurations
-can carry an executor name, a legacy namespace and a matching owner. A retry compares the exact Environment and all
-other admission fields without rewriting that original destination or its History journal pin.
+to a `SessionSpec` whose placement is `central_sampler_v1`. The authenticated caller's exact
+service SPIFFE ID is its owner key. When placement names an `executor_environment_uid`, the
+Sampler derives a fixed `EnvironmentDestination`. Otherwise it rejects `cwd` and any present
+`setup_script`, and opens the Session without setup or a fixed Executor. Creation retries compare
+the immutable admission, including the presence or absence of the Environment.
 The public creation request carries no executor destination or expected incarnation.
 Its first fresh Executor `OpenSession` through Environments omits that precondition. Environments resolves the exact
 Environment and verifies its current Runtime connection, binds the forwarded request to that
@@ -45,10 +45,9 @@ incarnation, and returns it in the first response. Before using the execution se
 atomically stores that verified incarnation and the execution-session ID under its owner lease.
 All later calls fence on that incarnation. Retained legacy Session configurations keep their
 existing executor and incarnation binding through a separate, wire-compatible stored configuration
-message. Creation retries compare immutable configuration,
-independently of changes to the stored incarnation. History announcements carry the derived
-`EnvironmentDestination` and repeat the placement equality check. The
-Dispatcher supplies the execution Identity named by the executor's Environment. The Sampler requires its
+message. Creation retries ignore changes to the stored incarnation. History announcements include
+the derived destination only for fixed placement. The Dispatcher supplies the execution Identity.
+The Sampler requires its
 UID and retains the UID alone in the immutable configuration across retries and restarts. The authenticated sampler
 actor remains the journal producer identity and is retained separately by History. History and
 Executor connections verify the exact receiver service URI and present
@@ -143,10 +142,10 @@ its retries, cannot be cut by steering; new input waits for the next step. Codex
 
 Dispatcher routes `SessionSpec.placement=central_sampler_v1` directly to a configured sampler. Its
 native `HarnessHostClient` continues to serve wrapped Codex/Claude selected by
-`environment_hosted.harness`. There is no central-to-native fallback. Initial open
-requires a ready incarnation; later central commands do not wake or wait for executor readiness.
-The executor Environment UID is fixed for the Session (V1 requires an exact executor environment). A verified new incarnation of that same Environment can be adopted at
-execution-session initialization, including after suspend and resume.
+`environment_hosted.harness`. There is no central-to-native fallback. A Session without an
+Environment gets no fixed command tools. It can call `processes__*` as its retained Identity,
+naming an exact `environment_uid` for each call. For fixed placement, a verified new incarnation
+of that same Environment can be adopted at execution-session initialization.
 
 The executor `OpenSession` initialization handshake has its own positive
 `executor_initialize_timeout` setting, independent of `rpc_timeout`. The Code Mode host binding does not depend on executor reachability:

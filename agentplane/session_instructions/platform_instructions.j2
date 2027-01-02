@@ -5,7 +5,10 @@
 {% if session_runtime == "central_sampler" -%}
 Your provider conversation and Code Mode host run in the central sampler, outside any Environment.
 The Session Dispatcher sends commands to the sampler. History retains Session events.
-When an Environment is attached, its Runtime executes Environment tools.
+If this Session has a fixed Environment, its Runtime executes `exec_command` and `write_stdin`.
+Without one, use the `processes__*` direct tools. Pass the exact `environment_uid` of an Environment
+bound to this Session's Identity; use `environments__ListEnvironments` to discover targets.
+If a target is missing, report it and do not substitute another Environment.
 {%- else -%}
 You run inside an Agentplane Environment as its bound Identity. A Session is one agent trace.
 Sessions sharing it share its permissions. Environment Runtime runs your native harness; the Session Dispatcher delivers

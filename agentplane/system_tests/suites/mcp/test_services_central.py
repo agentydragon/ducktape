@@ -40,5 +40,18 @@ async def test_pod_central_sampler_exec_resumes_after_environment_suspend_resume
     )
 
 
+@pytest.mark.scripted_model
+@pytest.mark.timeout(600)
+async def test_central_sampler_without_environment_uses_process_tools_after_restart(
+    cluster: Cluster, scripted: ScriptedUpstream, stack_inputs: StackInputs
+) -> None:
+    selected_model_ids = stack_inputs.fixture.selected_model_ids
+    if selected_model_ids is None or selected_model_ids.central_sampler is None:
+        raise ValueError("central sampler fixture is missing its selected model ID")
+    await central_sampler.session_without_environment_uses_process_tools(
+        cluster, scripted, selected_model_ids.central_sampler
+    )
+
+
 if __name__ == "__main__":
     pytest_bazel.main()

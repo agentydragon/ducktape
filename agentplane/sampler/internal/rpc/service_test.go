@@ -166,6 +166,19 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 		{name: "missing UID", mutate: func(r *harnesshostpb.CreateSessionRequest) {
 			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = nil
 		}, want: codes.InvalidArgument},
+		{name: "no Environment", mutate: func(r *harnesshostpb.CreateSessionRequest) {
+			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = nil
+			r.Spec.Cwd = ""
+		}, want: codes.OK},
+		{name: "no Environment with explicitly empty setup", mutate: func(r *harnesshostpb.CreateSessionRequest) {
+			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = nil
+			r.Spec.Cwd = ""
+			r.SetupScript = new("")
+		}, want: codes.InvalidArgument},
+		{name: "explicitly empty UID", mutate: func(r *harnesshostpb.CreateSessionRequest) {
+			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = new("")
+			r.Spec.Cwd = ""
+		}, want: codes.InvalidArgument},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			host := HarnessHost{Sampler: Sampler{Settings: fixtureSettings()}}
@@ -188,6 +201,12 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 					t.Fatalf("stored setup_script = %v, want %v", configuration, request)
 				}
 				destination := configuration.GetExecutor()
+				if request.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid == nil {
+					if destination != nil {
+						t.Fatalf("executor for Session without an Environment = %v", destination)
+					}
+					return
+				}
 				if destination.GetTarget().GetNamespace() != "" || destination.GetTarget().GetName() != "" || destination.GetTarget().GetUid() != "environment-uid" || destination.GetOwner() != nil || configuration.GetExpectedIncarnationUid() != "" {
 					t.Fatalf("configuration=%v", configuration)
 				}
