@@ -187,7 +187,7 @@ async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
             output = one(o for o in request.tool_outputs if o.call_id == call.call_id)
             return one(line for block in output.blocks for line in block.splitlines() if line.startswith("{"))
 
-        subscription = json.loads(await command(subscribe))["id"]
+        subscription = json_format.Parse(await command(subscribe), session_dispatcher_pb2.MailboxSubscription)
         async for attempt in exception_attempts(timeout=30, interval=1):
             with attempt:
                 raw = await command(
@@ -216,7 +216,7 @@ async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
                     for notice in notices
                 ), "the model has not received the terminal replay notice"
 
-        assert list(terminal.event.subscription_ids) == [subscription]
+        assert list(terminal.event.subscription_ids) == [subscription.subscription_id]
         acknowledged = await command(
             json_command(
                 "rpc",

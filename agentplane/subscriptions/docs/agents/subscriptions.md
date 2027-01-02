@@ -102,7 +102,7 @@ cursor. Action history replay covers approval/completion between submission and 
 Retry creation with the identical body and subscription key. Keys are local to the Session's inbox:
 changing the body under the same key is refused with `ALREADY_EXISTS`, and reusing a cancelled
 subscription's key returns that cancelled record. Confirm success and retain the returned
-subscription `id`, `sessionId`, and which task depends on it. A failed creation is not a subscription.
+subscription `subscriptionId`, `sessionId`, and which task depends on it. A failed creation is not a subscription.
 
 ## Wait without polling
 
@@ -118,11 +118,22 @@ not proof that the current head passed required checks.
 
 ## Health, expiry, and cleanup
 
-Inspect `agentplane notifications subscription ID` (or `agentplane notifications subscriptions` to list) for source failures
-and expiry. Read `expiresAt` and the failure fields `errorKind`, `error`, `errorSince` and `retryAt` in the response. For a GitHub pull request, `github.subject.retryAt`
-shows the next mergeability refresh while the result is pending, without a failure or an inbox notice.
-On inbox reads, `inbox.deliveryError` says why a
-notice could not be delivered and `notice` how far the latest one got. If creation or delivery fails,
+Inspect `agentplane notifications subscription ID` or list with `agentplane notifications subscriptions`.
+Each record is a Dispatcher `MailboxSubscription`. Keep its `subscriptionId` and check `expiresAt`
+and `cancelled` (present when true). `accepted` is absent while the provider's decision is pending,
+`true` when accepted, and `false` when refused. `decisionCursor` points to the inbox entry with the decision.
+
+An accepted watch can still have a source failure. For an active watch, read the separate
+`providerStatus` in the full Dispatcher response:
+
+```bash
+agentplane rpc sessions GetSubscription '{"sessionId":"SESSION_ID","subscriptionId":"SUBSCRIPTION_ID"}'
+```
+
+If reported, `providerStatus` carries the last successful check and the current source error.
+If it is absent, health is unknown. For inbox delivery failures, call
+`agentplane rpc sessions GetMailboxStatus '{"sessionId":"SESSION_ID"}'` and inspect `latestNotice.state`
+and `latestNotice.reason`. If creation or delivery fails,
 use a bounded status check or explain the limitation; do not claim monitoring is active.
 A notice waits until the Environment runs again.
 Automatic wake requires wake on send and cannot override a manual stop.
