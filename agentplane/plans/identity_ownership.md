@@ -15,9 +15,7 @@ Absorbs the former `IDENTITY_CLEANUP_REFERENCE_DECISION`. Settled inputs stay wh
 deleting an environment never deletes its Identity; deleting an Identity is blocked while an Environment,
 open Session or Connection names it, [section 3](#3-deleting-an-identity)) and
 [explicit Session deletion](session_environment_model.md#environment-deletion-and-explicit-session-deletion)
-(not implemented). The wider question of which records leave Kubernetes is
-[`KUBERNETES_DECOUPLING_DESIGN`](task_dag.md#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes);
-this plan is its Identity case.
+(not implemented). [Kubernetes decoupling](kubernetes_decoupling.md) lists what still needs a cluster.
 
 Out of scope: deleting an Environment whose Runtime cannot recover
 ([`ENVIRONMENT_QUIESCENCE_DESIGN`](task_dag.md#environment_quiescence_design--redesign-environment-stopping-and-session-settlement)).
@@ -370,7 +368,6 @@ that relationship, or which existing grant and revoke RPCs the Actions use.
   exactly; never resolve a retained name to a successor.
 - File nodes for rule enforcement, the Session stop state, the bind/unbind operations, the use-time
   check at the execution service and the teardown owner. The reference tables above are the first input to
-  [`RECORD_COLOCATION_DESIGN`](task_dag.md#record_colocation_design--which-records-share-a-database-or-service)
-  and the Identity trace of `KUBERNETES_DECOUPLING_DESIGN`.
+  [`RECORD_COLOCATION_DESIGN`](task_dag.md#record_colocation_design--which-records-share-a-database-or-service).
 - Not verified: staging data (no live counts, no race observed); Connection and inbox behaviour on a
   deleted Identity is read from code, not exercised.

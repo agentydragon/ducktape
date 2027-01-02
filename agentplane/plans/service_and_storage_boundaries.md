@@ -34,16 +34,15 @@ reliability and performance, strongly prefer fewer deployments (e.g. 3–5 over 
 ## What Agentplane must support
 
 Test each installation with unused listeners, credentials, databases and startup
-dependencies absent. Choose a [cluster-free workflow](kubernetes_decoupling.md)
-with no API server on either side.
+dependencies absent. [Kubernetes decoupling](kubernetes_decoupling.md) lists what still needs a cluster.
 
 - **External MCP.** Authenticate a Connection, apply the Identity's approval policy,
   complete a remote Action and retrieve its decision and outcome without the proxy,
   interception CA, hosted compute, Sessions, sampler or History.
 - **Central sampler.** Resume from durable state with a provider and no native harness.
   Start with [zero Environments](session_environment_model.md#a-central-session-can-use-zero-one-or-many-environments)
-  for inference and remote Actions. Creation still requires a target despite lazy
-  executor acquisition. Verify Identity, inbox and available tools after a replica roll.
+  for inference and remote Actions. Creation names no Environment; each command names one bound to the
+  Session's Identity. Verify Identity, inbox and available tools after a replica roll.
 - **Managed compute.** Run native Codex or Claude Code without the sampler or external
   MCP. Explore host networking or offline operation when the model permits. An
   [Identity may run any command in its own Environment](#who-can-run-commands-in-an-environment)

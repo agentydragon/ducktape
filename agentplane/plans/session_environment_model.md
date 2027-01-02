@@ -422,7 +422,7 @@ and acknowledgements. Under [the lifetime review](task_dag.md#session_and_inbox_
 - Reconcile Dispatcher subscriptions, pending notices and GitHub source
   progress across separate commits. Distinguish suspension, unreachable
   compute and permanent loss. Retain unread messages and exact UID fences.
-- Specify [notifications without attachments](task_dag.md#central_session_notifications--inboxes-for-sessions-without-environments).
+- Keep notifications for Sessions without an Environment, which subscribe and receive notices by Session ID.
   Preserve authorized wake without selecting an arbitrary target.
 - For a missing Identity, restrict inspection and administration to human
   operators through an authenticated, explicitly privileged service. Scope
@@ -550,7 +550,7 @@ submitInput(N, otherCommandId, "Inspect the project")
 
 ## Session address inventory and follow-up work
 
-Coordinate the [data-preserving cutover](task_dag.md#central_session_without_environment--central-session-without-an-environment).
+Coordinate the [data-preserving cutover](task_dag.md#central_session_environment_contract--retire-the-fixed-executor).
 Keep [delivery authority](../docs/runner_delivery_and_harness_design.md#destination-checks-and-authority)
 separate from address lookup. Broader provisioning, service regrouping and
 multi-target UI need not block initial zero-Environment support.

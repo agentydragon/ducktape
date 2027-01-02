@@ -437,10 +437,9 @@ numbers.
   Session's History and calls `DecideActionRequest`. The Action Service stores that call as a shadow verdict,
   shown only after Rai decides. The test cases of step 10 run on demand beside it.
 - **Judge.** False approvals and needless holds per class, from the live requests and the test cases.
-- **Sequence.** After [environment-free central Sessions](task_dag.md#environment-free-central-sessions): the
-  reviewer runs without an Environment (`CENTRAL_SESSION_WITHOUT_ENVIRONMENT`). Its nudges are Dispatcher mailbox
-  entries and notices, which reach a Session through its placement, so they need no provider subscriptions
-  (`CENTRAL_SESSION_NOTIFICATIONS`). Unverified by test.
+- **Sequence.** [Sampler Sessions without an Environment](task_dag.md#environment-free-central-sessions) run on
+  staging, so the reviewer runs with none. Its nudges are Dispatcher mailbox entries and notices, which reach a
+  Session by its ID, so they need no provider subscriptions. Unverified by test.
 - **Setup.** Rai launches the reviewer from the reviewer SessionPreset, then sets the reviewed Session's option to
   shadow, naming that reviewer Session.
 - **Off.** Rai sets the option to off. The reviewer has no decide authority, so nothing else needs revoking.

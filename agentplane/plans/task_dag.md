@@ -42,21 +42,19 @@ ranked above the other. Order within a group is sequencing, not rank. Work these
 
 **Executor and Environment wiring and agent RPCs in one consistent state.**
 
-- [Sampler Sessions without an Environment attachment](#environment-free-central-sessions): per-call targets, then
-  readers, App views and provider subscriptions, writers and the contract. The Sampler already reaches Executors
-  through the Identity route. Rai, 2027-01-02 08:08 UTC, to the whole chain: "1234 can proceed via worker
+- [Sampler Sessions without an Environment attachment](#environment-free-central-sessions) run on staging.
+  Left: retire the fixed executor. Rai, 2027-01-02 08:08 UTC, to the whole chain: "1234 can proceed via worker
   orchestration".
-- The [MCP Pod milestone](#mcp-pod-milestone), including the `claude-ai` workflow. Process tools work over
-  MCP; who owns a process is [deferred](#process_ownership_design--who-owns-a-processservice-process). The milestone
-  is still the next concrete goal (2026-12-28; reaffirmed 20:40 UTC): **an agent connected through MCP starts a
-  Pod and runs commands in it under automatic approval.** The milestone section lists the gaps in order.
+- The [MCP Pod milestone](#mcp-pod-milestone) is met for `claude-ai` (2027-01-02): **an agent connected through MCP
+  starts a Pod and runs commands in it under automatic approval.** Launch limits are left. Who owns a process is
+  [deferred](#process_ownership_design--who-owns-a-processservice-process).
 - [Agent-facing RPCs](#agent-facing-rpcs) and
   [generic gRPC tools](#agent_generic_rpc_tools--consider-generic-grpc-tools-instead-of-one-tool-per-rpc).
 - Wiring decisions: [address HarnessHost and Executor apart from their Environment](#runtime_service_addresses_design--address-harnesshost-and-executor-apart-from-their-environment)
   and [keep the Runtime incarnation fence at all](#runtime_incarnation_fence_design--keep-the-runtime-incarnation-fence-at-all).
 
 **Design for usability:** [`AUTO_APPROVAL_DESIGN`](#auto_approval_design--approve-more-actions-without-the-operator),
-an opt-in reviewer Session, piloted in shadow once Sampler Sessions run without an Environment.
+an opt-in reviewer Session, piloted in shadow on a Sampler Session with no Environment.
 
 ### MCP Pod milestone
 
@@ -66,35 +64,33 @@ be a thing we prioritize if there are still gaps in it, I assume at least execut
 mcp". Follow the [staging workflow](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging).
 The caller runs as itself. Neither a native Session nor a new Identity is required.
 
-`claude-ai` runs processes over MCP as itself (2027-01-01) and creates and deletes its own Volumes in its
-storage pool (2027-01-02). Left, in order: the manual proof's capacity check; then a staging grant with budget and
-lifetime limits that the caller uses over MCP as its own Identity.
+Met for `claude-ai` on 2027-01-02, over MCP as itself and with no approval. On 2027-01-01 it launched a Pod,
+told stdout from stderr, saw exit 7, drove a long command, interrupted it and deleted the Pod. On 2027-01-02 it
+created two Volumes in `ssd-local-delete`, launched an Environment on them, saw a process end on its idle timeout
+and deleted the Environment. A second Environment started on the same Volumes. After it and both Volumes were
+deleted, the pool's reserved bytes were back where they began. The grants are
+`claude-ai-retained-environment-launch` and `claude-ai-disposable-volumes`
+([staging policies](../../cluster/cdk8s/agentplane/actions_staging_policies.py)).
+[`TestGrantBackedCreateAndDeleteReuseOnlyOwnFreeVolumes`](../controlplane/environments/internal/service/environment_grants_test.go)
+checks that a caller can't launch as another Identity or on its Volumes, and that a peer can't read or delete
+the owner's Environment. Left: launch limits.
 
 ```mermaid
 flowchart TD
-    MCP_POD_MANUAL[Candidate: verify capacity returns after deletion]
-    MCP_POD_MANUAL --> MCP_POD_AUTO[Grant self-service launch and execution in staging]
-    MCP_POD_ADMISSION[Enforce ownership, budgets and expiry] --> MCP_POD_AUTO
+    MCP_POD_ADMISSION[Decision: cap Environments and their lifetime per Identity]
     COMPUTE_POOLS[Unscheduled: pool CPU and memory capacity]
-    MCP_POD_MANUAL -. agent experience .-> PROCESS_OUTPUT_BYTES[Unscheduled: return process output as bytes]
-    MCP_POD_MANUAL -. agent experience .-> PROCESS_LIMITS_ADVERTISED[Unscheduled: advertise process limits to callers]
-    MCP_POD_AUTO --> MCP_POD_MIGRATION[claude-ai works on its own Environments]
-    ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
-    ACTION_BUILD_BOX_STORAGE[Build storage limits] --> MCP_POD_MIGRATION
+    MCP_POD_ADMISSION -. CPU and memory .-> COMPUTE_POOLS
+    PROCESS_OUTPUT_BYTES[Unscheduled: return process output as bytes]
+    PROCESS_LIMITS_ADVERTISED[Unscheduled: advertise process limits to callers]
 ```
 
-- **`MCP_POD_MANUAL` · candidate.**
-  On 2027-01-01 `claude-ai` launched from MCP, told stdout from stderr, saw exit 7, drove a long command,
-  interrupted it and deleted the Pod, with no approval needed. Left: verify capacity returns after
-  deletion, even after a timeout.
 - **`MCP_POD_ADMISSION` · operator decisions.** Create and delete grants are enforced
   ([#29728](https://github.com/agentydragon/ducktape/pull/29728), [#29733](https://github.com/agentydragon/ducktape/pull/29733),
-  [#29734](https://github.com/agentydragon/ducktape/pull/29734)).
-  The create grant matches the caller and the Environment's bound Identity by UID. A peer with
-  the same role must not launch as the owner, read the owner's Pod readiness, execute there or delete it.
-  PolicyService accepts both operations since #29733; no staging PolicySet grants them yet.
-  Staging grants and a lifetime limit await operator decisions; the operator thinks lifetimes
-  "might need design" (2026-12-31). CPU and memory capacity is `COMPUTE_POOLS`.
+  [#29734](https://github.com/agentydragon/ducktape/pull/29734)) and match the caller and the Environment's bound
+  Identity by UID. Nothing caps how many Environments an Identity runs or how long they live. Only the storage
+  pool's ceiling bounds disk (128 GiB for `ssd-local-delete`). Limits await operator decisions; the operator thinks
+  lifetimes "might need design" (2026-12-31). Reject an over-budget request before reserving resources.
+  CPU and memory capacity is `COMPUTE_POOLS`.
 - **`COMPUTE_POOLS` · unscheduled.** Running Environments would draw CPU and memory from a
   pool with finite capacity. A grant would name the pools an Identity may launch into.
   Decide what happens when a suspended Environment tries to resume into a full pool.
@@ -110,13 +106,6 @@ flowchart TD
   don't state them. An over-limit `max_bytes` or `wait` fails with `INVALID_ARGUMENT` "output request
   outside configured limits", naming neither the field nor the limit, and an over-limit
   `idle_timeout` error doesn't give the cap either.
-- **`MCP_POD_AUTO` · blocked on manual proof and admission, including budgets and expiry.**
-  The MCP Edge calls Environments directly as the Connection Identity, with no Action
-  ([service tools](../mcp_edge/README.md#service-tools)), so the caller's own create and delete grants
-  (#29733) already apply on that route. With operator approval for the staging grant, repeat the
-  workflow over MCP and verify peer denial.
-- **`MCP_POD_MIGRATION` · blocked on automatic approval, recovery and storage.** Observe
-  `claude-ai` create, execute, inspect, list and dispose on the new path.
 
 ### Operator interests, 2026-11-22
 
@@ -128,9 +117,8 @@ Unranked. Aim for reliable long-running agents with independently addressable ch
   [Archive semantics](#session_archive_contract--what-archiving-a-session-means) can wait.
 - [Central Sessions with zero to many Environments](#environment-free-central-sessions).
   Since 2026-12-31 they carry no attachment; each call names an Environment of the Session's Identity.
-- [Kubernetes decoupling](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
-  Start from [PolicyService registration](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin)
-  and the [Environment schema](../controlplane/session_dispatcher/README.md#schema-changes).
+- [Kubernetes decoupling](kubernetes_decoupling.md). Records live in PostgreSQL; the
+  [couplings left](kubernetes_decoupling.md#kubernetes-coupling-that-remains) are compute and network backends.
 - [Organization work on GitHub Pages](#17-two-binaries-and-the-go-layout).
   Try the test-selection experiment. No Go file moves are selected.
 - [Authored Thread and diagnostic History](#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
@@ -186,18 +174,21 @@ attach or detach; each command names an Environment bound to the Session's Ident
 keep their Environment. Earlier attachment proposals ([#15436](https://github.com/agentydragon/ducktape/pull/15436))
 are superseded. Operator, 2027-01-02 16:25 UTC: "I would make it so that you can't even attach an environment to
 central sampler sessions anymore - I'd just let it ride on attachment of environment to identities probably". So no
-Sampler Session names an Environment, a Haku preset included. The chain lives in
+Sampler Session names an Environment, a Haku preset included.
+
+On staging a Sampler Session with no Environment chats, is interrupted, changes effort, subscribes, receives
+notices and mailbox entries by Session ID, and runs `processes__*` calls in the Environments it names. Since
+about 17:00 UTC on 2027-01-02 the operator's new workers run that way on `public-coder-workers` (dispatcher thread,
+17:54 UTC). The system test `session_without_environment_uses_process_tools` covers process calls and History
+across a Sampler restart. Left: retire the fixed executor, in
 [section 13](#13-delivery-boundaries-apis-and-harness-identity).
 
 ```mermaid
 flowchart LR
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: readers live; one staging process call left]
-    SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction] -. Sampler Sessions drop setup .-> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT[In flight: refuse an Environment, then retire the fixed executor]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_NOTIFICATIONS[In flight: subscriptions and inbox through RPCs]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. Session state vocabulary .-> NO_ENVIRONMENT_SESSION_STATUS[Decision: report that a Session needs no Environment]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> AUTO_APPROVAL_REVIEWER_PILOT[Proposed: reviewer shadow pilot]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. central lifecycle .-> SESSION_LIFETIME_IMPLEMENTATION[Blocked: reviewed lifetimes]
+    CENTRAL_SESSION_ENVIRONMENT_CONTRACT[In flight: refusal merged; then retire the fixed executor]
+    SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction] -. Sampler Sessions drop setup .-> CENTRAL_SESSION_ENVIRONMENT_CONTRACT
+    NO_ENVIRONMENT_SESSION_STATUS[Decision: report that a Session needs no Environment]
+    AUTO_APPROVAL_REVIEWER_PILOT[Proposed: reviewer shadow pilot]
 ```
 
 ### Identity and Sessions follow-up, 2026-11-13
@@ -252,10 +243,8 @@ flowchart LR
     ACTION_WAKE_AS_IDENTITY[Unscheduled: authorize Action-originated wake as caller Identity]
     WAKE_ON_DELIVERY_DESIGN -. wake rule .-> ACTION_WAKE_AS_IDENTITY
     SESSION_INPUT_METADATA[Typed input annotations and provenance]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT[Central Session without Environment, section 13]
     CENTRAL_SESSION_INPUT_METADATA[Blocked: central sampler metadata passthrough]
     SESSION_INPUT_METADATA --> CENTRAL_SESSION_INPUT_METADATA
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_INPUT_METADATA
     SESSION_INPUT_METADATA_READ[Blocked: metadata reads and message correlation]
     NOTIFICATION_NOTICE_METADATA[Blocked: attach notice metadata to submissions]
     NOTIFICATION_PRESENTATION[Blocked: compact frontend presentation]
@@ -378,8 +367,8 @@ Notice timing stays with `SAMPLER_NOTICE_DELIVERY_DESIGN`, and running an agent'
 "leave a to-do that this is a bit unprincipled. I think I might rather just replace this with a proto field filter on
 what parts of the status you care about." The subscriber would name the `SessionStatus` fields it follows. A design
 also decides how the current events' guarantees carry over: a turn end survives an observation gap, and a watch on an
-already closed or failed Session wakes at once. The enforcement and backfill layers (#30207, #30209, #30210) assume
-`events` stays.
+already closed or failed Session wakes at once. The merged enforcement and backfill (#30207, #30209, #30210)
+build on `events`.
 
 ### `SESSION_GOAL_LOOP` — keep a Session working toward a goal
 
@@ -398,7 +387,7 @@ journal. Keep them out of controls and model input. Native work can proceed inde
 
 ### `CENTRAL_SESSION_INPUT_METADATA` — pass central Session input metadata to History
 
-**Blocked on `SESSION_INPUT_METADATA` and `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.**
+**Blocked on `SESSION_INPUT_METADATA`.**
 Pass the same provenance and command IDs through the sampler without an executor.
 Verify denial, recovery, duplicate and conflicting inputs and retention after inbox expiry.
 
@@ -606,9 +595,8 @@ Compare inputs, results, approvals, execution profiles and recovery in CLI, dire
 Check launch, model changes, listing, History, observation and control across calls. Preserve
 explicit caller versus service authority, including tools pinned to a single profile.
 
-- [Caller delegation](session_delegation_workflows.md) reuses Environments. `environments/create`
-  provisions with operator approval in staging. [Caller-authorized creation](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
-  and a published, pinned catalogue remain.
+- [Caller delegation](session_delegation_workflows.md) reuses Environments. [Caller-authorized creation](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
+  works for `claude-ai` on staging; other callers need operator approval. A published, pinned catalogue remains.
 
 ### `PUBLIC_CODER_WORKER_CREATE` — check self-service worker creation
 
@@ -660,7 +648,8 @@ name.
 ### `ENVIRONMENT_MANAGEMENT` — dedicated environment tools and creation
 
 **Deferred. Requires `ENVIRONMENT_SHARED_IDENTITY`.** Environment and Volume
-Actions exist, with creation and deletion behind operator approval in staging. The
+Actions exist. On staging `claude-ai` creates and deletes its own without approval; for other callers
+creation and deletion wait for operator approval. The
 [unified API plan](unified_environment_api.md) owns caller-authorized creation and builder use.
 Here, implement the remaining [approved workflow and recovery cases](session_delegation_workflows.md#accepted-choices-2026-10-31)
 over shared domain code. Include backend reads and CLI without the app. Track any remaining
@@ -685,8 +674,8 @@ Review the operator's October 2026 questions.
 
 ### `AGENT_ENVIRONMENT_LAUNCH` — constrained agent-requested launch
 
-**Blocked on launch policy, except launching as the caller's own Identity, which the
-[next goal](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging) covers.** Enforce the reviewed
+**Blocked on launch policy.** Launching as the caller's own Identity already works
+([MCP Pod milestone](#mcp-pod-milestone)). Enforce the reviewed
 effective spec and delegation server-side. Test allowed and forbidden launch parameters and
 concurrent retries. Reuse the EnvironmentService create path and shared inventory. Launch alone
 does not grant history read, messaging, credentials or execution of another principal's Actions.
@@ -916,8 +905,6 @@ flowchart LR
     EGRESS_CREDENTIAL_TRANSPORT_DESIGN[Decision: credential upstream schemes and ports]
     RUNNER_HARNESS_DELIVERY_DESIGN[Decision: decoupled harness delivery]
     K3S_BUNDLED_SERVICES_SPIKE[Unscheduled: measure bundled control-plane services]
-    KUBERNETES_DECOUPLING_DESIGN[Decision, unscheduled: how far to decouple from Kubernetes]
-    KUBERNETES_DECOUPLING_DESIGN -. related test-weight options .-> K3S_BUNDLED_SERVICES_SPIKE
     HELD_PAGE_TITLES[Unscheduled: revisit Session, Thread, Environment and Identity headers]
     DOCKABLE_PANES[Unscheduled: dockable panes in the web app]
     ACTION_SURFACES_DESIGN -. related .-> DOCKABLE_PANES
@@ -1309,7 +1296,9 @@ termination grace; it cannot guarantee every response completes.
 used the existing direct API route grant. The first stored request returned HTTP 429
 before the chain started. Subscription continuation and Session attribution already have
 [staging evidence](../sampler/docs/provider_continuation.md#subscription-continuation-on-staging).
-Backend metadata and interrupt acknowledgement remain unobserved through the live proxies.
+The direct API route refused the Sampler's interrupt frame
+([probe, 2027-01-02](../sampler/docs/provider_continuation.md#direct-api-websocket-interrupt)).
+Backend metadata and the subscription route's interrupt acknowledgement remain unobserved.
 
 ### `SAMPLER_RESPONSES_WS_LANES` — evaluate WebSocket lanes and forks
 
@@ -1727,16 +1716,6 @@ Keep the expensive workflow manual-only; this spike does not authorize a product
 change, removal of existing coverage or a language rewrite. Keep one documented invocation path
 per supported test tier.
 
-### `KUBERNETES_DECOUPLING_DESIGN` — how far to decouple from Kubernetes
-
-**Open decision.** Which useful workflow should run first with no Kubernetes cluster? Candidates
-include Actions over an external MCP Connection and standalone egress for an external workload.
-For the selected workflow, identify what must start, authenticate callers and enforce grants when
-there is no API server. It also needs the Kubernetes namespace gone from `PolicyResourceIdentity`,
-`DeleteIdentityRequest` and `WorkloadRegistrationOwner` ([PolicyService](../policy/api/policy_service.proto))
-and from the [workload SVID](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin).
-A lighter test fixture can proceed independently. [Deployment options](kubernetes_decoupling.md#options)
-
 ### `BUILD_BOX_BAZEL` — build Environments can run Bazel
 
 **Unscheduled; held by the [BuildBuddy auth policy](../egress/docs/buildbuddy_remote_auth.md): no local Bazel client in an agent container until agents have VM-backed environments, which is `LOCAL_BAZEL`'s outcome.** Not the same outcome as `LOCAL_BAZEL`: build Environments are Pods today, so a candidate route is letting Action-service Environments be VM-backed (operator, 2026-10-18), after which `LOCAL_BAZEL`'s client would serve them. A build Environment cannot run Bazel here: the repo's configuration uses `remote.buildbuddy.io`,
@@ -1765,23 +1744,6 @@ with a placeholder token that the egress proxy swaps for a
 **Exit.** An agent in a new Environment completes a `bbr` build. An Identity without the grant can't read
 the Secret.
 
-### `ACTION_BUILD_BOX_LIFECYCLE` — recover interrupted builds in Environments
-
-**Part of the [MCP Pod milestone](#mcp-pod-milestone); operator, 2026-12-28.** Verify recovery
-for an unschedulable or evicted Environment and an interrupted caller. The caller must be able
-to discover the outstanding process and stop it or resume work without replaying a command of
-unknown outcome. Exercise explicit deletion with an old UID: it must neither affect a replacement
-nor revoke its credentials. Verify that deletion of the intended Environment revokes its
-credential and preserves retained Volumes. Leave existing Action Pods to their owners.
-
-### `ACTION_BUILD_BOX_STORAGE` — size build Environment storage
-
-**Part of the [MCP Pod milestone](#mcp-pod-milestone); operator, 2026-12-28.** Measure checkout,
-build output and cache usage for the [builder workflow](unified_environment_api.md#enable-the-builder-workflow).
-Distinguish writable Volume capacity from node ephemeral storage. Verify callers can identify
-which limit they hit and recover without losing the checkout. The former command Pod's 20 GiB
-`emptyDir` limit does not size an Environment Volume.
-
 ## 6. Existing access and lifecycle follow-ups
 
 ### Egress implementation follow-ups
@@ -1803,8 +1765,7 @@ flowchart LR
     ACTION_SURFACES_DESIGN -. where group cards render .-> ACTION_REQUEST_CHAINS
     ANTHROPIC_ROUTES_VIA_LLM_INGRESS[Haiku canary in staging: finish verification before deciding expansion]
     AUTO_APPROVAL_DESIGN[Decision: approve more Actions without the operator]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: Sampler Sessions without an Environment] --> AUTO_APPROVAL_REVIEWER_PILOT[Proposed: reviewer shadow pilot]
-    CENTRAL_SESSION_NOTIFICATIONS[In flight: subscriptions for Sampler Sessions] -. only if the reviewer needs provider subscriptions .-> AUTO_APPROVAL_REVIEWER_PILOT
+    AUTO_APPROVAL_REVIEWER_PILOT[Proposed: reviewer shadow pilot]
     AUTO_APPROVAL_REVIEWER_PILOT -- shadow numbers --> AUTO_APPROVAL_DESIGN
 ```
 
@@ -1824,9 +1785,9 @@ Information labels ([plan](information_labels.md)) stay a later option. Rai, 202
 
 ### `AUTO_APPROVAL_REVIEWER_PILOT` — run the reviewer in shadow
 
-**Proposed; no build go. After `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.** Operator, 2027-01-02 08:05 UTC: "Okay
-so let's sequence this to happen after we make running without an environment possible". The reviewer runs on
-the Central Sampler with no Environment. The Action Service wakes it with mailbox entries and notices, so it
+**Proposed; no build go.** Operator, 2027-01-02 08:05 UTC: "Okay so let's sequence this to happen after we make
+running without an environment possible". Sampler Sessions without an Environment now run on staging. The reviewer
+runs on the Central Sampler with no Environment. The Action Service wakes it with mailbox entries and notices, so it
 needs no provider subscriptions. Scope and changes are in the [pilot plan](auto_approval_judge.md#pilot).
 
 **Exit:** shadow verdicts for one Action class, which Rai reads for `AUTO_APPROVAL_DESIGN`'s exit.
@@ -2425,14 +2386,12 @@ flowchart LR
     SESSION_NATIVE_IDENTITY_WORKFLOW[Blocked: native Sessions in a new Environment with an existing Identity]
     ENVIRONMENT_SHARED_IDENTITY[Environments sharing an Identity, section 3]
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping and tags]
-    CENTRAL_SESSION_ENVIRONMENT_CONTRACT[In flight: refuse an Environment, then retire the fixed executor]
+    CENTRAL_SESSION_ENVIRONMENT_CONTRACT[In flight: refusal merged; then retire the fixed executor]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN[Decision: central execution and Environment lifecycle, section 7]
     SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction]
     SESSION_IDENTITY_ENFORCEMENT[Blocked: enforce identity in shared Environments]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: services accept a Sampler Session without an Environment]
     NO_ENVIRONMENT_SESSION_STATUS[Decision: report that a Session needs no Environment]
     SESSION_LIFETIME_IMPLEMENTATION[Blocked: implement reviewed Session and inbox lifetimes]
-    CENTRAL_SESSION_NOTIFICATIONS[In flight: subscriptions and inbox for Sampler Sessions without an Environment]
     DELIVERY_DESTINATION_AUTHORITY_DESIGN[Decision: send authority and internal fencing]
     COMMAND_ADMISSION_REFUSAL_DESIGN[Decision: authoritative command admission refusals]
     SAMPLER_BLOCK_CAUSE_DESIGN[Decision: persist or derive evidence for remaining blocks]
@@ -2441,8 +2400,6 @@ flowchart LR
     MAILBOX_NOTICE_DELETED_ENVIRONMENT[Blocked: resolve notices without a live placement]
     ENVIRONMENT_DELETE_OPEN_SESSIONS[Decision, not released: Environment deletion with open Sessions]
     TURN_STATE_PLACEMENT_DESIGN[Unscheduled: decide where turn states live]
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. Session state vocabulary .-> NO_ENVIRONMENT_SESSION_STATUS
     SESSION_IDENTITY_CONTRACT --> SESSION_IDENTITY_ENFORCEMENT
     SESSION_IDENTITY_CONTRACT --> SESSION_MANAGED_IDENTITY
     SESSION_IDENTITY_PROVISIONING_DESIGN --> SESSION_MANAGED_IDENTITY
@@ -2451,18 +2408,15 @@ flowchart LR
     SESSION_MANAGED_IDENTITY -. optional Session-scoped Identity .-> SESSION_NATIVE_IDENTITY_WORKFLOW
     ENVIRONMENT_SHARED_IDENTITY --> SESSION_NATIVE_IDENTITY_WORKFLOW
     SESSION_IDENTITY_ENFORCEMENT --> SESSION_NATIVE_IDENTITY_WORKFLOW
-    SESSION_ENVIRONMENT_SETUP_DESIGN -. Sampler Sessions drop setup .-> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
+    SESSION_ENVIRONMENT_SETUP_DESIGN -. Sampler Sessions drop setup .-> CENTRAL_SESSION_ENVIRONMENT_CONTRACT
     SESSION_AND_INBOX_LIFETIME --> SESSION_LIFETIME_IMPLEMENTATION
     SESSION_IDENTITY_CONTRACT -. independent identity .-> SESSION_LIFETIME_IMPLEMENTATION
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT -. central lifecycle .-> SESSION_LIFETIME_IMPLEMENTATION
     SESSION_AND_INBOX_LIFETIME -. stopped Sessions .-> MAILBOX_NOTICE_DELETED_ENVIRONMENT
     SESSION_AND_INBOX_LIFETIME -. stopped Sessions .-> ENVIRONMENT_DELETE_OPEN_SESSIONS
     RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service] -. same block or cascade question .-> ENVIRONMENT_DELETE_OPEN_SESSIONS
     LINKED_DELETE_RULES[Decision: one deletion rule per kind of link] -. rule for live use .-> ENVIRONMENT_DELETE_OPEN_SESSIONS
     SESSION_IDENTITY_CONTRACT -. identity review .-> SESSION_ACCESS_GROUPING_DESIGN
     SESSION_AND_INBOX_LIFETIME -. lifetime review .-> SESSION_ACCESS_GROUPING_DESIGN
-    SESSION_ACCESS_GROUPING_DESIGN -. cross-principal access .-> CENTRAL_SESSION_NOTIFICATIONS
-    CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_NOTIFICATIONS
     HARNESS_IDENTITY_DESIGN[Decision: private store and native Session mapping]
     RUNNER_STORE_SESSION_IDENTITY[Blocked: implement reviewed private mapping]
     RUNNER_IDENTITY_LEGACY_CLEANUP[Blocked: retire old identity assumptions]
@@ -2647,63 +2601,21 @@ Test shared access, mismatches, concurrent rebind and wake, replacement,
 revocation and accepted work for direct, delegated and privileged callers.
 Sampler calls get this check from the Environments Identity route.
 
-<a id="central-session-environment-independence"></a>
-
-### `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` — central Session without an Environment
-
-**In flight: every reader is merged and live on staging; one staging process call is left.** The Dispatcher
-([#30325](https://github.com/agentydragon/ducktape/pull/30325), [#30353](https://github.com/agentydragon/ducktape/pull/30353)),
-History ([#30316](https://github.com/agentydragon/ducktape/pull/30316), [#30350](https://github.com/agentydragon/ducktape/pull/30350),
-[#30383](https://github.com/agentydragon/ducktape/pull/30383)), card ([#30324](https://github.com/agentydragon/ducktape/pull/30324)) and
-Sampler ([#30378](https://github.com/agentydragon/ducktape/pull/30378)) readers use the optional field from
-[#30309](https://github.com/agentydragon/ducktape/pull/30309); the Sampler and History images rolled at about 11:13 UTC. The
-system test `session_without_environment_uses_process_tools` covers process calls and History across a Sampler
-restart. On staging, a Session with no Environment chatted, was interrupted, changed effort, used subscriptions
-both ways and read back in History (audit worker, 13:25 UTC). Operator, 08:08 UTC, for this chain: "1234 can
-proceed via worker orchestration". Opening a Sampler
-Session names its Identity, route and
-instructions, and no Environment, setup script or `cwd`. `CentralSamplerV1Placement.executor_environment_uid`
-becomes optional (operator's card pick, 2027-01-02 07:15 UTC): readers accept it missing, and
-`CENTRAL_SESSION_ENVIRONMENT_CONTRACT` refuses it and then reserves it. No new placement kind and no row migration.
-Readers first: every service accepts a Sampler Session with no `executor_environment_uid` while writers still
-send it.
-
-- **Dispatcher:** admission, placement, delivery and claims stop joining a Sampler Session to an Environment
-  ([`sessionplacement.TargetUID`](../proto/sessionplacement/target.go) callers).
-- **Sampler:** opening needs no Environment, builds no executor and declares no command tools; the
-  `processes__*` tools run commands (operator's card, 09:24 UTC: "Process tools only"). A Session with no
-  Environment that asks for a setup script or `cwd` is refused at creation.
-- **History:** ingress and summaries take a Session's Environments from its executor intents and, for the
-  process tools, from the `environment_uid` of its `processes__*` calls.
-- **CLI, Action cards and App:** read the field as optional.
-
-Hosted harness Sessions keep their Environment and native placement. Keep logical commit distinct from owner
-materialization and effects. Preserve stable IDs, frozen prompts, attribution, History order and uncertain
-outcomes. Report a missing target explicitly; never pick a replacement or replay an effect.
-
-**Exit:** on staging, a Sampler Session with no Environment runs a `processes__*` call in an Environment it names,
-since that depends on the Environment's Runtime serving ProcessBackendService. Reported met: since about 17:00 UTC
-the operator's new workers run with no Environment and use `processes__*` on `public-coder-workers` (dispatcher
-thread, 17:54 UTC). Confirm one such call in History, then delete this node.
-
-An Identity a Sampler Session with no Environment names stays claimed while the Session row exists, even after
-close: the Dispatcher's open-claims query keeps a claim while `environment_deleted_at IS NULL`, always true
-without an Environment. So an Identity the New Session page creates for one Session can't be deleted. Whether a
-closed Session still claims its Identity is `SESSION_AND_INBOX_LIFETIME`'s question.
-
 ### `CENTRAL_SESSION_ENVIRONMENT_CONTRACT` — retire the fixed executor
 
-**In flight: the refusal PR; the Actions worker, reported by the dispatcher thread 2027-01-02 18:00 UTC.**
+**In flight: step 1 merged in [#30569](https://github.com/agentydragon/ducktape/pull/30569) at 19:43 UTC on
+2027-01-02; the Actions worker checks it on staging and counts open fixed-executor Sessions (dispatcher thread,
+18:00 UTC).**
 Operator, 16:25 UTC: "I would make it so that you can't even attach an environment to central sampler sessions
 anymore - I'd just let it ride on attachment of environment to identities probably" (build go, card 16:30 UTC:
 "Build it, Haku first"). The App and Haku's preset stopped sending an Environment
 ([#30543](https://github.com/agentydragon/ducktape/pull/30543), [#30553](https://github.com/agentydragon/ducktape/pull/30553);
 live on staging, App UI worker, 17:54 UTC).
 
-1. **Refuse.** The Dispatcher and AppService refuse `executor_environment_uid` on creation. The App's
-   [`sessionDefaults`](../app/internal/httpapi/sessions/handler.go) still builds a fixed executor when a
-   request names an Environment, and [`session_delegation.md`](../action_service/docs/agents/session_delegation.md)
-   tells agents to send one. Existing fixed-executor Sessions keep working. Check gaffer-private callers.
+1. **Refuse** (#30569). The Dispatcher and AppService refuse `executor_environment_uid` on creation, and the
+   guides describe Environment-free placement. Existing fixed-executor Sessions keep working. `gaffer-private` had
+   no fixed-executor callers. Check once live: a fresh fixed-executor create is refused, and an existing one still
+   takes input.
 2. **Retire, after step 1 is live.** The Sampler drops its setup-script and `cwd` handling, including the setup
    readiness retry and its `setup_executor_retry` setting (image first). Reserve `executor_environment_uid`,
    drop the Dispatcher's Environment column for Sampler rows in its own data PR, and remove the Gateway's
@@ -2721,30 +2633,12 @@ Post a card before the PR that breaks open Sessions.
 ### `SESSION_LIFETIME_IMPLEMENTATION` — implement reviewed Session and inbox lifetimes
 
 **Blocked on `SESSION_AND_INBOX_LIFETIME`.** Independent principals also need
-`SESSION_IDENTITY_CONTRACT`, central changes `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.
+`SESSION_IDENTITY_CONTRACT`.
 Implement operator access after Identity loss and coordinated mailbox, History
 and receipt retention at their owners. Bound reconnects before expiring receipts.
 Preserve authored and unread data. Archive cannot delete a Session. Never
 reattach automatically. Test lost replies, deletion races, inaccessible
 principals and replacements. Native work can ship separately.
-
-### `CENTRAL_SESSION_NOTIFICATIONS` — inboxes for Sessions without Environments
-
-**In flight; the LiteLLM worker, reported by the dispatcher thread 2027-01-02 08:13 UTC.** It audits now; the
-live proof waits on `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`. Operator, 08:10 UTC: "I don't see why those should be
-environment dependent", "It would just mean calling rpcs instead of agentplane cli". A Sampler Session creates,
-renews and cancels subscriptions and reads and acknowledges its mailbox through the Dispatcher RPCs, which the
-Sampler exposes as direct tools under the Session's own Identity. A Session with no Environment can't lose one,
-so `SESSION_AND_INBOX_LIFETIME` and `SESSION_IDENTITY_CONTRACT` don't gate it; they still govern hosted
-Sessions and shared Environments. Cross-principal grouping additionally needs `SESSION_ACCESS_GROUPING_DESIGN`.
-Keep `CENTRAL_SESSION_INPUT_METADATA` independent.
-
-**Operator, 2026-11-15.** Prove a provider-only Session can subscribe,
-collect, read, acknowledge and receive notices across restart with no
-Environment. Update backend and app together. Preserve pending messages,
-idempotency, source authorization and wrong/stale Identity denial. Require
-Environment fencing and unattended wake authority only for operations on
-actual targets. Never fabricate or pick a target.
 
 ### `DELIVERY_DESTINATION_AUTHORITY_DESIGN` — assign Session send authority and internal fences
 
@@ -2819,7 +2713,9 @@ Review native, central and [managed agents](persistent_agents.md#authority-wake-
 - **Missing Identity.** Keep [privileged inspection and administration](session_environment_model.md#decision-session-and-inbox-lifetimes-after-environment-deletion)
   distinct from reconciliation. Preserve UID pins across name reuse.
 - **Identity claims without an Environment.** A Sampler Session with no Environment claims its Identity for as
-  long as its row exists, even after close (`CENTRAL_SESSION_WITHOUT_ENVIRONMENT`). Decide whether close releases it.
+  long as its row exists, even after close: the Dispatcher's open-claims query keeps a claim while
+  `environment_deleted_at IS NULL`, always true without an Environment. So an Identity the New Session page
+  creates for one Session can't be deleted. Decide whether close releases it.
 - **[Stop and archive](session_lifecycle.md#what-must-stop-settle).** Preserve
   web Stop and Restart (operator, 2026-12-05) and cancellation with a summary
   on reopen (2026-12-12). Decide which retained Sessions block cleanup or
@@ -3204,7 +3100,6 @@ before moving records. Choose service and process boundaries independently.
 
 **Exit.** Map each record to its owner and store. For every edge specify a transaction,
 fenced cascade, tombstone or outbox and the cleanup owner. Start with the [reference inventory](identity_ownership.md#follow-ups).
-Feed `KUBERNETES_DECOUPLING_DESIGN`.
 
 ### `APP_IDENTITIES_UI` — identities in the app
 
@@ -3236,9 +3131,8 @@ same-Identity read, steer, interrupt and cancel rights. Preserve operator-provis
 steering.
 
 Use the [delegation contract](../docs/delegated_authorization.md) and verified sender
-attribution for same-Identity messaging and wake. Coordinate Environment-free creation with
-`CENTRAL_SESSION_WITHOUT_ENVIRONMENT`. Expose configured central models alongside native
-choices in Environment discovery.
+attribution for same-Identity messaging and wake. A Sampler sub-Session needs no Environment.
+Expose configured central models alongside native choices in Environment discovery.
 
 **Exit.** Review the parent authority and delegation design and identify implementation steps.
 
@@ -3304,6 +3198,7 @@ flowchart LR
     HISTORY_SERVICE_RENAME[Unscheduled rename, section 8] -. takes its name .-> HISTORY_DATABASE_RENAME[Deferred: rename the sandbox_service database and role]
     CONTROL_PLANE_MIGRATIONS_MERGE[Unscheduled: one migration history for the control plane]
     ENUM_NAME_STRINGS[Unscheduled: stop building and trimming enum names outside the CLI]
+    POLICY_NAMESPACE_FIELDS[Unscheduled: drop the policy namespace from PolicyService messages]
 ```
 
 ### Unblocked
@@ -3336,6 +3231,20 @@ build or trim protobuf enum names as strings:
   `event_block_target_bytes_by_kind` keys as `EVENT_KIND_` plus the uppercased key.
 
 The operator has not yet said whether these should change.
+
+#### `POLICY_NAMESPACE_FIELDS` — drop the policy namespace from PolicyService messages
+
+**Unscheduled.** PolicyService records live in its own database, but `PolicyResourceIdentity.namespace` and
+`DeleteIdentityRequest.namespace` ([PolicyService](../policy/api/policy_service.proto)) still carry the one policy
+namespace, and [`identities.go`](../policy/internal/rpc/identities.go) refuses any other. Remove them by parallel
+change: receivers ignore them, writers stop, then reserve the numbers. `WorkloadRegistrationOwner.namespace`
+stays for now: provisioner allowlists and standing workloads key on it
+([`workload_writers.go`](../policy/internal/rpc/workload_writers.go),
+[`standing_workloads.go`](../policy/internal/rpc/standing_workloads.go)), and the workload SVID's format is
+`ENVIRONMENT_ATTACHMENT_AUTH`'s. Operator, 2027-01-02 19:53 UTC: "we have already decoupled a bunch of stuff from
+kubernetes".
+
+**Exit:** no PolicyService request or response names the policy namespace.
 
 ### Awaiting operator review
 
