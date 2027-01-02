@@ -221,7 +221,7 @@ func (tool *toolSettlement) canBeginSampling(ctx context.Context, tx *sql.Tx, ow
 	if err := state.readLocked(ctx, tx, owner, session.ID, conversation, command, turn, session.Blocked); err != nil {
 		return false, err
 	}
-	if state.Frontier != nil || state.CheckLiveCells(true) != nil || state.CommandsQueued || state.NotificationsQueued {
+	if state.Frontier != nil || state.LiveCellGenerationMismatch || state.CommandsQueued || state.NotificationsQueued {
 		return false, nil
 	}
 	// Drain may have started while settlement waited for the owner lock.

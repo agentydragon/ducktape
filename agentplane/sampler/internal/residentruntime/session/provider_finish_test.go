@@ -155,7 +155,7 @@ func TestRemovedRouteFailsWithoutBlockingSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: testsupport.WithRequiredLimits(&samplerconfig.Settings{RpcTimeout: durationpb.New(5 * time.Second)})}}
-	_, err = advanceFixture(t, runtime, owner, nil, current)
+	_, err = advanceFixture(t, runtime, owner, current)
 	var known *protocol.KnownFailureError
 	if !errors.As(err, &known) {
 		t.Fatalf("missing route error=%v", err)

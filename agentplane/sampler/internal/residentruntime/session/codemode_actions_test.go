@@ -727,7 +727,7 @@ func TestDuplicateToolFinishesCellWithoutWorkerDispatch(t *testing.T) {
 	}
 	service.publish(t, code)
 	// No worker is running. Preparation must finish the intent on its own.
-	result, err := advanceFixture(t, runtime, owner, nil, session)
+	result, err := advanceFixture(t, runtime, owner, session)
 	if err != nil || result != sessionstore.TurnCell {
 		t.Fatalf("advance = (%q, %v), want model-visible tool failure", result, err)
 	}

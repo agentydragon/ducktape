@@ -153,7 +153,7 @@ func TestInputCheckpointForHostCheckAndFirstAdvance(t *testing.T) {
 	if err := host.appendUserCommand("local", "uncommitted"); err != nil {
 		t.Fatal(err)
 	}
-	step, err := store.ReadAdvance(ctx, owner, session.ID, false)
+	step, err := store.ReadAdvance(ctx, owner, session.ID)
 	if err != nil || step.Conversation == nil {
 		t.Fatalf("first advance after input: %v", err)
 	}
@@ -236,7 +236,7 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 		t.Fatalf("steering drain=%v err=%v", drained, err)
 	}
 	checkSource("steering")
-	step, err := store.ReadAdvance(ctx, owner, session.ID, true)
+	step, err := store.ReadAdvance(ctx, owner, session.ID)
 	if err != nil || step.Conversation == nil || step.Conversation.Transcript.RecordCount() != after.Transcript.RecordCount()+1 {
 		t.Fatalf("advance after steering: %v", err)
 	}

@@ -393,7 +393,7 @@ func TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce(t *testing.T) {
 			runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), slot: testSlot{}}
 			advance := func(want sessionstore.TurnResult) {
 				t.Helper()
-				if got, err := advanceFixture(t, runtime, owner, nil, session); err != nil || got != want {
+				if got, err := advanceFixture(t, runtime, owner, session); err != nil || got != want {
 					t.Fatalf("advance=%q err=%v, want %q", got, err, want)
 				}
 			}
@@ -406,7 +406,7 @@ func TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce(t *testing.T) {
 				advance(sessionstore.TurnSample)
 			}
 			// Split the driver's read and advance to admit input at a deterministic boundary.
-			step, err := store.ReadAdvance(ctx, owner, session.ID, false)
+			step, err := store.ReadAdvance(ctx, owner, session.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -416,7 +416,7 @@ func TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if got, err := runtime.advance(ctx, owner, nil, session, step); err != nil || got != tt.first {
+			if got, err := runtime.advance(ctx, owner, session, step); err != nil || got != tt.first {
 				t.Fatalf("snapshot advance=%q err=%v, want %q", got, err, tt.first)
 			}
 			if tt.first == sessionstore.TurnSample {

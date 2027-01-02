@@ -68,7 +68,7 @@ func TestPoolWaitCommitsCursorAndOutputCredit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if result, err := advanceFixture(t, runtime, owner, nil, session); err != nil || result != "cell" {
+	if result, err := advanceFixture(t, runtime, owner, session); err != nil || result != "cell" {
 		t.Fatalf("advance = %q, %v; want committed tool reply", result, err)
 	}
 	conversation, err := store.Read(ctx, owner)
@@ -96,7 +96,7 @@ func TestPoolWaitDoesNotFallBackWhenSessionIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime := Driver{store: store, poolRead: &CodeModePoolReader{
+	runtime := Driver{store: store, poolRead: CodeModePoolReader{
 		Observer: codemodepool.NewObserver(store, nil, 1), MaxEventWindow: 1,
 	}}
 	call := protocol.ToolInvocation{
@@ -104,7 +104,7 @@ func TestPoolWaitDoesNotFallBackWhenSessionIsMissing(t *testing.T) {
 		Input: `{"cell_id":"fixture-unknown-handle","yield_time_ms":0}`,
 	}
 	// No legacy host should be consulted when the Session lookup itself failed.
-	if _, err := runtime.invokeCodeMode(ctx, owner, nil, "fixture-model-intent", call); !errors.Is(err, protocol.ErrMissing) {
+	if _, err := runtime.invokeCodeMode(ctx, owner, "fixture-model-intent", call); !errors.Is(err, protocol.ErrMissing) {
 		t.Fatalf("wait for missing Session = %v, want missing", err)
 	}
 }
@@ -162,7 +162,7 @@ func beginFixturePoolExec(t *testing.T, runtime *Driver, tools *CodeMode) (strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := runtime.invokeCodeMode(ctx, owner, tools, intent, calls[0])
+	first, err := runtime.invokeCodeMode(ctx, owner, intent, calls[0])
 	if err != nil || len(first.Output) == 0 || !strings.Contains(first.Output[0].Text, poolCellHandle(intent)) {
 		t.Fatalf("exec reply = %+v, %v", first, err)
 	}
@@ -177,8 +177,11 @@ func beginFixturePoolExec(t *testing.T, runtime *Driver, tools *CodeMode) (strin
 
 func newPoolAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*sessionstore.Store, *sessionstore.Session, sessionstore.Owner, *Driver, *CodeMode) {
 	t.Helper()
-	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
-	storetest.AppendModelToolCall(t, store, owner, call)
+	store, session, owner, dsn := claimedDriverSession(t)
+	if call.CallID != "" {
+		storetest.AppendModelToolCall(t, store, owner, call)
+	}
+	hub := testwakeups.NewHub(t, dsn, codemodepool.ActivityChannel)
 	config := testsupport.WithCodeModePoolLimits(testsupport.Settings())
 	model := testsupport.ResponsesModel()
 	model.ExecToolEncoding = testsupport.ExecToolEncoding(protocol.ExecEncodingJSON)
@@ -187,13 +190,50 @@ func newPoolAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*session
 	cfg := settings.Settings{Settings: config}
 	runtime := &Driver{
 		store: store, settings: cfg, slot: testSlot{},
-		poolRead: &CodeModePoolReader{Observer: codemodepool.NewObserver(store, nil, 4), MaxEventWindow: 8},
+		poolRead: CodeModePoolReader{Observer: codemodepool.NewObserver(store, hub, 4), MaxEventWindow: 8},
 	}
 	tools, err := NewCodeModeToolBinder(store, nil, cfg.Tools()).Bind(t.Context(), owner, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	runtime.pool = &ownerPool{tools: tools}
 	return store, session, owner, runtime, tools
+}
+
+func claimFixtureAdvanceCell(t *testing.T, runtime *Driver, tools *CodeMode) fixturePoolTools {
+	t.Helper()
+	worker := codestore.New(runtime.store.DB())
+	incarnation := uuid.New()
+	var claim *codestore.Cell
+	eventually.Within(t, 10*time.Second, func() (bool, string) {
+		var err error
+		claim, err = worker.Claim(t.Context(), incarnation, 2, 1, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return claim != nil, "no scheduled pool cell"
+	})
+	return fixturePoolTools{handle: claim.ID, runtime: runtime, tools: tools, worker: worker, claim: claim}
+}
+
+func advanceWithPoolWorker(t *testing.T, runtime *Driver, owner sessionstore.Owner, session *sessionstore.Session, serve func()) (sessionstore.TurnResult, error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan struct{})
+	var result sessionstore.TurnResult
+	var err error
+	go func() {
+		defer close(done)
+		result, err = runtime.advanceWithoutInterrupts(ctx, owner, session)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	serve()
+	<-done
+	return result, err
 }
 
 func TestPoolWorkerToolReplyCommitsWithoutLegacyProtocol(t *testing.T) {
@@ -237,7 +277,7 @@ func TestPoolCallbackSettlesBeforeExecutorTeardown(t *testing.T) {
 	driver := &Driver{
 		store: store, settings: managerSettings,
 		poolTools: NewCodeModeToolBinder(store, nil, managerSettings.Tools()),
-		poolRead:  &CodeModePoolReader{Observer: codemodepool.NewObserver(store, hub, 1)},
+		poolRead:  CodeModePoolReader{Observer: codemodepool.NewObserver(store, hub, 1)},
 		newExecutor: func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, settings.Settings) (*executor.Executor, func() error, error) {
 			return exec, func() error { closed = true; return nil }, nil
 		},
@@ -383,7 +423,7 @@ func newFixturePoolTools(t *testing.T, tools *CodeMode) fixturePoolTools {
 	return fixturePoolTools{handle: handle, runtime: runtime, tools: tools, worker: worker, claim: claim}
 }
 
-func (f fixturePoolTools) finishWithText(t *testing.T, text string) {
+func (f fixturePoolTools) appendText(t *testing.T, text string) {
 	t.Helper()
 	ctx := t.Context()
 	if _, err := f.worker.Append(ctx, f.claim, []*codemodepb.CellEvent{
@@ -391,7 +431,12 @@ func (f fixturePoolTools) finishWithText(t *testing.T, text string) {
 	}, 512); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.worker.Finish(ctx, f.claim, &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}, 512); err != nil {
+}
+
+func (f fixturePoolTools) finishWithText(t *testing.T, text string) {
+	t.Helper()
+	f.appendText(t, text)
+	if err := f.worker.Finish(t.Context(), f.claim, &codemodepb.Finished{Status: codemodepb.Finished_STATUS_SUCCEEDED}, 512); err != nil {
 		t.Fatal(err)
 	}
 }

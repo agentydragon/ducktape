@@ -1,6 +1,8 @@
 package session
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"testing"
 
@@ -36,14 +38,18 @@ func admitProviderCommand(t *testing.T, store *sessionstore.Store, owner session
 	}
 }
 
-func advanceFixture(t *testing.T, runtime *Driver, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session) (sessionstore.TurnResult, error) {
+func advanceFixture(t *testing.T, runtime *Driver, owner sessionstore.Owner, session *sessionstore.Session) (sessionstore.TurnResult, error) {
 	t.Helper()
-	state, err := runtime.store.ReadAdvance(t.Context(), owner, session.ID, live != nil)
+	return runtime.advanceWithoutInterrupts(t.Context(), owner, session)
+}
+
+func (runtime *Driver) advanceWithoutInterrupts(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session) (sessionstore.TurnResult, error) {
+	state, err := runtime.store.ReadAdvance(ctx, owner, session.ID)
 	if err != nil {
 		return "", err
 	}
 	if len(state.Interrupts) != 0 {
-		t.Fatalf("unexpected interrupt before fixture advance: %v", state.Interrupts)
+		return "", fmt.Errorf("unexpected interrupt before fixture advance: %v", state.Interrupts)
 	}
-	return runtime.advance(t.Context(), owner, live, session, state)
+	return runtime.advance(ctx, owner, session, state)
 }
