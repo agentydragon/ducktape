@@ -721,7 +721,6 @@ py_library(
         ":actions",
         ":app",
         ":database",
-        ":docs",
         ":environment",
         ":mcp_routes",
         ":policy_controller",
