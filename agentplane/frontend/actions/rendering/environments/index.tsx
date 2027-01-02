@@ -218,7 +218,7 @@ export const environmentsPresentationGroup: ReturnType<typeof rpcPresentationGro
               {processes.length === 1 ? "1 harness process" : `${processes.length} harness processes`}
             </Text>
             {[...new Set(processes.flatMap((process) => process.assignedSessionIds))].map((uid) => (
-              <SessionLink key={uid} uid={uid} size="sm" />
+              <SessionLink key={uid} id={uid} size="sm" />
             ))}
           </Stack>
         );
