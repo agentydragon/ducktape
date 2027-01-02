@@ -36,8 +36,8 @@ Read the live sources. Don't use memory or search summaries, which are often a v
 | Groq                 | `https://console.groq.com/docs/models.md`                                                                                                                 |
 | CLIProxyAPI accounts | `https://raw.githubusercontent.com/router-for-me/models/main/models.json`: `codex-*` for ChatGPT, `claude` for the Claude subscription, and `antigravity` |
 
-A CLIProxyAPI account serves a model only if our pinned `cluster/cdk8s/cli_proxy_api/upstream-models.json` lists it.
-Refresh that snapshot when upstream has something newer, and drop a local overlay once upstream includes it.
+A CLIProxyAPI account serves a model only if the proxy's model list has it. Keep that list current as described in
+[CLIProxyAPI's model lists](#cliproxyapis-model-lists).
 
 Take context and output limits, efforts and capabilities from the model's own page. Unknown facts stay unset.
 
@@ -77,6 +77,38 @@ Sessions set to it, and the clients in LiteLLM's
 [Compatibility section](https://github.com/agentydragon/ducktape/blob/devel/cluster/cdk8s/litellm/README.md#compatibility).
 A Session on a removed model can't continue until someone picks another one. Say how many there are.
 
+### CLIProxyAPI's model lists
+
+CLIProxyAPI checks each request against a list of models and rejects an unknown ID before it reaches the provider. So a
+new ChatGPT, Claude subscription or Antigravity model needs the list first and the route second. Three files are involved:
+
+| File                                                      | Used for                                           | Updated by                                                           |
+| --------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------- |
+| `models.json` from `router-for-me/models`                 | which models each account serves, limits, efforts  | us: `upstream-models.json` in `cluster/cdk8s/cli_proxy_api/`         |
+| `codex_client_models.json` from the same repo             | what the proxy tells Codex clients about a model   | the proxy itself, every 3 hours                                      |
+| `codex-rs/models-manager/models.json` from `openai/codex` | what Agentplane tells Codex; every route needs one | us: `codex_model_catalog` in `devinfra/bazel/artifacts.MODULE.bazel` |
+
+To refresh `upstream-models.json`:
+
+1. Copy the whole file from one upstream commit, unedited, and put that commit in the
+   [CLIProxyAPI README](https://github.com/agentydragon/ducktape/blob/devel/cluster/cdk8s/cli_proxy_api/README.md#models).
+2. Compare the old and new `codex-*`, `claude` and `antigravity` sections. Every model we route to must still be there.
+   Report changed limits and efforts, and update the catalog to match.
+3. A model upstream lacks goes in its own overlay file, with a link to the upstream PR, never into the snapshot. Delete
+   an overlay, and the code that merges it, once upstream has the model. Generation fails if both have it. Compare the two
+   entries first, because upstream's may offer more.
+4. Check that the pinned proxy version can read the file: `validateModelsCatalog` in its source rejects empty and
+   duplicate IDs, and newer fields need a newer proxy.
+
+A bad file doesn't stop the proxy. It logs `model catalog rejected` or `model catalog refresh failed`, and keeps its last
+list, which after a restart is the older one built into the image. A changed file is read within 3 hours, or at
+a restart. So put the list and the route in two stacked PRs. Keep the route a draft until the list is deployed, the log
+is clean, and a request through the proxy succeeds.
+
+For Codex's list, follow
+[its update steps](https://github.com/agentydragon/ducktape/blob/devel/model_catalog/client_budgets.md#codex-local-model-catalogue-2026-10-10)
+and run `//cluster/cdk8s/agentplane:test_codex_models`.
+
 ## 4. Open PRs
 
 Put changes that share a provider in one PR. Keep these apart from it:
@@ -85,7 +117,7 @@ Put changes that share a provider in one PR. Keep these apart from it:
 - an evaluation or grader model, because its results stop being comparable with earlier ones;
 - a much higher price for the same work.
 
-If one needs another to merge first, such as a CLIProxyAPI snapshot before the route that uses it, stack them.
+If one needs another to merge first, such as CLIProxyAPI's model list before the route that uses it, stack them.
 
 Follow [ready or draft](https://github.com/agentydragon/ducktape/blob/devel/devinfra/skills/update_deps/SKILL.md#ready-or-draft),
 [worth a look](https://github.com/agentydragon/ducktape/blob/devel/devinfra/skills/update_deps/SKILL.md#worth-a-look) and
