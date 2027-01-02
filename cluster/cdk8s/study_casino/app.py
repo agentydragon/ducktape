@@ -105,7 +105,7 @@ def _database(scope: Construct) -> None:
         annotations={"description": "CNPG Postgres for study-casino state."},
         # Preserve the existing mixed-class 1Gi PVCs; Piraeus applies to the new claim only.
         instances=2,
-        image_name=None,
+        image_name=cluster.NEXT_POSTGRES_IMAGE,
         profile=cluster.OVH_PIRAEUS_SSD,
         size="1Gi",
         resize_in_use_volumes=False,
