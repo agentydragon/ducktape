@@ -1,30 +1,9 @@
 # VM system-test fixture comparison
 
 The [fixture architecture](../deployment/vm_fixture_architecture.md) is authoritative for the
-required `test_vm` route and current trial results; linked reports hold raw receipts and exact
-measurements. This plan records controlled comparisons, the next seed experiment and conditions for
-revisiting the parked shared-cluster prototype.
-
-## Comparison arms
-
-Compare the same revision, test cases, worker shape and image inputs across these states:
-
-1. **Cold store, fresh K3s:** empty private image store; uncached required path.
-2. **Warm store, fresh K3s:** compatible retained image store, but new K3s API and controllers;
-   isolates image-import reuse from control-plane reuse.
-3. **Retained K3s fixture:** compatible infrastructure stays running while workloads, credentials
-   and guest resources are recreated. Separate setup and process time; record cold rebuilds and
-   incompatible or dirty runners.
-4. **Unpacked image seed:** ordinary cold import, seed miss and resident hit. Keep OCI layouts
-   available for validation or restore. One worker's December probe is not a CI comparison.
-5. **Shared persistent cluster:** separate topology and security review, not an image-cache arm;
-   the prototype is parked under [`x/shared_cluster/`](../x/shared_cluster/README.md).
-
-Use worker start to first test case as the primary feedback measure. Also report seed build and
-publish, input fetch, extraction, imports, fixture setup, test process, output upload, queue wait and
-worker identity. Separate queue and executor time. Measure misses and hits on at least two workers
-before making a fleet claim; a same-worker repeat proves only local residency. Account for hit rate,
-misses and build cost before adopting a seed.
+required `test_vm` route and measured cold, warm-image and retained-K3s trials.
+The image-seed experiment and a shared persistent cluster are separate choices; a shared cluster
+changes the topology and trust boundary.
 
 ## Prior direction and alternatives
 
@@ -51,11 +30,13 @@ Keep the [prototype specification](../x/shared_cluster/SPEC.md) and source tests
 ## Next seed comparison
 
 Compare a fast-compression `virt-launcher`-only seed with ordinary cold imports on at least two
-workers. Use the same image, snapshot and CRI validation as the December probe; retain OCI input
-layouts and measure archive misses and hits. Charge archive build and publish cost. Use worker start
-to first test case as the primary result. Do not adopt if measured hit rates cannot repay misses and
-build cost on that measure. In a dated report under `k3s/debug/cold_image_import/`, record worker
-identity, cache state, per-image import spans, cases, cleanup and receipts. The
+workers. Match revision, test cases, worker shape and image inputs; use the same snapshot and CRI
+validation as the December probe. Retain OCI input layouts and measure archive misses and hits.
+Use worker start to first test case as the primary result. Report seed build and publish, input
+fetch, extraction, per-image imports, fixture setup, test process and output upload; separate queue
+wait from executor time. Record worker identity, cache state, cleanup and receipts in
+`k3s/debug/cold_image_import/`. Do not adopt if measured hit rates cannot repay misses and build
+cost. A same-worker repeat proves only local residency. The
 [December probe](../k3s/debug/cold_image_import/unpacked_vm_seed_2026_12_25.md#reproduction) has
 reproduction commands and exact seed-arm setup.
 
