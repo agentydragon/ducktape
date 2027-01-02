@@ -454,6 +454,7 @@ def actions_props(
                 # One Identity drives a Session of another through these groups.
                 ExposedServiceKey.SESSIONS,
                 ExposedServiceKey.HISTORY,
+                ExposedServiceKey.DOCS,
                 ExposedServiceKey.ENVIRONMENTS,
                 # It reads its grant's PolicySet, and PolicyService refuses it a grant.
                 ExposedServiceKey.POLICY,

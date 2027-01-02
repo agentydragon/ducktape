@@ -131,8 +131,10 @@ flowchart LR
     app -->|PolicyService gRPC :8083: service SVID only| policy
     edge -->|static guide HTTP| docsserver
     docsserver -->|Identity and workload checks| policy
+    actions -->|Actions SVID: delegated guide reads| docsserver
     edge -->|ActionService gRPC: edge SVID + typed Connection delegation| actions
     edge -->|agent tools, reflection and annotated unary RPCs: edge SVID + typed Connection delegation| threads & policy & egressRules & hs
+    edge -->|direct guide tool: edge SVID + typed Connection delegation| docsserver
     edge -->|agent tools via controlplane:8080: edge SVID + typed Connection delegation| gw & environmentService
     edge -->|public MCP client metadata: gRPC| actions
     notif -->|GitHub watches and events: mTLS| gw
@@ -153,6 +155,7 @@ flowchart LR
     samplerdb -->|NOTIFY: central_sampler_outbox| sampler
     sampler -.->|optional Action and agent tools: service mTLS and Session delegation, gRPC| actions
     sampler -.->|optional agent tools, reflection and annotated unary RPCs: sampler SVID + typed Session delegation| threads & policy & egressRules & hs
+    sampler -.->|direct guide tool: sampler SVID + typed Session delegation| docsserver
     sampler -.->|optional agent tools via controlplane:8080: sampler SVID + typed Session delegation| gw & environmentService
     sampler -->|Executor, delegated Session Identity| environmentService
     sampler -->|mTLS sampler SVID + typed Session delegation: journal push| hs
