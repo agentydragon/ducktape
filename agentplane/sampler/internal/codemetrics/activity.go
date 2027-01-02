@@ -21,7 +21,10 @@ const (
 
 type activity struct {
 	callbacks, bytes, backpressure, recovery, abandoned, expiredWaits metric.Int64Counter
+	evictions, evictionBytes                                          metric.Int64Counter
 	latency                                                           metric.Float64Histogram
+	claimWait, budgetUsage                                            metric.Float64Histogram
+	unreadAtRefusal                                                   metric.Int64Histogram
 }
 
 func must[T any](value T, err error) T {
@@ -34,12 +37,20 @@ func must[T any](value T, err error) T {
 var poolActivity = sync.OnceValue(func() activity {
 	m := otel.Meter("agentplane/code-mode/activity")
 	return activity{
-		callbacks:    must(m.Int64Counter("code_mode_callbacks_total")),
-		bytes:        must(m.Int64Counter("code_mode_callback_bytes_total", metric.WithUnit("By"))),
-		backpressure: must(m.Int64Counter("code_mode_output_backpressure_total")),
-		recovery:     must(m.Int64Counter("code_mode_cells_recovered_total")),
-		abandoned:    must(m.Int64Counter("code_mode_calls_abandoned_total")),
-		expiredWaits: must(m.Int64Counter("code_mode_expired_waits_total")),
+		claimWait: must(m.Float64Histogram("code_mode_queue_wait_seconds", metric.WithUnit("s"),
+			metric.WithExplicitBucketBoundaries(.01, .05, .1, .5, 1, 2, 5, 15, 30, 60, 120, 300))),
+		budgetUsage: must(m.Float64Histogram("code_mode_saved_value_budget_fraction",
+			metric.WithExplicitBucketBoundaries(.01, .05, .1, .2, .4, .6, .8, .9, .95, 1))),
+		unreadAtRefusal: must(m.Int64Histogram("code_mode_unread_bytes_at_refusal", metric.WithUnit("By"),
+			metric.WithExplicitBucketBoundaries(1024, 4096, 16384, 65536, 262144, 1048576, 4194304))),
+		evictions:     must(m.Int64Counter("code_mode_evicted_results_total")),
+		evictionBytes: must(m.Int64Counter("code_mode_evicted_payload_bytes_total", metric.WithUnit("By"))),
+		callbacks:     must(m.Int64Counter("code_mode_callbacks_total")),
+		bytes:         must(m.Int64Counter("code_mode_callback_bytes_total", metric.WithUnit("By"))),
+		backpressure:  must(m.Int64Counter("code_mode_output_backpressure_total")),
+		recovery:      must(m.Int64Counter("code_mode_cells_recovered_total")),
+		abandoned:     must(m.Int64Counter("code_mode_calls_abandoned_total")),
+		expiredWaits:  must(m.Int64Counter("code_mode_expired_waits_total")),
 		latency: must(m.Float64Histogram("code_mode_callback_duration_seconds", metric.WithUnit("s"),
 			metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 5, 15, 30, 60, 120))),
 	}
@@ -67,4 +78,35 @@ func Recovered(ctx context.Context, cells, calls int) {
 	if calls > 0 {
 		poolActivity().abandoned.Add(ctx, int64(calls))
 	}
+}
+
+type EvictionReason string
+
+const (
+	EvictedByAge   EvictionReason = "age"
+	EvictedByBytes EvictionReason = "byte_cap"
+)
+
+func ObserveEvictions(ctx context.Context, reason EvictionReason, count int, bytes int64) {
+	if count == 0 {
+		return
+	}
+	m := poolActivity()
+	labels := metric.WithAttributes(attribute.String("reason", string(reason)))
+	m.evictions.Add(ctx, int64(count), labels)
+	m.evictionBytes.Add(ctx, bytes, labels)
+}
+
+func ObserveClaimWait(ctx context.Context, seconds float64) {
+	poolActivity().claimWait.Record(ctx, max(0, seconds))
+}
+
+func ObserveSavedValueBudgets(ctx context.Context, keys, keyLimit, bytes, byteLimit uint64) {
+	m := poolActivity().budgetUsage
+	m.Record(ctx, float64(keys)/float64(keyLimit), metric.WithAttributes(attribute.String("budget", "keys")))
+	m.Record(ctx, float64(bytes)/float64(byteLimit), metric.WithAttributes(attribute.String("budget", "bytes")))
+}
+
+func ObserveUnreadAtRefusal(ctx context.Context, bytes int64) {
+	poolActivity().unreadAtRefusal.Record(ctx, bytes)
 }

@@ -51,6 +51,7 @@ func (s *Store) Append(ctx context.Context, cell *Cell, events []*codemodepb.Cel
 	}
 
 	seq := make([]int64, 0, len(rows))
+	var unreadAtRefusal int64
 	err := s.transaction(ctx, "code_mode.append", func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
 		var last, unread int64
@@ -59,6 +60,7 @@ func (s *Store) Append(ctx context.Context, cell *Cell, events []*codemodepb.Cel
 		}
 		limit := cell.Start.GetLimits().GetUnreadOutputBytes()
 		if outputBytes > 0 && (uint64(unread) >= limit || outputBytes > limit-uint64(unread)) {
+			unreadAtRefusal = unread
 			return ErrOutputBackpressure
 		}
 		for _, row := range rows {
@@ -77,6 +79,7 @@ func (s *Store) Append(ctx context.Context, cell *Cell, events []*codemodepb.Cel
 	if err != nil {
 		if errors.Is(err, ErrOutputBackpressure) {
 			codemetrics.Backpressure(ctx)
+			codemetrics.ObserveUnreadAtRefusal(ctx, unreadAtRefusal)
 		}
 		return nil, err
 	}

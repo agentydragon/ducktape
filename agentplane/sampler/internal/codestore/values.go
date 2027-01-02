@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"unicode/utf8"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemetrics"
 )
 
 // ErrStoreLimit means the value was not written because it exceeded a configured quota.
@@ -27,7 +29,8 @@ func (s *Store) StoreValue(ctx context.Context, cell *Cell, key string, value js
 	if uint64(len(value)) > limits.GetStoreValueBytes() {
 		return fmt.Errorf("%w: bytes per value", ErrStoreLimit)
 	}
-	return s.transaction(ctx, "code_mode.store", func(tx *sql.Tx) error {
+	var keys, bytes uint64
+	err = s.transaction(ctx, "code_mode.store", func(tx *sql.Tx) error {
 		q := s.q.WithTx(tx)
 		if err := q.LockCodeModeValues(ctx, cell.SessionID); err != nil {
 			return err
@@ -47,8 +50,17 @@ func (s *Store) StoreValue(ctx context.Context, cell *Cell, key string, value js
 		if retained > limits.GetStoreSessionBytes() || charged > limits.GetStoreSessionBytes()-retained {
 			return fmt.Errorf("%w: bytes per Session", ErrStoreLimit)
 		}
+		keys = uint64(usage.KeyCount)
+		if usage.ReplacedBytes == 0 {
+			keys++
+		}
+		bytes = retained + charged
 		return q.UpsertCodeModeValue(ctx, cell.SessionID, encodedKey, value)
 	})
+	if err == nil {
+		codemetrics.ObserveSavedValueBudgets(ctx, keys, limits.GetStoreSessionKeys(), bytes, limits.GetStoreSessionBytes())
+	}
+	return err
 }
 
 // LoadValue returns nil for a missing key and the untouched JSON bytes otherwise.
