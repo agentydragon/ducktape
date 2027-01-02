@@ -128,14 +128,15 @@ labels. Then switch listeners to `from: Selector` and remove the now-redundant d
 
 ## Ship atlas's host journal to Loki
 
-The NixOS and Talos Kubernetes node logging paths are documented in
-[Alloy](cdk8s/monitoring/docs/alloy.md). The remaining gap is atlas, the off-cluster
-Proxmox host; its journal needs a host-level shipper over Nebula because
-`*.svc.cluster.local` does not resolve there. Broader GPU plan:
-[GPU lockup followups](../debug/atlas/gpu_lockup_20260718/followups.md).
+**Deferred pending the host OS decision.** Atlas may move from Proxmox to NixOS.
+Revisit journal shipping once the OS is settled. If Atlas joins the cluster as a
+NixOS node, check [Alloy's existing journal collection](cdk8s/monitoring/docs/alloy.md)
+before adding another shipper.
 
-- [ ] Ship atlas's host journal to Loki with a host-level Alloy service and a Nebula-reachable
-      write endpoint. This is host configuration, not the k8s GitOps tree.
+While Atlas is outside Kubernetes, the node DaemonSet cannot read its journal.
+A host-level shipper would need a write endpoint reachable over Nebula because
+`*.svc.cluster.local` does not resolve there. See the
+[GPU lockup followups](../debug/atlas/gpu_lockup_20260718/followups.md).
 
 ## GPU metrics (DCGM) — follow-ups
 
