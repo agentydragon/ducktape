@@ -10,9 +10,9 @@ import type { EnvironmentDescriptor } from "../../controlplane/environments/api/
 export interface SessionGroup {
   /** The Environment UID, so recreated incarnations remain separate in the list. */
   identity: string;
-  /** The live Environment's name, else its short UID. History records only the UID. */
-  environmentName: string;
-  /** The Environment's live view, or null once it no longer exists. */
+  environmentUid?: string;
+  name: string;
+  /** The live Environment, when the group's exact UID is in inventory. */
   environment: EnvironmentDescriptor | null;
   /** Historical rows are grouped only by retained History data and never attach to a live Environment. */
   historical: boolean;
@@ -45,13 +45,14 @@ export function groupSessions(
         ? sessionItem.summary.environmentUid
         : sessionEnvironmentUid(sessionItem.session)) || undefined;
     const live = uid === undefined ? undefined : byUid.get(uid);
-    const name = live?.name ?? uid?.slice(0, 8) ?? "";
+    const name = live?.name ?? uid?.slice(0, 8);
     const key = identity(historical, uid);
     let group = groups.get(key);
     if (!group) {
       group = {
         identity: key,
-        environmentName: !historical ? name : uid ? `Historical · ${name}` : "Historical transcripts",
+        environmentUid: uid,
+        name: historical ? (name ? `Historical · ${name}` : "Historical transcripts") : (name ?? "No Environment"),
         environment: historical ? null : (live ?? null),
         historical,
         sessionItems: [],
@@ -65,7 +66,8 @@ export function groupSessions(
     if (!groups.has(key)) {
       groups.set(key, {
         identity: key,
-        environmentName: environment.name,
+        environmentUid: environment.uid,
+        name: environment.name,
         environment,
         historical: false,
         sessionItems: [],

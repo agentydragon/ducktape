@@ -26,8 +26,6 @@ Subscriptions deliver notices to a Session inbox, so a long wait costs no turn; 
 another Session's inbox. Inbox reads are non-destructive; acknowledgement advances the handled prefix.
 No command here reports an Action outcome; cancel removes a subscription and never cancels an Action.`
 
-var notificationJSONOptions = protojson.MarshalOptions{EmitUnpopulated: true}
-
 var (
 	pullRequestPattern = regexp.MustCompile(`^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([1-9][0-9]*)$`)
 	repositoryPattern  = regexp.MustCompile(`^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$`)
@@ -69,7 +67,7 @@ func (a *commands) subscribeRequestCommand() *cobra.Command {
 			if response.GetSubscription().GetCancelled() {
 				return invocation.ClientFailure(invocation.ExitConflict, "ALREADY_EXISTS", "idempotency key %s belongs to a cancelled subscription: use a new key", request.GetIdempotencyKey())
 			}
-			return a.showSubscription(subscriptionView(response.GetSubscription()))
+			return a.showSubscription(response.GetSubscription())
 		}),
 	}
 	command.Flags().StringVar(&filename, "request-file", "", "protobuf JSON request file; - reads stdin")
@@ -310,7 +308,7 @@ func (a *commands) createSubscription(ctx context.Context, svc dispatcherpb.Sess
 		return invocation.ClientFailure(invocation.ExitConflict, "ALREADY_EXISTS",
 			"idempotency key %s belongs to a cancelled subscription: pass a new --key", body.IdempotencyKey)
 	}
-	return a.showSubscription(subscriptionView(response.GetSubscription()))
+	return a.showSubscription(response.GetSubscription())
 }
 
 func (a *commands) subscribePullRequestCommand() *cobra.Command {
@@ -448,11 +446,11 @@ replaces the defaults when used alone.`,
 	return command
 }
 
-func (a *commands) showSubscription(subscription *notificationspb.Subscription) error {
+func (a *commands) showSubscription(subscription *dispatcherpb.MailboxSubscription) error {
 	if subscription == nil {
 		return a.ShowJSON(nil)
 	}
-	return invocation.ShowProto(a.Invocation, []*notificationspb.Subscription{subscription}, notificationJSONOptions)
+	return invocation.ShowProto(a.Invocation, []*dispatcherpb.MailboxSubscription{subscription}, protojson.MarshalOptions{})
 }
 
 func (a *commands) subscriptionsCommand() *cobra.Command {
@@ -468,7 +466,7 @@ func (a *commands) subscriptionsCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fetch := func(after string, _ int) ([]*notificationspb.Subscription, error) {
+			fetch := func(after string, _ int) ([]*dispatcherpb.MailboxSubscription, error) {
 				request := &dispatcherpb.ListSubscriptionsRequest{SessionId: session}
 				if after != "" {
 					version, err := strconv.ParseInt(after, 10, 64)
@@ -481,14 +479,10 @@ func (a *commands) subscriptionsCommand() *cobra.Command {
 				if err != nil {
 					return nil, invocation.GRPCFailure(ctx, err)
 				}
-				var out []*notificationspb.Subscription
-				for _, sub := range page.GetSubscriptions() {
-					out = append(out, subscriptionView(sub))
-				}
-				return out, nil
+				return page.GetSubscriptions(), nil
 			}
-			cursor := func(sub *notificationspb.Subscription) string { return strconv.FormatInt(sub.GetVersion(), 10) }
-			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, cursor, notificationJSONOptions)
+			cursor := func(sub *dispatcherpb.MailboxSubscription) string { return strconv.FormatInt(sub.GetVersion(), 10) }
+			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, cursor, protojson.MarshalOptions{})
 		}),
 	}
 	command.Flags().IntVar(&limit, "limit", invocation.DefaultLimit, "stop after this many items; 0 is unlimited")
@@ -512,7 +506,7 @@ func (a *commands) subscriptionCommand() *cobra.Command {
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
-			return a.showSubscription(subscriptionView(response.GetSubscription()))
+			return a.showSubscription(response.GetSubscription())
 		}),
 	}
 	command.Flags().StringVar(&a.target, "session", "", "Session ID (default AGENTPLANE_SESSION_ID)")
@@ -541,7 +535,7 @@ default 7). A version that changed in between exits 4: read the subscription and
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
-			return a.showSubscription(subscriptionView(response.GetSubscription()))
+			return a.showSubscription(response.GetSubscription())
 		}),
 	}
 	command.Flags().Var(&lifetime, "lifetime-days", "new lifetime in days (service default 7)")
@@ -565,7 +559,7 @@ the inbox.`,
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
-			return a.showSubscription(subscriptionView(response.GetSubscription()))
+			return a.showSubscription(response.GetSubscription())
 		}),
 	}
 	command.Flags().StringVar(&a.target, "session", "", "Session ID (default AGENTPLANE_SESSION_ID)")

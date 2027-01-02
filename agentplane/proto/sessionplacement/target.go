@@ -14,7 +14,7 @@ import (
 func ForHarness(harness sessionpb.Harness, uid string) *sessionpb.SessionPlacement {
 	if harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
 		return &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
-			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: uid},
+			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: &uid},
 		}}
 	}
 	return &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{

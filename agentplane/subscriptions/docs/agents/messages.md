@@ -1,10 +1,12 @@
 # Message another Session
 
-Use `agentplane notifications send` and `message` for these operations. The App browser facade is separate from the workload CLI.
+A Sampler Session uses the direct Dispatcher tools in Code Mode. An Environment-hosted Session can use
+`agentplane notifications send` and `message` from its shell.
 
 ## Send
 
-In Code Mode, call `sessions__AppendMailboxMessage` without an execution profile, with `session_id` and
+Call `sessions__AppendMailboxMessage` without an execution profile so it runs as your Session's Identity.
+Pass `session_id` and
 `message: {body, idempotency_key, from_session}`. Omit sender fields. The Dispatcher verifies the
 Identity without attributing an Environment. Keep `entry.message.message_id` for
 `sessions__GetMailboxMessage` with `message_id`. Acknowledgement does not prove completion.
@@ -17,7 +19,7 @@ Identities a Session grant bound to your Identity allows `send_inbox_message` to
 agentplane notifications send THEIR_SESSION_ID --body 'The change is ready for review.'
 ```
 
-Prefer this command in both directions when coordinating existing workers: send
+Use the direct tool or the CLI, as appropriate to your runtime, in both directions when coordinating existing workers: send
 the next assignment or a correction to the worker, and return results to the
 parent. It needs no Action approval. A notice can start a new turn after the
 worker finishes its previous one. Check [delivery](#follow-a-message) and ask
@@ -49,9 +51,8 @@ by default) await acknowledgement: wait for the recipient to catch up rather tha
 
 ## Worker handoffs
 
-Give a worker the parent **Session ID** and verify that the worker Identity can
-send to the parent's current Environment. The orchestrator's launch grants provide
-the orchestrator access to the worker; a reply to the parent has its own
+Give a worker the parent **Session ID** and verify that the worker Identity can send to the parent.
+The orchestrator's launch grants provide access to the worker; a reply to the parent has its own
 authorization check.
 
 If a worker gets `NOT_FOUND: dispatch not found` from `notifications send`,
@@ -72,8 +73,9 @@ woke the parent.
 
 ## Follow a message
 
-`agentplane rpc sessions GetMailboxMessage '{"messageId":"ID"}'` answers for your own messages, with
-independent facts:
+Use `sessions__GetMailboxMessage` with `message_id` in Code Mode, or
+`agentplane rpc sessions GetMailboxMessage '{"messageId":"ID"}'` from an Environment shell.
+It answers for your own messages, with independent facts:
 
 - `covered`: a notice named the message to the recipient Session. It says nothing of whether the agent
   read it.

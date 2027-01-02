@@ -19,7 +19,7 @@ No checked-in baselines: rendered PNGs are reviewed on the PR (<../../devinfra/p
 To add a scene, mount it in `<suite>.fixture.tsx` and capture it in `<suite>.test.ts`:
 
 ```bash
-bazelisk test //props/frontend/visual:visual_file_viewer_test
+bbr test //props/frontend/visual:visual_file_viewer_test
 ```
 
 Issue-overlay colors (TP/FP occurrence, critique match, novel finding) are the Tailwind schemes

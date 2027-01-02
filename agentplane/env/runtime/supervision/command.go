@@ -122,7 +122,7 @@ func (s *Supervisor) StartCommand(ctx context.Context, helperPath string, d Comm
 	backend := systemdops.NewBackend(systemdops.BackendConfig{
 		Command: append(append([]string{helperPath, "command-helper"}, d.Args()...), helperSocket), Dir: config.Dir, StopGrace: commandStopGrace, RetainUntilStop: true,
 		Scope: launcher.scope, Slice: launcher.Slice, LifetimeMarker: launcher.lifetimeMarker, ParentUnit: launcher.parentUnit(),
-		LaunchReady: func() bool { return scopeReady(launcher.launchReady) },
+		LaunchReady: func() bool { return signalClosed(launcher.launchReady) },
 		Properties:  func() ([]systemd.Property, error) { return nil, nil },
 		Identity:    launcher.identityProperties(), OpenConnection: openSystemdConnection,
 		StartTransient: launcher.startTransient, ReapSnapshot: launcher.reapSnapshot, Property: property,

@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/internal/contextwait"
 	"github.com/google/uuid"
 	"github.com/sethvargo/go-retry"
 )
@@ -295,7 +296,7 @@ func (w *Worker) finish(writes context.Context, lease *Lease, outcome store.Exec
 	renewed := make(chan struct{})
 	go func() {
 		defer close(renewed)
-		for sleep(renewing, lease.RenewalInterval()) {
+		for contextwait.Wait(renewing, lease.RenewalInterval()) == nil {
 			owned, err := lease.renew(renewing)
 			if err != nil && renewing.Err() == nil {
 				slog.Warn("completion lease renewal failed; authenticated outcome delivery still pending",
@@ -319,7 +320,7 @@ func (w *Worker) heartbeats(ctx context.Context) {
 		if err := w.store.RecordExecutorHeartbeat(ctx, w.executorID); err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "executor heartbeat failed; will retry", "error_type", fmt.Sprintf("%T", err))
 		}
-		if !sleep(ctx, w.timing.ExecutorHeartbeat) {
+		if contextwait.Wait(ctx, w.timing.ExecutorHeartbeat) != nil {
 			return
 		}
 	}
@@ -335,20 +336,8 @@ func (w *Worker) sweeps(ctx context.Context) {
 		case len(expired) > 0:
 			slog.InfoContext(ctx, "lease sweep marked Executions unknown", "count", len(expired))
 		}
-		if !sleep(ctx, w.timing.Sweep) {
+		if contextwait.Wait(ctx, w.timing.Sweep) != nil {
 			return
 		}
-	}
-}
-
-// sleep waits for d, or reports false when ctx ends first.
-func sleep(ctx context.Context, d time.Duration) bool {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
 	}
 }

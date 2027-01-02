@@ -3,7 +3,7 @@ load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:openapi_js_library.bzl", "openapi_js_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
-load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 load(":vitest.bzl", "spend_vitest_test")
 
 package(default_visibility = ["//dashboard/frontend/spend:__subpackages__"])
@@ -11,12 +11,6 @@ package(default_visibility = ["//dashboard/frontend/spend:__subpackages__"])
 ts_config(
     name = "tsconfig",
     src = "tsconfig.json",
-)
-
-vitest_config(
-    name = "vitest_config",
-    data = ["//:node_modules/happy-dom"],
-    environment = "node",
 )
 
 typed_lint_sources(

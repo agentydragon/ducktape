@@ -5,7 +5,7 @@ go 1.26.2
 // Terminal rendering for workspace-gc
 require (
 	charm.land/bubbles/v2 v2.2.2
-	charm.land/bubbletea/v2 v2.2.0
+	charm.land/bubbletea/v2 v2.4.2
 	charm.land/lipgloss/v2 v2.1.2
 	github.com/charmbracelet/harmonica v0.2.0 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
@@ -17,22 +17,22 @@ require (
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
-	github.com/mattn/go-runewidth v0.0.30 // indirect
+	github.com/mattn/go-runewidth v0.0.31 // indirect
 	github.com/muesli/cancelreader v0.2.2 // indirect
-	github.com/rivo/uniseg v0.4.7 // indirect
+	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
 	github.com/xo/terminfo v1.0.0 // indirect
 )
 
 // Direct dependencies for the runner's Claude protocol projection
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.17.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/schlunsen/claude-agent-sdk-go v0.13.0
 )
 
 // Direct dependencies for skills/.../genkit (20q eval)
 require (
 	github.com/docker/docker v28.5.2+incompatible
-	github.com/firebase/genkit/go v1.14.0
+	github.com/firebase/genkit/go v1.15.0
 )
 
 // Direct dependencies for Agentplane Kubernetes authentication.
@@ -68,7 +68,7 @@ require (
 )
 
 // Direct dependency for the central sampler's view_image decoding and resizing
-require golang.org/x/image v0.48.0
+require golang.org/x/image v0.49.0
 
 // Direct dependencies for Agentplane integration-test fixtures
 require (
@@ -84,7 +84,7 @@ require (
 )
 
 // Protobuf HTTP and OpenAPI compilers in devinfra/go.
-require github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0
+require github.com/grpc-ecosystem/grpc-gateway/v2 v2.35.0
 
 // Direct dependency for Connect RPC handlers.
 require connectrpc.com/connect v1.21.1
@@ -103,7 +103,7 @@ require (
 )
 
 // Direct dependency for JSON Schema patterns in Agentplane Action Service.
-require github.com/dlclark/regexp2/v2 v2.14.0
+require github.com/dlclark/regexp2/v2 v2.19.0
 
 // Direct dependencies for agentplane/action_service/internal/admission/policies
 require github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
@@ -119,10 +119,10 @@ require (
 require golang.org/x/time v0.16.0
 
 // Direct dependency for workspace-gc GitHub API requests.
-require github.com/cli/go-gh/v2 v2.17.0
+require github.com/cli/go-gh/v2 v2.17.1
 
 // Direct dependencies for agentplane/mcp_edge
-require github.com/modelcontextprotocol/go-sdk v1.9.0
+require github.com/modelcontextprotocol/go-sdk v1.9.1
 
 // Direct dependencies for agentplane/action_service/api (operator OIDC tokens)
 require (
@@ -144,15 +144,15 @@ require (
 require github.com/zitadel/oidc/v3 v3.57.1
 
 // Direct dependencies for agentplane/net/peertls (shared SPIFFE peer TLS across Agentplane services)
-require github.com/spiffe/go-spiffe/v2 v2.10.0
+require github.com/spiffe/go-spiffe/v2 v2.11.0
 
 // Direct dependencies for agentplane/action_service/internal/shellpreview, which redraws an
 // Action's recorded shell command for the operator.
-require mvdan.cc/sh/v3 v3.14.1
+require mvdan.cc/sh/v3 v3.15.0
 
 // Agentplane settings files: protobuf schemas decoded from YAML and checked with protovalidate.
 require (
-	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2
+	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2
 	buf.build/go/protovalidate v1.4.1
 	buf.build/go/protoyaml v0.8.0
 )
@@ -180,7 +180,7 @@ require (
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/goccy/go-yaml v1.19.2 // indirect
-	github.com/google/dotprompt/go v0.0.0-20260708220100-73beb993ac95 // indirect
+	github.com/google/dotprompt/go v0.0.0-20261118194220-bdc60beb8a17 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/k8snetworkplumbingwg/network-attachment-definition-client v1.7.7 // indirect
 	github.com/klauspost/compress v1.21.0
@@ -222,9 +222,10 @@ require (
 	github.com/ProtonMail/gopenpgp/v3 v3.5.2 // indirect
 	github.com/TcM1911/r2g2 v0.3.2 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
+	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/blacktop/go-dwarf v1.0.14 // indirect
 	github.com/blacktop/go-macho v1.1.271 // indirect
-	github.com/bluekeyes/go-gitdiff v0.8.1 // indirect
+	github.com/bluekeyes/go-gitdiff v0.9.0 // indirect
 	github.com/cheynewallace/tabby v1.1.1 // indirect
 	github.com/cloudflare/circl v1.6.4 // indirect
 	github.com/cyphar/filepath-securejoin v0.6.1 // indirect
@@ -253,7 +254,7 @@ require (
 	github.com/pandatix/go-abnf v0.5.5 // indirect
 	github.com/pjbgf/sha1cd v0.8.0 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect
-	github.com/rogpeppe/go-internal v1.14.1 // indirect
+	github.com/rogpeppe/go-internal v1.16.0 // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	github.com/skeema/knownhosts v1.3.2 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
@@ -286,11 +287,11 @@ require (
 )
 
 require (
-	github.com/mark3labs/mcp-go v1.0.0
+	github.com/mark3labs/mcp-go v1.10.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/common v0.75.0
 	github.com/prometheus/procfs v0.23.0
-	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0
+	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.73.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.48.0
@@ -306,14 +307,14 @@ require (
 	golang.org/x/text v0.45.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20261221170044-6871568f69e5
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261221170044-6871568f69e5
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.86.0
 )
 
 require (
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/emicklei/go-restful/v3 v3.13.0 // indirect
 	github.com/evanphx/json-patch/v5 v5.9.11 // indirect
-	github.com/fatih/color v1.18.0 // indirect
+	github.com/fatih/color v1.19.0 // indirect
 	github.com/fsnotify/fsnotify v1.9.0 // indirect
 	github.com/go-logr/zapr v1.3.0 // indirect
 	github.com/go-openapi/jsonpointer v1.0.0 // indirect
@@ -331,7 +332,7 @@ require (
 	github.com/go-openapi/swag/typeutils v0.28.0 // indirect
 	github.com/go-openapi/swag/yamlutils v0.28.0 // indirect
 	github.com/gobuffalo/flect v1.0.3 // indirect
-	github.com/google/gnostic-models v0.7.0 // indirect
+	github.com/google/gnostic-models v0.7.1 // indirect
 	github.com/google/go-querystring v1.2.0 // indirect
 	github.com/josharian/intern v1.0.0 // indirect
 	github.com/lib/pq v1.12.3

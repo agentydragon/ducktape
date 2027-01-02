@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/internal/contextwait"
 	"github.com/sethvargo/go-retry"
 )
 
@@ -40,10 +41,8 @@ func followSnapshots(ctx context.Context, backoff retry.Backoff, follow func(con
 		}
 		delay, _ := backoff(failures)
 		failures++
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(delay):
+		if err := contextwait.Wait(ctx, delay); err != nil {
+			return err
 		}
 	}
 	return ctx.Err()

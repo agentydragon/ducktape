@@ -13,6 +13,7 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/internal/contextwait"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"k8s.io/client-go/util/workqueue"
@@ -298,12 +299,7 @@ func (o *HostActivityObserver) observeSampler(ctx context.Context) {
 		} else if err != nil && ctx.Err() == nil {
 			slog.Warn("acquire sampler activity lease", "error", err)
 		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-		case <-timer.C:
-		}
+		_ = contextwait.Wait(ctx, delay)
 	}
 }
 

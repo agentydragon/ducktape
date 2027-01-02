@@ -136,7 +136,7 @@ func TestSubscribeToAPullRequest(t *testing.T) {
 	servicer := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, servicer)), subscribeArgs()...)
 	sent := received[*notificationspb.CreateSubscriptionRequest](&servicer.unaryLog)
-	if code != 0 || len(sent) != 1 || decodeObject(t, stdout)["id"] != subscriptionID {
+	if code != 0 || len(sent) != 1 || decodeObject(t, stdout)["subscriptionId"] != subscriptionID {
 		t.Fatalf("exit %d, %d creations, stdout %q, stderr %q", code, len(sent), stdout, stderr)
 	}
 	got := sent[0]
@@ -412,6 +412,40 @@ func TestAGitHubRateLimitCarriesItsRetryDelay(t *testing.T) {
 	}
 }
 
+func TestSubscriptionCommandsPrintDispatcherRecord(t *testing.T) {
+	pending := pullRequestSubscription(1, false)
+	refused := pullRequestSubscription(4, false)
+	refused.Accepted, refused.DecisionCursor = proto.Bool(false), proto.Int64(23)
+	renewed := pullRequestSubscription(5, false)
+	renewed.Accepted, renewed.DecisionCursor = proto.Bool(true), proto.Int64(24)
+	cancelled := pullRequestSubscription(6, true)
+	cancelled.Accepted, cancelled.DecisionCursor = renewed.Accepted, renewed.DecisionCursor
+	for _, tc := range []struct {
+		name string
+		args []string
+		sub  *dispatcherpb.MailboxSubscription
+		want *dispatcherpb.MailboxSubscription
+	}{
+		{"create", subscribeArgs(), pending, pending},
+		{"get", []string{"notifications", "subscription", subscriptionID}, refused, refused},
+		{"list", []string{"notifications", "subscriptions", "--limit", "1"}, refused, refused},
+		{"renew", []string{"notifications", "renew", subscriptionID}, refused, renewed},
+		{"cancel", []string{"notifications", "cancel", subscriptionID}, cancelled, cancelled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := &notificationsServer{subscription: tc.sub, renewed: renewed}
+			code, stdout, stderr := invoke(notificationsEnv(serveNotifications(t, server)), tc.args...)
+			if code != 0 || stderr != "" {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+			}
+			var got dispatcherpb.MailboxSubscription
+			if err := protojson.Unmarshal([]byte(stdout), &got); err != nil || !proto.Equal(&got, tc.want) {
+				t.Errorf("stdout %q: parsed %v (%v), want %v", stdout, &got, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestRenewPatchesWithTheVersionJustRead(t *testing.T) {
 	servicer := &notificationsServer{subscription: pullRequestSubscription(4, false)}
 	servicer.renewed = pullRequestSubscription(5, false)
@@ -546,7 +580,7 @@ func TestDispatcherSubscriptionCursorAndNoFallback(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("list: %d %s %s", code, out, stderr)
 	}
-	if page := jsonLines(t, out); len(page) != 1 || page[0]["id"] != subscriptionID || page[0]["version"] != "112" {
+	if page := jsonLines(t, out); len(page) != 1 || page[0]["subscriptionId"] != subscriptionID || page[0]["version"] != "112" {
 		t.Fatalf("list: got %v, want the subscription and its version cursor", page)
 	}
 	if code, _, _ := invoke(env, "notifications", "cancel", subscriptionID); code == 0 {
@@ -580,7 +614,7 @@ func TestSubscribeSession(t *testing.T) {
 		if code != 0 || stderr != "" {
 			t.Fatalf("exit %d: %s %s", code, out, stderr)
 		}
-		var shown notificationspb.Subscription
+		var shown dispatcherpb.MailboxSubscription
 		if err := protojson.Unmarshal([]byte(out), &shown); err != nil || shown.GetSource().GetSession().GetSessionId() != watched {
 			t.Fatalf("subscribe output %q: %v; want Session %s", out, err, watched)
 		}

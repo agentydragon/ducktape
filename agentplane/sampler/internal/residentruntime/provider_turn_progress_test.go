@@ -132,7 +132,8 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 			},
 		},
 	})}
-	runtime := New(store, settings, fakeCodeHost(t))
+	testsupport.WithCodeModePoolLimits(settings.Settings)
+	runtime := NewPool(store, settings, nil)
 	storetest.AdmitInput(t, store, session.ID, "long-provider-turn", "keep making semantic progress")
 	cancel, done := startRuntimeForTest(t, runtime)
 	defer func() { cancel(); waitRuntimeDone(t, done) }()
@@ -270,7 +271,8 @@ func TestRuntimeUsesSelectedModelHeaderBudget(t *testing.T) {
 		Connections: map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(provider.URL), Auth: testsupport.BearerAuth("fixture-credential")}},
 		Models:      map[string]*samplerconfig.Model{"fixture-model": {Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()}, ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum(), ReasoningEfforts: []string{"", "high"}, ResponseHeaderTimeout: durationpb.New(time.Duration(extended) * time.Second)}},
 	})}
-	runtime := New(store, settings, fakeCodeHost(t))
+	testsupport.WithCodeModePoolLimits(settings.Settings)
+	runtime := NewPool(store, settings, nil)
 	storetest.AdmitInput(t, store, session.ID, "route-header-budget", "fixture")
 	cancel, done := startRuntimeForTest(t, runtime)
 	defer func() { cancel(); waitRuntimeDone(t, done) }()

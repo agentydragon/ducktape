@@ -7,6 +7,7 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // mailboxCall runs a command against the Session Dispatcher, which owns every Session's mailbox.
@@ -59,7 +60,7 @@ await acknowledgement: wait, do not send more).`,
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
-			return invocation.ShowProto(a.Invocation, []*dispatcherpb.MailboxEntry{response.GetEntry()}, notificationJSONOptions)
+			return invocation.ShowProto(a.Invocation, []*dispatcherpb.MailboxEntry{response.GetEntry()}, protojson.MarshalOptions{EmitUnpopulated: true})
 		}),
 	}
 	command.Flags().StringVar(&body, "body", "", "the message text")

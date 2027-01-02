@@ -3,6 +3,6 @@
 load("//devinfra/js:vitest.bzl", "vitest_test_for")
 
 spend_vitest_test = vitest_test_for(
-    config = "//dashboard/frontend/spend:vitest_config",
+    config = "//dashboard/frontend:vitest_config",
     tsconfig = "//dashboard/frontend/spend:tsconfig",
 )

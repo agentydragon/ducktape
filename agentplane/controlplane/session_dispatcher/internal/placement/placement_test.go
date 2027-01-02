@@ -20,7 +20,7 @@ func TestPlacementRequestRequiresExactTargetAndNativeHarness(t *testing.T) {
 	}
 	central := func(uid string) *dispatcherpb.CreateSessionRequest {
 		return &dispatcherpb.CreateSessionRequest{Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
-			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: uid},
+			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: &uid},
 		}}}}
 	}
 	for _, test := range []struct {

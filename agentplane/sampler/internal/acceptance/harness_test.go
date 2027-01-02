@@ -211,7 +211,7 @@ func sessionRequest(cwd string) *harnesshostpb.CreateSessionRequest {
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
-				CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "test-environment-uid"},
+				CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: proto.String("test-environment-uid")},
 			}},
 			Cwd:   cwd,
 			Model: "test-model",

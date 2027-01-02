@@ -6,7 +6,7 @@ Use this service's base URL from your platform instructions through the configur
 The egress sidecar authenticates your Sandbox to this service with its runner certificate. Your identity comes from authentication; a Session ID does
 not select an owner or grant access. The operator routes are not a workload API.
 
-Find operations with `agentplane actions list` and fetch the chosen Action's argument schema with
+Find operations with `agentplane actions list GROUP | jq -c '{group,name,title}'`. Fetch the chosen Action's argument schema with
 `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`. Check `agentplane rpc actions GetActionPolicy '{}'` for your current
 bindings, expiry, and exact argument constraints. A catalog entry alone grants nothing.
 `agentplane actions --help` lists every command. Use `agentplane guide /actions/index.md` or

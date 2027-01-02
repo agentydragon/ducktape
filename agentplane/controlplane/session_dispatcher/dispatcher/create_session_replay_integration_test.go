@@ -29,7 +29,7 @@ func nestedCreateRequest(req *dispatcherpb.CreateSessionRequest, name, uid strin
 		hosted.ProtoReflect().SetUnknown(wire)
 	} else {
 		central := old.Spec.Placement.GetCentralSamplerV1()
-		central.ExecutorEnvironmentUid = ""
+		central.ExecutorEnvironmentUid = nil
 		central.ProtoReflect().SetUnknown(wire)
 	}
 	return old
@@ -67,7 +67,7 @@ func TestCreateSessionWritesUIDOnlyPlacements(t *testing.T) {
 			EnvironmentUid: environment.UID, Harness: sessionpb.Harness_HARNESS_CODEX,
 		}}},
 		"central": {Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
-			ExecutorEnvironmentUid: environment.UID,
+			ExecutorEnvironmentUid: proto.String(environment.UID),
 		}}},
 	} {
 		want := &sessionpb.SessionSpec{Placement: placement}
