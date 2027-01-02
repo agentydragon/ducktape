@@ -1,0 +1,96 @@
+---
+name: update_models
+description: >
+  Keep Ducktape's model rosters current: each account offers only the newest version it can serve of each
+  model class, in the shared catalog, LiteLLM, Agentplane, CLIProxyAPI and the clients. Finds new and
+  retired models, adds and removes routes together, and opens PRs tagged #upgrades. Use for scheduled
+  upgrades, when a provider releases or retires a model, or when asked to refresh or prune model lists.
+---
+
+# Update the model rosters
+
+For each account, keep one version of each model class it offers: the newest one that account can serve. Add the new
+version and remove the old one in the same PR.
+
+- **Account:** whose credentials serve the model, as in the
+  [catalog](https://github.com/agentydragon/ducktape/blob/devel/model_catalog/README.md). A ChatGPT subscription and the
+  OpenAI API are two accounts and can be at different versions.
+- **Class:** a line the provider versions separately, such as Opus, Sonnet, Haiku and Fable; Astra, Sol, Terra and Luna;
+  Gemini Pro, Flash and Flash-Lite. Classes advance separately: GPT-6 Luna stays while it is the newest Luna, even if
+  Astra is at 6.3.
+- **One ID per model.** If a dated ID and a `-latest` alias name the same model, keep one.
+
+Not covered: the models we host on our own hardware (Basalt), which are chosen by measurement. Classes we don't offer
+are not added automatically; if one looks useful, [mention it](#4-open-prs).
+
+## 1. Find what is newest
+
+Read the live sources. Don't use memory or search summaries, which are often a version behind.
+
+| Account              | Source                                                                                                                                                    |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenAI API           | `https://developers.openai.com/api/docs/{models,models/all,deprecations}.md`                                                                              |
+| Anthropic API        | `https://platform.claude.com/docs/en/about-claude/{models/overview,model-deprecations}.md`                                                                |
+| Gemini API           | `https://ai.google.dev/gemini-api/docs/{models,deprecations}.md.txt`                                                                                      |
+| Mistral              | `https://docs.mistral.ai/models.md`, including its table of retired models                                                                                |
+| Groq                 | `https://console.groq.com/docs/models.md`                                                                                                                 |
+| CLIProxyAPI accounts | `https://raw.githubusercontent.com/router-for-me/models/main/models.json`: `codex-*` for ChatGPT, `claude` for the Claude subscription, and `antigravity` |
+
+A CLIProxyAPI account serves a model only if our pinned `cluster/cdk8s/cli_proxy_api/upstream-models.json` lists it.
+Refresh that snapshot when upstream has something newer, and drop a local overlay once upstream includes it.
+
+Take context and output limits, efforts and capabilities from the model's own page. Unknown facts stay unset.
+
+Skip previews while the class has a stable version, unless the roster already uses one on purpose.
+
+## 2. Check that the account can serve it
+
+A published model may still be missing from our account, our gateway or our quota. Send one small request through the
+deployed LiteLLM or CLIProxyAPI, and check that it completes and returns the requested model ID. Try each reasoning
+effort you plan to offer. Use Agentplane Actions if your session can't reach the gateway. A route that isn't deployed
+yet can only be tested against its upstream.
+
+If the new model doesn't work, keep the old one. Put a comment with the error and the date beside the model, as the catalog does for
+Antigravity, and recheck it next time. If you can't test at all, open the PR as a draft and say which request is missing.
+
+## 3. Change every roster together
+
+Start with `model_catalog/`. Most consumers are generated from it, but these also name models:
+
+- `model_catalog/{catalog,policies,nix}.py`: routes, lanes, fallbacks, hidden aliases and wrapper choices.
+- `cluster/cdk8s/agentplane/`: pickers, presets, compaction groups and the pinned Codex catalog.
+- `cluster/cdk8s/{litellm,cli_proxy_api,public_coder}/`, including route filters and overlays made for one version.
+- `nix/home/`, `cluster/images/`, `props/deploy/config.toml`, `haku/` and `x/`: defaults written as plain strings.
+
+Then search the repo, and `agentydragon/gaffer-private`, for every ID you remove. Point each remaining use at the
+new version, or keep it on purpose. Leave these alone:
+
+- recorded results, dated measurements, captured payloads, price history and `props/specimens/`;
+- test data where the model name doesn't matter;
+- names upstream needs, such as the full list in a vendored catalog.
+
+Names that carry a version, such as `GPT6_2_ASTRA_RESPONSES`, move with it. Delete comments, workarounds and limits that
+only applied to the removed version. Regenerate what the catalog feeds, as its README describes.
+
+**Before removing a route**, check who still uses it: LiteLLM's recent requests by model and key, open Agentplane
+Sessions set to it, and the clients in LiteLLM's
+[Compatibility section](https://github.com/agentydragon/ducktape/blob/devel/cluster/cdk8s/litellm/README.md#compatibility).
+A Session on a removed model can't continue until someone picks another one. Say how many there are.
+
+## 4. Open PRs
+
+Put changes that share a provider in one PR. Keep these apart from it:
+
+- a model whose behavior change needs code or prompt changes;
+- an evaluation or grader model, because its results stop being comparable with earlier ones;
+- a much higher price for the same work.
+
+If one needs another to merge first, such as a CLIProxyAPI snapshot before the route that uses it, stack them.
+
+Follow [ready or draft](https://github.com/agentydragon/ducktape/blob/devel/devinfra/skills/update_deps/SKILL.md#ready-or-draft),
+[worth a look](https://github.com/agentydragon/ducktape/blob/devel/devinfra/skills/update_deps/SKILL.md#worth-a-look) and
+[tags](https://github.com/agentydragon/ducktape/blob/devel/devinfra/skills/update_deps/SKILL.md#tags) from the `update_deps` skill.
+
+The description has a table with account, class, old version, new version, source and the result of the test request.
+Below it, list changes in price, limits, default effort and API behavior, retirement dates within three months, and
+classes kept at an older version with the reason.

@@ -51,10 +51,6 @@ Compare on one representative slice before selecting a generator or layout
       `tf.download`’s `version`, `tfdoc_version` and `tflint_version` in [MODULE.bazel](MODULE.bazel).
 - [ ] Track [`var.talos_version`](cluster/terraform/main/variables.tf) and derived
       `factory.talos.dev/metal-installer/<schematic>` images separately from the provider.
-- [ ] Schedule summaries of breaking changes, features and recommendations across
-      Renovate PRs and dashboard state. Compare `actions/ai-inference` with prefetched
-      changelogs against Copilot issue assignment with browsing and premium requests.
-      Consider a separate branch for reusable analysis context.
 
 ## Agent scratch in `/tmp`
 

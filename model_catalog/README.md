@@ -31,6 +31,10 @@ metadata is a `TokenLimits` pair; embeddings use input-only `EmbeddingLimits`.
 Unknown limits remain absent; see the
 [semantics and remaining provenance gaps](design.md#current-token-limit-shape).
 
+Each account offers only the newest version it can serve of each model class. The
+[`update_models` skill](../devinfra/skills/update_models/SKILL.md) says how to refresh
+the rosters.
+
 Cluster endpoints, credential references, and environment-specific selections stay
 in `cluster/cdk8s`. LiteLLM binds the catalogue's `Upstream` values to deployment
 settings in `cluster/cdk8s/litellm/upstreams.py`. Importing this catalogue does not

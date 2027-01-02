@@ -3,7 +3,8 @@ name: update_deps
 description: >
   Audit Ducktape's dependency pins, batch routine upgrades into one CI run, and maintain
   tested, mergeable PRs. Use for scheduled updates or a repository-wide
-  renovation, including conflict resolution and CI follow-through.
+  renovation, including conflict resolution and CI follow-through, and to remove
+  custom patches and Nix build recipes that upstream has made unnecessary.
 ---
 
 # Dependency updates
@@ -30,7 +31,9 @@ Test-harness pins can also intentionally lag production (see the root
 
 ## Choose what the maintainer will review
 
-Read the release notes or commit range for each proposed bump. Review changes
+Take releases that have been out for at least three days, unless they fix a
+security problem that affects us. Read the release notes or commit range for each
+proposed bump, including the versions it skips. Review changes
 against the features, configuration and deployment this repo actually uses.
 Record the release link and relevant fixes, deprecations or changed behavior.
 
@@ -69,6 +72,35 @@ On resumption, look for an existing batch PR before rebasing individual bumps.
 Compare its actual resolved versions and consumer changes with the smaller PRs.
 When the batch passes and covers a smaller PR, link the evidence and close the
 superseded PR. Carry any missing changes into the batch or a focused follow-up.
+
+### Remove patches and recipes upstream has caught up with
+
+Every patch and custom build recipe we maintain makes each later upgrade harder.
+List them all and ask of each: would the plain upstream version do now?
+
+- **Patches:** `*.patch` and `*.diff` files that a build applies (not evidence under
+  `debug/`), `patches` and overrides in every `MODULE.bazel`, substitutions in Nix
+  and Dockerfiles, and vendored copies or forks we changed.
+- **Nix recipes:** `nix/packages/`, overlays, `overrideAttrs` and similar overrides,
+  and modules under `nix/nixos/` and `nix/home/` that do what an upstream module now does.
+- **Pins to an unreleased commit** that were waiting for a release.
+
+Find out why each one exists, from its comment, `git log --follow` and the upstream issue
+or PR it names. Then look for the fix or feature in the version we use and in the newest
+one. For a Nix recipe, look for the package or module in the nixpkgs revisions we pin, and
+compare its version, options and platforms. A recipe is still needed if nixpkgs is too old for
+us or lacks something we use. It is not needed just because it was there first.
+
+An applied patch or a merged upstream PR doesn't settle it: upstream may have fixed the
+problem another way, or only on a branch. Remove the patch or recipe, then run what it was
+for: the build, the original reproduction, or the test that covers it. Open a PR when that
+passes, and delete the leftovers with it, such as comments, hashes and `TODO.md` entries.
+If only a real machine can show it, such as a desktop app or a boot, make it a
+[draft](#ready-or-draft).
+
+If it is still needed, rebase it and cut it to what is missing. Where upstream has no
+issue or PR for it, suggest one in your report; don't post upstream without the maintainer's
+approval.
 
 ### Cross-ecosystem version compatibility
 
@@ -133,15 +165,59 @@ relevant input changes.
 
 Whenever required checks finish, a base moves, or the maintainer merges a
 predecessor, refresh the PR's current head, intended base, mergeability, draft
-status and outstanding blockers. For an eligible draft with passing required
-checks and a clean merge against its intended base, **mark it ready for review**.
-Record the specific reason for any remaining hold.
+status and outstanding blockers. Record the specific reason for any remaining hold.
+
+### Ready or draft
+
+The draft status tells the maintainer whether a PR is safe to merge without
+further checks. Mark it **ready** only when all of these hold:
+
+- Required checks pass and it merges cleanly into its intended base.
+- You read the changelog of every version between the old and the new one, and
+  nothing we use changes in a way the PR doesn't handle.
+- Going back is a plain revert. An upgrade that migrates stored data one way isn't.
+- Nothing is left that only a run against our data, cluster, accounts or hardware
+  could show. CI, a rendered chart or a read-only query may already cover it.
+
+Otherwise keep it a **draft**, and start the description with what is missing: what to
+test, why you couldn't, the exact steps, what a good result looks like, and how to
+recover. Do the parts you can do yourself first.
+
+When PRs must merge in a certain order, such as an upgrade and the patch removal it
+allows, open them as a stack and say why the order matters. Keep independent PRs out of
+it, so that one blocked PR doesn't hold up the rest.
 
 When separate review units conflict, build on a green predecessor using
 [native GitHub stacks](https://github.com/agentydragon/ducktape/blob/devel/devinfra/skills/github_stacks/SKILL.md). Keep ready work ahead of
 blocked drafts. Rebase agent-owned PR branches with `--force-with-lease`,
 verify stack membership and base after publishing, and check CI on rewritten
 heads. Leave merging to the maintainer.
+
+## Describe the PR
+
+### Worth a look
+
+Start with new features, or changed defaults, that the maintainer may want to
+use. Judge by what this repo and its machines do: a new option that would replace
+one of our workarounds or patches, fix a known problem, save time or money, or add
+something to a tool they use daily. Give each one sentence on what it would do
+here, and link the release note. Say so if it needs a follow-up change, and leave
+that change out of the upgrade.
+
+Skip hardware, platforms, providers and plans we don't use, routine fixes, and
+anything you would have to stretch to make relevant. If nothing qualifies, leave
+the section out. In a batch, name the package with each item.
+
+### Tags
+
+Mark every upgrade PR in both places, because squash merges copy the PR description
+and not the commit messages:
+
+- **Commits:** trailer `Goal: #upgrades`.
+- **PR:** `#upgrades` on its own line in the description, and the label `upgrades`.
+  Create the label if it is missing.
+
+Find open work by label and merged work with `git log --grep='#upgrades'`.
 
 ## Handoff and resumption
 
