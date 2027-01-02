@@ -212,9 +212,9 @@ are superseded. The chain lives in [section 13](#13-delivery-boundaries-apis-and
 
 ```mermaid
 flowchart LR
-    SAMPLER_MULTI_ENVIRONMENT_EXECUTION[In flight: Sessions use any Environment of their Identity]
-    SAMPLER_PROCESS_RPC_TOOLS[In flight: compare process RPCs as Sampler command tools] -. may replace the per-call command tools .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
-    SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: readers accept no Environment]
+    SAMPLER_MULTI_ENVIRONMENT_EXECUTION[Held: per-call command tools, pending the rerun]
+    SAMPLER_PROCESS_RPC_TOOLS[In flight: process tools run commands without an Environment] -. keeps or deletes the per-call tools .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
+    CENTRAL_SESSION_WITHOUT_ENVIRONMENT[In flight: readers accept no Environment]
     SESSION_ENVIRONMENT_SETUP_DESIGN[Decision: setup for hosted harness Sessions; checkouts by instruction] -. Sampler Sessions drop setup .-> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS[Blocked: writers stop sending it]
     CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT[Blocked: retire the fixed executor]
@@ -935,6 +935,7 @@ flowchart LR
     CLAUDE_CODE_WEB_BRIDGE[Unscheduled: a frontend for Claude Code web sessions]
     SESSION_LAUNCH_FRICTION[Alongside: fewer clicks on reused environments]
     ENVIRONMENT_BULK_DELETE[Unscheduled: delete selected Environments]
+    ENVIRONMENT_KUBERNETES_PLACEMENT[In flight: a node selector in an Environment spec]
     SERVICE_CALLER_METHOD_MAP[In flight: one map of callers to RPCs]
     SERVICE_OPERATORS_REMOVAL_DESIGN[Unscheduled: design removal of service operators]
     WAKE_ON_MESSAGE_REVIEW[Decision, unscheduled: reconsider automatic wake on send]
@@ -1216,6 +1217,23 @@ needs its `action` annotation and a membership check in its handler; the Thread 
 Environments page. Confirm the selected Environments together and show which deletions failed.
 Test a mixed result: a denied deletion stays visible, and unselected Environments and replacements
 with the same name are untouched.
+
+### `ENVIRONMENT_KUBERNETES_PLACEMENT` — Kubernetes scheduling details in an Environment spec
+
+**In flight: build go, operator 2027-01-02 09:47 UTC: "Send a PR adding node selector support"; a worker from
+the dispatcher thread builds it.** 09:46 UTC: "Leave a task node to allow those k8s specifics to be given"; 09:39 UTC: "I expect it should be possible to make the rpc accept in Kubernetes specific
+spec details things like node selector". `CreateEnvironment` carries no placement today:
+[`KubernetesPod`](../controlplane/environments/api/environment_service.proto) has only resources, and the
+deployment's [Pod setup](../../cluster/cdk8s/agentplane/environment_pod.py) sets no node selector, affinity or
+tolerations. Add scheduling fields, starting with a node selector, to `KubernetesPod` and then `KubernetesVm`.
+The controller applies them and refuses a key the setup already sets. The Environments settings list the labels
+and values a caller may select, since agents call `CreateEnvironment` too. A node-local workspace Volume already
+pins the Pod to its node, so a conflicting selector is refused. Changing it takes a suspend and resume.
+
+Test an allowed selector on the Pod, a label outside the list, a key the setup sets, and a node-local Volume on
+another node.
+
+**Exit:** on staging, an Environment created with an allowed node selector runs on a matching node.
 
 ### `SESSION_LAUNCH_FRICTION` — fewer clicks to start useful work
 
@@ -2522,8 +2540,7 @@ flowchart LR
     SESSION_HISTORY_PRESENTATION[In flight: App views show Sessions without an Environment]
     TURN_STATE_PLACEMENT_DESIGN[Unscheduled: decide where turn states live]
     CENTRAL_EXECUTOR_LIFECYCLE_DESIGN -. if calls wake .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
-    SAMPLER_PROCESS_RPC_TOOLS[In flight: compare process RPCs as Sampler command tools] -. may replace the per-call command tools .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
-    SAMPLER_MULTI_ENVIRONMENT_EXECUTION --> CENTRAL_SESSION_WITHOUT_ENVIRONMENT
+    SAMPLER_PROCESS_RPC_TOOLS[In flight: process tools run commands without an Environment] -. keeps or deletes the per-call tools .-> SAMPLER_MULTI_ENVIRONMENT_EXECUTION
     CENTRAL_SESSION_WITHOUT_ENVIRONMENT --> CENTRAL_SESSION_ENVIRONMENT_WRITERS
     CENTRAL_SESSION_ENVIRONMENT_WRITERS --> CENTRAL_SESSION_ENVIRONMENT_CONTRACT
     SESSION_IDENTITY_CONTRACT --> SESSION_IDENTITY_ENFORCEMENT
@@ -2702,14 +2719,16 @@ on operator hold. Same-principal work can proceed.
 
 ### `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` — Sampler Sessions use any Environment of their Identity
 
-**In flight; the Executor worker, reported by the dispatcher thread 2027-01-02 07:54 UTC. Per-call tools and
-routing are paused for `SAMPLER_PROCESS_RPC_TOOLS`'s comparison (operator, 08:37 UTC).** The binding table
-landed in [#30290](https://github.com/agentydragon/ducktape/pull/30290). Without a fixed Environment, each command
-names one. Key the
+**Held: the routing is merged, and no Session gets these per-call command tools.** [#30303](https://github.com/agentydragon/ducktape/pull/30303), [#30304](https://github.com/agentydragon/ducktape/pull/30304) and
+[#30318](https://github.com/agentydragon/ducktape/pull/30318) route each call by Environment UID; the binding table landed in [#30290](https://github.com/agentydragon/ducktape/pull/30290). Sessions without an
+Environment run commands through the process tools instead (`SAMPLER_PROCESS_RPC_TOOLS`; operator's card,
+2027-01-02 09:24 UTC: "Process tools only"). Sessions with a fixed executor keep their fixed tools until
+`CENTRAL_SESSION_ENVIRONMENT_CONTRACT`. The routing stays until `SAMPLER_PROCESS_RPC_TOOLS` reports: it serves an
+`exec_command` that names `environment_uid` if the operator keeps one, and is deleted otherwise. Each command
+names its Environment. Key the
 Sampler's executor binding by Session and Environment: native execution session, incarnation fence and process
 handles. Record each call's Environment UID in its executor intent, so History shows which Environments a Session
-used. A failure on one Environment leaves the others usable. Sessions created with `executor_environment_uid` keep
-their [frozen tool definitions](#awaiting-operator-review), so their calls keep going to that Environment.
+used. A failure on one Environment leaves the others usable.
 
 - **Naming.** Every command tool takes a required `environment_uid`, and process handles keep theirs. Rai,
   2026-12-31 20:35 UTC: "Environment uid on each command: yes I believe so". There is no Session-level current
@@ -2733,24 +2752,28 @@ their [frozen tool definitions](#awaiting-operator-review), so their calls keep 
 Test two Environments of one Identity, a suspended one beside a live one, denial for another Identity's
 Environment, an incarnation change on one, and recovery of handles in both after a Sampler restart.
 
-**Exit:** on staging, one Sampler Session runs commands in two Environments of its Identity.
+**Exit:** the operator keeps the per-call tools and a Sampler Session runs them in two Environments on staging,
+or the routing is deleted.
 
 ### `SAMPLER_PROCESS_RPC_TOOLS` — use process RPCs as the Sampler's command tools
 
-**In flight: a comparison, dispatched 2027-01-02; routing in `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` is paused
-until it reports (operator's card, 08:37 UTC: "Pause routing, compare first").** Operator, 08:35 UTC: "I'm thinking that the
+**In flight: Sessions without an Environment get only the process tools (operator's card, 2027-01-02 09:24 UTC:
+"Process tools only"); the rerun waits for a fresh worker in the new worker Environment (08:58 UTC card: "Fresh
+Environment").** The first run reached every `processes__*` tool from Code Mode, but the old worker Environment's
+Runtime served no ProcessBackendService. Friction read from the code so far: 8 KiB output pages with a
+caller-carried offset, different wait defaults, write then read as two calls, and no PTY. Operator, 08:35 UTC: "I'm thinking that the
 execution tools that sampler sessions could use could end up mostly being just the executor rpcs. Maybe,
 depends on how easy/annoying it would be for agents using that". Sampler Sessions already get the
 `processes__*` direct tools, the same peers as the MCP Edge
 ([`test_actions.py`](../../cluster/cdk8s/agentplane/test_actions.py)), and each
 [ProcessService](../controlplane/environments/api/process_service.proto) call names its `environment_uid`.
-If agents work well with them, a Session with no Environment runs commands once
-`CENTRAL_SESSION_WITHOUT_ENVIRONMENT` lands, and the Sampler's own per-Environment command tools, binding and
-routing in `SAMPLER_MULTI_ENVIRONMENT_EXECUTION` are unneeded. Compare one real task in a Sampler Session
+The Sampler reader in `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` declares no command tools for a Session without an
+Environment, so trial Sessions use these alone. Compare one real task in a Sampler Session
 using only process tools with the same task using `exec_command`: failed or repeated calls, output handling,
 long-running commands and Code Mode use.
 
-**Exit:** the operator keeps, replaces or narrows the Sampler's own command tools.
+**Exit:** the operator keeps the process tools alone, adds a thin wrapper over ProcessService, or keeps the
+per-call tools of `SAMPLER_MULTI_ENVIRONMENT_EXECUTION`.
 
 ### `SESSION_ENVIRONMENT_SETUP_DESIGN` — choose where setup belongs
 
@@ -2787,9 +2810,9 @@ Sampler calls get this check from the Environments Identity route.
 
 ### `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` — central Session without an Environment
 
-**In flight; the Identity worker (Dispatcher, History and CLI readers) and, after its routing PR for
-`SAMPLER_MULTI_ENVIRONMENT_EXECUTION`, the Executor worker (Sampler reader), reported by the dispatcher thread
-2027-01-02 08:13 UTC.** The Sampler reader also waits on `SAMPLER_PROCESS_RPC_TOOLS`. Operator, 08:08 UTC, for this chain: "1234 can proceed via worker orchestration". The
+**In flight. The Dispatcher ([#30325](https://github.com/agentydragon/ducktape/pull/30325), [#30353](https://github.com/agentydragon/ducktape/pull/30353)), History ([#30316](https://github.com/agentydragon/ducktape/pull/30316), [#30350](https://github.com/agentydragon/ducktape/pull/30350)) and card ([#30324](https://github.com/agentydragon/ducktape/pull/30324)) readers
+merged, on the optional field from [#30309](https://github.com/agentydragon/ducktape/pull/30309). The Sampler reader waits for a fresh worker in the new worker
+Environment (dispatcher thread, 2027-01-02 09:25 UTC).** Operator, 08:08 UTC, for this chain: "1234 can proceed via worker orchestration". The
 readers outside the Sampler run beside the routing work, because no writer omits the field before
 `CENTRAL_SESSION_ENVIRONMENT_WRITERS`. Opening a Sampler
 Session names its Identity, route and
@@ -2801,9 +2824,11 @@ send it.
 
 - **Dispatcher:** admission, placement, delivery and claims stop joining a Sampler Session to an Environment
   ([`sessionplacement.TargetUID`](../proto/sessionplacement/target.go) callers).
-- **Sampler:** opening needs no Environment and runs no setup script. A Session with no Environment that asks
-  for a setup script or `cwd` is refused at creation.
-- **History:** ingress and summaries take a Session's Environments from its executor intents.
+- **Sampler:** opening needs no Environment, builds no executor and declares no command tools; the
+  `processes__*` tools run commands (operator's card, 09:24 UTC: "Process tools only"). A Session with no
+  Environment that asks for a setup script or `cwd` is refused at creation.
+- **History:** ingress and summaries take a Session's Environments from its executor intents and, for the
+  process tools, from the `environment_uid` of its `processes__*` calls.
 - **CLI and Action cards:** read the field as optional. App views are `SESSION_HISTORY_PRESENTATION`.
 
 Hosted harness Sessions keep their Environment and native placement. Keep logical commit distinct from owner
@@ -2824,17 +2849,16 @@ script for a short instruction on where to work (`SESSION_ENVIRONMENT_SETUP_DESI
 
 ### `CENTRAL_SESSION_ENVIRONMENT_CONTRACT` — retire the fixed executor
 
-**Blocked on `CENTRAL_SESSION_ENVIRONMENT_WRITERS` running on staging; build go given, the Executor worker
-takes it.** Reserve
+**Blocked on `CENTRAL_SESSION_ENVIRONMENT_WRITERS` running on staging; build go given.** Reserve
 `executor_environment_uid`, drop the Dispatcher's Environment column for Sampler rows in its own data PR, and
-remove the Gateway's Executor path for the Central Sampler. In the Sampler, backfill fixed Sessions into
-`sampler_executor_binding` in a data PR of its own, then drop `sampler_conversation.executor_session` and
-`executor_shell` and the path for processes with no Environment.
+remove the Gateway's Executor path for the Central Sampler. In the Sampler, drop
+`sampler_conversation.executor_session` and `executor_shell` in a data PR of its own, with the fixed transport
+and the path for processes with no Environment.
 
-**Open pick, on the operator's card (2027-01-02 08:12 UTC):** do Sessions opened with a fixed executor keep it
-as a Sampler-side default, or lose their command tools, whose frozen definitions name no Environment? The
-recommendation is the default, removed once no such Session is open. Rai accepted older Threads breaking after
-prompt changes (2026-11-14); ask before a PR that breaks live Sessions.
+**Hard cutover** (operator's card, 2027-01-02 08:58 UTC: "Hard cutover"). Sessions opened with a fixed executor
+keep their fixed command tools until this step and lose them here. No per-Session tool contract: the
+`per_command_environment` bit goes and its field is reserved. No backfill into `sampler_executor_binding`.
+Post a card before the PR that breaks open Sessions.
 
 **Exit:** nothing reads `executor_environment_uid`, and the Gateway serves only HarnessHost.
 
@@ -2976,11 +3000,14 @@ the live-use rule in `LINKED_DELETE_RULES`.
 
 ### `SESSION_HISTORY_PRESENTATION` — represent Sessions without a required Environment
 
-**In flight; the Runtime worker, reported by the dispatcher thread 2027-01-02 08:13 UTC. Lands before
-`CENTRAL_SESSION_ENVIRONMENT_WRITERS`.** Operator, 08:09 UTC: "App views should also happen so that those
+**In flight: [#30314](https://github.com/agentydragon/ducktape/pull/30314), [#30328](https://github.com/agentydragon/ducktape/pull/30328) and [#30331](https://github.com/agentydragon/ducktape/pull/30331) merged. Lands before `CENTRAL_SESSION_ENVIRONMENT_WRITERS`.** Operator, 08:09 UTC: "App views should also happen so that those
 sessions are visible". A Sampler Session with no Environment appears in the Sessions list, its page sends, and
 it shows the Environments it used, each with its status. Adapt History summaries, Session views, grouping,
 readiness and [filtered listings](../app/TODO.md#session-and-environment-listings).
+Left: History `FindSessions` matches only the announced Environment, so an Environment's Sessions tab misses
+Sessions without an Environment that ran commands there. Make it also match the executor Environments of
+[#30329](https://github.com/agentydragon/ducktape/pull/30329) and, once History projects them, those of
+`processes__*` calls.
 Test visibility and historical reads without a live directory. Retain exact UID
 provenance and access evidence.
 
