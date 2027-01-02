@@ -47,6 +47,7 @@ on:
       - "nix/nixos/modules/vm-hardware.nix"
       - "nix/packages/**"
       - "ruff.toml"
+      - "third_party/attic/**"
       - "website/**"
       # keep-sorted end
   # Same-repository PRs use pull_request directly. Fork PRs are skipped here (their secrets are
