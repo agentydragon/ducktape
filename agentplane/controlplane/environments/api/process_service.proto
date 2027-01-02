@@ -13,14 +13,14 @@ service ProcessService {
     option (agentplane.proto.environment_route) = {field: "environment_uid"};
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Get the command shell and process limits of your bound Environment."
+      description: "Read shell and process limits for the authorized Environment named by environment_uid."
     };
   }
   rpc StartProcess(StartProcessRequest) returns (StartProcessResponse) {
     option (agentplane.proto.environment_route) = {field: "environment_uid"};
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Start a command in your bound Environment. The Environment template specifies which variables the command receives. Callers cannot supply environment variables. Returns a process ID, initial output and the exit code if available. INVALID_ARGUMENT and FAILED_PRECONDITION mean no process started. A lost reply may mean it ran. Never repeat an uncertain start."
+      description: "Start argv in the authorized Environment named by environment_uid. Use an explicit shell for shell syntax. Callers cannot set environment variables. Returns a process ID and initial output. INVALID_ARGUMENT and FAILED_PRECONDITION mean no process started. A lost reply can mean it ran; do not repeat an uncertain start."
     };
   }
   rpc ReadProcess(ReadProcessRequest) returns (ReadProcessResponse) {
@@ -55,7 +55,7 @@ service ProcessService {
     option (agentplane.proto.environment_route) = {field: "environment_uid"};
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "List your retained processes in this Environment."
+      description: "List your retained processes in the Environment named by environment_uid."
     };
   }
   rpc ReleaseProcess(ReleaseProcessRequest) returns (ReleaseProcessResponse) {
