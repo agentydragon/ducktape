@@ -64,9 +64,8 @@ Runtime without a harness and skips quiesce.
   [spec](../../controlplane/environments/internal/service/SPEC.md#environment-specs), which Agentplane combines with its
   own Pod or VM setup.
 - **Action box templates** are entries in the Action Service's reviewed configuration: a name and
-  the description an agent chooses by, each naming a core `PodTemplate` cdk8s renders beside it
-  ([`command_sandbox.py`](../../../cluster/cdk8s/agentplane/command_sandbox.py)). The Action Service
-  fills in the Pod name, its labels, its registration annotation and `serviceAccountName: default`.
+  a description, each naming a core `PodTemplate` rendered alongside the configuration. The Action
+  Service fills in the Pod name, its labels, its registration annotation and `serviceAccountName: default`.
   Rejected: **the Pod spec inline in the configuration.** The image pins
   (`image-pins/kustomization.yaml`) rewrite containers in any object but never inside a ConfigMap
   string, so every box would run the `unset` placeholder tag.
