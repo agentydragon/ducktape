@@ -39,7 +39,7 @@ import polars as pl
 from more_itertools import duplicates_everseen
 
 from finance.augur.frames import FrameSpec
-from finance.augur.model.long_matrix import matrix_from_long_frame
+from finance.augur.model.long_matrix import long_indices, matrix_from_long_frame
 from finance.augur.model.series import IssuerId, PrivateEquityEventKindCode, PrivateEquityRegimeCode
 
 
@@ -171,8 +171,7 @@ class PrivateEquityBundle:
                 f"PE issuer {issuer_id!r}: event_kind_code==TENDER must coincide with sale_opportunity_active==True"
             )
 
-        rollout_idx = np.repeat(np.arange(rollout_count, dtype=np.int64), horizon_months + 1)
-        month_idx = np.tile(np.arange(horizon_months + 1, dtype=np.int64), rollout_count)
+        rollout_idx, month_idx = long_indices(rollout_count=rollout_count, horizon_months=horizon_months)
         row_count = rollout_count * (horizon_months + 1)
         frame = pl.DataFrame(
             {
