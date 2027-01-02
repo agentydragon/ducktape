@@ -46,20 +46,26 @@ const getArgs = repoInput.extend({
   method: z.enum(Object.keys(getMethods) as [keyof typeof getMethods, ...(keyof typeof getMethods)[]]),
   resource_id: z.string().min(1),
 });
-const listArgs = repoInput.extend({
-  ...pageInput,
-  method: z.enum(Object.keys(listMethods) as [keyof typeof listMethods, ...(keyof typeof listMethods)[]]),
-  resource_id: z.string().optional(),
-  workflow_runs_filter: z
-    .strictObject({
-      actor: z.string().optional(),
-      branch: z.string().optional(),
-      event: z.string().optional(),
-      status: z.enum(["queued", "in_progress", "completed", "requested", "waiting"]).optional(),
-    })
-    .optional(),
-  workflow_jobs_filter: z.strictObject({ filter: z.enum(["latest", "all"]).optional() }).optional(),
-});
+const listArgs = repoInput
+  .extend({
+    ...pageInput,
+    method: z.enum(Object.keys(listMethods) as [keyof typeof listMethods, ...(keyof typeof listMethods)[]]),
+    resource_id: z.string().min(1).optional(),
+    workflow_runs_filter: z
+      .strictObject({
+        actor: z.string().optional(),
+        branch: z.string().optional(),
+        event: z.string().optional(),
+        status: z.enum(["queued", "in_progress", "completed", "requested", "waiting"]).optional(),
+      })
+      .optional(),
+    workflow_jobs_filter: z.strictObject({ filter: z.enum(["latest", "all"]).optional() }).optional(),
+  })
+  .refine(({ method, resource_id }) => {
+    if (method === "list_workflows") return resource_id === undefined;
+    if (method === "list_workflow_runs") return true;
+    return resource_id !== undefined;
+  });
 const triggerArgs = repoInput.extend({
   method: z.enum(Object.keys(triggerMethods) as [keyof typeof triggerMethods, ...(keyof typeof triggerMethods)[]]),
   inputs: z.record(z.string(), z.unknown()).optional(),
@@ -67,13 +73,15 @@ const triggerArgs = repoInput.extend({
   run_id: z.int().positive().optional(),
   workflow_id: z.string().optional(),
 });
-const logsArgs = repoInput.extend({
-  job_id: z.int().positive().optional(),
-  run_id: z.int().positive().optional(),
-  failed_only: z.boolean().optional(),
-  return_content: z.boolean().optional(),
-  tail_lines: z.int().nonnegative().optional(),
-});
+const logsArgs = repoInput
+  .extend({
+    job_id: z.int().positive().optional(),
+    run_id: z.int().positive().optional(),
+    failed_only: z.boolean().optional(),
+    return_content: z.boolean().optional(),
+    tail_lines: z.int().nonnegative().optional(),
+  })
+  .refine(({ failed_only, run_id, job_id }) => (failed_only ? run_id !== undefined : job_id !== undefined));
 
 function wrapped<S extends z.ZodType>(field: string, schema: S) {
   return z.preprocess((value) => {
@@ -379,7 +387,12 @@ export const workflowRenderers: GitHubRenderer[] = [
     githubPresentation({
       schema: getArgs,
       result: getResult,
-      compact: ({ args }) => <Text size="sm">{getMethods[args.method]}</Text>,
+      staticCard: true,
+      compact: ({ args }) => (
+        <RepoTarget repo={args} path="/actions">
+          {getMethods[args.method]} {args.resource_id} in {args.owner}/{args.repo}
+        </RepoTarget>
+      ),
       request: ({ args }) => (
         <Stack gap={4}>
           <RepoTarget repo={args} path="/actions" />
@@ -393,7 +406,17 @@ export const workflowRenderers: GitHubRenderer[] = [
     githubPresentation({
       schema: listArgs,
       result: listResult,
-      compact: ({ args }) => <Text size="sm">{listMethods[args.method]}</Text>,
+      staticCard: true,
+      compact: ({ args }) => (
+        <RepoTarget repo={args} path="/actions">
+          {listMethods[args.method]}
+          {args.resource_id &&
+            (args.method === "list_workflow_runs"
+              ? ` of workflow ${args.resource_id}`
+              : ` of run ${args.resource_id}`)}{" "}
+          in {args.owner}/{args.repo}
+        </RepoTarget>
+      ),
       request: ({ args }) => (
         <Stack gap={4}>
           <RepoTarget repo={args} path="/actions" />
@@ -434,7 +457,13 @@ export const workflowRenderers: GitHubRenderer[] = [
     "get_job_logs",
     githubPresentation({
       schema: logsArgs,
-      compact: ({ args }) => <Text size="sm">{args.failed_only ? "Failed jobs only" : "Single job"}</Text>,
+      staticCard: true,
+      compact: ({ args }) => (
+        <RepoTarget repo={args} path="/actions">
+          {args.failed_only ? `Failed job logs from run ${args.run_id}` : `Logs from job ${args.job_id}`} in{" "}
+          {args.owner}/{args.repo}
+        </RepoTarget>
+      ),
       request: ({ args }) => (
         <Stack gap={4}>
           <RepoTarget repo={args} path="/actions" />

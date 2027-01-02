@@ -639,6 +639,10 @@ presentations("github", [
   },
   {
     name: "actions_get",
+    copy: { title: "Inspect the staging readiness job", description: "Read the job's status and steps." },
+    compact: ["Workflow job 208 in example/service"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { owner: "example", repo: "service", method: "get_workflow_job", resource_id: "208" },
     result: {
       method: "get_workflow_job",
@@ -656,6 +660,10 @@ presentations("github", [
   },
   {
     name: "actions_list",
+    copy: { title: "Find rollout runs", description: "Look for recently completed rollout runs." },
+    compact: ["Workflow runs of workflow rollout.yml in example/service"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: {
       owner: "example",
       repo: "service",
@@ -698,6 +706,10 @@ presentations("github", [
   },
   {
     name: "get_job_logs",
+    copy: { title: "Inspect the failed rollout checks", description: "Read the failed jobs' logs." },
+    compact: ["Failed job logs from run 81 in example/service"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: {
       owner: "example",
       repo: "service",
