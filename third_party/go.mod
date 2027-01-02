@@ -222,6 +222,7 @@ require (
 	github.com/ProtonMail/gopenpgp/v3 v3.5.2 // indirect
 	github.com/TcM1911/r2g2 v0.3.2 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
+	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/blacktop/go-dwarf v1.0.14 // indirect
 	github.com/blacktop/go-macho v1.1.271 // indirect
 	github.com/bluekeyes/go-gitdiff v0.9.0 // indirect
