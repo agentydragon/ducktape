@@ -63,9 +63,9 @@ data:
           max_input_tokens: 1015808
           max_output_tokens: 32768
           max_tokens: 32768
-      - model_name: chatgpt-sub/ant-messages/gpt-6.2-astra
+      - model_name: chatgpt-sub/ant-messages/gpt-6.3-astra
         litellm_params:
-          model: anthropic/gpt-6.2-astra
+          model: anthropic/gpt-6.3-astra
           api_base: http://cli-proxy-api.cli-proxy-api.svc.cluster.local:8317
           api_key: os.environ/CLIPROXY_CLIENT_KEY
         model_info:
@@ -107,9 +107,9 @@ data:
           max_input_tokens: 500000
           max_output_tokens: 128000
           max_tokens: 128000
-      - model_name: chatgpt-sub/oai-responses/gpt-6.2-astra
+      - model_name: chatgpt-sub/oai-responses/gpt-6.3-astra
         litellm_params:
-          model: openai/gpt-6.2-astra
+          model: openai/gpt-6.3-astra
           api_base: http://cli-proxy-api.cli-proxy-api.svc.cluster.local:8317/v1
           api_key: os.environ/CLIPROXY_CLIENT_KEY
         model_info:
@@ -151,20 +151,9 @@ data:
           max_input_tokens: 500000
           max_output_tokens: 128000
           max_tokens: 128000
-      - model_name: chatgpt-sub/oai-responses/gpt-6.3-astra
+      - model_name: openai/oai-responses/gpt-6.3-astra
         litellm_params:
           model: openai/gpt-6.3-astra
-          api_base: http://cli-proxy-api.cli-proxy-api.svc.cluster.local:8317/v1
-          api_key: os.environ/CLIPROXY_CLIENT_KEY
-        model_info:
-          mode: responses
-          supports_function_calling: true
-          max_input_tokens: 272000
-          max_output_tokens: 128000
-          max_tokens: 128000
-      - model_name: openai/oai-responses/gpt-6.2-astra
-        litellm_params:
-          model: openai/gpt-6.2-astra
           api_key: os.environ/OPENAI_API_KEY
         model_info:
           mode: responses
@@ -388,8 +377,8 @@ data:
           - spend_logs_metadata.agentplane.attempt_no
     router_settings:
       model_group_alias:
-        gpt-6.2-astra:
-          model: chatgpt-sub/oai-responses/gpt-6.2-astra
+        gpt-6.3-astra:
+          model: chatgpt-sub/oai-responses/gpt-6.3-astra
           hidden: true
     general_settings:
       forward_client_headers_to_llm_api: true

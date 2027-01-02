@@ -161,16 +161,15 @@ spec:
       - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
       - basalt/oai-chat/mistral-5-nano-mxfp4-1m
       - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
-      - chatgpt-sub/ant-messages/gpt-6.2-astra
+      - chatgpt-sub/ant-messages/gpt-6.3-astra
       - chatgpt-sub/ant-messages/gpt-6.2-sol
       - chatgpt-sub/ant-messages/gpt-6-luna
       - chatgpt-sub/ant-messages/gpt-6.1-terra
-      - chatgpt-sub/oai-responses/gpt-6.2-astra
+      - chatgpt-sub/oai-responses/gpt-6.3-astra
       - chatgpt-sub/oai-responses/gpt-6.2-sol
       - chatgpt-sub/oai-responses/gpt-6-luna
       - chatgpt-sub/oai-responses/gpt-6.1-terra
-      - chatgpt-sub/oai-responses/gpt-6.3-astra
-      - openai/oai-responses/gpt-6.2-astra
+      - openai/oai-responses/gpt-6.3-astra
       - openai/oai-responses/gpt-6.2-sol
       - openai/oai-responses/gpt-6.1-terra
       - openai/oai-responses/gpt-6-luna
@@ -511,12 +510,11 @@ spec:
     metadataSecretRef:
       name: litellm-key-metadata-agentplane-staging
     models:
-      - chatgpt-sub/oai-responses/gpt-6.2-astra
       - chatgpt-sub/oai-responses/gpt-6-luna
       - chatgpt-sub/oai-responses/gpt-6.2-sol
       - chatgpt-sub/oai-responses/gpt-6.1-terra
       - chatgpt-sub/oai-responses/gpt-6.3-astra
-      - openai/oai-responses/gpt-6.2-astra
+      - openai/oai-responses/gpt-6.3-astra
       - openai/oai-responses/gpt-6.2-sol
       - openai/oai-responses/gpt-6.1-terra
       - openai/oai-responses/gpt-6-luna
@@ -631,11 +629,10 @@ spec:
     metadataSecretRef:
       name: litellm-key-metadata-public-coder-agent
     models:
-      - chatgpt-sub/ant-messages/gpt-6.2-astra
+      - chatgpt-sub/ant-messages/gpt-6.3-astra
       - chatgpt-sub/ant-messages/gpt-6-luna
       - chatgpt-sub/ant-messages/gpt-6.2-sol
       - chatgpt-sub/ant-messages/gpt-6.1-terra
-      - chatgpt-sub/oai-responses/gpt-6.2-astra
       - chatgpt-sub/oai-responses/gpt-6-luna
       - chatgpt-sub/oai-responses/gpt-6.2-sol
       - chatgpt-sub/oai-responses/gpt-6.1-terra
@@ -789,7 +786,7 @@ spec:
     metadataSecretRef:
       name: litellm-key-metadata-codex-clients
     models:
-      - chatgpt-sub/ant-messages/gpt-6.2-astra
+      - chatgpt-sub/ant-messages/gpt-6.3-astra
       - chatgpt-sub/ant-messages/gpt-6.2-sol
       - chatgpt-sub/ant-messages/gpt-6-luna
       - chatgpt-sub/ant-messages/gpt-6.1-terra

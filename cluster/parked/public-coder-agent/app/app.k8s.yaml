@@ -51,7 +51,7 @@ data:
           "haku_console_tpm": {
             "name": "Haku Console TPM",
             "model": {
-              "primary": "litellm/chatgpt-sub/oai-responses/gpt-6.2-astra"
+              "primary": "litellm/chatgpt-sub/oai-responses/gpt-6.3-astra"
             }
           }
         }
@@ -169,13 +169,13 @@ data:
               },
               {
                 "contextWindow": 872000,
-                "id": "chatgpt-sub/oai-responses/gpt-6.2-astra",
+                "id": "chatgpt-sub/oai-responses/gpt-6.3-astra",
                 "input": [
                   "text",
                   "image"
                 ],
                 "maxTokens": 128000,
-                "name": "GPT-6.2 Astra (Codex subscription via LiteLLM)",
+                "name": "GPT-6.3 Astra (Codex subscription via LiteLLM)",
                 "reasoning": true
               },
               {

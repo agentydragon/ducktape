@@ -471,8 +471,8 @@ data:
                 - high
                 - xhigh
                 - max
-            - model: openai/oai-responses/gpt-6.2-astra
-              display_name: GPT-6.2 Astra
+            - model: openai/oai-responses/gpt-6.3-astra
+              display_name: GPT-6.3 Astra
               reasoning_efforts:
                 - low
                 - medium
@@ -527,7 +527,7 @@ data:
               - chatgpt-sub/oai-responses/gpt-6.2-sol
               - chatgpt-sub/oai-responses/gpt-6.1-terra
               - chatgpt-sub/oai-responses/gpt-6.3-astra
-              - openai/oai-responses/gpt-6.2-astra
+              - openai/oai-responses/gpt-6.3-astra
               - openai/oai-responses/gpt-6.2-sol
               - openai/oai-responses/gpt-6.1-terra
               - openai/oai-responses/gpt-6-luna
@@ -546,7 +546,7 @@ data:
               - chatgpt-sub/oai-responses/gpt-6.2-sol
               - chatgpt-sub/oai-responses/gpt-6.1-terra
               - chatgpt-sub/oai-responses/gpt-6.3-astra
-              - openai/oai-responses/gpt-6.2-astra
+              - openai/oai-responses/gpt-6.3-astra
               - openai/oai-responses/gpt-6.2-sol
               - openai/oai-responses/gpt-6.1-terra
               - openai/oai-responses/gpt-6-luna
@@ -570,7 +570,7 @@ data:
             - id: openai
               display_name: OpenAI API
               models:
-                - openai/oai-responses/gpt-6.2-astra
+                - openai/oai-responses/gpt-6.3-astra
                 - openai/oai-responses/gpt-6.2-sol
                 - openai/oai-responses/gpt-6.1-terra
                 - openai/oai-responses/gpt-6-luna
