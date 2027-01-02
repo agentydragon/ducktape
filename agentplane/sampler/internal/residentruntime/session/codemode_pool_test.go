@@ -217,7 +217,7 @@ func TestPoolWorkerGetsUnsupportedToolRejection(t *testing.T) {
 	}
 }
 
-func TestPoolCallbackSettlesWhileLegacyHostReconnects(t *testing.T) {
+func TestPoolCallbackSettlesBeforeExecutorTeardown(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	store, dsn := storetest.NewWithDSN(t, integrationDatabase)
@@ -226,8 +226,6 @@ func TestPoolCallbackSettlesWhileLegacyHostReconnects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, peers := newFakeCodeModeManager(t)
-	host.store = store
 	managerSettings := fixtureSettings()
 	managerSettings.Settings.CodeModeCellLimits = fixturePoolLimits()
 	managerSettings.Settings.CodeModePoolCalls = &samplerconfig.CodeModePoolCallLimits{
@@ -237,15 +235,14 @@ func TestPoolCallbackSettlesWhileLegacyHostReconnects(t *testing.T) {
 	exec := &executor.Executor{}
 	closed := false
 	driver := &Driver{
-		store: store, codeHost: host, settings: managerSettings,
+		store: store, settings: managerSettings,
 		poolTools: NewCodeModeToolBinder(store, nil, managerSettings.Tools()),
 		poolRead:  &CodeModePoolReader{Observer: codemodepool.NewObserver(store, hub, 1)},
 		newExecutor: func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, settings.Settings) (*executor.Executor, func() error, error) {
 			return exec, func() error { closed = true; return nil }, nil
 		},
-		openCodeSession: host.OpenSession,
 	}
-	poolCtx, stop, err := driver.startOwnerPool(ctx, owner, session)
+	_, stop, err := driver.startOwnerPool(ctx, owner, session)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,44 +251,7 @@ func TestPoolCallbackSettlesWhileLegacyHostReconnects(t *testing.T) {
 			_ = stop()
 		}
 	})
-	live, err := driver.connectHost(poolCtx, session.ID, owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := peers()[0].Close(); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-live.code.Done():
-	case <-ctx.Done():
-		t.Fatal("legacy host did not disconnect")
-	}
-	_ = live.Close(ctx)
-	if closed {
-		t.Fatal("legacy host closed the owner's executor binding")
-	}
-	reconnecting := make(chan struct{})
-	driver.openCodeSession = func(ctx context.Context, _ string, _ sessionstore.Owner, _ *executor.Executor) (*CodeMode, error) {
-		close(reconnecting)
-		<-ctx.Done() // Keep the legacy host unavailable throughout callback settlement.
-		return nil, ctx.Err()
-	}
-	reconnectCtx, cancelReconnect := context.WithCancel(poolCtx)
-	defer cancelReconnect()
-	reconnected := make(chan error, 1)
-	reconnectDone := make(chan struct{})
-	t.Cleanup(func() { <-reconnectDone })
-	go func() {
-		defer close(reconnectDone)
-		_, err := driver.connectHost(reconnectCtx, session.ID, owner)
-		reconnected <- err
-	}()
-	select {
-	case <-reconnecting:
-	case <-ctx.Done():
-		t.Fatal("legacy host did not start reconnecting")
-	}
-	handle := "fixture-pool-callback-during-reconnect"
+	handle := "fixture-pool-callback-before-teardown"
 	origin := uuid.NewString()
 	postgres.Exec(t, store.DB(), `INSERT INTO sampler_intent
 		(id, conversation_id, generation, effect_kind, request_proto, result_proto)
@@ -318,9 +278,8 @@ func TestPoolCallbackSettlesWhileLegacyHostReconnects(t *testing.T) {
 		reply, err := worker.ReadCallResult(ctx, claim, seq[0])
 		return reply.GetError() == `unsupported nested tool "fixture_unsupported"`, fmt.Sprintf("reply = %v, error = %v", reply, err)
 	})
-	cancelReconnect()
-	if err := <-reconnected; !errors.Is(err, context.Canceled) {
-		t.Fatalf("reconnect should still be waiting: %v", err)
+	if closed {
+		t.Fatal("callback closed the owner executor before teardown")
 	}
 	if err := stop(); err != nil || !closed {
 		t.Fatalf("owner teardown: closed = %v, error = %v", closed, err)

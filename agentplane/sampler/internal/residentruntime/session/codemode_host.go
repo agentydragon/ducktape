@@ -57,15 +57,6 @@ func (m *CodeModeHost) bindTools(ctx context.Context, owner sessionstore.Owner, 
 	return NewCodeModeToolBinder(m.store, m.actions, m.budgets).Bind(ctx, owner, executor)
 }
 
-// InstanceID supplies the marker expected by recovery while legacy intents
-// are still readable. A serving Runtime has no stdio host at all.
-func (m *CodeModeHost) InstanceID() string {
-	if m == nil {
-		return sessionstore.RetiredCodeHostInstanceID
-	}
-	return m.Manager.InstanceID()
-}
-
 // The lease owner is captured once for this binding. Every journal write retains Store's fencing.
 type codeJournal struct {
 	store  *sessionstore.Store

@@ -63,7 +63,7 @@ func (r *Runtime) Run(ctx context.Context, hub *wakeups.Hub) error {
 	r.started = true
 	r.turnWakeups = hub
 	limits := r.settings.GetCodeModePoolReader()
-	r.poolReader = &session.CodeModePoolReader{
+	r.poolReader = session.CodeModePoolReader{
 		Observer:       codemodepool.NewObserver(r.store, hub, limits.GetRecoveryBatch()),
 		MaxEventWindow: limits.GetMaxEventWindow(),
 	}

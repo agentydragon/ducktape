@@ -10,7 +10,6 @@ import (
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/continuation"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
@@ -31,9 +30,7 @@ type Driver struct {
 	claimLease      func(context.Context, string, time.Duration) (sessionstore.Owner, error)
 	releaseLease    func(context.Context, sessionstore.Owner) error
 	newExecutor     func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, samplersettings.Settings) (*executor.Executor, func() error, error)
-	openCodeSession func(context.Context, string, sessionstore.Owner, *executor.Executor) (*CodeMode, error)
 
-	codeHost  *CodeModeHost
 	poolRead  *CodeModePoolReader
 	poolTools *CodeModeToolBinder
 	pool      *ownerPool // present only while this driver owns and serves the Session
@@ -56,9 +53,7 @@ type Dependencies struct {
 	ClaimLease         func(context.Context, string, time.Duration) (sessionstore.Owner, error)
 	ReleaseLease       func(context.Context, sessionstore.Owner) error
 	NewExecutor        func(context.Context, *sessionstore.Store, sessionstore.Owner, *sessionstore.Session, samplersettings.Settings) (*executor.Executor, func() error, error)
-	OpenCodeSession    func(context.Context, string, sessionstore.Owner, *executor.Executor) (*CodeMode, error)
-	CodeHost           *CodeModeHost
-	CodeModePoolReader *CodeModePoolReader
+	CodeModePoolReader CodeModePoolReader
 	CodeModePoolTools  *CodeModeToolBinder
 }
 
@@ -66,8 +61,8 @@ func New(deps Dependencies, slot Slot) *Driver {
 	return &Driver{
 		store: deps.Store, settings: deps.Settings, providerClients: deps.ProviderClients, cutOnInput: deps.CutOnInput,
 		claimLease: deps.ClaimLease, releaseLease: deps.ReleaseLease,
-		newExecutor: deps.NewExecutor, openCodeSession: deps.OpenCodeSession,
-		codeHost: deps.CodeHost, poolRead: deps.CodeModePoolReader, poolTools: deps.CodeModePoolTools, slot: slot,
+		newExecutor: deps.NewExecutor,
+		poolRead:    &deps.CodeModePoolReader, poolTools: deps.CodeModePoolTools, slot: slot,
 	}
 }
 
@@ -146,10 +141,6 @@ func (r *Driver) Drive(runtimeCtx context.Context, sessionID string) {
 		reason = releaseOwnershipLost
 	case runtimeCtx.Err() != nil:
 		reason = releaseShutdownDeadline
-	case r.isDraining() && errors.Is(executionErr, codemode.ErrHostStopping):
-		// The host refused the new binding before any cell could be dispatched. Leave
-		// the active command for the successor to reconcile under its lease.
-		reason = releaseDrain
 	case errors.As(executionErr, new(*deferredError)):
 		reason = releaseFailed
 		slog.Warn("central sampler left execution state for a successor", "session_id", sessionID, "error", executionErr)
@@ -326,37 +317,25 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 	if err != nil || !setupOK {
 		return nil, err
 	}
-	sessionForHost, err := r.store.GetSession(ctx, sessionID, "")
+	ownedSession, err := r.store.GetSession(ctx, sessionID, "")
 	if err != nil {
 		return nil, err
 	}
-	encoding := samplersettings.ExecEncoding(r.settings.GetModels()[sessionForHost.Model])
+	encoding := samplersettings.ExecEncoding(r.settings.GetModels()[ownedSession.Model])
 	if r.isDraining() {
 		return nil, nil
 	}
-	if r.poolRead != nil {
-		poolCtx, stopPool, err := r.startOwnerPool(ctx, owner, sessionForHost)
-		if err != nil {
-			return nil, &deferredError{cause: err}
-		}
-		ctx = poolCtx
-		defer func() {
-			if err := stopPool(); err != nil {
-				slog.Error("central sampler pool executor close failed", "session_id", sessionID, "error", err)
-			}
-			if cause, ok := context.Cause(poolCtx).(*deferredError); ok {
-				executionErr = cause
-			}
-		}()
+	poolCtx, stopPool, err := r.startOwnerPool(ctx, owner, ownedSession)
+	if err != nil {
+		return nil, &deferredError{cause: err}
 	}
-	var live *liveHost
+	ctx = poolCtx
 	defer func() {
-		if live != nil {
-			closeCtx, cancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
-			if err := live.Close(closeCtx); err != nil {
-				slog.Error("central sampler host close failed", "session_id", sessionID, "error", err)
-			}
-			cancel()
+		if err := stopPool(); err != nil {
+			slog.Error("central sampler pool executor close failed", "session_id", sessionID, "error", err)
+		}
+		if cause, ok := context.Cause(poolCtx).(*deferredError); ok {
+			executionErr = cause
 		}
 	}()
 	var activeCommand *string
@@ -373,13 +352,6 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				return activeCommand, ctx.Err()
 			}
 			held = true
-		}
-		if live != nil && live.code.Err() != nil {
-			closeCtx, closeCancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
-			_ = live.Close(closeCtx)
-			closeCancel()
-			live = nil
-			reconciled = nil
 		}
 		changed, err := r.reconcileCodeHostLoss(ctx, owner, encoding)
 		if err != nil {
@@ -406,11 +378,6 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			if err != nil {
 				return activeCommand, err
 			}
-			if r.poolRead == nil {
-				if err := r.store.CheckLiveCells(ctx, owner, live != nil); err != nil {
-					return activeCommand, err
-				}
-			}
 			runningProcess := false
 			for _, process := range state.Processes {
 				if process.Status != executionstate.ProcessExitedUnread && process.Status != executionstate.ProcessExited {
@@ -418,24 +385,11 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 					break
 				}
 			}
-			poolWork := false
-			if r.poolRead != nil {
-				poolWork, err = r.store.HasCodeModeWork(ctx, owner)
-				if err != nil {
-					return activeCommand, err
-				}
+			poolWork, err := r.store.HasCodeModeWork(ctx, owner)
+			if err != nil {
+				return activeCommand, err
 			}
 			if len(state.Cells) == 0 && !runningProcess && !poolWork {
-				if live != nil {
-					closeCtx, cancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
-					closeErr := live.Close(closeCtx)
-					cancel()
-					live = nil
-					reconciled = nil
-					if closeErr != nil {
-						return nil, closeErr
-					}
-				}
 				r.slot.ReleaseExecution()
 				held = false
 				select {
@@ -451,16 +405,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				held = true
 				continue
 			}
-			if r.poolRead == nil && live == nil && (len(state.Cells) != 0 || runningProcess && r.pool == nil) {
-				live, err = r.connectHost(ctx, sessionID, owner)
-				if errors.Is(err, codemode.ErrHostInstanceChanged) {
-					continue
-				}
-				if err != nil {
-					return activeCommand, err
-				}
-			}
-			exec := r.sessionExecutor(live)
+			exec := r.pool.executor
 			var changes <-chan struct{}
 			if exec != nil {
 				changes = exec.ProcessChanges()
@@ -509,21 +454,6 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				if timer != nil {
 					timer.Stop()
 				}
-			case <-liveDone(live):
-				if timer != nil {
-					timer.Stop()
-				}
-				if r.pool != nil {
-					closeCtx, cancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
-					_ = live.Close(closeCtx)
-					cancel()
-					live, reconciled = nil, nil
-					continue
-				}
-				if err := live.code.Err(); err != nil {
-					return activeCommand, err
-				}
-				return activeCommand, errors.New("code-mode session detached while remote effects were live")
 			case <-r.slot.Wake():
 				if timer != nil {
 					timer.Stop()
@@ -575,17 +505,11 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			} else if conversation.Stopped && conversation.Pending == nil {
 				result = sessionstore.TurnInterrupted
 			} else {
-				err = r.compact(turnCtx, owner, live, session.Model)
+				err = r.compact(turnCtx, owner, nil, session.Model)
 				result = sessionstore.TurnCompact
 			}
 		} else {
 			for {
-				if live != nil && live.code.Err() != nil {
-					closeCtx, closeCancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
-					_ = live.Close(closeCtx)
-					closeCancel()
-					live = nil
-				}
 				changed, reconcileErr := r.reconcileCodeHostLoss(turnCtx, owner, encoding)
 				if reconcileErr != nil {
 					err = reconcileErr
@@ -599,53 +523,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 					cancel()
 					return activeCommand, releaseErr
 				}
-				// advance reads the conversation after checking interrupts. Only a
-				// disconnected executor needs an earlier read to decide whether to connect.
-				if r.poolRead == nil && live == nil {
-					conversation, readErr := r.store.Read(turnCtx, owner)
-					if readErr != nil {
-						err = readErr
-						break
-					}
-					if conversation.Pending == nil {
-						state, stateErr := r.store.ExecutionState(turnCtx, owner)
-						if stateErr != nil {
-							err = stateErr
-							break
-						}
-						calls, callErr := conversation.Transcript.PendingCalls()
-						if callErr != nil {
-							err = callErr
-							break
-						}
-						needsHost := len(state.Cells) > 0 || len(calls) > 0 &&
-							calls[0].IsModelTool(samplersettings.ExecEncoding(r.settings.GetModels()[session.Model]))
-						if needsHost {
-							interrupts, interruptErr := r.store.PendingInterrupts(turnCtx, owner)
-							if interruptErr != nil {
-								err = interruptErr
-								break
-							}
-							if len(interrupts) == 0 || len(state.Cells) > 0 {
-								live, err = r.connectHost(ctx, sessionID, owner)
-								if errors.Is(err, codemode.ErrHostInstanceChanged) {
-									continue
-								}
-								if err != nil {
-									break
-								}
-							}
-						}
-					}
-				}
-				result, err = r.controlledAdvance(turnCtx, sessionID, owner, live, session)
-				if errors.Is(err, errLegacyHostDetached) && ctx.Err() == nil && turnCtx.Err() == nil {
-					closeCtx, closeCancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
-					_ = live.Close(closeCtx)
-					closeCancel()
-					live, reconciled = nil, nil
-					continue
-				}
+				result, err = r.controlledAdvance(turnCtx, sessionID, owner, session)
 				if err != nil || result.EndsTurn() {
 					break
 				}
@@ -667,7 +545,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			r.slot.SetWaitingProvider(true)
 			r.slot.ReleaseExecution()
 			held = false
-			err = r.waitProviderRecovery(turnCtx, owner, sessionID, live)
+			err = r.waitProviderRecovery(turnCtx, owner, sessionID)
 			r.slot.SetWaitingProvider(false)
 			if err == nil {
 				cancel()
@@ -714,12 +592,6 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 		if result == sessionstore.TurnEffectsUnknown {
 			return nil, nil
 		}
-		if result == sessionstore.TurnInterrupted && live != nil {
-			closeCtx, closeCancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
-			_ = live.Close(closeCtx)
-			closeCancel()
-			live = nil
-		}
 	}
 }
 
@@ -732,6 +604,8 @@ func (r *Driver) reconcileCodeHostLoss(ctx context.Context, owner sessionstore.O
 	if err != nil || observation != nil {
 		return false, err
 	}
+	// Serving drivers use the pool. A durable marker from an older stdio host
+	// must therefore be reconciled as retired, never as a pod-local live host.
 	changed, err := r.store.ReconcileCodeHostLoss(ctx, owner, sessionstore.RetiredCodeHostInstanceID, encoding)
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return false, &deferredError{cause: err}

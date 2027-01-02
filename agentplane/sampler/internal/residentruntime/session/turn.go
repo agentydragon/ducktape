@@ -68,14 +68,14 @@ func (a *steeringAttempt) cut() {
 	}
 }
 
-func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session) (sessionstore.TurnResult, error) {
+func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner sessionstore.Owner, session *sessionstore.Session) (sessionstore.TurnResult, error) {
 	// Subscribe before reading: a concurrent commit is in the snapshot or queues a wakeup.
 	changed, unsubscribe, err := r.slot.SubscribeTurn(owner.ConversationID)
 	if err != nil {
 		return "", err
 	}
 	defer unsubscribe()
-	state, err := r.store.ReadAdvance(ctx, owner, session.ID, live != nil)
+	state, err := r.store.ReadAdvance(ctx, owner, session.ID, false)
 	if err != nil {
 		var providerRead *sessionstore.ProviderAdvanceReadError
 		if errors.As(err, &providerRead) {
@@ -84,16 +84,13 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 		return "", err
 	}
 	if len(state.Interrupts) > 0 {
-		return r.applyInterrupt(owner, live, state.Interrupts, state.Pending)
+		return r.applyInterrupt(owner, state.Interrupts, state.Pending)
 	}
 	advanceCtx, cancel := context.WithCancel(ctx)
 	steering := &steeringWatch{armed: make(chan struct{}, 1)}
 	advanceCtx = context.WithValue(advanceCtx, steeringKey{}, steering)
-	var poolYield chan struct{}
-	if r.pool != nil {
-		poolYield = make(chan struct{})
-		advanceCtx = context.WithValue(advanceCtx, poolYieldKey{}, (<-chan struct{})(poolYield))
-	}
+	poolYield := make(chan struct{})
+	advanceCtx = context.WithValue(advanceCtx, poolYieldKey{}, (<-chan struct{})(poolYield))
 	observerCtx := samplermetrics.WithoutTurn(ctx)
 	type advanceResult struct {
 		result sessionstore.TurnResult
@@ -101,13 +98,9 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 	}
 	completed := make(chan advanceResult, 1)
 	go func() {
-		result, err := r.advance(advanceCtx, owner, live, session, state)
+		result, err := r.advance(advanceCtx, owner, nil, session, state)
 		completed <- advanceResult{result: result, err: err}
 	}()
-	var foreground <-chan struct{}
-	if live != nil && live.code != nil {
-		foreground = live.code.ForegroundStarted()
-	}
 	joined := false
 	defer func() {
 		cancel()
@@ -115,7 +108,7 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 			<-completed
 		}
 	}()
-	checkWake := true // Check for an input queued before the advance, even with no host foreground signal.
+	checkWake := true // Check for an input queued before the advance.
 	for {
 		if !checkWake {
 			select {
@@ -127,22 +120,7 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 				<-completed
 				joined = true
 				return "", ctx.Err()
-			case <-liveDone(live):
-				cancel()
-				result := <-completed
-				joined = true
-				if r.pool != nil {
-					if result.err == nil {
-						return result.result, nil
-					}
-					return "", errLegacyHostDetached
-				}
-				if err := live.code.Err(); err != nil {
-					return "", err
-				}
-				return "", errors.New("code-mode session detached during advance")
 			case <-changed:
-			case <-foreground:
 			case <-steering.armed:
 			}
 		}
@@ -151,9 +129,8 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 		if err != nil {
 			return "", err
 		}
-		legacyForeground := foreground != nil && live.code.HasForeground()
 		attempt := steering.current()
-		if len(interrupts) == 0 && (poolYield != nil || legacyForeground || attempt != nil) {
+		if len(interrupts) == 0 && (poolYield != nil || attempt != nil) {
 			hasInput, err := r.store.HasSteeringInput(observerCtx, owner, sessionID)
 			if err != nil {
 				return "", err
@@ -165,11 +142,6 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 				close(poolYield)
 				poolYield = nil
 			}
-			if hasInput && legacyForeground {
-				if _, err := live.code.YieldForeground(ctx); err != nil {
-					return "", err
-				}
-			}
 		}
 		if len(interrupts) > 0 {
 			conversation, readErr := r.store.Read(observerCtx, owner)
@@ -179,7 +151,7 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 			cancel()
 			<-completed
 			joined = true
-			return r.applyInterrupt(owner, live, interrupts, conversation.Pending)
+			return r.applyInterrupt(owner, interrupts, conversation.Pending)
 		}
 	}
 }
@@ -223,9 +195,6 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	}
 	if live != nil {
 		if err := live.code.Err(); err != nil {
-			if r.pool != nil {
-				return "", errLegacyHostDetached
-			}
 			return "", err
 		}
 	}
@@ -421,7 +390,7 @@ func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, live 
 		}
 		if allowHandoff && len(pending) > 0 && pending[0].IsModelTool(samplersettings.ExecEncoding(config)) &&
 			live != nil && live.code.Err() == nil && ctx.Err() == nil && !r.isDraining() {
-			return &sessionstore.CellHandoff{HostInstance: r.codeHost.InstanceID(), Call: pending[0]}, nil
+			return &sessionstore.CellHandoff{HostInstance: live.instanceID(), Call: pending[0]}, nil
 		}
 		return nil, nil
 	}
@@ -487,7 +456,7 @@ func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live
 	config := r.settings.GetModels()[session.Model]
 	next := sessionstore.SamplingHandoff{
 		Drain:        r.slot.Drain(),
-		HostInstance: r.codeHost.InstanceID(), SessionID: session.ID, CommandID: *session.ActiveCommand,
+		HostInstance: live.instanceID(), SessionID: session.ID, CommandID: *session.ActiveCommand,
 		Request:     sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, config),
 		Preparation: requestPreparation(config, session, protocol.SessionAttribution{}, false, r.settings.Tools()),
 		Policy:      runtimeProviderAttemptPolicy(r.settings, config, nil),

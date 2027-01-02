@@ -16,7 +16,7 @@ import (
 
 type Runtime struct {
 	turnWakeups     *wakeups.Hub
-	poolReader      *session.CodeModePoolReader
+	poolReader      session.CodeModePoolReader
 	poolTools       *session.CodeModeToolBinder
 	store           *sessionstore.Store
 	settings        samplersettings.Settings
