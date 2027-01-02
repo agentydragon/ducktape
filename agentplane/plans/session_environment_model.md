@@ -610,8 +610,7 @@ multi-target UI need not block initial zero-Environment support.
   by Session ID without live placement. Preserve [Action authority](../action_service/history/executor.go).
 - [App listings](../app/TODO.md#session-and-environment-listings) —
   adapt [Session views](../frontend/sessions/inventory.ts),
-  [grouping](../frontend/sessions/session_groups.ts), pagination and
-  [History presentation](task_dag.md#session_history_presentation--represent-sessions-without-a-required-environment).
+  [grouping](../frontend/sessions/session_groups.ts) and pagination.
 - [Gateway](../controlplane/environments/runtimeproxy/environments.go),
   [Runtime](../env/api/environment_runtime.proto) and
   [system tests](../system_tests/driver/agent.py) — retain exact Environment
