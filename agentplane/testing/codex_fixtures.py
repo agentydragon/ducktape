@@ -30,11 +30,6 @@ def codex_binary() -> str:
 
 
 @pytest.fixture
-def code_mode_host() -> str:
-    return str(Runfiles.CreateOrRaise().root() / "agentplane_codex_cli_linux_x64/bin/codex-code-mode-host")
-
-
-@pytest.fixture
 async def executor_server(codex_binary: str, tmp_path: Path) -> AsyncIterator[ExecutorServer]:
     with (undeclared_outputs_dir() / "executor.log").open("wb") as log:
         process = await asyncio.create_subprocess_exec(

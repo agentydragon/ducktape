@@ -144,7 +144,7 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 // the worker's reply in that same transaction.
 func (r *CodeMode) finishToolIntent(ctx context.Context, intent string, evidence *intentrecord.ToolResult, reply json.RawMessage) error {
 	if r.settleWorkerTool != nil {
-		return r.settleWorkerTool(ctx, intent, evidence, reply)
+		return r.settleWorkerTool(ctx, intent, evidence, reply, "")
 	}
 	return r.store.FinishToolIntent(ctx, r.owner, intent, evidence)
 }
@@ -170,8 +170,14 @@ func (r *CodeMode) runToolIntent(ctx context.Context, intent string, invocation 
 		if errors.As(err, &outcome) {
 			evidence = &intentrecord.ToolResult{Outcome: &intentrecord.ToolResult_ExecutionFailure{ExecutionFailure: outcome.Evidence()}}
 		}
-		if err := r.finishToolIntent(ctx, intent, evidence, nil); err != nil {
-			return empty, empty, err
+		var finishErr error
+		if r.settleWorkerTool != nil {
+			finishErr = r.settleWorkerTool(ctx, intent, evidence, nil, rejected.Message)
+		} else {
+			finishErr = r.finishToolIntent(ctx, intent, evidence, nil)
+		}
+		if finishErr != nil {
+			return empty, empty, finishErr
 		}
 		reply := codemode.DelegateResult{Status: "error", Message: rejected.Message}
 		return reply, reply, nil

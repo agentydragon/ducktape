@@ -1,6 +1,7 @@
 """A central sampler killed mid-turn with live executor work: its successor settles that work once and continues."""
 
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -10,7 +11,7 @@ from sqlalchemy import text
 
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted, create_and_wait
-from agentplane.env.native.codex.testing.responses_sse import Message, response_stream
+from agentplane.env.native.codex.testing.responses_sse import FunctionCall, Message, response_stream
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
@@ -67,12 +68,9 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
             await stack.endpoint.next(),
             "live-cell",
             '// @exec: {"yield_time_ms": 1}\n'
-            f"let result = await tools.exec_command({{cmd: {json.dumps(f'echo started >> {EFFECTS}; sleep 300')}, "
-            "yield_time_ms: 1});\n"
-            "while (result.session_id !== undefined) {\n"
-            "  result = await tools.write_stdin({session_id: result.session_id, yield_time_ms: 300000});\n"
-            "}\n"
-            "text(result.output);",
+            f"await tools.exec_command({{cmd: {json.dumps(f'echo started >> {EFFECTS}; read line')}, "
+            "tty: true, yield_time_ms: 1});\n"
+            "await new Promise(() => {});",
         )
         # The first exec prepares the workspace with its own `mkdir` process, which also runs; the cell's
         # command starts only after the preparation is recorded.
@@ -87,9 +85,18 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
             _progress(event_pb2.ExecutionProgress.KIND_PROCESS, event_pb2.ExecutionProgress.PHASE_RUNNING),
             after_cursor=prepared.cursor,
         )
+        # The process has started, but the worker still needs the committed reply before handing off the
+        # cell. Otherwise its in-flight tool has an unknown outcome on purpose, and the cell can fail.
+        await history_entry(
+            stack.history,
+            session_id,
+            _progress(event_pb2.ExecutionProgress.KIND_TOOL, event_pb2.ExecutionProgress.PHASE_RESULT),
+            after_cursor=running.cursor,
+        )
         # The yielded cell's continuation stays unanswered: the sampler dies with this provider request open.
         continuation = await stack.endpoint.next_after_cold_tool()
-        assert "Script running with cell ID" in cell_blocks(continuation, "live-cell")[0]
+        cell = re.match(r"Script running with cell ID (\S+)", cell_blocks(continuation, "live-cell")[0])
+        assert cell is not None
         assert (await host_session(stack.sampler, session_id)).active_turn_id == TURN
         summary = await stack.history.folded(UUID(session_id), running.cursor)
         assert summary.attached.active_turn_id == TURN, summary
@@ -118,12 +125,17 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
                     {"session_id": session_id},
                 )
 
-        # The JavaScript host dies with the sampler; the executor and its process stay up.
+        # The worker and executor are separate from the Sampler, so the successor can still use the cell.
         await stack.sampler.crash(while_stopped=while_stopped)
         async with await stack.endpoint.next_after_cold_tool() as exchange:
             await exchange.send(
-                *response_stream([Message("The sampler changed; the process outcome is unknown.")], model=MODEL).events
+                *response_stream(
+                    [FunctionCall("stop-retained", "wait", {"cell_id": cell[1], "terminate": True})], model=MODEL
+                ).events
             )
+        async with await stack.endpoint.next_after_cold_tool() as exchange:
+            assert cell_blocks(exchange, "stop-retained")[0].startswith("Script terminated")
+            await exchange.send(*response_stream([Message("The retained cell was stopped.")], model=MODEL).events)
         completed = await turn_completed(stack.history, session_id, TURN)
         assert completed.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
         summary = await stack.history.folded(UUID(session_id), completed.cursor)
@@ -143,18 +155,19 @@ async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
                 entry.event
             )
         ]
-        for kind in (event_pb2.ExecutionProgress.KIND_CELL, event_pb2.ExecutionProgress.KIND_PROCESS):
-            (abandoned,) = [
-                entry for entry in retained if _progress(kind, event_pb2.ExecutionProgress.PHASE_ABANDONED)(entry.event)
-            ]
-            assert prefix[-1].cursor < abandoned.cursor < reconciled.cursor < completed.cursor
-        assert [
-            entry.event.execution_progress.operation_id
+        (abandoned,) = [
+            entry
             for entry in retained
             if _progress(event_pb2.ExecutionProgress.KIND_PROCESS, event_pb2.ExecutionProgress.PHASE_ABANDONED)(
                 entry.event
             )
-        ] == [running.event.execution_progress.operation_id]
+        ]
+        assert prefix[-1].cursor < abandoned.cursor < reconciled.cursor < completed.cursor
+        assert abandoned.event.execution_progress.operation_id == running.event.execution_progress.operation_id
+        assert not any(
+            _progress(event_pb2.ExecutionProgress.KIND_CELL, event_pb2.ExecutionProgress.PHASE_ABANDONED)(entry.event)
+            for entry in retained
+        )
 
         await admitted(
             stack.dispatcher,

@@ -33,6 +33,8 @@ type WaitRequest struct {
 	MaxEvents int32
 	// Timeout bounds waiting for events. Zero takes one snapshot.
 	Timeout time.Duration
+	// Yield lets a queued input stop a foreground observation without stopping the worker.
+	Yield <-chan struct{}
 }
 
 // Window contains the unread prefix to render. The caller can commit the
@@ -110,6 +112,8 @@ func wait(ctx context.Context, req WaitRequest, read readCell, recoverLost func(
 			return Window{}, ctx.Err()
 		case <-wake:
 			// A wakeup is only a hint. Recheck the stored cursor and output.
+		case <-req.Yield:
+			finalRead = true
 		case <-deadline:
 			// An event may have committed without a notification. Read before sweeping.
 			finalRead = true

@@ -116,16 +116,15 @@ func (r *Driver) settlePoolCall(ctx context.Context, tools *CodeMode, call sessi
 	}
 	binding := *tools
 	settling := false
-	binding.settleWorkerTool = func(ctx context.Context, _ string, evidence *intentrecord.ToolResult, raw json.RawMessage) error {
+	binding.settleWorkerTool = func(ctx context.Context, _ string, evidence *intentrecord.ToolResult, raw json.RawMessage, rejection string) error {
 		settling = true
 		if raw != nil {
 			return finish(ctx, evidence, &codemodepb.CallResult{Result: &codemodepb.CallResult_ToolResultJson{ToolResultJson: raw}})
 		}
-		message := evidence.GetError()
-		if execution := evidence.GetExecutionFailure(); execution != nil {
-			message = execution.GetMessage()
+		if rejection == "" {
+			rejection = evidence.GetError()
 		}
-		return finish(ctx, evidence, poolToolError(message))
+		return finish(ctx, evidence, poolToolError(rejection))
 	}
 	_, _, err = binding.runToolIntent(sessionstore.WithNestedCell(ctx, call.CellID), dispatch.IntentID, codemode.ToolInvocation{
 		CellID: call.CellID, RuntimeToolCallID: dispatch.Request.GetRuntimeToolCallId(),

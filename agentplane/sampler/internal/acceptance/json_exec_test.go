@@ -104,9 +104,9 @@ func TestStaleJSONExecCellIDIsAToolErrorAndKeepsLiveState(t *testing.T) {
 	}
 	h.submitInput(t, sessionID, "stale-json-cell", "Start a process and continue.")
 	// A TTY keeps the process's stdin open, so a write reaches it without waiting out an empty poll's 5 s floor.
-	sample().respond(functionCall(t, "start-process", "exec", map[string]any{"code": `store("validation-state", "preserved");
+	sample().respond(functionCall(t, "start-process", "exec", map[string]any{"code": `await store("validation-state", "preserved");
 const process = await tools.exec_command({cmd: "while [ ! -f release ]; do sleep 0.01; done; printf retained-output", tty: true, yield_time_ms: 1});
-store("validation-process", process.session_id);
+await store("validation-process", process.session_id);
 text("process=" + process.session_id);`}))
 
 	exchange := sample()
@@ -142,8 +142,8 @@ text("process=" + process.session_id);`}))
 		}
 	}
 	assertRunning()
-	exchange.respond(functionCall(t, "valid-after-stale", "exec", map[string]any{"code": `const saved = load("validation-state");
-const processId = load("validation-process");
+	exchange.respond(functionCall(t, "valid-after-stale", "exec", map[string]any{"code": `const saved = await load("validation-state");
+const processId = await load("validation-process");
 const current = await tools.write_stdin({session_id: processId, chars: "\n", yield_time_ms: 0});
 if (saved !== "preserved" || current.session_id !== processId) throw new Error("live JavaScript or process handle was lost");
 text("state=" + saved + " process=" + current.session_id);`}))

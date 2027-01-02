@@ -20,7 +20,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 func containsArgument(argv []string, marker string) bool {
@@ -139,8 +138,12 @@ func TestLostProcessReadReplyResumesTheSameProcessAndCursor(t *testing.T) {
 	h.assertTurnCompleted(t, sessionID, "read-recovery")
 	h.assertUnblocked(t, sessionID)
 
-	if kinds := storetest.CellToolExecutionKinds(t, h.store, conversationID, "read-recovery"); !kinds.Equal(sets.New("cell", "tool", "executor")) {
-		t.Fatalf("effects of the call = %v, want its cell, tool and executor call", sets.List(kinds))
+	cells := storetest.CellIntents(t, h.store, conversationID)
+	tools := storetest.ToolIntents(t, h.store, conversationID)
+	if len(cells) != 1 || cells[0].Result == nil || !slices.ContainsFunc(tools, func(intent storetest.ToolIntent) bool {
+		return intent.Request.GetToolName() == "exec_command" && intent.Result != nil
+	}) {
+		t.Fatalf("the recovered command did not settle its cell and tool intents: cells=%+v tools=%+v", cells, tools)
 	}
 	h.assertReplyLossRecovered(t)
 	if effect := readFile(t, filepath.Join(cwd, "fault-marker")); effect != "x" {
@@ -187,7 +190,7 @@ func TestLostReadAfterObservedOutputIsCatchableWithoutReplay(t *testing.T) {
 	h.submitInput(t, sessionID, "observed-read-fault", "Run one command.")
 	command := "printf x >> fault-marker; printf " + observed + "; while [ ! -e release-fault-page ]; do sleep 0.05; done; printf " + lostOutput
 	h.provider.next(t).respond(customToolCall("observed-read-fault", "exec", `try { await tools.exec_command({cmd: `+string(wiretest.MustMarshalJSON(t, command))+`, yield_time_ms: 10000}); } catch (error) {
-  const failure = JSON.parse(String(error));
+  const failure = JSON.parse(error.message);
   text(JSON.stringify(failure));
 }`))
 	eventually.Within(t, 15*time.Second, func() (bool, string) {
@@ -280,11 +283,11 @@ func TestLostProcessStartAckRejectsTheToolAndTheCaughtCallContinues(t *testing.T
 	sessionID := h.createSession(t, cwd)
 	conversationID := h.conversationID(t, sessionID)
 	h.submitInput(t, sessionID, "start-ack-lost", "Run one command.")
-	h.provider.next(t).respond(customToolCall("start-ack-lost", "exec", `store("sentinel", "before");
-try { await tools.exec_command({cmd: "printf x >> fault-marker && printf `+marker+`"}); } catch (error) { store("lost-start-error", String(error)); }
+	h.provider.next(t).respond(customToolCall("start-ack-lost", "exec", `await store("sentinel", "before");
+try { await tools.exec_command({cmd: "printf x >> fault-marker && printf `+marker+`"}); } catch (error) { await store("lost-start-error", error.message); }
 await tools.exec_command({cmd: "printf y >> continued-marker"});
-text(load("sentinel"));
-text(load("lost-start-error"));`))
+text(await load("sentinel"));
+text(await load("lost-start-error"));`))
 	exchange := h.provider.next(t)
 	output := strings.Join(exchange.toolOutput(t, "start-ack-lost").parts, "\n")
 	for _, want := range []string{"before", "command may have started", "process"} {
@@ -310,13 +313,13 @@ func TestUncaughtLostApplyPatchAckReachesTheModelAndTheTurnContinues(t *testing.
 	conversationID := h.conversationID(t, sessionID)
 	h.submitInput(t, sessionID, "uncaught-patch", "Apply one patch.")
 	patch := "*** Begin Patch\n*** Add File: applied.txt\n+" + marker + "\n*** End Patch"
-	h.provider.next(t).respond(customToolCall("uncaught-patch", "exec", `store("uncaught-sentinel", "persisted"); await tools.apply_patch(`+string(wiretest.MustMarshalJSON(t, patch))+`);`))
+	h.provider.next(t).respond(customToolCall("uncaught-patch", "exec", `await store("uncaught-sentinel", "persisted"); await tools.apply_patch(`+string(wiretest.MustMarshalJSON(t, patch))+`);`))
 	exchange := h.provider.next(t)
 	failed := strings.Join(exchange.toolOutput(t, "uncaught-patch").parts, "\n")
 	if !strings.Contains(failed, "Script failed") || !strings.Contains(failed, "command may have started") {
 		t.Fatalf("cell output %q, want the lost start's failure", failed)
 	}
-	exchange.respond(customToolCall("after-uncaught", "exec", `text(load("uncaught-sentinel")); await tools.exec_command({cmd: "printf continued >> continued-marker"});`))
+	exchange.respond(customToolCall("after-uncaught", "exec", `text(await load("uncaught-sentinel")); await tools.exec_command({cmd: "printf continued >> continued-marker"});`))
 	exchange = h.provider.next(t)
 	if output := exchange.toolOutput(t, "after-uncaught"); !slices.Contains(output.parts, "persisted") {
 		t.Fatalf("cell output %q, want the stored value", output.parts)

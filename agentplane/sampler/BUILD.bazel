@@ -1,3 +1,6 @@
+# gazelle:resolve py agentplane.code_mode.cell_pb2 //agentplane/code_mode:cell_pb2
+# gazelle:resolve py agentplane.code_mode.supervisor_limits_pb2 //agentplane/code_mode:supervisor_limits_pb2
+# gazelle:resolve py agentplane.sampler.supervisor.config_pb2 //agentplane/sampler/supervisor:config_pb2
 # gazelle:resolve py agentplane.sampler.api.sampler_admin_pb2 //agentplane/sampler/api:sampler_admin_pb2
 # gazelle:resolve py agentplane.sampler.api.sampler_admin_pb2_grpc //agentplane/sampler/api:sampler_admin_pb2_grpc
 # gazelle:resolve py agentplane.sampler.internal.executorintent.executor_intent_pb2 //agentplane/sampler/internal/executorintent:executor_intent_pb2
@@ -70,9 +73,15 @@ py_library(
     name = "testing",
     testonly = True,
     srcs = ["testing.py"],
-    data = ["//agentplane/sampler/cmd:main_bin"],
+    data = [
+        "//agentplane/code_mode/rust_worker:code_mode_worker",
+        "//agentplane/sampler/cmd:main_bin",
+        "//agentplane/sampler/supervisor:code_mode_supervisor",
+    ],
     deps = [
         ":service_callers",
+        "//agentplane/code_mode:cell_pb2",
+        "//agentplane/code_mode:supervisor_limits_pb2",
         "//agentplane/env/native/testing:model_endpoint",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/harness_host:harness_host_pb2_grpc",
@@ -86,12 +95,15 @@ py_library(
         "//agentplane/proto:session_pb2",
         "//agentplane/sampler:config_pb2",
         "//agentplane/sampler/api:sampler_admin_pb2_grpc",
+        "//agentplane/sampler/supervisor:config_pb2",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
         "//agentplane/testing:tls",
+        "//testing:sqlalchemy_engines",
         "//util:net",
         "@pypi//grpcio",
         "@pypi//protobuf",
+        "@pypi//sqlalchemy",
         "@rules_python//python/runfiles",
     ],
 )

@@ -79,8 +79,8 @@ func TestInterruptAdmissionSurvivesAnUnavailableExecutor(t *testing.T) {
 	h.submitInput(t, sessionID, "continue-after-interrupt-recovery", "Continue safely without repeating the interrupted operation.")
 	exchange := h.provider.next(t)
 	prompt := strings.ToLower(string(exchange.input))
-	if !strings.Contains(prompt, "automatic recovery") || !strings.Contains(prompt, "not replayed") || !exchange.inputContains("store()/load()") {
-		t.Fatal("the next request does not explain the recovery and the lost JavaScript state")
+	if !strings.Contains(prompt, "automatic recovery") || !strings.Contains(prompt, "not replayed") {
+		t.Fatal("the next request does not explain the unknown process outcome and that it was not replayed")
 	}
 	exchange.respond(message(t, "continued after interrupt recovery"))
 	h.assertTurnCompleted(t, sessionID, "continue-after-interrupt-recovery")
