@@ -1,7 +1,7 @@
 # Keep core and pytest-homeassistant in sync with IMAGE in
 # cluster/cdk8s/home_assistant/app.py. Pin the frontend from core's
 # components/frontend/manifest.json. These wheels drive WS codegen and the real HA test.
-homeassistant==2026.12.0
-home-assistant-frontend==20261125.4
+homeassistant==2026.12.4
+home-assistant-frontend==20261125.7
 pyhamcrest
-pytest-homeassistant==2026.12.0
+pytest-homeassistant==2026.12.4
