@@ -145,7 +145,8 @@ TODO: Consider a separate recovery copy of the Restic repository if needed.
 - `ai-session-archive` depends on the backup server, CNPG, External Secrets,
   SSO providers and image automation. Backup can continue during an archive
   outage. Restic holds durable history. CNPG has no separate backup.
-- One CronJob per host every 15 min, staggered by 5 min, concurrency `Forbid`.
+- One CronJob per host every hour, staggered by 20 min, concurrency `Forbid`.
+  With backups every 15 min, the archive trails a workstation by up to about 75 min.
   Import `/.claude` and `/.codex`. Incomplete snapshots or failed files fail
   the Job for retry next cycle. Both importer and web pods run the importer
   image with `--migrate-database` under an advisory lock before startup.

@@ -66,10 +66,11 @@ _WEB = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http",
 IMPORTER = Pods.for_app(namespace=NAMESPACE, name=f"{NAME}-importer")
 _CLAUDE_ROOT = "/.claude"
 _CODEX_ROOT = "/.codex"
+# Every run starts a pod on the hard-disk nodes, so run no more often than the archive needs.
 _SOURCE_HOSTS = (
-    ("wyrm2", "Wyrm2", "2,17,32,47 * * * *"),
-    ("rugged", "Rugged", "7,22,37,52 * * * *"),
-    ("iguana", "Iguana", "12,27,42,57 * * * *"),
+    ("wyrm2", "Wyrm2", "2 * * * *"),
+    ("rugged", "Rugged", "22 * * * *"),
+    ("iguana", "Iguana", "42 * * * *"),
 )
 _UID = 1000
 
