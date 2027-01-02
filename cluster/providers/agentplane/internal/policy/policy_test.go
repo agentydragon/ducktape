@@ -118,6 +118,30 @@ func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 	}
 }
 
+func TestPolicySetCarriesVolumeOperationsAndPoolUIDs(t *testing.T) {
+	const poolUID = "18a3ce80-7aa0-4538-9f78-7c1f4de972e8"
+	set := &v1alpha1.PolicySet{}
+	set.Spec.ForProvider.Grants = []v1alpha1.Grant{{Volume: &v1alpha1.VolumeAccess{
+		Operations: []string{"OPERATION_CREATE", "OPERATION_DELETE"},
+		PoolUIDs:   []string{poolUID},
+	}}}
+	got, err := sets(nil).Desired(t.Context(), set, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Volume{
+		Volume: &resourcepb.VolumeAccess{
+			Operations: []resourcepb.VolumeAccess_Operation{
+				resourcepb.VolumeAccess_OPERATION_CREATE, resourcepb.VolumeAccess_OPERATION_DELETE,
+			},
+			PoolUids: []string{poolUID},
+		},
+	}}}}
+	if !proto.Equal(got, want) {
+		t.Fatalf("PolicyService spec = %v; want %v", got, want)
+	}
+}
+
 func TestStoragePoolReadForAllIdentities(t *testing.T) {
 	set := &v1alpha1.PolicySet{}
 	set.Spec.ForProvider.Grants = []v1alpha1.Grant{{ReadStoragePoolInventory: &v1alpha1.Marker{}}}

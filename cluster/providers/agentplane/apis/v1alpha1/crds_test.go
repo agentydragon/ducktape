@@ -234,6 +234,8 @@ func checkGrants(t *testing.T, a admission) {
 	typed := object{"g": object{"names": []any{"a"}}}
 	approve := object{"actions": typed, "exactActions": object{}}
 	session := object{"operations": []any{"OPERATION_READ"}, "targetIdentity": object{"uid": "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"}}
+	const volumePoolUID = "18a3ce80-7aa0-4538-9f78-7c1f4de972e8"
+	volume := object{"operations": []any{"OPERATION_CREATE", "OPERATION_DELETE"}, "poolUids": []any{volumePoolUID}}
 	a.check(t, "typed", object{"grants": []any{
 		object{"http": object{"hosts": []any{"api.example.com"}}},
 		object{"autoApprove": approve},
@@ -241,6 +243,7 @@ func checkGrants(t *testing.T, a admission) {
 			"entities": object{"light.office": object{"services": []any{"turn_on", "turn_off"}}},
 		}}},
 		object{"session": session},
+		object{"volume": volume},
 		object{"readStoragePoolInventory": object{}},
 		object{"llmRoute": object{"names": []any{"test-provider/test-shape/test-route"}}},
 		object{"admin": object{"services": []any{"SERVICE_ENVIRONMENTS", "SERVICE_HISTORY"}}},
@@ -250,6 +253,11 @@ func checkGrants(t *testing.T, a admission) {
 	for name, grant := range map[string]object{
 		"no-permission":         {},
 		"two-permissions":       {"session": session, "autoApprove": approve},
+		"volume-and-session":    {"volume": volume, "session": session},
+		"volume-no-pool":        {"volume": object{"operations": []any{"OPERATION_DELETE"}, "poolUids": []any{}}},
+		"volume-duplicate-pool": {"volume": object{"operations": []any{"OPERATION_DELETE"}, "poolUids": []any{volumePoolUID, volumePoolUID}}},
+		"volume-named-pool":     {"volume": object{"operations": []any{"OPERATION_CREATE"}, "poolUids": []any{"pool-name"}}},
+		"volume-read":           {"volume": object{"operations": []any{"OPERATION_READ"}, "poolUids": []any{volumePoolUID}}},
 		"wrong-operation":       {"session": object{"operations": []any{"OPERATION_RESUME"}, "targetIdentity": session["targetIdentity"]}},
 		"two-evaluators":        {"autoApprove": object{"actions": typed, "exactActions": object{}, "argumentSchema": object{}}},
 		"legacy-action-array":   {"autoApprove": object{"actions": object{"g": []any{"a"}}, "exactActions": object{}}},

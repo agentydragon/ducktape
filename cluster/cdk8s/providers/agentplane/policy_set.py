@@ -21,6 +21,8 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderGrantsSession,
     PolicySetSpecForProviderGrantsSessionOperations,
     PolicySetSpecForProviderGrantsSessionTargetIdentity,
+    PolicySetSpecForProviderGrantsVolume,
+    PolicySetSpecForProviderGrantsVolumeOperations,
     PolicySetSpecReferencePolicies,
     PolicySetSpecReferencePoliciesCredentials,
     PolicySetSpecReferencePoliciesCredentialsResolve,
@@ -78,6 +80,17 @@ class Rule:
     def storage_pool_read() -> PolicySetSpecForProviderGrants:
         """Lets the subject look up and list storage pools."""
         return PolicySetSpecForProviderGrants(read_storage_pool_inventory={})
+
+    @staticmethod
+    def manage_own_volumes(*, pool_uids: Sequence[UUID]) -> PolicySetSpecForProviderGrants:
+        """Lets the subject create and delete its own Volumes in the named pool incarnations."""
+        operation = PolicySetSpecForProviderGrantsVolumeOperations
+        return PolicySetSpecForProviderGrants(
+            volume=PolicySetSpecForProviderGrantsVolume(
+                operations=[operation.OPERATION_UNDERSCORE_CREATE, operation.OPERATION_UNDERSCORE_DELETE],
+                pool_uids=[str(uid) for uid in pool_uids],
+            )
+        )
 
     @staticmethod
     def create_sessions_as_self() -> PolicySetSpecForProviderGrants:
