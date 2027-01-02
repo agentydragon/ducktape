@@ -160,7 +160,7 @@ A Session source declares its events: turn started, turn ended, closed, failed, 
 Order and repeated values do not affect the create key comparison. The first observation can match
 an already closed or failed Session, or `STATUS_CHANGED`. It establishes the baseline for turns.
 The acceptance decision commits with the first observation. New Session watches require at least
-one event. Stored watches without events still behave as status-changed watches until the backfill.
+one event.
 
 The provider compares successive `SessionStatus` projections, ignoring `activity.recorded_at`,
 `wake_assessment.observed_at` and `wake_assessment.retry_at`. It commits each observed version and

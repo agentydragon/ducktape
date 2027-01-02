@@ -197,11 +197,7 @@ pool reader, callback and cell limits.
 
 ## Code Mode host frames
 
-Before the stdio host was retired, the Sampler could journal its requests, replies and delegate
-exchanges as `javascript` boundary records. Staging disabled that on 2026-12-19: a
-`session/execute` frame repeated the whole tool catalog, about 0.8 MiB with staging's Actions.
-The frames had grown to about 69 GiB across the Sampler and History journals. Those historical
-records keep their cursors with empty payloads. No recovery path reads the frames.
+Old `javascript` boundary records keep their cursors with empty payloads. No recovery path reads them.
 
 ## APB v1 journal blocks and verification
 

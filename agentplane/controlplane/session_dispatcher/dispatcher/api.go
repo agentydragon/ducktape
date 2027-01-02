@@ -127,9 +127,21 @@ type Service struct {
 	SubscriptionLimits *dispatcherconfig.SubscriptionLimits
 }
 
+// NewService requires the live Identity view before the Dispatcher serves RPCs.
+func NewService(service *Service) (*Service, error) {
+	if service.IdentityNames == nil {
+		return nil, errors.New("Dispatcher Identity lookup is required")
+	}
+	return service, nil
+}
+
 // NewIsolatedServiceForTest runs a Dispatcher fixture without an Environment schema.
 func NewIsolatedServiceForTest(db *sql.DB, queueCap int, identityNames func(uid string) (auth.Identity, bool, error)) *Service {
-	return &Service{Store: store.NewIsolatedStoreForTest(db, queueCap), IdentityNames: identityNames}
+	service, err := NewService(&Service{Store: store.NewIsolatedStoreForTest(db, queueCap), IdentityNames: identityNames})
+	if err != nil {
+		panic(err)
+	}
+	return service
 }
 
 // NewDeliveryWorker shares this Service's Store and opens a notification listener.
@@ -140,7 +152,7 @@ func (s *Service) NewDeliveryWorker(ctx context.Context, databaseURL string) (*D
 	if err != nil {
 		return nil, err
 	}
-	return &DeliveryWorker{Store: s.Store, Hub: hub, ownsHub: true, Ready: make(chan struct{})}, nil
+	return &DeliveryWorker{Store: s.Store, Hub: hub, ownsHub: true, Ready: make(chan struct{}), IdentityNames: s.IdentityNames}, nil
 }
 
 // Methods applies the caller's explicit authorization rule to every SessionDispatcher RPC. Handlers
@@ -182,9 +194,6 @@ func Methods(rule auth.Rule) auth.Methods {
 func lookupSessionIdentity(ctx context.Context, lookup func(string) (auth.Identity, bool, error), uid string) (*identitypb.Identity, error) {
 	if uid == "" {
 		return nil, status.Error(codes.InvalidArgument, "identity_uid is required")
-	}
-	if lookup == nil {
-		return nil, status.Error(codes.Unavailable, "Identity view unavailable")
 	}
 	identity, found, err := lookup(uid)
 	if err != nil {
@@ -541,7 +550,13 @@ func (s *Service) commandTarget(ctx context.Context, sessionID string, caller st
 	if err != nil {
 		return nil, apiError(err)
 	}
-	if session.EnvironmentUID == "" || (session.RetainDetachedInput && input) {
+	if session.EnvironmentUID == "" {
+		if _, err := lookupSessionIdentity(ctx, s.IdentityNames, session.ExecutionIdentity.GetUid()); err != nil {
+			return nil, err
+		}
+		return session, nil
+	}
+	if session.RetainDetachedInput && input {
 		return session, nil
 	}
 	current, err := s.environment(ctx, session.EnvironmentUID)

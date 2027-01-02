@@ -283,6 +283,7 @@ def chart(app: App) -> Chart:
         _NODE_CONFIG_KEY,
         *node_fragments,
         "\n" + fragment("talos-runtime.alloy"),
+        "\n" + fragment("containerd.alloy"),
         "\n" + fragment("talos.alloy"),
         "\n" + fragment("kube-audit.alloy"),
     )

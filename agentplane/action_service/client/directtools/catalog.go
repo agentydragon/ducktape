@@ -62,6 +62,11 @@ func Open(ctx context.Context, settings []*peertlsconfig.ToolPeer, pin func(stri
 	return h, nil
 }
 
+// WaitForDiscovery waits for the first installed tool snapshot for a configured group.
+func (h *Hosts) WaitForDiscovery(ctx context.Context, group string) error {
+	return h.catalog.WaitForDiscovery(ctx, group)
+}
+
 func (h *Hosts) Close() {
 	if h != nil {
 		h.stop()

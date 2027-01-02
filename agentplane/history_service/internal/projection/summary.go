@@ -33,7 +33,7 @@ type summary struct {
 	Attached                *sessionpb.Attached
 	Ended                   bool
 	IdleSince               sql.NullTime
-	ExecutorEnvironmentUIDs []string
+	ExecutorEnvironmentUIDs []uuid.UUID
 }
 
 func loadSummary(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*summary, error) {

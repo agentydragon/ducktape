@@ -99,8 +99,6 @@ def test_code_mode_supervisor_uses_its_own_database_and_health_settings(
     assert config["worker_path"] == "/usr/local/bin/code_mode_worker"
     limits = config["limits"]
     sampler_config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
-    assert "journal_code_mode_frames" not in sampler_config
-    assert "code_mode_journal_queue_events" not in sampler_config["buffer_limits"]
     assert sampler_config["code_mode_supervisor_database_role"] == "code_mode_supervisor"
     assert sampler_config["code_mode_pool_reader"]["recovery_batch"] == 16
     assert sampler_config["code_mode_pool_reader"]["max_event_window"] == 32

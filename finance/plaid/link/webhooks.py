@@ -10,7 +10,7 @@ import time
 # gazelle:include_dep @pypi//cryptography
 # PyJWT delegates ES256 verification and EC JWK handling to cryptography at runtime.
 import jwt
-from plaid.model.webhook_verification_key_get_request import WebhookVerificationKeyGetRequest
+from plaid.legacy.model.webhook_verification_key_get_request import WebhookVerificationKeyGetRequest
 from pydantic import ValidationError
 
 from finance.plaid.db.client import PlaidClient
