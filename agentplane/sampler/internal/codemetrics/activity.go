@@ -14,10 +14,11 @@ import (
 type Callback string
 
 const (
-	Store    Callback = "store"
-	Load     Callback = "load"
-	Notify   Callback = "notify"
-	ToolCall Callback = "tool_call"
+	Store          Callback = "store"
+	Load           Callback = "load"
+	Notify         Callback = "notify"
+	ToolCall       Callback = "tool_call"
+	WaitCallResult Callback = "wait_call_result"
 )
 
 type CallbackOutcome uint8
@@ -35,12 +36,13 @@ const (
 	CallbackOutcomeUnknown
 	CallbackNotLive
 	CallbackNoTurn
+	CallbackRetryDeadline
 )
 
 func (o CallbackOutcome) label() string {
 	names := [...]string{
 		"failed", "ok", "missing", "no_saved_value", "lease_lost", "deadline", "cancelled", "database",
-		"tool_error", "outcome_unknown", "not_live", "no_turn",
+		"tool_error", "outcome_unknown", "not_live", "no_turn", "retry_deadline",
 	}
 	if int(o) >= len(names) {
 		return "failed"

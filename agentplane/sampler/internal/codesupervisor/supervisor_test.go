@@ -41,8 +41,9 @@ func fixtureCell() *codestore.Cell {
 }
 
 type fakeWakeups struct {
-	input chan struct{}
-	gap   chan struct{}
+	input       chan struct{}
+	gap         chan struct{}
+	onSubscribe func()
 }
 
 func (f fakeWakeups) Subscribe(...string) (<-chan struct{}, func(), error) {
@@ -54,6 +55,9 @@ func (f fakeWakeups) SubscribeKey(string, ...string) (<-chan struct{}, func(), e
 }
 
 func (f fakeWakeups) SubscribeKeyWithRescan(string, ...string) (<-chan struct{}, <-chan struct{}, func(), error) {
+	if f.onSubscribe != nil {
+		f.onSubscribe()
+	}
 	return f.input, f.gap, func() {}, nil
 }
 
@@ -157,6 +161,16 @@ func (s *readTimeoutStore) ReadCallResult(context.Context, *codestore.Cell, int6
 	return s.result, s.attempt()
 }
 
+func TestLoadDoesNotSubscribeWhenFirstReadSucceeds(t *testing.T) {
+	store := &readTimeoutStore{reads: make(chan struct{}, 1), first: true}
+	wakes := fakeWakeups{onSubscribe: func() { t.Fatal("successful load subscribed to wakeups") }}
+	host, stop := newHost(t.Context(), store, wakes, fixtureCell(), fixtureLimits())
+	defer stop()
+	if value, err := host.Load(t.Context(), "fixture-key"); err != nil || string(value) != `"saved"` {
+		t.Fatalf("load = %s, %v; want fixture value", value, err)
+	}
+}
+
 func TestTimedOutReadsRetryOnWakeAndStopWithHost(t *testing.T) {
 	for _, mode := range []string{"load", "call result", "stop"} {
 		t.Run(mode, func(t *testing.T) {
@@ -257,6 +271,30 @@ func TestWaitCallCountsOnlyTheTriggerThatFoundTheResult(t *testing.T) {
 	trigger, _ := point.Attributes.Value("trigger")
 	if point.Value != 1 || stage.AsString() != "result" || trigger.AsString() != "rescan" {
 		t.Fatalf("call discoveries = %v, want one result from a rescan", point)
+	}
+
+	timeoutStore := &readTimeoutStore{reads: make(chan struct{}, 2)}
+	timeoutWake := fakeWakeups{gap: make(chan struct{}, 1)}
+	timeoutWake.gap <- struct{}{}
+	loadHost, stopLoad := newHost(t.Context(), timeoutStore, timeoutWake, fixtureCell(), limits)
+	defer stopLoad()
+	if _, err := loadHost.Load(t.Context(), "fixture-key"); err != nil {
+		t.Fatal(err)
+	}
+	callbacks, ok := metrics.Collect(t, reader)["code_mode_callbacks_total"].Data.(metricdata.Sum[int64])
+	if !ok {
+		t.Fatal("missing callback measurements")
+	}
+	got := map[string]int64{}
+	for _, sample := range callbacks.DataPoints {
+		operation, _ := sample.Attributes.Value("operation")
+		if operation.AsString() == "load" {
+			outcome, _ := sample.Attributes.Value("outcome")
+			got[outcome.AsString()] = sample.Value
+		}
+	}
+	if got["retry_deadline"] != 1 || got["ok"] != 1 {
+		t.Fatalf("load callbacks = %v, want one retry deadline and one success", got)
 	}
 }
 
