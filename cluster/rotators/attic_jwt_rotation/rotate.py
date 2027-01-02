@@ -31,6 +31,7 @@ import yaml
 from pydantic import BaseModel, Field, StrictStr, ValidationError
 
 from cluster.rotators.attic_jwt_rotation.config import Config, KubernetesDestination, SopsDestination, Token
+from cluster.rotators.jwt_metadata import unverified_claims
 from cluster.rotators.sops import write_sops_yaml
 from cluster.rotators.sops_stamps import remaining_hours, unencrypted_stamps
 
@@ -65,23 +66,8 @@ class _KubernetesSecretResponse(BaseModel):
 
 
 # JWT claims are an untyped external payload; we read a handful of well-known keys.
-def _decode_jwt_payload(token: str) -> dict[str, Any] | None:
-    """Decode a JWT payload without verifying its signature; malformed input is unusable."""
-    segments = token.split(".")
-    if len(segments) != 3 or not segments[1]:
-        return None
-    padded = segments[1] + "=" * (-len(segments[1]) % 4)
-    try:
-        payload = json.loads(base64.b64decode(padded, altchars=b"-_", validate=True))
-    except ValueError, UnicodeDecodeError:
-        return None
-    return payload if isinstance(payload, dict) else None
-
-
 def _token_expiry(jwt: str, token: Token) -> datetime:
-    payload = _decode_jwt_payload(jwt)
-    if payload is None:
-        raise RuntimeError(f"{token.name}: invalid JWT payload")
+    payload = unverified_claims(jwt, name=token.name)
     if payload.get("sub") != token.sub:
         raise RuntimeError(f"{token.name}: JWT subject differs from configuration")
     exp = payload.get("exp")

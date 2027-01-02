@@ -149,6 +149,16 @@ def probed_rotation(tmp_path: Path) -> Rotation:
     )
 
 
+@pytest.mark.parametrize("token", ["opaque", "header.!!!!.sig", "header.W10.sig"])
+def test_malformed_replacement_preserves_published_token(monkeypatch, probed_rotation: Rotation, token: str) -> None:
+    original = probed_rotation.sops_file.read_bytes()
+    monkeypatch.setattr(rotate, "mint_jwt", lambda _client, _rotation: token)
+    monkeypatch.setattr(rotate, "published_secret_data", lambda _out: {})
+    with _status_client(200) as client, pytest.raises(RuntimeError, match=r"^alloy-otlp: invalid JWT payload$"):
+        rotate.rotate_one(client, probed_rotation, Config(rotations=[]))
+    assert probed_rotation.sops_file.read_bytes() == original
+
+
 def _stub_mint(monkeypatch):
     token = _make_jwt(
         {"iss": "https://auth.allegedly.works/application/o/alloy-otlp-client-credentials/", "exp": 1_800_000_000}
