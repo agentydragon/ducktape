@@ -29,7 +29,7 @@ The [task DAG](task_dag.md) owns status, prerequisites and release decisions. St
 - [Delegation workflows](session_delegation_workflows.md) — instruction composition, budgets and provisioning beyond [current tools](../action_service/session_delegation/README.md).
 - [Persistent agents and scheduled wake](persistent_agents.md) — deferred Flux declarations, Identity, placement and subscriptions.
 - [Reliable wake, watch lifetime and filtering](notification_wake_and_filtering.md) — move to agent-controlled notifications (direction 2027-01-02, mechanism open); inputs, the January 1 inbox flood and prior art.
-- [Input metadata](notification_presentation.md), [subscription authorization](task_dag.md#subscription-authorization-before-broader-sources) and [missed GitHub updates](task_dag.md#github_mergeability_freshness--obtain-a-current-result-after-base-only-changes). [Observer behavior](../github_observer/README.md).
+- [Input metadata](notification_presentation.md) and [subscription authorization](task_dag.md#subscription-authorization-before-broader-sources). [Observer behavior](../github_observer/README.md).
 
 ## Sampler and History
 

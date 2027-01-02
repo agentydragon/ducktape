@@ -84,8 +84,9 @@ flowchart TD
     MCP_POD_AUTO --> MCP_POD_MIGRATION[Move claude-ai]
     ACTION_BUILD_BOX_LIFECYCLE[Recovery and cleanup] --> MCP_POD_MIGRATION
     ACTION_BUILD_BOX_STORAGE[Build storage limits] --> MCP_POD_MIGRATION
-    MCP_POD_MIGRATION --> MCP_SANDBOX_RETIRE[Remove legacy Actions and Pod access]
+    MCP_SANDBOX_RETIRE[In flight: remove legacy Actions and Pod access]
     CLAUDE_AI_VOLUME_POOL[In flight: claude-ai creates Volumes in its own pool] --> MCP_POD_MIGRATION
+    CLAUDE_AI_VOLUME_POOL --> MCP_SANDBOX_RETIRE
 ```
 
 - **`MCP_POD_MANUAL` · candidate.**
@@ -130,8 +131,10 @@ flowchart TD
   pools, bound to its Identity. The pool's capacity bounds its storage.
 - **`MCP_POD_MIGRATION` · blocked on automatic approval, recovery and storage.** Observe
   `claude-ai` create, execute, inspect, list and dispose on the new path.
-- **`MCP_SANDBOX_RETIRE` · blocked on migration.** Remove the `sandbox` group, its executor
-  and the Action Service's Pod and `pods/exec` permissions.
+- **`MCP_SANDBOX_RETIRE` · in flight; the Observer worker, reported by the dispatcher thread 2027-01-02 01:57 UTC.**
+  Remove the `sandbox` group, its executor and the Action Service's Pod and `pods/exec` permissions. The operator
+  chose removal before the migration, so Haku and `public-coder` lose their self-made command boxes. The PR that
+  removes the group from the live Action Service waits until `claude-ai` can create its own Environments.
 
 ### Operator interests, 2026-11-22
 
@@ -446,7 +449,6 @@ flowchart LR
     SUBSCRIPTION_AUTHORIZATION_DESIGN[Deferred: subscription authorization]
     SUBSCRIPTION_AUTHORIZATION[Blocked: enforce reviewed creation and continuing source grants]
     SUBSCRIPTION_AUTHORIZATION_DESIGN --> SUBSCRIPTION_AUTHORIZATION
-    GITHUB_MERGEABILITY_FRESHNESS[Ready: current mergeability after base-only changes]
     GITHUB_SUBSCRIBE_COMMENT_REMINDER[Unscheduled: remind agents to read existing PR feedback]
 ```
 
@@ -465,28 +467,6 @@ Dispatcher owns subscriptions and delivery. Enforce verified scope on every entr
 renewal and update. Test automatic and pending approval, denial, destination restrictions,
 escalation, expiry and revocation. Include a bounded deployed check. Keep Kubernetes sources
 frozen until enforcement works. Ordinary authorized reads and cancellation can proceed.
-
-### `GITHUB_MERGEABILITY_FRESHNESS` — obtain a current result after base-only changes
-
-**Ready.** The [live evidence](../github_observer/debug/github_mergeability_live_acceptance_20261028.md)
-records stale REST positives after base-only changes, while the service's
-[proof and retry policies](../subscriptions/docs/api.md) keep the source `UNKNOWN`.
-
-**TODO: test whether GraphQL obtains a fresh result sooner than REST.** Use controlled disposable
-fixtures, advance only the base, and keep the PR head unchanged throughout polling. Compare
-`mergeable`, `potentialMergeCommit` and its parents, and the actual base ref; record settling time
-and request cost, including no improvement. Do not push a new head, retarget or reopen the PR, or
-compute a merge locally during this comparison. The previous GraphQL read was followed by a head
-change, so it did not establish whether GraphQL alone would settle. A negative remains
-GitHub-reported without proof of the evaluated pair; neither elapsed time nor current-ref reads
-supply that proof.
-
-Exit: establish and validate a supported way to obtain the current result after a base-only change,
-with actual refs, request cost and detection timing recorded. If no bounded mechanism is available,
-bring the operator an explicit contract decision between GitHub-only observation, local conflict
-calculation, or reporting prolonged uncertainty before implementing an alternative. Preserve the
-shipped proof/fence/error policies. This does not reopen waived broad outage/restart drills or select
-a general CI/comment/review replay mechanism.
 
 ### `GITHUB_SUBSCRIBE_COMMENT_REMINDER` — remind agents to read existing PR feedback
 
