@@ -35,11 +35,7 @@ class HarnessRoutes:
 # Agentplane's hosted Claude and Codex pickers share the supported Antigravity Claude
 # and Gemini routes. Claude uses Anthropic Messages; the central sampler reaches the same upstream
 # through LiteLLM's Responses-to-Messages bridge.
-_AGENTPLANE_ANTIGRAVITY_ROUTES = (
-    ANTIGRAVITY_SONNET,
-    ANTIGRAVITY_GEMINI_FLASH,
-    ANTIGRAVITY_GEMINI_FLASH_LITE,
-)
+_AGENTPLANE_ANTIGRAVITY_ROUTES = (ANTIGRAVITY_SONNET, ANTIGRAVITY_GEMINI_FLASH, ANTIGRAVITY_GEMINI_FLASH_LITE)
 
 
 CHATGPT_SUB_ROUTES = tuple(route for route in GPT6_RESPONSES_ROUTES if route != GPT6_2_ASTRA_RESPONSES)
