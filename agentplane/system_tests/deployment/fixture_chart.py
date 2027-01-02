@@ -856,6 +856,7 @@ def add_central_sampler(chart: Chart, env: Environment) -> Construct:
         chart,
         "central-sampler",
         env,
+        tool_peers=exposed_services.configure_tools(chart, env),
         database_url=Database.CENTRAL_SAMPLER.url(chart, namespace=env.namespace),
         code_mode_supervisor_login=True,
         placement=None,
