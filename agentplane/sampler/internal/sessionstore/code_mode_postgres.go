@@ -492,7 +492,7 @@ func (s *Store) CommitCodeModeNotification(ctx context.Context, owner Owner, cel
 		if notify == nil || call.IntentID != "" {
 			return protocol.ErrPrecondition
 		}
-		if _, err := q.ReadCodeModeCallAnswer(ctx, session.ID, cellID, seq); !errors.Is(err, sql.ErrNoRows) {
+		if _, err := q.ReadCodeModeCallResult(ctx, session.ID, cellID, seq); !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		reply := &codemodepb.CallResult{Result: &codemodepb.CallResult_Committed{Committed: &codemodepb.Committed{}}}
@@ -584,7 +584,7 @@ func putCodeModeCallAnswer(ctx context.Context, q *sqlcdb.Queries, session, id s
 	if err != nil || n == 1 {
 		return err
 	}
-	old, err := q.ReadCodeModeCallAnswer(ctx, session, id, seq)
+	old, err := q.ReadCodeModeCallResult(ctx, session, id, seq)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errCodeModeAnswerConflict
 	}
