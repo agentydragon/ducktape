@@ -392,7 +392,9 @@ acknowledgements and their retained History evidence, including earlier dismissa
 is independent of Dispatcher delivery acknowledgements and leaves the History outcome unchanged.
 In the conversation gutter, both kinds of Dismiss button sit right-aligned below the dots and status.
 
-The UI disables archive while it observes unfinished work or unknown activity. Archive calls
+The UI disables archive while it observes unfinished work, or while an open Session's activity is
+unknown. A closed Session's activity may never become known, since its host may never have accepted
+it, so unknown activity does not block archiving a closed Session. Archive calls
 Dispatcher, which atomically closes admission and archives the Session; the check in the UI does
 not authorize that transition. Unarchive leaves the Session closed. The retained History stays
 readable. An archive response does not prove that in-flight execution has stopped. Archive and
