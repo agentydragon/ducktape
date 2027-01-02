@@ -26,11 +26,12 @@ from agentplane.action_service.api import (
     operator_action_service_pb2 as operator_pb,
     operator_action_service_pb2_grpc as operator_rpc,
 )
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2 as dispatcher_pb
 from agentplane.env.native.codex.testing.responses_sse import CustomToolCall, FunctionCall, Message, response_stream
 from agentplane.identity.auth import listener_pb2
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
-from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, CENTRAL_SAMPLER_URI
+from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, CENTRAL_SAMPLER_URI, SESSION_DISPATCHER_URI
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
 from agentplane.postgres.background import testing as background_testing
 from agentplane.proto.database_pool_pb2 import DatabasePool
@@ -212,12 +213,49 @@ async def action_fixture(
                     break
                 await asyncio.sleep(0.05)
 
+        dispatcher_cert, dispatcher_key = issue(SESSION_DISPATCHER_URI)
+        dispatcher_listener = stack.enter_context(listen_tcp())
+        dispatcher_fd = dispatcher_listener.socket.fileno()
+        await stack.enter_async_context(
+            go_process(
+                Runfiles.CreateOrRaise().root()
+                / "ducktape/agentplane/sampler/testing/dispatcherreflection/dispatcherreflection_/dispatcherreflection",
+                env={
+                    "FIXTURE_DISPATCHER_FD": str(dispatcher_fd),
+                    "FIXTURE_DISPATCHER_CERT": str(dispatcher_cert),
+                    "FIXTURE_DISPATCHER_KEY": str(dispatcher_key),
+                    "FIXTURE_DISPATCHER_CA": str(ca_file),
+                },
+                stderr=undeclared_outputs_dir() / "dispatcher-reflection.log",
+                readiness=GrpcHealth(
+                    dispatcher_listener.port,
+                    grpc.ssl_channel_credentials(ca.cert_pem, sampler_key.read_bytes(), sampler_cert.read_bytes()),
+                ),
+                grace_s=10,
+                pass_fds=(dispatcher_fd,),
+            )
+        )
+        dispatcher_listener.socket.close()
+        dispatcher_service = dispatcher_pb.DESCRIPTOR.services_by_name["SessionDispatcherService"].full_name
+
         yield ActionFixture(
             sampler_config.Actions(
                 target=target,
                 tls=peertls_config_pb2.TLS(
                     ca_file=str(ca_file), cert_file=str(sampler_cert), key_file=str(sampler_key)
                 ),
+                tool_peers=[
+                    peertls_config_pb2.ToolPeer(
+                        target=f"127.0.0.1:{dispatcher_listener.port}",
+                        server_uri=SESSION_DISPATCHER_URI,
+                        service=dispatcher_service,
+                        group="fixture_inbox",
+                        title="Fixture Inbox",
+                        refresh_interval=Duration(seconds=2),
+                        refresh_timeout=Duration(seconds=2),
+                        request_timeout=Duration(seconds=2),
+                    )
+                ],
             ),
             reader,
             operator_rpc.OperatorActionServiceStub(channel),

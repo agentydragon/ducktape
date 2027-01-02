@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionwatch"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -105,8 +106,28 @@ func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout tim
 
 // WaitForDispatcherTools gates startup on reflection of the configured Dispatcher peer.
 // Other peers continue discovery independently.
-func (c *Client) WaitForDispatcherTools(ctx context.Context) error {
-	return c.direct.WaitForDiscovery(ctx, "sessions")
+func (c *Client) WaitForDispatcherTools(ctx context.Context, peers []*peertlsconfig.ToolPeer) error {
+	group, err := dispatcherToolGroup(peers)
+	if err != nil {
+		return err
+	}
+	return c.direct.WaitForDiscovery(ctx, group)
+}
+
+func dispatcherToolGroup(peers []*peertlsconfig.ToolPeer) (string, error) {
+	service := dispatcherpb.SessionDispatcherService_ServiceDesc.ServiceName
+	var group string
+	var matches int
+	for _, peer := range peers {
+		if peer.GetService() == service {
+			group = peer.GetGroup()
+			matches++
+		}
+	}
+	if matches != 1 {
+		return "", fmt.Errorf("expected one tool peer for %s, got %d", service, matches)
+	}
+	return group, nil
 }
 
 // Close closes the gRPC connection and the opened SVID source. It is safe to call more than once.

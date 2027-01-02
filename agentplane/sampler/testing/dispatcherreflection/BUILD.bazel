@@ -1,0 +1,16 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary")
+
+go_binary(
+    name = "dispatcherreflection",
+    testonly = True,
+    srcs = ["main.go"],
+    visibility = ["//agentplane/sampler:__pkg__"],
+    deps = [
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
+        "//agentplane/grpc/discovery",
+        "//agentplane/net/peertls",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//health",
+        "@org_golang_google_grpc//health/grpc_health_v1",
+    ],
+)

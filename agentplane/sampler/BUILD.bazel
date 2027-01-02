@@ -114,6 +114,7 @@ py_test(
     srcs = ["test_action_wait.py"],
     data = [
         "//agentplane/action_service/cmd:actions",
+        "//agentplane/sampler/testing/dispatcherreflection",
     ],
     requires_docker = True,
     deps = [
@@ -125,6 +126,7 @@ py_test(
         "//agentplane/action_service/api:executor_kind_pb2",
         "//agentplane/action_service/api:operator_action_service_pb2",
         "//agentplane/action_service/api:operator_action_service_pb2_grpc",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/env/native/codex/testing:responses_sse",
         "//agentplane/identity/auth:listener_pb2",
         "//agentplane/identity/operator:config_pb2",

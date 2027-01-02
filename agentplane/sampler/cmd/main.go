@@ -175,7 +175,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		defer actionClient.Close()
 		// A queued notice can start a turn as soon as the runtime claims its
 		// Session. Publish the first Dispatcher tool snapshot before taking work.
-		if err := actionClient.WaitForDispatcherTools(ctx); err != nil {
+		if err := actionClient.WaitForDispatcherTools(ctx, settings.GetActions().GetToolPeers()); err != nil {
 			return atStartupStage("dispatcher_tool_discovery", err)
 		}
 	}

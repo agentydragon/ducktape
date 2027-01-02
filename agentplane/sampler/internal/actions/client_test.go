@@ -11,9 +11,11 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/directtools"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpctool"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -452,6 +454,29 @@ func TestUnaryRPCUsesConfiguredTimeout(t *testing.T) {
 	}
 	channeltest.ReceiveWithin(t, time.Second, entered, "Recover RPC")
 	close(release)
+}
+
+func TestDispatcherStartupGateRequiresOneServicePeer(t *testing.T) {
+	dispatcher := dispatcherpb.SessionDispatcherService_ServiceDesc.ServiceName
+	renamed := &peertlsconfig.ToolPeer{Service: proto.String(dispatcher), Group: proto.String("fixture-inbox")}
+	unrelated := &peertlsconfig.ToolPeer{Service: proto.String("fixture.Unrelated"), Group: proto.String("sessions")}
+	if group, err := dispatcherToolGroup([]*peertlsconfig.ToolPeer{unrelated, renamed}); err != nil || group != "fixture-inbox" {
+		t.Fatalf("dispatcher group = %q, %v; want renamed group", group, err)
+	}
+	client := &Client{}
+	for _, tc := range []struct {
+		name  string
+		peers []*peertlsconfig.ToolPeer
+	}{
+		{"missing", []*peertlsconfig.ToolPeer{unrelated}},
+		{"duplicate", []*peertlsconfig.ToolPeer{renamed, {Service: proto.String(dispatcher), Group: proto.String("fixture-other")}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := client.WaitForDispatcherTools(t.Context(), tc.peers); err == nil {
+				t.Fatal("startup gate accepted an invalid set of Dispatcher peers")
+			}
+		})
+	}
 }
 
 func TestDialRequiresCentralSamplerSVIDAndMutualTLS(t *testing.T) {
