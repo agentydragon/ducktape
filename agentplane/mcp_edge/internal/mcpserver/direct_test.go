@@ -492,7 +492,9 @@ func TestEveryListedToolHasAClaudeCompatibleRootSchema(t *testing.T) {
 		}, "second": map[string]any{"type": "string"}},
 		"oneOf": []any{map[string]any{"required": []any{"first"}}, map[string]any{"required": []any{"second"}}},
 		"anyOf": []any{map[string]any{"required": []any{"first"}}, map[string]any{"required": []any{"second"}}},
-		"allOf": []any{map[string]any{"type": "object"}},
+		"allOf": []any{map[string]any{"properties": map[string]any{
+			"branch_only": map[string]any{"type": "string"},
+		}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -544,7 +546,7 @@ func TestEveryListedToolHasAClaudeCompatibleRootSchema(t *testing.T) {
 			break
 		}
 	}
-	for _, name := range []string{waitForActionName, "get_action_request", "test_actions__SubmitActionRequest", "test-mcp__alpha"} {
+	for _, name := range []string{waitForActionName, "get_action_request", "test_actions__QueryActionRequests", "test_actions__SubmitActionRequest", "test-mcp__alpha"} {
 		if !seen[name] {
 			t.Errorf("listing did not cover %s", name)
 		}
@@ -552,6 +554,7 @@ func TestEveryListedToolHasAClaudeCompatibleRootSchema(t *testing.T) {
 	// Wait for HTTP handlers to finish before reading their shared log buffer.
 	h.server.Close()
 	decoder := json.NewDecoder(&logs)
+	var warnedTools []string
 	for {
 		var record struct {
 			Level string `json:"level"`
@@ -563,9 +566,11 @@ func TestEveryListedToolHasAClaudeCompatibleRootSchema(t *testing.T) {
 			}
 			t.Fatal(err)
 		}
-		if record.Level == slog.LevelWarn.String() && record.Tool == "test-mcp__alpha" {
-			return
+		if record.Level == slog.LevelWarn.String() && record.Tool != "" {
+			warnedTools = append(warnedTools, record.Tool)
 		}
 	}
-	t.Error("no warning naming the tool whose root schema was changed")
+	if !slices.Equal(warnedTools, []string{"test-mcp__alpha"}) {
+		t.Errorf("warned about %v, want only the schema with a branch declaring properties", warnedTools)
+	}
 }

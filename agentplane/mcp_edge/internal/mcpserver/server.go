@@ -164,11 +164,15 @@ func (t *tools) advertiseCompatibleSchemas(next mcp.MethodHandler) mcp.MethodHan
 				return nil, fmt.Errorf("read input schema of %q: %w", tool.Name, err)
 			}
 			count := len(fields)
-			delete(fields, "oneOf")
-			delete(fields, "anyOf")
-			delete(fields, "allOf")
+			hidesProperties := false
+			for _, keyword := range compositionKeywords {
+				hidesProperties = hidesProperties || branchesDeclareProperties(fields[keyword])
+				delete(fields, keyword)
+			}
 			if len(fields) != count {
-				t.logger.WarnContext(ctx, "stripped root composition keywords from advertised tool schema", "tool", tool.Name)
+				if hidesProperties {
+					t.logger.WarnContext(ctx, "root schema composition hid properties from the advertised tool schema", "tool", tool.Name)
+				}
 				listed := *tool
 				listed.InputSchema = fields
 				list.Tools[i] = &listed
@@ -176,6 +180,32 @@ func (t *tools) advertiseCompatibleSchemas(next mcp.MethodHandler) mcp.MethodHan
 		}
 		return result, nil
 	}
+}
+
+var compositionKeywords = [...]string{"oneOf", "anyOf", "allOf"}
+
+// Follow composition branches, not constraints such as required or not.
+func branchesDeclareProperties(raw json.RawMessage) bool {
+	var branches []json.RawMessage
+	if json.Unmarshal(raw, &branches) != nil {
+		return false
+	}
+	for _, raw := range branches {
+		var branch map[string]json.RawMessage
+		if json.Unmarshal(raw, &branch) != nil {
+			continue // JSON Schema also permits boolean branches.
+		}
+		var properties map[string]json.RawMessage
+		if json.Unmarshal(branch["properties"], &properties) == nil && len(properties) != 0 {
+			return true
+		}
+		for _, keyword := range compositionKeywords {
+			if branchesDeclareProperties(branch[keyword]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // addTool registers one tool. The tool runs on a context a disconnect does not cancel, so a call that changes state
