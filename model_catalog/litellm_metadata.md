@@ -73,24 +73,14 @@ capability metadata have separate owners.
 
 ## Direct-provider sources, 2026-10-05
 
-The October roster declared limits for 33 direct chat routes (4 Anthropic,
-2 Gemini, 25 Mistral, 2 Groq). Generation used literal values from `catalog.py`.
+The October roster declared limits for 8 direct chat routes (4 Anthropic,
+2 Gemini, 2 Groq). Generation used literal values from `catalog.py`.
 
 | Routes           | Source                                                                                                                                                                                         | Fields / scope                                                                                                                                                                                  |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Direct Anthropic | [LiteLLM catalogue at `02f61c9c420b`](https://github.com/BerriAI/litellm/blob/02f61c9c420b9aa9de10ff673098ad7132b78f5b/model_prices_and_context_window.json)                                   | Exact unprefixed `claude-opus-5`, `claude-sonnet-5`, `claude-fable-5`, `claude-haiku-4-5-20251001` entries: `max_input_tokens` and `max_output_tokens`. Not Claude subscription or Tana limits. |
 | Direct Gemini    | Google [3.7 Flash](https://ai.google.dev/gemini-api/docs/models/gemini-3.7-flash) and [3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite), checked 2026-10-05 | Explicitly labelled **Input token limit** and **Output token limit**; both pages confirm the existing pair. Not Antigravity metadata.                                                           |
-| Mistral chat     | [Same pinned LiteLLM catalogue](https://github.com/BerriAI/litellm/blob/02f61c9c420b9aa9de10ff673098ad7132b78f5b/model_prices_and_context_window.json)                                         | Exact `mistral/<model.id>` entries for all 25 declarations, including floating aliases and Voxtral's text-generating chat routes; copy the input/output fields, not just legacy `max_tokens`.   |
 | Groq chat        | [LiteLLM 1.100.1 bundled backup at `1dba17b10ded`](https://github.com/BerriAI/litellm/blob/1dba17b10ded12ad0021edb453ba2c54e4637928/litellm/model_prices_and_context_window_backup.json)       | Exact `groq/llama-3.3-70b-versatile` and `groq/llama-3.1-8b-instant` input/output entries, verified against our pinned wheel's backup.                                                          |
-
-Mistral's equal input/output bounds are **not additive**. Its
-[chat API contract](https://docs.mistral.ai/api/endpoint/chat#operation-chat_completion_v1_chat_completions_post_request_max_tokens)
-requires prompt tokens plus requested `max_tokens` to fit the model's context length.
-We copy the catalogue's separate bounds, not a promise of a full-window prompt plus
-full-window generation. No request generation cap or client compaction budget changes.
-The remote snapshot differs from the bundled backup for `magistral-medium-latest`,
-`magistral-small-latest`, and `mistral-medium`; these declarations deliberately adopt
-the pinned remote entries. Floating aliases still require reviewed future refreshes.
 
 The current remote catalogue omits the two Groq Llama entries; their selected source
 is the pinned backup, not a guessed sibling model. Groq's documentation returned 403
@@ -175,14 +165,9 @@ those need separate treatment, not deletion alongside limits.
 | Google Gemini 3.7 Flash / 3.5 Flash Lite                      |            1048576 |               65536 |        65536 |
 | Google Gemini Embedding 2                                     |               8192 |              absent |         8192 |
 | Google Gemini Embedding 001                                   |               2048 |              absent |         2048 |
-| Mistral Codestral / code / code-FIM                           |             128000 |              128000 |       128000 |
-| Mistral Magistral, Ministral 8B/14B, medium/small/vibe routes |             262144 |              262144 |       262144 |
-| Mistral Ministral 3B                                          |             131072 |              131072 |       131072 |
-| Mistral Voxtral Small                                         |              32768 |               32768 |        32768 |
 | Groq Whisper                                                  |             absent |              absent |       absent |
 
-The bundled catalogue differs: GPT-6 entries are absent; Magistral has all three
-values at 40000; `mistral-medium` has input 32000, output/legacy 8191. Bundled Groq
+The bundled catalogue differs: GPT-6 entries are absent. Bundled Groq
 Llama 3.3 70B has 131072/32768/32768, and Llama 3.1 8B has all three at 131072;
 those exact entries are absent from the remote snapshot.
 
@@ -391,7 +376,6 @@ These are fallback declarations, **not verified serving limits**. Values are inp
 | Antigravity Gemini/GPT-OSS names                 | No compatible static token-limit match; some capability rules have no token fields               | No compatible static token-limit match                                         |
 | Direct Gemini chat                               | 1048576 / 65536                                                                                  | Same                                                                           |
 | Gemini embeddings, including bare alias          | 8192 or 2048 input; legacy `max_tokens` repeats input                                            | Same; no output ceiling                                                        |
-| Mistral, all 25 routes                           | Exact matches; mostly 262144 / 262144, Codestral/code 128000, Ministral 3B 131072, Voxtral 32768 | Magistral instead 40000 / 40000; `mistral-medium` 32000 / 8191                 |
 | Groq Llama chat                                  | No exact current matches                                                                         | Llama 3.3: 131072 / 32768; Llama 3.1: 131072 / 131072                          |
 | Groq Whisper                                     | Entries have no token-limit fields                                                               | Same                                                                           |
 | Native Ollama chat/embedding                     | Adapter may query `/api/show`, copying `context_length` to input, output and legacy token fields | Not disabled by selecting the bundled map; not necessarily effective `num_ctx` |

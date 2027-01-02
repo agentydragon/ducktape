@@ -218,7 +218,7 @@ def chart(app: App) -> Chart:
             max_budget=50,
             budget_duration="30d",
             annotations={
-                "description": "LiteLLM virtual key for temporary agent experiments; Mistral, Google, Anthropic Haiku, and OpenAI Luna only"
+                "description": "LiteLLM virtual key for temporary agent experiments; Google, Anthropic Haiku, and OpenAI Luna only"
             },
         ),
         _DynamicKey(

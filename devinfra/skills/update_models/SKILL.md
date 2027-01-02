@@ -32,7 +32,6 @@ Read the live sources. Don't use memory or search summaries, which are often a v
 | OpenAI API           | `https://developers.openai.com/api/docs/{models,models/all,deprecations}.md`                                                                              |
 | Anthropic API        | `https://platform.claude.com/docs/en/about-claude/{models/overview,model-deprecations}.md`                                                                |
 | Gemini API           | `https://ai.google.dev/gemini-api/docs/{models,deprecations}.md.txt`                                                                                      |
-| Mistral              | `https://docs.mistral.ai/models.md`, including its table of retired models                                                                                |
 | Groq                 | `https://console.groq.com/docs/models.md`                                                                                                                 |
 | CLIProxyAPI accounts | `https://raw.githubusercontent.com/router-for-me/models/main/models.json`: `codex-*` for ChatGPT, `claude` for the Claude subscription, and `antigravity` |
 
@@ -54,7 +53,7 @@ From outside the cluster, send it from an Agentplane `sandbox` box to
 
 | PolicySet               | Covers                                                                                                                   | Access                                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `inference-experiments` | Gemini API, Mistral, and the Haiku and Luna API routes                                                                   | `claude-ai` holds it. `GET /v1/models` lists the exact routes.                               |
+| `inference-experiments` | Gemini API and the Haiku and Luna API routes                                                                   | `claude-ai` holds it. `GET /v1/models` lists the exact routes.                               |
 | `inference-all-models`  | every route, including Antigravity, the ChatGPT and Claude subscriptions, and the larger OpenAI and Anthropic API models | Ask for a temporary grant as in Agentplane's `/actions/grants.md`. The operator approves it. |
 
 Both sets cover only routes that are already deployed. To check the rest:

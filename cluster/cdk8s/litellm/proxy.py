@@ -136,9 +136,6 @@ class LiteLLMProxy(Construct):
                     "GEMINI_API_KEY", SecretRef(namespace=NAMESPACE, name="litellm-gemini-key").key("GEMINI_API_KEY")
                 ),
                 secret(
-                    "MISTRAL_API_KEY", SecretRef(namespace=NAMESPACE, name="litellm-mistral-key").key("MISTRAL_API_KEY")
-                ),
-                secret(
                     "CLIPROXY_CLIENT_KEY",
                     SecretRef(namespace=NAMESPACE, name="litellm-cliproxy-key").key("CLIPROXY_CLIENT_KEY"),
                 ),
