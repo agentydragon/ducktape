@@ -516,11 +516,7 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
         parsed={parsed}
         disabled={launch.isPending}
       />
-      {!target ? (
-        <Text size="sm" c="dimmed">
-          Say where to work in the standing instructions.
-        </Text>
-      ) : (
+      {target && (
         <>
           <TextInput
             label="Working directory"
@@ -540,6 +536,11 @@ function SessionLaunch({ parameters }: { parameters: URLSearchParams }): JSX.Ele
             </DisclosureBody>
           </Disclosure>
         </>
+      )}
+      {!selectingEnvironment && (
+        <Text size="sm" c="dimmed">
+          Say where to work in the standing instructions.
+        </Text>
       )}
       {offerThread && sampler && (
         <Checkbox
