@@ -99,14 +99,15 @@ def test_vm_setup_leaves_storage_to_the_launch(staging_manifests: list[dict[str,
     assert images == data.keys() - {"vm.json"}
 
 
-def test_operator_pools_use_uncapped_local_retain_classes(staging_manifests: list[dict[str, Any]]) -> None:
+def test_staging_storage_pools(staging_manifests: list[dict[str, Any]]) -> None:
     pools = [doc for doc in staging_manifests if workload_kind(doc) == ("agentplane.m.allegedly.works", "StoragePool")]
-    assert len(pools) == 2
+    assert len(pools) == 3
     for pool in pools:
         assert pool["metadata"]["namespace"] == staging.ENV.namespace
     assert {pool["metadata"]["name"]: pool["spec"]["forProvider"] for pool in pools} == {
         "hdd-local": {"kubernetes": {"storageClass": "piraeus-hdd-local"}},
         "ssd-local": {"kubernetes": {"storageClass": "piraeus-ssd-local"}},
+        "ssd-local-delete": {"ceilingBytes": 137438953472, "kubernetes": {"storageClass": "piraeus-ssd-local-delete"}},
     }
 
 
