@@ -57,7 +57,7 @@ func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, l
 			return r.observePoolCell(ctx, owner, *parsed.Wait)
 		}
 		if r.settings.PoolOnly() {
-			return rejectCodeModeInput("wait requires a known live cell_id; process session_id is not accepted"), nil
+			return rejectCodeModeInput("cell_id is unknown or expired"), nil
 		}
 	} else if r.settings.PoolOnly() || r.settings.GetCodeModeBackend() == samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL {
 		if r.pool != nil {

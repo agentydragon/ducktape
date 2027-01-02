@@ -402,8 +402,10 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			if err != nil {
 				return activeCommand, err
 			}
-			if err := r.store.CheckLiveCells(ctx, owner, live != nil); err != nil {
-				return activeCommand, err
+			if !r.settings.PoolOnly() {
+				if err := r.store.CheckLiveCells(ctx, owner, live != nil); err != nil {
+					return activeCommand, err
+				}
 			}
 			runningProcess := false
 			for _, process := range state.Processes {
@@ -445,7 +447,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				held = true
 				continue
 			}
-			if live == nil && (len(state.Cells) != 0 || runningProcess && r.pool == nil) {
+			if !r.settings.PoolOnly() && live == nil && (len(state.Cells) != 0 || runningProcess && r.pool == nil) {
 				live, err = r.connectHost(ctx, sessionID, owner)
 				if errors.Is(err, codemode.ErrHostInstanceChanged) {
 					continue
@@ -595,7 +597,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				}
 				// advance reads the conversation after checking interrupts. Only a
 				// disconnected executor needs an earlier read to decide whether to connect.
-				if live == nil {
+				if !r.settings.PoolOnly() && live == nil {
 					conversation, readErr := r.store.Read(turnCtx, owner)
 					if readErr != nil {
 						err = readErr
@@ -736,7 +738,13 @@ func (r *Driver) reconcileCodeHostLoss(ctx context.Context, owner sessionstore.O
 			return false, err
 		}
 	}
-	changed, err := r.store.ReconcileCodeHostLoss(ctx, owner, r.codeHost.InstanceID(), encoding)
+	var changed bool
+	var err error
+	if r.settings.PoolOnly() {
+		changed, err = r.store.ReconcileRetiredCodeHost(ctx, owner, encoding)
+	} else {
+		changed, err = r.store.ReconcileCodeHostLoss(ctx, owner, r.codeHost.InstanceID(), encoding)
+	}
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return false, &deferredError{cause: err}
 	}

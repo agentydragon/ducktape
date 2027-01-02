@@ -743,7 +743,7 @@ func TestServiceSettingsAcceptLegacyKeysBeforeTheRenderStopsWritingThem(t *testi
 			}
 			if withLegacyKeys {
 				config.CodeModeHost = proto.String("/fixture/unused-host")
-				config.CodeModeBackend = samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_CODEX_STDIO.Enum()
+				config.CodeModeBackend = samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL.Enum()
 			} else {
 				config.CodeModeHost, config.CodeModeBackend = nil, nil
 			}
@@ -762,9 +762,15 @@ func TestServiceSettingsAcceptLegacyKeysBeforeTheRenderStopsWritingThem(t *testi
 			if s, err := LoadServiceSettings(path); err != nil || !s.PoolOnly() {
 				t.Fatalf("serving settings = %+v, %v; want the pool enabled", s, err)
 			}
+			var invalid *ValidationError
+			config.CodeModeBackend = samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_CODEX_STDIO.Enum()
+			write(config)
+			if _, err := LoadServiceSettings(path); !errors.As(err, &invalid) || invalid.Field() != "code_mode_backend" {
+				t.Fatalf("explicit stdio backend: got %v, want settings validation failure", err)
+			}
+			config.CodeModeBackend = nil
 			config.CodeModePoolCalls = nil
 			write(config)
-			var invalid *ValidationError
 			if _, err := LoadServiceSettings(path); !errors.As(err, &invalid) || !strings.Contains(invalid.Error(), "code_mode_pool_calls") {
 				t.Fatalf("missing pool callback limits: got %v, want settings validation failure", err)
 			}
