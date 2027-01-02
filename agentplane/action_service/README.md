@@ -228,10 +228,10 @@ The reflected `actions__*` tools accept RPC inputs directly and return ProtoJSON
 names. Neither the catalog nor the submit tool has extra MCP-only arguments.
 
 `wait_for_action` follows `WatchActionRequest`, the server stream of committed changes. It accepts
-`until` (`decision` or `terminal`, default `terminal`) and `wait_seconds` (zero reads once; positive
+`until` (`WATCH_UNTIL_DECISION` or `WATCH_UNTIL_TERMINAL`, default terminal) and `wait_seconds` (zero reads once; positive
 values are capped by the Edge's `max_wait` setting). It returns the full `action_request` receipt,
 including any stored `execution.result`. For an Action that ran an MCP tool, it relays the native
-content blocks and error flag when available, and includes upstream structured content as `result`.
+content blocks and error flag when available. The stored result remains in the receipt.
 
 Exceeding the wait time returns the latest receipt. Ending the wait or disconnecting does not cancel
 the Action. A lost response is a reason to recover with the same ID or key, not to resubmit. Only

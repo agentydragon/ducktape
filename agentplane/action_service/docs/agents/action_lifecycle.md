@@ -111,11 +111,12 @@ is lost, use `/actions/recovery.md`; do not resubmit or invent a replacement key
 ## Wait and verify
 
 In MCP, call `wait_for_action` with exactly one of `request_id` or `idempotency_key`.
-Pass `until: "decision"` to stop after the decision or `until: "terminal"` to follow execution
+Pass `until: "WATCH_UNTIL_DECISION"` to stop after the decision or
+`until: "WATCH_UNTIL_TERMINAL"` to follow execution
 (the default). `wait_seconds: 0` reads once; a positive value waits up to the tool's advertised cap.
 A timeout returns the latest receipt. Check `action_request.state` and
 `action_request.execution.result`. For Actions that run MCP tools, the wait also relays native
-content blocks and puts upstream structured content under `result` when available.
+content blocks and error flag when available.
 
 `decision_pending` means waiting for an operator. An allow decision is not execution success.
 Read the current decision, execution, and result, page through events, or list matching requests:

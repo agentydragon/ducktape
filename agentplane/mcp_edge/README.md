@@ -9,8 +9,8 @@ The Action Service owns upstream MCP linkage and CIMD.
 Use `actions__SubmitActionRequest` to submit with a caller-chosen idempotency key, then use
 `wait_for_action` by request ID or key. The wait returns the caller-authorized `action_request`
 receipt, including its state and any retained execution error. When an upstream MCP tool
-produced a result, the wait preserves its content blocks and error flag and returns any upstream
-structured content under `result`. An unknown execution outcome still requires inspecting
+produced a result, the wait preserves its content blocks and error flag. The stored result stays
+in `action_request.execution.result`. An unknown execution outcome still requires inspecting
 effects before requesting another execution.
 
 ## Identity claims
