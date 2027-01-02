@@ -163,6 +163,7 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 		t.Fatal(err)
 	}
 	methods[dispatcherpb.SessionDispatcherService_SetupThreadSubscription_FullMethodName] = appOnly
+	methods[dispatcherpb.SessionDispatcherService_UpdateSessionOptions_FullMethodName] = appOnly
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	serverAddr := grpcserver.Serve(t, server)

@@ -21,6 +21,7 @@ func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 		SessionId: row.SessionID, PlacementGeneration: row.PlacementGeneration,
 		Status:    &dispatcherpb.SessionStatus{Activity: describeActivity(row), Materialization: row.State, DeliveryBlocker: row.DeliveryBlocker, WakeAssessment: row.WakeAssessment},
 		CreatedAt: timestamppb.New(row.CreatedAt), UpdatedAt: timestamppb.New(row.UpdatedAt),
+		Options: proto.CloneOf(row.Options),
 	}
 	attachment := result.Status.Activity.GetObserved().GetEnvironmentHosted().GetHarness()
 	switch attachment.GetState() {

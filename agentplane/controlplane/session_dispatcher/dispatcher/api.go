@@ -621,6 +621,14 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	if err != nil {
 		return nil, err
 	}
+	if options := request.GetOptions(); options != nil {
+		if !isAppCaller(caller) {
+			return nil, status.Error(codes.PermissionDenied, "only the operator may set Session options")
+		}
+		if err := validateSessionOptions(options); err != nil {
+			return nil, err
+		}
+	}
 	// Recover an accepted request without consulting current owner availability. This
 	// path only reads the receipt; it never queues, wakes, binds or materializes work.
 	row, err := s.Store.GetSession(ctx, request.GetSessionId())
@@ -632,7 +640,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		if err != nil {
 			return nil, apiError(store.ErrSessionConflict)
 		}
-		if err := row.MatchRequest(sessionPlacement, identityUID, request.GetSpec(), request.SetupScript); err != nil {
+		if err := row.MatchRequest(sessionPlacement, identityUID, request.GetSpec(), request.SetupScript, request.GetOptions()); err != nil {
 			return nil, apiError(err)
 		}
 		session, err := s.describeSession(ctx, row)
@@ -689,7 +697,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	}
 	commit := func(ctx context.Context) (*store.Session, error) {
 		return s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), current.UID, sessionPlacement,
-			request.GetSpec(), request.SetupScript, execution, caller, func(ctx context.Context) error {
+			request.GetSpec(), request.SetupScript, request.GetOptions(), execution, caller, func(ctx context.Context) error {
 				if checkCallerPlacement {
 					return s.checkIdentityPlacement(ctx, identityCaller, current, execution.Identity)
 				}

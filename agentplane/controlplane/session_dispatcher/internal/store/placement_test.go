@@ -30,5 +30,5 @@ func testStoreCaller() ServiceCaller { return ServiceCaller{SPIFFEID: peertls.Ap
 
 func createSessionForCaller(s *Store, ctx context.Context, sessionID, environmentUID string, spec *sessionpb.SessionSpec, setupScript *string, executionIdentity *identitypb.Identity, caller Caller) (*Session, error) {
 	return s.CreateSessionWithAdmissionCheck(ctx, sessionID, environmentUID, testPlacement(spec, environmentUID),
-		spec, setupScript, SessionExecution{Identity: executionIdentity}, caller, nil)
+		spec, setupScript, nil, SessionExecution{Identity: executionIdentity}, caller, nil)
 }

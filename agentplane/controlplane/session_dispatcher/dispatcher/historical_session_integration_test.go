@@ -137,7 +137,7 @@ func TestHistoricalSessionImportRacesSessionCreation(t *testing.T) {
 	created := make(chan error, 1)
 	go func() {
 		spec := &sessionpb.SessionSpec{}
-		_, err := queue.CreateSessionWithAdmissionCheck(ctx, id, environmentUID, testPlacement(spec, environmentUID), spec, nil,
+		_, err := queue.CreateSessionWithAdmissionCheck(ctx, id, environmentUID, testPlacement(spec, environmentUID), spec, nil, nil,
 			store.SessionExecution{Identity: testExecutionIdentity()}, testStoreCaller(), func(ctx context.Context) error {
 				close(locked)
 				select {
