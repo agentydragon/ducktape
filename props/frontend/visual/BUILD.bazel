@@ -65,6 +65,7 @@ ts_library(
     name = "stats_data",
     srcs = ["fixtures/stats.ts"],
     tsconfig = TSCONFIG,
+    deps = ["//props/frontend/src/lib:schema"],
 )
 
 ts_library(

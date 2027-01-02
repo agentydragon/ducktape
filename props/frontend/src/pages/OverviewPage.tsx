@@ -9,6 +9,7 @@ import DistributionChart from "../components/stats/DistributionChart";
 import SummaryCards from "../components/stats/SummaryCards";
 import { useNavigate } from "react-router";
 import { useRunModal } from "../lib/runModalContext";
+import { getErrorMessage } from "../lib/errors";
 import { toast } from "../lib/toast";
 import type { RunModalPrefill } from "../lib/types";
 import type { CoverageResponse, OverviewResponse } from "../lib/schema";
@@ -45,7 +46,7 @@ export default function OverviewPage({ initialData }: Props) {
       .catch((reason: unknown) => {
         if (current) {
           setCoverageRequest({ split: analysisSplit, status: "error" });
-          toast.error(reason instanceof Error ? reason.message : "Failed to load analysis");
+          toast.error(getErrorMessage(reason, "Failed to load analysis"));
         }
       });
 
@@ -64,11 +65,7 @@ export default function OverviewPage({ initialData }: Props) {
   }
 
   if (overviewQuery.error) {
-    return (
-      <Text c="red">
-        {overviewQuery.error instanceof Error ? overviewQuery.error.message : "Failed to load overview"}
-      </Text>
-    );
+    return <Text c="red">{getErrorMessage(overviewQuery.error, "Failed to load overview")}</Text>;
   }
   if (!overview) {
     return (

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type JSX } from "react";
 
 import type { DefinitionInfo, ExampleKind, Split } from "../lib/schema";
 import { api, fetchDefinitions, fetchModelMetadata, triggerValidationRuns } from "../lib/api/client";
+import { getErrorMessage } from "../lib/errors";
 import { formatDigest } from "../lib/formatters";
 import { Link } from "react-router";
 import { toast } from "../lib/toast";
@@ -48,7 +49,7 @@ export default function RunTriggerModal({ open, onClose, prefill }: Props): JSX.
         setModelIds(modelResult.models.map((model) => model.model_id));
       })
       .catch((error: unknown) => {
-        toast.error(error instanceof Error ? error.message : "Failed to load data");
+        toast.error(getErrorMessage(error, "Failed to load data"));
       })
       .finally(() => {
         setLoadingData(false);
@@ -88,7 +89,7 @@ export default function RunTriggerModal({ open, onClose, prefill }: Props): JSX.
       setResultMessage(message);
       toast.success(message);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to trigger validation runs");
+      toast.error(getErrorMessage(error, "Failed to trigger validation runs"));
     } finally {
       setLoading(false);
     }
@@ -112,7 +113,7 @@ export default function RunTriggerModal({ open, onClose, prefill }: Props): JSX.
       setResultMessage("Optimize agent launched");
       toast.success("Optimize agent launched");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to launch optimize agent");
+      toast.error(getErrorMessage(error, "Failed to launch optimize agent"));
     } finally {
       setLoading(false);
     }
@@ -137,7 +138,7 @@ export default function RunTriggerModal({ open, onClose, prefill }: Props): JSX.
       setResultMessage(message);
       toast.success(message);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to launch improve agent");
+      toast.error(getErrorMessage(error, "Failed to launch improve agent"));
     } finally {
       setLoading(false);
     }

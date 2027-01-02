@@ -122,6 +122,12 @@ ts_library(
 )
 
 ts_library(
+    name = "errors",
+    srcs = ["errors.ts"],
+    tsconfig = "//props/frontend:tsconfig",
+)
+
+ts_library(
     name = "runModalContext",
     srcs = ["runModalContext.tsx"],
     tsconfig = "//props/frontend:tsconfig",

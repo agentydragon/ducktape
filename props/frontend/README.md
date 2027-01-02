@@ -2,10 +2,7 @@
 
 React + Mantine dashboard for Props evaluation results.
 
-```bash
-cd props && docker compose up -d postgres registry
-bazelisk run //props/frontend:dev       # frontend :5173 + backend :8000, with watch
-```
+For local setup and the frontend/backend dev server, see [Props setup](../README.md#setup).
 
 ## Running evaluations
 

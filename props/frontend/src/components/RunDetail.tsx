@@ -33,6 +33,7 @@ import ExampleLink from "../lib/ExampleLink";
 import GradingEdges from "./GradingEdges";
 import FileViewer from "./FileViewer";
 import { snapshotDetailQueryKey } from "../lib/queryKeys";
+import { getErrorMessage } from "../lib/errors";
 
 interface Props {
   runId: string;
@@ -43,10 +44,6 @@ interface Props {
 }
 
 type LogTab = "logs" | "llm";
-
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
-}
 
 function getAgentType(run: AgentRunDetail): string {
   return "agent_type" in run.details ? run.details.agent_type : "unknown";
@@ -194,19 +191,21 @@ export default function RunDetail({
   const loadingLogs = activeLogTab === "logs" && logsQuery.isPending;
 
   useEffect(() => {
-    if (runQuery.error) toast.error(errorMessage(runQuery.error, "Failed to load run"));
+    if (runQuery.error) toast.error(getErrorMessage(runQuery.error, "Failed to load run"));
   }, [runQuery.error]);
   useEffect(() => {
-    if (snapshotDetailQuery.error) toast.error(errorMessage(snapshotDetailQuery.error, "Failed to load snapshot data"));
+    if (snapshotDetailQuery.error)
+      toast.error(getErrorMessage(snapshotDetailQuery.error, "Failed to load snapshot data"));
   }, [snapshotDetailQuery.error]);
   useEffect(() => {
-    if (snapshotFilesQuery.error) toast.error(errorMessage(snapshotFilesQuery.error, "Failed to load snapshot data"));
+    if (snapshotFilesQuery.error)
+      toast.error(getErrorMessage(snapshotFilesQuery.error, "Failed to load snapshot data"));
   }, [snapshotFilesQuery.error]);
   useEffect(() => {
-    if (llmRequestsQuery.error) toast.error(errorMessage(llmRequestsQuery.error, "Failed to load LLM requests"));
+    if (llmRequestsQuery.error) toast.error(getErrorMessage(llmRequestsQuery.error, "Failed to load LLM requests"));
   }, [llmRequestsQuery.error]);
   useEffect(() => {
-    if (logsQuery.error) toast.error(errorMessage(logsQuery.error, "Failed to load logs"));
+    if (logsQuery.error) toast.error(getErrorMessage(logsQuery.error, "Failed to load logs"));
   }, [logsQuery.error]);
   useEffect(() => {
     for (const missingPath of snapshotFilesQuery.data?.missing ?? []) {
@@ -246,7 +245,7 @@ export default function RunDetail({
         </div>
       ) : runQuery.error ? (
         <div className="p-4">
-          <p className="text-red-500 dark:text-red-400">{errorMessage(runQuery.error, "Failed to load run")}</p>
+          <p className="text-red-500 dark:text-red-400">{getErrorMessage(runQuery.error, "Failed to load run")}</p>
         </div>
       ) : run ? (
         <LoadedRunContent

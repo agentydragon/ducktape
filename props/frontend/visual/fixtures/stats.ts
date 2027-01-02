@@ -1,3 +1,5 @@
+import type { CoverageCell, CoverageDefinition, CoverageExample, OccurrenceStatsRow } from "../../src/lib/schema";
+
 /**
  * Fixtures for the stats scenes: recall and TP-count distributions, the coverage heatmap's
  * definitions/examples/cells, and per-occurrence credit rows.
@@ -12,7 +14,7 @@ export const tpCountDistribution = [
   2, 3, 5, 5, 7, 8, 8, 9, 10, 10, 12, 12, 14, 15, 15, 18, 20, 22, 25, 28, 30, 35, 42, 50, 8, 6, 11, 13, 16, 19,
 ];
 
-export const coverageDefinitions = [
+export const coverageDefinitions: CoverageDefinition[] = [
   { image_digest: "sha256:aaa111bbb", best_on_count: 8, evaluated_on_count: 15 },
   { image_digest: "sha256:bbb222ccc", best_on_count: 6, evaluated_on_count: 14 },
   { image_digest: "sha256:ccc333ddd", best_on_count: 5, evaluated_on_count: 12 },
@@ -20,7 +22,7 @@ export const coverageDefinitions = [
   { image_digest: "sha256:eee555fff", best_on_count: 2, evaluated_on_count: 8 },
 ];
 
-export const coverageExamples = Array.from({ length: 20 }, (_, i) => ({
+export const coverageExamples: CoverageExample[] = Array.from({ length: 20 }, (_, i) => ({
   snapshot_slug: `snapshot-${String.fromCharCode(65 + i)}`,
   example_kind: i % 3 === 0 ? "file_set" : "whole_snapshot",
   files_hash: i % 3 === 0 ? `hash${i}` : null,
@@ -29,8 +31,7 @@ export const coverageExamples = Array.from({ length: 20 }, (_, i) => ({
 }));
 
 // Generate realistic cells: each definition evaluated on some subset of examples
-export const coverageCells: Array<{ definition_idx: number; example_idx: number; recall: number; is_best: boolean }> =
-  [];
+export const coverageCells: CoverageCell[] = [];
 for (let d = 0; d < coverageDefinitions.length; d++) {
   for (let e = 0; e < coverageExamples.length; e++) {
     // Not every definition evaluated on every example
@@ -41,7 +42,7 @@ for (let d = 0; d < coverageDefinitions.length; d++) {
   }
 }
 
-export const occurrenceStats = [
+export const occurrenceStats: OccurrenceStatsRow[] = [
   {
     snapshot_slug: "vuln-app-v1",
     split: "valid",

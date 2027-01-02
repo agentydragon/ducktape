@@ -12,6 +12,7 @@ import type {
   Split,
 } from "../lib/schema";
 import { fetchRuns, type RunsFilters } from "../lib/api/client";
+import { getErrorMessage } from "../lib/errors";
 import { formatAge } from "../lib/formatters";
 import runFilters from "../lib/run_filter_values.json";
 import RunStatusBadge, { formatStatus } from "./RunStatusBadge";
@@ -86,7 +87,7 @@ export default function RunsBrowser({
       })
       .catch((error: unknown) => {
         if (!current) return;
-        toast.error(error instanceof Error ? error.message : "Unknown error");
+        toast.error(getErrorMessage(error, "Unknown error"));
         setRuns([]);
         setTotalCount(0);
       })

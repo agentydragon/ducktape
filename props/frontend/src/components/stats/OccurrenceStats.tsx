@@ -1,15 +1,5 @@
 import { Paper, Table, Text } from "@mantine/core";
-
-export interface OccurrenceStatsRow {
-  snapshot_slug: string;
-  split: string;
-  tp_id: string;
-  occurrence_id: string;
-  n_runs: number;
-  mean_credit: number;
-  min_credit: number;
-  max_credit: number;
-}
+import type { OccurrenceStatsRow } from "../../lib/schema";
 
 interface Props {
   occurrences: OccurrenceStatsRow[];
