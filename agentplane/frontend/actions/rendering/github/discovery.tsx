@@ -141,6 +141,7 @@ export const discoveryRenderers: GitHubRenderer[] = [
     "get_team_members",
     githubPresentation({
       schema: teamArgs,
+      staticCard: true,
       compact: ({ args }) => (
         <Text size="sm">
           {args.org}/{args.team_slug}
@@ -190,6 +191,7 @@ export const discoveryRenderers: GitHubRenderer[] = [
     "list_repository_collaborators",
     githubPresentation({
       schema: repoInput.extend({ ...pageInput, affiliation: z.enum(["direct", "outside", "all"]).optional() }),
+      staticCard: true,
       compact: RepoSlug,
       request: ({ args }) => (
         <Stack gap={4}>

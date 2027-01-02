@@ -559,6 +559,10 @@ presentations("github", [
   },
   {
     name: "get_team_members",
+    copy: { title: "Find release reviewers", description: "Read the release reviewers team roster." },
+    compact: ["example/release-reviewers"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { org: "example", team_slug: "release-reviewers" },
     result: ["test-reviewer"],
     resultText: "test-reviewer",
@@ -577,6 +581,10 @@ presentations("github", [
   },
   {
     name: "list_repository_collaborators",
+    copy: { title: "Check who has repository access", description: "Read the repository's direct collaborators." },
+    compact: ["example/service"],
+    approval: "compact",
+    compactCardExpands: false,
     arguments: { owner: "example", repo: "service", affiliation: "direct" },
     result: {
       firstPage: 1,
