@@ -448,7 +448,7 @@ func (f fixturePoolTools) serve(t *testing.T, dsn string) {
 		MaxInFlight: new(int32(2)), RescanInterval: durationpb.New(time.Hour),
 	}
 	hub := testwakeups.NewHub(t, dsn, codemodepool.ActivityChannel)
-	driver.poolRead = &CodeModePoolReader{Observer: codemodepool.NewObserver(driver.store, hub, 1)}
+	driver.poolRead = CodeModePoolReader{Observer: codemodepool.NewObserver(driver.store, hub, 1)}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- driver.servePoolCalls(ctx, f.tools, f.claim.SessionID) }()
