@@ -104,16 +104,7 @@ The metric gap and proposed additive counters are documented in
 
 ## Attic: database pool timeouts
 
-Counts, calm-period sample, and hypotheses are in
-[Attic pool investigation](debug/attic_db_pool_timeouts.md). The burst cause is not
-confirmed.
-
-- [ ] Capture `pg_stat_activity` during a CI-heavy window and line it up with timeout
-      timestamps to find what holds the ten default connections.
-- [ ] If timeouts remain disruptive, evaluate stateless `api-server` replicas with one
-      garbage collector and migrations as a Job. Each replica adds ten connections; three
-      would use 30 of PostgreSQL's 100. Migrations may be irreversible; inspect before
-      upgrading. Keep the current rotator/bootstrap Job assumptions in the design review.
+Fix in progress and fallbacks: [Attic pool timeouts plan](plans/attic_pool_timeouts.md).
 
 ## Slim down `authentik-jwt-rotation` image
 
