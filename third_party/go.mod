@@ -1,6 +1,6 @@
 module github.com/agentydragon/ducktape
 
-go 1.27.0
+go 1.26.2
 
 // Terminal rendering for workspace-gc
 require (
