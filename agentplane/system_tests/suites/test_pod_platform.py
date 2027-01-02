@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import suppress
-from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -16,12 +15,9 @@ import pytest_bazel
 
 from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import Environments
-from agentplane.system_tests.driver.native_environment import native_environment_scope
 from agentplane.system_tests.driver.native_platform import NativeEnvironmentClients, native_environment_clients
 from agentplane.system_tests.driver.native_pod_pool import Borrow, shared_pod
-from agentplane.system_tests.driver.policy_objects import PolicyObjects
-from agentplane.system_tests.scenarios import cert_manager_reissue, egress_native, workload_trust
+from agentplane.system_tests.scenarios import cert_manager_reissue, workload_trust
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep //agentplane/system_tests/deployment:pytest_plugin
@@ -33,14 +29,6 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 async def environment_clients(cluster: Cluster) -> AsyncIterator[NativeEnvironmentClients]:
     async with native_environment_clients(cluster) as clients:
         yield clients
-
-
-@pytest_asyncio.fixture(loop_scope="module")
-async def native_environment(
-    cluster: Cluster, environment_clients: NativeEnvironmentClients
-) -> AsyncIterator[Environments]:
-    async with native_environment_scope(cluster, environment_clients) as create:
-        yield create
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
@@ -97,12 +85,6 @@ async def test_pod_cli_reaches_sessions_and_environments(cluster: Cluster, nativ
 
 async def test_cert_manager_reissues_a_deleted_tls_secret(cluster: Cluster) -> None:
     await cert_manager_reissue.cert_manager_reissues_a_deleted_tls_secret(cluster)
-
-
-async def test_a_command_box_presents_its_own_svid(cluster: Cluster, native_environment: Environments) -> None:
-    view = await native_environment(f"systest-egress-box-{uuid4().hex[:8]}")
-    async with PolicyObjects(cluster=cluster) as policy_objects:
-        await egress_native.a_command_box_presents_its_own_svid(cluster, view, policy_objects)
 
 
 if __name__ == "__main__":

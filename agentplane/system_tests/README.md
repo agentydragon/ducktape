@@ -45,7 +45,7 @@ The fixture client presents the App service SVID for the Dispatcher RPCs.
 | [`//agentplane/system_tests/x/vm_kvm:test_vm_kvm`](x/vm_kvm/README.md) | Cold KVM comparison, manual                           |
 
 The Pod platform suite deploys Environments, Dispatcher, Actions, Egress and PolicyService for
-trust, CLI reads and command box issuance.
+trust and CLI reads.
 
 See [CI executor routing](../../devinfra/ci/README.md#where-bazel-ci-runs-tests) for pool selection and the paired evidence.
 The [VM fixture comparison](deployment/vm_fixture_architecture.md) summarizes the required route and
@@ -111,8 +111,7 @@ keep a cluster case only for the part of the contract that crosses these boundar
   [TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries](../controlplane/session_dispatcher/dispatcher/mailbox_integration_test.go)
   queues its notice as one Session input.
 - [Platform](suites/test_pod_platform.py): present wrong-issuer leaves at deployed listeners,
-  exercise CLI and command-box SVIDs, and delete a cert-manager Secret. The command box reads
-  through an impersonated Kubernetes account at the real API server. Sharing an account and
+  exercise CLI reads and delete a cert-manager Secret. Sharing an account and
   losing it is [TestTwoIdentitiesActAsOneAccountUntilOneLosesItsUseRule](../egress/internal/proxy/gate_test.go);
   a standing registration and its revocation are
   [TestAStandingWorkloadIsRecordedWithoutASourcePod](../egress/internal/proxy/gate_test.go).
