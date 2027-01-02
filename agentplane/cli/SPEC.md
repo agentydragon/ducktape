@@ -104,18 +104,21 @@ are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is 
 with the same ID. After an unknown input outcome, use `rpc sessions GetDispatch` with the same
 command ID.
 
-`create` requires `--identity-uid UID` and a placement kind in `--spec`, such as
+`create` requires `--identity-uid UID` and a placement kind in `--spec`. To create a Sampler Session
+without an Environment, use `{"placement":{"centralSamplerV1":{}}}` and omit Environment flags,
+`cwd` and `--setup-script`. The CLI calls only the Dispatcher.
+
+For an Environment-hosted placement, use a spec such as
 `{"placement":{"environmentHosted":{"harness":"HARNESS_CODEX"}}}`. Supply the rest of the spec for
 the selected harness and model. Pin the Environment with `--environment-uid UID` or its UID in the spec.
 With both UIDs the CLI calls only the Dispatcher. For discovery, use `--environment NAME` without a
 Environment UID. The CLI checks the returned name and any reported acting Identity UID before
 submitting just the UIDs. It reports the discovered UID even on a Dispatcher refusal.
 
-Use a Dispatcher that accepts scalar placement UIDs before rolling out this CLI. The CLI writes
-`environmentUid` for hosted Sessions and `executorEnvironmentUid` for central Sessions. The
-Dispatcher checks both UIDs under the caller's authority. JSON output preserves the returned
-placement and Identity labels.
-After reconciling an uncertain reply, retry with the original UIDs and Session ID. Repeating
+Use a Dispatcher and Sampler that accept the Environment-free placement before rolling out this CLI.
+The Dispatcher checks the supplied UIDs under the caller's authority. JSON output preserves the returned
+placement and Identity labels. After reconciling an uncertain reply, retry with the original placement,
+Identity UID and Session ID. Repeating
 discovery by name could select a replacement Environment.
 Send model input separately. For Session reads and turn waits, use
 `agentplane guide /actions/session_delegation.md`.
@@ -202,7 +205,7 @@ Left out on purpose:
 
 The CLI reads its service configuration from environment variables. `AGENTPLANE_RPC_SERVICES` lists the services,
 each under the name `agentplane rpc` takes; a typed command calls the one entry serving its proto service. Commands
-that discover an Environment, including Session creation with missing UIDs, use the EnvironmentService entry. Actions,
+that discover an Environment, including Session creation by Environment name, use the EnvironmentService entry. Actions,
 Sessions (including the `notifications` commands), Environments and Egress use generated gRPC over HTTP/2.
 
 | Variable                                                                 | Value                                                                                                                                                                                                                                                                                                                                                             |

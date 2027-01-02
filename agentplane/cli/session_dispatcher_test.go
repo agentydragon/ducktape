@@ -95,6 +95,21 @@ func TestCreateSessionByUIDNeedsOnlyDispatcher(t *testing.T) {
 	}
 }
 
+func TestCreateSamplerSessionWithoutEnvironmentNeedsOnlyDispatcher(t *testing.T) {
+	dispatcher := &createSessionFixture{}
+	env := listService(map[string]string{}, "sessions", sessionCreateEndpoint(t, dispatcher))
+	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
+		"--identity-uid", "test-identity-uid", "--spec", `{"placement":{"centralSamplerV1":{}},"model":"test-model"}`)
+	if code != 0 || stderr != "" {
+		t.Fatalf("create: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	request := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &dispatcher.unaryLog)
+	central := request.GetSpec().GetPlacement().GetCentralSamplerV1()
+	if central == nil || central.ExecutorEnvironmentUid != nil || request.GetIdentityUid() != "test-identity-uid" {
+		t.Fatalf("unexpected Session creation request: %v", request)
+	}
+}
+
 func TestCreateSessionRejectsAmbiguousSelectorsBeforeWriting(t *testing.T) {
 	sessions := &createSessionFixture{}
 	environments := &environmentFixture{}
