@@ -46,6 +46,19 @@ export const sessionRoutes: Route[] = [
     if (session === undefined) return fail(Code.NotFound, "session not found");
     return { summary: create(SessionSummarySchema, sessionFixtures.mapSession(session).summary) };
   }),
+  rpcRoute(HistoryService.method.findSessions, ({ environmentUid, afterSessionId, limit }) => {
+    const matching = SESSIONS_WITH_ENVIRONMENTS.map(sessionFixtures.mapSession)
+      .filter(
+        ({ metadata, summary }) => metadata.sessionId > afterSessionId && summary.environmentUid === environmentUid
+      )
+      .map(({ metadata }) => metadata.sessionId)
+      .sort();
+    const page = matching.slice(0, limit);
+    return {
+      sessions: page.map((sessionId) => ({ sessionId, environmentUid })),
+      nextAfterSessionId: matching.length > page.length ? page.at(-1) : undefined,
+    };
+  }),
   rpcRoute(AppService.method.watchSessionMetadata, (_input, signal) => {
     if (sessionFlags.has("sessionsWaiting")) return rpcWatch([], signal);
     // A reconnect stays unanswered: another snapshot would show the page as connected for a moment.

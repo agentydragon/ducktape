@@ -398,6 +398,7 @@ ts_library(
         "//agentplane/frontend/sessions:app_client",
         "//agentplane/frontend/sessions:dispatcher_client",
         "//agentplane/frontend/sessions:environment_sessions",
+        "//agentplane/frontend/sessions:history_client",
         "//agentplane/frontend/sessions:inventory",
         "//agentplane/frontend/sessions:live",
         "//agentplane/frontend/sessions:materialization",

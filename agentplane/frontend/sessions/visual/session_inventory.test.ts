@@ -94,6 +94,16 @@ visual("test_environment_sessions_waiting", desktop, async (page, capture) => {
   await capture({ target: panel });
 });
 
+visual("test_environment_sessions_with_recorded_sampler_use", "both", async (page, capture) => {
+  await page.evaluate(() => window.inventory.recordSamplerEnvironmentUse());
+  await mount(page, "/environments/ready-environment");
+  const panel = page.getByRole("tabpanel", { name: "Sessions" });
+  const table = panel.getByRole("table");
+  await expect(table.getByRole("button", { name: "Idle session", exact: true })).toBeVisible();
+  await capture({ checkpoint: "full" });
+  await capture({ checkpoint: "sessions", target: table });
+});
+
 visual("test_session_list_waits_for_environments", desktop, async (page, capture) => {
   await page.evaluate(() => window.inventory.wait("environments"));
   await page.evaluate(() => window.inventory.ageOutage(6000));
