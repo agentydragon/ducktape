@@ -84,7 +84,7 @@ service HistoryService {
   rpc FindSessions(FindSessionsRequest) returns (FindSessionsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Find visible Sessions by the UID of the environment they ran in, including deleted environments, in ascending Session ID order. Continue with next_after_session_id as after_session_id and the same environment_uid. An approved History admin Action can read across Session owners."
+      description: "Find visible Sessions with recorded placement or executor intents for an exact Environment UID, including deleted Environments, in ascending Session ID order. Continue with next_after_session_id as after_session_id and the same environment_uid. An approved History admin Action can read across Session owners."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -573,6 +573,7 @@ message SessionEnvironment {
   string session_id = 1;
   reserved 2, 3;
   reserved "sandbox", "environment_name";
+  // The Environment UID matched by the search, even when the Session's placement differs.
   optional string environment_uid = 4;
 }
 

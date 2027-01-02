@@ -252,6 +252,60 @@ func TestFindingSessionsNeedsAnEnvironmentUID(t *testing.T) {
 	}
 }
 
+func TestFindSessionsJoinsExecutorTargetsWithLegacyAttribution(t *testing.T) {
+	f := newFixture(t)
+	targetUID, otherUID := uuid.NewString(), uuid.NewString()
+	owner, foreignOwner := storage.Identity{UID: uuid.NewString()}, storage.Identity{UID: uuid.NewString()}
+	ids := idsOf(uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New())
+	slices.Sort(ids)
+	for i, row := range []struct {
+		owner    storage.Identity
+		legacy   *string
+		executor *string
+	}{
+		{owner: owner, legacy: &targetUID},
+		{owner: foreignOwner, legacy: &targetUID, executor: &targetUID},
+		{owner: owner, executor: &targetUID},
+		{owner: owner, legacy: &targetUID, executor: &targetUID},
+		{owner: owner, legacy: &otherUID, executor: &otherUID},
+	} {
+		if _, err := f.db.ExecContext(t.Context(), `INSERT INTO session_history
+ (id, last_cursor, environment_uid, execution_identity_uid) VALUES ($1, 0, $2, $3)`,
+			ids[i], row.legacy, row.owner.UID); err != nil {
+			t.Fatal(err)
+		}
+		if row.executor != nil {
+			if _, err := f.db.ExecContext(t.Context(), `INSERT INTO session_history_summary
+ (session_id, executor_environment_uids) VALUES ($1, ARRAY[$2::text])`, ids[i], *row.executor); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	reader := f.reader.WithReadScope(storage.OwnedByIdentity(owner))
+	checkPage := func(after string, wantIDs []string, wantNext string) {
+		t.Helper()
+		page, err := reader.FindSessions(t.Context(), &historypb.FindSessionsRequest{
+			EnvironmentUid: targetUID, AfterSessionId: after, Limit: 2,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gotIDs []string
+		for _, found := range page.Sessions {
+			if found.GetEnvironmentUid() != targetUID {
+				t.Errorf("Session %s matched UID %q, want %q", found.SessionId, found.GetEnvironmentUid(), targetUID)
+			}
+			gotIDs = append(gotIDs, found.SessionId)
+		}
+		if !slices.Equal(gotIDs, wantIDs) || page.NextAfterSessionId != wantNext {
+			t.Errorf("after %q: IDs %v, next %q; want %v, next %q", after, gotIDs, page.NextAfterSessionId, wantIDs, wantNext)
+		}
+	}
+	checkPage("", []string{ids[0], ids[2]}, ids[2])
+	checkPage(ids[2], []string{ids[3]}, "")
+}
+
 func TestFindSessionsPagesOnlyVisibleRows(t *testing.T) {
 	f := newFixture(t)
 	environmentUID := uniqueEnvironmentUID("paged-")

@@ -79,12 +79,12 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 	}
 
 	response := &historypb.FindSessionsResponse{}
-	for _, row := range rows {
+	for _, id := range rows {
 		if len(response.Sessions) == int(limit) {
 			response.NextAfterSessionId = response.Sessions[limit-1].SessionId
 			break
 		}
-		response.Sessions = append(response.Sessions, &historypb.SessionEnvironment{SessionId: row.ID.String(), EnvironmentUid: row.EnvironmentUID})
+		response.Sessions = append(response.Sessions, &historypb.SessionEnvironment{SessionId: id.String(), EnvironmentUid: proto.String(p.EnvironmentUID)})
 	}
 	return response, nil
 }
