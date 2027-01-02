@@ -1,7 +1,19 @@
 diff --git a/internal/api/handlers/management/BUILD.bazel b/internal/api/handlers/management/BUILD.bazel
 --- a/internal/api/handlers/management/BUILD.bazel
 +++ b/internal/api/handlers/management/BUILD.bazel
-@@ -95,2 +95,17 @@
+@@ -30,2 +30,3 @@
+         "oauth_siwc_mutations.go",
++        "oidc.go",
+         "plugin_quota.go",
+@@ -72,2 +73,3 @@
+         "//sdk/proxyutil",
++        "@com_github_coreos_go_oidc_v3//oidc",
+         "@com_github_gin_gonic_gin//:gin",
+@@ -80,2 +82,3 @@
+         "@org_golang_x_crypto//bcrypt",
++        "@org_golang_x_oauth2//:oauth2",
+         "@org_golang_x_text//currency",
+@@ -85,2 +88,17 @@
 +# OIDC boundary coverage is independently runnable from unrelated upstream tests.
 +go_test(
 +    name = "oidc_test",
