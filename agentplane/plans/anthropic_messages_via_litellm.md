@@ -2,54 +2,14 @@
 
 **Decided, 2026-12-31 12:09 UTC (Rai).** Keep the native Messages adapter in the Sampler. Use
 `Sampler → LLM ingress → LiteLLM /v1/messages → Anthropic organization API`.
-Keep the direct routes off. Build toward a Haiku canary once a stable beta set is
-proven. Relaying Anthropic's request ID and `Retry-After` on HTTP errors is a follow-up,
-not a canary gate. The bounded paid provider check requires separate approval.
-Expansion to more models and removal of the direct staging plumbing are not approved.
+Keep direct organization API routes off in staging. The
+[system overview](../docs/system_overview.md) owns deployed routing.
+[The Haiku canary record](../sampler/docs/anthropic_haiku_canary.md) holds the verification
+evidence. A bounded paid provider check needs separate approval. Expansion to more
+models and removal of direct staging plumbing are not approved.
 
-This is the design for [the existing unscheduled DAG node](task_dag.md#anthropic_routes_via_llm_ingress--central-samplers-anthropic-api-routes-through-llm-ingress).
-It covers the Anthropic portion of [the Langfuse coverage decision](task_dag.md#sampler_langfuse_coverage_design--trace-the-sampler-calls-litellm-does-not).
-
-## Current routing
-
-- [#29525](https://github.com/agentydragon/ducktape/pull/29525) already set
-  [`CENTRAL_SAMPLER_DIRECT_ANTHROPIC = False`](../../cluster/cdk8s/agentplane/model_selections.py).
-  When enabled, the [staging settings](../../cluster/cdk8s/agentplane/staging.py) emit four
-  `anthropic-api/ant-messages/claude-*` routes: Opus, Sonnet and Haiku 5.5, and Fable 5.2.
-  They use the `anthropic-api` connection at `https://api.anthropic.com` and a mounted
-  organization key copied by ESO from `litellm/litellm-anthropic-key`. The
-  [workload](../../cluster/cdk8s/agentplane/central_sampler_workload.py) allows direct DNS/TLS
-  to that host. The calls bypass the Environment egress proxy, LLM ingress route grants,
-  LiteLLM and Langfuse. With the flag off, staging emits neither the direct connection
-  nor the secret copy/mount and external egress rule. The adapter and its tests remain.
-- LiteLLM [already serves all four route IDs](../../model_catalog/catalog.py) as
-  `anthropic/<provider-model>` deployments backed by
-  [`ANTHROPIC_API_KEY`](../../cluster/cdk8s/litellm/upstreams.py). The
-  [Agentplane staging key's lanes](../../model_catalog/policies.py) exclude those IDs.
-  [Route grants](../../cluster/cdk8s/agentplane/llm_route_sets.py) classify API and Anthropic
-  subscription models together. A grant alone cannot give access if the LiteLLM key denies
-  the model; adding the models to the key can activate existing grants, including for
-  Environment callers. Review effective PolicyBindings before widening the key.
-- Other central routes use service mTLS and delegate the Session's executing Identity to
-  [LLM ingress](../llm_ingress/README.md). OpenAI API uses Responses; ChatGPT subscriptions
-  use Responses through CLIProxyAPI (including WebSockets); Antigravity serves the Sampler
-  via LiteLLM's Responses bridge and Claude Code via Messages; Basalt uses Chat Completions
-  for the Sampler. The subscription and organization-key Anthropic routes are separate.
-  The ingress checks route grants and forwards HTTP to LiteLLM with its virtual key.
-  For delegated HTTP calls it sets `x-litellm-session-id` and W3C baggage carrying verified
-  Identity name/UID, Session, step, attempt ID and number. Namespace, service account and
-  Pod fields apply to callers that have those claims. WebSocket handshakes bind Session,
-  without [per-frame step and attempt attribution](../sampler/docs/provider_continuation.md#websocket-path).
-  Staging disables per-request spend logs; it has no spend-log JSON header in this path.
-
-Research base: `d2d5db09239b6e00dfa6b8f10dad820f7e614366` on `devel`. The fetched
-`rendered` tip `7e031b3c0e6930b295906ef2653bd6d90d935877` pins central-sampler and
-llm-ingress from `81c3b9c` and tana-litellm-proxy from `3ab4ca7`; the latter's
-[OCI pin](https://github.com/agentydragon/ducktape/blob/3ab4ca75d4adc9d55c39dcdb5e8568395f4b143c/devinfra/bazel/oci.MODULE.bazel)
-and [proxy lock input](https://github.com/agentydragon/ducktape/blob/3ab4ca75d4adc9d55c39dcdb5e8568395f4b143c/tana/litellm_proxy/requirements.in)
-both specify LiteLLM **1.114.2**. The Langfuse configuration selects **4.91.0**.
-These service image pins live on `rendered`; [`nix/artifact-pins.json`](../../nix/artifact-pins.json)
-does not pin them. This checks rendered intent, not running Pods.
+Open work covers provider error headers and
+[Langfuse coverage](task_dag.md#sampler_langfuse_coverage_design--trace-the-sampler-calls-litellm-does-not).
 
 ## Compatibility
 
@@ -115,34 +75,25 @@ not evidence of failures in the tested release.
    keep staging's routes off. Sampler-side export is a separate coverage choice and does not
    enforce the route grants.
 
-## Proposed PR and rollout order
+## If expansion is approved
 
-| PR                                                                                                                                                                                                                                                                                                                                                | Merge and rollout gate                                                                                                                                                                                                                                                                                                                                                                                                 | Rollback                                                                                                                                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **1. LiteLLM route contract.** Keep the existing catalog IDs; scope any retry, beta, error-header or header-filter changes to the approved Anthropic API lane. Verify no client provider key goes upstream; define what attribution headers may leave the proxy.                                                                                  | Run a pinned mock covering the table and assert one counted upstream dispatch per attempt. Pin any patched LiteLLM reader before relying on its behavior. Do not open staging key access yet.                                                                                                                                                                                                                          | Revert the route-specific config/patch and restore the prior proxy image/config. Check all existing routes still serve and export.                                                   |
-| **2. Sampler reader and native transport.** Allow `anthropic_messages` with `agentplane_ingress` in `config.proto`. Reuse the Responses/Chat service-SVID transport and authority checks. Send verified delegation and step/attempt headers for both ordinary calls and compaction; keep the adapter's Anthropic headers, responses and recovery. | Roll out the reader before changing strict YAML. Keep mounting behavior for the existing direct auth mode only where used. Leave the direct staging flag false. Treat any transition as temporary with a dated cleanup gate.                                                                                                                                                                                           | Before activation, revert the reader/image independently. After activation, remove ingress Anthropic settings first and verify strict readers can restart on the remaining YAML.     |
-| **3. Canary grants and key.** Review existing Anthropic grantees before enabling the LiteLLM key; choose a limited canary grant/key or an approved grant split if broadening the shared key would activate unintended callers.                                                                                                                    | Put scoped grants in place before enabling the LiteLLM model allowlist. Verify Crossplane key readiness and denials before publishing Sampler settings.                                                                                                                                                                                                                                                                | Revert the allowlist and then the grants after the canary settings are withdrawn and callers have drained or switched.                                                               |
-| **4. Canary settings.** Offer Haiku via the existing `llm-ingress` connection, retaining its native capabilities and canonical route ID. Update the system overview with the new traffic.                                                                                                                                                         | Verify rendered and deployed pins; exercise delegation denial, streamed tool and thinking replay after restart, compaction/replay, thread refusal, retries and cancellation through ingress. Obtain explicit approval for a bounded provider check of real signatures, cache across effort change, and thread continuation. Find the generation in Langfuse by Session, step and attempt, and check error diagnostics. | Stop offering the route; drain or explicitly switch active Sessions. Restore the previous settings, leave direct access off, and check Flux health, readiness and an existing route. |
-| **5. Expand the settings and docs.** Offer the remaining catalog IDs after checking intended grantees and model retention requirements (including Fable). Update acceptance, continuation, provider recording and operator docs.                                                                                                                  | Apply the same authorization and telemetry checks to the added IDs.                                                                                                                                                                                                                                                                                                                                                    | Restore Haiku-only settings and scope; drain or switch affected Sessions before removing their grant/key access.                                                                     |
-| **6. Remove direct staging plumbing.** Remove the disabled generator flag, direct connection, mount, ESO copy and FQDN rule. Preserve direct API test support unless separately retired. No data rewrite.                                                                                                                                         | Check the deployed pins and verify no settings or callers still use the direct path. Check rendered and live absence of the direct credential and egress.                                                                                                                                                                                                                                                              | Revert cleanup with the restored direct flag still off.                                                                                                                              |
-
-Use the [Haiku canary acceptance procedure](../sampler/docs/anthropic_haiku_canary.md) for step 4.
-
-Cluster policy/ESO manifests reach their first real cluster in staging. Check reconciliation,
-negative authorization and the image/config combination there; a successful render alone
-does not exercise any of those.
+- **Route scope.** Check intended grantees and model retention requirements, including Fable,
+  before offering any remaining catalog IDs. Reuse the canary's route, beta, attribution and
+  refusal checks. Update acceptance, continuation, provider recording and operator docs.
+  Roll back by withdrawing the newly offered routes; drain or switch affected Sessions before
+  removing their grants or key access.
+- **Direct staging plumbing.** Remove the disabled flag, direct connection, secret mount and
+  ESO copy, and FQDN rule only after the operator approves cleanup and the running image and
+  settings no longer need them. Check rendered and live absence and keep direct API test
+  support. Roll back with the direct flag still off.
 
 ## Remaining staging canary checks
 
-The [acceptance record](../sampler/docs/anthropic_haiku_canary.md) holds the 2027-01-01 results.
-Stored Langfuse attribution and the live ingress denial passed. A Langfuse Public API lookup still
-needs a working project credential in egress.
-
-- **Bounded restart.** The [isolated fixture](../sampler/docs/anthropic_haiku_canary.md#isolated-restart-result--2027-01-01)
-  passed process replacement and replay with a fake provider. The single live run stopped before the
-  restart: the Sampler rejected a valid signed summary that was larger than the retained context. A rerun
-  needs a longer synthetic seed and separate approval, and follows the record's
-  [isolated restart proposal](../sampler/docs/anthropic_haiku_canary.md#isolated-restart-proposal).
+If the canary is reopened, the [acceptance record](../sampler/docs/anthropic_haiku_canary.md)
+identifies the remaining checks: a Langfuse Public API lookup with approved project
+credentials, and a bounded live restart with a longer synthetic seed and separate approval.
+The [isolated restart proposal](../sampler/docs/anthropic_haiku_canary.md#isolated-restart-proposal)
+defines the live restart check.
 
 ## Unscheduled follow-up: relay Anthropic error headers
 

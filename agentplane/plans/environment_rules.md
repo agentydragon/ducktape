@@ -13,27 +13,14 @@ replacement supplies no evidence of that intent.
 - Decide how to extend `read` to `GetEnvironmentIdentityRecord`. Today
   [services granted that RPC](../controlplane/environments/SPEC.md#environmentservice-listener)
   own the record API. Keep inventory access distinct.
-- Add explicit `suspend` and `delete` grants for Identity callers. Keep
-  [manager admission](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization).
-  On refusal return `NOT_FOUND` for unreadable targets and `PERMISSION_DENIED` otherwise.
-- Require explicit Environment targets for `delete` (operator, 2026-11-11).
-  A bound-Identity selector alone would authorize loss of future workspaces.
-  Pin each UID and review its storage retention policy before approval.
-
-Extend `EnvironmentAccess.Operation` in [`policy_types.proto`](../policy/api/policy_types.proto).
-In the schema, require a pinned `environment` in every selector of a grant that includes `delete`.
+  See [suspend and exact-UID delete](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization)
+  for the implemented admission rules. Review a target's storage retention policy before approving deletion.
 
 Leave Environment creation to `AGENT_LAUNCH_POLICY_DESIGN`.
 
 ## Session authority and placement
 
-For [Environment-free central Sessions](task_dag.md#environment-free-central-sessions),
-keep explicit creation authority even for self (operator, 2026-11-11).
-Review using [`session_access.create`](../policy/client/sessionaccess/README.md)
-without a placement grant. Decide whether to limit initial creation to self.
-
-## Scope of #15436
-
+- Review whether to limit creation of an [Environment-free Sampler Session](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation) to the caller’s own Identity.
 - Decide how to authorize central attachment and detachment. Reuse
   `bind_session` for attachment, require separate Session authority and
   match the execution Identity. Avoid waking on attach. Detach should need

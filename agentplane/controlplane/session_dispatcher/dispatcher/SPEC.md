@@ -190,7 +190,8 @@ providers retry their appends. Reads stay available.
   `Session.placement_generation` fences delivery and handoff. Generation starts at one, advances on native handoff
   and survives Runtime restart.
 - A central Sampler Session can omit the executor Environment. Dispatcher resolves and claims the
-  execution Identity directly; there is no Environment lookup or wake. A Session placement lease
+  execution Identity directly; there is no Environment lookup or wake. Omit `cwd` and
+  `setup_script` when no Environment is named. A Session placement lease
   fences commands and mailbox notices routed to the Sampler. An Environment named in the placement
   is fixed at creation; per-call process targets do not change placement.
 - `CreateSession` requires the execution Identity in `identity_uid`, a canonical lowercase,
@@ -204,7 +205,7 @@ providers retry their appends. Reads stay available.
   Explicit Session deletion is separate and not yet implemented; callers must not deliberately reuse a Session UUID
   after explicit deletion, and retained History can reject conflicting reuse.
 - A configured service caller keeps its privileged `CreateSession` path.
-  An Identity caller needs [`create` on the execution Identity](api.go). A placement naming an
+  An Identity caller needs [`create` on the execution Identity](api.go), even for itself. A placement naming an
   Environment also requires `bind_session` on that exact live Environment. Refuse unbound
   Environments, pending deletion and operator-requested stops.
   [Admission tests](environment_grants_integration_test.go).
@@ -222,8 +223,8 @@ providers retry their appends. Reads stay available.
 - Every new opening retains the target execution Identity as its immutable logical principal and stores the
   authenticated creator separately. Ordinary Session reads continue to follow execution ownership; receipt
   recovery follows only the exact creator check above.
-- Dispatcher is the authority for the Identity a Session executes as. Every new opening records the
-  Identity its Environment names in `spec.identity`, read live with its UID, beside any execution ServiceAccount;
+- Dispatcher is the authority for the Identity a Session executes as. An Environment-backed opening records
+  the Identity its Environment names, read live with its UID, beside any execution ServiceAccount;
   an Environment naming an absent Identity cannot open a Session (`FAILED_PRECONDITION`). An Environment naming an
   Identity whose managed ServiceAccount is absent opens Identity-run Sessions, which record the Identity and
   no ServiceAccount: only privileged and Identity callers open them, and placement and delivery check only the
@@ -239,10 +240,10 @@ providers retry their appends. Reads stay available.
   Environment named none), beside
   `Session.execution_identity`, the execution ServiceAccount.
 - An Identity caller (a workload SVID naming an Identity, admitted under the configured
-  `policy_namespace`) is never privileged. A native or central `CreateSession` requires an explicit `bind_session`
+  `policy_namespace`) is never privileged. An Environment-backed `CreateSession` requires an explicit `bind_session`
   grant even on an Environment acting as the caller; acting as the Identity alone does not authorize lifecycle control.
   It reads, writes, cancels and watches only Sessions whose recorded execution
-  Identity is that incarnation; writes and cancellation also
+  Identity is that incarnation; for Environment-backed Sessions, writes and cancellation also
   require the Environment to still name it. Its rows record the Identity and its Pod as creator or actor. Its queued work requests an automatic wake as the Identity,
   which the lifecycle manager authorizes as follows: the target Environment
   must act as that live Identity incarnation and its `resumePolicy.allowOwnServiceAccount` must permit its
