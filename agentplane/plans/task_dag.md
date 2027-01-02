@@ -1877,7 +1877,7 @@ automatically only when the caller's typed `auto_approve` grant matches at admis
 nothing decided:
 
 - **(A) A judge** between deterministic grants and Rai, for a reviewed set of Actions, measured in shadow first
-  ([auto-approval judges](auto_approval_judge.md#where-the-three-tiers-would-sit)).
+  ([auto-approval judges](auto_approval_judge.md#agentplane-an-opt-in-reviewer)).
 - **(B) Information labels** on data and Identities decide what may flow where ([plan](information_labels.md)).
   Rai, 20:10 UTC: "less likely".
 - **(C) Both,** sharing a decision interface with separate grants and evidence.
