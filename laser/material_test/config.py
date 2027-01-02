@@ -156,15 +156,20 @@ class GridConfig(BaseModel):
     text_layer: TextLayerConfig = TextLayerConfig()
     font: FontConfig = FontConfig()
 
+    @property
+    def axes(self) -> dict[str, AxisConfig]:
+        axes = {"x": self.x, "y": self.y}
+        if self.cols is not None:
+            axes["cols"] = self.cols
+        if self.rows is not None:
+            axes["rows"] = self.rows
+        return axes
+
     @model_validator(mode="after")
     def validate_axes(self) -> GridConfig:
-        axes: list[tuple[str, CutParam]] = [("x", self.x.param), ("y", self.y.param)]
-        if self.cols is not None:
-            axes.append(("cols", self.cols.param))
-        if self.rows is not None:
-            axes.append(("rows", self.rows.param))
         seen: dict[CutParam, str] = {}
-        for name, param in axes:
+        for name, axis in self.axes.items():
+            param = axis.param
             if param in seen:
                 raise ValueError(f"{name}.param and {seen[param]}.param must be different; both are {param!r}")
             seen[param] = name
