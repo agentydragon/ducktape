@@ -71,13 +71,16 @@ function followIdentities(handlers: CollectionWatchHandlers<IdentityFrame>): () 
 /**
  * The policy resources naming `selected`, kept through a reconnect. `current` is whether both watches have caught up
  * since; `status` is the one to show waiting or stale content for, null while nothing is selected.
+ * `setsOnly` follows definitions without opening a binding watch.
  */
 export function usePolicyResources(
-  selected: BindingSelector | undefined,
+  selected: BindingSelector | "setsOnly" | undefined,
   fence: string | undefined
 ): { resources: PolicyResources | null; current: boolean; status: StreamStatus | null } {
-  const selectorCase = selected?.case;
-  const selectorValue = selected?.value;
+  const setsOnly = selected === "setsOnly";
+  const binding = setsOnly ? undefined : selected;
+  const selectorCase = binding?.case;
+  const selectorValue = binding?.value;
   const selector = useMemo((): BindingSelector | undefined => {
     switch (selectorCase) {
       case "identityUid":
@@ -90,7 +93,11 @@ export function usePolicyResources(
         return undefined;
     }
   }, [selectorCase, selectorValue]);
-  const key = selector === undefined ? null : `${selector.case}\0${selector.value}\0${fence ?? ""}`;
+  const key = setsOnly
+    ? `sets\0${fence ?? ""}`
+    : selector === undefined
+      ? null
+      : `${selector.case}\0${selector.value}\0${fence ?? ""}`;
   const bindingFollow = useMemo(
     () =>
       selector === undefined
@@ -98,19 +105,15 @@ export function usePolicyResources(
         : (handlers: CollectionWatchHandlers<BindingFrame>) => followPolicyBindings(selector, handlers),
     [selector]
   );
-  const setsFollow = useMemo(
-    () =>
-      selector === undefined ? null : (handlers: CollectionWatchHandlers<PolicySetFrame>) => followPolicySets(handlers),
-    [selector]
-  );
+  const sets = useWatchCollection(POLICY_SETS_CONFIG, key === null ? null : followPolicySets, false, key);
   const bindings = useWatchCollection(POLICY_BINDINGS_CONFIG, bindingFollow, false, key);
-  const sets = useWatchCollection(POLICY_SETS_CONFIG, setsFollow, false, key);
-  const bindingStatus = useOptionalStreamStatus("Policy bindings", key === null ? null : bindings.connection);
+  const bindingStatus = useOptionalStreamStatus("Policy bindings", selector === undefined ? null : bindings.connection);
   const setStatus = useOptionalStreamStatus("Policy sets", key === null ? null : sets.connection);
+  const bindingItems = setsOnly ? [] : bindings.items;
   return {
-    resources: key !== null && bindings.items && sets.items ? { bindings: bindings.items, sets: sets.items } : null,
-    current: key !== null && bindings.current && sets.current,
-    status: bindings.items === null || bindingStatus?.standing !== "current" ? bindingStatus : setStatus,
+    resources: key !== null && bindingItems && sets.items ? { bindings: bindingItems, sets: sets.items } : null,
+    current: key !== null && (setsOnly || bindings.current) && sets.current,
+    status: setsOnly || (bindingItems && bindingStatus?.standing === "current") ? setStatus : bindingStatus,
   };
 }
 

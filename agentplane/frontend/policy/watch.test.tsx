@@ -21,7 +21,7 @@ afterEach(async () => {
 function Host({ subject, fence }: { subject: string; fence: string }) {
   return <Selected selector={{ case: "identityUid", value: subject }} fence={fence} />;
 }
-function Selected({ selector, fence }: { selector: BindingSelector; fence: string }) {
+function Selected({ selector, fence }: { selector: BindingSelector | "setsOnly"; fence: string }) {
   const result = usePolicyResources(selector, fence);
   return (
     <output>
@@ -88,6 +88,19 @@ it("waits for both snapshots, fences removals, and clears stale data on subject 
     await vi.advanceTimersByTimeAsync(0);
   });
   expect(container.querySelector("output")?.textContent).toBe("loading");
+});
+
+it("reads definitions without requiring a binding watch", async () => {
+  const { bindings, sets } = await mount(<Selected selector="setsOnly" fence="test-set" />);
+  expect(bindings).toHaveLength(0);
+  expect(sets).toHaveLength(1);
+  expect(container.querySelector("output")?.textContent).toBe("loading");
+  await act(async () => {
+    sets[0].send({ frame: { case: "upsert", value: { identity: { name: "test-review", uid: "test-set" } } } });
+    sets[0].send({ frame: { case: "caughtUp", value: {} } });
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(container.querySelector("output")?.textContent).toBe("/1");
 });
 
 it.each<BindingSelector>([

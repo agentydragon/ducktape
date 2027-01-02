@@ -13,6 +13,7 @@ const app = binaryClient(AppService, "/upstream/app", (input, init) => fetch(inp
 /** Looks up the records one notification names, until `signal` aborts. A record that cannot be read goes by its ID. */
 export function recordNames(signal: AbortSignal): RecordNames {
   const options = { signal };
+  let threadTitles: Promise<ReadonlyMap<string, string> | undefined> | undefined;
   return {
     identityName: (uid) =>
       lookup(
@@ -24,14 +25,26 @@ export function recordNames(signal: AbortSignal): RecordNames {
         "Environment",
         async () => (await environments.getEnvironment({ environmentUid: uid }, options)).environment?.name || undefined
       ),
-    volume: (uid) => lookup("volume", async () => (await environments.getVolume({ uid }, options)).volume),
+    volume: (uid) => lookup("Volume", async () => (await environments.getVolume({ uid }, options)).volume),
     storagePoolName: (uid) =>
-      lookup("storage pool", async () => {
+      lookup("Storage pool", async () => {
         for await (const pool of storagePools((afterUid) => environments.listStoragePools({ afterUid }, options))) {
           if (pool.uid === uid) return pool.name || undefined;
         }
         return undefined;
       }),
+    threadTitle: async (id) => {
+      threadTitles ??= lookup("Thread", async () => {
+        const titles = new Map<string, string>();
+        for await (const { frame } of app.watchOperatorThreadStates({}, options)) {
+          if (frame.case === "caughtUp") return titles;
+          if (frame.case === "reconnectRequired") return undefined;
+          if (frame.case === "upsert") titles.set(frame.value.threadId, frame.value.title);
+        }
+        return undefined;
+      });
+      return (await threadTitles)?.get(id) || undefined;
+    },
     sessionTitle: (id) =>
       lookup(
         "Session",

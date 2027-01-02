@@ -15,6 +15,8 @@ import IconDatabase from "@tabler/icons-react/dist/esm/icons/IconDatabase.mjs";
 import IconDotsVertical from "@tabler/icons-react/dist/esm/icons/IconDotsVertical.mjs";
 import IconHeartbeat from "@tabler/icons-react/dist/esm/icons/IconHeartbeat.mjs";
 import IconHistory from "@tabler/icons-react/dist/esm/icons/IconHistory.mjs";
+import IconServer2 from "@tabler/icons-react/dist/esm/icons/IconServer2.mjs";
+import IconShieldCheck from "@tabler/icons-react/dist/esm/icons/IconShieldCheck.mjs";
 import IconInfoCircle from "@tabler/icons-react/dist/esm/icons/IconInfoCircle.mjs";
 import IconFingerprint from "@tabler/icons-react/dist/esm/icons/IconFingerprint.mjs";
 import IconKey from "@tabler/icons-react/dist/esm/icons/IconKey.mjs";
@@ -55,7 +57,11 @@ export function SessionIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
 }
 
 export function StoragePoolIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
-  return <IconDatabase {...props} />;
+  return <IconServer2 {...props} />;
+}
+
+export function PolicySetIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return <IconShieldCheck {...props} />;
 }
 
 export function VolumeIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
