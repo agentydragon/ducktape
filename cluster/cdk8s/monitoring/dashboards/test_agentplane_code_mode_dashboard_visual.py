@@ -1,0 +1,72 @@
+"""Render Code Mode panels against fixture metrics with the staging labels."""
+
+from pathlib import Path
+
+import pytest
+import pytest_bazel
+from playwright.async_api import expect
+
+from cluster.cdk8s.monitoring.dashboards.agentplane_metrics import END, START, Samples
+from devinfra.testing.output_writer import BoundTestOutputs
+from grafana.visual_tests.visual_browser import capture_dashboard, prometheus_dashboard
+
+
+def _samples() -> str:
+    samples = Samples()
+    supervisor = 'job="agentplane/code-mode-supervisor"'
+    sampler = 'job="agentplane/central-sampler"'
+    for name, number in (
+        ("pending_cells", 8),
+        ("oldest_pending_cell_seconds", 4),
+        ("supervisor_active_cells", 3),
+        ("supervisor_cell_limit", 6),
+        ("queue_snapshot_up", 1),
+        ("supervisor_draining", 0),
+    ):
+        samples.constant(f"code_mode_{name}", supervisor, number)
+    for trigger, count in (("notification", 12), ("rescan", 2), ("slot_freed", 4)):
+        samples.series("code_mode_cells_claimed_total", f'{supervisor},trigger="{trigger}"', count, counter=True)
+    for job, operation, outcome in (
+        (supervisor, "code_mode.claim", "40P01"),
+        (sampler, "sampler.code_mode_observe", "40001"),
+    ):
+        labels = f'{job},operation="{operation}",outcome="{outcome}"'
+        samples.series("code_mode_transactions_total", labels, 4, counter=True)
+        for bucket, count in (("0.1", 2), ("0.5", 4), ("+Inf", 4)):
+            samples.series(
+                "code_mode_transaction_duration_seconds_bucket", f'{labels},le="{bucket}"', count, counter=True
+            )
+    for metric, outcomes in (
+        ("cell_claim_duration", ("succeeded", "worker_lost")),
+        ("worker_launch_duration", ("ready", "early_exit")),
+    ):
+        for outcome in outcomes:
+            labels = f'{supervisor},outcome="{outcome}"'
+            if metric == "cell_claim_duration":
+                samples.series("code_mode_cells_finished_total", labels, 6, counter=True)
+            for bucket, count in (("0.1", 3), ("1", 6), ("+Inf", 6)):
+                samples.series(f"code_mode_{metric}_seconds_bucket", f'{labels},le="{bucket}"', count, counter=True)
+    return samples.render()
+
+
+@pytest.mark.asyncio
+async def test_code_mode_dashboard_visual(tmp_path: Path, test_outputs: BoundTestOutputs) -> None:
+    async with prometheus_dashboard(
+        tmp_path, test_outputs, title="Agentplane • Code Mode", samples=_samples(), start=START, end=END
+    ) as (view, url):
+        page = view.page
+        await page.goto(url, wait_until="domcontentloaded")
+        await capture_dashboard(view)
+        await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
+        for title, legend in (
+            ("Transaction failures", "code_mode.claim · 40P01"),
+            ("Cells by outcome", "worker_lost"),
+            ("Claims by scan trigger", "rescan"),
+        ):
+            await expect(
+                page.get_by_role("region", name=title, exact=True).get_by_text(legend, exact=True)
+            ).to_be_visible()
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()
