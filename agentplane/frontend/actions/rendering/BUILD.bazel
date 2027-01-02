@@ -51,6 +51,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":dispatch",
+        ":egress",
         ":environments",
         ":github",
         ":gmail",
@@ -64,6 +65,21 @@ ts_library(
         ":sessions",
         ":ssh",
         ":tana",
+    ],
+)
+
+ts_library(
+    name = "egress",
+    srcs = ["egress.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_action_presentation",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//agentplane/egress/api:egress_admin_pb",
+        "//agentplane/egress/api:egress_rules_pb",
+        "//agentplane/frontend/actions:rpc",
+        "//agentplane/frontend/references:links",
     ],
 )
 
