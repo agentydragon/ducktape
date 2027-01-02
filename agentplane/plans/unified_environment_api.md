@@ -32,11 +32,10 @@ CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {
 Field names are illustrative. H and W are free Volumes of A that an operator created once.
 Image choice and placement come later as new fields.
 
-Landed: a [grant-backed create](../controlplane/environments/internal/service/management_grants.go) launches
-from an operator-created workspace and HarnessStore Volume pair, and the caller runs processes through the
-[ProcessService](../controlplane/environments/api/process_service.proto) tools over MCP, as itself
-(`claude-ai`, 2027-01-01). Agents allocating their own Volumes needs [Volume grants](#agent-volume-grants) and
-comes later, as do file RPCs.
+Use operator-created Volumes for the manual proof. The
+[ProcessService contract](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+covers caller authorization. Agents allocating their own Volumes need [Volume grants](#agent-volume-grants).
+File RPCs remain separate.
 
 1. **Finish the manual proof.** Delete the Environment and verify that capacity returns, including after a
    timeout.

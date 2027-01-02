@@ -35,10 +35,6 @@ command to a replacement.
    trusted service checks remains in
    [`DISPATCHER_SEND_AUTHORIZATION_GENERALIZE`](task_dag.md#dispatcher_send_authorization_generalize--replace-v0-service-trust-with-scoped-sender-grants);
    a subscription is not a lasting send grant.
-3. **Central Sessions.** A central scope with no environment has no UID or current native
-   execution principal. Decide its principal, command permission and wake behavior in the central
-   Session/agent-principal designs; do not invent an environment or use a privileged service
-   identity as its principal. This need not block the environment-hosted slice.
 
 ## Acceptance for extensions
 

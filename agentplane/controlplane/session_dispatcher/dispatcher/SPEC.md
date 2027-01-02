@@ -189,24 +189,25 @@ providers retry their appends. Reads stay available.
   authoritative UID lookup.
   `Session.placement_generation` fences delivery and handoff. Generation starts at one, advances on native handoff
   and survives Runtime restart.
-- Central sampler V1 keeps today's Environment-backed identity, admission, notification and wake
-  semantics. Its executor environment is required and fixed for the Session. This is not an optional
-  attachment API, and it does not permit a central Session to open without an Environment.
+- A central Sampler Session can omit the executor Environment. Dispatcher resolves and claims the
+  execution Identity directly; there is no Environment lookup or wake. A Session placement lease
+  fences commands and mailbox notices routed to the Sampler. An Environment named in the placement
+  is fixed at creation; per-call process targets do not change placement.
 - `CreateSession` requires the execution Identity in `identity_uid`, a canonical lowercase,
   nonzero UUID. A missing or invalid UID returns `INVALID_ARGUMENT`.
-  A UID other than the Environment's fails fresh creation with `FAILED_PRECONDITION`, and one other than
-  the retained execution Identity fails an authorized retry with `ALREADY_EXISTS`. Naming the Identity grants no
-  authority.
+  When placement names an Environment, a UID other than that Environment's fails fresh creation
+  with `FAILED_PRECONDITION`. A UID other than the retained execution Identity fails an authorized
+  retry with `ALREADY_EXISTS`. Naming the Identity grants no authority.
   [Creation and retry cases](create_session_identity_integration_test.go).
 - `CreateSession` requires `session_id` to be a canonical lowercase UUID before reading Environment state or recording a
   Session. Exact retries and authorized reads still find the record after its required Environment disappears.
   Explicit Session deletion is separate and not yet implemented; callers must not deliberately reuse a Session UUID
   after explicit deletion, and retained History can reject conflicting reuse.
 - A configured service caller keeps its privileged `CreateSession` path.
-  An Identity caller needs [both grants](api.go) for either placement —
-  `create` on the execution Identity and `bind_session` on the exact live
-  Environment. Refuse unbound Environments, pending deletion and operator-requested
-  stops. [Admission tests](environment_grants_integration_test.go).
+  An Identity caller needs [`create` on the execution Identity](api.go). A placement naming an
+  Environment also requires `bind_session` on that exact live Environment. Refuse unbound
+  Environments, pending deletion and operator-requested stops.
+  [Admission tests](environment_grants_integration_test.go).
 - An existing `CreateSession` request is a read-only idempotent retry. Before comparing its immutable request,
   Dispatcher checks the same retained owner UID or configured service-caller authority as receipt reads; an
   Identity creator can recover its receipt only when the retained creator Identity UID matches. An
