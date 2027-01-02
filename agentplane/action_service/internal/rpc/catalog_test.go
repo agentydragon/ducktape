@@ -166,6 +166,51 @@ func TestTheCatalogReadsTheSameForEveryPrincipalButForHealthDetail(t *testing.T)
 	wantCode(t, "a Kubernetes bearer's read", err, codes.Unauthenticated)
 }
 
+func TestListActionGroupsProjectsTheAuthorizedCatalog(t *testing.T) {
+	groups := testCatalog(t)
+	health := offlineHealth("test private endpoint")
+	groups.Update("test-offline", func(group *catalog.Group) { group.Health = health })
+	s := serveWith(t, groups)
+	ctx := as(t, callerCertificate)
+
+	request := &action_servicepb.ListActionGroupsRequest{
+		FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"actions", "available", "health.state", "health.detail"}},
+	}
+	full := withoutDetail(testCatalogViews(t, health))
+	want := []*action_servicepb.ActionGroup{
+		{Key: "test-mcp", Available: true, Actions: full[0].GetActions()},
+		{Key: "test-offline", Health: &action_servicepb.McpHealth{State: health.GetState()}},
+		{Key: "test-wait", Available: true},
+	}
+	got, err := s.client.ListActionGroups(ctx, request)
+	if err != nil || !equalGroups(got.GetActionGroups(), want) {
+		t.Fatalf("masked catalog = %v, %v; want %v", got, err, want)
+	}
+
+	// A later unmasked read still sees the complete catalog the caller can read.
+	got, err = s.client.ListActionGroups(ctx, &action_servicepb.ListActionGroupsRequest{})
+	if err != nil || !equalGroups(got.GetActionGroups(), full) {
+		t.Errorf("unmasked catalog = %v, %v; want %v", got, err, full)
+	}
+}
+
+func TestListActionGroupsRejectsTheSameInvalidPathsAsWatch(t *testing.T) {
+	s := serveWith(t, testCatalog(t))
+	ctx := as(t, callerCertificate)
+	for name, paths := range map[string][]string{
+		"empty mask":      {},
+		"unknown path":    {"unknown"},
+		"repeated prefix": {"actions.name"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := s.client.ListActionGroups(ctx, &action_servicepb.ListActionGroupsRequest{
+				FieldMask: &fieldmaskpb.FieldMask{Paths: paths},
+			})
+			wantCode(t, name, err, codes.InvalidArgument)
+		})
+	}
+}
+
 func TestGetActionAnswersEveryPrincipalAndRefusesWhatTheCatalogDoesNotOffer(t *testing.T) {
 	s := serveWith(t, testCatalog(t))
 	for name, token := range map[string]string{"a caller": callerCertificate, "a service reader": readerCertificate, "an operator": s.operatorToken} {
