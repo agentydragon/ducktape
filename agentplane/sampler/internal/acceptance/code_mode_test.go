@@ -12,6 +12,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"google.golang.org/protobuf/proto"
 )
@@ -43,6 +44,27 @@ func assertNotification(t *testing.T, output toolOutput, callID string, parts ..
 	if output.callID != callID || !slices.Equal(output.parts, parts) {
 		t.Fatalf("notification = %+v, want call %q with parts %q", output, callID, parts)
 	}
+}
+
+func TestPoolCellRunsExecutorCallbackWithoutLegacyHost(t *testing.T) {
+	h := newHarness(t, func(config *samplerconfig.Settings) {
+		config.CodeModeHost = proto.String(filepath.Join(t.TempDir(), "no-legacy-host"))
+	})
+	sessionID := h.createSession(t, t.TempDir())
+	h.submitInput(t, sessionID, "pool-only", "Run the fixture callback.")
+	h.provider.next(t).respond(customToolCall("pool-callback", "exec", `const result = await tools.exec_command({cmd: "printf fixture-pool-callback"});
+text(result.output);
+await notify("fixture-pool-notification");`))
+
+	exchange := h.provider.next(t)
+	outputs := exchange.toolOutputs()
+	if len(outputs) != 2 {
+		t.Fatalf("tool outputs without the legacy host = %+v, want the cell result and its notification", outputs)
+	}
+	assertCellOutput(t, outputs[0], "pool-callback", "Script completed", "fixture-pool-callback")
+	assertNotification(t, outputs[1], "pool-callback", "fixture-pool-notification")
+	exchange.respond(message(t, "finished without a legacy host"))
+	h.assertTurnCompleted(t, sessionID, "pool-only")
 }
 
 func TestNotifyOutputsFollowTheStepThatEmittedThem(t *testing.T) {
