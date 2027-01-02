@@ -242,6 +242,21 @@ spec:
                 value: max-age=31536000
           type: ResponseHeaderModifier
 ---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    description: Rebuildable Restic cache for the wyrm2 session import.
+  name: ai-session-archive-restic-cache-wyrm2
+  namespace: session-backup
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: piraeus-ssd-2-autodiskful
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -278,6 +293,7 @@ spec:
                 - /.codex
                 - --credentials-file
                 - /run/session-backup/session-backup.yaml
+                - --dedicated-restic-cache-volume
               env:
                 - name: DATABASE_URL
                   valueFrom:
@@ -287,7 +303,7 @@ spec:
                 - name: RESTIC_REPOSITORY
                   value: rest:http://session-backup.session-backup.svc:8000/wyrm2
                 - name: RESTIC_CACHE_DIR
-                  value: /tmp/restic-cache
+                  value: /var/cache/restic/cache
               image: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-importer:unset
               imagePullPolicy: IfNotPresent
               name: import
@@ -308,6 +324,8 @@ spec:
                 - mountPath: /run/session-backup
                   name: restic-credentials
                   readOnly: true
+                - mountPath: /var/cache/restic
+                  name: restic-cache
           imagePullSecrets:
             - name: ducktape-images-gitlab
           initContainers:
@@ -338,6 +356,7 @@ spec:
           restartPolicy: Never
           securityContext:
             fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
             runAsGroup: 1000
             runAsNonRoot: true
             runAsUser: 1000
@@ -351,9 +370,27 @@ spec:
                   - key: session-backup.yaml
                     path: session-backup.yaml
                 secretName: session-backup-importer-credentials
+            - name: restic-cache
+              persistentVolumeClaim:
+                claimName: ai-session-archive-restic-cache-wyrm2
       ttlSecondsAfterFinished: 172800
   schedule: 2 * * * *
   successfulJobsHistoryLimit: 1
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    description: Rebuildable Restic cache for the rugged session import.
+  name: ai-session-archive-restic-cache-rugged
+  namespace: session-backup
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: piraeus-ssd-2-autodiskful
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -391,6 +428,7 @@ spec:
                 - /.codex
                 - --credentials-file
                 - /run/session-backup/session-backup.yaml
+                - --dedicated-restic-cache-volume
               env:
                 - name: DATABASE_URL
                   valueFrom:
@@ -400,7 +438,7 @@ spec:
                 - name: RESTIC_REPOSITORY
                   value: rest:http://session-backup.session-backup.svc:8000/rugged
                 - name: RESTIC_CACHE_DIR
-                  value: /tmp/restic-cache
+                  value: /var/cache/restic/cache
               image: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-importer:unset
               imagePullPolicy: IfNotPresent
               name: import
@@ -421,6 +459,8 @@ spec:
                 - mountPath: /run/session-backup
                   name: restic-credentials
                   readOnly: true
+                - mountPath: /var/cache/restic
+                  name: restic-cache
           imagePullSecrets:
             - name: ducktape-images-gitlab
           initContainers:
@@ -451,6 +491,7 @@ spec:
           restartPolicy: Never
           securityContext:
             fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
             runAsGroup: 1000
             runAsNonRoot: true
             runAsUser: 1000
@@ -464,9 +505,27 @@ spec:
                   - key: session-backup.yaml
                     path: session-backup.yaml
                 secretName: session-backup-importer-credentials
+            - name: restic-cache
+              persistentVolumeClaim:
+                claimName: ai-session-archive-restic-cache-rugged
       ttlSecondsAfterFinished: 172800
   schedule: 22 * * * *
   successfulJobsHistoryLimit: 1
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    description: Rebuildable Restic cache for the iguana session import.
+  name: ai-session-archive-restic-cache-iguana
+  namespace: session-backup
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: piraeus-ssd-2-autodiskful
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -504,6 +563,7 @@ spec:
                 - /.codex
                 - --credentials-file
                 - /run/session-backup/session-backup.yaml
+                - --dedicated-restic-cache-volume
               env:
                 - name: DATABASE_URL
                   valueFrom:
@@ -513,7 +573,7 @@ spec:
                 - name: RESTIC_REPOSITORY
                   value: rest:http://session-backup.session-backup.svc:8000/iguana
                 - name: RESTIC_CACHE_DIR
-                  value: /tmp/restic-cache
+                  value: /var/cache/restic/cache
               image: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-importer:unset
               imagePullPolicy: IfNotPresent
               name: import
@@ -534,6 +594,8 @@ spec:
                 - mountPath: /run/session-backup
                   name: restic-credentials
                   readOnly: true
+                - mountPath: /var/cache/restic
+                  name: restic-cache
           imagePullSecrets:
             - name: ducktape-images-gitlab
           initContainers:
@@ -564,6 +626,7 @@ spec:
           restartPolicy: Never
           securityContext:
             fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
             runAsGroup: 1000
             runAsNonRoot: true
             runAsUser: 1000
@@ -577,6 +640,9 @@ spec:
                   - key: session-backup.yaml
                     path: session-backup.yaml
                 secretName: session-backup-importer-credentials
+            - name: restic-cache
+              persistentVolumeClaim:
+                claimName: ai-session-archive-restic-cache-iguana
       ttlSecondsAfterFinished: 172800
   schedule: 42 * * * *
   successfulJobsHistoryLimit: 1
