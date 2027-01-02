@@ -6,6 +6,6 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/cpap-gateway
     newTag: devel-20270102023510-e74987f # {"$imagepolicy": "flux-system:cpap-gateway:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/vm-image-restart
-    newTag: devel-20270102070239-5bdd7e2 # {"$imagepolicy": "flux-system:vm-image-restart:tag"}
+    newTag: devel-20270102092326-2df2bfc # {"$imagepolicy": "flux-system:vm-image-restart:tag"}
 configurations:
   - kustomizeconfig
