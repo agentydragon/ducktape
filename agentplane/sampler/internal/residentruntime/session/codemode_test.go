@@ -264,27 +264,25 @@ func TestCodeModeHostInstanceRotatesWhenHostProcessExits(t *testing.T) {
 	})
 }
 
-func TestConnectHostDoesNotReadTranscript(t *testing.T) {
+func TestBindExecutorDoesNotReadTranscript(t *testing.T) {
 	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	if err := store.AppendInput(t.Context(), owner, "retained input"); err != nil {
 		t.Fatal(err)
 	}
-	manager, _ := newFakeCodeModeManager(t)
-	manager.store = store
-	driver := &Driver{store: store, settings: fixtureSettings(), newExecutor: executor.New, openCodeSession: manager.OpenSession}
-	// Host setup runs on the resident context, without the turn's transcript checkpoint.
+	driver := &Driver{store: store, settings: fixtureSettings(), newExecutor: executor.New}
+	// Executor setup runs on the resident context, without the turn's transcript checkpoint.
 	if _, err := store.DB().ExecContext(t.Context(), `ALTER TABLE sampler_content RENAME TO unavailable_content`); err != nil {
 		t.Fatal(err)
 	}
-	live, err := driver.connectHost(t.Context(), session.ID, owner)
+	exec, closeTransport, err := driver.bindExecutor(t.Context(), owner, session)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := live.Close(t.Context()); err != nil {
+	if err := closeTransport(); err != nil {
 		t.Fatal(err)
 	}
-	if live.executor == nil || live.code == nil {
-		t.Fatal("expected both executor and code session")
+	if exec == nil {
+		t.Fatal("expected executor")
 	}
 }
 
@@ -571,7 +569,7 @@ func TestHostAdmissionRejectionPreservesLiveCodeModeSessionForNextExec(t *testin
 		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "rejected-call", Input: `{"code":"text(1)"}`,
 	}
 	store, owner, runtime, live, code, peer := newCodeModeAdvanceFixture(t, call)
-	originalHost := runtime.codeHost.InstanceID()
+	originalHost := live.instanceID()
 	unrelatedCell := code.CellHandle("unrelated-cell")
 	if err := store.CellResult(t.Context(), owner, unrelatedCell, "live"); err != nil {
 		t.Fatal(err)
@@ -605,7 +603,7 @@ func TestHostAdmissionRejectionPreservesLiveCodeModeSessionForNextExec(t *testin
 	if len(state.Cells) != 1 || state.Cells[0].ID != unrelatedCell || state.Cells[0].Status != "live" {
 		t.Fatalf("unrelated live cell changed after rejection: %+v", state.Cells)
 	}
-	if code.Err() != nil || runtime.codeHost.InstanceID() != originalHost {
+	if code.Err() != nil || live.instanceID() != originalHost {
 		t.Fatalf("host binding changed after rejection: binding error=%v", code.Err())
 	}
 	assertToolResultSucceeded(t, store, owner, call.CallID, false)
@@ -861,8 +859,8 @@ func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*ses
 		},
 		RpcTimeout: durationpb.New(2 * time.Second),
 	})}
-	runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), codeHost: manager, slot: testSlot{}}
-	return store, owner, runtime, &liveHost{code: code, executor: &executor.Executor{}}, code, peers()[0]
+	runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), slot: testSlot{}}
+	return store, owner, runtime, &liveHost{host: manager, code: code}, code, peers()[0]
 }
 
 func advanceWithFakeOperation(
@@ -1144,10 +1142,10 @@ func TestOneAdvanceSamplesExecutesAndResamples(t *testing.T) {
 	}
 	settings := fixtureSettings()
 	settings.Models[session.Model] = settings.Models["test-model"]
-	runtime := &Driver{store: store, settings: settings, codeHost: manager, slot: testSlot{}}
+	runtime := &Driver{store: store, settings: settings, slot: testSlot{}}
 	requests := serveToolContinuation(t, runtime, true)
 	peer := peers()[0]
-	result, err := advanceWithFakeOperation(t, runtime, &liveHost{code: code}, code, peer, "session/execute", func(id int64) {
+	result, err := advanceWithFakeOperation(t, runtime, &liveHost{host: manager, code: code}, code, peer, "session/execute", func(id int64) {
 		completeFakeExecution(t, peer, id)
 	})
 	if err != nil || result != sessionstore.TurnSample || requests.Load() != 2 {
@@ -1177,10 +1175,10 @@ func TestCodeModeFramesAreJournaledOnlyWhenEnabled(t *testing.T) {
 			}
 			settings := fixtureSettings()
 			settings.Models[session.Model] = settings.Models["test-model"]
-			runtime := &Driver{store: store, settings: settings, codeHost: manager, slot: testSlot{}}
+			runtime := &Driver{store: store, settings: settings, slot: testSlot{}}
 			serveToolContinuation(t, runtime, true)
 			peer := peers()[0]
-			if _, err := advanceWithFakeOperation(t, runtime, &liveHost{code: code}, code, peer, "session/execute", func(id int64) {
+			if _, err := advanceWithFakeOperation(t, runtime, &liveHost{host: manager, code: code}, code, peer, "session/execute", func(id int64) {
 				completeFakeExecution(t, peer, id)
 			}); err != nil {
 				t.Fatal(err)

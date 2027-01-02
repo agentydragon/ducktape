@@ -149,8 +149,7 @@ func TestAnthropicRequestLoggingFailurePreventsDispatch(t *testing.T) {
 	if _, err := store.DB().ExecContext(t.Context(), `ALTER TABLE sampler_intent ADD CONSTRAINT reject_test_intent CHECK (false)`); err != nil {
 		t.Fatal(err)
 	}
-	codeHost, _ := newFakeCodeModeManager(t)
-	runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), codeHost: codeHost, slot: testSlot{}}
+	runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), slot: testSlot{}}
 	_, dispatchErr := advanceFixture(t, runtime, owner, nil, session)
 	var constraint *pq.Error
 	if !errors.As(dispatchErr, &constraint) || constraint.Code != "23514" || constraint.Constraint != "reject_test_intent" {

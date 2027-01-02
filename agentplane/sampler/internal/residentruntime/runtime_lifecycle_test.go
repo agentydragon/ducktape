@@ -9,7 +9,6 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"sync"
 	"sync/atomic"
@@ -17,7 +16,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
@@ -357,7 +355,7 @@ func (*drainExecutorServer) TerminateProcess(context.Context, *executorpb.Termin
 	return &executorpb.TerminateProcessResponse{Status: &executorpb.ExecutionStatus{Outcome: executorpb.ExecutionStatus_OUTCOME_COMPLETED}}, nil
 }
 
-func TestDrainDuringPoolExecutionHandsOffActiveCommand(t *testing.T) {
+func TestRuntimeDrainServesLivePoolCellUntilNestedCommandSettles(t *testing.T) {
 	testRuntimePoolDrain(t, false)
 }
 

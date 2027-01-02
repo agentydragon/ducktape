@@ -236,8 +236,8 @@ func (r *Driver) finishProvider(ctx context.Context, owner sessionstore.Owner, i
 	return &deferredError{cause: errors.Join(err, readErr)}
 }
 
-// The execution permit is released by the caller; ownership and the live host remain resident.
-func (r *Driver) waitProviderRecovery(ctx context.Context, owner sessionstore.Owner, sessionID string, live *liveHost) error {
+// The execution permit is released by the caller; ownership and the pool callbacks remain resident.
+func (r *Driver) waitProviderRecovery(ctx context.Context, owner sessionstore.Owner, sessionID string) error {
 	changed, unsubscribe, err := r.slot.SubscribeTurn(owner.ConversationID)
 	if err != nil {
 		return &deferredError{cause: err}
@@ -274,9 +274,6 @@ func (r *Driver) waitProviderRecovery(ctx context.Context, owner sessionstore.Ow
 		case <-r.slot.Drain():
 			timer.Stop()
 			return &deferredError{cause: errors.New("provider recovery paused for drain")}
-		case <-liveDone(live):
-			timer.Stop()
-			return nil
 		case <-r.slot.Wake():
 			timer.Stop()
 		case <-changed:

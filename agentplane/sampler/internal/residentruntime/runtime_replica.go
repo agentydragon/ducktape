@@ -62,12 +62,10 @@ func (r *Runtime) Run(ctx context.Context, hub *wakeups.Hub) error {
 	}
 	r.started = true
 	r.turnWakeups = hub
-	if r.poolTools != nil {
-		limits := r.settings.GetCodeModePoolReader()
-		r.poolReader = &session.CodeModePoolReader{
-			Observer:       codemodepool.NewObserver(r.store, hub, limits.GetRecoveryBatch()),
-			MaxEventWindow: limits.GetMaxEventWindow(),
-		}
+	limits := r.settings.GetCodeModePoolReader()
+	r.poolReader = session.CodeModePoolReader{
+		Observer:       codemodepool.NewObserver(r.store, hub, limits.GetRecoveryBatch()),
+		MaxEventWindow: limits.GetMaxEventWindow(),
 	}
 	// A service shutdown stops new work immediately, but an already dispatched effect must
 	// retain its context long enough to reach a durable result or the drain deadline.
@@ -113,8 +111,6 @@ func (r *Runtime) Run(ctx context.Context, hub *wakeups.Hub) error {
 		<-drained
 	}
 	r.cancel()
-	// Drivers deliberately use independent bounded contexts for Claim and Release. Waiting here
-	// closes the committed-but-not-returned Claim and blocked Release shutdown races.
 	return nil
 }
 

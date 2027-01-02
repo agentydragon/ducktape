@@ -43,7 +43,7 @@ func driverPoolFixture(t *testing.T, store *sessionstore.Store, dsn string, sett
 	return Dependencies{
 		Store: store, Settings: settings, ClaimLease: store.Claim, ReleaseLease: store.Release,
 		NewExecutor: executor.New,
-		CodeModePoolReader: &CodeModePoolReader{
+		CodeModePoolReader: CodeModePoolReader{
 			Observer: codemodepool.NewObserver(store, hub, limits.GetRecoveryBatch()), MaxEventWindow: limits.GetMaxEventWindow(),
 		},
 		CodeModePoolTools: NewCodeModeToolBinder(store, nil, settings.Tools()),
@@ -130,7 +130,7 @@ func TestPoolReconcilesStampedLegacyHostOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	driver := New(Dependencies{Store: store, Settings: settings, CodeModePoolReader: &CodeModePoolReader{}}, nil)
+	driver := New(Dependencies{Store: store, Settings: settings, CodeModePoolReader: CodeModePoolReader{}}, nil)
 	if changed, err := driver.reconcileCodeHostLoss(ctx, owner, protocol.ExecEncodingFreeform); err != nil || !changed {
 		t.Fatalf("retire the marked legacy host and cell = %v, %v", changed, err)
 	}

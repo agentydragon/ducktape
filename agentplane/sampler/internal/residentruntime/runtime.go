@@ -16,7 +16,7 @@ import (
 
 type Runtime struct {
 	turnWakeups     *wakeups.Hub
-	poolReader      *session.CodeModePoolReader
+	poolReader      session.CodeModePoolReader
 	poolTools       *session.CodeModeToolBinder
 	store           *sessionstore.Store
 	settings        samplersettings.Settings
@@ -56,14 +56,9 @@ func (s *residentSession) signal() {
 
 // NewPool constructs the serving Sampler, which runs cells through its supervisor.
 func NewPool(store *sessionstore.Store, settings samplersettings.Settings, actionClient *actions.Client) *Runtime {
-	r := newRuntime(store, settings)
-	r.poolTools = session.NewCodeModeToolBinder(store, actionClient, settings.Tools())
-	return r
-}
-
-func newRuntime(store *sessionstore.Store, settings samplersettings.Settings) *Runtime {
 	return &Runtime{
-		store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.GetConnections()),
+		poolTools: session.NewCodeModeToolBinder(store, actionClient, settings.Tools()),
+		store:     store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.GetConnections()),
 		claimLease: store.Claim, releaseLease: store.Release, newExecutor: executor.New,
 		tasks: map[string]*residentSession{}, executing: make(chan struct{}, settings.GetMaxLiveSessions()),
 		changed: make(chan struct{}, 1), draining: make(chan struct{}),
