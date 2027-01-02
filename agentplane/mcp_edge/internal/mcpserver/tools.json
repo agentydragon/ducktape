@@ -286,7 +286,7 @@
      "properties": {
       "wait_seconds": {
        "default": 0,
-       "description": "Capped by this instance's max_wait setting.",
+       "description": "Values above this instance's maximum are refused. The error reports the limit.",
        "minimum": 0,
        "type": "number"
       },
@@ -391,7 +391,7 @@
      "properties": {
       "wait_seconds": {
        "default": 0,
-       "description": "Capped by this instance's max_wait setting.",
+       "description": "Values above this instance's maximum are refused. The error reports the limit.",
        "minimum": 0,
        "type": "number"
       },
@@ -483,7 +483,7 @@
      "properties": {
       "wait_seconds": {
        "default": 0,
-       "description": "Capped by this instance's max_wait setting.",
+       "description": "Values above this instance's maximum are refused. The error reports the limit.",
        "minimum": 0,
        "type": "number"
       },
