@@ -254,7 +254,7 @@ def test_raw_batch_reports_rate_limit_exhaustion_and_unattempted_ids() -> None:
 
 def test_raw_batch_keeps_individual_retry_for_non_rate_limit_failures() -> None:
     transport = _MockTransport(
-        [{"a": _http_error(404), "b": _http_error(403), "c": _ok("c")}],
+        [{"a": _http_error(429, retry_after="0"), "b": _http_error(403), "c": _ok("c")}, {"a": _http_error(404)}],
         individual_responses={"a": [_ok("a")], "b": [_http_error(404)]},
     )
 
@@ -263,7 +263,7 @@ def test_raw_batch_keeps_individual_retry_for_non_rate_limit_failures() -> None:
     assert results == [("a", _RAW_BYTES), ("c", _RAW_BYTES)]
     assert [message_id for message_id, _ in errors] == ["b"]
     assert "Retry failed" in errors[0][1]
-    assert transport.batch_calls == [["a", "b", "c"]]
+    assert transport.batch_calls == [["a", "b", "c"], ["a"]]
     assert transport.individual_calls == ["a", "b"]
 
 

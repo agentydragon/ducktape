@@ -64,11 +64,10 @@ def _rate_limit(error: HttpError) -> _RateLimit:
     return _RateLimit(status, body)
 
 
-@dataclass
-class _MessageBatchAttempt[T]:
-    results: dict[str, T]
-    errors: dict[str, tuple[Exception | None, str]]
-    individual_retry_ids: set[str]
+@dataclass(frozen=True)
+class _Failure:
+    message: str
+    retry_individually: bool = False
 
 
 def _batch_limits(retry_state: RetryCallState) -> list[_RateLimit]:
@@ -134,17 +133,11 @@ class GmailClient:
     def get_messages_metadata_batch(
         self, message_ids: list[str], batch_size: int = 50
     ) -> tuple[list[GmailMessageWithHeaders], list[tuple[str, str]]]:
-        """Fetch message metadata (headers only) using batch requests.
-
-        Uses format=metadata to get headers without body content.
-        Returns successful GmailMessageWithHeaders objects and per-message failures.
-        """
-        attempt = self._get_messages_batched(
-            message_ids, batch_size, message_format="metadata", parse_response=GmailMessageWithHeaders.model_validate
-        )
-        return (
-            [attempt.results[msg_id] for msg_id in message_ids if msg_id in attempt.results],
-            [(msg_id, attempt.errors[msg_id][1]) for msg_id in message_ids if msg_id in attempt.errors],
+        return self._get_messages_batched(
+            message_ids,
+            batch_size,
+            message_format="metadata",
+            parse_response=lambda _, response: GmailMessageWithHeaders.model_validate(response),
         )
 
     def get_raw_message(self, message_id: str) -> bytes:
@@ -154,84 +147,43 @@ class GmailClient:
     def get_messages_raw_batch(
         self, message_ids: list[str], batch_size: int, *, retry_failures: bool = True
     ) -> tuple[list[tuple[str, bytes]], list[tuple[str, str]]]:
-        """Fetch raw message bytes using batch requests.
-
-        Returns (successful_results, failed_results) where each is a list of (message_id, data) tuples.
-        """
-        attempt = self._get_messages_batched(
+        return self._get_messages_batched(
             message_ids,
             batch_size,
             message_format="raw",
-            parse_response=lambda response: base64.urlsafe_b64decode(response["raw"]),
-        )
-
-        # Retry failed messages individually (only for non-rate-limit errors).
-        if retry_failures and attempt.individual_retry_ids:
-            print(
-                f"Retrying {len(attempt.individual_retry_ids)} failed messages individually (non-rate-limit errors)...",
-                file=sys.stderr,
-            )
-
-            for msg_id in message_ids:
-                if msg_id not in attempt.individual_retry_ids:
-                    continue
-                try:
-                    attempt.results[msg_id] = self.get_raw_message(msg_id)
-                    attempt.errors.pop(msg_id, None)
-                except Exception as e:
-                    error_msg = f"Retry failed: {e!s}"
-                    print(f"  Failed retry for {msg_id}: {error_msg[:100]}", file=sys.stderr)
-                    attempt.errors[msg_id] = (None, error_msg)
-
-        return (
-            [(msg_id, attempt.results[msg_id]) for msg_id in message_ids if msg_id in attempt.results],
-            [(msg_id, attempt.errors[msg_id][1]) for msg_id in message_ids if msg_id in attempt.errors],
+            parse_response=lambda msg_id, response: (msg_id, base64.urlsafe_b64decode(response["raw"])),
+            retry_one=(lambda msg_id: (msg_id, self.get_raw_message(msg_id))) if retry_failures else None,
         )
 
     def get_messages_batch(self, message_ids: list[str], batch_size: int) -> tuple[list[Email], list[tuple[str, str]]]:
-        attempt = self._get_messages_batched(
+        return self._get_messages_batched(
             message_ids,
             batch_size,
             message_format="raw",
-            parse_response=lambda response: Email.from_gmail_response(
+            parse_response=lambda _, response: Email.from_gmail_response(
                 base64.urlsafe_b64decode(response["raw"]), GmailMessageMinimal.model_validate(response)
             ),
         )
-        return (
-            [attempt.results[msg_id] for msg_id in message_ids if msg_id in attempt.results],
-            [(msg_id, attempt.errors[msg_id][1]) for msg_id in message_ids if msg_id in attempt.errors],
-        )
 
     def _get_messages_batched[T](
-        self, message_ids: list[str], batch_size: int, *, message_format: str, parse_response: Callable[[dict], T]
-    ) -> _MessageBatchAttempt[T]:
-        results: dict[str, T] = {}
-        errors: dict[str, tuple[Exception | None, str]] = {}
-        individual_retry_ids: set[str] = set()
-        batches = iter(batched(message_ids, batch_size, strict=False))
-
-        for batch in batches:
-            pending_ids = list(batch)
+        self,
+        message_ids: list[str],
+        batch_size: int,
+        *,
+        message_format: str,
+        parse_response: Callable[[str, dict], T],
+        retry_one: Callable[[str], T] | None = None,
+    ) -> tuple[list[T], list[tuple[str, str]]]:
+        """Replace each ID's outcome on retry; present both lists in request order."""
+        outcomes: dict[str, T | _Failure] = {}
+        for batch in batched(message_ids, batch_size, strict=False):
+            pending = list(batch)
 
             def fetch_pending_batch() -> list[_RateLimit]:
-                nonlocal pending_ids
-                current_attempt = self._get_message_batch(pending_ids, message_format, parse_response)
-
-                for msg_id, response in current_attempt.results.items():
-                    results[msg_id] = response
-                    errors.pop(msg_id, None)
-                    individual_retry_ids.discard(msg_id)
-                for msg_id, error in current_attempt.errors.items():
-                    errors[msg_id] = error
-                    if msg_id in current_attempt.individual_retry_ids:
-                        individual_retry_ids.add(msg_id)
-                limited = {
-                    msg_id: _rate_limit(exception)
-                    for msg_id, (exception, _) in current_attempt.errors.items()
-                    if _is_rate_limit_error(exception)
-                }
-                pending_ids = list(limited)
-                return list(limited.values())
+                nonlocal pending
+                limits = self._fetch_batch(pending, message_format, parse_response, outcomes)
+                pending = list(limits)
+                return list(limits.values())
 
             exhausted = Retrying(
                 retry=retry_if_result(bool),
@@ -240,48 +192,66 @@ class GmailClient:
                 before_sleep=_log_message_batch_retry,
                 retry_error_callback=_batch_limits,
             )(fetch_pending_batch)
-
             if exhausted:
-                for remaining_batch in batches:
-                    for msg_id in remaining_batch:
-                        errors[msg_id] = (None, "Not fetched because an earlier batch exhausted rate-limit retries")
                 break
 
-        return _MessageBatchAttempt(results, errors, individual_retry_ids)
+        if retry_one is not None:
+            retry_ids = [
+                key for key, value in outcomes.items() if isinstance(value, _Failure) and value.retry_individually
+            ]
+            if retry_ids:
+                print(
+                    f"Retrying {len(retry_ids)} failed messages individually (non-rate-limit errors)...",
+                    file=sys.stderr,
+                )
+            for msg_id in retry_ids:
+                try:
+                    outcomes[msg_id] = retry_one(msg_id)
+                except Exception as e:
+                    failure = _Failure(f"Retry failed: {e}")
+                    print(f"  Failed retry for {msg_id}: {failure.message[:100]}", file=sys.stderr)
+                    outcomes[msg_id] = failure
 
-    def _get_message_batch[T](
-        self, message_ids: list[str], message_format: str, parse_response: Callable[[dict], T]
-    ) -> _MessageBatchAttempt[T]:
-        results: dict[str, T] = {}
-        errors: dict[str, tuple[Exception | None, str]] = {}
-        individual_retry_ids: set[str] = set()
+        skipped = _Failure("Not fetched because an earlier batch exhausted rate-limit retries")
+        results: list[T] = []
+        errors: list[tuple[str, str]] = []
+        for msg_id in message_ids:
+            outcome = outcomes.get(msg_id, skipped)
+            if isinstance(outcome, _Failure):
+                errors.append((msg_id, outcome.message))
+            else:
+                results.append(outcome)
+        return results, errors
 
+    def _fetch_batch[T](
+        self,
+        message_ids: list[str],
+        message_format: str,
+        parse_response: Callable[[str, dict], T],
+        outcomes: dict[str, T | _Failure],
+    ) -> dict[str, _RateLimit]:
+        limited: dict[str, _RateLimit] = {}
         batch_request = self.service.new_batch_http_request()
         for msg_id in message_ids:
+            outcomes[msg_id] = _Failure("Batch response did not contain a result")
 
             def callback(request_id, response, exception, *, requested_id: str = msg_id) -> None:
-                if exception:
-                    errors[requested_id] = (exception, str(exception))
-                    if not _is_rate_limit_error(exception):
-                        individual_retry_ids.add(requested_id)
-                    return
-                try:
-                    results[requested_id] = parse_response(response)
-                except Exception as e:
-                    errors[requested_id] = (e, str(e))
-                    individual_retry_ids.add(requested_id)
+                if _is_rate_limit_error(exception):
+                    limited[requested_id] = _rate_limit(exception)
+                    outcomes[requested_id] = _Failure(str(exception))
+                elif exception:
+                    outcomes[requested_id] = _Failure(str(exception), retry_individually=True)
+                else:
+                    try:
+                        outcomes[requested_id] = parse_response(requested_id, response)
+                    except Exception as e:
+                        outcomes[requested_id] = _Failure(str(e), retry_individually=True)
 
             batch_request.add(
                 self.service.users().messages().get(userId="me", id=msg_id, format=message_format), callback=callback
             )
-
         batch_request.execute()
-
-        for msg_id in message_ids:
-            if msg_id not in results and msg_id not in errors:
-                errors[msg_id] = (None, "Batch response did not contain a result")
-
-        return _MessageBatchAttempt(results, errors, individual_retry_ids)
+        return limited
 
     def create_label(self, name: str) -> str:
         body = CreateLabelRequest(name=name).to_gmail()
