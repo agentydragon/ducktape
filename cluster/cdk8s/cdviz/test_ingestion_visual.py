@@ -280,7 +280,16 @@ async def _capture_dashboard(
         await route.fulfill(response=response)
 
     await page.route("**/api/ds/query*", inspect)
-    params = {"orgId": "1", "from": str(FROZEN_NOW_MS - 3 * 3_600_000), "to": str(FROZEN_NOW_MS)}
+    # Outside kiosk mode the dashboard scrolls in a container of its own, so capture_dashboard cannot reach the panels
+    # below the viewport.
+    params = {
+        "orgId": "1",
+        "kiosk": "1",
+        "render": "1",
+        "fullPageImage": "true",
+        "from": str(FROZEN_NOW_MS - 3 * 3_600_000),
+        "to": str(FROZEN_NOW_MS),
+    }
     if feedback:
         params.update({"var-scope": "PR", "var-clock": "PR head event" if filtered else "all"})
         if bucket is not None:
