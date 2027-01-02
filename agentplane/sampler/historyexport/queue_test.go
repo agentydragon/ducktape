@@ -26,7 +26,7 @@ func (o *pendingPageOutbox) PendingSessions(context.Context, string, string, int
 func enqueueTestPage(t *testing.T, queue *exportQueue, catchUp bool, paging Paging, sessions ...PendingSession) {
 	t.Helper()
 	outbox := &pendingPageOutbox{sessions: sessions}
-	if err := queue.enqueuePending(t.Context(), outbox, "test-history", catchUp, paging); err != nil {
+	if err := queue.enqueue(t.Context(), outbox, "test-history", catchUp, paging, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -161,7 +161,7 @@ func TestExportCollectionRechecksFreshCommitsAfterEachSnapshot(t *testing.T) {
 		outbox := &pendingPageOutbox{sessions: []PendingSession{stale}, onScan: func() {
 			expectReadyExports(t, queue, 1)
 		}}
-		if err := queue.enqueuePending(t.Context(), outbox, "test-history", false, paging); err != nil {
+		if err := queue.enqueue(t.Context(), outbox, "test-history", false, paging, nil); err != nil {
 			t.Fatal(err)
 		}
 		for range 2 {
