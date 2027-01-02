@@ -76,7 +76,7 @@ go_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps", isolate = 
 go_deps.from_file(go_mod = "//:go.mod")
 go_deps.module(
     path = "github.com/router-for-me/CLIProxyAPI/v8",
-    version = "v8.1.28-0.20261215004633-b47b28a6df58",
+    version = "v8.1.41",
 )
 
 # The pinned v8 source imports stun/v3.
@@ -86,19 +86,24 @@ go_deps.module(
     version = "v3.1.6",
 )
 
-# Rebased OIDC branch based on upstream v8.1.27.
+# The plugin contract ships generated Go in `pb`. Without this, Gazelle also generates a
+# proto rule with the same import path and drops the dependency as ambiguous.
+go_deps.gazelle_override(
+    directives = ["gazelle:proto disable"],
+    path = "github.com/router-for-me/CLIProxyAPI/v8",
+)
 go_deps.archive_override(
     patch_strip = 1,
     patches = [
+        "//patches:oidc.patch",
         "//patches:bundled-panel.patch",
         "//patches:bazel.patch",
         "//patches:upstream-timing.patch",
         "//patches:zstd-fixture.patch",
-        "//patches:oidc-cookie-path.patch",
     ],
     path = "github.com/router-for-me/CLIProxyAPI/v8",
-    sha256 = "fc3f9dd2e6a3d4860e5629b3e7a2f7bfeabd0933af37e516f48abc9d7beff768",
-    strip_prefix = "CLIProxyAPI-b47b28a6df58dd9528c64284c71430ac4f80b09b",
-    urls = ["https://github.com/agentydragon/CLIProxyAPI/archive/b47b28a6df58dd9528c64284c71430ac4f80b09b.tar.gz"],
+    sha256 = "342bfc8075e3cd4a9c0072f4483def45ed005e074593bcb36b29beebdf8b8e19",
+    strip_prefix = "CLIProxyAPI-8.1.41",
+    urls = ["https://github.com/router-for-me/CLIProxyAPI/archive/refs/tags/v8.1.41.tar.gz"],
 )
 use_repo(go_deps, "com_github_router_for_me_cliproxyapi_v8")

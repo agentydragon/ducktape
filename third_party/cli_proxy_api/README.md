@@ -1,7 +1,7 @@
 # CLIProxyAPI with management OIDC
 
-Builds the backend from our OIDC branch rebased on CLIProxyAPI v8.1.27 and the
-management UI from our OIDC fork. The OIDC changes originated in the now-closed
+Builds the backend from the upstream CLIProxyAPI release with `patches/oidc.patch`, and
+the management UI from our OIDC fork. The OIDC changes originated in the now-closed
 [CLIProxyAPI #6761](https://github.com/router-for-me/CLIProxyAPI/pull/6761) and
 [Management Center #505](https://github.com/router-for-me/Cli-Proxy-API-Management-Center/pull/505).
 Exact revisions and checksums are in
@@ -38,12 +38,14 @@ includes upstream's HTTP and WebSocket regression tests for both cases.
   request's arrival to the upstream request going out, its response headers, its first body
   chunk, and the first byte back to the client. It works with `request-log` off, so the
   split reaches Loki from stdout without writing request bodies anywhere.
-- `patches/oidc-cookie-path.patch`: scopes the OIDC login and session cookies to their
-  management routes, so same-origin model requests do not carry their values into request
-  logs. The scoped cookies use the `__Secure-` prefix because `__Host-` requires `Path=/`.
+- `patches/oidc.patch`: optional OIDC login for the management routes. The login and
+  session cookies are scoped to those routes, so same-origin model requests do not carry
+  their values into request logs. They use the `__Secure-` prefix because `__Host-`
+  requires `Path=/`. Patches apply after Gazelle, so `bazel.patch` adds the new `oidc.go`
+  and its dependencies to the generated BUILD file.
 
-Both source pins track forks because upstream has not merged OIDC support. Move the
-backend and UI pins to upstream once equivalent support is available. Remove `bundled-panel.patch` when the upstream panel has an equivalent
+Upstream has not merged OIDC support. Remove `oidc.patch` and move the UI pin to upstream
+once equivalent support is available. Remove `bundled-panel.patch` when the upstream panel has an equivalent
 read-only/no-download contract or the deployment no longer requires it. Remove
 `bazel.patch` when the pinned upstream sources provide compatible BUILD metadata. Remove
 `upstream-timing.patch` when upstream logs per-request upstream timing to stdout.
