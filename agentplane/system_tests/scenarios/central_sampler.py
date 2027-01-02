@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from contextlib import AsyncExitStack
 from uuid import uuid4
 
 from agentplane.controlplane.environments.api import environment_service_pb2
@@ -207,10 +206,7 @@ async def session_without_environment_uses_process_tools(
     cluster: Cluster, scripted: ScriptedUpstream, model_id: str
 ) -> None:
     session_id, first_id, process_id = (str(uuid4()) for _ in range(3))
-    async with (
-        central_stack(cluster, backend=POD, retain_identity_for_sessions=True) as deployed,
-        AsyncExitStack() as session_cleanup,
-    ):
+    async with central_stack(cluster, backend=POD, retain_identity_for_sessions=True) as deployed:
         created = await deployed.dispatcher.CreateSession(
             session_dispatcher_pb2.CreateSessionRequest(
                 session_id=session_id,
@@ -220,12 +216,6 @@ async def session_without_environment_uses_process_tools(
                     model=model_id,
                 ),
             ),
-            timeout=15,
-        )
-        # The Session holds its own Identity claim after the Environment goes away.
-        session_cleanup.push_async_callback(
-            deployed.dispatcher.CloseSession,
-            session_dispatcher_pb2.CloseSessionRequest(session_id=session_id),
             timeout=15,
         )
         assert not created.session.placement.central_sampler_v1.HasField("executor_environment_uid")
