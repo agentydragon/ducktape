@@ -498,12 +498,15 @@ func TestEveryListedToolHasAClaudeCompatibleRootSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	catalog.ActionGroups[0].Actions[0].InputSchema = schema
-	session := newReflectedActionHarness(t, (&recordingCore{}).core(map[string]proto.Message{
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	h := newReflectedActionHarness(t, (&recordingCore{}).core(map[string]proto.Message{
 		"ListActionGroups": catalog,
 		"GetActionPolicy": &pb.GetActionPolicyResponse{ActionPolicy: &pb.CallerActionPolicy{
 			AutoApprovalCandidates: []*pb.AutoApprovalCandidate{{Group: "test-mcp", Name: "alpha"}},
 		}},
-	}, noWatch), Options{MaxWaitSeconds: 2.5}).connect(t, callerToken)
+	}, noWatch), Options{MaxWaitSeconds: 2.5, Logger: logger})
+	session := h.connect(t, callerToken)
 	var cursor string
 	seen := map[string]bool{}
 	for {
@@ -546,4 +549,23 @@ func TestEveryListedToolHasAClaudeCompatibleRootSchema(t *testing.T) {
 			t.Errorf("listing did not cover %s", name)
 		}
 	}
+	// Wait for HTTP handlers to finish before reading their shared log buffer.
+	h.server.Close()
+	decoder := json.NewDecoder(&logs)
+	for {
+		var record struct {
+			Level string `json:"level"`
+			Tool  string `json:"tool"`
+		}
+		if err := decoder.Decode(&record); err != nil {
+			if err == io.EOF {
+				break
+			}
+			t.Fatal(err)
+		}
+		if record.Level == slog.LevelWarn.String() && record.Tool == "test-mcp__alpha" {
+			return
+		}
+	}
+	t.Error("no warning naming the tool whose root schema was changed")
 }

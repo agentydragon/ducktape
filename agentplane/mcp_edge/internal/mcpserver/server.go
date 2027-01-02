@@ -104,7 +104,7 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 		Logger:       options.Logger,
 		SchemaCache:  schemaCache,
 	})
-	server.AddReceivingMiddleware(advertiseCompatibleSchemas)
+	server.AddReceivingMiddleware(t.advertiseCompatibleSchemas)
 	var definitions []toolDefinition
 	if err := json.Unmarshal(toolsJSON, &definitions); err != nil {
 		panic(fmt.Sprintf("mcpserver: tools.json: %v", err))
@@ -147,7 +147,7 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 
 // advertiseCompatibleSchemas removes the root composition keywords that Claude rejects in
 // tool definitions. The registered schemas and server-side argument validation are unchanged.
-func advertiseCompatibleSchemas(next mcp.MethodHandler) mcp.MethodHandler {
+func (t *tools) advertiseCompatibleSchemas(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
 		result, err := next(ctx, method, request)
 		list, ok := result.(*mcp.ListToolsResult)
@@ -168,6 +168,7 @@ func advertiseCompatibleSchemas(next mcp.MethodHandler) mcp.MethodHandler {
 			delete(fields, "anyOf")
 			delete(fields, "allOf")
 			if len(fields) != count {
+				t.logger.WarnContext(ctx, "stripped root composition keywords from advertised tool schema", "tool", tool.Name)
 				listed := *tool
 				listed.InputSchema = fields
 				list.Tools[i] = &listed
