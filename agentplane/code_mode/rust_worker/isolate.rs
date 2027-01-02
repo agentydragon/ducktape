@@ -300,6 +300,7 @@ fn settle(
 
 pub struct Input {
     pub source: String,
+    pub session_id: String,
     pub tools_json: Vec<u8>,
     pub heap_bytes: usize,
     pub external_bytes: usize,
@@ -384,6 +385,8 @@ pub fn run(
         .ok_or_else(|| anyhow::anyhow!("cannot install timer cancellation"))?;
     let exit_fn =
         v8::Function::new(scope, exit).ok_or_else(|| anyhow::anyhow!("cannot install exit"))?;
+    let session_id = v8::String::new(scope, &input.session_id)
+        .ok_or_else(|| anyhow::anyhow!("cannot allocate Session ID"))?;
     let catalog = v8::String::new(scope, std::str::from_utf8(&input.tools_json)?)
         .ok_or_else(|| anyhow::anyhow!("cannot allocate tool catalog"))?;
     // The bootstrap uses the protobuf detail values without declaring a second enum.
@@ -397,6 +400,7 @@ pub fn run(
     let image_details = v8::String::new(scope, &image_details.to_string())
         .ok_or_else(|| anyhow::anyhow!("cannot allocate Code Mode image details"))?;
     for (name, value) in [
+        ("__ap_session_id", session_id.into()),
         ("__ap_image_details", image_details.into()),
         ("__ap_dispatch", dispatch_fn.into()),
         ("__ap_abandon", abandon_fn.into()),
