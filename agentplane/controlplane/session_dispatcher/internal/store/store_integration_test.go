@@ -825,13 +825,13 @@ func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testin
 	if err != nil || row.PlacementGeneration != 2 || row.EnvironmentUID != h.DestinationUID || row.EnvironmentDeletedAt != nil {
 		t.Fatalf("placement: %+v %v", row, err)
 	}
-	if err := row.MatchRequest(first.Placement, first.ExecutionIdentity.GetUid(), first.Spec, nil); err != nil {
+	if err := row.MatchRequest(first.Placement, first.ExecutionIdentity.GetUid(), first.Spec, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if row.Spec.GetPlacement().GetEnvironmentHosted().GetEnvironmentUid() != h.DestinationUID {
 		t.Fatal("handoff did not publish the destination UID")
 	}
-	if err := row.MatchRequest(first.Placement, first.ExecutionIdentity.GetUid(), row.Spec, nil); !errors.Is(err, ErrSessionConflict) {
+	if err := row.MatchRequest(first.Placement, first.ExecutionIdentity.GetUid(), row.Spec, nil, nil); !errors.Is(err, ErrSessionConflict) {
 		t.Fatalf("current target matched original receipt: %v", err)
 	}
 	receipt, err := store.GetDispatchForCaller(ctx, old.CommandID, caller)

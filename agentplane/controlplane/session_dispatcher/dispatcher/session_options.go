@@ -5,7 +5,6 @@ import (
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/placement"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc/codes"
@@ -99,20 +98,19 @@ func (s *Service) UpdateSessionOptions(ctx context.Context, request *dispatcherp
 			return nil, status.Error(codes.InvalidArgument, "update_mask names an immutable Session option")
 		}
 	}
-	check := func(row *store.Session) error { return s.validateHostSessionOptions(ctx, row.Placement, options) }
-	var row *store.Session
-	if len(mask.GetPaths()) == 0 {
-		row, err = s.Store.GetSession(ctx, request.GetSessionId())
-		if err == nil {
-			err = check(row)
-		}
-	} else {
-		// The mask can explicitly reset the field to unset. Validate the host while
-		// holding the same record lock as the write.
-		row, err = s.Store.SetSessionOptions(ctx, request.GetSessionId(), caller, options, check)
-	}
+	row, err := s.Store.GetSessionForCaller(ctx, request.GetSessionId(), caller)
 	if err != nil {
 		return nil, apiError(err)
+	}
+	// The host kind is immutable. The capability RPC doesn't need a row lock.
+	if err := s.validateHostSessionOptions(ctx, row.Placement, options); err != nil {
+		return nil, err
+	}
+	if len(mask.GetPaths()) != 0 {
+		row, err = s.Store.SetSessionOptions(ctx, request.GetSessionId(), caller, options)
+		if err != nil {
+			return nil, apiError(err)
+		}
 	}
 	session, err := s.describeSession(ctx, row)
 	if err != nil {

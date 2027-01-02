@@ -288,8 +288,10 @@ The Dispatcher checks the central Sampler's support before committing an explici
 currently supports both values on every provider API. Environment-hosted harnesses (including
 Codex) accept unset and refuse explicit `WAIT` or `CUT` with `FAILED_PRECONDITION` before changing the
 record. When a host has route-specific support, changing the option or selecting an incompatible
-route must be refused before the respective state change. A create receipt retry returns the current
-options and does not reapply its initial values.
+route must be refused before the respective state change. The Dispatcher checks host support before opening
+the update transaction because the Session's host kind is immutable. A create retry must match the original
+options, even if they have since been updated. A matching retry returns the current options without reapplying
+the original ones.
 An empty mask returns the current record without incrementing its version or publishing a change.
 
 ## LLM route grants
