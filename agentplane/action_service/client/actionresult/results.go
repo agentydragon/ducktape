@@ -123,7 +123,7 @@ func succeededResult(stored *structpb.Value, executor pb.ExecutorKind) (*mcp.Cal
 			return nil, fmt.Errorf("stored MCP result: %w", err)
 		}
 		return &result, nil
-	case pb.ExecutorKind_EXECUTOR_KIND_POD, pb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT, pb.ExecutorKind_EXECUTOR_KIND_GRPC:
+	case pb.ExecutorKind_EXECUTOR_KIND_POD, pb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT, pb.ExecutorKind_EXECUTOR_KIND_GRPC, pb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENT_WAIT:
 		fields := stored.GetStructValue()
 		if fields == nil {
 			return nil, fmt.Errorf("stored %v result is not an object: %v", executor, stored)

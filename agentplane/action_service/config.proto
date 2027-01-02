@@ -410,15 +410,16 @@ message Executor {
   };
   option (buf.validate.message).cel = {
     id: "executor.grpc"
-    message: "a grpc executor names an endpoint and a service; a history_wait executor names only an endpoint"
-    expression: "this.executor_kind == 10 ? has(this.endpoint) && has(this.service) : !has(this.service) && has(this.endpoint) == (this.executor_kind == 9)"
+    message: "a grpc executor names an endpoint and a service; a history_wait or environment_wait executor names only an endpoint"
+    expression: "this.executor_kind == 10 ? has(this.endpoint) && has(this.service) : !has(this.service) && has(this.endpoint) == (this.executor_kind in [9, 11])"
   };
 
   agentplane.action_service.ExecutorKind executor_kind = 12 [(buf.validate.field).required = true, (buf.validate.field).enum = {
     in: [
       1,
       9,
-      10
+      10,
+      11
     ]
   }];
   // The executor as a caller sees it, such as whose account it acts as.
@@ -451,7 +452,7 @@ message Executor {
   ];
   reserved presets, namespace, templates, max_timeout_seconds, max_timeout, max_output_bytes;
   reserved 6 to 11;
-  // grpc, history_wait: a key of grpc_endpoints.
+  // grpc, history_wait, environment_wait: a key of grpc_endpoints.
   string endpoint = 13 [(buf.validate.field).string.min_len = 1];
   // grpc: the full name of the endpoint's service, such as `agentplane.history.HistoryService`. Its methods carrying
   // `(agentplane.proto.action)` are the group's Actions.

@@ -1,0 +1,26 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "readiness",
+    srcs = ["wait.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/readiness",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_test(
+    name = "readiness_test",
+    srcs = ["wait_test.go"],
+    embed = [":readiness"],
+    deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)
