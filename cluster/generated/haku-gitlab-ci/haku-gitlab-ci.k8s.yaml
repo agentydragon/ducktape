@@ -99,7 +99,7 @@ spec:
         kind: HelmRepository
         name: gitlab-runner
         namespace: haku-gitlab-ci
-      version: 0.95.1
+      version: 0.95.3
   interval: 15m
   timeout: 10m
   values:

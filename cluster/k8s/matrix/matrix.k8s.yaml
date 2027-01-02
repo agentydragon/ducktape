@@ -201,7 +201,7 @@ spec:
         kind: HelmRepository
         name: ananace-charts
         namespace: matrix
-      version: 3.12.43
+      version: 3.12.45
   install:
     strategy:
       name: RetryOnFailure
@@ -381,7 +381,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       containers:
-        - image: vectorim/element-web:v1.12.36
+        - image: vectorim/element-web:v1.12.38
           livenessProbe:
             httpGet:
               path: /

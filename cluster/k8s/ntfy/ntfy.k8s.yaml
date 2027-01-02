@@ -322,7 +322,7 @@ spec:
                 secretKeyRef:
                   key: NTFY_AUTH_TOKENS
                   name: ntfy-auth
-          image: binwiederhier/ntfy:v2.38.3
+          image: binwiederhier/ntfy:v2.40.0
           imagePullPolicy: IfNotPresent
           livenessProbe:
             failureThreshold: 3

@@ -206,7 +206,7 @@ kind: Provider
 metadata:
   name: provider-opentofu
 spec:
-  package: xpkg.upbound.io/upbound/provider-opentofu:v1.2.0
+  package: xpkg.upbound.io/upbound/provider-opentofu:v1.2.1
   revisionActivationPolicy: Automatic
   runtimeConfigRef:
     name: opentofu
