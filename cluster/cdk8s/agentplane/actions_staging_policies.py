@@ -7,6 +7,7 @@ by the integration app at runtime and are never checked in here.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from uuid import UUID
 
 from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
     PolicyBinding,
@@ -14,6 +15,7 @@ from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
     PolicyBindingSpecForProvider,
     PolicyBindingSpecForProviderPolicySetRefs,
     PolicyBindingSpecForProviderSubject,
+    PolicyBindingSpecForProviderSubjectIdentity,
     PolicyBindingSpecReferencePolicies,
     PolicyBindingSpecReferencePoliciesIdentity,
     PolicyBindingSpecReferencePoliciesIdentityResolve,
@@ -865,6 +867,28 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         f"policybinding-{claude_retained_launch}",
         metadata=ApiObjectMetadata(name=claude_retained_launch, namespace=_NAMESPACE),
         spec=git_owned_policy_binding_spec(subject=CLAUDE_AI.identity_subject(), policy_sets=[claude_retained_launch]),
+    )
+
+    claude_disposable_volumes = "claude-ai-disposable-volumes"
+    _policy_set(
+        scope,
+        claude_disposable_volumes,
+        description="Lets claude-ai create and delete its own disposable Volumes in ssd-local-delete.",
+        rules=[
+            # Backend UID of agentplane-staging/ssd-local-delete.
+            Rule.manage_own_volumes(pool_uids=[UUID("c54f14aa-14b9-450b-b01f-2ec32f4bc6c8")])
+        ],
+    )
+    PolicyBinding(
+        scope,
+        f"policybinding-{claude_disposable_volumes}",
+        metadata=ApiObjectMetadata(name=claude_disposable_volumes, namespace=_NAMESPACE),
+        spec=git_owned_policy_binding_spec(
+            subject=PolicyBindingSpecForProviderSubject(
+                identity=PolicyBindingSpecForProviderSubjectIdentity(uid="799af340-62cf-4068-bb8f-ea9e251c7772")
+            ),
+            policy_sets=[claude_disposable_volumes],
+        ),
     )
 
     # haku-ui, Haku's operator UI, shares the Home Assistant and Grocy SF read sets with haku-anki.
