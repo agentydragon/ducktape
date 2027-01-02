@@ -77,7 +77,6 @@ func validStartupDiagnosticConfig(t *testing.T) *samplerconfig.Settings {
 		"models": {"route": {"connection": "provider", "provider_model": "model", "api": "responses", "responses": {"api_dialect": "RESPONSES_DIALECT_LITE"}, "exec_tool_encoding": "EXEC_ENCODING_FREEFORM", "reasoning_efforts": ["high"]}},
 		"connections": {"provider": {"base_url": "https://provider.invalid", "auth": {"bearer": {"credential": "fixture-secret"}}}},
 		"rpc": {"listen_address": "127.0.0.1:8083", "tls": {"cert_file": "/fixture/tls.crt", "key_file": "/fixture/tls.key"}, "spiffe": {"ca_file": "/fixture/ca.pem"}},
-		"code_mode_host": "/usr/local/bin/codex-code-mode-host",
 		"executor_inherit": "all",
 		"executor_codex": "/usr/local/bin/codex",
 		"logs": "/tmp/sampler-logs",

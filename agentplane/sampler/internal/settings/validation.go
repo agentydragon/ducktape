@@ -46,11 +46,7 @@ func invalidSettingWithCause(field, cause string, err error) error {
 
 // validate checks what config.proto cannot state; New has applied the schema's rules.
 func (s Settings) validate() error {
-	if s.PoolOnly() && s.CodeModeBackend != nil && s.GetCodeModeBackend() != samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL {
-		return invalidSetting("code_mode_backend", "must be omitted or set to CODE_MODE_BACKEND_POSTGRES_POOL")
-	}
-	if s.PoolOnly() || s.GetCodeModeBackend() == samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL ||
-		s.GetCodeModeCellLimits() != nil || s.GetCodeModePoolCalls() != nil {
+	if s.PoolOnly() || s.GetCodeModeCellLimits() != nil || s.GetCodeModePoolCalls() != nil {
 		if s.GetCodeModePoolReader() == nil || s.GetCodeModeCellLimits() == nil || s.GetCodeModePoolCalls() == nil {
 			return invalidSetting("code_mode_pool_reader,code_mode_cell_limits,code_mode_pool_calls", "each is required to serve pool cells")
 		}
