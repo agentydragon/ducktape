@@ -18,7 +18,6 @@ resources:
   - github-agentydragon-2.sops.yaml
   - github-agentydragon.sops.yaml
   - groq.sops.yaml
-  - mistral.sops.yaml
   - openai.sops.yaml
   - openai-alt.sops.yaml
   - sfpl-credentials.sops.yaml
