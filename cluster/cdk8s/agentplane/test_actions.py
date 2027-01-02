@@ -311,6 +311,7 @@ def test_staging_peers_and_endpoints_use_the_mounted_workload_credentials(
         ExposedServiceKey.HISTORY: (history, HISTORY_SERVICE_URI),
         ExposedServiceKey.DOCS: (docs_service.grpc_service(namespace), docs_service.URI),
         actions.HISTORY_WAIT_GROUP: (history, HISTORY_SERVICE_URI),
+        actions.ENVIRONMENT_WAIT_GROUP: (dispatcher, SESSION_DISPATCHER_URI),
         ExposedServiceKey.THREADS: (threads.service(namespace), THREADS_URI),
         ExposedServiceKey.ACTIONS: (actions.service(namespace), ACTIONS_URI),
         ExposedServiceKey.POLICY: (policy_controller.tls_service(namespace), POLICY_CONTROLLER_URI),
