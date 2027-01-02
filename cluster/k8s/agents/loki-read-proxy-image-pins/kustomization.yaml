@@ -2,4 +2,4 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/loki-read-proxy
-    newTag: devel-20270102090225-5fcf717 # {"$imagepolicy": "flux-system:loki-read-proxy:tag"}
+    newTag: devel-20270102091521-2df2bfc # {"$imagepolicy": "flux-system:loki-read-proxy:tag"}
