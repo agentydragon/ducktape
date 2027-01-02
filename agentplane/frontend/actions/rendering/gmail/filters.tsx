@@ -7,6 +7,7 @@ import { defineResultPreview, type ResultPreviewProps } from "../result_entry";
 import {
   EmailField,
   settingsList,
+  settingsRead,
   gmail,
   GmailLink,
   idArguments,
@@ -158,11 +159,11 @@ export const filterRenderers: readonly GmailRenderer[] = [
   ["filters_list", settingsList(filtersView)],
   [
     "filters_get",
-    {
-      pane: { collapsed: getFilterPreview, opened: getFilterPreview },
-      call: defineCallPreview(idArguments, filterResult, GetFilterCall),
-      details: { arguments: getFilterPreview, result: defineResultPreview(filterResult, FilterView) },
-    },
+    settingsRead(
+      getFilterPreview,
+      defineResultPreview(filterResult, FilterView),
+      defineCallPreview(idArguments, filterResult, GetFilterCall)
+    ),
   ],
   [
     "filters_create",

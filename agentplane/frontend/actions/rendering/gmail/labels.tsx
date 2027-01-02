@@ -9,6 +9,7 @@ import {
   type GmailRenderer,
   EmailField,
   settingsList,
+  settingsRead,
   gmail,
   GmailLink,
   idArguments,
@@ -199,14 +200,7 @@ const labelsView = defineResultPreview(labelsResult, ({ result }) => (
 
 export const labelRenderers: readonly GmailRenderer[] = [
   ["labels_list", settingsList(labelsView)],
-  [
-    "labels_get",
-    {
-      pane: { collapsed: getLabelPreview, opened: getLabelPreview },
-      call: getLabelCall,
-      details: { arguments: getLabelPreview, result: defineResultPreview(labelResult, LabelCard) },
-    },
-  ],
+  ["labels_get", settingsRead(getLabelPreview, defineResultPreview(labelResult, LabelCard), getLabelCall)],
   [
     "labels_create",
     {
