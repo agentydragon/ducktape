@@ -26,6 +26,11 @@ def _samples() -> str:
         samples.constant(f"code_mode_{name}", supervisor, number)
     for trigger, count in (("notification", 12), ("rescan", 2), ("slot_freed", 4)):
         samples.series("code_mode_cells_claimed_total", f'{supervisor},trigger="{trigger}"', count, counter=True)
+    for job, stage in ((sampler, "dispatch"), (supervisor, "result")):
+        for trigger, count in (("notify", 10), ("rescan", 2)):
+            samples.series(
+                "code_mode_call_discoveries_total", f'{job},stage="{stage}",trigger="{trigger}"', count, counter=True
+            )
     for job, operation, outcome in (
         (supervisor, "code_mode.claim", "40P01"),
         (sampler, "sampler.code_mode_observe", "40001"),
@@ -84,6 +89,8 @@ async def test_code_mode_dashboard_visual(tmp_path: Path, test_outputs: BoundTes
             ("Transaction failures", "code_mode.claim · 40P01"),
             ("Cells by outcome", "worker_lost"),
             ("Claims by scan trigger", "rescan"),
+            ("Tool calls by scan trigger", "dispatch · notify"),
+            ("Tool calls by scan trigger", "result · rescan"),
         ):
             await expect(
                 page.get_by_role("region", name=title, exact=True).get_by_text(legend, exact=True)

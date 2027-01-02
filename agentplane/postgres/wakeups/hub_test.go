@@ -151,6 +151,30 @@ func TestDisconnectWakesSubscribersWithTheDisconnectedState(t *testing.T) {
 	}
 }
 
+func TestKeyedSubscriptionDistinguishesNotificationFromRescan(t *testing.T) {
+	const channel, key = "test_keyed", "fixture-key"
+	hub := newHub(channel)
+	notify, rescan, end, err := hub.SubscribeKeyWithRescan(channel, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub.notify(channel, "other-fixture-key")
+	assertQuiet(t, notify)
+	hub.notify(channel, key)
+	awaitWakeup(t, notify)
+	assertQuiet(t, rescan)
+
+	hub.wakeAll()
+	awaitWakeup(t, rescan)
+	assertQuiet(t, notify)
+
+	end()
+	hub.notify(channel, key)
+	hub.wakeAll()
+	assertQuiet(t, notify)
+	assertQuiet(t, rescan)
+}
+
 func TestEverySubscriberWakesAfterTheConnectionIsLostAndListeningContinues(t *testing.T) {
 	db, hub := openDB(t), listen(t, "test-wakeups-reconnect", "test_wakeups_a", "test_wakeups_b")
 	onA, _ := subscribe(t, hub, "test_wakeups_a")

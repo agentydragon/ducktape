@@ -104,23 +104,31 @@ func (h *Host) WaitCall(ctx context.Context, seq int64) (*codemodepb.CallResult,
 	defer cancelCall()
 	stop := context.AfterFunc(h.ctx, cancelCall)
 	defer stop()
-	wake, end, err := h.wakeup.SubscribeKey(inputChannel, h.cell.InputKey)
+	wake, gap, end, err := h.wakeup.SubscribeKeyWithRescan(inputChannel, h.cell.InputKey)
 	if err != nil {
 		return nil, err
 	}
 	defer end()
 	timer := time.NewTicker(h.limits.GetRescanInterval().AsDuration())
 	defer timer.Stop()
+	var trigger codemetrics.CallTrigger
 	for {
 		op, cancel := context.WithTimeout(ctx, h.limits.GetDbOperationTimeout().AsDuration())
 		result, err := h.store.ReadCallResult(op, h.cell, seq)
 		cancel()
+		if err == nil && result != nil {
+			codemetrics.CallResultFound(ctx, trigger)
+		}
 		if result != nil || err != nil {
 			return result, err
 		}
 		select {
 		case <-wake:
+			trigger = codemetrics.CallNotify
+		case <-gap:
+			trigger = codemetrics.CallRescan
 		case <-timer.C:
+			trigger = codemetrics.CallRescan
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}

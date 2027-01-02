@@ -28,6 +28,11 @@ func (o *Observer) Subscribe(sessionID string) (<-chan struct{}, func(), error) 
 	return o.wakes.SubscribeKey(ActivityChannel, sessionID)
 }
 
+// SubscribeWithRescan distinguishes activity notifications from a listener gap.
+func (o *Observer) SubscribeWithRescan(sessionID string) (notify, rescan <-chan struct{}, end func(), err error) {
+	return o.wakes.SubscribeKeyWithRescan(ActivityChannel, sessionID)
+}
+
 type WaitRequest struct {
 	CellID    string
 	MaxEvents int32

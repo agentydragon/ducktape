@@ -11,7 +11,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/code_mode/codemodepb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codestore"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
@@ -39,6 +41,7 @@ func fixtureCell() *codestore.Cell {
 
 type fakeWakeups struct {
 	input chan struct{}
+	gap   chan struct{}
 }
 
 func (f fakeWakeups) Subscribe(...string) (<-chan struct{}, func(), error) {
@@ -47,6 +50,10 @@ func (f fakeWakeups) Subscribe(...string) (<-chan struct{}, func(), error) {
 
 func (f fakeWakeups) SubscribeKey(string, ...string) (<-chan struct{}, func(), error) {
 	return f.input, func() {}, nil
+}
+
+func (f fakeWakeups) SubscribeKeyWithRescan(string, ...string) (<-chan struct{}, <-chan struct{}, func(), error) {
+	return f.input, f.gap, func() {}, nil
 }
 
 type fakeStore struct {
@@ -116,6 +123,66 @@ func receive[T any](t *testing.T, ch <-chan T) T {
 		t.Fatal(ctx.Err())
 		var zero T
 		return zero
+	}
+}
+
+type waitCallStore struct {
+	cells
+	results chan *codemodepb.CallResult
+	reads   chan struct{}
+}
+
+func (s waitCallStore) ReadCallResult(ctx context.Context, _ *codestore.Cell, _ int64) (*codemodepb.CallResult, error) {
+	select {
+	case s.reads <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	select {
+	case result := <-s.results:
+		return result, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestWaitCallCountsOnlyTheTriggerThatFoundTheResult(t *testing.T) {
+	reader := metrics.Global(t)
+	store := waitCallStore{results: make(chan *codemodepb.CallResult, 3), reads: make(chan struct{}, 3)}
+	store.results <- nil
+	store.results <- nil
+	reply := &codemodepb.CallResult{Result: &codemodepb.CallResult_Error{Error: "fixture error"}}
+	store.results <- reply
+	wakes := fakeWakeups{input: make(chan struct{}, 1), gap: make(chan struct{}, 1)}
+	limits := fixtureLimits()
+	limits.RescanInterval = durationpb.New(time.Hour)
+	host, stop := newHost(t.Context(), store, wakes, fixtureCell(), limits)
+	defer stop()
+	type completion struct {
+		reply *codemodepb.CallResult
+		err   error
+	}
+	finished := make(chan completion, 1)
+	go func() {
+		reply, err := host.WaitCall(t.Context(), 1)
+		finished <- completion{reply, err}
+	}()
+	receive(t, store.reads)
+	wakes.input <- struct{}{}
+	receive(t, store.reads)
+	wakes.gap <- struct{}{}
+	if got := receive(t, finished); got.err != nil || got.reply != reply {
+		t.Fatalf("wait = %v, %v; want fixture reply", got.reply, got.err)
+	}
+	sum, ok := metrics.Collect(t, reader)["code_mode_call_discoveries_total"].Data.(metricdata.Sum[int64])
+	if !ok || len(sum.DataPoints) != 1 {
+		t.Fatalf("call discoveries = %v, want one series", sum.DataPoints)
+	}
+	point := sum.DataPoints[0]
+	stage, _ := point.Attributes.Value("stage")
+	trigger, _ := point.Attributes.Value("trigger")
+	if point.Value != 1 || stage.AsString() != "result" || trigger.AsString() != "rescan" {
+		t.Fatalf("call discoveries = %v, want one result from a rescan", point)
 	}
 }
 

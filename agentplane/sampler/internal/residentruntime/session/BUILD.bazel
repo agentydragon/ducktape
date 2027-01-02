@@ -36,6 +36,7 @@ go_library(
         "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/api:sampler_go_proto",
         "//agentplane/sampler/internal/actions",
+        "//agentplane/sampler/internal/codemetrics",
         "//agentplane/sampler/internal/codemode",
         "//agentplane/sampler/internal/codemodepool",
         "//agentplane/sampler/internal/continuation",

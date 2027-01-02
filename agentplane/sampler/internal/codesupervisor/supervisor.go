@@ -57,6 +57,7 @@ type repository interface {
 type wakeupSource interface {
 	Subscribe(channels ...string) (<-chan struct{}, func(), error)
 	SubscribeKey(channel string, keys ...string) (<-chan struct{}, func(), error)
+	SubscribeKeyWithRescan(channel string, keys ...string) (<-chan struct{}, <-chan struct{}, func(), error)
 }
 
 type Supervisor struct {
