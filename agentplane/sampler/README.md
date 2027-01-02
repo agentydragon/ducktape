@@ -190,6 +190,13 @@ Historical `provider_wire/received` records retain their cursors and fragment di
 An empty payload with a digest means that the original bytes are unavailable. No retry,
 recovery or continuation depends on those bytes.
 
+## Code Mode backend
+
+The serving Sampler starts new cells in the PostgreSQL pool. It requires the
+pool reader, callback and cell limits. Staging settings may still contain
+`code_mode_host` and `code_mode_backend` during rollout; the serving Sampler
+does not use either value.
+
 ## Code Mode host frames
 
 The required `journal_code_mode_frames` setting journals every frame exchanged with the Code Mode

@@ -23,6 +23,9 @@ type CodeModePoolReader struct {
 }
 
 func (r *Driver) modelCallUsesPool(ctx context.Context, owner sessionstore.Owner, call protocol.ToolInvocation) (bool, error) {
+	if r.settings.PoolOnly() {
+		return true, nil
+	}
 	if r.pool == nil {
 		return false, nil
 	}
@@ -53,7 +56,10 @@ func (r *Driver) invokeCodeMode(ctx context.Context, owner sessionstore.Owner, l
 		if durable {
 			return r.observePoolCell(ctx, owner, *parsed.Wait)
 		}
-	} else if r.settings.GetCodeModeBackend() == samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL {
+		if r.settings.PoolOnly() {
+			return rejectCodeModeInput("wait requires a known live cell_id; process session_id is not accepted"), nil
+		}
+	} else if r.settings.PoolOnly() || r.settings.GetCodeModeBackend() == samplerconfig.CodeModeBackend_CODE_MODE_BACKEND_POSTGRES_POOL {
 		if r.pool != nil {
 			legacy = r.pool.tools
 		}
